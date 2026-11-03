@@ -63,6 +63,9 @@
   from Another App… and File has Import Machine….
   Roadmap QA-09 amends point 16 in place (2026-11-01): the UI test runner runs without App Sandbox and `make uitest`
   checks it, and nothing else runs tests on the Mac while `make uitest` runs.
+  Roadmap QA-09 amends point 16 in place again (2026-11-03, after the filtered run U1): an audit drops only what a plain
+  SwiftUI app shows too on the same macOS build, a test scrolls a form control into view before clicking it, and no
+  other app's window shares OSMates' display during `make uitest`.
   The last consequence is amended by
   [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the plugin's skill no longer
   describes `vm_create`, so only the CLI's help and `vm_create` speak of macOS's download.
@@ -93,7 +96,13 @@
   `macbase-57775c1`, was made in 12 minutes 59 seconds with no refusal for space;
   `MachineTemplateTests.macOSEstimatesCoverTheMeasuredImagesAndInstalls`. Roadmap QA-09: the entitlements of the
   `OSMatesUITests-Runner.app` that `make build-tests` signs, which hold no App Sandbox, and `make uitest`'s check of
-  them, which stops on a runner signed without `OSMatesUITests.entitlements`.
+  them, which stops on a runner signed without `OSMatesUITests.entitlements`. Roadmap QA-09's amendment of 2026-11-03:
+  the filtered run U1 on main `6ae2a8a8` (macOS 27.0.1, 26A434), whose two hangs were XCTest asking a window that did
+  not answer for the element at points around a control below the Settings form's fold, 60 seconds a point; the control
+  runs U2 and U2b, a plain SwiftUI app audited on the same build. `BackupsUITests`, `QuitSettingsUITests`,
+  `CommandLineUITests`, `MenuBarUITests`, `ReportsUITests`, `MachineSettingsUITests`, `LibraryUITests` and
+  `CreatorUITests` click form controls after `UITestSupport.reveal(_:in:)`, and every audit test goes through
+  `UITestSupport.audit`; the next filtered run on main checks them.
 
 ## Context
 
@@ -321,6 +330,15 @@ The Human Interface Guidelines ask for:
       cannot read the signed runner's entitlements or they still hold the sandbox.
     - Nothing else runs tests while `make uitest` runs: Xcode reports a crash of any `xctest` process, such as a Swift
       Testing exit test that traps on purpose, as a failure of the UI test running then.
+    - An audit lists every issue in one failure, with the accessibility hierarchy attached, but those a plain SwiftUI
+      app shows too on the same macOS build in the same window state. `UITestSupport.audit` names each such signature
+      with the build and the control run that showed it; a new macOS build keeps an entry only after its own control
+      run.
+    - A test scrolls a control inside a scroll view into its visible area, by the frames, before clicking it. For a
+      control outside it XCTest asks for the element at points around the control, hundreds of them, and each point on
+      a window whose app does not answer Accessibility costs 60 seconds.
+    - No other app's window is on the display OSMates' windows use while `make uitest` runs: before each click XCTest
+      asks for the element under the middle of that display.
     - Tests reach a machine's worker by its process identifier, never through an application proxy, since every
       worker shares one bundle identifier with machines the tests must not touch.
     - The plan turns test timeouts on, 20 minutes a test and 2 hours an install, and a command a test runs ends after

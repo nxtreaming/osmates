@@ -14,6 +14,11 @@
     and the source is GitHub's archive of the `v2.1` tag.
   Point 7 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
   Collect Diagnostics… follows Known Issues, and a separator comes before Acknowledgments.
+  Roadmap FX-117 amends point 7 in place (2026-11-03): on macOS 27 a `Window` scene whose commands are removed is in no
+  Window menu list, so Acknowledgments keeps its scene's command: the Window menu lists it as it lists Agents and opens
+  it or brings it forward, and Help > Acknowledgments stays.
+  `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that. Evidence: the U1 run of 2026-11-03
+  listed the Window menu without it while it was open.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,
@@ -81,7 +86,7 @@ and for private ones only on Enterprise Cloud; this repository is private until 
 
 AppKit's standard About panel shows `NSHumanReadableCopyright` and the main bundle's `Credits.rtf`. The HIG lets
 "YourAppName Help" open the documentation and puts other Help items after a separator. A SwiftUI `Window` puts its
-title in the Window menu's list of singleton windows, and `commandsRemoved()` removes the commands a scene defines.
+title in the Window menu through its scene command, which `commandsRemoved()` removes.
 
 ## Decision
 
@@ -136,16 +141,15 @@ title in the Window menu's list of singleton windows, and `commandsRemoved()` re
    The namespace is `https://osmates.com/spdx/OSMates-<version>-<UUID>` and `created` the time of writing, so every
    build writes a new document. Sparkle's `LICENSE` is one of the notices, and the app no longer copies it on its own.
 7. **The window.** The Help menu has "OSMates Help", which opens `https://osmates.com/docs` (RL-04), a separator and
-   "Acknowledgments", which opens one `Window` without its own commands, so only the Help menu opens it;
-   `AcknowledgmentsUITests.testWindowMenuListsItOnlyWhileOpen` checks that the Window menu lists it while it is open and
-   not after. The sidebar groups the components into OSMates, Guest Agents, Windows Answer Disc and Downloaded on First
-   Use, each in the first that applies in the order disc, agents, OSMates, downloaded, with a search over name, version,
-   license and copyright. The detail shows the license, the copyright, where OSMates uses the component, the website and
-   source as links, and the notices in a read-only, selectable `NSTextView` that never touches its layout manager, so it
-   stays on TextKit 2. WinFsp's entry shows the notice and the repository link its exception asks for.
-   `AcknowledgmentsModel` in `OSMatesPresentation` holds the search, the selection and the notices with the component
-   they were read for, read off the main actor and dropped when the selection changes; the app target words the
-   sections and usages.
+   "Acknowledgments", which opens one `Window`; the Window menu lists it as it lists Agents and opens it or brings it
+   forward. `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that. The sidebar groups the
+   components into OSMates, Guest Agents, Windows Answer Disc and Downloaded on First Use, each in the first that
+   applies in the order disc, agents, OSMates, downloaded, with a search over name, version, license and copyright. The
+   detail shows the license, the copyright, where OSMates uses the component, the website and source as links, and the
+   notices in a read-only, selectable `NSTextView` that never touches its layout manager, so it stays on TextKit 2.
+   WinFsp's entry shows the notice and the repository link its exception asks for. `AcknowledgmentsModel` in
+   `OSMatesPresentation` holds the search, the selection and the notices with the component they were read for, read off
+   the main actor and dropped when the selection changes; the app target words the sections and usages.
 8. **The build's license and About.** Official builds are MIT, like the source, and carry nothing proprietary, which
    meets WinFsp's conditions and binds RL-03's terms. `NSHumanReadableCopyright` is "Copyright © 2026 Ngo Quoc Dat.
    Released under the MIT License.", and `Credits.rtf` says that OSMates includes open-source software and to choose
