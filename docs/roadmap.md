@@ -69,11 +69,11 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M5 | 0 | 6 | 0 | 10 | 0 | 16 |
 | M6 | 1 | 16 | 4 | 18 | 0 | 39 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
-| M8 | 1 | 0 | 9 | 3 | 0 | 13 |
+| M8 | 1 | 1 | 8 | 3 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 30 | 22 | 2 | 10 | 3 | 67 |
+| Lỗi và nợ kỹ thuật | 30 | 22 | 2 | 11 | 3 | 68 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 67 | 94 | 23 | 78 | 3 | 265 |
+| Tổng | 67 | 95 | 22 | 79 | 3 | 266 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -1984,17 +1984,21 @@ Chung:
     - Rồi `make uitest` đủ (U3).
     - Chủ dự án: cho `OSMatesUITests-Runner` quyền Accessibility; kiểm OSMates được hiện trong System Settings > Menu Bar; ở lượt chạy đủ đầu tiên, cho runner quyền vào Downloads khi macOS hỏi; trước U2c, lượt U1 kế và U3, không để cửa sổ app khác trên màn hình chính.
   - Xong khi: `make uitest` trên main, qua `uitest-main.sh` với `OSMATES_UITEST_WINDOWS_MACHINE` là base Windows hiện tại, không còn test fail và không có dòng "Critical process"; runner đã ký không có App Sandbox; test bỏ qua chỉ còn các lý do đã ghi (không có ISO hay IPSW, không có máy Windows chạy sẵn, cần hai máy macOS, OSMates chưa được gửi thông báo, chưa có quyền Apple event); sau lượt chạy không còn máy `ui-*`, `uiopen-*` hay `note-*` và defaults của chủ dự án như trước; lỗi thật mới lộ ra ở khoảng 150 test trước giờ dừng ở bước chuẩn bị đã sửa hay có mã FX riêng.
-- [ ] **QA-10** (P2, M, một phần) Thử thư viện chuẩn thay phần tự viết; mỗi lần thử đo rồi quyết, đổi chỉ khi không số đo nào xấu đi, không thì giữ:
+- [ ] **QA-10** (P2, M, chờ kiểm) Thử thư viện chuẩn thay phần tự viết; mỗi lần thử đo rồi quyết, đổi chỉ khi không số đo nào xấu đi, không thì giữ:
   - Code tar của agent Windows (`osmates-agent/src/archive.rs`) với crate `tar` 0.4.46: giữ code tự viết (đo ngày 2026-11-03, ghi ở [ADR-0045](adr/0045-clipboard.md)).
     - Crate `tar` 0.4.46 (MIT OR Apache-2.0, có file license, repo nay ở `composefs/tar-rs`, ra ngày 2026-05-18 với bản sửa ba advisory năm 2026), `default-features = false`: bản port làm agent Windows thêm `tar` và `filetime` 0.2.29, không crate nào dịch C, vẫn một `windows-sys`; cây của agent Linux và macOS không đổi.
     - Bản thử port create và extract qua `Archive::entries`, `Header`, `Builder::append` và `append_pax_extensions`. Vẫn tự viết: chọn bản ghi pax `path` và `size`, owner (SID, `SetNamedSecurityInfoW`), `--links-as-files`, walk (bỏ junction, symlink, mount point), tên theo Windows, không ghi đè, từ chối entry sparse (FX-96) trước khi ghi. Bản ghi pax hỏng và `size` không phải số vẫn bị từ chối, crate thì bỏ qua: bỏ hai kiểm này thì `reads_numbers_and_pax_records_as_tar_writes_them` fail. Bản thử chỉ nằm trong worktree, đã bỏ.
     - Đo trên host, trước và sau port trên cùng một nhánh từ `0349b9d9`: 12 test archive qua trên Mac ở cả hai; số dòng không rỗng ngoài test từ 617 xuống 459; bản release Windows từ 1.608.192 lên 1.633.280 byte (1.181.184 của ADR-0058 đã cũ), Linux 3.270.976 và macOS 1.502.848 giữ nguyên từng byte. Bản Windows lớn hơn nên giữ code tự viết, không chạy guest.
     - Giữ lại: test `bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page` cho tên CJK, Ả Rập, emoji, tên ASCII quá 100 byte và tên `bsdtar` tách bằng prefix ustar đi hai chiều qua `bsdtar` của Mac (agent ghi lại bằng pax `path`), đích link (pax `linkpath`) chỉ từ Mac vào như workspace đẩy; test `reads_numbers_and_pax_records_as_tar_writes_them` nay giải nén bản ghi pax hỏng và `size` không phải số (bị từ chối, không ghi gì) và bỏ qua header pax toàn cục; bước `clipboard` của bộ Windows mang `😀 ảnh.txt` cùng một tên 111 byte từ guest về Mac.
     - Không có fuzz target nào của `archive.rs`: threat model ghi "none" vì tar đến từ `bsdtar` của host.
-  - `swift-subprocess` thay `Process` và `posix_spawn`:
-    - Port `LogShow`, `ASIFImage`, `ImageChild`.
-    - Đo: số dòng bớt; test qua; hủy vẫn dừng process con và `diskutil` của nó (ADR-0090 điểm 7).
-    - Đây là package remote đầu tiên của OSMatesKit, cần manifest trong `ThirdParty` (ADR-0087).
+  - `swift-subprocess` thay `Process` và `posix_spawn` trong `LogShow`, `ASIFImage`, `ImageChild`: bỏ ở bước 1, giữ code tự viết (đo ngày 2026-11-04, ghi ở [ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md) điểm 5).
+    - Bản 1.0.2 (2026-10-16) của swiftlang, thuộc dự án Foundation; Apache-2.0, header mỗi file thêm Runtime Library Exception; cần Swift 6.2, macOS 13.
+    - Bước 1: thêm package và `ThirdParty/swift-subprocess`, port `LogShow`. Nếu byte (đã strip) của `OSMates`, `osmatesd`, `osmates`, `OSMatesWorker` tăng hơn số byte `ImageChild`, `ExitWaiter`, `PipeDrain`, `RunningTool`, `ASIFImage` và `runHere`, `answer` của `ImageUnpacker` chiếm trong `osmatesd` (link map) thì kích thước chắc chắn xấu đi: bỏ, không port tiếp.
+    - Bước 2, chỉ khi bước 1 chưa quyết: port `ImageChild` và `ASIFImage`; `ImageUnpacker.unpack` thành async để hủy task là dừng `diskutil`.
+    - Lần port sau vẫn tự viết: pipe stdin có `F_SETNOSIGPIPE` của `ImageChild`, vì input do package ghi làm `osmatesd` chết bởi SIGPIPE khi process con đóng stdin sớm (swift-subprocess #367, còn mở); dời descriptor rồi `adddup2` qua `preSpawnProcessConfigurator`. Process con vẫn ở process group của `osmatesd` để launchd dừng nó khi `osmatesd` chết; hủy gửi SIGTERM rồi SIGKILL cho riêng process con.
+    - Kết quả (2026-11-04, build Release không ký của `9634f390`, base rồi nhánh trong cùng worktree và DerivedData): bốn file chạy đã strip từ 90.217.944 lên 91.658.488 byte (+1.440.544, mỗi file +350.592 tới +370.256, `osmatesd` +370.256), hơn 31.791 byte link map của `osmatesd` cho các phần trên, nên bỏ ở bước 1. Riêng `osmatesd` cũng tăng hơn số đó, nên port `ImageChild` và `ASIFImage` mà không port `LogShow` vẫn xấu đi. Không đo thời gian build và test hủy, vì kích thước đã quyết. `nm`: mỗi file chạy có 2.666 symbol `Subprocess` (worker 2.667), không symbol `SystemPackage` nào; SBOM của app ghi swift-subprocess 1.0.2 link tĩnh, không có swift-system. Bản port `LogShow` (43 dòng thay 45, `Package.swift` thêm 8) qua `SystemLogTests`; `ComponentManifestTests` và `SBOMBuilderTests` qua với `swift-system` được pin mà không link. Package, `ThirdParty/swift-subprocess` và bản port `LogShow` đã bỏ, chỉ giữ dòng ở ADR-0117 và roadmap.
+    - Chỗ khác: `ClientRegistrar`, `RestoreImages`, `SSHLaunchers` có thể chuyển sau; `SystemGit`, `SystemHostNetwork`, `SeedImage` chờ caller async (#207); `TarProcess` không lợi gì; `execv` của `osmates mcp`, `osmates ssh` và các script chạy bằng `swift` không chuyển được.
+    - Tìm thấy khi thiết kế: process con của `ImageChild` thừa hưởng SIGTERM bị ignore và signal mask của `osmatesd` (FX-127); pipe stdin của `TarProcess` không có `F_SETNOSIGPIPE` (FX-95, đã sửa).
   - `gix-ignore` 0.24.1 (cùng `gix-glob` 0.29.1) thay `gitignore.rs` của agent: giữ code tự viết (đo ngày 2026-11-03, ghi ở [ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 8).
     - Thứ tự ưu tiên các file ignore vẫn tự viết: bản thử bọc `List` và `Search` của crate trong `Rules` và `Matcher`, `workspace.rs` không đổi, crate chỉ parse byte agent đã tự đọc. Bản thử nằm trên nhánh tạm trong worktree, không push, đã bỏ.
     - Đo trên 190 vector của t3070-wildmatch (của git, lấy từ bản gitoxide mang theo dưới MIT OR Apache-2.0, commit `5c88568c`), có và không gấp hoa thường, 380 lần so: code tự viết lệch 15, `gix-glob` 0. Test hiện có qua trên cả hai; crate chỉ qua khi thêm newline cuối file như git, không thì mất rule cuối của file CRLF không có LF cuối.
@@ -2011,10 +2015,10 @@ Chung:
     - Xong khi: `make test` qua với `SBOMBuilderTests` chờ `@2.10.1`; `make build` ghi Sparkle 2.10.1 vào SBOM và framework trong app là 2.10.1. Cập nhật thật qua Sparkle kiểm bằng `updatesThroughSparkle` khi feed có bản phát hành.
   - Phần tự viết khác giữ nguyên: thư viện thay thế có license ngoài policy (GPL, LGPL, MPL), cần API private, hay thiếu tính năng đang dùng; MCP xem ở QA-11.
   - Xong khi: mỗi lần thử có số đo và quyết định ghi trong ADR của phần đó; phần đã đổi qua test của nó; Sparkle ở 2.10.1 và SBOM ghi đúng version.
-  - Đã làm: lần thử `objc2-core-foundation` ([ADR-0081](adr/0081-macos-accessibility-tree.md)) và `windows-service` ([ADR-0028](adr/0028-windows-guest-agent.md)), cả hai giữ phần tự viết; Sparkle 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5); lần thử `gix-ignore` ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 8), giữ matcher tự viết, nay trả lời như wildmatch của git; lần thử `tar` ([ADR-0045](adr/0045-clipboard.md)), giữ code tự viết.
+  - Đã làm: lần thử `objc2-core-foundation` ([ADR-0081](adr/0081-macos-accessibility-tree.md)) và `windows-service` ([ADR-0028](adr/0028-windows-guest-agent.md)), cả hai giữ phần tự viết; Sparkle 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5); lần thử `gix-ignore` ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 8), giữ matcher tự viết, nay trả lời như wildmatch của git; lần thử `tar` ([ADR-0045](adr/0045-clipboard.md)), giữ code tự viết; lần thử `swift-subprocess` ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md) điểm 5), bỏ ở bước 1 vì bốn file chạy lớn thêm 1.440.544 byte.
   - Đã kiểm: `SBOMBuilderTests` qua với `@2.10.1`; app của `make build` có `Sparkle.framework` 2.10.1 và SBOM ghi 2.10.1.
   - Lượt chạy nhóm 9: `IntegrationTests.Acknowledgments` qua trên bản build của main (6/6); `Sparkle.framework` và SBOM ở 2.10.1.
-  - Còn lại: lần thử `swift-subprocess`; bước `clipboard` với các tên mới từ guest chạy ở lượt chạy nhóm kế.
+  - Còn lại: bước `clipboard` với các tên mới từ guest chạy ở lượt chạy nhóm kế.
 - [ ] **QA-11** (P3, S) Xem lại MCP Swift SDK chính thức khi nó hỗ trợ protocol 2026-07-28 và tasks.
   - Hiện giữ `OSMatesMCP` tự viết: SDK chỉ tới 2025-11-25 và chưa có tasks ([ADR-0012](adr/0012-mcp-server.md), spike S5).
   - Mốc xem lại: một bản phát hành của SDK có 2026-07-28 và extension tasks.
@@ -2447,6 +2451,9 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
   - Vì sao: mọi snapshot không tự động đi qua `takeSnapshot(of:origin: .manual ...)` (`VirtualMachineSupervisor.swift`), ADR-0079 điểm 3 không bao giờ xóa snapshot `manual`, và mô tả `vm_snapshot` khuyên "Take one before changes you may want to undo." Ổ đầy là lỗi P0 đã gặp (FX-09, FX-37).
   - Đi cùng AG-24, đã có sàn 6 GiB cho origin `guest`.
   - Xong khi: unit test: một phiên agent chụp 8 snapshot thì còn 5 cái mới nhất cộng cái người đã Keep; lần chụp khi ổ dưới sàn bị từ chối kèm lý do; snapshot người chụp từ app và CLI vẫn là `manual`; digest `tools/list` của ADR-0102 cập nhật.
+- [ ] **FX-127** (P2, S) Process con của `ImageChild` (`--unpack-image`, `--read-windows-media`, `--import-machine`) thừa hưởng SIGTERM bị ignore của `osmatesd` (`TerminationSignal`) và signal mask của thread spawn nó, vì `ImageChild` không đặt `POSIX_SPAWN_SETSIGDEF` và `POSIX_SPAWN_SETSIGMASK`. `--read-windows-media` không cài nguồn SIGTERM riêng, nên hủy đọc ISO Windows trong `osmatesd` có lẽ chờ hết 5 giây rồi process con mới chết bởi SIGKILL (suy ra; test không thấy, vì process test không ignore SIGTERM).
+  - Thấy khi thiết kế QA-10. `TarProcess` đã đặt cả hai cờ; `swift-subprocess` cũng đặt, nhưng lần thử đã bỏ ở bước 1.
+  - Xong khi: `ImageChild` đặt `POSIX_SPAWN_SETSIGDEF` cho mọi signal và `POSIX_SPAWN_SETSIGMASK` với mask rỗng; một test chạy `ImageChild` từ process ignore SIGTERM và chặn nó trong mask, process con không có handler dừng ngay khi bị hủy, không chờ SIGKILL sau 5 giây; dòng sửa đổi ghi ở ADR-0117 điểm 5.
 
 ## 5. Chân trời
 
