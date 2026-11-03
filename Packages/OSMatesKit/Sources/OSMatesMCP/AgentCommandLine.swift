@@ -218,7 +218,9 @@ public enum AgentCommandLine {
     // `size` is WxH, as `vm resize` takes it.
     public static func resize(_ vm: String, size: String, scale: Int?) throws -> [String: JSONValue] {
         let parts = size.lowercased().split(separator: "x", omittingEmptySubsequences: false)
-        guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]) else {
+        guard parts.count == 2, parts.allSatisfy({ $0.isASCIIDigits() }), let width = Int(parts[0]),
+            let height = Int(parts[1])
+        else {
             throw Problem("\"\(size)\" is not a size such as 1920x1080.")
         }
         var arguments = machine(vm)

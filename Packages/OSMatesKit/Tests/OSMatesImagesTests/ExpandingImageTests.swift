@@ -228,4 +228,22 @@ import Testing
             #expect(descriptor.chain.map(\.file) == ["disk.hds"] && descriptor.blockSize == 128)
         }
     }
+
+    @Test func takesNoSignInANumber() throws {
+        let one = [ImportFixtures.XMLImage(guid: ImportFixtures.topGUID, file: "disk.hds")]
+        let plain = String(decoding: ImportFixtures.diskDescriptor(sectors: Self.sectors, images: one), as: UTF8.self)
+        #expect(try DiskDescriptorXML(Data(plain.utf8)).blockSize == 128)
+        let signed: [(String, String, ImportProblem)] = [
+            ("<Disk_size>\(Self.sectors)<", "<Disk_size>+\(Self.sectors)<", .malformed(.diskDescriptor)),
+            ("<Padding>0<", "<Padding>-0<", .unsupported(.paddedImage)),
+            ("<Start>0<", "<Start>-0<", .malformed(.diskDescriptor)),
+            ("<End>\(Self.sectors)<", "<End>+\(Self.sectors)<", .malformed(.diskDescriptor)),
+            ("<Blocksize>128<", "<Blocksize>+128<", .malformed(.diskDescriptor)),
+        ]
+        for (number, sign, problem) in signed {
+            let xml = plain.replacingOccurrences(of: number, with: sign)
+            #expect(xml != plain)
+            #expect(throws: problem, "\(sign)") { try DiskDescriptorXML(Data(xml.utf8)) }
+        }
+    }
 }

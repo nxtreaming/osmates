@@ -107,6 +107,20 @@ import Testing
         #expect(try Data(contentsOf: base.url) == disk)
     }
 
+    @Test func readsA416sCompleteLengthAsDigitsAlone() throws {
+        func length(_ range: String) throws -> UInt64? {
+            let response = try #require(
+                HTTPURLResponse(
+                    url: url("/disk.raw"), statusCode: 416, httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Range": range]))
+            return Download.completeLength(of: response)
+        }
+        #expect(try length("bytes */4096") == 4096)
+        for range in ["bytes */+4096", "bytes */-0", "bytes */"] {
+            #expect(try length(range) == nil, "\(range)")
+        }
+    }
+
     // A partial file longer than the image cannot be resumed: it is fetched again from the start.
     @Test func startsOverWhenTheServerRefusesTheRange() async throws {
         try FileManager.default.createDirectory(at: cache.directory, withIntermediateDirectories: true)

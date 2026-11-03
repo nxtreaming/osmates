@@ -241,7 +241,8 @@ final class Download: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         guard let range = response.value(forHTTPHeaderField: "Content-Range"), range.hasPrefix("bytes */") else {
             return nil
         }
-        return UInt64(range.dropFirst("bytes */".count))
+        let length = range.dropFirst("bytes */".count)
+        return length.isASCIIDigits() ? UInt64(length) : nil
     }
 
     private func restartIfResumed() {

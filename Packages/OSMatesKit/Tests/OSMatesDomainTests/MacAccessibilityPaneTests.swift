@@ -12,7 +12,10 @@ struct MacAccessibilityPaneTests {
     }
 
     @Test func noVersionNamesNoPane() {
-        for system in ["macOS", "macOS ", "macOS beta", "Debian GNU/Linux 13 (trixie)", "Windows 11", "27.2"] {
+        for system in [
+            "macOS", "macOS ", "macOS beta", "Debian GNU/Linux 13 (trixie)", "Windows 11", "27.2", "macOS +27.2",
+            "macOS -0",
+        ] {
             #expect(MacAccessibilityPane(operatingSystem: system) == nil, "\(system)")
         }
     }

@@ -104,8 +104,8 @@ public enum WindowsKeyboards {
     // An input language as InputLocale takes it: the LCID of a locale [MS-LCID] lists, in upper case.
     static func knownLanguageID(_ text: String) -> String? {
         let upper = text.uppercased()
-        guard upper.count == 4, upper.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-            let lcid = UInt16(upper, radix: 16), lcid != WindowsLocales.unassigned,
+        guard upper.isASCIIHex(count: 4, allowingUppercase: true), let lcid = UInt16(upper, radix: 16),
+            lcid != WindowsLocales.unassigned,
             WindowsLocales.tags.contains(where: { $0.lcid == lcid })
         else { return nil }
         return upper

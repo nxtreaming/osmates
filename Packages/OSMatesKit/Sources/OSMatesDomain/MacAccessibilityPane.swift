@@ -9,7 +9,8 @@ public enum MacAccessibilityPane: String, Codable, Hashable, Sendable {
     // From the system the guest agent names, "macOS 27.2"; nil for any other.
     public init?(operatingSystem: String) {
         guard operatingSystem.hasPrefix("macOS "),
-            let major = operatingSystem.dropFirst("macOS ".count).split(separator: ".").first.flatMap({ Int($0) })
+            let first = operatingSystem.dropFirst("macOS ".count).split(separator: ".").first, first.isASCIIDigits(),
+            let major = Int(first)
         else { return nil }
         self = major >= 27 ? .deviceControlAndDataAccess : .accessibility
     }

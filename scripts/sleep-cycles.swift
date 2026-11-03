@@ -407,7 +407,9 @@ final class GuestStream: @unchecked Sendable {
             let line = String(decoding: content, as: UTF8.self)
             let fields = line.split(separator: " ")
             buffer.removeSubrange(...end)
-            if fields.count == 3, let sequence = Int(fields[0]), let uptime = Double(fields[1]),
+            // Int(_:) also takes a sign, which the loop never prints.
+            if fields.count == 3, fields[0].utf8.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
+                let sequence = Int(fields[0]), let uptime = Double(fields[1]),
                 let utc = Double(fields[2])
             {
                 received.append(StreamLine(arrived: now, sequence: sequence, uptime: uptime, utc: utc))

@@ -1,4 +1,4 @@
-/// An IPv4 address stored in host byte order, encoded as dotted-quad text.
+// An IPv4 address stored in host byte order, encoded as dotted-quad text.
 public struct IPv4Address: Hashable, Sendable, Comparable {
     public let value: UInt32
 
@@ -11,7 +11,7 @@ public struct IPv4Address: Hashable, Sendable, Comparable {
         guard parts.count == 4 else { return nil }
         var value: UInt32 = 0
         for part in parts {
-            guard !part.isEmpty, part.count <= 3, part.allSatisfy(\.isASCII), let octet = UInt8(part) else {
+            guard part.count <= 3, part.isASCIIDigits(), let octet = UInt8(part) else {
                 return nil
             }
             // Reject leading zeros: "010" is octal in some parsers and decimal in others.
@@ -25,7 +25,7 @@ public struct IPv4Address: Hashable, Sendable, Comparable {
         [UInt8(value >> 24), UInt8(value >> 16 & 0xFF), UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF)]
     }
 
-    /// The netmask for a prefix length, e.g. 24 -> 255.255.255.0.
+    // The netmask for a prefix length, e.g. 24 -> 255.255.255.0.
     public static func mask(prefixLength: Int) -> IPv4Address {
         precondition((0...32).contains(prefixLength))
         return IPv4Address(prefixLength == 0 ? 0 : UInt32.max << (32 - prefixLength))

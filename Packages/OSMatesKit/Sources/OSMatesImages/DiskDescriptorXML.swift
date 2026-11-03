@@ -180,6 +180,7 @@ struct DiskDescriptorXML: Equatable {
             _ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?
         ) {
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = value.isASCIIDigits() ? UInt64(value) : nil
             let inside = Array(path.dropFirst())
             if inside.count >= 2, inside[0] == "Disk_Parameters", inside[1] == "Encryption", !value.isEmpty,
                 Self.guid(value) != DiskDescriptorXML.none
@@ -187,11 +188,11 @@ struct DiskDescriptorXML: Equatable {
                 encrypted = true
             }
             switch inside {
-            case ["Disk_Parameters", "Disk_size"]: diskSize = UInt64(value)
-            case ["Disk_Parameters", "Padding"]: padding = UInt64(value) ?? 1
-            case ["StorageData", "Storage", "Start"]: start = UInt64(value)
-            case ["StorageData", "Storage", "End"]: end = UInt64(value)
-            case ["StorageData", "Storage", "Blocksize"]: blockSize = UInt32(value)
+            case ["Disk_Parameters", "Disk_size"]: diskSize = number
+            case ["Disk_Parameters", "Padding"]: padding = number ?? 1
+            case ["StorageData", "Storage", "Start"]: start = number
+            case ["StorageData", "Storage", "End"]: end = number
+            case ["StorageData", "Storage", "Blocksize"]: blockSize = number.flatMap { UInt32(exactly: $0) }
             case ["StorageData", "Storage", "Image", "GUID"]: setImage { $0.guid = Self.guid(value) }
             case ["StorageData", "Storage", "Image", "Type"]: setImage { $0.type = value }
             case ["StorageData", "Storage", "Image", "File"]: setImage { $0.file = value }

@@ -1,4 +1,4 @@
-/// A 48-bit Ethernet address, encoded as lowercase colon-separated text such as `52:54:00:12:34:56`.
+// A 48-bit Ethernet address, encoded as lowercase colon-separated text such as `52:54:00:12:34:56`.
 public struct MACAddress: Hashable, Sendable {
     public let bytes: [UInt8]
 
@@ -12,7 +12,9 @@ public struct MACAddress: Hashable, Sendable {
         guard parts.count == 6 else { return nil }
         var bytes: [UInt8] = []
         for part in parts {
-            guard part.count == 2, let byte = UInt8(part, radix: 16) else { return nil }
+            guard part.isASCIIHex(count: 2, allowingUppercase: true), let byte = UInt8(part, radix: 16) else {
+                return nil
+            }
             bytes.append(byte)
         }
         self.bytes = bytes
@@ -22,7 +24,7 @@ public struct MACAddress: Hashable, Sendable {
         self.bytes = bytes
     }
 
-    /// A random unicast address with the locally administered bit set, as virtual network devices use.
+    // A random unicast address with the locally administered bit set, as virtual network devices use.
     public static func randomLocallyAdministered() -> MACAddress {
         var generator = SystemRandomNumberGenerator()
         return randomLocallyAdministered(using: &generator)

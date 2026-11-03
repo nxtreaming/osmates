@@ -83,7 +83,9 @@ public struct IPv4Subnet: Hashable, Sendable {
 
     public init?(_ text: some StringProtocol) {
         let parts = text.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 2, let address = IPv4Address(parts[0]), let prefixLength = Int(parts[1]) else {
+        guard parts.count == 2, let address = IPv4Address(parts[0]), parts[1].isASCIIDigits(),
+            let prefixLength = Int(parts[1])
+        else {
             return nil
         }
         self.init(address: address, prefixLength: prefixLength)

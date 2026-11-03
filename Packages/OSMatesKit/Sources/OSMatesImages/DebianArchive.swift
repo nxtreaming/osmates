@@ -48,9 +48,10 @@ enum DebianArchive {
         }
         var offset: UInt64 = 8
         while let header = try archive.read(upToCount: 60), header.count == 60 {
-            guard header.suffix(2) == Data("`\n".utf8),
-                let size = UInt64(String(decoding: header[48..<58], as: UTF8.self).trimmingCharacters(in: .whitespaces))
-            else { throw ImageError.invalidArchive("a malformed ar member header") }
+            let digits = String(decoding: header[48..<58], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            guard header.suffix(2) == Data("`\n".utf8), digits.isASCIIDigits(), let size = UInt64(digits) else {
+                throw ImageError.invalidArchive("a malformed ar member header")
+            }
             let memberName = String(decoding: header[0..<16], as: UTF8.self).trimmingCharacters(in: .whitespaces)
             offset += 60
             if memberName == name || memberName == name + "/" {

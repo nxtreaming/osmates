@@ -36,6 +36,20 @@ import Testing
         #expect(read.cid == 0x12AB && read.createType == "monolithicSparse" && read.extents.count == 1)
     }
 
+    @Test func takesNoSignInAnIDOrANumber() throws {
+        let type = "createType=\"monolithicFlat\""
+        for lines in [
+            ["parentCID=+ffffffff", "RW 8 FLAT \"x\" 0"], ["parentCID=-0", "RW 8 FLAT \"x\" 0"], ["RW +8 FLAT \"x\" 0"],
+            ["RW 8 FLAT \"x\" +4"], ["RW 8 FLAT \"x\" -0"],
+        ] {
+            #expect(throws: ImportProblem.malformed(.vmdkDescriptor), "\(lines)") { try descriptor([type] + lines) }
+        }
+        #expect(try descriptor([type, "CID=000000012ab", "RW 8 FLAT \"x\" 0"]).cid == 0x12AB)
+        for cid in ["+fffffffe", "-0"] {
+            #expect(try descriptor([type, "CID=\(cid)", "RW 8 FLAT \"x\" 0"]).cid == nil, "\(cid)")
+        }
+    }
+
     @Test func notesEncryptionLines() throws {
         let read = try descriptor([
             "createType=\"monolithicSparse\"", "RW 8 SPARSE \"x.vmdk\"", "encryption.keySafe = \"key/list\"",
@@ -135,6 +149,23 @@ import Testing
         }
         let zeros = try VMXFile(ImportFixtures.vmx(uuidBIOS: "00 00 00 00 00 00 00 00-00 00 00 00 00 00 00 00"))
         #expect(zeros.systemUUID == nil)
+    }
+
+    @Test func takesNoSignInANumberAnEscapeOrADevice() throws {
+        for uuid in [
+            "+2 38 d4 b6 00 90 3e 75-94 06 b3 10 ea fa 2b 1e", "42 38 d4 b6 00 90 3e 75-94 06 b3 10 ea fa 2b -0",
+        ] {
+            #expect(throws: ImportProblem.malformed(.vmxFile)) { try VMXFile(ImportFixtures.vmx(uuidBIOS: uuid)) }
+        }
+        let vmx = try VMXFile(Data("displayName = \"A|+2B|-0\"\nnumvcpus = \"+6\"\nmemsize = \"+8192\"\n".utf8))
+        #expect(vmx.displayName == "A|+2B|-0" && vmx.cpuCount == nil && vmx.memorySize == nil)
+        let signed = try VMXFile(
+            ImportFixtures.vmx(disks: [
+                .init("nvme0:0", "boot.vmdk"), .init("sata+0:1", "bus.vmdk"), .init("sata0:-0", "unit.vmdk"),
+            ]))
+        #expect(signed.disks.map(\.file) == ["boot.vmdk"])
+        let address = try VMXFile(ImportFixtures.vmx(macAddress: "+0:50:56:00:00:01"))
+        #expect(address.macAddress == nil)
     }
 }
 

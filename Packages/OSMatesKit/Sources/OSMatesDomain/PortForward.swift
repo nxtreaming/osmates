@@ -109,9 +109,8 @@ public struct PortForward: Codable, Hashable, Sendable {
         // `8080`, `8080/tcp` or `15353/udp`.
         public init(parsing text: String) throws(PortForwardError) {
             let (rest, transport) = try PortForward.transport(of: text)
-            guard let port = UInt16(rest), port > 0 else {
-                throw Int(rest) == nil || rest.isEmpty ? .malformedKey(text) : .invalidPort(rest)
-            }
+            guard rest.isASCIIDigits() else { throw .malformedKey(text) }
+            guard let port = UInt16(rest), port > 0 else { throw .invalidPort(rest) }
             self.init(transport: transport, hostPort: port)
         }
 
@@ -193,7 +192,7 @@ public struct PortForward: Codable, Hashable, Sendable {
     }
 
     private static func port(_ text: Substring, in whole: String) throws(PortForwardError) -> UInt16 {
-        guard !text.isEmpty, text.allSatisfy(\.isASCII), text.allSatisfy(\.isNumber) else { throw .malformed(whole) }
+        guard text.isASCIIDigits() else { throw .malformed(whole) }
         guard let port = UInt16(text), port > 0 else { throw .invalidPort(String(text)) }
         return port
     }

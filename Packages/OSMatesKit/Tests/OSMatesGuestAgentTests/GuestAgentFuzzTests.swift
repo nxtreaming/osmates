@@ -534,6 +534,22 @@ enum AgentRepliesFuzz {
                             ])
                     ])),
             FuzzSeed(
+                "info-signed-addresses",
+                program(
+                    .info,
+                    [
+                        result(
+                            2,
+                            [
+                                "hostname": "debian", "operatingSystem": "Debian GNU/Linux 13", "kernel": "6.12.48",
+                                "addresses": [
+                                    ["interface": "enp0s1", "address": "+192.168.64.5"],
+                                    ["interface": "enp0s1", "address": "192.168.64.-0"],
+                                ],
+                                "sharesRoot": "/mnt/osmates", "time": ["seconds": 1_790_000_000, "nanoseconds": 5],
+                            ])
+                    ])),
+            FuzzSeed(
                 "files",
                 program(
                     .files,

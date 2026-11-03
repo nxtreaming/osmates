@@ -17,6 +17,7 @@ extension GuestAgentClientTests {
                 ["interface": "eth0", "address": "FE80::0001"], ["interface": "eth0", "address": "osmcanary"],
                 ["interface": "eth0", "address": "fe80::1\u{0}osmcanary"],
                 ["interface": "eth0", "address": "10.0.0.3\u{0}osmcanary"],
+                ["interface": "eth0", "address": "+10.0.0.4"], ["interface": "eth0", "address": "10.0.0.-0"],
             ] + (1...100).map { ["interface": "eth\($0)", "address": "10.1.0.\($0)"] }
         let json = try JSONSerialization.data(withJSONObject: [
             "hostname": big, "operatingSystem": "Tiếng Việt " + small, "kernel": small, "addresses": addresses,

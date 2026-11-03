@@ -43,15 +43,16 @@ import Testing
         #expect(DebianArchive.package(named: "qemu-efi-arm", in: text) == nil)
     }
 
-    @Test func findsAMemberOfAnArArchive() throws {
-        func header(_ name: String, size: Int) -> Data {
-            func field(_ text: String, _ width: Int) -> String {
-                text.padding(toLength: width, withPad: " ", startingAt: 0)
-            }
-            return Data(
-                (field(name, 16) + field("0", 12) + field("0", 6) + field("0", 6) + field("100644", 8)
-                    + field(String(size), 10) + "`\n").utf8)
+    func header(_ name: String, size: some CustomStringConvertible) -> Data {
+        func field(_ text: String, _ width: Int) -> String {
+            text.padding(toLength: width, withPad: " ", startingAt: 0)
         }
+        return Data(
+            (field(name, 16) + field("0", 12) + field("0", 6) + field("0", 6) + field("100644", 8)
+                + field(size.description, 10) + "`\n").utf8)
+    }
+
+    @Test func findsAMemberOfAnArArchive() throws {
         var archive = Data("!<arch>\n".utf8)
         archive += header("debian-binary", size: 4) + Data("2.0\n".utf8)
         archive += header("control.tar.xz", size: 3) + Data("abc".utf8) + Data("\n".utf8)
@@ -69,6 +70,19 @@ import Testing
         try handle.seek(toOffset: 0)
         #expect(throws: ImageError.memberMissing("control.tar.gz")) {
             try DebianArchive.member(named: "control.tar.gz", in: handle)
+        }
+    }
+
+    @Test func readsAMemberSizeOfDigitsAlone() throws {
+        for size in ["+5", "-0"] {
+            let file = FileManager.default.temporaryDirectory.appending(path: "osmates-ar-\(UUID().uuidString)")
+            try (Data("!<arch>\n".utf8) + header("data.tar.xz", size: size) + Data("hello".utf8)).write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            #expect(throws: ImageError.invalidArchive("a malformed ar member header"), "\(size)") {
+                try DebianArchive.member(named: "data.tar.xz", in: handle)
+            }
         }
     }
 }

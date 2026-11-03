@@ -70,6 +70,15 @@
   tunnels, guest programs and guest calls, the clipboard's, a file's and the workspace stream's digests, a layout's
   HKL, a stop code, a test's USB IDs, and the digits of an escape a cut keeps whole. Each parser keeps its case rule.
   `guest-data`'s oracle takes the same rule and gains the seed `fullwidth-escapes`.
+  Point 9 is amended on 2026-11-03 (roadmap FX-125): a number in text from outside is ASCII digits without a sign,
+  checked through `isASCIIHex` or `isASCIIDigits(radix:)` before `init?(_:radix:)`, which takes a leading `+` or `-`,
+  and `-0` as zero for an unsigned type: a MAC address, an IPv4 address and a subnet's prefix, a port forward's key,
+  the macOS version the agent names, the seq of an audit file's name and of a logged head, an input language's LCID,
+  the escapes of a client's YAML and TOML, a VMX file's UUID, `|XX` escapes, CPUs, memory and devices, a VMDK
+  descriptor's CIDs and extents, a DiskDescriptor.xml's numbers, a tar's number fields, an ar member's size, a 416's
+  `Content-Range`, `vm_write_file`'s mode, the size of `osmates agent resize`, the time in a report outbox's file name
+  and the reports endpoint's `Retry-After`. A YAML number keeps its one sign. `agent-replies`, `vmdk`,
+  `expanding-disk`, `machine-bundle` and `tar` gain a seed with a sign.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
@@ -319,6 +328,23 @@
     `GuestAgentClientTests.aDigestInFullwidthDigitsClosesTheConnection` and
     `DeviceIdentifiersTests.serialPortTakesATestsIDs` refuse fullwidth digits; `guest-data`'s seed `fullwidth-escapes`,
     on which the old oracle traps.
+  - Point 9's note of 2026-11-03 (FX-125): `ASCIIHexTests`, `IPv4AddressTests.rejectsMalformedText`,
+    `MACAddressTests.rejectsMalformedText`, `NetworkSpecTests.refusesASubnetWithoutDigitsAfterItsSlash`,
+    `PortForwardTests.parsesKeys` and `refusesPortsOutOfRangeAndMalformedText`,
+    `MacAccessibilityPaneTests.noVersionNamesNoPane`, `AuditChainTests.readsSeqsOfNamesAndHeadsAsDigitsOnly`,
+    `WindowsKeyboardsTests.refusesMalformedLists`, `WindowsScreenTests.findsNothingWithoutAStopCodeLine`,
+    `DeviceIdentifiersTests.serialPortTakesATestsIDs`,
+    `YAMLDocumentTests.takesHexDigitsAloneInAnEscapeAndOneSignBeforeANumber`,
+    `TOMLDocumentTests.readsAnEscapeOnlyFromHexDigits`, `VMXFileTests.takesNoSignInANumberAnEscapeOrADevice`,
+    `VMDKDescriptorTests.takesNoSignInAnIDOrANumber`, `ExpandingImageTests.takesNoSignInANumber`,
+    `TarReaderTests.readsOctalDigitsAloneInANumberField`, `DebianArchiveTests.readsAMemberSizeOfDigitsAlone`,
+    `ImageDownloadTests.readsA416sCompleteLengthAsDigitsAlone`, `VirtualMachineToolboxTests.refusesAModeThatIsNotOctal`,
+    `AgentCommandLineTests.theCommandLineRefusesWhatNoToolTakes`, `FileReportOutboxTests.takesNoSignInANamesTime`,
+    `URLSessionReportTransportTests.mapsEveryStatus` and `GuestAgentClientTests.cutsWhatGuestInfoNames`; the seeds
+    `info-signed-addresses`, `signed-numbers`, `chain-xml-signed`, `vmx-signed-numbers` and `signed-checksum`. Against
+    the parsers before the note, 19 of these 23 parser tests fail; the stop code's, the USB IDs', the LCID's and
+    `PortForward(parsing:)`'s refused a sign already. `make fuzz FUZZ_SECONDS=60` on `agent-replies`, `vmdk`,
+    `expanding-disk`, `machine-bundle`, `tar` and `mcp-messages` found nothing.
 
 ## Context
 

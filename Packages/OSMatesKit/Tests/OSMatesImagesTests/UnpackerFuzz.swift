@@ -100,13 +100,20 @@ enum TarFuzz {
         name: "tar", maximumSize: 1024, testMutations: 5000,
         words: [0, 1, 512, 0o777, 0x7FFF_FFFF],
         tokens: ["ustar\u{0}00", "ustar  \u{0}", "GNU.sparse", "disk.raw", "S", "0"].map { Array($0.utf8) },
-        seeds: [FuzzSeed("sparse", [])]
+        seeds: seeds
     ) { bytes in
         var input = FuzzInput(bytes)
         var tar = tar
         input.patch(&tar, regions: [0..<1024])
         guard let xz = try? SyntheticImages.xz(Data(tar)) else { fatalError("tar: the tar did not compress") }
         UnpackerFuzz.unpack([UInt8](xz))
+    }
+
+    // The tar whole, and with a plus for its checksum's leading zero, which leaves the sum as it was.
+    static var seeds: [FuzzSeed] {
+        var signed = FuzzProgram()
+        signed.patch(region: 0, of: 1, offset: 148, Array("+".utf8))
+        return [FuzzSeed("sparse", []), FuzzSeed("signed-checksum", signed.bytes)]
     }
 }
 

@@ -79,9 +79,10 @@ struct VMDKDescriptor: Equatable {
             let value = Self.unquoted(text[text.index(after: equals)...].trimmingCharacters(in: .whitespaces))
             switch key {
             case "createtype": createType = value
-            case "cid": cid = UInt32(value, radix: 16)
+            case "cid": cid = value.isASCIIHex(count: 1..., allowingUppercase: true) ? UInt32(value, radix: 16) : nil
             case "parentcid":
-                guard let parsed = UInt32(value, radix: 16) else { throw .malformed(.vmdkDescriptor) }
+                guard value.isASCIIHex(count: 1..., allowingUppercase: true), let parsed = UInt32(value, radix: 16)
+                else { throw .malformed(.vmdkDescriptor) }
                 parentCID = parsed
             case "parentfilenamehint": parentHint = value.isEmpty ? nil : value
             default:
@@ -123,7 +124,9 @@ struct VMDKDescriptor: Equatable {
         let words = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
         guard let access = words.first, ["RW", "RDONLY", "NOACCESS"].contains(access) else { return nil }
         guard access != "NOACCESS" else { throw .unsupported(.noAccessExtent) }
-        guard words.count >= 3, let sectors = UInt64(words[1]), sectors > 0, sectors <= 1 << 32 else {
+        guard words.count >= 3, words[1].isASCIIDigits(), let sectors = UInt64(words[1]), sectors > 0,
+            sectors <= 1 << 32
+        else {
             throw .malformed(.vmdkDescriptor)
         }
         let typeName = String(words[2])
@@ -146,7 +149,9 @@ struct VMDKDescriptor: Equatable {
         guard !file.isEmpty else { throw .malformed(.vmdkDescriptor) }
         var offset: UInt64 = 0
         if !tail.isEmpty {
-            guard type != .sparse, let parsed = UInt64(tail) else { throw .malformed(.vmdkDescriptor) }
+            guard type != .sparse, tail.isASCIIDigits(), let parsed = UInt64(tail) else {
+                throw .malformed(.vmdkDescriptor)
+            }
             offset = parsed
         }
         return Extent(sectors: sectors, type: type, file: file, offset: offset)
