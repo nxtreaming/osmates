@@ -1196,6 +1196,31 @@
       ],
       "type": "object"
     },
+    "MachineMemory": {
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/MemoryBudget"
+        },
+        "footprint": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "isOverBudget": {
+          "type": "boolean"
+        },
+        "peak": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "budget",
+        "footprint",
+        "isOverBudget",
+        "peak"
+      ],
+      "type": "object"
+    },
     "MachineOrigin": {
       "properties": {
         "machine": {
@@ -1267,6 +1292,32 @@
       "required": [
         "bundle",
         "snapshots"
+      ],
+      "type": "object"
+    },
+    "MemoryBudget": {
+      "properties": {
+        "allowance": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "guestMemory": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allowance",
+        "bytes",
+        "engine",
+        "guestMemory"
       ],
       "type": "object"
     },
@@ -2241,6 +2292,13 @@
         "withoutNetwork"
       ],
       "type": "object"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
     },
     "VirtualMachineID": {
       "format": "uuid",
@@ -3495,6 +3553,9 @@
     },
     "guestRequests": {
       "type": "boolean"
+    },
+    "memory": {
+      "$ref": "#/$defs/MachineMemory"
     },
     "rosetta": {
       "properties": {

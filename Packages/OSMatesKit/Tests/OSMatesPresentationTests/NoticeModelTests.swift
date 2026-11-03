@@ -152,6 +152,29 @@ import Testing
         try await until { center.posted == [.room, Self.diffID, .login(Self.machine)] }
     }
 
+    // The machine's window shows no figure, so the warning posts even with it in front (ADR-0149).
+    @Test func postsAMemoryNoticeWithTheMachinesWindowInFront() async throws {
+        looks.appIsActive = true
+        looks.frontmost = 77
+        let model = makeModel()
+        let running = Task { await model.run() }
+        defer { running.cancel() }
+        let budget = MemoryBudget(
+            for: VirtualMachineSpec(
+                name: "dev", cpuCount: 1, memorySize: 4 << 30,
+                boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: ""))))
+        let memory = Self.notice(
+            6,
+            .overMemoryBudget(
+                machine: Self.machine, name: "dev",
+                memory: MachineMemory(footprint: 600 << 20, peak: 600 << 20, budget: budget, isOverBudget: true)),
+            id: .memory(Self.machine))
+
+        await service.add([memory])
+        try await until { center.posted == [.memory(Self.machine)] }
+        #expect(center.skipped.isEmpty)
+    }
+
     @Test func aSkippedNoticeIsNeverPostedLater() async throws {
         looks.appIsActive = true
         let model = makeModel()

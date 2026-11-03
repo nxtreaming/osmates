@@ -160,7 +160,7 @@ public final class NoticeModel {
             context.appIsActive()
         case .notResponding(_, _, _, let worker):
             worker != nil && context.frontmostProcess() == worker
-        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin:
+        case .roomRunningLow, .pausedForRoom, .diffTaken, .notStartedAtLogin, .overMemoryBudget:
             false
         }
     }

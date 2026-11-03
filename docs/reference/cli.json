@@ -1236,7 +1236,7 @@
             ]
           },
           {
-            "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take and how busy an engine machine is.",
+            "abstract": "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take, how busy an engine machine is and how much memory OSMates takes for it.",
             "arguments": [
               {
                 "abstract": "The machine's name or identifier.",

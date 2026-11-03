@@ -63,6 +63,7 @@ public actor Notices: MachineEventSink, NoticeService {
     private var lastAlerts: [String: ContinuousClock.Instant] = [:]
     private var creations: [VirtualMachineID: Creation] = [:]
     private var hangs: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>)] = [:]
+    private var memoryOvers: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>?)] = [:]
     private var machines: [VirtualMachineID: NoticeMachine] = [:]
     private var states: [VirtualMachineID: VirtualMachineState] = [:]
     private var pausedForRoom: [VirtualMachineID: PauseReason] = [:]
@@ -102,11 +103,14 @@ public actor Notices: MachineEventSink, NoticeService {
         for await event in events {
             await take(event)
         }
-        // Cancelled: the room check and the hang waits go with it.
+        // Cancelled: the room check, the hang waits and the memory waits go with it.
         roomCheck?.cancel()
         roomCheck = nil
         for id in Array(hangs.keys) {
             disarm(id)
+        }
+        for id in Array(memoryOvers.keys) {
+            dropMemoryOver(id)
         }
     }
 
@@ -125,7 +129,8 @@ public actor Notices: MachineEventSink, NoticeService {
         case .deleted:
             creations[id] = nil
             disarm(id)
-            for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id)] {
+            dropMemoryOver(id)
+            for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id), .memory(id)] {
                 withdraw(notice)
             }
         case .guestUnresponsive:
@@ -145,6 +150,10 @@ public actor Notices: MachineEventSink, NoticeService {
                 disarm(id)
                 withdraw(.hang(id))
             }
+            if state != .running, state != .paused {
+                dropMemoryOver(id)
+                withdraw(.memory(id))
+            }
             // An installation's worker that rejoined this osmatesd.
             creations[id]?.ran = true
             if states[id] != state || state == .paused {
@@ -154,6 +163,11 @@ public actor Notices: MachineEventSink, NoticeService {
         // The round reads a machine's state before it announces, so the machine may run by now.
         case .notStartedAtLogin(let explanation) where states[id] != .running && states[id] != .paused:
             publish(.login(id), .notStartedAtLogin(machine: id, name: event.name, explanation: explanation))
+        case .memoryOverBudget(let memory):
+            await overMemoryBudget(id, memory)
+        case .memoryWithinBudget:
+            dropMemoryOver(id)
+            withdraw(.memory(id))
         case .workspaceDiffTaken(let path, let changes, let returnPaths, true):
             publish(
                 .diff(event.sequence, startedAt: startedAt),
@@ -195,6 +209,52 @@ public actor Notices: MachineEventSink, NoticeService {
         publish(
             .creation(event.machine),
             .creationStopped(machine: event.machine, name: event.name, explanation: explanation))
+    }
+
+    // MARK: - Memory
+
+    // An agent's machine tells too: the Mac's memory is the person's (ADR-0149).
+    private func overMemoryBudget(_ id: VirtualMachineID, _ memory: MachineMemory) async {
+        dropMemoryOver(id)
+        guard notices[.memory(id)].map(\.isWithdrawn) ?? true else { return }
+        let token = UUID()
+        memoryOvers[id] = (token, nil)
+        await tellMemory(id, token, memory)
+    }
+
+    // Within half an hour of the last memory alert the over waits out the rest, as a hang does.
+    private func tellMemory(_ id: VirtualMachineID, _ token: UUID, _ memory: MachineMemory) async {
+        await readMachines()
+        guard memoryOvers[id]?.token == token else { return }
+        guard let machine = machines[id], !machine.isInstalling, machine.state == .running || machine.state == .paused
+        else {
+            memoryOvers[id] = nil
+            return
+        }
+        let rest = quiet(for: [NoticeID.memory(id).rawValue])
+        guard rest <= .zero else {
+            memoryOvers[id] = (token, memoryWait(rest, id, token, memory))
+            return
+        }
+        memoryOvers[id] = nil
+        publish(.memory(id), .overMemoryBudget(machine: id, name: machine.name, memory: memory))
+    }
+
+    private func memoryWait(_ wait: Duration, _ id: VirtualMachineID, _ token: UUID, _ memory: MachineMemory)
+        -> Task<Void, Never>
+    {
+        Task {
+            do {
+                try await Task.sleep(for: wait, clock: SuspendingClock())
+            } catch {
+                return
+            }
+            await self.tellMemory(id, token, memory)
+        }
+    }
+
+    private func dropMemoryOver(_ id: VirtualMachineID) {
+        memoryOvers.removeValue(forKey: id)?.wait?.cancel()
     }
 
     // MARK: - Not responding

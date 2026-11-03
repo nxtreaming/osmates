@@ -201,8 +201,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract:
                 "Describe a machine: its state, system, guest agent, addresses, whether macOS lets the agent use "
-                + "accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take "
-                + "and how busy an engine machine is.")
+                + "accessibility features, screen, snapshots, the space its disk, its bundle and each snapshot take, "
+                + "how busy an engine machine is and how much memory OSMates takes for it.")
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
@@ -216,8 +216,11 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 return
             }
             print(VirtualMachineToolbox.describe(info, namesMacDevices: true))
-            // The failure's own steps, as its error printed them (ADR-0104).
+            // The failure's own steps (ADR-0104), then the stop that gives the memory back (ADR-0149).
             for line in info.status.lastFailure.map(CommandLineRecovery.actionLines(for:)) ?? [] {
+                print(line)
+            }
+            for line in CommandLineRecovery.actionLines(for: info.memory?.actions(for: info.status.name) ?? []) {
                 print(line)
             }
         }

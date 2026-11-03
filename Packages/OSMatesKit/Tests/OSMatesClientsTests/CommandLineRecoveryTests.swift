@@ -7,6 +7,18 @@ import Testing
 
 // ADR-0104: the command line prints the explanation, a line per action, and exits by its kind.
 @Suite struct CommandLineRecoveryTests {
+    // `vm info`'s line for a machine over its memory budget, with no failure around it (ADR-0149).
+    @Test func linesForActions() {
+        #expect(
+            CommandLineRecovery.actionLines(for: [.shutDown(machine: "win")]) == [
+                "To shut down win: osmates vm stop win"
+            ])
+        #expect(
+            CommandLineRecovery.actionLines(for: [.shutDown(machine: "my win")])
+                == ["To shut down my win: osmates vm stop 'my win'"])
+        #expect(CommandLineRecovery.actionLines(for: []).isEmpty)
+    }
+
     @Test func aThirdMacOSMachineSaysWhichTwoRunAndHowToWait() {
         let lines = CommandLineRecovery.lines(
             for: ServiceError.macOSMachineLimit(

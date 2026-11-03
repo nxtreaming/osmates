@@ -178,6 +178,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .shares(try await control.shares())
         case .activity:
             return .activity(try await control.activity())
+        case .memory:
+            return .memory(try await control.memory())
         case .remountShares:
             return .shareMount(try await control.remountShares())
         case .pause:

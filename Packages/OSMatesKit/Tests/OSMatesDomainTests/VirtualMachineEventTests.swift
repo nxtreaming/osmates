@@ -19,7 +19,8 @@ import Testing
         let left: [VirtualMachineEvent.Kind] = [
             .agentConnected(agent: "1.0"), .loginScreen, .signedIn(user: "dat"), .locked, .snapshotsChanged,
             .settingsChanged, .diskCounted(extents: 3), .forwardRefused(forward: "8080", reason: "x"),
-            .sharesMounted(root: "/mnt", remounted: false), .agentLost,
+            .sharesMounted(root: "/mnt", remounted: false), .agentLost, .memoryOverBudget(Self.overMemory),
+            .memoryWithinBudget(Self.backMemory),
         ]
         for kind in left {
             #expect(kind.audited == nil, "\(kind)")
@@ -32,6 +33,22 @@ import Testing
         #expect(VirtualMachineEvent.Kind.controlEnded(holder: "c", reason: .released).audited?.op == "controlEnded")
         let network = VirtualMachineEvent.Kind.networkChanged(.isolated(reason: "no route")).audited
         #expect(network?.op == "networkChanged" && network?.detail["network"] == "no internet: no route")
+    }
+
+    static let overMemory = MachineMemory(
+        footprint: 600 << 20, peak: 600 << 20, budget: MachineMemoryTests.virtualization, isOverBudget: true)
+    static let backMemory = MachineMemory(
+        footprint: 100 << 20, peak: 600 << 20, budget: MachineMemoryTests.virtualization, isOverBudget: false)
+
+    // ADR-0149: the worker's memory events say what MachineMemory says, and recordings leave them out.
+    @Test(arguments: [MachineMemoryTests.engine, MachineMemoryTests.virtualization])
+    func memoryEvents(_ budget: MemoryBudget) {
+        let over = MachineMemory(
+            footprint: budget.bytes + (100 << 20), peak: budget.bytes + (100 << 20), budget: budget, isOverBudget: true)
+        let back = MachineMemory(footprint: 100 << 20, peak: over.peak, budget: budget, isOverBudget: false)
+        let kinds: [VirtualMachineEvent.Kind] = [.memoryOverBudget(over), .memoryWithinBudget(back)]
+        #expect(kinds.map(\.description) == [over.eventText, back.eventText])
+        #expect(kinds.allSatisfy { $0.audited == nil && !$0.concernsRecordings })
     }
 
     // ADR-0111: the worker's answer to whether it can suspend the machine now reaches osmatesd's listing.

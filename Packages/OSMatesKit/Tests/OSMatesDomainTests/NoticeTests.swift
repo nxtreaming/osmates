@@ -165,6 +165,22 @@ import Testing
         #expect(notice(.notStartedAtLogin(machine: Self.machine, name: "dev", explanation: deleting)).actions.isEmpty)
     }
 
+    static let overMemory = MachineMemory(
+        footprint: (7 << 30) + (200 << 20), peak: (7 << 30) + (300 << 20),
+        budget: MemoryBudget(for: MachineMemoryTests.spec(.hypervisor, memory: 6 << 30)), isOverBudget: true)
+
+    // Machine's thread, no sound or button, gone once back within budget (ADR-0149).
+    @Test func wordsAMachineOverItsMemoryBudget() {
+        let id = NoticeID.memory(Self.machine)
+        let memory = notice(.overMemoryBudget(machine: Self.machine, name: "win", memory: Self.overMemory), id: id)
+        #expect(id.rawValue == "memory-\(Self.machine)" && id.isWithdrawable && memory.isWithdrawable)
+        #expect(memory.thread == "machine-\(Self.machine)" && memory.machine == Self.machine)
+        #expect(memory.title == "win Uses Too Much Memory")
+        #expect(memory.body == Self.overMemory.noticeBody)
+        #expect(memory.body.hasSuffix(". Shut it down and start it again to give the memory back."))
+        #expect(!memory.makesSound && memory.actions.isEmpty && memory.category == "notice")
+    }
+
     @Test func onlyTheVolumeMakesASound() {
         #expect(notice(.roomRunningLow(volume: "V", free: 1), id: .room).makesSound)
         #expect(notice(.pausedForRoom(volume: "V", names: ["a"], full: true, resumesAt: nil), id: .room).makesSound)
@@ -198,6 +214,7 @@ import Testing
             machine: machine, name: "d",
             explanation: Explanation(problem: "p", actions: [.start(machine: "d", withoutNetwork: false, queue: false)])
         ),
+        .overMemoryBudget(machine: machine, name: "win", memory: overMemory),
     ])
     func roundTrips(_ subject: NoticeSubject) throws {
         let notice = Notice(

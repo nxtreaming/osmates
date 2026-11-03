@@ -1249,6 +1249,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     try await control.activity()
                 }
             }
+            info.memory = try? await answered(by: id, call: "the memory", within: quick) { try await control.memory() }
             do {
                 info.clipboard = try await answered(by: id, call: "the clipboard's status", within: quick) {
                     try await control.clipboardStatus()
