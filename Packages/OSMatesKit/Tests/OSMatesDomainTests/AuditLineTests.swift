@@ -112,6 +112,17 @@ import Testing
         #expect(actor.session == nil && actor.client == "500@1790000000")
     }
 
+    // Remote's helper is its kind alone, in the trail and in `osmates audit show` (ADR-0093 point 4).
+    @Test func remotesHelperIsItsKindAlone() throws {
+        let record = AuditRecord(
+            seq: 7, time: "2026-11-03T07:03:12.345Z", type: .call, by: AuditActor(kind: .remote), op: "status",
+            prev: AuditLine.genesis)
+        let (line, _) = try AuditLine.encode(record)
+        #expect(String(decoding: line, as: UTF8.self).hasPrefix(#"{"by":{"kind":"remote"},"detail":{},"op":"status","#))
+        #expect(try AuditLine.parse(line.dropLast()).get().record == record)
+        #expect(record.description == "2026-11-03T07:03:12.345Z #7 call remote status")
+    }
+
     @Test func namesACommandsClientButNotTerminal() {
         let process = MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 1_790_000_000))
         let claude = AgentClient(key: "k", kind: .team, name: "claude\u{202E}code", organization: "Anthropic PBC")

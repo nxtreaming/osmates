@@ -55,6 +55,7 @@ enum ActivityText {
         case .guest:
             return actor.client.map { String(localized: "A program in the machine, as “\($0)”") }
                 ?? String(localized: "A program in the machine")
+        case .remote: return String(localized: "OSMates Remote")
         }
     }
 

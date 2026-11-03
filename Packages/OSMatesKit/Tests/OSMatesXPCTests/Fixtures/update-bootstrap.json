@@ -8,13 +8,15 @@
       "app": "com.osmates.OSMates.Daemon.app",
       "commandLine": "com.osmates.OSMates.Daemon.cli",
       "worker": "com.osmates.OSMates.Daemon.worker",
-      "login": "com.osmates.OSMates.Daemon.login"
+      "login": "com.osmates.OSMates.Daemon.login",
+      "remote": "com.osmates.OSMates.Daemon.remote"
     },
     "signingIdentifiers": {
       "app": "com.osmates.OSMates",
       "commandLine": "com.osmates.OSMates.CLI",
       "worker": "com.osmates.OSMates.Worker",
       "login": "com.osmates.OSMates.Daemon",
+      "remote": "com.osmates.OSMates.Remote",
       "daemon": "com.osmates.OSMates.Daemon"
     }
   },
@@ -23,6 +25,11 @@
     "label": "com.osmates.OSMates.Login",
     "bundleProgram": "Contents/Helpers/osmatesd",
     "programArguments": ["osmatesd", "--login"]
+  },
+  "remoteAgent": {
+    "plist": "com.osmates.OSMates.Remote.plist",
+    "label": "com.osmates.OSMates.Remote",
+    "bundleProgram": "Contents/Helpers/osmates-remoted"
   },
   "envelope": {
     "build": "build",

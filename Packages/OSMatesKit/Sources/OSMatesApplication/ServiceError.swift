@@ -188,6 +188,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineInUse(String, holder: WorkerLock)
     // An agent's request that the audit trail cannot record, and why (ADR-0098 point 7).
     case auditUnavailable(String)
+    // Remote's helper cannot serve, and why; until it ships, osmatesd's `.remote` service answers every request with it
+    // (ADR-0093 point 4).
+    case remoteUnavailable(String)
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
@@ -773,6 +776,8 @@ extension ServiceError: CustomStringConvertible {
             Self.said(
                 "osmatesd cannot record this in its audit trail (\(reason)), so agents' requests are refused until it "
                     + "can.")
+        case .remoteUnavailable(let reason):
+            Self.said("Remote is unavailable: \(reason).")
         case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):

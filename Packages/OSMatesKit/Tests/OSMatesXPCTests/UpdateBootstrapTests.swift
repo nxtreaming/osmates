@@ -23,11 +23,11 @@ import XPC
         path.reduce(fixture) { object, key in object[key] as? [String: Any] ?? [:] }
     }
 
-    // A LaunchAgent's property list as the app carries it, from the repository.
-    static func plist(_ name: String) -> [String: Any] {
+    // A LaunchAgent's property list as the app carries it, from its target's folder in the repository.
+    static func plist(_ name: String, in folder: String = "OSMatesDaemon") -> [String: Any] {
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "OSMatesDaemon/\(name)")
+            .appending(path: "\(folder)/\(name)")
         guard let data = try? Data(contentsOf: file),
             let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return [:] }
@@ -36,6 +36,7 @@ import XPC
 
     static var launchAgentPlist: [String: Any] { plist(UpdateBootstrap.launchAgentPlist) }
     static var loginAgentPlist: [String: Any] { plist(UpdateBootstrap.loginAgentPlist) }
+    static var remoteAgentPlist: [String: Any] { plist(UpdateBootstrap.remoteAgentPlist, in: "OSMatesRemoteHelper") }
 
     @Test func theNamesMatchTheFixture() throws {
         let agent = Self.section("launchAgent")
@@ -55,7 +56,7 @@ import XPC
         #expect(Self.launchAgentPlist["BundleProgram"] as? String == UpdateBootstrap.bundleProgram)
         let listed = try #require(Self.launchAgentPlist["MachServices"] as? [String: Bool])
         #expect(Set(listed.keys) == Set(services.values))
-        #expect(listed.count == 4)
+        #expect(listed.count == 5)
         #expect(Self.section("envelope") as? [String: String] == ["build": "build", "bootstrap": "bootstrap"])
     }
 
@@ -79,6 +80,33 @@ import XPC
         #expect(daemon["RunAtLoad"] == nil && daemon["KeepAlive"] == nil)
         #expect(PeerRole.login.machServiceName == UpdateBootstrap.loginService)
         #expect(PeerRole.login.signingIdentifier == UpdateBootstrap.daemonIdentifier)
+    }
+
+    // Remote's service, its helper's identifier and LaunchAgent are there before the helper serves anything, so that
+    // the helper comes later without a change to what the first release keeps.
+    @Test func remoteServiceIdentifierAndHelperAgentAreInTheBootstrap() throws {
+        let services = try #require(Self.section("launchAgent")["machServices"] as? [String: String])
+        let identifiers = try #require(Self.section("launchAgent")["signingIdentifiers"] as? [String: String])
+        #expect(services["remote"] == "com.osmates.OSMates.Daemon.remote")
+        #expect(identifiers["remote"] == "com.osmates.OSMates.Remote")
+        #expect(PeerRole.remote.machServiceName == UpdateBootstrap.remoteService)
+        #expect(PeerRole.remote.signingIdentifier == UpdateBootstrap.remoteIdentifier)
+        let daemonServices = try #require(Self.launchAgentPlist["MachServices"] as? [String: Bool])
+        #expect(daemonServices[UpdateBootstrap.remoteService] == true)
+
+        let remote = Self.section("remoteAgent")
+        #expect(remote["plist"] as? String == UpdateBootstrap.remoteAgentPlist)
+        #expect(remote["label"] as? String == UpdateBootstrap.remoteLabel)
+        #expect(remote["bundleProgram"] as? String == UpdateBootstrap.remoteBundleProgram)
+        let plist = Self.remoteAgentPlist
+        #expect(plist["Label"] as? String == UpdateBootstrap.remoteLabel)
+        #expect(plist["BundleProgram"] as? String == UpdateBootstrap.remoteBundleProgram)
+        // A clean exit is not started again; the one service is there so that osmatesd can start the helper.
+        #expect(plist["RunAtLoad"] as? Bool == true)
+        #expect(plist["KeepAlive"] as? [String: Bool] == ["SuccessfulExit": false])
+        #expect(plist["MachServices"] as? [String: Bool] == [UpdateBootstrap.remoteLabel: true])
+        #expect(plist["AssociatedBundleIdentifiers"] as? [String] == [UpdateBootstrap.appIdentifier])
+        #expect(plist["ProcessType"] as? String == "Interactive")
     }
 
     static let identity = ServiceIdentity(

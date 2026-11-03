@@ -337,6 +337,58 @@ import Testing
         #expect(asked.withLock { $0 } == 1)
     }
 
+    // ADR-0093 point 4: Remote's service is there before its helper serves anything, takes only the helper's signature
+    // and answers every request of this build with remoteUnavailable; the trail records each as a request its caller
+    // may not send, by `remote` (ADR-0098 point 2).
+    @Test func remoteRefusesEverythingUntilTheHelperShips() async throws {
+        #expect(PeerRole.remote.machServiceName == "com.osmates.OSMates.Daemon.remote")
+        #expect(PeerRole.remote.signingIdentifier == "com.osmates.OSMates.Remote")
+        #expect(DaemonCaller(.remote) == .remote && peer(.remote).caller == .remote)
+        let everything = DaemonRequestAuditTests.everything + [.startAtLogin]
+        for request in everything {
+            #expect(!request.allowedCallers.contains(.remote), "\(request)")
+        }
+
+        let recorder = FakeAuditRecorder()
+        var router = router
+        router.audit = recorder
+        router.startAtLogin = { Issue.record("Remote's service started the login round.") }
+        let remote = peer(.remote)
+        let refusal = ServiceError.remoteUnavailable("this build of OSMates does not run Remote's helper")
+        for request in everything {
+            let reply = await router.respond(to: .success((request, nil)), from: remote, isFirst: remote.receive()).0
+            #expect(Self.refusal(reply) == refusal, "\(request)")
+        }
+        #expect(recorder.calls.map(\.call.op) == everything.map(\.auditSummary.op))
+        #expect(recorder.calls.allSatisfy { $0.by == AuditActor(kind: .remote) && $0.tool == nil })
+        #expect(recorder.results.count == everything.count)
+        #expect(recorder.results.allSatisfy { $0.result == .failed && $0.error == "remoteUnavailable" })
+
+        let recorded = recorder.entries.count
+        let undecodable = await router.respond(
+            to: .failure(XPCTransportError.malformedMessage("not JSON")), from: remote, isFirst: false
+        ).0
+        #expect(Self.refusal(undecodable) == refusal)
+        #expect(recorder.entries.count == recorded, "nothing to record of what does not decode")
+        #expect(remote.caller == .remote, "no agent's session opened")
+        #expect(try await supervisor.library(includingSpace: false).machines.isEmpty)
+
+        router.audit = nil
+        let unrecorded = await router.respond(to: .success((.status, nil)), from: remote, isFirst: false).0
+        #expect(Self.refusal(unrecorded) == refusal, "the same answer from an osmatesd without a trail")
+        #expect(refusal.explanation.kind == .failed)
+        #expect(
+            refusal.explanation.problem.description
+                == "Remote is unavailable: this build of OSMates does not run Remote's helper.")
+    }
+
+    // A job definition registered before the login job's or Remote's service lacks it, and osmatesd serves the other
+    // programs without it; one without the app's, the command line's or the worker's fails (ADR-0123 point 6, ADR-0093
+    // point 4).
+    @Test func onlyTheLoginAndRemoteServicesMayBeUnserved() {
+        #expect(PeerRole.allCases.filter(\.mayBeUnserved) == [.login, .remote])
+    }
+
     // ADR-0093 points 7 and 14: only the app drains, and only a worker announces a machine of another build.
     @Test func theBootstrapTakesADrainOnlyFromTheAppAndAnAnnouncementOnlyFromAWorker() async {
         let drain = BootstrapMessages.drain(
@@ -347,16 +399,21 @@ import Testing
         let announcement = BootstrapMessages.foreignWorker(worker)
         let refused = UpdateBootstrap.Message.refused.rawValue
 
-        for role in [PeerRole.commandLine, .worker] {
+        for role in [PeerRole.commandLine, .worker, .remote] {
             let reply = await router.reply(to: BootstrapRequest(name: "drain", message: drain), from: peer(role))
             #expect(BootstrapMessages.name(of: reply) == refused, "a drain from the \(role)")
         }
-        for role in [PeerRole.commandLine, .app] {
+        for role in [PeerRole.commandLine, .app, .remote] {
             let reply = await router.reply(
                 to: BootstrapRequest(name: "foreignWorker", message: announcement), from: peer(role))
             #expect(BootstrapMessages.name(of: reply) == refused, "an announcement from the \(role)")
         }
         #expect(host.drains.isEmpty && host.announcements.isEmpty)
+        // Any program reads osmatesd's identity, Remote's helper among them.
+        let identity = await router.reply(
+            to: BootstrapRequest(name: "identity", message: BootstrapMessages.message(.identity, build: "bbbb2222")),
+            from: peer(.remote))
+        #expect(BootstrapMessages.name(of: identity) == UpdateBootstrap.Message.identity.rawValue)
 
         let reply = await router.reply(to: BootstrapRequest(name: "drain", message: drain), from: peer(.app))
         #expect(BootstrapMessages.name(of: reply) == UpdateBootstrap.Message.plan.rawValue)

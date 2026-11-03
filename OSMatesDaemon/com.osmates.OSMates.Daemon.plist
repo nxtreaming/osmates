@@ -3,10 +3,11 @@
 <!--
     LaunchAgent for osmatesd. OSMates.app copies this file to Contents/Library/LaunchAgents and registers it
     with SMAppService.agent(plistName:). launchd starts the daemon on the first message to any of its Mach
-    services: one for each of four programs, the app, the command line, the worker and the login job, which
-    osmatesd tells apart by them (ADR-0077, ADR-0123). No RunAtLoad and no KeepAlive: a start on demand and
-    after a crash never run the login job. Label, BundleProgram and MachServices are part of the update's
-    bootstrap and stay from the first release on (ADR-0093).
+    services: one for each of five programs, the app, the command line, the worker, the login job and Remote's
+    helper, which osmatesd tells apart by them (ADR-0077, ADR-0123); the helper's refuses every request until
+    the helper serves something. No RunAtLoad and no KeepAlive: a start on demand and after a crash never run
+    the login job. Label, BundleProgram and MachServices are part of the update's bootstrap and stay from the
+    first release on (ADR-0093).
 -->
 <plist version="1.0">
 <dict>
@@ -23,6 +24,8 @@
         <key>com.osmates.OSMates.Daemon.worker</key>
         <true/>
         <key>com.osmates.OSMates.Daemon.login</key>
+        <true/>
+        <key>com.osmates.OSMates.Daemon.remote</key>
         <true/>
     </dict>
     <key>AssociatedBundleIdentifiers</key>

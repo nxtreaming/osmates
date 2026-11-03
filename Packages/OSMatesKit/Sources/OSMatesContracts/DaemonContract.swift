@@ -9,12 +9,14 @@ public enum DaemonContract {
 }
 
 // One Mach service for each of OSMates' programs, which takes only that program's signature, so that osmatesd knows
-// who sends each request (ADR-0077 point 1). The login job is osmatesd's own program (ADR-0123 point 6).
+// who sends each request (ADR-0077 point 1). The login job is osmatesd's own program (ADR-0123 point 6). Remote's
+// helper has its service before it serves anything, which refuses every request (ADR-0093 point 4).
 public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
     case app
     case commandLine
     case worker
     case login
+    case remote
 
     // MachServices in OSMatesDaemon/com.osmates.OSMates.Daemon.plist; part of the bootstrap (ADR-0093 point 4).
     public var machServiceName: String {
@@ -23,6 +25,7 @@ public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
         case .commandLine: UpdateBootstrap.commandLineService
         case .worker: UpdateBootstrap.workerService
         case .login: UpdateBootstrap.loginService
+        case .remote: UpdateBootstrap.remoteService
         }
     }
 
@@ -32,7 +35,14 @@ public enum PeerRole: String, Codable, Hashable, Sendable, CaseIterable {
         case .commandLine: UpdateBootstrap.commandLineIdentifier
         case .worker: UpdateBootstrap.workerIdentifier
         case .login: UpdateBootstrap.daemonIdentifier
+        case .remote: UpdateBootstrap.remoteIdentifier
         }
+    }
+
+    // A job definition registered before these services lacks them until it is registered again; osmatesd serves the
+    // others (ADR-0123 point 6).
+    public var mayBeUnserved: Bool {
+        [.login, .remote].contains(self)
     }
 }
 
@@ -43,6 +53,8 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
     case worker
     case agent
     case login
+    // Remote's helper, which no request takes until it serves something.
+    case remote
 
     public init(_ role: PeerRole) {
         switch role {
@@ -50,6 +62,7 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
         case .commandLine: self = .person
         case .worker: self = .worker
         case .login: self = .login
+        case .remote: self = .remote
         }
     }
 }

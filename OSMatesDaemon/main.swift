@@ -330,10 +330,10 @@ do {
         },
         exit: closeAndExit
     )
-    if let reason = listener.loginUnserved {
-        // A build replaced in place runs under the job definition it was registered with until it is registered again.
+    // A build replaced in place runs under the job definition it was registered with until it is registered again.
+    for (role, reason) in listener.unserved.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
         logger.error(
-            "osmatesd serves no login job: its job definition lacks com.osmates.OSMates.Daemon.login. \(reason, privacy: .public)"
+            "osmatesd serves no \(role.rawValue, privacy: .public) service: its job definition lacks \(role.machServiceName, privacy: .public). \(reason, privacy: .public)"
         )
     }
     logger.info("osmatesd is listening on its programs' Mach services")
