@@ -47,6 +47,14 @@
   is suspended, and layers beside a disk are refused; `notWindows`, `x64Windows` and `severalWindowsDisks` become
   `nothingStarts`, `x86System` and `severalSystemDisks`. The OSMATES disc also holds Linux's agent, so
   `WindowsAgentDisc` and `WindowsAgentDiscTests` are now `AgentDisc` and `AgentDiscTests`.
+  Point 5 is amended by roadmap QA-10 (2026-11-04): swift-subprocess 1.0.2 was tried and dropped before `ImageChild`
+  was ported. With the package and `LogShow`'s port alone, OSMates, osmatesd, osmates and OSMatesWorker, stripped, grew
+  from 90,217,944 to 91,658,488 bytes in an unsigned Release build of `9634f390`, each by 350,592 to 370,256 bytes
+  (osmatesd by 370,256). That is more than the 31,791 bytes osmatesd's link map gives `ImageChild`, `ExitWaiter`,
+  `PipeDrain`, `RunningTool`, `ASIFImage` and `ImageUnpacker`'s `runHere` and `answer`, the most a port of
+  `ImageChild` and `ASIFImage` could win back, so build times were not taken. `ImageChild` keeps posix_spawn. A later
+  port keeps the manifest's own pipe with `F_SETNOSIGPIPE`: the package's input writing ends its caller with SIGPIPE
+  when a child closes standard input early (swift-subprocess #367).
 - Date: 2026-10-31; amended on 2026-11-01 after review: the drop goes through ADR-0122's router, a resume's source
   must read as the same machine, the kept source moved behind a port, and the points below marked so. Amended again on
   2026-11-01: what stayed behind is kept with the machine and said after the import too (point 16), and a machine's
@@ -94,6 +102,15 @@
     process through `MachineImportSurveyor.open` and the sparse writer; `ImportChildTests` converts the small fixtures
     through `osmatesd --import-machine`;
     `CreatorUITests.testImportsAMachineFolder`.
+  - Point 5's QA-10 trial (2026-11-04, on `9634f390`, base then branch in one worktree and DerivedData): `make build
+    CONFIGURATION=Release XCODEBUILD_FLAGS="CODE_SIGNING_ALLOWED=NO LD_GENERATE_MAP_FILE=YES"` before and after the
+    package and `LogShow`'s port; `strip -o` copies of the four executables, summed; the bound from
+    `osmatesd-LinkMap-normal-arm64.txt`, the live symbols whose mangled names contain `10ImageChild`, `10ExitWaiter`,
+    `9PipeDrain`, `11RunningTool`, `9ASIFImage`, `13ImageUnpackerV7runHere` or `13ImageUnpackerV6answer`. On the branch
+    `nm` found 2,666 `Subprocess` symbols in each executable (2,667 in the worker) and no `SystemPackage` symbol, the
+    app's SPDX document had swift-subprocess 1.0.2 as a static link and no swift-system, and `SystemLogTests`,
+    `SystemLogAuditHeadsTests`, `ComponentManifestTests` (swift-system pinned and not linked) and `SBOMBuilderTests`
+    passed. `PipeDrain`, 2,931 of the bound's bytes, has stayed since roadmap FX-97 gave `TarProcess` its use.
   - Sources:
     - SMBIOS 3.9.0 (DSP0134) 7.2.1, and Microsoft's archived example of a VMX `uuid.bios` against
       `Win32_ComputerSystemProduct.UUID`;
