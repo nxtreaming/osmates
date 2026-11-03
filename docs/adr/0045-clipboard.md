@@ -26,8 +26,12 @@
   Point 5 is amended on 2026-11-02 (roadmap FX-96): the Mac's bsdtar packs a file with holes whole
   ([ADR-0032](0032-agent-protocol-2.md) point 9), and `osmates-agent archive extract` refuses an entry with a
   `GNU.sparse.*` pax record or of type `S` as a sparse file, before writing any of it, instead of writing its map and
-  data under the file's name. The refusal is a check of each pax key, `refuse_sparse`, and an arm for type `S`, which
-  a reader on the `tar` crate, QA-10's trial, keeps as they are.
+  data under the file's name. The refusal is a check of each pax key, `refuse_sparse`, and an arm for type `S`.
+  Point 5's archive was tried on the `tar` crate 0.4.46 for roadmap QA-10 on 2026-11-03 and stays the agent's own: on
+  a branch from main at `0349b9d9` the port made the Windows release agent 1,633,280 bytes against 1,608,192, while
+  the Linux and macOS agents kept their bytes and the archive's 12 tests on the Mac passed on both. It would have
+  taken `archive.rs` from 617 to 459 non-blank lines outside its tests, and added `tar` and `filetime` 0.2.29 to the
+  Windows agent, neither compiling C. The port kept `refuse_sparse` and the refusal of type `S`.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,
@@ -41,7 +45,8 @@
   `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_sparse_entries`,
   `refuses_a_damaged_or_short_archive`,
   `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`,
-  `bsdtar_reads_what_create_writes`, `takes_names_after_minus_c`); all 81 of the agent's tests built for Windows and run
+  `bsdtar_reads_what_create_writes`, `bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page`,
+  `takes_names_after_minus_c`); all 81 of the agent's tests built for Windows and run
   on windev (Windows 11 Pro 24H2, build 26100) as LocalSystem, outside the agent's job, with the user signed in, among
   them `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`,
   `the_clipboard_helper_ends_with_its_pipe`, `a_copy_that_flushes_is_not_held_up`, `a_delayed_render_is_no_change`,
@@ -76,7 +81,14 @@
   did. With this one 10 in 10 arrived while the window was key, as did 5 ⌘V of the same text. On macdev (macOS 27): `vm
   set --clipboard both` is refused, `vm clipboard write` and `vm_write_clipboard` arrive through `pbcopy`, the second
   unverified, a read is not available, `vm type --method paste` works, and the window has no Clipboard item or Edit
-  menu. Still to run: `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which prints the throughput),
+  menu. Point 5's QA-10 trial (2026-11-03, on `0349b9d9`, rustc 1.98.1): `scripts/build-guest-agent.sh` before and
+  after the port; `cargo tree --locked -e normal --target <triple>` for the three triples and `--target all -i cc`;
+  `cargo test --locked archive::` with the archive's tests written over `tar::Builder` for the trial (12 on the Mac,
+  passing on both). Without its checks for a malformed pax record and a pax `size` that is not a number, the port
+  failed `reads_numbers_and_pax_records_as_tar_writes_them`. On the kept code that test now extracts an archive with
+  each of the two, refused with nothing written, and one with a global pax header, skipped. Still to run:
+  `IntegrationTests.Windows` from the ISO image (`checksTheClipboard`, which prints the throughput), its
+  `checksTheClipboard` on a clone of the Windows base (it brings `😀 ảnh.txt` and a 111-byte name from the guest),
   and a person's ⌘V on a Mac that alerts on a read outside a paste, which shows whether macOS takes it as a paste
   without an alert.
 
