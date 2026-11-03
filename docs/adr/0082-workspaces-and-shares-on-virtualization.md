@@ -43,6 +43,15 @@
   Point 7 is amended on 2026-11-02 (roadmap FX-96): the baseline reaches the guest with its files' holes as zeros
   ([ADR-0032](0032-agent-protocol-2.md) point 9). Before, Windows got a file with holes as its sparse map and data,
   under `GNUSparseFile.0/<name>` for a short ASCII name, and the diff would have shown it changed.
+  Point 8 is amended in place by roadmap QA-10 (2026-11-03): gix-ignore 0.24.1 with gix-glob 0.29.1 was tried in
+  place of the agent's matcher, the order of the ignore files kept in `Matcher`, on a branch that was measured and
+  dropped. Of git's t3070-wildmatch vectors (190, with and without case folding, 380 checks) the agent missed 15 and
+  the crate none; the existing tests passed on both, the crate's once it ended a file with a newline as git does;
+  release bytes went from 3,270,976 to 3,277,248 for Linux, from 1,608,192 to 1,613,824 for Windows and from
+  1,502,848 to 1,519,376 for macOS; `cargo tree` went from 85 to 100 crates for Linux, from 33 to 50 for Windows and
+  from 21 to 38 for macOS, none compiling C and every license in policy. Both grew, so the agent keeps its own
+  matcher, which now answers as git's wildmatch on every vector. Against a transcription of git's wildmatch on 320,000
+  random checks, the agent's matcher now differs on none, the crate on 262 and the matcher before on 1,099.
 - Date: 2026-10-26
 - Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
   diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,
@@ -77,7 +86,9 @@
   entitlement, so the guest suites' machines check it), `VirtualMachineToolboxWorkspaceTests`
   (`escapesWhatTheGuestNamed`, `quotesThePatchForTheShell`, `saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents`),
   `WindowsSuitePlanTests`; the agent's tests (`cargo test`: `ignores_as_gitignore_says`, `escapes_and_trailing_spaces`,
-  `folds_case_when_the_guest_does`, `cannot_reinclude_under_an_excluded_folder`,
+  `folds_case_when_the_guest_does`, `matches_git_t3070_vectors` (git's t3070-wildmatch vectors as gitoxide carries
+  them at `5c88568c`, in `osmates-agent/tests/fixtures/t3070-wildmatch.txt`), `follows_git_beyond_t3070`,
+  `skips_a_byte_order_mark`, `reads_a_line_up_to_a_nul`, `cannot_reinclude_under_an_excluded_folder`,
   `checks_every_listed_path_even_if_ignored`, `leaves_out_special_files_and_nested_repositories`,
   `leaves_out_names_that_are_not_utf8`, `streams_changes_with_their_digests`, `fails_when_the_root_is_gone`,
   `links_and_modes`, `a_folder_swapped_for_a_link_is_not_followed`, `a_file_gone_while_it_is_read_is_left_out`,
@@ -105,7 +116,8 @@
   (`VZVirtioFileSystemDevice.h`, `VZMultipleDirectoryShare.h`, `VZVirtioFileSystemDeviceConfiguration.h`); `FSEvents.h`;
   `compression.h`; `sys/clonefile.h`, `sys/fcntl.h`; tar(1), copyfile(3), git-config(1), gitignore(5); Linux
   `fs/utimes.c`, `include/linux/fsnotify.h`, `fs/read_write.c`, `fs/fuse/dir.c`, `fs/fuse/virtio_fs.c`,
-  `Documentation/filesystems/virtiofs.rst`; libuv `src/unix/linux.c`; git `apply.c`; WinFsp 2.1 `src/sys/fileinfo.c`;
+  `Documentation/filesystems/virtiofs.rst`; libuv `src/unix/linux.c`; git `apply.c`, and `wildmatch.c`, `dir.c`,
+  `ctype.c` and `sane-ctype.h` at `ebdc087d`; WinFsp 2.1 `src/sys/fileinfo.c`;
   virtio-win `viofs/svc/virtiofs.cpp` at `mm322`; cloud-init's users and groups schema.
   - Point 4's amendment (2026-10-28): `ShareEventReplayTests.aDeletionInAShareRootReplaysTheRootOnTheEngineOnly`,
     `SharePathsTests.knowsAShareFolderFromWhatItHolds`, and a probe of a share's root on a library Debian 13 machine,
@@ -117,6 +129,16 @@
     the step compares the guest's status with the Mac's; `replaysTheMacsChangesToAWatcher` deletes in a subfolder and
     records the root's case as a known issue. This passed L2 twice and the `workspace` step with Git for Windows in
     group run 6 (2026-10-29, main `8da8bfb`).
+  - Point 8's amendment (QA-10, 2026-11-03): the agent's tests above, `matches_git_t3070_vectors` first run on the
+    matcher before the fix (15 of 380 checks differed), and the port measured on the Mac with rustc 1.98.1: `cargo
+    build --release --locked` for each target as `scripts/build-guest-agent.sh` builds it, `cargo tree -e normal
+    --target <target>`, and `cargo test` (every test passed but `follows_git_beyond_t3070`, which the crate fails on a
+    `[:` after another member, on folded ranges and on folded bracket members and escaped letters). The port and the
+    kept matcher it was weighed against came off one scratch commit, before the NUL cut, `reads_a_line_up_to_a_nul`
+    and the last `follows_git_beyond_t3070` checks were added. The 320,000 checks
+    are a one-off differential, run once and not committed: 160,000 random bracket- and star-heavy patterns and texts
+    from seeds 1 to 4, each with and without case folding, against a Python transcription of git's `dowild` at
+    `ebdc087d`.
 
 ## Context
 
@@ -287,11 +309,13 @@ makes DV-02 XL.
    standard input; the diff fails when the program sends nothing for 60 seconds.
    The agent fails when the guest path is gone. It walks the copy without following links, leaves out `.git` and any
    folder holding a repository of its own, applies gitignore(5)'s rules (the copy's `.gitignore` files,
-   `.git/info/exclude`, the Mac's excludes) to new paths only, as git's wildmatch does, a bracket that never closes
-   matching nothing, checks every path of the manifest whatever the rules say, and streams one record per change: a
-   header of up to 64 KiB (path, added, modified or deleted, file or link, executable, size, SHA-256, a link's
-   target), then a file's bytes, read once so that they are the ones it hashed. While it hashes it sends a progress
-   record every 5 seconds. A file that goes or changes kind while it is read is left out, or deleted when it is gone.
+   `.git/info/exclude`, the Mac's excludes) to new paths only, as git's wildmatch does, case folding included, a bracket
+   that never closes or names a class git does not know matching nothing, a UTF-8 byte order mark at the start of a
+   file skipped and each line read up to its first NUL, checks every path of the manifest whatever the rules say, and
+   streams one record per change: a header of up to 64 KiB (path, added, modified or deleted, file or link,
+   executable, size, SHA-256, a link's target), then a file's bytes, read once so that they are the ones it hashed.
+   While it hashes it sends a progress record every 5 seconds. A file that goes or changes kind while it is read is
+   left out, or deleted when it is gone.
    On Windows, a manifest link is unchanged while its file holds its target, and becomes a file otherwise. A name
    that is not UTF-8 is left out, hex-escaped. Past 50,000 changes, 100 MiB for a file or 2 GiB in all, the agent
    leaves a change out and lists it. The host takes a path that is relative, UTF-8, with no NUL, no empty, `.` or
