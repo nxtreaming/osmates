@@ -73,6 +73,7 @@ struct ActivityView: View {
             }
             .width(min: 90, ideal: 110)
         }
+        .accessibilityLabel(AgentText.section(.activity))
         .accessibilityIdentifier("agents.activity.table")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             footer

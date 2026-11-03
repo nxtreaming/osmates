@@ -10,8 +10,17 @@ extension UITestSupport {
         var screen = AuditScreen(
             windows: app.windows.allElementsBoundByIndex.map(\.frame),
             sheets: app.sheets.allElementsBoundByIndex.map(\.frame),
-            toolbars: app.toolbars.allElementsBoundByIndex.map(\.frame),
-            outlines: app.outlines.allElementsBoundByIndex.map(\.frame))
+            outlines: app.outlines.allElementsBoundByIndex.map(\.frame),
+            titles: app.windows.allElementsBoundByIndex.map { (frame: $0.frame, title: $0.title) },
+            detailTexts: app.splitGroups.allElementsBoundByIndex.flatMap { split in
+                split.children(matching: .group).allElementsBoundByIndex.compactMap { group in
+                    let children = group.children(matching: .any)
+                    guard children.count == 1, children.element(boundBy: 0).elementType == .staticText else {
+                        return nil
+                    }
+                    return children.element(boundBy: 0).frame
+                }
+            })
         var issues: [AuditIssue] = []
         try app.performAccessibilityAudit { issue in
             issues.append(AuditIssue(issue))
@@ -39,46 +48,53 @@ extension UITestSupport {
     // What a plain SwiftUI app shows too; a new macOS build keeps an entry only after its own control run.
     static var systemSignatures: [AuditSignature] {
         [
-            // S1, macOS 27.0.1 26A434, U2 and U2b: the root group of a window or a sheet.
+            // S1, macOS 27.0.1 26A434, U2, U2b and U2c: the root group of a window or a sheet.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && element.isUnnamedGroup
                     && (screen.windows.contains(element.frame) || screen.sheets.contains(element.frame))
             },
-            // S2, macOS 27.0.1 26A434, U2b: NavigationSplitView's sidebar column.
+            // S2, macOS 27.0.1 26A434, U2b and U2c: NavigationSplitView's sidebar column.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && screen.isColumn(element)
             },
-            // S3, macOS 27.0.1 26A434, U2b: a sidebar List's section header.
-            // The outline stands 1 pt out of the column on each side.
+            // S3, macOS 27.0.1 26A434, U2b and U2c: a List's section header or a Table's cell.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && element.isUnnamedGroup && element.holdsOnlyAStaticText
                     && screen.outlines.contains { $0.contains(element.frame) }
-                    && screen.columns.contains { $0.contains(element.frame) }
             },
-            // S4, macOS 27.0.1 26A434, U2 and U2b: the menu bar.
+            // S4, macOS 27.0.1 26A434, U2, U2b and U2c: the menu bar.
             { issue, element, _ in
                 issue.type == .sufficientElementDescription && element.type == .touchBar && element.frame.minY == 0
             },
-            // S5, macOS 27.0.1 26A434, U2b's sheet step: a text in the sidebar of a window that shows a sheet.
+            // S5, macOS 27.0.1 26A434, U2b and U2c: a text in a sidebar, active, behind another window or under a sheet.
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText
-                    && screen.columns.contains { column in
-                        column.contains(element.frame)
-                            && screen.windows.contains { screen.isColumn(column, of: $0) && screen.showsASheet($0) }
-                    }
+                    && screen.columns.contains { $0.contains(element.frame) }
             },
-            // S6, macOS 27.0.1 26A434, U2b's sheet step: the title of a window that shows a sheet.
+            // S6, macOS 27.0.1 26A434, U2b and U2c: a window's title.
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText
-                    && screen.toolbars.contains { toolbar in
-                        toolbar.contains(element.frame) && element.frame.minY == toolbar.minY
-                            && element.frame.height == toolbar.height
-                            && screen.windows.contains { $0.contains(toolbar) && screen.showsASheet($0) }
+                    && screen.titles.contains { window in
+                        element.value == window.title && window.frame.contains(element.frame)
+                            && element.frame.minY < window.frame.minY + 56
                     }
             },
-            // S7, macOS 27.0.1 26A434, U2b: a menu Picker.
+            // S7, macOS 27.0.1 26A434, U2b and U2c: a menu Picker.
             { issue, element, _ in
                 issue.type == .action && element.type == .popUpButton
+            },
+            // S8, macOS 27.0.1 26A434, U2c: a List's section header in a detail column.
+            { issue, element, screen in
+                issue.type == .parentChild && element.isUnnamedGroup && element.holdsOnlyAStaticText
+                    && screen.outlines.contains { $0.contains(element.frame) }
+            },
+            // S9, macOS 27.0.1 26A434, U2c: a sidebar's search field.
+            { issue, element, _ in
+                issue.type == .sufficientElementDescription && element.isUnnamedGroup && element.holdsOnlyASearchField
+            },
+            // S10, macOS 27.0.1 26A434, U2c: ContentUnavailableView's title alone in a detail column.
+            { issue, element, screen in
+                issue.type == .contrast && element.type == .staticText && screen.detailTexts.contains(element.frame)
             },
         ]
     }
@@ -101,8 +117,10 @@ extension UITestSupport {
         var type: XCUIElement.ElementType
         var identifier: String
         var label: String
+        var value: String
         var frame: CGRect
         var holdsOnlyAStaticText = false
+        var holdsOnlyASearchField = false
 
         var isUnnamedGroup: Bool { type == .group && identifier.isEmpty && label.isEmpty }
 
@@ -111,10 +129,13 @@ extension UITestSupport {
             type = element.elementType
             identifier = element.identifier
             label = element.label
+            value = element.value as? String ?? ""
             frame = element.frame
             if isUnnamedGroup {
                 let children = element.children(matching: .any)
-                holdsOnlyAStaticText = children.count == 1 && children.element(boundBy: 0).elementType == .staticText
+                let only = children.count == 1 ? children.element(boundBy: 0).elementType : nil
+                holdsOnlyAStaticText = only == .staticText
+                holdsOnlyASearchField = only == .searchField
             }
         }
     }
@@ -123,13 +144,11 @@ extension UITestSupport {
     struct AuditScreen {
         var windows: [CGRect]
         var sheets: [CGRect]
-        var toolbars: [CGRect]
         var outlines: [CGRect]
+        var titles: [(frame: CGRect, title: String)]
+        // The only text of a split view's detail column, as ContentUnavailableView with a title alone shows it.
+        var detailTexts: [CGRect]
         var columns: [CGRect] = []
-
-        func showsASheet(_ window: CGRect) -> Bool {
-            sheets.contains { window.contains($0) }
-        }
 
         func isColumn(_ frame: CGRect, of window: CGRect) -> Bool {
             frame.minX == window.minX && frame.minY == window.minY && frame.height == window.height
