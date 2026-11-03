@@ -177,12 +177,13 @@ impl Reference<'_> {
             self.spend(0)?;
             match pattern[p] {
                 b'\\' if p + 1 < pattern.len() => {
-                    if t >= text.len() || !gitignore::same(pattern[p + 1], text[t], fold_case) {
+                    if t >= text.len() || pattern[p + 1] != gitignore::folded(text[t], fold_case) {
                         return Some(false);
                     }
                     p += 2;
                     t += 1;
                 }
+                b'\\' => return Some(false),
                 b'?' => {
                     if t >= text.len() || text[t] == b'/' {
                         return Some(false);
@@ -197,12 +198,16 @@ impl Reference<'_> {
                     }
                     let double = p - start >= 2;
                     let after_slash = start == 0 || pattern[start - 1] == b'/';
-                    if double && after_slash && (p == pattern.len() || pattern[p] == b'/') {
+                    let escaped_slash = pattern[p..].starts_with(b"\\/");
+                    if double
+                        && after_slash
+                        && (p == pattern.len() || pattern[p] == b'/' || escaped_slash)
+                    {
                         if p == pattern.len() {
                             return Some(true);
                         }
-                        let rest = p + 1;
-                        if self.matches(rest, t)? {
+                        let rest = if escaped_slash { p + 2 } else { p + 1 };
+                        if !escaped_slash && self.matches(rest, t)? {
                             return Some(true);
                         }
                         for (index, &byte) in text.iter().enumerate().skip(t) {
@@ -229,7 +234,10 @@ impl Reference<'_> {
                     return Some(false);
                 }
                 b'[' => {
-                    let parsed = gitignore::bracket(pattern, p, text.get(t).copied(), fold_case);
+                    if t >= text.len() {
+                        return Some(false);
+                    }
+                    let parsed = gitignore::bracket(pattern, p, text[t], fold_case);
                     self.spend(parsed.map_or(pattern.len(), |(_, end)| end) - p)?;
                     let Some((matched, end)) = parsed else {
                         return Some(false);
@@ -693,6 +701,9 @@ mod tests {
             "*/*/b",
             "[[:alpha:]",
             "x*/y",
+            "**\\/b",
+            "a/**\\/b",
+            "\\Build",
         ];
         let paths = [
             "doc/frotz",
@@ -737,6 +748,8 @@ mod tests {
             "aaa/b",
             "xa/y",
             "x/y",
+            "Build",
+            "a\\",
         ];
         for fold_case in [false, true] {
             for pattern in patterns {

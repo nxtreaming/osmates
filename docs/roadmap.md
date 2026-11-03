@@ -1930,9 +1930,12 @@ Chung:
     - Port `LogShow`, `ASIFImage`, `ImageChild`.
     - Đo: số dòng bớt; test qua; hủy vẫn dừng process con và `diskutil` của nó (ADR-0090 điểm 7).
     - Đây là package remote đầu tiên của OSMatesKit, cần manifest trong `ThirdParty` (ADR-0087).
-  - `gix-ignore` thay `gitignore.rs` của agent:
-    - Đo: số ca lệch trên vector t3070-wildmatch của git và test hiện có; kích thước binary trên 3 target; `cargo tree`.
-    - Thứ tự ưu tiên các file ignore vẫn tự viết.
+  - `gix-ignore` 0.24.1 (cùng `gix-glob` 0.29.1) thay `gitignore.rs` của agent: giữ code tự viết (đo ngày 2026-11-03, ghi ở [ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 8).
+    - Thứ tự ưu tiên các file ignore vẫn tự viết: bản thử bọc `List` và `Search` của crate trong `Rules` và `Matcher`, `workspace.rs` không đổi, crate chỉ parse byte agent đã tự đọc. Bản thử nằm trên nhánh tạm trong worktree, không push, đã bỏ.
+    - Đo trên 190 vector của t3070-wildmatch (của git, lấy từ bản gitoxide mang theo dưới MIT OR Apache-2.0, commit `5c88568c`), có và không gấp hoa thường, 380 lần so: code tự viết lệch 15, `gix-glob` 0. Test hiện có qua trên cả hai; crate chỉ qua khi thêm newline cuối file như git, không thì mất rule cuối của file CRLF không có LF cuối.
+    - Byte bản release: Linux từ 3.270.976 lên 3.277.248, Windows từ 1.608.192 lên 1.613.824, macOS từ 1.502.848 lên 1.519.376. `cargo tree`: Linux từ 85 lên 100 crate, Windows từ 33 lên 50, macOS từ 21 lên 38; không crate nào dịch C, license đều trong policy. Hai số đo này xấu đi nên giữ code tự viết.
+    - Ngoài t3070, `gix-glob` lệch git ở `[:` hỏng sau một phần tử khác, ở khoảng ký tự, phần tử trong ngoặc và chữ hoa sau `\` khi gấp hoa thường; theo source (không đo trên bản thử) còn ở dòng chỉ có tab và từ 64 sao lồng nhau. So với bản chép `dowild` của git trên 320.000 lần so ngẫu nhiên (chạy một lần, không commit): crate lệch 262, code tự viết trước khi sửa lệch 1.099, sau khi sửa không lệch.
+    - Đã sửa theo git: `\` đơn ở cuối không khớp gì; `**\/` đi qua folder; `[:` không có `:` ngay trước `]` đầu tiên thì `[` là ký tự thường; tên class lạ không khớp gì; khi gấp hoa thường `[:upper:]` và `[:lower:]` nhận mọi chữ cái, còn chữ hoa sau `\` và trong ngoặc không gấp, như `core.ignorecase` của git; `[:space:]` không có form feed; ký tự đầu của khoảng ngược vẫn khớp; bỏ BOM UTF-8 đầu file; mỗi dòng rule chỉ đọc tới byte NUL đầu tiên. Vector t3070 thành test `matches_git_t3070_vectors` của agent, đọc từ `osmates-agent/tests/fixtures`, không cần mạng; reference của `agent_gitignore` nhận ba sửa trong `matches`.
   - `objc2-core-foundation` thay `cf.rs` của agent: giữ `cf.rs` (đo ngày 2026-11-02, ghi ở [ADR-0081](adr/0081-macos-accessibility-tree.md)).
     - Đo: bản 0.3.2 (2025-10-04, mới nhất), license `Zlib OR Apache-2.0 OR MIT` hợp policy, nhưng gói trên crates.io không có file license cạnh `Cargo.toml` nên build dừng ở bước Write Acknowledgments (ADR-0087 điểm 4); upstream không định thêm (madsmtm/objc2#836, đóng "not planned"), và ở commit của bản 0.3.2 repo cũng chưa có văn bản license. Theo source, tắt default features thì nó chỉ link CoreFoundation, agent đã link sẵn, và kéo thêm `bitflags`; để default features thì `objc2` thêm Foundation và `libobjc`. Thay được khoảng 280 dòng (`cf.rs` trừ test, khối extern CF của `locale/macos.rs`); phần đọc chuỗi giới hạn `MAX_UNITS` vẫn tự viết. Không port nên không đo kích thước binary hay `otool -L`.
     - Mở lại khi một bản `objc2-core-foundation` có file license trong gói; lúc đó đo cả `core-foundation` của servo (0.10.1, có file license, chưa đo).
@@ -1943,10 +1946,10 @@ Chung:
     - Xong khi: `make test` qua với `SBOMBuilderTests` chờ `@2.10.1`; `make build` ghi Sparkle 2.10.1 vào SBOM và framework trong app là 2.10.1. Cập nhật thật qua Sparkle kiểm bằng `updatesThroughSparkle` khi feed có bản phát hành.
   - Phần tự viết khác giữ nguyên: thư viện thay thế có license ngoài policy (GPL, LGPL, MPL), cần API private, hay thiếu tính năng đang dùng; MCP xem ở QA-11.
   - Xong khi: mỗi lần thử có số đo và quyết định ghi trong ADR của phần đó; phần đã đổi qua test của nó; Sparkle ở 2.10.1 và SBOM ghi đúng version.
-  - Đã làm: lần thử `objc2-core-foundation` ([ADR-0081](adr/0081-macos-accessibility-tree.md)) và `windows-service` ([ADR-0028](adr/0028-windows-guest-agent.md)), cả hai giữ phần tự viết; Sparkle 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5).
+  - Đã làm: lần thử `objc2-core-foundation` ([ADR-0081](adr/0081-macos-accessibility-tree.md)) và `windows-service` ([ADR-0028](adr/0028-windows-guest-agent.md)), cả hai giữ phần tự viết; Sparkle 2.10.1 ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md) điểm 5); lần thử `gix-ignore` ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) điểm 8), giữ matcher tự viết, nay trả lời như wildmatch của git.
   - Đã kiểm: `SBOMBuilderTests` qua với `@2.10.1`; app của `make build` có `Sparkle.framework` 2.10.1 và SBOM ghi 2.10.1.
   - Lượt chạy nhóm 9: `IntegrationTests.Acknowledgments` qua trên bản build của main (6/6); `Sparkle.framework` và SBOM ở 2.10.1.
-  - Còn lại: lần thử `tar`, `swift-subprocess` và `gix-ignore`.
+  - Còn lại: lần thử `tar` và `swift-subprocess`.
 - [ ] **QA-11** (P3, S) Xem lại MCP Swift SDK chính thức khi nó hỗ trợ protocol 2026-07-28 và tasks.
   - Hiện giữ `OSMatesMCP` tự viết: SDK chỉ tới 2025-11-25 và chưa có tasks ([ADR-0012](adr/0012-mcp-server.md), spike S5).
   - Mốc xem lại: một bản phát hành của SDK có 2026-07-28 và extension tasks.

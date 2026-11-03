@@ -1,8 +1,10 @@
-// The rules of gitignore(5), for the new files of a workspace's copy (ADR-0082 point 8): blank lines and `#`
-// comments, trailing spaces unless escaped, `!` negation, a `/` at the start or in the middle anchoring a pattern to
-// its file's folder, a trailing `/` matching folders only, `*`, `?`, `[...]` and the `**` forms. A file's own rules
-// win over its folder's parents', those over `info/exclude`, and those over the person's global excludes; within one
-// file the last matching pattern decides. A folder that is ignored is not walked, so nothing below it comes back.
+// The rules of gitignore(5) as git's dir.c and wildmatch.c apply them, for the new files of a workspace's copy
+// (ADR-0082 point 8): a UTF-8 byte order mark at the start skipped, a line read up to its first NUL, blank lines and
+// `#` comments, trailing spaces unless escaped, `!` negation, a `/` at the start or in the middle anchoring a pattern
+// to its file's folder, a trailing `/` matching folders only, `*`, `?`, `[...]`, the `**` forms and git's case
+// folding. A file's own rules win over its folder's parents', those over `info/exclude`, and those over the person's
+// global excludes; within one file the last matching pattern decides. A folder that is ignored is not walked, so
+// nothing below it comes back.
 
 #[derive(Debug, Clone)]
 struct Pattern {
@@ -24,10 +26,13 @@ pub struct Rules {
 
 impl Rules {
     pub fn parse(base: &str, text: &[u8]) -> Rules {
+        let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(text);
         let patterns = text
             .split(|&byte| byte == b'\n')
             .filter_map(|line| {
                 let line = line.strip_suffix(b"\r").unwrap_or(line);
+                // git drops only a `\r` right before the `\n`, then reads the line as a C string.
+                let line = line.split(|&byte| byte == 0).next().unwrap_or(line);
                 pattern(line)
             })
             .collect();
@@ -148,7 +153,9 @@ fn trim_trailing_spaces(line: &[u8]) -> &[u8] {
 }
 
 // git's wildmatch with WM_PATHNAME: `*`, `?` and a bracket never match `/`; `**/` at the start or after a `/`
-// matches any folders or none, and a trailing `/**` everything below; any other `**` is a `*`.
+// matches any folders or none, `**\/` there any folders, and a trailing `/**` everything below; any other `**` is a
+// `*`. With fold_case, as with WM_CASEFOLD, the text and the pattern's plain letters are folded, and an escaped
+// letter or a bracket's member is not.
 pub fn wildmatch(pattern: &[u8], text: &[u8], fold_case: bool) -> bool {
     matches(pattern, 0, text, fold_case) == Outcome::Match
 }
@@ -173,12 +180,13 @@ fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> Outcom
         }
         match pattern[p] {
             b'\\' if p + 1 < pattern.len() => {
-                if !same(pattern[p + 1], text[t], fold_case) {
+                if pattern[p + 1] != folded(text[t], fold_case) {
                     return Outcome::NoMatch;
                 }
                 p += 2;
                 t += 1;
             }
+            b'\\' => return Outcome::NoMatch,
             b'?' => {
                 if text[t] == b'/' {
                     return Outcome::NoMatch;
@@ -193,13 +201,19 @@ fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> Outcom
                 }
                 let double = p - start >= 2;
                 let after_slash = start == 0 || pattern[start - 1] == b'/';
-                if double && after_slash && (p == pattern.len() || pattern[p] == b'/') {
+                let escaped_slash = pattern[p..].starts_with(b"\\/");
+                if double
+                    && after_slash
+                    && (p == pattern.len() || pattern[p] == b'/' || escaped_slash)
+                {
                     if p == pattern.len() {
                         return Outcome::Match;
                     }
-                    // `**/`: none or any folders, each ending at a `/` of the text.
-                    let rest = p + 1;
-                    if matches(pattern, rest, &text[t..], fold_case) == Outcome::Match {
+                    // `**/`: none or any folders, each ending at a `/` of the text; `**\/` takes at least one folder.
+                    let rest = if escaped_slash { p + 2 } else { p + 1 };
+                    if !escaped_slash
+                        && matches(pattern, rest, &text[t..], fold_case) == Outcome::Match
+                    {
                         return Outcome::Match;
                     }
                     let slashes = text
@@ -242,8 +256,9 @@ fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> Outcom
                 return Outcome::AbortAll;
             }
             b'[' => {
-                // git's wildmatch gives up on a bracket that never closes, as at the end of the text.
-                let Some((matched, end)) = bracket(pattern, p, Some(text[t]), fold_case) else {
+                // git's wildmatch gives up on a bracket that never closes or names an unknown class, as at the end
+                // of the text.
+                let Some((matched, end)) = bracket(pattern, p, text[t], fold_case) else {
                     return Outcome::AbortAll;
                 };
                 if !matched {
@@ -268,17 +283,27 @@ fn matches(pattern: &[u8], mut p: usize, text: &[u8], fold_case: bool) -> Outcom
     }
 }
 
-pub(crate) fn same(a: u8, b: u8, fold_case: bool) -> bool {
-    a == b || (fold_case && a.eq_ignore_ascii_case(&b))
+pub(crate) fn folded(byte: u8, fold_case: bool) -> u8 {
+    if fold_case {
+        byte.to_ascii_lowercase()
+    } else {
+        byte
+    }
 }
 
-// Whether `byte` is in the bracket at `start`, and where the bracket ends; None when it does not close.
+pub(crate) fn same(a: u8, b: u8, fold_case: bool) -> bool {
+    folded(a, fold_case) == folded(b, fold_case)
+}
+
+// Whether `byte` is in the bracket at `start`, and where the bracket ends; None when it does not close or names a
+// class git does not know, where git's wildmatch gives up.
 pub(crate) fn bracket(
     pattern: &[u8],
     start: usize,
-    byte: Option<u8>,
+    byte: u8,
     fold_case: bool,
 ) -> Option<(bool, usize)> {
+    let byte = folded(byte, fold_case);
     let mut p = start + 1;
     let negated = matches!(pattern.get(p), Some(b'!') | Some(b'^'));
     if negated {
@@ -293,12 +318,17 @@ pub(crate) fn bracket(
         }
         first = false;
         if current == b'[' && pattern.get(p + 1) == Some(&b':') {
-            let close = pattern[p + 2..].windows(2).position(|pair| pair == b":]")?;
-            let class = &pattern[p + 2..p + 2 + close];
-            if let Some(byte) = byte {
-                found |= in_class(class, byte);
+            // `[:` ends at the first `]`; without a `:` of its own before it, the `[` is a member and the `:` comes
+            // next.
+            let name = p + 2;
+            let close = pattern[name..].iter().position(|&next| next == b']')?;
+            if close >= 1 && pattern[name + close - 1] == b':' {
+                found |= in_class(&pattern[name..name + close - 1], byte, fold_case)?;
+                p = name + close + 1;
+            } else {
+                found |= byte == b'[';
+                p += 1;
             }
-            p += close + 4;
             continue;
         }
         let low = if current == b'\\' {
@@ -308,34 +338,31 @@ pub(crate) fn bracket(
             current
         };
         p += 1;
-        let mut high = low;
+        found |= low == byte;
         if pattern.get(p) == Some(&b'-') && pattern.get(p + 1).is_some_and(|&next| next != b']') {
             p += 1;
-            high = if pattern[p] == b'\\' {
+            let high = if pattern[p] == b'\\' {
                 p += 1;
                 *pattern.get(p)?
             } else {
                 pattern[p]
             };
             p += 1;
-        }
-        if let Some(byte) = byte {
             let in_range = |value: u8| low <= value && value <= high;
             found |= in_range(byte)
-                || (fold_case
-                    && (in_range(byte.to_ascii_lowercase())
-                        || in_range(byte.to_ascii_uppercase())));
+                || (fold_case && byte.is_ascii_lowercase() && in_range(byte.to_ascii_uppercase()));
         }
     }
-    let byte = byte?;
     if byte == b'/' {
         return Some((false, p + 1));
     }
     Some((found != negated, p + 1))
 }
 
-fn in_class(class: &[u8], byte: u8) -> bool {
-    match class {
+// git's classes (wildmatch.c over its ctype.c and sane-ctype.h) on the folded byte, where with fold_case `upper` and
+// `lower` take any letter; None for another name.
+fn in_class(class: &[u8], byte: u8, fold_case: bool) -> Option<bool> {
+    Some(match class {
         b"alnum" => byte.is_ascii_alphanumeric(),
         b"alpha" => byte.is_ascii_alphabetic(),
         b"blank" => byte == b' ' || byte == b'\t',
@@ -345,11 +372,11 @@ fn in_class(class: &[u8], byte: u8) -> bool {
         b"lower" => byte.is_ascii_lowercase(),
         b"print" => byte.is_ascii_graphic() || byte == b' ',
         b"punct" => byte.is_ascii_punctuation(),
-        b"space" => byte.is_ascii_whitespace(),
-        b"upper" => byte.is_ascii_uppercase(),
+        b"space" => matches!(byte, b' ' | b'\t' | b'\n' | b'\r'),
+        b"upper" => byte.is_ascii_uppercase() || (fold_case && byte.is_ascii_lowercase()),
         b"xdigit" => byte.is_ascii_hexdigit(),
-        _ => false,
-    }
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -419,6 +446,7 @@ mod tests {
         // Comments and blank lines; CRLF files.
         assert!(!ignored(&[("", "# a.c\n\n")], "a.c", false));
         assert!(ignored(&[("", "a.c\r\nb.c\r\n")], "b.c", false));
+        assert!(ignored(&[("", "a.c\r\nb.c\r")], "b.c", false));
     }
 
     #[test]
@@ -451,6 +479,111 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the match ended within 10 seconds");
         assert!(!matched);
+    }
+
+    #[test]
+    fn matches_git_t3070_vectors() {
+        // git's test-wildmatch.c drops `XXX` from an argument that starts with `XXX/`.
+        let argument = |text: &'static str| {
+            text.strip_prefix("XXX")
+                .filter(|rest| rest.starts_with('/'))
+                .unwrap_or(text)
+        };
+        let mut vectors = 0;
+        let mut mismatches = Vec::new();
+        let fixture = include_str!("../tests/fixtures/t3070-wildmatch.txt");
+        for (index, line) in fixture.lines().enumerate() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let number = index + 1;
+            let parts: Vec<&str> = line.split('\'').collect();
+            assert!(
+                parts.len() == 5 && parts[2] == " " && parts[4].is_empty(),
+                "line {number}: {line}"
+            );
+            let answers: Vec<bool> = parts[0]
+                .split_whitespace()
+                .map(|answer| match answer {
+                    "0" => false,
+                    "1" => true,
+                    _ => panic!("line {number}: {answer}"),
+                })
+                .collect();
+            assert_eq!(answers.len(), 2, "line {number}: {line}");
+            let (text, pattern) = (argument(parts[1]), argument(parts[3]));
+            for (fold_case, expected) in [(false, answers[0]), (true, answers[1])] {
+                if wildmatch(pattern.as_bytes(), text.as_bytes(), fold_case) != expected {
+                    mismatches.push(format!(
+                        "line {number}: '{text}' '{pattern}' folding {fold_case}, git: {expected}"
+                    ));
+                }
+            }
+            vectors += 1;
+        }
+        assert_eq!(vectors, 190);
+        assert!(
+            mismatches.is_empty(),
+            "{} of {} checks differ from git:\n{}",
+            mismatches.len(),
+            vectors * 2,
+            mismatches.join("\n")
+        );
+    }
+
+    // git's wildmatch.c, ctype.c and sane-ctype.h where t3070 has no vector.
+    #[test]
+    fn follows_git_beyond_t3070() {
+        let matches = |pattern: &str, text: &str, fold_case: bool| {
+            wildmatch(pattern.as_bytes(), text.as_bytes(), fold_case)
+        };
+        for text in ["\t", "\n", "\r", " "] {
+            assert!(matches("[[:space:]]", text, false), "{text:?}");
+        }
+        assert!(!matches("[[:space:]]", "\x0c", false));
+        assert!(matches("[z-a]", "z", false));
+        assert!(!matches("[z-a]", "m", false));
+        assert!(!matches("[z-a]", "a", false));
+        assert!(matches("**\\/x", "a/b/x", false));
+        assert!(!matches("**\\/x", "x", false));
+        assert!(!matches("a/**\\/b", "a/b", false));
+        for text in ["a", ":", "["] {
+            assert!(matches("[az[:]", text, false), "{text}");
+        }
+        assert!(!matches("[[:foo:]a]", "a", false));
+        assert!(!matches("a\\", "a\\", false));
+        assert!(!matches("a\\", "a", false));
+        // Folding takes the text's letters, not a bracket's members or an escaped letter.
+        assert!(!matches("[A]", "A", true));
+        assert!(!matches("[A]", "a", true));
+        assert!(!matches("\\A", "A", true));
+        assert!(matches("[a]", "A", true));
+        assert!(matches("\\a", "A", true));
+        assert!(matches("[A-Z]", "a", true));
+        assert!(matches("[A-z]", "_", true));
+        assert!(!matches("[_-:]", "z", true));
+    }
+
+    #[test]
+    fn skips_a_byte_order_mark() {
+        let mut matcher = Matcher::new(false);
+        matcher.push(Rules::parse("", b"\xEF\xBB\xBFa.log\n"));
+        assert!(matcher.is_ignored("a.log", false));
+        // Only the file's first line can start with one.
+        matcher.push(Rules::parse("", "a.log\n\u{FEFF}b.log\n".as_bytes()));
+        assert!(!matcher.is_ignored("b.log", false));
+    }
+
+    #[test]
+    fn reads_a_line_up_to_a_nul() {
+        assert!(ignored(&[("", "a.log \0x\n")], "a.log", false));
+        assert!(!ignored(
+            &[("", "*.txt\n!keep.txt\0z\n")],
+            "keep.txt",
+            false
+        ));
+        assert!(ignored(&[("", "b.c\0\r\n")], "b.c", false));
+        assert!(!ignored(&[("", "d.c\r\0\n")], "d.c", false));
     }
 
     #[test]
