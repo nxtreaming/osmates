@@ -441,9 +441,12 @@ worker's application proxy, so stop every other running machine first. Allow OSM
 Notifications and keep any Focus off while they run;
 `testTheBannerShowsInNotificationCenter` looks for the banner in Notification Center and skips when none shows within
 10 seconds. `AppLinkUITests.testAQuestionGoesToItsMachinesThread` reads the same log. `IntegrationTests.Notices` needs
-a Debug build: it writes `TestNoticeLog` to the app's defaults, since `osmatesd` opens the app, and `TestLibraryFree` to
+a Debug build: it writes `TestNoticeLog` to the app's defaults, since `osmatesd` opens the app, `TestLibraryFree` to
 `com.osmates.OSMates.Daemon`'s, which a Debug `osmatesd` reads as the library volume's free space at each room check,
-and deletes both at its end ([ADR-0110](docs/adr/0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md)).
+and `TestMemoryAllowance`, by its machine's identifier, to `com.osmates.OSMates.Worker`'s, which a Debug worker reads
+as its machine's memory allowance at each read, and deletes all three at its end
+([ADR-0110](docs/adr/0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md),
+[ADR-0149](docs/adr/0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md)).
 `CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
 `com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for
 Linux at each start, and deletes it at its end. Its x86_64 program is bytes the test writes; nothing x86_64 is
@@ -779,7 +782,9 @@ checks the Mac, then runs `make windows-base` and `make soak`: this tree's Relea
 `it-soak-<run>` of the Windows base with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's
 in-place upgrade from the base's ISO, 50 restarts, the pinned cumulative update, 10 cold boots and end checks, with
 `osmatesd` restarted on purpose 4 times and the guest's display, network, disk, clock, devices and event log checked
-after every boot. It takes about 4 to 6 hours on an M4 Pro, holds the integration lock and the Mac's one guest, needs
+after every boot, and the worker's memory against its budget
+([ADR-0149](docs/adr/0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md)).
+It takes about 4 to 6 hours on an M4 Pro, holds the integration lock and the Mac's one guest, needs
 60 GB free beside the base, the ISO and the 4.5 GB update it fetches, and keeps the Mac from idle sleep; a laptop keeps
 its lid open and its adapter in. A run cut short, by its time limit or a killed process, goes on at the next `make soak`
 of the same request (commit, phases, build kind, app and ISO) in the same boot of the Mac, with its clone and the

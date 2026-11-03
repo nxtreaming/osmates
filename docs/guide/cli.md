@@ -102,6 +102,8 @@ The command line opens the file `--iso`, `--ipsw` or `--image` names, and hands 
 
 `vm list` gives each machine's disk size, what its bundle takes on your Mac and its snapshots' part. `vm info` adds what the disk itself takes. They count as `du` does, so a snapshot's blocks it shares with the disk count in both. `--json` gives the bytes.
 
+While a machine runs, `vm info` also gives the memory OSMates takes for it against its budget, as Activity Monitor counts it, with the command that gives the memory back once it stays over ([The app](app.md#see-what-machines-take)).
+
 ## Back up machines
 
 ```sh
