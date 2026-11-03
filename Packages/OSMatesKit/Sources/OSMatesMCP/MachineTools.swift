@@ -77,6 +77,12 @@ extension VirtualMachineToolbox {
                 content = .object(fields)
             }
         }
+        // A machine over its memory budget names the stop that gives the memory back (ADR-0149).
+        if let steps = info.memory?.actions(for: info.status.name).compactMap(MCPRecovery.sentence(for:)),
+            !steps.isEmpty
+        {
+            text += "\n\(host: steps.joined(separator: " "))"
+        }
         var quotes = GuestMarkup.Budget()
         var json = GuestMarkup.Budget()
         return MCPToolResult(
@@ -239,6 +245,9 @@ extension VirtualMachineToolbox {
         }
         if let activity = info.activity {
             lines.append(HostText(host: describe(activity)))
+        }
+        if let memory = info.memory {
+            lines.append(HostText(host: memory.text))
         }
         if let clipboard = info.clipboard, clipboard.sharing != .off || info.configuration?.operatingSystem == .windows
         {

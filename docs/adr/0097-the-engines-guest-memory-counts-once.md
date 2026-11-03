@@ -6,6 +6,9 @@
     replaces, and the state probe's machine takes its memory the same way and reports the pages it never touched that
     its save or its restore's read brought into memory;
   - its consequence that a restored worker counts each restored page twice.
+  - Decision 7 is amended on 2026-11-03 by
+    [ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md): the
+    worker's footprint shows against its budget in `vm info`, `vm_info`, the `info` resource and the library.
 - Date: 2026-10-28
 - Evidence: the day-0 probe (2026-10-28, the rows in the context); `HypervisorRestoreTests` and `FramebufferDropTests`,
   whose machines take `hv_vm_allocate` memory in a test process without the hypervisor entitlement;

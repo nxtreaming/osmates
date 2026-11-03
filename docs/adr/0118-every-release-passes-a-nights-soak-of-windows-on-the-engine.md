@@ -12,6 +12,11 @@
     before its soak when Microsoft has a newer one for the base's version.
   - Adds a check to the preflight of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `make release`, beta
     or not, refuses a version without a committed, passing soak record of its code.
+  - Points 6 and 16 are amended on 2026-11-03 by
+    [ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md): after
+    every boot the soak reads the clone's `vm info --json` memory, and a worker whose peak passes its budget fails that
+    cycle's `memory` check once. The report carries each cycle's footprint and peak; the report and the record carry
+    each phase's largest peak, a restart phase's worker growth and the budget.
 - Date: 2026-10-30
 - Evidence: `ReleaseSoakPlanTests` (`ordersThePhases`, `selectsPhases`, `signsInOnSchedule`, `plansDaemonRestarts`,
   `resumesWhereItStopped`, `abandonsARunAskedForAnotherSoak`, `keepsATreeDirtyOnceItWas`, `judgesTheConsole`,

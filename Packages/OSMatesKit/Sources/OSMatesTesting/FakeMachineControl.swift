@@ -204,9 +204,7 @@ public final class FakeMachineControl: MachineControl {
 
     private let hanging = Mutex<(calls: Set<String>, waiting: [String: [CheckedContinuation<Void, Never>]])>(([], [:]))
 
-    // Calls by name ("screenshot", "displayState", "perform", "callerEnded", "showWindow", "guest", "snapshot",
-    // "waitForAgent", "workerLog", "activity", "beginControl", "showControl") that wait until `answer(_:)`, cancelled
-    // or not, as a worker that does not answer leaves them.
+    // Calls by name that wait until `answer(_:)`, cancelled or not, as a worker that does not answer leaves them.
     public func hang(_ call: String) {
         hanging.withLock { _ = $0.calls.insert(call) }
     }
@@ -852,6 +850,33 @@ public final class FakeMachineControl: MachineControl {
             $0.calls += 1
             return $0.result
         }
+    }
+
+    private let memories = Mutex<(result: MachineMemory?, failure: ServiceError?, calls: Int)>((nil, nil, 0))
+
+    // What the worker answers `memory()` with, or the error it throws.
+    public var memoryResult: MachineMemory? {
+        get { memories.withLock { $0.result } }
+        set { memories.withLock { $0.result = newValue } }
+    }
+
+    public var memoryFailure: ServiceError? {
+        get { memories.withLock { $0.failure } }
+        set { memories.withLock { $0.failure = newValue } }
+    }
+
+    public var memoryCalls: Int {
+        memories.withLock { $0.calls }
+    }
+
+    public func memory() async throws -> MachineMemory? {
+        await pass("memory")
+        let (result, failure) = memories.withLock {
+            $0.calls += 1
+            return ($0.result, $0.failure)
+        }
+        if let failure { throw failure }
+        return result
     }
 
     // Through the guest's agent, forced, as the runner asks it (ADR-0082).

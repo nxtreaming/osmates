@@ -46,6 +46,8 @@ public protocol MachineControl: Sendable {
     func shares() async throws -> [ShareStatus]
     // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
     func activity() async throws -> MachineActivity?
+    // Nil before the worker's first read and after the machine ends (ADR-0149).
+    func memory() async throws -> MachineMemory?
     // Has the agent mount the shares again, for content the guest keeps stale (ADR-0082).
     func remountShares() async throws -> ShareMount
     // The person's pause, from `osmates vm pause` as from the window; resume refuses a hold of the host's (ADR-0048).

@@ -147,6 +147,16 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let folder = FileManager.default.temporaryDirectory.appending(path: "OSMates Clipboard/\(id)").path
         let clipboard = ClipboardHost(
             pasteboard: pasteboard, files: files, folder: (try? files.resolve(folder).path) ?? folder)
+        #if DEBUG
+            // TestMemoryAllowance: a suite's allowance by machine id, read each time (ADR-0149).
+            let memoryAllowance: @Sendable () -> UInt64? = { [machine = id.description] in
+                let value = UserDefaults.standard.dictionary(forKey: "TestMemoryAllowance")?[machine]
+                let bytes = (value as? NSNumber)?.uint64Value ?? (value as? String).flatMap(UInt64.init) ?? 0
+                return bytes > 0 ? bytes : nil
+            }
+        #else
+            let memoryAllowance: @Sendable () -> UInt64? = { nil }
+        #endif
         // A machine's worker holds its bundle's lock while the machine runs, an installation's for as long as the worker
         // runs (ADR-0063, ADR-0093).
         let runner = VirtualMachineRunner(
@@ -162,7 +172,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
             windowsDriverFiles: WindowsDriverFolder(
                 url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
-            hostLocale: SystemHostLocale())
+            hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance)
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in

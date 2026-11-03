@@ -3,8 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A machine: its screen, system, resources, account, and while it runs its addresses, its agent and, on the engine, how
-// busy it is (ADR-0076).
+// While it runs: addresses, agent, engine load (ADR-0076) and the worker's memory (ADR-0149).
 struct MachineDetailView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(WindowRequests.self) private var requests
@@ -200,6 +199,9 @@ struct MachineDetailView: View {
                     }
                 }
             }
+            if runsOrIsPaused, let memory = info?.memory {
+                MemorySection(memory: memory)
+            }
             Section {
                 if let machine = item.configuration {
                     LabeledContent("Created", value: machine.createdAt.formatted(date: .abbreviated, time: .shortened))
@@ -255,6 +257,13 @@ struct MachineDetailView: View {
         let size = CreationText.size(machine.diskSize)
         guard let disk = info?.disk else { return size }
         return String(localized: "\(size) (\(CreationText.size(disk.allocated)) on this Mac)")
+    }
+
+    private var runsOrIsPaused: Bool {
+        switch item.state {
+        case .running, .paused: true
+        default: false
+        }
     }
 
     private static let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
@@ -386,6 +395,35 @@ private struct GuestLocaleRows: View {
                 Text("This Mac lacks the layout, so OSMates pastes text there.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// Over the budget, the toolbar's Shut Down gives the memory back (ADR-0149).
+private struct MemorySection: View {
+    let memory: MachineMemory
+
+    var body: some View {
+        Section("Memory") {
+            let used = String(
+                localized: "\(MachineMemory.spoken(memory.footprint)) of \(MachineMemory.spoken(memory.budget.bytes))")
+            switch memory.budget.engine {
+            case .hypervisor:
+                LabeledContent("In Use", value: used)
+                    .help("The guest's memory and what OSMates needs beside it, as Activity Monitor counts them.")
+            case .virtualization:
+                LabeledContent("OSMates' Process", value: used)
+                    .help(
+                        "Virtualization.framework holds the guest's memory in a process of its own, which Activity Monitor lists by the machine's name."
+                    )
+            }
+            if memory.isOverBudget {
+                Label(
+                    "It passed its budget. Shut it down and start it again to give the memory back.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .accessibilityIdentifier("library.memory.over")
             }
         }
     }

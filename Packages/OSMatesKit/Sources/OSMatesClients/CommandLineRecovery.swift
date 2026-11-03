@@ -49,7 +49,11 @@ public enum CommandLineRecovery {
     }
 
     public static func actionLines(for explanation: Explanation) -> [String] {
-        explanation.actions.compactMap { action in
+        actionLines(for: explanation.actions)
+    }
+
+    public static func actionLines(for actions: [RecoveryAction]) -> [String] {
+        actions.compactMap { action in
             command(for: action).map { "To \(action.purpose): \($0)" }
         }
     }

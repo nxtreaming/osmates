@@ -90,6 +90,7 @@ public actor VirtualMachineRunner {
         public var gpuDrawsAfterLogin: Duration
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
         public var rosettaWait: Duration
+        public var memoryInterval: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -122,7 +123,7 @@ public actor VirtualMachineRunner {
             lossJoinEvery: Duration = .seconds(60), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
             installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
-            rosettaWait: Duration = .seconds(10)
+            rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -175,6 +176,7 @@ public actor VirtualMachineRunner {
             self.installerRetryFor = installerRetryFor
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
+            self.memoryInterval = memoryInterval
         }
     }
 
@@ -205,6 +207,10 @@ public actor VirtualMachineRunner {
     // The Mac's pasteboard and files, which only a worker with a window has (ADR-0045).
     let clipboardHost: ClipboardHost?
     let screenReader: (any TextRecognizer)?
+    // The worker's own footprint, and a Debug worker's test allowance; without a reader, no watch (ADR-0149).
+    let processMemory: (any ProcessMemory)?
+    let memoryAllowance: @Sendable () -> UInt64?
+    var memoryWatch = RunnerMemory()
     // The Mac's copies of Apple's layouts, which a macOS guest's text and shortcuts are mapped on; nil types as U.S.
     // (ADR-0125).
     let hostLocale: (any HostLocaleSource)?
@@ -449,8 +455,12 @@ public actor VirtualMachineRunner {
         internetPath: (any HostInternetPath)? = nil,
         windowsDriverFiles: (any WindowsDriverFiles)? = nil,
         driverSet: WindowsDriverSet = .current,
-        hostLocale: (any HostLocaleSource)? = nil
+        hostLocale: (any HostLocaleSource)? = nil,
+        processMemory: (any ProcessMemory)? = nil,
+        memoryAllowance: @escaping @Sendable () -> UInt64? = { nil }
     ) {
+        self.processMemory = processMemory
+        self.memoryAllowance = memoryAllowance
         self.windowsDriverFiles = windowsDriverFiles
         self.driverSet = driverSet
         self.hostLocale = hostLocale
@@ -579,6 +589,7 @@ public actor VirtualMachineRunner {
             } else {
                 try await machine.start()
             }
+            startMemoryWatch()
             await startForwards(assignment.spec.forwards ?? [])
             let started = ContinuousClock.now
             restarts.machineStarted(at: .now)
@@ -674,6 +685,7 @@ public actor VirtualMachineRunner {
             }
             monitor?.cancel()
             heartbeats?.cancel()
+            stopMemoryWatch()
             await stopForwards()
             startedProcesses = [:]
             setUp?.cancel()
@@ -812,6 +824,7 @@ public actor VirtualMachineRunner {
                 if installation == nil {
                     await recordCanSuspend()
                     await recordLastRosettaAnswer()
+                    await recordMemoryAgain()
                 }
                 if let pauseReason {
                     await report(.paused, detail: pauseReason.description)
@@ -1241,8 +1254,9 @@ public actor VirtualMachineRunner {
             report.isShutDownUnanswered = state == .running && unansweredNotice != nil
             report.startFailure = startFailure
         }
-        // osmatesd hears of the stop with the videos' files whole.
+        // osmatesd hears of the stop with the videos' files whole, and without a read of the machine that ended.
         if state.isFinal {
+            stopMemoryWatch()
             await endVideos(.machineStopped)
         }
         guard !isDetached else { return }

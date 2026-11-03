@@ -116,6 +116,12 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
+    func memory() async throws -> MachineMemory? {
+        try await send(.memory) { reply -> MachineMemory?? in
+            if case .memory(let memory) = reply { memory } else { nil }
+        }
+    }
+
     func remountShares() async throws -> ShareMount {
         try await send(.remountShares) { if case .shareMount(let mount) = $0 { mount } else { nil } }
     }

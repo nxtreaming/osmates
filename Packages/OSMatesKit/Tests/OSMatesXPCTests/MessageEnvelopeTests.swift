@@ -398,6 +398,30 @@ import XPC
         }
     }
 
+    // A running machine's worker memory, or nil before its first read (ADR-0149).
+    @Test func roundTripsMemory() throws {
+        let request = try MessageEnvelope.decode(WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.memory))
+        guard case .memory = request.body else {
+            Issue.record("Decoded \(request.body)")
+            return
+        }
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: 4, memorySize: 8 << 30,
+            boot: .firmware(FirmwareBoot(code: URL(filePath: "/code.fd"), variables: URL(filePath: "/vars.fd"))))
+        let memory = MachineMemory(
+            footprint: (8 << 30) + (300 << 20), peak: (8 << 30) + (365 << 20), budget: MemoryBudget(for: spec),
+            isOverBudget: false)
+        for sent in [memory, nil] {
+            let reply = try MessageEnvelope.decode(
+                WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.memory(sent)))
+            guard case .memory(let decoded) = reply.body else {
+                Issue.record("Decoded \(reply.body)")
+                return
+            }
+            #expect(decoded == sent)
+        }
+    }
+
     // A machine's events by its name or identifier, also once osmatesd no longer lists it (ADR-0035).
     @Test func roundTripsEventsOfAMachineByName() throws {
         let request = try MessageEnvelope.decode(

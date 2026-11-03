@@ -198,9 +198,10 @@ OSMates tells you about what happens while you're not looking:
 - A machine is not responding: its guest agent hasn't answered for about 2 minutes and its screen hasn't changed. Click to see its window. Machines an agent created don't notify; the agent reads their events.
 - The volume that holds your machines has less than 14 GiB free, with a sound, and machines that paused for room.
 - A machine set to start when you log in didn't start, and why, until it runs.
+- A running machine takes more of your Mac's memory than its budget, an agent's machine too. Shut it down and start it again to give the memory back. The notification goes once it's back within its budget or stops.
 - An agent asks for permission, a workspace's diff was taken as a machine stopped, or an update needs you.
 
-Each one shows at most once every 30 minutes. A creation's notification doesn't show while you're using OSMates, nor a machine's that isn't responding while its window is in front: you can see them already. Room, diffs and machines that didn't start at login always show.
+Each one shows at most once every 30 minutes. A creation's notification doesn't show while you're using OSMates, nor a machine's that isn't responding while its window is in front: you can see them already. Room, memory, diffs and machines that didn't start at login always show.
 
 When OSMates isn't open, the background service may open it hidden to post a notification, at most once every 10 minutes. Its icon shows in the Dock, without a window.
 
@@ -235,6 +236,8 @@ Space Windows frees goes back to your Mac. NTFS trims as it deletes, and Optimiz
 ## See what machines take
 
 A machine's details show its disk's size, what the disk takes on your Mac, and Total on This Mac: its whole bundle, with its snapshots, saved memory and firmware. The Snapshots row gives their part of it. These figures add up as Finder and `du` count them, so blocks a snapshot or a clone shares with the disk count in both. Deleting a snapshot frees what the Snapshots window says, not its whole figure.
+
+While a machine runs or is paused, its details also show Memory, as Activity Monitor counts it, against the machine's budget. A Windows machine runs in OSMates' own process, so its figure holds the guest's memory and what OSMates needs beside it, up to 768 MB more than the guest's memory. A Linux or macOS machine's guest memory sits in a process of Virtualization.framework, which Activity Monitor lists under the machine's name, and OSMates' own process for it gets 512 MB. `osmates vm info` shows the same line. A machine that stays over its budget for about a minute [notifies you](#notifications).
 
 ## Back up machines with Time Machine
 

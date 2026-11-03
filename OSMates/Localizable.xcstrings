@@ -468,10 +468,16 @@
     "cloud-init applies it at the first boot with OSMates' account and agent, before the desktop is installed; where both set a value, yours wins." : {
 
     },
+    "In Use" : {
+
+    },
     "Installing the desktop" : {
 
     },
     "Installing the desktop, %lld%%" : {
+
+    },
+    "It passed its budget. Shut it down and start it again to give the memory back." : {
 
     },
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
@@ -493,6 +499,9 @@
 
     },
     "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
+
+    },
+    "OSMates' Process" : {
 
     },
     "Privacy" : {
@@ -525,6 +534,9 @@
     "The agent's profile did not change" : {
 
     },
+    "The guest's memory and what OSMates needs beside it, as Activity Monitor counts them." : {
+
+    },
     "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full." : {
 
     },
@@ -532,6 +544,9 @@
 
     },
     "Uses the osmates agent commands." : {
+
+    },
+    "Virtualization.framework holds the guest's memory in a process of its own, which Activity Monitor lists by the machine's name." : {
 
     },
     "Waiting" : {

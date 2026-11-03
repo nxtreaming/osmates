@@ -147,11 +147,24 @@ public enum ReleaseSoakPlan {
         return after == before ? nil : Finding(.worker, "worker \(before.map(String.init) ?? "none") became \(after)")
     }
 
+    // Once a worker: the peak is lifetime, so a passed earlier reading already failed (ADR-0149 point 7).
+    public static func judgeMemory(_ memory: MachineMemory?, worker: Int32?, after cycles: [Cycle]) -> Finding? {
+        guard let memory, memory.peak > memory.budget.bytes else { return nil }
+        if let worker, let last = cycles.last(where: { $0.footprintPeak != nil }), last.worker == worker,
+            let peak = last.footprintPeak, peak > memory.budget.bytes
+        {
+            return nil
+        }
+        let (peak, budget) = (MachineMemory.spoken(memory.peak), MachineMemory.spoken(memory.budget.bytes))
+        let now = MachineMemory.spoken(memory.footprint)
+        return Finding(.memory, "the worker's peak \(peak) passed its \(budget) budget; it takes \(now) now")
+    }
+
     // MARK: - Findings
 
     public enum Check: String, Codable, Hashable, Sendable, CaseIterable {
         case bootManager, agent, loginScreen, worker, restarted, recovery, signIn, stop, display, network, disk, clock,
-            devices, identity, events, bugcheck, daemon, crash, keepAwake, update, end, audit, host
+            devices, identity, events, bugcheck, daemon, crash, keepAwake, update, end, audit, host, memory
     }
 
     public struct Finding: Codable, Hashable, Sendable, CustomStringConvertible {
@@ -951,6 +964,10 @@ extension ReleaseSoakPlan {
         public var thermal: String?
         public var signedIn: Bool
         public var resumed: Bool
+        // The worker, its footprint and its lifetime peak after the boot, from `vm info --json` (ADR-0149).
+        public var worker: Int32?
+        public var footprint: UInt64?
+        public var footprintPeak: UInt64?
         public var findings: [Finding]
         public var notes: [String]
 
@@ -975,13 +992,21 @@ extension ReleaseSoakPlan {
         // Awake seconds from each boot's request to its agent.
         public var agent: Percentiles?
         public var slept: Double
+        // Reported, not judged; growth only in a restart phase, over the cycles on its first worker (ADR-0149).
+        public var footprintPeak: UInt64?
+        public var workerGrowth: Int64?
 
-        public init(id: String, cycles: Int, failures: Int, agent: Percentiles?, slept: Double) {
+        public init(
+            id: String, cycles: Int, failures: Int, agent: Percentiles?, slept: Double, footprintPeak: UInt64? = nil,
+            workerGrowth: Int64? = nil
+        ) {
             self.id = id
             self.cycles = cycles
             self.failures = failures
             self.agent = agent
             self.slept = slept
+            self.footprintPeak = footprintPeak
+            self.workerGrowth = workerGrowth
         }
     }
 
@@ -989,9 +1014,17 @@ extension ReleaseSoakPlan {
     public static func summaries(of cycles: [Cycle], in phases: [Phase]) -> [PhaseSummary] {
         phases.map { phase in
             let mine = cycles.filter { $0.phase == phase.id }
+            // A recovery's new worker starts its own growth, which the phase leaves out.
+            let read = mine.compactMap { cycle in
+                cycle.worker.flatMap { worker in cycle.footprint.map { (worker: worker, footprint: $0) } }
+            }
+            let kept = read.prefix { $0.worker == read.first?.worker }.map(\.footprint)
+            let growth = kept.first.flatMap { first in kept.last.map { Int64(clamping: $0) - Int64(clamping: first) } }
             return PhaseSummary(
                 id: phase.id, cycles: mine.count, failures: mine.count { !$0.findings.isEmpty },
-                agent: percentiles(of: mine.compactMap(\.agent)), slept: mine.reduce(0) { $0 + $1.slept })
+                agent: percentiles(of: mine.compactMap(\.agent)), slept: mine.reduce(0) { $0 + $1.slept },
+                footprintPeak: mine.compactMap(\.footprintPeak).max(),
+                workerGrowth: phase.kind == .restarts ? growth : nil)
         }
     }
 
@@ -1077,6 +1110,8 @@ extension ReleaseSoakPlan {
         public var base: String
         public var iso: WindowsBaseManifest.Media
         public var guestMemory: UInt64
+        // The worker's memory budget, from the first boot's reading (ADR-0149).
+        public var memoryBudget: UInt64?
         public var selection: [Phase]
         public var hypervisorLimits: String?
         public var windowsBefore: String?
@@ -1182,6 +1217,7 @@ extension ReleaseSoakPlan {
         public var cores: Int
         public var memory: UInt64
         public var guestMemory: UInt64
+        public var memoryBudget: UInt64?
         public var macOS: String
         public var hypervisorLimits: String?
         public var base: String
@@ -1219,6 +1255,7 @@ extension ReleaseSoakPlan {
             cores = report.host.cores
             memory = report.host.memory
             guestMemory = report.guestMemory
+            memoryBudget = report.memoryBudget
             macOS = report.host.macOS
             hypervisorLimits = report.hypervisorLimits
             base = report.base

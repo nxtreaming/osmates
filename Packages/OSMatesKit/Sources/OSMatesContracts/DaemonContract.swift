@@ -323,6 +323,7 @@ public enum WorkerRequest: Codable, Sendable {
     case stopVideo(session: MachineOwner)
     case shares
     case activity
+    case memory
     case remountShares
     case pause
     case resume
@@ -352,6 +353,7 @@ public enum WorkerReply: Codable, Sendable {
     case video(VideoSummary?)
     case shares([ShareStatus])
     case activity(MachineActivity?)
+    case memory(MachineMemory?)
     case shareMount(ShareMount)
     case log(String)
     case snapshot(isWhole: Bool)

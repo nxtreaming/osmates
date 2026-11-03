@@ -50,6 +50,9 @@ extension IntegrationTests {
 
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(600))
             defer { environment.stop(named: name) }
+            // A running machine's info carries its worker's memory (ADR-0149).
+            let running = try Self.object(try environment.run(environment.cli, "vm", "info", name, "--json"))
+            #expect(running["memory"] != nil, "\(running)")
             let job = try Self.object(
                 try environment.run(environment.cli, "vm", "exec", name, "--detach", "--json", "--", "sleep", "1"))
             let id = try #require(job["id"] as? String)

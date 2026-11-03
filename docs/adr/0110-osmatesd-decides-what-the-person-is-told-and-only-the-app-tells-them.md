@@ -16,6 +16,11 @@
   person's login, or not running after a second try, is notified, `login-<id>`, until it runs or is deleted.
   - Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): a ready notice carries how
     the machine came, and an import's says its disk finished converting.
+  - Points 4, 6, 9 and 10 are amended on 2026-11-03 by
+    [ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md): a library
+    machine whose worker stays over its memory budget, an agent's too, notifies as `memory-<id>` in its machine's
+    thread, "<name> Uses Too Much Memory", without a sound or a button, always shows, and is withdrawn when the machine
+    comes back within its budget, leaves running or paused, or is deleted.
 - Date: 2026-10-29
 - Evidence: `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`,
   `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`,

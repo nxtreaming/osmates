@@ -288,6 +288,57 @@
       ],
       "type": "string"
     },
+    "MachineMemory": {
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/MemoryBudget"
+        },
+        "footprint": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "isOverBudget": {
+          "type": "boolean"
+        },
+        "peak": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "budget",
+        "footprint",
+        "isOverBudget",
+        "peak"
+      ],
+      "type": "object"
+    },
+    "MemoryBudget": {
+      "properties": {
+        "allowance": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "guestMemory": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "allowance",
+        "bytes",
+        "engine",
+        "guestMemory"
+      ],
+      "type": "object"
+    },
     "MicrophoneState": {
       "enum": [
         "off",
@@ -610,6 +661,13 @@
         "installed",
         "notInstalled",
         "notSupported"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
       ],
       "type": "string"
     },
@@ -2230,6 +2288,44 @@
             },
             "required": [
               "guestRequestsLimited"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "memoryOverBudget": {
+                "properties": {
+                  "_0": {
+                    "$ref": "#/$defs/MachineMemory"
+                  }
+                },
+                "required": [
+                  "_0"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "memoryOverBudget"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "memoryWithinBudget": {
+                "properties": {
+                  "_0": {
+                    "$ref": "#/$defs/MachineMemory"
+                  }
+                },
+                "required": [
+                  "_0"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "memoryWithinBudget"
             ],
             "type": "object"
           }

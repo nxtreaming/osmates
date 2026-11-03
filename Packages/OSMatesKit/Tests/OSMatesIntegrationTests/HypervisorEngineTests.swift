@@ -1775,6 +1775,28 @@ extension IntegrationTests {
             #expect(gibibytes(filled) - gibibytes(booted) <= 4.2, "counted twice: \(readings)")
             #expect(gibibytes(filled) - gibibytes(booted) >= gibibytes(written) - 1, "not counted: \(readings)")
 
+            // ADR-0149: vm info's read is up to 30 s old, so a later one may agree with proc_pid_rusage's.
+            var memory: MachineMemory?
+            var compared = "no reading"
+            let agrees = try await environment.eventually(timeout: .seconds(75), every: .seconds(5)) {
+                guard let read = try environment.info(of: spec.id.description).memory,
+                    let worker = try environment.status(of: spec)?.workerProcessIdentifier
+                else { return false }
+                let bytes = try HostMemorySqueeze.physicalFootprint(of: worker)
+                memory = read
+                compared =
+                    "vm info \(shown(read.footprint)), peak \(shown(read.peak)), budget \(shown(read.budget.bytes)); "
+                    + "proc_pid_rusage \(shown(bytes))"
+                return max(read.footprint, bytes) - min(read.footprint, bytes) <= 64 << 20
+            }
+            print("The worker's memory: \(compared)")
+            Attachment.record(compared, named: "\(spec.name)-memory.txt")
+            #expect(agrees, "\(compared)")
+            let shownMemory = try #require(memory, "vm info has no memory")
+            #expect(shownMemory.budget.guestMemory == 4 << 30 && shownMemory.budget.engine == .hypervisor)
+            #expect(shownMemory.budget.bytes == (4 << 30) + MemoryBudget.engineAllowance, "\(compared)")
+            #expect(!shownMemory.isOverBudget && shownMemory.peak >= shownMemory.footprint, "\(compared)")
+
             let suspended = try environment.run(environment.cli, "vm", "suspend", spec.id.description)
             try #require(try environment.status(of: spec)?.state == .suspended, "\(suspended)")
             let last = try #require(values(of: "FILLED").last)

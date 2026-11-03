@@ -806,6 +806,53 @@ import Testing
         #expect(result["structuredContent"]?["activity"]?["guestCPUs"] == 4)
     }
 
+    // ADR-0149: the worker's line after the activity; over budget, the stop that gives memory back is a step.
+    static func memory(_ engine: VirtualMachineEngineKind, footprint: UInt64, over: Bool) -> MachineMemory {
+        let boot: BootMethod =
+            engine == .hypervisor
+            ? .firmware(FirmwareBoot(code: URL(filePath: "/code.fd"), variables: URL(filePath: "/vars.fd")))
+            : .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: ""))
+        let spec = VirtualMachineSpec(name: "alpine", cpuCount: 1, memorySize: 4 << 30, boot: boot)
+        return MachineMemory(footprint: footprint, peak: footprint, budget: MemoryBudget(for: spec), isOverBudget: over)
+    }
+
+    @Test func describesMemory() async throws {
+        try await startMachine()
+        #expect(!text(try await harness.callTool("vm_info", ["vm": "alpine"])).contains("Memory:"))
+        for memory in [
+            Self.memory(.virtualization, footprint: 84 << 20, over: false),
+            Self.memory(.hypervisor, footprint: (4 << 30) + (300 << 20), over: false),
+        ] {
+            control.memoryResult = memory
+            let lines = text(try await harness.callTool("vm_info", ["vm": "alpine"])).split(separator: "\n")
+                .map(String.init)
+            #expect(lines.contains(memory.text), "\(lines)")
+            let display = try #require(lines.firstIndex { $0.hasPrefix("Display ") })
+            let line = try #require(lines.firstIndex(of: memory.text))
+            #expect(line > display)
+        }
+    }
+
+    @Test func infoOfAMachineOverItsBudgetNamesTheStop() async throws {
+        try await startMachine()
+        let over = Self.memory(.virtualization, footprint: 600 << 20, over: true)
+        control.memoryResult = over
+        let result = try await harness.callTool("vm_info", ["vm": "alpine"])
+        let shown = text(result)
+        #expect(shown.contains(over.text), "\(shown)")
+        #expect(shown.contains("To shut down alpine, call vm_stop with"), "\(shown)")
+        #expect(result["structuredContent"]?["memory"]?["isOverBudget"] == true)
+        #expect(result["structuredContent"]?["memory"]?["budget"]?["bytes"] == .number(Double(512 << 20)))
+    }
+
+    @Test func infoWithinBudgetNamesNoStop() async throws {
+        try await startMachine()
+        control.memoryResult = Self.memory(.virtualization, footprint: 84 << 20, over: false)
+        let result = try await harness.callTool("vm_info", ["vm": "alpine"])
+        #expect(!text(result).contains("vm_stop"), "\(text(result))")
+        #expect(result["structuredContent"]?["memory"]?["isOverBudget"] == false)
+    }
+
     // MARK: - Display (ADR-0044)
 
     // A Windows machine on the engine, from a spec file.

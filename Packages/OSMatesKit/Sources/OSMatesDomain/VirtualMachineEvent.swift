@@ -118,6 +118,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case guestRequest(action: String, snapshot: String?, outcome: String)
         case guestRequestsRefused(count: Int)
         case guestRequestsLimited(count: Int)
+        // The worker's footprint stayed over its budget, or came back within it (ADR-0149).
+        case memoryOverBudget(MachineMemory)
+        case memoryWithinBudget(MachineMemory)
     }
 
     public var sequence: UInt64
@@ -213,6 +216,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "\(count) request\(count == 1 ? "" : "s") of programs in the guest refused: they may not ask"
         case .guestRequestsLimited(let count):
             "\(count) request\(count == 1 ? "" : "s") of programs in the guest refused: more than 10 a minute"
+        case .memoryOverBudget(let memory), .memoryWithinBudget(let memory): memory.eventText
         case .agentLost: "the guest agent stopped answering"
         case .guestUnresponsive: "the guest is not responding"
         case .loginScreen: "the login screen shows"
@@ -316,6 +320,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var rosetta: RosettaStatus?
     // Whether programs in a library machine may ask for its snapshots, reverts and restarts (ADR-0131).
     public var guestRequests: Bool?
+    // The worker's, while the machine runs or is paused (ADR-0149).
+    public var memory: MachineMemory?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -324,7 +330,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
         space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil,
-        dataDisks: [DataDiskUsage]? = nil
+        dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil
     ) {
         self.dataDisks = dataDisks
         self.status = status
@@ -346,6 +352,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.space = space
         self.basicDisplay = basicDisplay
         self.rosetta = rosetta
+        self.memory = memory
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
@@ -478,7 +485,7 @@ extension VirtualMachineEvent.Kind {
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
-            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered:
+            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget:
             nil
         }
     }
@@ -511,6 +518,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case soundUnavailable, suspendable, notStartedAtLogin, displayFellBack, displayRecovered
         case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
+        case memoryOverBudget, memoryWithinBudget
     }
 
     public var encodedCase: EncodedCase {
@@ -585,6 +593,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .guestRequest: .guestRequest
         case .guestRequestsRefused: .guestRequestsRefused
         case .guestRequestsLimited: .guestRequestsLimited
+        case .memoryOverBudget: .memoryOverBudget
+        case .memoryWithinBudget: .memoryWithinBudget
         }
     }
 }
