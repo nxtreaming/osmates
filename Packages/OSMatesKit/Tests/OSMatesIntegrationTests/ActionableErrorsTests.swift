@@ -35,14 +35,6 @@ extension IntegrationTests.Library {
         return iso
     }
 
-    // Setup's boot files and an Arm64 install.wim, which the read before the copy takes, but not the boot image an Arm64
-    // PC's firmware boots from.
-    static let setupWithoutItsBootImage: [String: Data] = [
-        "bootmgr.efi": Data(repeating: 1, count: 4096), "efi/boot/bootaa64.efi": Data(repeating: 2, count: 4096),
-        "boot/bcd": Data(repeating: 3, count: 4096), "sources/boot.wim": Data(repeating: 4, count: 4096),
-        "sources/install.wim": Data(WindowsMediaSamples.wim()),
-    ]
-
     func create(_ name: String, from iso: URL, in environment: IntegrationEnvironment, resuming: Bool = false)
         throws -> IntegrationEnvironment.Finished
     {
@@ -85,7 +77,7 @@ extension IntegrationTests.Library {
         let zeros = folder.appending(path: "win.iso")
         try Data(count: 4 << 20).write(to: zeros)
         let noBootImage = try disc(
-            Self.setupWithoutItsBootImage, named: "Win11_noboot.iso", in: folder,
+            WindowsMediaSamples.setupWithoutItsBootImage, named: "Win11_noboot.iso", in: folder,
             environment: environment)
         let another = folder.appending(path: "Win11_again.iso")
         try FileManager.default.copyItem(at: noBootImage, to: another)
@@ -122,7 +114,7 @@ extension IntegrationTests.Library {
         let environment = try #require(environment)
         let folder = try mediaFolder(in: environment)
         defer { try? FileManager.default.removeItem(at: folder) }
-        var layout = Self.setupWithoutItsBootImage
+        var layout = WindowsMediaSamples.setupWithoutItsBootImage
         layout["efi/boot/bootaa64.efi"] = nil
         layout["efi/boot/bootx64.efi"] = Data(repeating: 5, count: 4096)
         layout["efi/microsoft/boot/efisys_noprompt.bin"] = try x64BootImage(in: folder, environment: environment)

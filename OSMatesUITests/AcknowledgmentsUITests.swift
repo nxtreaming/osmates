@@ -39,18 +39,25 @@ final class AcknowledgmentsUITests: XCTestCase {
     }
 
     @MainActor
-    func testWindowMenuListsItOnlyWhileOpen() {
-        XCTAssertFalse(windowMenuItem().exists)
-        app.typeKey(.escape, modifierFlags: [])
+    func testWindowMenuListsItAndBringsItForward() {
+        let windows = app.windows.containing(.any, identifier: "acknowledgments.list")
+        let item = windowMenuItem("Acknowledgments")
+        XCTAssertTrue(item.exists, "the Window menu lists \(windowMenuTitles())")
+        item.click()
+        XCTAssertTrue(windows.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(windows.count, 1)
 
-        let window = openAcknowledgments()
-        XCTAssertTrue(windowMenuItem().exists, "the Window menu lists \(windowMenuTitles())")
-        app.typeKey(.escape, modifierFlags: [])
-
-        window.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(window.waitForNonExistence(timeout: 5))
-        XCTAssertFalse(windowMenuItem().exists)
-        app.typeKey(.escape, modifierFlags: [])
+        windowMenuItem("OSMates").click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { self.app.windows.firstMatch.identifier == "library" },
+            "\(app.windows.firstMatch.identifier) is in front")
+        let again = windowMenuItem("Acknowledgments")
+        XCTAssertTrue(again.exists, "the Window menu lists \(windowMenuTitles())")
+        again.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { self.app.windows.firstMatch.identifier == "acknowledgments" },
+            "\(app.windows.firstMatch.identifier) is in front")
+        XCTAssertEqual(windows.count, 1)
     }
 
     @MainActor
@@ -78,7 +85,12 @@ final class AcknowledgmentsUITests: XCTestCase {
         XCTAssertTrue(copyright.waitForExistence(timeout: 5))
         XCTAssertEqual(
             UITestSupport.text(of: copyright), "WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos")
-        XCTAssertEqual(UITestSupport.text(of: window.links["website"]), "github.com/winfsp/winfsp")
+        let website = window.links["website"]
+        XCTAssertEqual(UITestSupport.text(of: website), "github.com/winfsp/winfsp")
+        for element in [copyright, website] {
+            XCTAssertTrue(
+                window.frame.contains(element.frame), "\(element.frame) is not inside the window at \(window.frame)")
+        }
         let notice = window.textViews["notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertTrue((notice.value as? String)?.contains("As a special exception to GPLv3") == true)
@@ -135,10 +147,10 @@ final class AcknowledgmentsUITests: XCTestCase {
     }
 
     @MainActor
-    private func windowMenuItem() -> XCUIElement {
+    private func windowMenuItem(_ title: String) -> XCUIElement {
         let menu = app.menuBars.menuBarItems["Window"]
         menu.click()
-        return menu.menuItems["Acknowledgments"]
+        return menu.menuItems[title]
     }
 
     @MainActor

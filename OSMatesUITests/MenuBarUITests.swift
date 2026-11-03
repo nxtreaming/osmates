@@ -129,8 +129,11 @@ final class MenuBarUITests: XCTestCase {
         app.toolbars.buttons["General"].click()
         let toggle = app.descendants(matching: .any)["settings.menuBarExtra"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let settings = app.windows.containing(.any, identifier: "settings.menuBarExtra").firstMatch
+        UITestSupport.reveal(toggle, in: settings)
         toggle.click()
         XCTAssertTrue(app.statusItems["OSMates"].waitForExistence(timeout: 2), UITestSupport.statusItemHidden)
+        UITestSupport.reveal(toggle, in: settings)
         toggle.click()
         XCTAssertTrue(app.statusItems["OSMates"].waitForNonExistence(timeout: 2))
     }

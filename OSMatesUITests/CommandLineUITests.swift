@@ -60,7 +60,9 @@ final class CommandLineUITests: XCTestCase {
 
     @MainActor
     private func toggle(_ identifier: String) {
-        element(identifier).click()
+        let toggle = element(identifier)
+        UITestSupport.reveal(toggle, in: app.windows.containing(.any, identifier: identifier).firstMatch)
+        toggle.click()
     }
 
     @MainActor

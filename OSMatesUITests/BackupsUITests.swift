@@ -42,7 +42,7 @@ final class BackupsUITests: XCTestCase {
 
     @MainActor
     func testTheSwitchPutsMachinesBackInBackups() throws {
-        let name = UITestSupport.uniqueName("backups")
+        let name = UITestSupport.uniqueName("ui-backups")
         try UITestSupport.createMachine(name)
         machine = name
         let id = try XCTUnwrap(UITestSupport.listing().machines.first { $0.status.name == name }?.status.id)
@@ -59,12 +59,15 @@ final class BackupsUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { toggle.isEnabled }, "enabled once osmatesd answers")
         XCTAssertEqual(toggle.value as? Int, 0, "off by default")
+        let settings = app.windows.containing(.any, identifier: "settings.backUpMachines").firstMatch
 
+        UITestSupport.reveal(toggle, in: settings)
         toggle.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? Self.isExcluded(bundle)) == false })
         XCTAssertFalse(try Self.isExcluded(bundle + "/disk.img"))
         XCTAssertTrue(try UITestSupport.osmates("status").contains("Time Machine: machines are backed up."))
 
+        UITestSupport.reveal(toggle, in: settings)
         toggle.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? Self.isExcluded(bundle)) == true })
         XCTAssertTrue(try UITestSupport.osmates("status").contains("Time Machine: machines are left out."))

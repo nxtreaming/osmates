@@ -73,6 +73,12 @@ final class UpdateSheetUITests: XCTestCase {
 
         XCTAssertTrue(element("update.sheet").waitForNonExistence(timeout: 10))
         XCTAssertTrue(element("update.pending").waitForExistence(timeout: 10))
+        let library = app.windows["library"].frame
+        for identifier in ["update.pending", "update.finishLater"] {
+            let frame = element(identifier).frame
+            XCTAssertTrue(
+                library.contains(frame), "\(identifier) at \(frame) is not inside the library window at \(library)")
+        }
         let again = element("update.finishLater")
         XCTAssertTrue(again.exists && again.isEnabled)
         again.click()
@@ -91,10 +97,16 @@ final class UpdateSheetUITests: XCTestCase {
     }
 
     @MainActor
-    func testTheSheetAndThePendingViewPassAnAccessibilityAudit() throws {
+    func testTheSheetPassesAnAccessibilityAudit() throws {
         XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 20))
         try UITestSupport.audit(app)
+    }
+
+    @MainActor
+    func testThePendingViewPassesAnAccessibilityAudit() throws {
+        XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 20))
         app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(element("update.sheet").waitForNonExistence(timeout: 10))
         XCTAssertTrue(element("update.pending").waitForExistence(timeout: 10))
         try UITestSupport.audit(app)
     }
