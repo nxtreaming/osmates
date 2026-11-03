@@ -3,13 +3,12 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// ADR-0110 on a library Debian 13 machine with a display and its console still, while OSMates is quit: a quick creation
-// says nothing, a guest whose agent stops is told by an OSMates that osmatesd opened hidden, also through a pause, and
-// the volume's warning comes and goes. A Debug build: the app's TestNoticeLog and osmatesd's TestLibraryFree defaults.
+// ADR-0110 and ADR-0149 on a Debian 13 machine while OSMates is quit; needs a Debug build for the Test* defaults.
 extension IntegrationTests {
     @Suite(.serialized) struct Notices {
         let environment = IntegrationEnvironment.current
         static let daemon = IntegrationEnvironment.daemonLabel
+        static let worker = "com.osmates.OSMates.Worker"
 
         // Stops the agent for `seconds`, two seconds from now, from a program the agent does not wait for.
         static func stopsTheAgent(for seconds: Int) -> String {
@@ -29,6 +28,7 @@ extension IntegrationTests {
             defer {
                 environment.deleteDefault(IntegrationEnvironment.appIdentifier, "TestNoticeLog")
                 environment.deleteDefault(Self.daemon, "TestLibraryFree")
+                environment.deleteDefault(Self.worker, "TestMemoryAllowance")
                 if let text = try? String(contentsOf: log, encoding: .utf8) {
                     Attachment.record(text, named: "notices.jsonl")
                 }
@@ -123,6 +123,44 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(20)) {
                     lines(log, .room).contains { $0.event == "withdraw" }
+                })
+
+            // (d) A 16 MiB allowance: over after three reads, back three reads after it goes (ADR-0149).
+            let memoryMark = try environment.lastEvent(of: name)
+            let small: UInt64 = 16 << 20
+            try environment.run(
+                URL(filePath: "/usr/bin/defaults"), "write", Self.worker, "TestMemoryAllowance", "-dict-add",
+                id.description, String(small))
+            let over = "over its \(MachineMemory.spoken(small)) budget"
+            var overEvent: String?
+            #expect(
+                try await environment.eventually(timeout: .seconds(180), every: .seconds(5)) {
+                    overEvent = try environment.events(of: name, after: memoryMark).first { $0.contains(over) }
+                    return overEvent != nil
+                })
+            #expect(overEvent?.contains("OSMates' process for it takes ") == true, "\(overEvent ?? "none")")
+            let described = try environment.run(environment.cli, "vm", "info", name)
+            #expect(described.contains("Memory: OSMates' process for it takes "), "\(described)")
+            #expect(described.contains("\(over). \(MachineMemory.giveItBack)"), "\(described)")
+            #expect(described.contains("To shut down \(name): osmates vm stop \(name)"), "\(described)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    lines(log, .memory(id)).contains { $0.event == "post" }
+                })
+            let memoryPost = try #require(lines(log, .memory(id)).first { $0.event == "post" })
+            #expect(memoryPost.title == "\(name) Uses Too Much Memory")
+            #expect(memoryPost.body?.hasSuffix(MachineMemory.giveItBack) == true, "\(memoryPost.body ?? "")")
+            #expect(memoryPost.thread == "machine-\(id)" && memoryPost.sound != true)
+            #expect(memoryPost.actions?.isEmpty == true)
+            environment.deleteDefault(Self.worker, "TestMemoryAllowance")
+            let back = "back within its \(MachineMemory.spoken(MemoryBudget.virtualizationAllowance)) budget"
+            #expect(
+                try await environment.eventually(timeout: .seconds(180), every: .seconds(5)) {
+                    try environment.event(back, of: name, after: memoryMark) != nil
+                })
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    lines(log, .memory(id)).contains { $0.event == "withdraw" }
                 })
 
             // Nothing is read while no library machine runs.

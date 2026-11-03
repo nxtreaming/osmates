@@ -113,8 +113,10 @@ final class LibraryUITests: XCTestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
         XCTAssertTrue(app.images["Screen of \(name)"].firstMatch.waitForExistence(timeout: 30))
-        // Virtualization.framework runs the machine in a process the worker cannot measure (ADR-0076).
+        // VZ's guest runs outside the worker (ADR-0076); only the worker's memory shows (ADR-0149).
         XCTAssertFalse(app.staticTexts["Guest CPU"].waitForExistence(timeout: 6))
+        XCTAssertTrue(
+            app.staticTexts.matching(UITestSupport.named("OSMates' Process")).firstMatch.waitForExistence(timeout: 15))
     }
 
     // DV-12: the detail says whether the machine starts at login, and its link opens Machine Settings at Power
@@ -188,6 +190,8 @@ final class LibraryUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Mac CPU"].exists)
+        // The worker holds the guest's memory, which its figure counts (ADR-0149).
+        XCTAssertTrue(app.staticTexts.matching(UITestSupport.named("In Use")).firstMatch.waitForExistence(timeout: 15))
     }
 
     @MainActor

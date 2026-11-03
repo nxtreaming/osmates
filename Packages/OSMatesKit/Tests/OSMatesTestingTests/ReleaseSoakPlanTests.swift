@@ -193,6 +193,34 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.judgeWorker(kind: .coldBoots, before: 100, after: nil)?.check == .worker)
     }
 
+    // Once a worker: later cycles say nothing more, also after one without a reading (ADR-0149 point 7).
+    @Test func judgesMemory() throws {
+        let spec = VirtualMachineSpec(
+            name: "it-soak", cpuCount: 4, memorySize: Plan.guestMemory,
+            boot: .firmware(FirmwareBoot(code: URL(filePath: "/code.fd"), variables: URL(filePath: "/vars.fd"))))
+        let budget = MemoryBudget(for: spec)
+        func memory(peak: UInt64) -> MachineMemory {
+            MachineMemory(footprint: Plan.guestMemory + (300 << 20), peak: peak, budget: budget, isOverBudget: false)
+        }
+        func read(_ worker: Int32, peak: UInt64) -> Plan.Cycle {
+            Self.read("restarts-1", 1, worker: worker, footprint: Plan.guestMemory + (300 << 20), peak: peak)
+        }
+        let within = memory(peak: budget.bytes)
+        let above = memory(peak: budget.bytes + 1)
+        #expect(Plan.judgeMemory(within, worker: 100, after: []) == nil)
+        let finding = try #require(Plan.judgeMemory(above, worker: 100, after: []))
+        #expect(finding.check == .memory)
+        #expect(finding.detail.contains("passed its \(MachineMemory.spoken(budget.bytes)) budget"), "\(finding)")
+        let failed = read(100, peak: budget.bytes + 1)
+        let unread = Self.cycle("feature-update", 1, agent: 30)
+        #expect(Plan.judgeMemory(above, worker: 100, after: [failed]) == nil)
+        #expect(Plan.judgeMemory(above, worker: 100, after: [failed, unread]) == nil, "the update read nothing")
+        #expect(Plan.judgeMemory(above, worker: 100, after: [read(100, peak: budget.bytes)])?.check == .memory)
+        #expect(Plan.judgeMemory(above, worker: 200, after: [failed])?.check == .memory, "a new worker")
+        #expect(Plan.judgeMemory(above, worker: nil, after: [failed])?.check == .memory)
+        #expect(Plan.judgeMemory(nil, worker: 100, after: [failed]) == nil)
+    }
+
     static func group(
         _ provider: String, _ id: Int, level: Int, log: String = "System", message: String = "",
         properties: [String] = []
@@ -570,9 +598,55 @@ struct ReleaseSoakPlanTests {
         #expect(Plan.percentiles(of: []) == nil)
     }
 
+    static func read(_ phase: String, _ index: Int, worker: Int32, footprint: UInt64, peak: UInt64? = nil)
+        -> Plan.Cycle
+    {
+        var cycle = Self.cycle(phase, index, agent: 30)
+        cycle.worker = worker
+        cycle.footprint = footprint
+        cycle.footprintPeak = peak ?? footprint
+        return cycle
+    }
+
+    // Each phase's largest peak, and a restart phase's one worker's growth, which no check judges (ADR-0149).
+    @Test func summarizesFootprints() throws {
+        let restarts = [
+            Self.read("restarts-1", 1, worker: 100, footprint: 6_700 << 20),
+            Self.read("restarts-1", 2, worker: 100, footprint: 6_750 << 20, peak: 6_950 << 20),
+            Self.read("restarts-1", 3, worker: 100, footprint: 6_780 << 20),
+        ]
+        let cold = [
+            Self.read("cold-boots-1", 1, worker: 200, footprint: 6_600 << 20, peak: 6_650 << 20),
+            Self.read("cold-boots-1", 2, worker: 300, footprint: 6_900 << 20),
+        ]
+        let summaries = Plan.summaries(of: restarts + cold, in: try Plan.select("restarts-1:3,cold-boots-1:2"))
+        #expect(summaries.map(\.footprintPeak) == [6_950 << 20, 6_900 << 20])
+        #expect(summaries.map(\.workerGrowth) == [80 << 20, nil])
+        let none = Plan.summaries(
+            of: [Self.cycle("restarts-1", 1, agent: 30)], in: try Plan.select("restarts-1:1"))
+        #expect(none.first?.footprintPeak == nil && none.first?.workerGrowth == nil)
+    }
+
+    // A recovery's new worker in a restart phase is no growth of the first one's.
+    @Test func growsOnlyOverThePhasesFirstWorker() throws {
+        let cycles = [
+            Self.read("restarts-1", 1, worker: 100, footprint: 6_700 << 20),
+            Self.read("restarts-1", 2, worker: 100, footprint: 6_740 << 20),
+            Self.read("restarts-1", 3, worker: 400, footprint: 6_000 << 20),
+            Self.read("restarts-1", 4, worker: 400, footprint: 6_900 << 20),
+        ]
+        let summary = try #require(Plan.summaries(of: cycles, in: try Plan.select("restarts-1:4")).first)
+        #expect(summary.workerGrowth == 40 << 20)
+        #expect(summary.footprintPeak == 6_900 << 20)
+    }
+
     static func passed(_ edit: (inout Plan.Report) -> Void = { _ in }) -> Plan.Report {
         var report = report()
         report.cycles = [Self.cycle("restarts-1", 1, agent: 30)]
+        report.cycles[0].worker = 4_242
+        report.cycles[0].footprint = (6 << 30) + (300 << 20)
+        report.cycles[0].footprintPeak = (6 << 30) + (365 << 20)
+        report.memoryBudget = (6 << 30) + (768 << 20)
         report.resumes = [
             Plan.Resume(
                 phase: "restarts-1", cycle: 1, cause: .processEnded, at: Date(timeIntervalSince1970: 1_800_000_100))
@@ -616,6 +690,9 @@ struct ReleaseSoakPlanTests {
             #expect(!text.localizedCaseInsensitiveContains(personal), "\(personal) in \(text)")
         }
         #expect(text.contains("\"started\" : \"2027-01-15T08:00:00Z\""), "\(text)")
+        #expect(text.contains("\"memoryBudget\" : \((6 << 30) + (768 << 20))"), "\(text)")
+        #expect(text.contains("\"footprintPeak\" : \((6 << 30) + (365 << 20))"), "the phase's peak: \(text)")
+        #expect(text.contains("\"workerGrowth\" : 0"), "\(text)")
         let keys = text.split(separator: "\n").filter { $0.hasPrefix("  \"") }.map { $0.split(separator: "\"")[1] }
         #expect(keys == keys.sorted(), "\(keys)")
         #expect(try Plan.Record(report: report).encoded() == data)

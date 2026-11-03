@@ -610,7 +610,23 @@ final class ReleaseSoakRun {
         }
         _ = screen()
         try await probes(kind: kind)
+        readsTheMemory()
         checksTheHost()
+    }
+
+    // `vm info --json`'s figure of the worker; one it does not give is a note, not a failure (ADR-0149 point 7).
+    func readsTheMemory() {
+        guard let info = try? environment.info(of: name), let memory = info.memory else {
+            return note("vm info gave no memory figure")
+        }
+        let worker = info.status.workerProcessIdentifier
+        if let finding = Plan.judgeMemory(memory, worker: worker, after: checkpoint.report.cycles) {
+            current.findings.append(finding)
+        }
+        current.worker = worker
+        current.footprint = memory.footprint
+        current.footprintPeak = memory.peak
+        checkpoint.report.memoryBudget = checkpoint.report.memoryBudget ?? memory.budget.bytes
     }
 
     // MARK: - The probe
