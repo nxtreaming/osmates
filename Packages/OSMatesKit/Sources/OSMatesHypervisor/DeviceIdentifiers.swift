@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 public struct USBDeviceID: Hashable, Sendable, CustomStringConvertible {
     public var vendor: UInt16
@@ -12,7 +13,7 @@ public struct USBDeviceID: Hashable, Sendable, CustomStringConvertible {
     // Four hex digits each, as `1209:0005`.
     public init?(_ text: String) {
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts.allSatisfy({ $0.count == 4 && $0.allSatisfy(\.isHexDigit) }),
+        guard parts.count == 2, parts.allSatisfy({ $0.isASCIIHex(count: 4, allowingUppercase: true) }),
             let vendor = UInt16(parts[0], radix: 16), let product = UInt16(parts[1], radix: 16)
         else { return nil }
         self.init(vendor: vendor, product: product)

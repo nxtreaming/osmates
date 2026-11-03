@@ -78,6 +78,7 @@ import Testing
         let inline = GuestText.inlineEscaped(String(repeating: "\u{1B}", count: 2000))
         #expect(inline.utf8.count <= GuestText.maximumLength && inline.hasSuffix("}…"))
         #expect(GuestText.cut("\\u{" + String(repeating: "0", count: 7) + "}x", maximumBytes: 4) == ("\\u{0", true))
+        #expect(GuestText.cut("\\u{\u{FF11}}x", maximumBytes: 4) == ("\\u{", true), "a fullwidth 1 is no escape")
     }
 
     // A combining mark joins an escape's brace, and an Arabic number sign its backslash, in one character; the cut keeps

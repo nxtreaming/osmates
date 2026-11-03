@@ -69,6 +69,10 @@ import Testing
                 try GuestRequest.startProcess(GuestProcessRequest(["true"]), id: id, again: false).validate()
             }
         }
+        let fullwidth = "9f86d081884c7d6\u{FF15}"
+        #expect(throws: GuestRequestError.invalidProcess(fullwidth)) {
+            try GuestRequest.waitForProcess(process: fullwidth, wait: .seconds(1)).validate()
+        }
     }
 
     // The host's ids are 16 lowercase hexadecimal digits from 64 random bits (ADR-0071).
@@ -134,6 +138,8 @@ import Testing
         #expect(try JSONDecoder().decode(JobID.self, from: JSONEncoder().encode(id)) == id)
         #expect(JobID("job-XYZ") == nil)
         #expect(JobID("task-1a2b3c4d5e6f") == nil)
+        #expect(JobID("job-012345678\u{FF19}ab") == nil, "a fullwidth 9")
+        #expect(JobID("job-012345678\u{FF19}") == nil, "a fullwidth 9 in 16 bytes")
     }
 
     @Test func summariesLeaveOutPasswords() {

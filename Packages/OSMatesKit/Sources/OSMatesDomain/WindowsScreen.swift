@@ -77,7 +77,7 @@ public enum WindowsScreen {
         let inside = rest[rest.index(after: open)..<close].trimmingCharacters(in: .whitespaces)
         guard inside.lowercased().hasPrefix("0x") else { return nil }
         let digits = inside.dropFirst(2)
-        guard (1...8).contains(digits.count), digits.allSatisfy(\.isHexDigit) else { return nil }
+        guard digits.isASCIIHex(count: 1...8, allowingUppercase: true) else { return nil }
         return UInt32(digits, radix: 16)
     }
 

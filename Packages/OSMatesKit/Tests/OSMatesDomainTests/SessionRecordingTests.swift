@@ -8,7 +8,10 @@ import Testing
         let id = RecordingID()
         #expect(id.description.hasPrefix("rec-") && id.description.count == 16)
         #expect(RecordingID(id.description) == id)
-        for text in ["rec-0123456789AB", "job-0123456789ab", "rec-0123", "rec-0123456789abc", "rec-0123456789ag"] {
+        for text in [
+            "rec-0123456789AB", "job-0123456789ab", "rec-0123", "rec-0123456789abc", "rec-0123456789ag",
+            "rec-012345678\u{FF19}ab", "rec-012345678\u{FF19}",
+        ] {
             #expect(RecordingID(text) == nil, "\(text)")
         }
         let encoded = try JSONEncoder().encode([id])

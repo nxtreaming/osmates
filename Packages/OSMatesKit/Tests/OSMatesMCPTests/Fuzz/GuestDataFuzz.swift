@@ -381,12 +381,12 @@ enum GuestDataFuzz {
         }
     }
 
-    // \u{ and one to six hex digits and }.
+    // \u{ and one to six ASCII hex digits and }.
     static func escapeLength(_ scalars: [Unicode.Scalar], at position: Int) -> Int? {
         guard scalars[position...].starts(with: "\\u{".unicodeScalars) else { return nil }
         let digits = scalars[(position + 3)...].prefix(7)
         guard let brace = digits.firstIndex(of: "}"), (1...6).contains(brace - digits.startIndex),
-            digits[..<brace].allSatisfy(\.properties.isHexDigit)
+            digits[..<brace].allSatisfy(\.properties.isASCIIHexDigit)
         else { return nil }
         return brace + 1 - position
     }
@@ -602,11 +602,15 @@ enum GuestDataFuzz {
             [.guest("\u{1B}" + hostile), .host(0), .guest(multibyte), .host(3), .guest("<guest-data>")],
             share: 3000, name: "\u{E0001}", limit: 90, times: 64)
 
+        // Text like an escape with a fullwidth digit, which is no escape, cut inline inside one.
+        var fullwidth = Program()
+        fullwidth.sentence([.guest("\\u{\u{FF11}}"), .host(1)], name: "\\u{\u{FF41}}", times: 1024)
+
         return [
             FuzzSeed("run", run.program.bytes), FuzzSeed("file-pages", file.program.bytes),
             FuzzSeed("clipboard", clipboard.program.bytes), FuzzSeed("info-and-log", info.program.bytes),
             FuzzSeed("spent-budget", spent.program.bytes), FuzzSeed("binary", binary.program.bytes),
-            FuzzSeed("cut-quotes", cut.program.bytes),
+            FuzzSeed("cut-quotes", cut.program.bytes), FuzzSeed("fullwidth-escapes", fullwidth.program.bytes),
         ]
     }
 }

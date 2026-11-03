@@ -42,6 +42,7 @@ import Testing
     @Test func findsNothingWithoutAStopCodeLine() {
         #expect(WindowsScreen.stopCode(in: Self.lines("Choose an option", "Troubleshoot")) == nil)
         #expect(WindowsScreen.stopCode(in: Self.lines("Stop code: see below (0x123456789)")) == nil)
+        #expect(WindowsScreen.stopCode(in: Self.lines("Stop code: see below (0x3\u{FF12})")) == nil, "a fullwidth 2")
         #expect(WindowsScreen.stopCode(in: []) == nil)
     }
 

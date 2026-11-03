@@ -9,8 +9,7 @@ public struct JobID: Hashable, Sendable, Codable, LosslessStringConvertible {
     }
 
     public init?(_ description: String) {
-        guard description.hasPrefix("job-"), description.count == 16,
-            description.dropFirst(4).allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+        guard description.hasPrefix("job-"), description.dropFirst(4).isASCIIHex(count: 12, allowingUppercase: false)
         else { return nil }
         rawValue = description
     }
