@@ -6,6 +6,8 @@
   Amended by [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) (SF-10 part 3): a request whose id
   is still running gets JSON-RPC's -32600 and does not run, as MCP forbids reusing an id in a session; a cancelled
   request's id stays taken until its call ends, and the next build does not run a cancelled call.
+  Corrected for roadmap QA-11 (2026-11-03): the Context's sentence on the Swift MCP SDK's activity. The decision
+  stands until a release of the SDK has 2026-07-28 and tasks.
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 
@@ -17,8 +19,9 @@ Agents reach OSMates over MCP. In October 2026 clients speak two eras:
 - **Legacy (2025-06-18, 2025-11-25):** Codex, Gemini CLI, MCP Inspector, and Xcode through the Claude and Codex
   agents it runs. They start with `initialize`.
 
-The Swift MCP SDK stops at 2025-11-25 and has had no commit since April 2026. The part of MCP that OSMates needs
-is small: JSON-RPC over stdio, discovery, and tools.
+The Swift MCP SDK's latest release, 0.12.1 (2026-05-07), stops at 2025-11-25 and has no tasks. Its main branch is
+active again since late October 2026, with 2026-07-28 in an open pull request. The part of MCP that OSMates needs is
+small: JSON-RPC over stdio, discovery, and tools.
 
 ## Decision
 
