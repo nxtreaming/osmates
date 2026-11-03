@@ -347,7 +347,10 @@
         "denied",
         "live",
         "heldForAgent",
-        "unavailable"
+        "unavailable",
+        "connected",
+        "untilStop",
+        "nextStart"
       ],
       "type": "string"
     },

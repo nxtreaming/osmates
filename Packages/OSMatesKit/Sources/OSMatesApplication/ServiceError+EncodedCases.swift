@@ -28,7 +28,7 @@ extension ServiceError: EncodedCases {
         case installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
-        case exportRefused
+        case exportRefused, controlRefusedForMicrophone
     }
 
     public var encodedCase: EncodedCase {
@@ -127,6 +127,7 @@ extension ServiceError: EncodedCases {
         case .controlHeld: .controlHeld
         case .controlPausedByPerson: .controlPausedByPerson
         case .controlEnded: .controlEnded
+        case .controlRefusedForMicrophone: .controlRefusedForMicrophone
         case .notThisSessionsProcess: .notThisSessionsProcess
         case .notThisSessionsJob: .notThisSessionsJob
         case .invalidForward: .invalidForward

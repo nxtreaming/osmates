@@ -10,7 +10,7 @@ import Testing
 extension IntegrationTests {
     @Suite(.serialized) struct CoreAudioSound {
         static var hasOutput: Bool { device(kAudioHardwarePropertyDefaultOutputDevice) }
-        static var hasInput: Bool { device(kAudioHardwarePropertyDefaultInputDevice) }
+        static var hasInput: Bool { OSMatesAudio.CoreAudioSound.hasDefaultInput }
         static var mayRecord: Bool { AVAudioApplication.shared.recordPermission == .granted }
 
         static func device(_ selector: AudioObjectPropertySelector) -> Bool {

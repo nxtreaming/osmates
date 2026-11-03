@@ -303,4 +303,51 @@ import Testing
         let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(original))
         #expect(decoded == original)
     }
+
+    // MARK: - Sound (ADR-0144)
+
+    static let macOS = VirtualMachineSpec(
+        name: "mac", cpuCount: 4, memorySize: 8 << 30,
+        boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux"))),
+        disks: [DiskSpec(image: URL(filePath: "/disk.img"))], display: DisplaySpec(width: 1920, height: 1200))
+
+    @Test func aMacOSMachineOnVirtualizationTakesSound() throws {
+        var spec = Self.macOS
+        spec.sound = .standard
+        #expect(spec.takesSound)
+        try spec.validate()
+    }
+
+    @Test func aLinuxMachineOnVirtualizationRefusesSound() {
+        var kernel = spec()
+        kernel.sound = .quiet
+        #expect(!kernel.takesSound)
+        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try kernel.validate() }
+        var uefi = VirtualMachineSpec(
+            name: "debian", cpuCount: 2, memorySize: 1 << 30,
+            boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/tmp/nvram"))),
+            disks: [DiskSpec(image: URL(filePath: "/tmp/disk.img"))], guestSystem: .linux, sound: .quiet)
+        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try uefi.validate() }
+        uefi.sound = nil
+        #expect(throws: Never.self) { try uefi.validate() }
+    }
+
+    @Test(arguments: [GuestOperatingSystem.windows, .linux, nil])
+    func theEngineTakesSoundOnEverySystem(system: GuestOperatingSystem?) {
+        let spec = VirtualMachineSpec(
+            name: "win", cpuCount: 2, memorySize: 1 << 30,
+            boot: .firmware(FirmwareBoot(code: URL(filePath: "/code.fd"), variables: URL(filePath: "/vars.fd"))),
+            guestSystem: system)
+        #expect(spec.takesSound)
+    }
+
+    // A rejoin validates the worker's spec, whose run's streams osmatesd chose (ADR-0144 point 3).
+    @Test func validateIgnoresFrameworkSound() throws {
+        var linux = spec()
+        linux.frameworkSound = FrameworkSound(plays: true, records: true)
+        try linux.validate()
+        var mac = Self.macOS
+        mac.frameworkSound = .silent
+        try mac.validate()
+    }
 }

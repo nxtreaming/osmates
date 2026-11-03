@@ -47,11 +47,14 @@ public struct WorkerReport: Codable, Hashable, Sendable {
     public var restoreFailure: String?
     // What a suspended machine saved (ADR-0064).
     public var suspension: Suspension?
+    // The sound streams the worker built for a run on Virtualization.framework, its source included (ADR-0144 point 8).
+    public var frameworkSound: FrameworkSound?
 
     public init(
         _ state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
         shutdownWait: ShutdownWait? = nil, startFailure: StartFailure? = nil, worker: Int32,
-        endsWorker: Bool = false, restoreFailure: String? = nil, suspension: Suspension? = nil
+        endsWorker: Bool = false, restoreFailure: String? = nil, suspension: Suspension? = nil,
+        frameworkSound: FrameworkSound? = nil
     ) {
         self.state = state
         self.detail = detail
@@ -62,6 +65,7 @@ public struct WorkerReport: Codable, Hashable, Sendable {
         self.endsWorker = endsWorker
         self.restoreFailure = restoreFailure
         self.suspension = suspension
+        self.frameworkSound = frameworkSound
     }
 }
 

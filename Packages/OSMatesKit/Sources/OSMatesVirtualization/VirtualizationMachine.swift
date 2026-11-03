@@ -22,6 +22,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     static let startLimit = Duration.seconds(15)
     static let restoreLimit = Duration.seconds(15)
     static let restoreLimitPerGiB = Duration.seconds(15)
+    static let microphoneAccessCheck = Duration.seconds(2)
 
     nonisolated let events: AsyncStream<MachineEvent>
     // VZVirtualMachineView hands the person's input to the guest itself.
@@ -64,6 +65,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var liftEnd: Task<Void, Never>?
     private let console: ConsoleDrain?
     private var hasEnded = false
+    // Nil on a machine without sound (ADR-0144).
+    private var sound: FrameworkSoundState?
+    private let microphoneAccess: (@Sendable () -> MicrophoneAccess)?
+    private var reportedSound: SoundReport?
+    private var microphoneWatch: Task<Void, Never>?
     // From the framework's check of the configuration, before any save (ADR-0064).
     let memorySaving: MemorySaving
 
@@ -84,10 +90,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
         console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs)? = nil,
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
-        makeVideo: VirtualizationEngine.VideoMaker? = nil
+        makeVideo: VirtualizationEngine.VideoMaker? = nil,
+        sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil
     ) throws {
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
+        self.sound = sound?.state
+        microphoneAccess = sound?.access
         let (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
         if let console {
             let faults = ConsoleFaults { eventContinuation.yield(.guestKernelFault($0)) }
@@ -431,6 +440,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         // A volume that ran low while the machine started holds it now.
         await applyHolds()
         reportHolds()
+        watchMicrophoneAccess()
     }
 
     // 15 s plus 15 s per GiB of the saved state. The guest renews its address on the new run's network (ADR-0078).
@@ -499,6 +509,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             "The framework restored \(self.name, privacy: .public) from \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
         )
         cycleLink()
+        watchMicrophoneAccess()
         return RestoredMemory(savedAt: savedAt)
     }
 
@@ -736,6 +747,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         hasEnded = true
         monitor?.stop()
         liftEnd?.cancel()
+        microphoneWatch?.cancel()
         let continuation = eventContinuation
         guard let console else {
             continuation.yield(event)
@@ -888,15 +900,49 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         throw VirtualizationError.realTimeClockUnavailable
     }
 
-    // Until LX-08 (ADR-0099).
+    // Kept for the next start: the run's streams stay (ADR-0144). Linux has no sound device until LX-08.
     func setSound(_ settings: SoundSettings) async throws {
-        throw SoundError.notOnThisEngine
+        guard sound != nil else { throw SoundError.notOnThisMachine }
+        sound?.settings = settings
+        publishSound()
     }
 
-    func setAgentDrives(_ drives: Bool) async {}
+    func setAgentDrives(_ drives: Bool) async {
+        sound?.agentDrives = drives
+        publishSound()
+    }
 
     func soundStatus() async -> SoundStatus? {
-        nil
+        readMicrophoneAccess()
+        return sound?.status
+    }
+
+    private func readMicrophoneAccess() {
+        if let microphoneAccess, sound != nil {
+            sound?.access = microphoneAccess()
+        }
+    }
+
+    // A change of the settings, of whether an agent drives or of macOS's answer; nothing else reaches the window.
+    @discardableResult
+    private func publishSound() -> Bool {
+        readMicrophoneAccess()
+        guard let sound else { return false }
+        if sound.report != reportedSound {
+            reportedSound = sound.report
+            eventContinuation.yield(.sound(sound.report))
+        }
+        return sound.watchesAccess
+    }
+
+    private func watchMicrophoneAccess() {
+        guard sound?.watchesAccess == true, microphoneWatch == nil, !hasEnded else { return }
+        microphoneWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.microphoneAccessCheck)
+                guard !Task.isCancelled, let self, self.publishSound() else { return }
+            }
+        }
     }
 
     // From the display stream of the worker's window, and while it gives none, a capture a second (ADR-0101 point 13).

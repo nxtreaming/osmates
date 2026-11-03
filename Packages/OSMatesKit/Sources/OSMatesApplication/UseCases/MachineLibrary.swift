@@ -1034,7 +1034,7 @@ public actor MachineLibrary {
             creator: request.creator,
             lastBuild: appBuild
         )
-        if machine.engine == .hypervisor {
+        if machine.takesSound {
             machine.sound = Self.newSound(muted: request.creator != nil)
         }
         do {
@@ -1046,7 +1046,7 @@ public actor MachineLibrary {
         return machine
     }
 
-    // An engine machine's sound, with the microphone off whoever makes it (ADR-0099).
+    // A machine's sound, with the microphone off whoever makes it (ADR-0099, ADR-0144).
     private static func newSound(muted: Bool) -> SoundSettings {
         SoundSettings(muted: muted, microphone: false)
     }
@@ -1357,7 +1357,7 @@ public actor MachineLibrary {
             clipboard: request.clipboard ?? .standard(for: system), creator: request.creator, lastBuild: appBuild,
             imported: record, dataDisks: dataDisks.isEmpty ? nil : dataDisks,
             diskBus: system == .linux ? survey.disk.controller?.bus : nil)
-        if machine.engine == .hypervisor {
+        if machine.takesSound {
             machine.sound = Self.newSound(muted: request.creator != nil)
         }
         do {
@@ -1601,8 +1601,8 @@ public actor MachineLibrary {
         clone.preset = preset
         // An agent's clone of a recorded machine is recorded too (ADR-0101 point 2).
         clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
-        // The microphone is off on every clone, and an agent's clone is muted (ADR-0099).
-        if source.engine == .hypervisor {
+        // The microphone is off on every clone, and an agent's clone is muted (ADR-0099, ADR-0144).
+        if source.takesSound {
             let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)
             clone.sound = Self.newSound(muted: quiet)
         }

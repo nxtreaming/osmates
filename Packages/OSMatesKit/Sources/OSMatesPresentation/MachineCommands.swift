@@ -48,9 +48,15 @@ public struct MachineTraits: Hashable, Sendable {
         system == .windows
     }
 
-    // The engine's machines have the sound device (ADR-0099).
+    // On Virtualization.framework a creation's runs are silent and have no settings to change (ADR-0144).
     public var hasSound: Bool {
-        engine == .hypervisor
+        engine.takesSound(system) && !(engine == .virtualization && origin == .installation)
+    }
+
+    // There a spec file's machine takes its mute and microphone from the spec file, so its window only shows them
+    // (ADR-0144 point 4).
+    public var changesSound: Bool {
+        hasSound && !(engine == .virtualization && origin == .specFile)
     }
 
     // Start's Option alternate starts a Windows machine on the engine once without its virtio GPU (ADR-0114).

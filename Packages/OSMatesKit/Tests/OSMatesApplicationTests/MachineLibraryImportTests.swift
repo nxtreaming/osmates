@@ -291,6 +291,11 @@ import Testing
         let mac = try await importAny(importRequest(name: "mac"))
         #expect(mac.operatingSystem == .macOS && mac.display == MachineTemplate.macOSImport.display)
         #expect(try await library.creations().isEmpty)
+        // A person's macOS import plays with its microphone off, an agent's is muted (ADR-0144 point 5).
+        #expect(mac.sound == .standard)
+        var agents = importRequest(name: "mac-agent")
+        agents.creator = "claude"
+        #expect(try await importAny(agents).sound == .quiet)
     }
 
     @Test func aLinuxImportHasNoSeedAndCarriesTheDisc() async throws {

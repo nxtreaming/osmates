@@ -90,6 +90,22 @@ iCloud and your Apple Account work in a macOS machine installed from macOS 15 or
 
 Apple explains these rules in [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines). For iCloud itself, see the [iCloud User Guide](https://support.apple.com/guide/icloud/welcome/icloud).
 
+## Hear and record sound
+
+A macOS machine plays through your Mac's default output, and records from its default input when you allow it. Mute a machine, or turn its microphone on, from the Sound button in its window, Machine > Sound, the Sound pane of Machine Settings, or the command line:
+
+```sh
+osmates vm set mac --no-mute
+osmates vm set mac --microphone
+```
+
+A change applies from the machine's next start: a running machine keeps the sound it started with until it shuts down. Turned off while it runs, the microphone still reaches the machine until then; Pause holds the guest. A suspended machine resumes with the sound it was suspended with. `osmates vm info mac` shows the settings and what this run plays and records.
+
+- The microphone is off on every new machine and clone, and the machine records silence. With it on, your Mac asks once whether OSMates may use your microphone, when a run first opens your Mac's input at the machine's next start. With no input on your Mac, the machine records silence and `osmates vm info` says the microphone is unavailable. You can change that answer in System Settings > Privacy & Security > Microphone on your Mac.
+- No agent drives the machine while its run hears your microphone, or while it is suspended from such a run: turn the microphone off and restart the machine first, or start a suspended machine from its disk: `osmates vm stop mac --discard`, then `osmates vm start mac`. A run started while an agent's session holds the machine records silence, also after the session ends.
+- Machines that agents make or clone, and throwaway runs, start muted.
+- OSMates doesn't show how loud the guest plays, and doesn't pick another device: the machine plays and records through your Mac's default output and input.
+
 ## Update macOS inside a machine
 
 Take a snapshot first. Some updates inside a machine leave macOS at a black screen: see [known issues](known-issues.md#updating-macos-inside-a-machine-can-leave-it-stuck).

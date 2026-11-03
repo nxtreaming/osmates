@@ -85,7 +85,7 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case clipboardNotOnThisGuest(String)
     // macOS machines have no keyboard shortcut style (ADR-0054).
     case shortcutsNotOnThisGuest(String)
-    // Machines on Virtualization.framework have no sound yet (ADR-0099).
+    // Linux machines on Virtualization.framework and a spec file's macOS machine (ADR-0144).
     case soundNotOnThisMachine(String)
     // The worker cannot record the display: no display, or no hardware HEVC encoder (ADR-0101 point 13).
     case videoRefused(String)
@@ -164,6 +164,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case controlPausedByPerson(machine: String, since: Date, interruptedInput: Bool)
     // The lease ended: `interruptedInput` while the call's input ran, else as the call's lease started.
     case controlEnded(machine: String, interruptedInput: Bool)
+    // The machine's run, or its saved one, records the Mac's microphone on Virtualization.framework (ADR-0144).
+    case controlRefusedForMicrophone(machine: String)
     case notThisSessionsProcess(String)
     case notThisSessionsJob(String)
     // A forward the machine cannot have, and why; a Mac port that cannot be bound, and by what (ADR-0084).
@@ -828,6 +830,8 @@ extension ServiceError: CustomStringConvertible {
             AgentSessionWords.controlPausedByPerson(machine, since: since, interruptedInput: interrupted)
         case .controlEnded(let machine, let interrupted):
             AgentSessionWords.controlEnded(machine, interruptedInput: interrupted)
+        case .controlRefusedForMicrophone(let machine):
+            AgentSessionWords.controlRefusedForMicrophone(machine)
         case .notThisSessionsProcess(let process):
             AgentSessionWords.notThisSessionsProcess(process)
         case .notThisSessionsJob(let job):

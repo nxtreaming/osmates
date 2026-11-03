@@ -4,7 +4,8 @@ import OSMatesDomain
 import OSMatesMCP
 import Testing
 
-// `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input (ADR-0099).
+// `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input (ADR-0099). A macOS run
+// on Virtualization.framework keeps its streams (ADR-0144).
 @Suite struct VirtualMachineToolboxSoundTests {
     static let playing = SoundStatus(
         settings: SoundSettings(muted: false, microphone: true),
@@ -30,7 +31,43 @@ import Testing
         #expect(stopped == "Sound: muted; microphone off.")
     }
 
-    @Test func vmInfoHasASoundLineForEngineMachinesOnly() {
+    // vm info, vm set and vm_info say what this run keeps where the settings changed since it started (ADR-0144).
+    @Test func describesARunThatKeepsItsSound() {
+        let run = FrameworkSound(plays: true, records: true)
+        let muted = SoundStatus(settings: .quiet, thisRun: run, microphone: .untilStop, access: .granted)
+        #expect(
+            VirtualMachineToolbox.describe(muted, namesMacDevices: true)
+                == "Sound: muted from the next start from its disk; this run plays until it stops; microphone off "
+                + "from the next start from its disk; this run still hears the Mac's microphone; macOS allows OSMates "
+                + "the microphone.")
+        let unmuted = SoundStatus(
+            settings: SoundSettings(muted: false, microphone: true),
+            thisRun: FrameworkSound(plays: false, records: false),
+            microphone: .nextStart, access: .undetermined)
+        #expect(
+            VirtualMachineToolbox.describe(unmuted, namesMacDevices: true)
+                == "Sound: on from the next start from its disk; this run plays nothing; microphone on from the next "
+                + "start from its disk that no agent's session holds; macOS has not asked for the microphone.")
+        let same = SoundStatus(
+            settings: SoundSettings(muted: false, microphone: true), thisRun: run, microphone: .connected,
+            access: .granted)
+        #expect(
+            VirtualMachineToolbox.describe(same, namesMacDevices: false)
+                == "Sound: plays on the Mac's default output; microphone on for this run: the guest hears the Mac's "
+                + "microphone when it records; macOS allows OSMates the microphone.")
+    }
+
+    // The framework names no device, so an agent and the person read the same line.
+    @Test func anAgentLearnsNoMacDeviceOnVirtualization() {
+        let status = SoundStatus(
+            settings: .standard, thisRun: FrameworkSound(plays: true, records: false), microphone: .off)
+        #expect(status.withoutMacDevices == status)
+        #expect(
+            VirtualMachineToolbox.describe(status, namesMacDevices: true)
+                == VirtualMachineToolbox.describe(status, namesMacDevices: false))
+    }
+
+    @Test func vmInfoHasASoundLineForMachinesWithSound() {
         let windows = MachineConfiguration(
             name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
             network: nil, account: GuestAccount(user: "dat"))

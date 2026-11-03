@@ -26,6 +26,9 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // Whether a Linux machine's memory was saved from a run with Rosetta's share, which its restore has too; nil had
     // none (ADR-0134).
     public var rosetta: Bool?
+    // What the run its memory was saved from on Virtualization.framework played and recorded, which its restore has too
+    // (ADR-0144 point 8).
+    public var frameworkSound: FrameworkSound?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,

@@ -3,9 +3,9 @@ import Foundation
 // osmatesd checks it, the running machine's worker applies it, and then osmatesd records it (ADR-0045). Hardware and
 // the network change only while the machine is stopped, the snapshot policy and recording at any time (ADR-0079,
 // ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
-// (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), whether a machine keeps the Mac
-// awake on either engine (ADR-0109), whether it starts at login at any time (ADR-0123), and a Linux machine's Rosetta
-// while it is stopped, as it adds a device (ADR-0134).
+// (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), a macOS machine's at any time, from
+// its next start (ADR-0144), whether a machine keeps the Mac awake on either engine (ADR-0109), whether it starts at
+// login at any time (ADR-0123), and a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -80,7 +80,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .recording, .keepsMacAwake, .startsAtLogin:
             break
         case .mute, .microphone:
-            guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
+            guard spec.takesSound else { throw SoundError.notOnThisMachine }
         case .rosetta:
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         }
@@ -128,7 +128,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         }
     }
 
-    // An engine machine without settings is quiet, so a change starts from there.
+    // A machine without settings is quiet, so a change starts from there.
     public func applied(to sound: SoundSettings?) -> SoundSettings? {
         var settings = sound ?? .quiet
         switch self {

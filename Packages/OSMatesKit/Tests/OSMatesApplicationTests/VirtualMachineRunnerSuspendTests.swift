@@ -88,6 +88,46 @@ import Testing
         #expect(suspensions.suspensions[place.url]?.guestTools == false)
     }
 
+    var recordingMac: VirtualMachineSpec {
+        var spec = spec
+        spec.boot = .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux")))
+        spec.display = DisplaySpec(width: 1920, height: 1200)
+        spec.sound = SoundSettings(muted: false, microphone: true)
+        spec.frameworkSound = FrameworkSound(plays: true, records: true)
+        return spec
+    }
+
+    static let builtWithoutInput = FrameworkSound(plays: true, records: true, source: false)
+
+    // The framework restores no other sink or source, so the resume takes the set the run was built with, its source
+    // included: a run that records on a Mac without an input has none, and osmatesd hears so (ADR-0144 point 8).
+    @Test func recordsTheRunsFrameworkSoundAsBuilt() async throws {
+        engine.macHasInput = false
+        let (runner, _, run, coordinator) = try await running(recordingMac)
+        try await eventually { await runner.agentStatus().guest != nil }
+
+        let suspension = try await runner.suspend(keepingWindow: false)
+        await run.value
+
+        #expect(suspension.frameworkSound == Self.builtWithoutInput)
+        #expect(suspensions.suspensions[place.url]?.frameworkSound == Self.builtWithoutInput)
+        #expect(coordinator.workerReports.first?.frameworkSound == Self.builtWithoutInput)
+    }
+
+    // A restarted osmatesd makes its record from the rejoin's spec, and hears the source from nothing else when the
+    // state is unchanged (ADR-0144 points 3 and 8).
+    @Test func rejoinsWithTheRunsFrameworkSoundAsBuilt() async throws {
+        engine.macHasInput = false
+        let (runner, machine, run, coordinator) = try await running(recordingMac)
+        try await eventually { await runner.agentStatus().guest != nil }
+
+        await runner.rejoin()
+
+        #expect(coordinator.rejoins.last?.frameworkSound == Self.builtWithoutInput)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func flushesTheGuestsDisksFirstWithinItsBound() async throws {
         let (runner, machine, run, _) = try await running()
         try await eventually { await runner.agentStatus().guest != nil }

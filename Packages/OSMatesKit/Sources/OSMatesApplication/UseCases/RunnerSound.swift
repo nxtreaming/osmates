@@ -1,8 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// An engine machine's sound: the person's settings and whether an agent drives, which the machine applies, and what it
-// reports back (ADR-0099).
+// A machine's sound: the person's settings and whether an agent drives, which the machine applies, at once on the engine
+// and from the next start on Virtualization.framework, and what it reports back (ADR-0099, ADR-0144).
 extension VirtualMachineRunner {
     func applySound(_ change: MachineSettingChange, to spec: VirtualMachineSpec) async throws {
         guard let settings = change.applied(to: spec.sound) else { return }
@@ -12,7 +12,7 @@ extension VirtualMachineRunner {
     // Once the machine is made, before it starts or restores, and each time an agent's lease starts driving it or
     // stops. Another change may land while one is on its way, so it goes again until the machine has the last.
     func noteSoundControl() async {
-        guard let machine, assignment?.spec.boot.engine == .hypervisor else { return }
+        guard let machine, assignment?.spec.takesSound == true else { return }
         var told: Bool?
         while told != agentDrives {
             let drives = agentDrives

@@ -91,6 +91,8 @@ struct VirtualMachineConfigurationBuilder {
 
         configuration.directorySharingDevices = try directorySharingDevices(for: spec)
 
+        configuration.audioDevices = audioDevices(for: spec)
+
         // The channel to the guest agent (ADR-0016).
         configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
 
@@ -137,6 +139,27 @@ struct VirtualMachineConfigurationBuilder {
             devices.append(rosetta)
         }
         return devices
+    }
+
+    // The same device and streams whatever the run plays and records, so that saved memory holds the same hardware; no
+    // sink swallows the guest's sound, and no source gives the guest silence without opening the Mac's input
+    // (ADR-0144). The engine hands in the set it built; an installer's spec has silent streams.
+    func audioDevices(for spec: VirtualMachineSpec) -> [VZAudioDeviceConfiguration] {
+        spec.takesSound ? [soundDevice(for: spec.frameworkSound ?? .silent)] : []
+    }
+
+    func soundDevice(for sound: FrameworkSound) -> VZVirtioSoundDeviceConfiguration {
+        let input = VZVirtioSoundDeviceInputStreamConfiguration()
+        if sound.source == true {
+            input.source = VZHostAudioInputStreamSource()
+        }
+        let output = VZVirtioSoundDeviceOutputStreamConfiguration()
+        if sound.plays {
+            output.sink = VZHostAudioOutputStreamSink()
+        }
+        let device = VZVirtioSoundDeviceConfiguration()
+        device.streams = [input, output]
+        return device
     }
 
     // What a suspend keeps of the platform's identifier, which only a spec without an identifier file needs (ADR-0064

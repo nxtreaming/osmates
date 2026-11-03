@@ -1,7 +1,7 @@
 import Foundation
 
-// An engine machine's sound: whether the Mac plays what the guest plays, and whether the Mac's microphone reaches the
-// guest (ADR-0099).
+// A machine's sound: whether the Mac plays what the guest plays, and whether the Mac's microphone reaches the guest
+// (ADR-0099, ADR-0144).
 public struct SoundSettings: Codable, Hashable, Sendable {
     public var muted: Bool
     public var microphone: Bool
@@ -13,8 +13,16 @@ public struct SoundSettings: Codable, Hashable, Sendable {
 
     // A machine the person makes.
     public static let standard = SoundSettings(muted: false, microphone: false)
-    // An engine machine whose config.json has no sound, and one an agent makes, clones or runs.
+    // A machine whose config.json has no sound, and one an agent makes, clones or runs.
     public static let quiet = SoundSettings(muted: true, microphone: false)
+}
+
+extension VirtualMachineEngineKind {
+    // The machines with a sound device: the engine's, and macOS on Virtualization.framework. Linux there gets it with
+    // LX-08 (ADR-0144 point 10).
+    public func takesSound(_ system: GuestOperatingSystem?) -> Bool {
+        self == .hypervisor || system == .macOS
+    }
 }
 
 public enum MicrophoneState: String, Codable, Hashable, Sendable, CaseIterable {
@@ -32,6 +40,12 @@ public enum MicrophoneState: String, Codable, Hashable, Sendable, CaseIterable {
     case heldForAgent
     // The Mac's input did not start: the Mac has none, or its start failed.
     case unavailable
+    // A run on Virtualization.framework records the Mac's input; its streams hold for the run (ADR-0144).
+    case connected
+    // Turned off, while this run still records the Mac's input.
+    case untilStop
+    // On, while this run records silence: it started with the microphone off or under an agent's lease.
+    case nextStart
 }
 
 extension MicrophoneState {
@@ -45,6 +59,63 @@ extension MicrophoneState {
         case .live: "live"
         case .heldForAgent: "held while an agent drives the machine"
         case .unavailable: "unavailable: the Mac's input did not start"
+        case .connected: "on for this run: the guest hears the Mac's microphone when it records"
+        case .untilStop: "off from the next start from its disk; this run still hears the Mac's microphone"
+        case .nextStart: "on from the next start from its disk that no agent's session holds"
+        }
+    }
+
+    // The Mac's input reaches the guest, or can at any time in this run.
+    public var reachesGuest: Bool {
+        switch self {
+        case .live, .connected, .untilStop: true
+        case .off, .idle, .asking, .denied, .heldForAgent, .unavailable, .nextStart: false
+        }
+    }
+}
+
+// What a run on Virtualization.framework plays and records. Its sound device has no change while it runs, so osmatesd
+// decides this at the launch and it holds until the run ends (ADR-0144).
+public struct FrameworkSound: Codable, Hashable, Sendable {
+    public var plays: Bool
+    public var records: Bool
+    // The input stream has a source: the run records, and the Mac had a default input when the worker built it. Nil
+    // until a worker builds the run; saved memory keeps it, as a restore takes no other set (ADR-0144 point 8).
+    public var source: Bool?
+
+    public init(plays: Bool, records: Bool, source: Bool? = nil) {
+        self.plays = plays
+        self.records = records
+        self.source = source
+    }
+
+    // A lease, active or paused, keeps the Mac's input out of the whole run.
+    public init(_ settings: SoundSettings, leased: Bool) {
+        self.init(plays: !settings.muted, records: settings.microphone && !leased)
+    }
+
+    // A creation's install and set-up boots.
+    public static let silent = FrameworkSound(plays: false, records: false)
+
+    // What a worker builds: a source only for a run that records on a Mac with a default input, and never where the
+    // saved run had none, so a restore does not read the Mac's input for a set it cannot take.
+    public func built(macHasInput: () -> Bool) -> FrameworkSound {
+        FrameworkSound(plays: plays, records: records, source: records && source != false && macHasInput())
+    }
+
+    // What the settings alone give a start without a lease.
+    public func follows(_ settings: SoundSettings) -> Bool {
+        plays == !settings.muted && records == settings.microphone
+    }
+
+    // `access` is macOS's answer for the worker, which macOS asks when the framework opens the Mac's input. A run that
+    // records without a source is unavailable; one not built yet counts as connected.
+    public func microphone(setting: Bool, agentDrives: Bool, access: MicrophoneAccess?) -> MicrophoneState {
+        switch (setting, records) {
+        case (false, false): .off
+        case (false, true): .untilStop
+        case (true, true): access == .denied ? .denied : source == false ? .unavailable : .connected
+        case (true, false): agentDrives ? .heldForAgent : .nextStart
         }
     }
 }
@@ -99,9 +170,12 @@ public struct SoundInput: Codable, Hashable, Sendable {
     }
 }
 
-// What `vm info` shows of a machine's sound: the worker's while it runs, the settings alone while it is stopped.
+// What `vm info` shows of a machine's sound: the worker's while it runs, the settings alone while it is stopped, with a
+// suspension's saved streams on Virtualization.framework (ADR-0144).
 public struct SoundStatus: Codable, Hashable, Sendable {
     public var settings: SoundSettings
+    // A run on Virtualization.framework, which keeps it whatever the settings say since (ADR-0144).
+    public var thisRun: FrameworkSound?
     public var output: SoundOutput?
     public var input: SoundInput?
     public var microphone: MicrophoneState
@@ -111,10 +185,11 @@ public struct SoundStatus: Codable, Hashable, Sendable {
     public var missedServices: Int
 
     public init(
-        settings: SoundSettings, output: SoundOutput? = nil, input: SoundInput? = nil,
+        settings: SoundSettings, thisRun: FrameworkSound? = nil, output: SoundOutput? = nil, input: SoundInput? = nil,
         microphone: MicrophoneState? = nil, access: MicrophoneAccess? = nil, missedServices: Int = 0
     ) {
         self.settings = settings
+        self.thisRun = thisRun
         self.output = output
         self.input = input
         self.microphone = microphone ?? (settings.microphone ? .idle : .off)
@@ -136,16 +211,18 @@ extension SoundStatus {
 // What the machine's window shows, which changes only with a setting, the microphone or a Mac device.
 public struct SoundReport: Codable, Hashable, Sendable {
     public var settings: SoundSettings
+    public var thisRun: FrameworkSound?
     public var microphone: MicrophoneState
     public var access: MicrophoneAccess?
     public var output: String?
     public var input: String?
 
     public init(
-        settings: SoundSettings, microphone: MicrophoneState, access: MicrophoneAccess? = nil, output: String? = nil,
-        input: String? = nil
+        settings: SoundSettings, thisRun: FrameworkSound? = nil, microphone: MicrophoneState,
+        access: MicrophoneAccess? = nil, output: String? = nil, input: String? = nil
     ) {
         self.settings = settings
+        self.thisRun = thisRun
         self.microphone = microphone
         self.access = access
         self.output = output
@@ -154,16 +231,21 @@ public struct SoundReport: Codable, Hashable, Sendable {
 }
 
 public enum SoundError: Error, Equatable, Sendable, CustomStringConvertible {
-    case notOnThisEngine
+    case notOnThisMachine
+    // A change for a spec file's machine on Virtualization.framework, which has no config.json for its next start.
+    case takenFromSpecFile
 
     public var description: String {
         switch self {
-        case .notOnThisEngine: "Linux and macOS machines on Virtualization.framework have no sound yet."
+        case .notOnThisMachine: "Linux machines on Virtualization.framework have no sound yet."
+        case .takenFromSpecFile:
+            "A machine from a spec file takes its mute and microphone from the spec file when it starts."
         }
     }
 }
 
-// When macOS is asked for the microphone, when the Mac's input runs and what the machine shows (ADR-0099 point 10).
+// When macOS is asked for an engine machine's microphone, when the Mac's input runs and what the machine shows
+// (ADR-0099 point 10).
 // Times are the host's, which runs on while the guest is held, so a held guest's capture ends.
 public struct MicrophonePolicy: Hashable, Sendable {
     // How long the Mac's input stays on after the guest's last transfer from the microphone, and how long after a

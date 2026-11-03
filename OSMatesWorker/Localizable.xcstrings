@@ -207,6 +207,18 @@
     "Force Stop…" : {
 
     },
+    "From the next start: muted, microphone off" : {
+
+    },
+    "From the next start: muted, microphone on" : {
+
+    },
+    "From the next start: sound on, microphone off" : {
+
+    },
+    "From the next start: sound on, microphone on" : {
+
+    },
     "Guest to Mac" : {
 
     },
@@ -670,6 +682,21 @@
 
     },
     "This agent session is recorded" : {
+
+    },
+    "This run hears the Mac’s microphone until the machine stops" : {
+
+    },
+    "This run hears the Mac’s microphone when the guest records" : {
+
+    },
+    "This run plays nothing" : {
+
+    },
+    "This run plays on the Mac’s output" : {
+
+    },
+    "This run records silence" : {
 
     },
     "To keep it running, click Cancel: it runs in the background without a window." : {

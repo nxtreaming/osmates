@@ -21,6 +21,11 @@
   Decision 1 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): sound keeps
   port 9, of ten; the relative mouse is on port 10.
+  Points 10 to 13 are amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  macOS machines on Virtualization.framework take `mute` and `microphone` from their next start, without
+  measures of the guest's sound; there the guest records silence under a lease because a run launched with a lease has
+  no source and a run that records the Mac takes no lease.
 - Date: 2026-10-28
 - Evidence: `USBAudioDeviceTests`, `IsochronousScheduleTests`, `IsochronousSchedulerTests` (the thread's name and
   QoS, its start, its early wake for an earlier target only, its 50 ms rechecks while the guest's counter stands

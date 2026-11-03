@@ -1351,6 +1351,24 @@
             ],
             "type": "string"
           },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
+            ],
+            "type": "object"
+          },
           "GitObjectFormat": {
             "enum": [
               "sha1",
@@ -2835,6 +2853,9 @@
               "flushed": {
                 "type": "boolean"
               },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
+              },
               "guestTools": {
                 "type": "boolean"
               },
@@ -3800,6 +3821,9 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
+              },
               "guestTools": {
                 "type": "boolean"
               },
@@ -3900,6 +3924,9 @@
                   "createdAt": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "frameworkSound": {
+                    "$ref": "#/$defs/FrameworkSound"
                   },
                   "guestTools": {
                     "type": "boolean"
@@ -9188,7 +9215,10 @@
               "denied",
               "live",
               "heldForAgent",
-              "unavailable"
+              "unavailable",
+              "connected",
+              "untilStop",
+              "nextStart"
             ],
             "type": "string"
           },
@@ -13376,7 +13406,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that snapshots and clones hold it longer. On the Hypervisor.framework engine, sound gives whether the Mac mutes it, the microphone's state and macOS's answer, and while it runs the frames each stream took, the peak and the latency, without naming the Mac's devices; while it runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.",
+      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's devices, and for macOS, running or suspended, thisRun, which holds until it stops; while it runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -13817,6 +13847,24 @@
           },
           "FrameID": {
             "type": "string"
+          },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
+            ],
+            "type": "object"
           },
           "GitObjectFormat": {
             "enum": [
@@ -14830,7 +14878,10 @@
               "denied",
               "live",
               "heldForAgent",
-              "unavailable"
+              "unavailable",
+              "connected",
+              "untilStop",
+              "nextStart"
             ],
             "type": "string"
           },
@@ -15726,6 +15777,9 @@
               },
               "settings": {
                 "$ref": "#/$defs/SoundSettings"
+              },
+              "thisRun": {
+                "$ref": "#/$defs/FrameworkSound"
               }
             },
             "required": [
@@ -15760,6 +15814,9 @@
               },
               "flushed": {
                 "type": "boolean"
+              },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
               },
               "guestTools": {
                 "type": "boolean"
@@ -17187,6 +17244,9 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "frameworkSound": {
+                  "$ref": "#/$defs/FrameworkSound"
+                },
                 "guestTools": {
                   "type": "boolean"
                 },
@@ -17772,6 +17832,24 @@
             "required": [
               "algorithm",
               "hex"
+            ],
+            "type": "object"
+          },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
             ],
             "type": "object"
           },
@@ -18974,6 +19052,9 @@
               },
               "flushed": {
                 "type": "boolean"
+              },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
               },
               "guestTools": {
                 "type": "boolean"
@@ -20274,6 +20355,24 @@
             ],
             "type": "object"
           },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
+            ],
+            "type": "object"
+          },
           "HostText": {
             "type": "string"
           },
@@ -20955,6 +21054,9 @@
               "flushed": {
                 "type": "boolean"
               },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
+              },
               "guestTools": {
                 "type": "boolean"
               },
@@ -21169,6 +21271,9 @@
                   "createdAt": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "frameworkSound": {
+                    "$ref": "#/$defs/FrameworkSound"
                   },
                   "guestTools": {
                     "type": "boolean"
@@ -22224,6 +22329,24 @@
             ],
             "type": "object"
           },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
+            ],
+            "type": "object"
+          },
           "MachineHardware": {
             "properties": {
               "cpuCount": {
@@ -22568,6 +22691,9 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
+              },
               "guestTools": {
                 "type": "boolean"
               },
@@ -22752,6 +22878,24 @@
               "height",
               "scale",
               "width"
+            ],
+            "type": "object"
+          },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
             ],
             "type": "object"
           },
@@ -22946,6 +23090,9 @@
                     "createdAt": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "frameworkSound": {
+                      "$ref": "#/$defs/FrameworkSound"
                     },
                     "guestTools": {
                       "type": "boolean"
@@ -23362,6 +23509,24 @@
               "actions",
               "kind",
               "problem"
+            ],
+            "type": "object"
+          },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
             ],
             "type": "object"
           },
@@ -23968,6 +24133,9 @@
               "flushed": {
                 "type": "boolean"
               },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
+              },
               "guestTools": {
                 "type": "boolean"
               },
@@ -24433,6 +24601,24 @@
               "actions",
               "kind",
               "problem"
+            ],
+            "type": "object"
+          },
+          "FrameworkSound": {
+            "properties": {
+              "plays": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "plays",
+              "records"
             ],
             "type": "object"
           },
@@ -24906,6 +25092,9 @@
               },
               "flushed": {
                 "type": "boolean"
+              },
+              "frameworkSound": {
+                "$ref": "#/$defs/FrameworkSound"
               },
               "guestTools": {
                 "type": "boolean"

@@ -67,6 +67,20 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     public typealias ShareFolderCheck =
         @Sendable (SharedFolder, _ protected: [URL], _ others: [URL]) throws -> URL
 
+    // The Mac's side of a machine's sound device, read and never asked: whether the Mac has a default input, and
+    // macOS's answer for this worker, which macOS asks when the framework opens that input (ADR-0144).
+    public struct FrameworkSoundHost: Sendable {
+        public var hasInput: @Sendable () -> Bool
+        public var microphoneAccess: @Sendable () -> MicrophoneAccess
+
+        public init(
+            hasInput: @escaping @Sendable () -> Bool, microphoneAccess: @escaping @Sendable () -> MicrophoneAccess
+        ) {
+            self.hasInput = hasInput
+            self.microphoneAccess = microphoneAccess
+        }
+    }
+
     private let bindNetwork: NetworkBinder
     private let presentDisplay: DisplayPresenter
     private let guestAgent: GuestAgentEndpoint
@@ -77,12 +91,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let reserve: @Sendable (VirtualMachineID) -> UInt64
     private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
     private let makeVideo: VideoMaker?
+    private let sound: FrameworkSoundHost?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
     // - reserve: the base of a machine's reserve of room, which a test may raise (ADR-0073).
     // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them (FX-20).
     // - makeVideo: without it, machines record no video.
+    // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -93,9 +109,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         consoleLogs: any ConsoleLogs,
         reserve: @escaping @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve },
         diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
-        makeVideo: VideoMaker? = nil
+        makeVideo: VideoMaker? = nil,
+        sound: FrameworkSoundHost? = nil
     ) {
         self.makeVideo = makeVideo
+        self.sound = sound
         self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
         self.presentDisplay = presentDisplay
@@ -121,9 +139,12 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         }
         let console = spec.serialConsoleLog.map { (log: $0, pipe: Pipe()) }
         let caching = diskCaching(spec.id)
+        let runSound = Self.soundState(for: spec, host: sound)
+        var built = spec
+        built.frameworkSound = runSound?.thisRun
         let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
             .makeConfiguration(
-                for: spec, networkAttachment: networkBinding?.binding.attachment,
+                for: built, networkAttachment: networkBinding?.binding.attachment,
                 console: console?.pipe.fileHandleForWriting, diskCaching: caching)
         var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
         switch spec.boot {
@@ -147,11 +168,21 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             room: (
                 persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                 { reserve(id) }
-            ), makeVideo: makeVideo)
+            ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) })
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }
         return machine
+    }
+
+    // The Mac's input is read at most once a run, so that the status and saved memory say what the configuration got;
+    // a restore keeps the saved run's source or its lack of one (ADR-0144 point 8).
+    static func soundState(for spec: VirtualMachineSpec, host: FrameworkSoundHost?) -> FrameworkSoundState? {
+        guard spec.takesSound else { return nil }
+        return FrameworkSoundState(
+            settings: spec.sound ?? .quiet,
+            thisRun: (spec.frameworkSound ?? .silent).built { host?.hasInput() == true },
+            access: host?.microphoneAccess())
     }
 
     // Apple's "Installing macOS on a virtual machine"; the auxiliary storage is made for the image's hardware model.
@@ -170,7 +201,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             try requirements.hardwareModel.dataRepresentation.write(to: boot.hardwareModel, options: .atomic)
             _ = try VZMacAuxiliaryStorage(
                 creatingStorageAt: boot.auxiliaryStorage, hardwareModel: requirements.hardwareModel)
-            // The installer's machine has no console.
+            // The installer's machine has no console, and with osmatesd's silent streams no sink or source.
             configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools).makeConfiguration(
                 for: spec, networkAttachment: nil, console: nil)
         } catch let error as VirtualizationError {

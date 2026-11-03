@@ -305,8 +305,12 @@ enum MachineText {
         }
     }
 
-    // What the Mac does with the machine's sound and its microphone (ADR-0099).
+    // What the Mac does with the machine's sound and its microphone (ADR-0099); on Virtualization.framework what this
+    // run plays and records, and the settings for the next start where they differ (ADR-0144).
     static func soundLines(_ report: SoundReport) -> [String] {
+        if let thisRun = report.thisRun {
+            return runLines(report, thisRun)
+        }
         let output =
             if report.settings.muted {
                 String(localized: "The Mac plays nothing from this machine")
@@ -315,23 +319,45 @@ enum MachineText {
             } else {
                 String(localized: "Plays on the Mac’s output when the guest plays")
             }
-        let microphone =
-            switch report.microphone {
-            case .off: String(localized: "The guest hears no microphone")
-            case .idle: String(localized: "The guest hears the Mac’s microphone when it records")
-            case .asking: String(localized: "Waiting for your answer to macOS")
-            case .denied:
-                String(
-                    localized:
-                        "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone"
-                )
-            case .live:
-                report.input.map { String(localized: "The guest hears \($0)") }
-                    ?? String(localized: "The guest hears the Mac’s microphone")
-            case .heldForAgent: String(localized: "Held while an agent drives the machine")
-            case .unavailable: String(localized: "The Mac’s microphone did not start")
+        return [output, microphoneLine(report)]
+    }
+
+    private static func runLines(_ report: SoundReport, _ thisRun: FrameworkSound) -> [String] {
+        let lines = [
+            thisRun.plays
+                ? String(localized: "This run plays on the Mac’s output") : String(localized: "This run plays nothing"),
+            microphoneLine(report),
+        ]
+        guard !thisRun.follows(report.settings) else { return lines }
+        let next =
+            switch (report.settings.muted, report.settings.microphone) {
+            case (true, false): String(localized: "From the next start: muted, microphone off")
+            case (true, true): String(localized: "From the next start: muted, microphone on")
+            case (false, false): String(localized: "From the next start: sound on, microphone off")
+            case (false, true): String(localized: "From the next start: sound on, microphone on")
             }
-        return [output, microphone]
+        return lines + [next]
+    }
+
+    private static func microphoneLine(_ report: SoundReport) -> String {
+        switch report.microphone {
+        case .off: String(localized: "The guest hears no microphone")
+        case .idle: String(localized: "The guest hears the Mac’s microphone when it records")
+        case .asking: String(localized: "Waiting for your answer to macOS")
+        case .denied:
+            String(
+                localized:
+                    "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone"
+            )
+        case .live:
+            report.input.map { String(localized: "The guest hears \($0)") }
+                ?? String(localized: "The guest hears the Mac’s microphone")
+        case .heldForAgent: String(localized: "Held while an agent drives the machine")
+        case .unavailable: String(localized: "The Mac’s microphone did not start")
+        case .connected: String(localized: "This run hears the Mac’s microphone when the guest records")
+        case .untilStop: String(localized: "This run hears the Mac’s microphone until the machine stops")
+        case .nextStart: String(localized: "This run records silence")
+        }
     }
 
     static func clipboard(_ sharing: ClipboardSharing) -> String {

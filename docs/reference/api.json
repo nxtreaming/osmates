@@ -485,6 +485,7 @@
     "controlFailed",
     "controlHeld",
     "controlPausedByPerson",
+    "controlRefusedForMicrophone",
     "creationExists",
     "diskBeingCompacted",
     "diskBeingGrown",

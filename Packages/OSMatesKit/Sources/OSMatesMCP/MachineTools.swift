@@ -346,11 +346,20 @@ extension VirtualMachineToolbox {
         }
     }
 
-    // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099).
+    // The settings, then what the Mac does with each stream, while the machine runs (ADR-0099); on
+    // Virtualization.framework what this run keeps where the settings changed since it started (ADR-0144).
     public static func describe(_ sound: SoundStatus, namesMacDevices: Bool) -> String {
         func named(_ device: String, _ fallback: String) -> String { namesMacDevices ? device : fallback }
         var output: String
-        if sound.settings.muted {
+        if let thisRun = sound.thisRun {
+            output =
+                switch (sound.settings.muted, thisRun.plays) {
+                case (false, true): "plays on the Mac's default output"
+                case (true, true): "muted from the next start from its disk; this run plays until it stops"
+                case (false, false): "on from the next start from its disk; this run plays nothing"
+                case (true, false): "muted"
+                }
+        } else if sound.settings.muted {
             output = "muted"
         } else if let device = sound.output?.device {
             output = "plays on \(named(device, "the Mac's default output"))"

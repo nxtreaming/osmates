@@ -55,7 +55,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var lastBuild: AppBuild?
     // Whether agents' sessions on it are recorded; absent is off (ADR-0101).
     public var recording: RecordingSetting?
-    // An engine machine's; absent there is muted with the microphone off (ADR-0099).
+    // An engine or a macOS machine's; absent there is muted with the microphone off (ADR-0099, ADR-0144).
     public var sound: SoundSettings?
     // Its worker keeps the Mac from idle sleep while it runs; absent is off (ADR-0109).
     public var keepsMacAwake: Bool?
@@ -194,6 +194,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         operatingSystem == .linux && engine == .virtualization
     }
 
+    public var takesSound: Bool {
+        engine.takesSound(operatingSystem)
+    }
+
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
@@ -201,7 +205,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.shortcuts = shortcuts
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
-        spec.sound = engine == .hypervisor ? sound ?? .quiet : sound
+        // Elsewhere the spec's check refuses it.
+        spec.sound = takesSound ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
         spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts

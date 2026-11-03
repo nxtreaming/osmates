@@ -197,6 +197,28 @@ extension LibraryModelTests {
         running.cancel()
     }
 
+    // A macOS run may still record with the setting off, so a load asks a running macOS machine whatever it says
+    // (ADR-0144).
+    @Test func asksTheMicrophoneOfARunningMacOSMachineWithItOff() async throws {
+        var mac = try await machine("mac", display: Self.desk)
+        mac.operatingSystem = .macOS
+        mac.memorySize = 4 << 30
+        mac.display = DisplaySpec(width: 1920, height: 1200, scale: 2)
+        mac.sound = .standard
+        try await store.update(mac)
+        control.reportedSoundStatus = SoundStatus(
+            settings: .standard, thisRun: FrameworkSound(plays: true, records: true), microphone: .untilStop)
+        try await runMachine(mac)
+        let model = makeModel()
+        let running = try await run(model)
+
+        try await until { item(model, "mac")?.microphone == .untilStop }
+
+        #expect(service.calls("info") == 1)
+        #expect(menu(model).running.first?.indicator == .microphone)
+        running.cancel()
+    }
+
     @Test func bringsAWindowForwardOnlyWhileTheAppIsActive() async throws {
         let desk = try await machine("desk", display: Self.desk)
         try await runMachine(desk)

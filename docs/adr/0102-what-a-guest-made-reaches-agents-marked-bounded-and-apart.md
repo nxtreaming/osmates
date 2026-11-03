@@ -49,7 +49,9 @@
   [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)'s
   `screen_elements`, `element_action` and instructions naming AT-SPI on a Linux desktop, and
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)'s
-  `vm_import` for three systems with `user` and `other_disks`.
+  `vm_import` for three systems with `user` and `other_disks`, and
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md)'s `vm_info`
+  sound sentence for Windows and macOS with `thisRun` (2026-11-03).
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`
@@ -65,10 +67,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 57,922 bytes for the full profile (SHA-256
-  `4018097bdca5b37fb7f1c4bf0d71289b5c157ce40c8be4cc20e246382183f853`), 45,027 for operator
-  (`cc465c93042b8f6c11ceed038be68a769463bdcec7129a2aad3e09d4db09ada8`) and 15,242 for read-only
-  (`4715d11d50eb0e3d2c4ddecf6c0e41ee23166ec7c48d9c7af9fc39a1e0458594`), the same bytes before and after the hostile
+  server version, is 57,937 bytes for the full profile (SHA-256
+  `541bbf8df047836c287861fa3870d81985b73664305ef8c059e3d86e32d98e12`), 45,042 for operator
+  (`0f6769a3a9a30e5291bcbe4752f89b5fe085c6cf4c8930c5a066e0af82c9f91f`) and 15,257 for read-only
+  (`54b4d3567bc1a3ea5e8174c38f3f1e3cc1ff247af0651ed3fff4b117f33cac1f`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

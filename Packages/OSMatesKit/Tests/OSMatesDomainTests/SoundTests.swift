@@ -35,20 +35,46 @@ import Testing
         #expect(MachineSettingChange.microphone(false).description == "microphone off")
     }
 
-    @Test(arguments: [GuestOperatingSystem.linux, .macOS])
-    func refusesSoundOnVirtualization(system: GuestOperatingSystem) {
-        let spec = Self.spec(of: Self.machine(system))
+    // Until LX-08 (ADR-0144 point 10).
+    @Test func refusesSoundOnLinuxOnVirtualization() {
+        let spec = Self.spec(of: Self.machine(.linux))
         #expect(spec.sound == nil)
-        #expect(throws: SoundError.notOnThisEngine) { try MachineSettingChange.mute(true).validate(for: spec) }
-        #expect(throws: SoundError.notOnThisEngine) { try MachineSettingChange.microphone(true).validate(for: spec) }
-        // A macOS machine's spec fails sooner, without a display.
-        guard system == .linux else { return }
+        #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.mute(true).validate(for: spec) }
+        #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
         var withSound = spec
         withSound.sound = .standard
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisEngine)) { try withSound.validate() }
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisEngine)) {
-            try Self.machine(system, sound: .quiet).validate()
+        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try withSound.validate() }
+        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) {
+            try Self.machine(.linux, sound: .quiet).validate()
         }
+        #expect(
+            SoundError.notOnThisMachine.description == "Linux machines on Virtualization.framework have no sound yet.")
+    }
+
+    // A macOS machine on Virtualization.framework takes both, which apply from its next start (ADR-0144).
+    @Test func takesSoundOnMacOS() throws {
+        var machine = Self.machine(.macOS, sound: SoundSettings(muted: false, microphone: true))
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        try machine.validate()
+        var spec = Self.spec(of: machine)
+        #expect(spec.sound == machine.sound && spec.takesSound)
+        try spec.validate()
+        for change in [MachineSettingChange.mute(true), .microphone(false)] {
+            #expect(change.timing == .live)
+            try change.validate(for: spec)
+            change.apply(to: &spec)
+        }
+        #expect(spec.sound == .quiet)
+    }
+
+    // One rule for config.json, the spec and the machine's window (ADR-0144 point 10).
+    @Test func onlyLinuxOnVirtualizationGoesWithoutSound() {
+        for system in GuestOperatingSystem.allCases {
+            #expect(VirtualMachineEngineKind.hypervisor.takesSound(system))
+            #expect(VirtualMachineEngineKind.virtualization.takesSound(system) == (system == .macOS))
+            #expect(Self.spec(of: Self.machine(system)).takesSound == Self.machine(system).takesSound)
+        }
+        #expect(!VirtualMachineEngineKind.virtualization.takesSound(nil))
     }
 
     // config.json keeps the settings, and an engine machine without them is quiet.
@@ -73,6 +99,123 @@ import Testing
         #expect(status.withoutMacDevices.output?.device == nil && status.withoutMacDevices.input?.device == nil)
         #expect(status.withoutMacDevices.output?.frames == 1)
     }
+}
+
+// What a run on Virtualization.framework plays and records, fixed at its launch (ADR-0144).
+@Suite struct FrameworkSoundTests {
+    @Test func aRunPlaysUnlessMuted() {
+        #expect(FrameworkSound(.standard, leased: false).plays)
+        #expect(!FrameworkSound(.quiet, leased: false).plays)
+        #expect(FrameworkSound(.standard, leased: true).plays, "a lease leaves the output alone")
+    }
+
+    @Test func aRunRecordsOnlyWithTheMicrophoneOnAndNoLease() {
+        let on = SoundSettings(muted: false, microphone: true)
+        #expect(FrameworkSound(on, leased: false).records)
+        #expect(!FrameworkSound(.standard, leased: false).records)
+        #expect(!FrameworkSound(on, leased: true).records)
+    }
+
+    // A paused lease stays in the book, which the launch asks: its agent may resume at any time.
+    @Test func aPausedLeaseAlsoLeavesTheInputOut() throws {
+        let machine = VirtualMachineID()
+        let holder = LeaseHolder(
+            session: MachineOwner(processIdentifier: 7, startedAt: .now), clientKey: "claude", name: "claude-code",
+            displayName: "claude-code")
+        var book = LeaseBook()
+        _ = try book.acquire(machine, by: holder, minutes: nil, at: .now)
+        #expect(book.pause(machine, at: .now)?.isPaused == true)
+        let on = SoundSettings(muted: true, microphone: true)
+        #expect(FrameworkSound(on, leased: book.lease(of: machine) != nil) == .silent)
+    }
+
+    @Test func silentHasNeither() {
+        #expect(FrameworkSound.silent == FrameworkSound(plays: false, records: false))
+    }
+
+    // Each row: the setting, whether the run records, whether an agent drives, and the state.
+    @Test(arguments: [
+        (false, false, false, MicrophoneState.off), (false, false, true, .off),
+        (false, true, false, .untilStop), (false, true, true, .untilStop),
+        (true, true, false, .connected), (true, true, true, .connected),
+        (true, false, false, .nextStart), (true, false, true, .heldForAgent),
+    ])
+    func theMicrophoneStates(setting: Bool, records: Bool, agentDrives: Bool, state: MicrophoneState) {
+        let run = FrameworkSound(plays: true, records: records, source: records)
+        #expect(run.microphone(setting: setting, agentDrives: agentDrives, access: .granted) == state)
+        #expect(run.microphone(setting: setting, agentDrives: agentDrives, access: nil) == state)
+    }
+
+    // A run not built yet, as osmatesd has it until the worker reports, counts as having its source.
+    @Test func aRecordingRunIsDeniedOrUnavailable() {
+        let run = FrameworkSound(plays: false, records: true, source: true)
+        let withoutSource = FrameworkSound(plays: false, records: true, source: false)
+        #expect(run.microphone(setting: true, agentDrives: false, access: .denied) == .denied)
+        #expect(withoutSource.microphone(setting: true, agentDrives: false, access: .undetermined) == .unavailable)
+        #expect(run.microphone(setting: true, agentDrives: false, access: .undetermined) == .connected)
+        #expect(
+            FrameworkSound(plays: false, records: true).microphone(setting: true, agentDrives: false, access: nil)
+                == .connected)
+        #expect(withoutSource.microphone(setting: false, agentDrives: false, access: .denied) == .untilStop)
+    }
+
+    // ADR-0144 point 8: a source needs a run that records and the Mac's default input, and a restore never builds one
+    // its saved run lacked, so it does not read the Mac's input for it.
+    @Test func aBuildHasASourceOnlyWhereTheRunRecordsAndTheMacHasAnInput() {
+        var reads = 0
+        func input(_ has: Bool) -> () -> Bool {
+            {
+                reads += 1
+                return has
+            }
+        }
+        let decided = FrameworkSound(plays: true, records: true)
+        #expect(decided.built(macHasInput: input(true)) == FrameworkSound(plays: true, records: true, source: true))
+        #expect(decided.built(macHasInput: input(false)).source == false)
+        #expect(reads == 2)
+
+        #expect(FrameworkSound(plays: true, records: false).built(macHasInput: input(true)).source == false)
+        let savedWithout = FrameworkSound(plays: true, records: true, source: false)
+        #expect(savedWithout.built(macHasInput: input(true)) == savedWithout, "the Mac gained an input since")
+        #expect(reads == 2, "neither reads the Mac's input")
+
+        let savedWith = FrameworkSound(plays: false, records: true, source: true)
+        #expect(savedWith.built(macHasInput: input(true)) == savedWith)
+        #expect(savedWith.built(macHasInput: input(false)).source == false, "the Mac lost its input since")
+    }
+
+    @Test func aRunFollowsTheSettingsWhateverItsSource() {
+        let on = SoundSettings(muted: false, microphone: true)
+        #expect(FrameworkSound(plays: true, records: true, source: false).follows(on))
+        #expect(FrameworkSound(on, leased: false).follows(on))
+        #expect(!FrameworkSound(on, leased: true).follows(on))
+        #expect(!FrameworkSound(plays: false, records: true).follows(on))
+    }
+
+    @Test func onlyLiveConnectedAndUntilStopReachTheGuest() {
+        let reaching = MicrophoneState.allCases.filter(\.reachesGuest)
+        #expect(reaching == [.live, .connected, .untilStop])
+        #expect(
+            MicrophoneState.nextStart.spoken == "on from the next start from its disk that no agent's session holds")
+        #expect(
+            MicrophoneState.untilStop.spoken
+                == "off from the next start from its disk; this run still hears the Mac's microphone")
+    }
+
+    // A rejoin and a suspension carry it as osmatesd chose it and the worker built it.
+    @Test func roundTripsInASpecAndASuspension() throws {
+        let sound = FrameworkSound(plays: true, records: true, source: false)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, frameworkSound: sound)
+        #expect(try Suspension.decode(suspension.encoded()).frameworkSound == sound)
+        var spec = Self.macOS
+        spec.frameworkSound = sound
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: JSONEncoder().encode(spec)) == spec)
+    }
+
+    static let macOS = VirtualMachineSpec(
+        name: "mac", cpuCount: 4, memorySize: 8 << 30,
+        boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux"))),
+        disks: [DiskSpec(image: URL(filePath: "/disk.img"))], display: DisplaySpec(width: 1920, height: 1200))
 }
 
 @Suite struct MicrophonePolicyTests {

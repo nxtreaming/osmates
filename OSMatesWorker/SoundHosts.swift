@@ -2,11 +2,20 @@ import Foundation
 import OSMatesAudio
 import OSMatesDomain
 import OSMatesHypervisor
+import OSMatesVirtualization
 import os
 
 // The Mac's sound devices for this worker's engine machine (ADR-0099): Core Audio, or in a Debug build the files that
-// the `TestSound` default names for the machine, read at each stream's start as `TestSerialPortIDs` is.
+// the `TestSound` default names for the machine, read at each stream's start as `TestSerialPortIDs` is. A
+// Virtualization machine's device plays and records in the framework's own process, so its host is only read
+// (ADR-0144).
 nonisolated enum SoundHosts {
+    static func framework() -> VirtualizationEngine.FrameworkSoundHost {
+        let coreAudio = CoreAudioSound()
+        return VirtualizationEngine.FrameworkSoundHost(
+            hasInput: { CoreAudioSound.hasDefaultInput }, microphoneAccess: { coreAudio.microphoneAccess() })
+    }
+
     static func make(machine: VirtualMachineID, logger: Logger) -> HypervisorEngine.SoundHost {
         let coreAudio = CoreAudioSound()
         return HypervisorEngine.SoundHost(

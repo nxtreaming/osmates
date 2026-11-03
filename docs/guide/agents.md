@@ -126,6 +126,8 @@ Click or scroll on the display, type while it has the keyboard, or choose Take C
 - the keys it held go up;
 - that first click reaches nothing in the guest.
 
+No agent drives a macOS machine while its run, or the run it resumes, records your Mac's microphone: turn the microphone off and restart the machine, or start a suspended one from its disk with `osmates vm stop <name> --discard` and then `osmates vm start <name>` ([macOS machines](macos.md#hear-and-record-sound)).
+
 Resume Agent gives the machine back. The library shows which agent uses each machine, with the same commands:
 
 ```sh

@@ -490,7 +490,11 @@ Notices reach the app's service alone, never the command line or an agent's sess
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the
   per-machine setting, off by default and on no clone, and the hold while an agent drives are the worker's code
-  ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
+  ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)). On Virtualization.framework
+  the framework's own service records under the worker's grant, and the hold is `osmatesd`'s: a run launched under a
+  lease has no source, a run that records takes no lease, and a program's revert does not bring back memory that
+  records once the microphone is off
+  ([ADR-0144](adr/0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md)).
 - A guest can stop its own machine with an exception the engine does not emulate (`VirtualCPU.swift`). That costs
   that machine only.
 - A guest can make its own frames stale or its own screenshots fail by changing what its display shows, its modes, its
