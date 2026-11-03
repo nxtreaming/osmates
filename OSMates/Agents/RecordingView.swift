@@ -85,6 +85,7 @@ struct RecordingView: View {
                         .width(min: 70, ideal: 90)
                 }
                 .frame(minWidth: 360, idealWidth: 440)
+                .accessibilityLabel("Steps")
                 .accessibilityIdentifier("agents.recording.steps")
                 Group {
                     if let step = model.steps.first(where: { $0.id == selection }) {

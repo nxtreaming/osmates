@@ -23,6 +23,7 @@ struct OtherMachineSheet: View {
                         TableColumn("Deleted") { machine in Text(machine.deleted ?? "") }
                         TableColumn("Records") { machine in Text(machine.records.formatted()) }
                     }
+                    .accessibilityLabel("Machines")
                     .accessibilityIdentifier("agents.activity.otherMachines")
                 } else if let problem {
                     Text(Explanation(problem).description)

@@ -94,6 +94,7 @@ struct RecordingsView: View {
         } primaryAction: { ids in
             model.opened = ids.first
         }
+        .accessibilityLabel(AgentText.section(.recordings))
         .accessibilityIdentifier("agents.recordings.table")
     }
 
