@@ -46,6 +46,7 @@ struct SystemChoiceView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("creator.choice.\(choice.id)")
             }
+            .accessibilityLabel("Choose a System")
             .contextMenu(forSelectionType: MachineCreatorModel.Choice.ID.self) { _ in
             } primaryAction: { ids in
                 selection = ids.first

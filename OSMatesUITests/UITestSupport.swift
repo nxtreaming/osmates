@@ -92,50 +92,44 @@ enum UITestSupport {
         NSCompoundPredicate(orPredicateWithSubpredicates: [texts("==", name), texts("BEGINSWITH", "\(name), ")])
     }
 
-    // A grouped Form makes no rows below its fold.
+    // XCTest probes hundreds of points around a control out of view, a minute each (ADR-0047 point 16).
     @MainActor
     static func reveal(
-        _ element: XCUIElement, in sheet: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+        _ element: XCUIElement, in container: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let form = sheet.scrollViews.firstMatch
-        var steps = 0
-        while !(element.exists && element.isHittable), steps < 15 {
-            form.scroll(byDeltaX: 0, deltaY: -120)
-            steps += 1
+        for _ in 0..<15 {
+            guard element.exists else {
+                widestScrollView(in: container).scroll(byDeltaX: 0, deltaY: -120)
+                continue
+            }
+            let form = scrollView(holding: element, in: container)
+            let visible = form.frame
+            let frame = element.frame
+            if visible.contains(frame) {
+                return
+            }
+            form.scroll(byDeltaX: 0, deltaY: frame.minY < visible.minY ? 120 : -120)
         }
-        XCTAssertTrue(element.exists && element.isHittable, "\(element) is not on the sheet", file: file, line: line)
+        XCTAssertTrue(
+            element.exists && scrollView(holding: element, in: container).frame.contains(element.frame),
+            "\(element) is not in view", file: file, line: line)
     }
 
-    // Every issue of the audit in one failure; without a handler the audit stops at its first.
+    // The first scroll view across the element's column: a detail's form, not the sidebar beside it.
     @MainActor
-    static func audit(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
-        let windows = app.windows.allElementsBoundByIndex.map(\.frame)
-        var issues: [String] = []
-        try app.performAccessibilityAudit { issue in
-            issues.append(describe(issue, windows: windows))
-            return true
+    private static func scrollView(holding element: XCUIElement, in container: XCUIElement) -> XCUIElement {
+        let middle = element.frame.midX
+        return container.scrollViews.allElementsBoundByIndex.first {
+            $0.frame.minX <= middle && middle <= $0.frame.maxX
         }
-        XCTAssertTrue(issues.isEmpty, issues.joined(separator: "\n"), file: file, line: line)
+            ?? widestScrollView(in: container)
     }
 
+    // Before the element exists: a detail's form is wider than the sidebar beside it and than a list inside it.
     @MainActor
-    private static func describe(_ issue: XCUIAccessibilityAuditIssue, windows: [CGRect]) -> String {
-        let types: [(XCUIAccessibilityAuditType, String)] = [
-            (.contrast, "contrast"), (.elementDetection, "element detection"), (.hitRegion, "hit region"),
-            (.sufficientElementDescription, "element description"), (.action, "action"), (.parentChild, "parent child"),
-        ]
-        let type = types.first { $0.0 == issue.auditType }?.1 ?? "audit \(issue.auditType.rawValue)"
-        guard let element = issue.element, element.exists else {
-            return "\(type): \(issue.compactDescription), no element"
-        }
-        let elementTypes: [XCUIElement.ElementType: String] = [
-            .group: "group", .other: "other", .staticText: "static text", .image: "image", .button: "button",
-            .window: "window", .scrollView: "scroll view", .table: "table", .cell: "cell",
-        ]
-        let elementType = elementTypes[element.elementType] ?? "element type \(element.elementType.rawValue)"
-        let frame = element.frame
-        return "\(type): \(issue.compactDescription): \(elementType), identifier '\(element.identifier)', label "
-            + "'\(element.label)', frame \(frame)\(windows.contains(frame) ? " (its window)" : "")"
+    private static func widestScrollView(in container: XCUIElement) -> XCUIElement {
+        container.scrollViews.allElementsBoundByIndex.max { $0.frame.width < $1.frame.width }
+            ?? container.scrollViews.firstMatch
     }
 
     static let defaults = URL(filePath: "/usr/bin/defaults")
@@ -587,6 +581,22 @@ enum UITestSupport {
         let image = folder.appending(path: "linux.iso")
         try run(
             URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-iso", "-joliet", "-o", image.path, source.path],
+            timeout: 60)
+        return image
+    }
+
+    // A UDF and ISO 9660 disc of the layout's files, as Microsoft's media is made.
+    static func windowsDisc(_ layout: [String: Data], named name: String, in folder: URL) throws -> URL {
+        let root = folder.appending(path: "\(name)-root", directoryHint: .isDirectory)
+        for (path, data) in layout {
+            let file = root.appending(path: path)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file)
+        }
+        let image = folder.appending(path: name)
+        try run(
+            URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-quiet", "-udf", "-iso", "-o", image.path, root.path],
             timeout: 60)
         return image
     }

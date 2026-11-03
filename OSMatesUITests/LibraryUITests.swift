@@ -125,7 +125,7 @@ final class LibraryUITests: XCTestCase {
         defer { _ = try? UITestSupport.osmates("vm", "set", name, "--no-start-at-login") }
         select(name)
         let row = app.buttons["library.startAtLogin"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        UITestSupport.reveal(row, in: app.windows["library"])
         XCTAssertEqual(row.label, "Off")
 
         try UITestSupport.osmates("vm", "set", name, "--start-at-login")
@@ -149,8 +149,10 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(try agent.answer("input_actions", click).isError)
         select(name)
 
-        XCTAssertTrue(app.descendants(matching: .any)["library.control.line"].waitForExistence(timeout: 2))
-        app.buttons["library.control.take"].click()
+        let take = app.buttons["library.control.take"]
+        UITestSupport.reveal(take, in: app.windows["library"])
+        XCTAssertTrue(app.descendants(matching: .any)["library.control.line"].exists)
+        take.click()
 
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -159,8 +161,10 @@ final class LibraryUITests: XCTestCase {
         let worker = UITestSupport.status(of: name)?.workerProcessIdentifier
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
         app.activate()
-        XCTAssertTrue(app.buttons["library.control.resume"].waitForExistence(timeout: 5))
-        app.buttons["library.control.resume"].click()
+        let resume = app.buttons["library.control.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        UITestSupport.reveal(resume, in: app.windows["library"])
+        resume.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? agent.answer("input_actions", click))?.isError == false })
     }

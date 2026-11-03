@@ -57,6 +57,7 @@ final class SnapshotBrowserUITests: XCTestCase {
         XCTAssertTrue(warm.waitForExistence(timeout: 10))
         XCTAssertTrue(snapshotRow("clean", in: window).exists)
         XCTAssertTrue(UITestSupport.text(of: warm).contains("Disk"), UITestSupport.text(of: warm))
+        XCTAssertEqual(window.outlines["snapshots.list"].label, "Snapshots")
     }
 
     @MainActor

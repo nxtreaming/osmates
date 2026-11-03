@@ -440,6 +440,7 @@ final class QuitSettingsUITests: XCTestCase {
         general.click()
         let picker = app.descendants(matching: .any)["settings.quitChoice"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        UITestSupport.reveal(picker, in: app.windows.containing(.any, identifier: "settings.quitChoice").firstMatch)
         return picker
     }
 

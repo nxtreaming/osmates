@@ -35,7 +35,7 @@ A machine that's shutting down keeps Show Window and gets Force Stop…, which w
 
 When something fails, the alert says what happened and what to do. Its buttons, such as Start Without Network, Wait to Start or Open Download Page, do it; OK just closes it. Start From Disk… and Delete… ask again first. A failed machine's detail keeps the same words and buttons.
 
-Help > OSMates Help opens these docs, and Help > Acknowledgments lists every component OSMates links, carries or downloads, with its license and notices.
+Help > OSMates Help opens these docs, and Help > Acknowledgments, which the Window menu lists too, lists every component OSMates links, carries or downloads, with its license and notices.
 
 Help > Known Issues opens the [known issues](known-issues.md). Before 1.0, and on the beta channel, About OSMates says beta after the version, and the sidebar ends with the version and a Known Issues link.
 

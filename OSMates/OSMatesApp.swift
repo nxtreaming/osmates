@@ -366,14 +366,13 @@ struct OSMatesApp: App {
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 
-        // Opened from the Help menu only (ADR-0087).
+        // The Window menu lists it, as it lists Agents; Help opens it too (ADR-0087).
         Window("Acknowledgments", id: AcknowledgmentsWindow.id) {
             AcknowledgmentsWindow()
         }
         .defaultSize(width: 820, height: 560)
         .windowResizability(.contentMinSize)
         .handlesExternalEvents(matching: [])
-        .commandsRemoved()
 
         Settings {
             SettingsView()

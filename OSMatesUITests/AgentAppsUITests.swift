@@ -114,7 +114,7 @@ final class AgentAppsUITests: XCTestCase {
                 FileManager.default.fileExists(atPath: log.path(percentEncoded: false))
             })
         let logged = try String(contentsOf: log, encoding: .utf8)
-        XCTAssertTrue(logged.contains("HOME=\(home.path(percentEncoded: false))"), logged)
+        XCTAssertTrue(logged.contains("HOME=\(home.path) "), logged)
         XCTAssertTrue(logged.contains("mcp add-json -s user osmates"), logged)
         XCTAssertTrue(logged.contains(helper), logged)
     }

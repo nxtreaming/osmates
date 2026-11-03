@@ -88,6 +88,13 @@ final class ReportsUITests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
+    @MainActor
+    private func click(_ identifier: String) {
+        let control = element(identifier)
+        UITestSupport.reveal(control, in: app.windows.containing(.any, identifier: identifier).firstMatch)
+        control.click()
+    }
+
     private var posted: [URL] {
         (try? FileManager.default.contentsOfDirectory(
             at: folder.appending(path: "posted"), includingPropertiesForKeys: nil)) ?? []
@@ -99,7 +106,7 @@ final class ReportsUITests: XCTestCase {
 
     @MainActor
     private func showReports() -> String {
-        element("settings.reports.show").click()
+        click("settings.reports.show")
         XCTAssertTrue(element("reports.sheet").waitForExistence(timeout: 10))
         let row = element("reports.row")
         guard row.waitForExistence(timeout: 10) else { return "" }
@@ -124,7 +131,7 @@ final class ReportsUITests: XCTestCase {
     @MainActor
     func testTurningCrashReportsOnSendsOnlyWhatCameAfter() throws {
         launch()
-        element("settings.reports.crash").click()
+        click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.posted.isEmpty })
         let posted = try posted.map { try String(contentsOf: $0, encoding: .utf8) }
         XCTAssertEqual(posted.count, 1)
@@ -135,7 +142,7 @@ final class ReportsUITests: XCTestCase {
     @MainActor
     func testShowReportsShowsTheJSONWithoutPlantedNames() {
         launch(accepts: "none")
-        element("settings.reports.crash").click()
+        click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
         let json = showReports()
         XCTAssertTrue(json.contains("\"kind\":\"crash\""), json)
@@ -147,7 +154,7 @@ final class ReportsUITests: XCTestCase {
     @MainActor
     func testAnEndpointThatTakesNothingKeepsTheReport() {
         launch(accepts: "none")
-        element("settings.reports.crash").click()
+        click("settings.reports.crash")
         let waiting = element("settings.reports.waiting")
         XCTAssertTrue(waiting.waitForExistence(timeout: 30))
         XCTAssertTrue(UITestSupport.text(of: waiting).contains("osmates.com doesn't take reports yet"))
@@ -158,22 +165,28 @@ final class ReportsUITests: XCTestCase {
     @MainActor
     func testTurningOffEmptiesWaiting() {
         launch(accepts: "none")
-        let crash = element("settings.reports.crash")
-        crash.click()
+        click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
-        crash.click()
+        click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.outbox.isEmpty })
-        element("settings.reports.show").click()
+        click("settings.reports.show")
         XCTAssertTrue(element("reports.sheet").waitForExistence(timeout: 10))
         XCTAssertFalse(element("reports.row").exists)
     }
 
     @MainActor
-    func testThePaneAndTheSheetPassTheAccessibilityAudit() throws {
+    func testThePanePassesTheAccessibilityAudit() throws {
         launch(accepts: "none")
-        element("settings.reports.crash").click()
+        click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
         try UITestSupport.audit(app)
+    }
+
+    @MainActor
+    func testTheSheetPassesTheAccessibilityAudit() throws {
+        launch(accepts: "none")
+        click("settings.reports.crash")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
         _ = showReports()
         try UITestSupport.audit(app)
     }

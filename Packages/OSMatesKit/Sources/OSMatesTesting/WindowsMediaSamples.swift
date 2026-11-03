@@ -120,6 +120,14 @@ public enum WindowsMediaSamples {
         return header + [UInt8](repeating: 0x42, count: padding) + [UInt8](list)
     }
 
+    // Setup's boot files and an Arm64 install.wim, which the read before the copy takes, but not the boot image an
+    // Arm64 PC's firmware boots from.
+    public static let setupWithoutItsBootImage: [String: Data] = [
+        "bootmgr.efi": Data(repeating: 1, count: 4096), "efi/boot/bootaa64.efi": Data(repeating: 2, count: 4096),
+        "boot/bcd": Data(repeating: 3, count: 4096), "sources/boot.wim": Data(repeating: 4, count: 4096),
+        "sources/install.wim": Data(wim()),
+    ]
+
     // An ISO's UDF image holding the WIM as sources\install.wim.
     public static func iso(
         wim: [UInt8] = wim(), name: String = "install.wim", layout: SyntheticUDF.Layout = SyntheticUDF.Layout()

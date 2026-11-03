@@ -21,6 +21,7 @@ struct UpdateSheet: View {
             }
             .listStyle(.bordered)
             .frame(minHeight: 160)
+            .accessibilityLabel("Machines and Jobs")
             HStack {
                 Spacer()
                 Button("Later") { update.later() }

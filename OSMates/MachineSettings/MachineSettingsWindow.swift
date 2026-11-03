@@ -516,6 +516,7 @@ struct SharingPane: View {
                         }
                     }
                     .frame(minHeight: 120)
+                    .accessibilityLabel("Shared Folders")
                     HStack(spacing: 0) {
                         Button {
                             showsImporter = true

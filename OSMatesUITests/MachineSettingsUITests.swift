@@ -64,7 +64,9 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testChangingProcessorsWhileStoppedReachesTheMachine() throws {
         let (name, window) = try settingsWindow()
-        window.steppers["settings.processors"].incrementArrows.firstMatch.click()
+        let processors = window.steppers["settings.processors"]
+        UITestSupport.reveal(processors, in: window)
+        processors.incrementArrows.firstMatch.click()
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.cpuCount == 5 })
         try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
@@ -78,7 +80,10 @@ final class MachineSettingsUITests: XCTestCase {
     func testSharedNetworkShowsTheRestartNote() throws {
         let (_, window) = try settingsWindow()
         window.outlines.cells["Network"].click()
-        window.radioButtons["Shared with other machines"].click()
+        let shared = window.radioButtons["Shared with other machines"]
+        XCTAssertTrue(shared.waitForExistence(timeout: 5))
+        UITestSupport.reveal(shared, in: window)
+        shared.click()
 
         XCTAssertTrue(
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch
@@ -101,6 +106,14 @@ final class MachineSettingsUITests: XCTestCase {
         let (_, window) = try settingsWindow()
         XCTAssertTrue(window.outlines.cells["Display"].waitForExistence(timeout: 5))
         XCTAssertFalse(window.outlines.cells["Sound"].exists)
+    }
+
+    @MainActor
+    func testSharingPaneNamesItsFolderList() throws {
+        let (_, window) = try settingsWindow()
+        window.outlines.cells["Sharing"].click()
+        XCTAssertTrue(window.buttons["Add Shared Folder"].waitForExistence(timeout: 5))
+        XCTAssertTrue(window.outlines.matching(NSPredicate(format: "label == %@", "Shared Folders")).firstMatch.exists)
     }
 
     @MainActor
@@ -137,7 +150,9 @@ final class MachineSettingsUITests: XCTestCase {
         let field = window.textFields["settings.diskSize"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "9")
-        window.buttons["settings.growDisk"].click()
+        let grow = window.buttons["settings.growDisk"]
+        UITestSupport.reveal(grow, in: window)
+        grow.click()
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Grow"].click()
@@ -167,12 +182,14 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertEqual(picker.value as? String, "Off")
         XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled)
 
+        UITestSupport.reveal(picker, in: window)
         picker.click()
         app.menuItems["Screens and Output"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .on })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens and output,"))
         XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled, "no agent's session was recorded yet")
 
+        UITestSupport.reveal(picker, in: window)
         picker.click()
         app.menuItems["Screens, Output and Video"].click()
         XCTAssertTrue(
@@ -204,6 +221,7 @@ final class MachineSettingsUITests: XCTestCase {
             try UITestSupport.osmates("vm", "info", name).contains(
                 "Programs in it may not ask for its snapshots, reverts or restarts."))
 
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -211,6 +229,7 @@ final class MachineSettingsUITests: XCTestCase {
                     "Programs in it may ask for its snapshots, reverts and restarts") == true
             })
         XCTAssertTrue(try UITestSupport.osmates("agents", "list").contains("Programs in \(name)"))
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -232,6 +251,7 @@ final class MachineSettingsUITests: XCTestCase {
             UITestSupport.text(of: footer).contains(
                 "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep"))
 
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.keepsMacAwake == true })
@@ -253,12 +273,14 @@ final class MachineSettingsUITests: XCTestCase {
         XCTAssertTrue(
             UITestSupport.text(of: footer).contains("With FileVault on, macOS can’t log in by itself"))
 
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == true })
         XCTAssertTrue(
             try UITestSupport.osmates("vm", "info", name).contains(
                 "Starts without a window when the person logs in to the Mac"))
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == nil })
@@ -276,6 +298,7 @@ final class MachineSettingsUITests: XCTestCase {
             + "x86_64 libraries in the guest."
         XCTAssertTrue(window.staticTexts[caption].exists)
 
+        UITestSupport.reveal(toggle, in: window)
         toggle.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.rosetta == true })
         XCTAssertTrue(
@@ -291,8 +314,11 @@ final class MachineSettingsUITests: XCTestCase {
         window.outlines.cells["Storage"].click()
         let field = window.textFields["settings.diskSize"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        window.steppers["settings.diskSizeStepper"].decrementArrows.firstMatch.click()
+        let stepper = window.steppers["settings.diskSizeStepper"]
+        UITestSupport.reveal(stepper, in: window)
+        stepper.decrementArrows.firstMatch.click()
         XCTAssertEqual(field.value as? String, "9")
+        UITestSupport.reveal(field, in: window)
         field.doubleClick()
         field.typeText("4\r")
         XCTAssertEqual(field.value as? String, "9")

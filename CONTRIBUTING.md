@@ -357,8 +357,10 @@ its window shown and never shown, and its disk image's modification time around 
 tests drive the app, which needs Automation Mode without authentication: `make uitest` stops first while
 `automationmodetool` says it asks for authentication, which hangs the test runner, until you run
 `sudo automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy &
-Security > Device Control and Data Access. Keep the screen unlocked while they run. The test runner runs without App
-Sandbox (`OSMatesUITests/OSMatesUITests.entitlements`), and `make uitest` stops if Xcode signs it with the sandbox: it
+Security > Device Control and Data Access. Keep the screen unlocked while they run. Leave no other app's window on the
+display OSMates opens on: before each click XCTest asks for the element under points there, and an app that does not
+answer costs a minute a point. The test runner runs without App Sandbox
+(`OSMatesUITests/OSMatesUITests.entitlements`), and `make uitest` stops if Xcode signs it with the sandbox: it
 starts `osmates`, `defaults` and `diskutil` as you would, and a sandboxed runner's children would inherit its sandbox.
 macOS asks you once to let the runner use your Downloads folder. Run no other `swift test` or `xcodebuild test`
 meanwhile: Xcode reports their crashes, such as the fuzz runner's deliberate ones, as the running UI test's.
@@ -396,7 +398,9 @@ within 30 seconds of the person's input starts paused. `LibraryAgentControlUITes
 running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)).
 `LibraryUITests.testAThirdMacOSMachineWaitsForOneToStop` runs only with `OSMATES_UITEST_MACOS_MACHINE` naming a stopped
 macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
-and an install after 2 hours. CI compiles the UI tests with `make build-tests` and does not run them.
+and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
+clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
+naming it. CI compiles the UI tests with `make build-tests` and does not run them.
 A view whose identifier names a container is `.accessibilityElement(children: .contain)`: otherwise SwiftUI gives that
 identifier to each child in place of its own. Tests read a static text through `UITestSupport.text(of:)` and match one
 through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.

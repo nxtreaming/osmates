@@ -25,6 +25,7 @@ struct ReportsSheet: View {
                         rows("Sent", reports.sentRows)
                     }
                     .frame(width: 280)
+                    .accessibilityLabel("Reports")
                     Divider()
                     if let selected {
                         ScrollView {

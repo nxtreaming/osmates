@@ -181,7 +181,9 @@ final class CreatorUITests: XCTestCase {
         let machine = startDownloading()
         app.row(machine).click()
 
-        app.buttons["creation.stop"].click()
+        let stop = app.buttons["creation.stop"]
+        UITestSupport.reveal(stop, in: app.windows["library"])
+        stop.click()
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.app.row(machine).exists })
         XCTAssertTrue((try UITestSupport.listing()).creations.allSatisfy { $0.name != machine })
@@ -201,8 +203,8 @@ final class CreatorUITests: XCTestCase {
         XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
     }
 
-    // ADR-0104: a file macOS mounts no volume from is refused after its copy; the creation waits for the right one
-    // with Microsoft's page, and no worker runs.
+    // ADR-0104, ADR-0115: a disc the read before the copy takes, without Setup's boot image, is refused after its copy;
+    // the creation waits for the right one with Microsoft's page, and no worker runs.
     @MainActor
     func testAWrongWindowsISOSaysWhatToDo() throws {
         let machine = UITestSupport.uniqueName()
@@ -210,12 +212,11 @@ final class CreatorUITests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: machine, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let iso = folder.appending(path: "win.iso")
-        try Data(count: 4 << 20).write(to: iso)
+        let iso = try UITestSupport.windowsDisc(
+            WindowsMediaSamples.setupWithoutItsBootImage, named: "Win11_noboot.iso", in: folder)
         openCreator()
         choose("windows")
         name(machine)
-        // The form scrolls down only, so its fields are filled from the top.
         let sheet = app.sheets.firstMatch
         UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
@@ -223,6 +224,7 @@ final class CreatorUITests: XCTestCase {
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText(iso.path + "\n")
         app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.descendants(matching: .any)["creator.fileInfo"].waitForExistence(timeout: 30))
         for field in ["creator.password", "creator.confirmation"] {
             UITestSupport.reveal(app.secureTextFields[field], in: sheet)
             app.secureTextFields[field].click()
@@ -234,15 +236,20 @@ final class CreatorUITests: XCTestCase {
 
         let interruption = app.descendants(matching: .any)["creation.interruption"]
         XCTAssertTrue(interruption.waitForExistence(timeout: 120))
-        XCTAssertTrue(
-            UITestSupport.text(of: interruption).contains("win.iso is not Microsoft's ISO image"),
-            UITestSupport.text(of: interruption))
+        for words in [
+            "Win11_noboot.iso is not Microsoft's ISO image of Windows 11 for Arm",
+            "efi/microsoft/boot/efisys_noprompt.bin",
+        ] {
+            XCTAssertTrue(UITestSupport.text(of: interruption).contains(words), UITestSupport.text(of: interruption))
+        }
         XCTAssertTrue(app.buttons["creation.downloadPage"].exists)
         XCTAssertEqual(app.buttons["creation.resume"].label, "Choose the File and Resume…")
         XCTAssertEqual(UITestSupport.status(of: machine)?.workerProcessIdentifier, nil)
         try UITestSupport.audit(app)
 
-        app.buttons["creation.delete"].click()
+        let delete = app.buttons["creation.delete"]
+        UITestSupport.reveal(delete, in: app.windows["library"])
+        delete.click()
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Delete"].click()
@@ -343,9 +350,15 @@ final class CreatorUITests: XCTestCase {
     }
 
     @MainActor
-    func testPassesTheAccessibilityAudit() throws {
+    func testTheSystemChoicesPassTheAccessibilityAudit() throws {
         openCreator()
         try UITestSupport.audit(app)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    @MainActor
+    func testTheWindowsFormPassesTheAccessibilityAudit() throws {
+        openCreator()
         choose("windows")
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])

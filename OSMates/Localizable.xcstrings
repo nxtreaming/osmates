@@ -1849,6 +1849,9 @@
     "Machines" : {
 
     },
+    "Machines and Jobs" : {
+
+    },
     "Machines on a shared network lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
 
     },
@@ -2493,6 +2496,9 @@
 
     },
     "Rename" : {
+
+    },
+    "Reports" : {
 
     },
     "Reports Itself As" : {
