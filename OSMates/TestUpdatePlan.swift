@@ -20,8 +20,9 @@
                 file: URL(filePath: path), plan: plan, own: own, application: app.launchPath.path
             )
             return UpdateTransition(
-                service: service, app: app, agent: Agent(service: service), loginJob: LoginAgent(), lock: NoLock(),
-                lockFile: URL(filePath: path + ".lock"), processIdentifier: getpid(), isIdle: { true })
+                service: service, app: app, agent: Agent(service: service), loginJob: RegisteredAgent(),
+                remoteHelper: RegisteredAgent(), lock: NoLock(), lockFile: URL(filePath: path + ".lock"),
+                processIdentifier: getpid(), isIdle: { true })
         }
 
         final class Service: UpdateService {
@@ -81,7 +82,7 @@
         }
 
         // Registered already, so the check registers nothing outside the app.
-        struct LoginAgent: LaunchAgentControl {
+        struct RegisteredAgent: LaunchAgentControl {
             var status: LaunchAgentStatus { .enabled }
             func register() throws {}
             func unregister() async throws {}

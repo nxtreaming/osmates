@@ -4,13 +4,14 @@ import OSMatesPlatform
 import OSMatesPresentation
 
 // `--register-daemon`, `--unregister-daemon` and `--finish-update` exit before any window opens, without the updater
-// (ADR-0093 point 16). The first two take the login job with osmatesd's LaunchAgent and exit with osmatesd's status
-// (ADR-0123 point 7).
+// (ADR-0093 point 16). The first two take the login job and Remote's helper with osmatesd's LaunchAgent and exit with
+// osmatesd's status (ADR-0123 point 7, ADR-0093 point 4).
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let arguments = ProcessInfo.processInfo.arguments
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        let (launchAgent, loginAgent) = (OSMatesApp.launchAgent, OSMatesApp.loginAgent)
+        let launchAgent = OSMatesApp.launchAgent
+        let followers = [("login job", OSMatesApp.loginAgent), ("Remote's helper", OSMatesApp.remoteHelper)]
         if arguments.contains("--register-daemon") {
             finish {
                 do {
@@ -18,10 +19,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } catch let error as LaunchAgentError
                     where [.requiresApproval, .alreadyRegistered].contains(error)
                 {
-                    Self.registerLoginJob(loginAgent)
+                    for (name, agent) in followers { Self.registerFollower(agent, name) }
                     throw error
                 }
-                Self.registerLoginJob(loginAgent)
+                for (name, agent) in followers { Self.registerFollower(agent, name) }
             }
         } else if arguments.contains(FinishUpdateCommand.argument) {
             NSApp.setActivationPolicy(.prohibited)
@@ -29,21 +30,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await FinishUpdateCommand.run(arguments) }
         } else if arguments.contains("--unregister-daemon") {
             Task {
+                var failure: (any Error)?
                 do {
                     try await launchAgent.unregister()
-                    try? await loginAgent.unregister()
-                    exit(reporting: nil)
                 } catch {
-                    try? await loginAgent.unregister()
-                    exit(reporting: error)
+                    failure = error
                 }
+                for (_, agent) in followers { try? await agent.unregister() }
+                exit(reporting: failure)
             }
         }
     }
 
     // Its failure is said and fails nothing. Already registered while launchd has no job is launchd still removing the
     // one an unregister ended, so it is tried again, before any window opens (ADR-0093 point 9).
-    private static func registerLoginJob(_ agent: LaunchAgentRegistration) {
+    private static func registerFollower(_ agent: LaunchAgentRegistration, _ name: String) {
         let deadline = ContinuousClock.now + .seconds(10)
         while true {
             do {
@@ -57,10 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch LaunchAgentError.requiresApproval {
                 return
             } catch LaunchAgentError.alreadyRegistered {
-                FileHandle.standardError.write(Data("login job: macOS still had its earlier registration.\n".utf8))
+                FileHandle.standardError.write(Data("\(name): macOS still had its earlier registration.\n".utf8))
                 return
             } catch {
-                FileHandle.standardError.write(Data("login job: \(error.localizedDescription)\n".utf8))
+                FileHandle.standardError.write(Data("\(name): \(error.localizedDescription)\n".utf8))
                 return
             }
         }

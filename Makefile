@@ -8,8 +8,8 @@ RUNNER        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMatesUITests-
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
-SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool OSMatesUITests $(PACKAGE)/Package.swift \
-	$(PACKAGE)/Sources $(PACKAGE)/Tests
+SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
+	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 UPDATE_VARIANT := .build/xcode-update-variant

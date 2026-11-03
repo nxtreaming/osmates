@@ -27,8 +27,8 @@ GUIDES=https://osmates.com/docs
 WINDOWS_AGENT_GUIDE=$GUIDES/windows-guest-agent
 # What the archive and the notes read, which a release takes from the commit alone; other files at the root are left
 # alone. The code inputs are what a soak's record vouches for (ADR-0118).
-CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesSBOMTool Icon OSMates.xcodeproj Packages
-    osmates-agent Configs scripts ThirdParty)
+CODE_INPUTS=(OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool Icon OSMates.xcodeproj
+    Packages osmates-agent Configs scripts ThirdParty)
 BUILD_INPUTS=("${CODE_INPUTS[@]}" docs/releases docs/guide/known-issues.md)
 DERIVED="$ROOT/.build/release/xcode"
 export SPARKLE_BIN="$DERIVED/SourcePackages/artifacts/sparkle/Sparkle/bin"
@@ -188,10 +188,31 @@ check_reports_reach() {
     grep -q 14OSMatesReports "$app/Contents/MacOS/OSMates" ||
         die "OSMates does not carry OSMatesReports, so its absence elsewhere proves nothing"
     for file in "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
-        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        "$app/Contents/Helpers/osmates-remoted" "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
         if grep -q 14OSMatesReports "$file"; then
             die "$file carries OSMatesReports: only the app sends reports (ADR-0126)"
         fi
+    done
+}
+
+# The LaunchAgents of the update's bootstrap as update-bootstrap.json has them, each program signed with the identifier
+# osmatesd requires of it, which every later release keeps (ADR-0093 point 4).
+check_bootstrap() {
+    local app="$1" fixture="$ROOT/Packages/OSMatesKit/Tests/OSMatesXPCTests/Fixtures/update-bootstrap.json"
+    local folder entry agent plist label program identifier signed
+    folder="$(jq -r .launchAgent.folder "$fixture")"
+    for entry in launchAgent:daemon loginAgent:login remoteAgent:remote; do
+        agent="${entry%%:*}"
+        plist="$(jq -r ".$agent.plist" "$fixture")"
+        label="$(jq -r ".$agent.label" "$fixture")"
+        program="$(jq -r ".$agent.bundleProgram" "$fixture")"
+        identifier="$(jq -r ".launchAgent.signingIdentifiers.${entry#*:}" "$fixture")"
+        [[ -f "$app/$folder/$plist" ]] || die "the app does not carry $folder/$plist"
+        plist_is "$app/$folder/$plist" Label "$label"
+        plist_is "$app/$folder/$plist" BundleProgram "$program"
+        [[ -f "$app/$program" && -x "$app/$program" ]] || die "$plist names $program, which the app does not carry"
+        signed="$(codesign -dv "$app/$program" 2>&1 | sed -n 's/^Identifier=//p')"
+        [[ "$signed" == "$identifier" ]] || die "$program is signed as '$signed', not $identifier"
     done
 }
 
@@ -214,6 +235,7 @@ verify_app() {
     check_channel "$app"
     check_minimum_macos "$app"
     check_reports_reach "$app"
+    check_bootstrap "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"
     check_package "$package"

@@ -15,15 +15,16 @@ import Testing
 
     let app = App()
     let loginJob = FakeLaunchAgentControl(status: .notRegistered)
+    let remoteHelper = FakeLaunchAgentControl(status: .notRegistered)
 
     func registration(
         _ control: FakeLaunchAgentControl, readOnly: Bool = false, build: String? = "build-1",
         within: Duration = .seconds(5)
     ) -> ServiceRegistration {
         ServiceRegistration(
-            control: control, loginJob: loginJob, isOnReadOnlyVolume: readOnly, build: build,
-            openLoginItems: { [app] in app.openedLoginItems += 1 }, whenRegistered: { [app] in app.reloads += 1 },
-            registerRetry: (.milliseconds(10), within))
+            control: control, loginJob: loginJob, remoteHelper: remoteHelper, isOnReadOnlyVolume: readOnly,
+            build: build, openLoginItems: { [app] in app.openedLoginItems += 1 },
+            whenRegistered: { [app] in app.reloads += 1 }, registerRetry: (.milliseconds(10), within))
     }
 
     @Test func registersOnTheFirstRunAndRecordsTheBuild() async {
@@ -203,6 +204,38 @@ import Testing
         other.loginJob.set(.enabled)
         alone.refresh()
         #expect(alone.loginFailure == nil && alone.loginProblem == nil, "enabled in Login Items meanwhile")
+    }
+
+    // ADR-0093 point 4: Remote's helper follows osmatesd's agent as the login job does, after it, records no build and
+    // goes with Unregister; its failure fails nothing and shows nowhere until Remote serves something.
+    @Test func registersRemotesHelperWithOsmatesd() async {
+        let control = FakeLaunchAgentControl(status: .notRegistered)
+        let order = Locked<[String]>([])
+        remoteHelper.onRegister { [loginJob] in order.withLock { $0 = control.calls + loginJob.calls } }
+        let registration = registration(control)
+
+        await registration.register()
+        #expect(remoteHelper.calls == ["register"])
+        #expect(order.withLock { $0 } == ["register", "register"], "after osmatesd's and the login job")
+        #expect(remoteHelper.registeredBuild == nil && control.registeredBuild == "build-1")
+
+        await registration.unregister()
+        #expect(remoteHelper.calls.last == "unregister" && remoteHelper.status == .notRegistered)
+
+        control.answer(.failed("no"))
+        await registration.register()
+        #expect(remoteHelper.calls.last == "unregister", "no helper without osmatesd")
+
+        control.requireApproval()
+        await registration.register()
+        #expect(remoteHelper.calls.last == "register", "a registration waiting for approval takes it too")
+
+        let other = ServiceRegistrationTests()
+        other.remoteHelper.answer(.failed("launchd refused it"))
+        let alone = other.registration(FakeLaunchAgentControl(status: .notRegistered))
+        await alone.register()
+        #expect(alone.isEnabled && alone.failure == nil && alone.problem == nil)
+        #expect(alone.loginFailure == nil && alone.loginStatus == .enabled)
     }
 
     // Register in Settings and the library, after the person's Unregister.

@@ -51,7 +51,8 @@ import Testing
         -> ServiceRegistration
     {
         ServiceRegistration(
-            control: control, loginJob: FakeLaunchAgentControl(status: .notRegistered), isOnReadOnlyVolume: readOnly,
+            control: control, loginJob: FakeLaunchAgentControl(status: .notRegistered),
+            remoteHelper: FakeLaunchAgentControl(status: .notRegistered), isOnReadOnlyVolume: readOnly,
             build: "build-1", openLoginItems: {}, whenRegistered: {})
     }
 

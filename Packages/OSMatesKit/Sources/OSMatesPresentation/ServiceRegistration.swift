@@ -4,9 +4,9 @@ import OSMatesDomain
 import Observation
 
 // osmatesd's LaunchAgent as the app registers it, which runs the machines also after the app quits (ADR-0005). The
-// first run registers by itself; after it, Register is the person's choice (ADR-0106). The login job follows it: each
-// registration that succeeded or waits for approval registers the job after it, and Unregister removes both
-// (ADR-0123 point 7).
+// first run registers by itself; after it, Register is the person's choice (ADR-0106). The login job and Remote's
+// helper follow it: each registration that succeeded or waits for approval registers them after it, and Unregister
+// removes all three (ADR-0123 point 7, ADR-0093 point 4).
 @MainActor
 @Observable
 public final class ServiceRegistration {
@@ -22,6 +22,8 @@ public final class ServiceRegistration {
 
     private let control: any LaunchAgentControl
     private let loginJob: any LaunchAgentControl
+    // Shows nothing: it exits as it starts until Remote serves something.
+    private let remoteHelper: any LaunchAgentControl
     private let build: String?
     private let openLoginItems: @MainActor () -> Void
     private let whenRegistered: @MainActor () async -> Void
@@ -30,12 +32,14 @@ public final class ServiceRegistration {
     // `build` is this app's signature, which every registration records (ADR-0093 point 9); `whenRegistered` loads
     // the library from the osmatesd a registration started.
     public init(
-        control: any LaunchAgentControl, loginJob: any LaunchAgentControl, isOnReadOnlyVolume: Bool, build: String?,
-        openLoginItems: @escaping @MainActor () -> Void, whenRegistered: @escaping @MainActor () async -> Void,
+        control: any LaunchAgentControl, loginJob: any LaunchAgentControl, remoteHelper: any LaunchAgentControl,
+        isOnReadOnlyVolume: Bool, build: String?, openLoginItems: @escaping @MainActor () -> Void,
+        whenRegistered: @escaping @MainActor () async -> Void,
         registerRetry: (every: Duration, within: Duration) = (.milliseconds(500), .seconds(10))
     ) {
         self.control = control
         self.loginJob = loginJob
+        self.remoteHelper = remoteHelper
         self.isOnReadOnlyVolume = isOnReadOnlyVolume
         self.build = build
         self.openLoginItems = openLoginItems
@@ -107,6 +111,7 @@ public final class ServiceRegistration {
         }
         if failure == nil || failure == .requiresApproval {
             await registerLoginJob()
+            try? await remoteHelper.register(recording: nil, retrying: registerRetry)
         }
         refresh()
         if isEnabled {
@@ -138,6 +143,7 @@ public final class ServiceRegistration {
             unregisterFailure = error.localizedDescription
         }
         try? await loginJob.unregister()
+        try? await remoteHelper.unregister()
         refresh()
     }
 

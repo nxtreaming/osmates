@@ -16,8 +16,9 @@ import os
 struct OSMatesApp: App {
     static let launchAgent = LaunchAgentRegistration(
         plistName: UpdateBootstrap.launchAgentPlist, buildKey: LaunchAgentRegistration.daemonBuildKey)
-    // Registered after osmatesd's each time; it records no build (ADR-0123 point 7).
+    // Registered after osmatesd's each time; they record no build (ADR-0123 point 7, ADR-0093 point 4).
     static let loginAgent = LaunchAgentRegistration(plistName: UpdateBootstrap.loginAgentPlist, buildKey: nil)
+    static let remoteHelper = LaunchAgentRegistration(plistName: UpdateBootstrap.remoteAgentPlist, buildKey: nil)
     static let libraryWindow = "library"
     // SwiftUI matches an external event when its URL contains the string, so this takes every file (ADR-0122).
     static let openedFiles = "file:"
@@ -71,7 +72,7 @@ struct OSMatesApp: App {
         _library = State(initialValue: library)
         notifications.notices.library = library
         let registration = ServiceRegistration(
-            control: Self.launchAgent, loginJob: Self.loginAgent,
+            control: Self.launchAgent, loginJob: Self.loginAgent, remoteHelper: Self.remoteHelper,
             isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
             build: Self.installed.own.build?.signature, openLoginItems: { Self.launchAgent.openLoginItemsSettings() },
             whenRegistered: { await library.load() })
@@ -183,7 +184,7 @@ struct OSMatesApp: App {
         #endif
         return UpdateTransition(
             service: XPCUpdateService(connection: .app(build: build, retryingLookup: true)), app: installed,
-            agent: launchAgent, loginJob: loginAgent, lock: FileBundleLock(),
+            agent: launchAgent, loginJob: loginAgent, remoteHelper: remoteHelper, lock: FileBundleLock(),
             lockFile: UpdateTransition.lockFile(in: .applicationSupportDirectory), processIdentifier: getpid(),
             isIdle: {
                 // A failed listing is not idle: registering again ends osmatesd.

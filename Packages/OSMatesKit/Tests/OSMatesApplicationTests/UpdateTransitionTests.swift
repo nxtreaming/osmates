@@ -15,6 +15,7 @@ import Testing
     let app = FakeInstalledApp(own: .build(FakeInstalledApp.b))
     let agent = FakeLaunchAgentControl(registeredBuild: FakeInstalledApp.a.signature)
     let loginJob = FakeLaunchAgentControl()
+    let remoteHelper = FakeLaunchAgentControl()
     let lock = FakeBundleLock()
     let service: FakeUpdateService
     let idle = Locked(true)
@@ -33,7 +34,7 @@ import Testing
 
     func transition(identityWait: Duration = .seconds(5), registerWithin: Duration = .seconds(30)) -> UpdateTransition {
         UpdateTransition(
-            service: service, app: app, agent: agent, loginJob: loginJob, lock: lock,
+            service: service, app: app, agent: agent, loginJob: loginJob, remoteHelper: remoteHelper, lock: lock,
             lockFile: URL(filePath: "/Users/dat/Library/Application Support/OSMates/finish-update.lock"),
             processIdentifier: 300, isIdle: { [idle] in idle.withLock { $0 } },
             timing: UpdateTransition.Timing(
@@ -320,6 +321,39 @@ import Testing
         waiting.agent.requireApproval()
         #expect(await waiting.transition().check() == .needsApproval)
         #expect(waiting.loginJob.calls == ["unregister", "register"], "the check's register-again waits with it")
+    }
+
+    // ADR-0093 point 4: Remote's helper follows osmatesd's agent after the login job, at a finish, at the check's
+    // register-again and when it is missing; it records no build and its failure fails nothing.
+    @Test func anUpdateRegistersRemotesHelperAfterTheLoginJob() async throws {
+        drainsAndRestarts()
+        let (agent, loginJob, order) = (agent, loginJob, Locked<[String]>([]))
+        remoteHelper.onRegister { order.withLock { $0 = agent.calls + loginJob.calls } }
+
+        #expect(try await transition().finish(choices: [:]) { _ in } == .current)
+        #expect(remoteHelper.calls == ["unregister", "register"] && remoteHelper.registeredBuild == nil)
+        #expect(order.withLock { $0 } == ["unregister", "register", "unregister", "register"], "after both")
+
+        let again = UpdateTransitionTests()
+        again.service.set(identity: Self.identity(Self.b, phase: .serving))
+        again.remoteHelper.answer(.failed("launchd refused it"))
+        #expect(await again.transition().check() == .current, "registered again when idle, the helper failing")
+        #expect(again.remoteHelper.calls == ["unregister", "register"])
+        #expect(again.agent.registeredBuild == Self.b.signature)
+
+        let missing = UpdateTransitionTests()
+        missing.service.set(identity: Self.identity(Self.b, phase: .serving))
+        missing.agent.recordRegistration(by: Self.b.signature)
+        missing.remoteHelper.set(.notRegistered)
+        #expect(await missing.transition().check() == .current)
+        #expect(missing.remoteHelper.calls == ["register"])
+        #expect(missing.loginJob.calls.isEmpty && missing.agent.calls.isEmpty)
+
+        let waiting = UpdateTransitionTests()
+        waiting.drainsAndRestarts()
+        waiting.agent.requireApproval()
+        #expect(try await waiting.transition().finish(choices: [:]) { _ in } == .needsApproval)
+        #expect(waiting.remoteHelper.calls == ["unregister", "register"], "it waits for approval with osmatesd's")
     }
 
     @Test func leavesTheRegistrationWhileThisBuildRunsSomething() async throws {
