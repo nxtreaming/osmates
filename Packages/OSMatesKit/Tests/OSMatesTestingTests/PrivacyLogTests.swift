@@ -111,6 +111,35 @@ struct PrivacyLogTests {
             PrivacyLog.requests(in: log + "\n" + asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 1)
     }
 
+    // MG-14's probe 2: the framework's service preflights the microphone at the start of a run whose output has a sink,
+    // as the requesting process, with the process that configured the machine as the responsible one, here the
+    // worker (ADR-0144).
+    static func frameworkMicrophone(_ id: String, preflight: Bool) -> String {
+        """
+        2026-11-03 16:25:39.566 Df tccd[54576:48804b4] [com.apple.TCC:access] AUTHREQ_CTX: msgID=\(id), \
+        function=<private>, service=kTCCServiceMicrophone, preflight=\(preflight ? "yes" : "no"), query=1, \
+        client_dict=(null), daemon_dict=<private>
+        2026-11-03 16:25:39.566 Df tccd[54576:48804b4] [com.apple.TCC:access] AUTHREQ_ATTRIBUTION: msgID=\(id), \
+        attribution={responsible={TCCDProcess: identifier=com.osmates.OSMates.Worker, pid=95461, auid=501, euid=501, \
+        binary_path=\(workerPath)}, requesting={TCCDProcess: identifier=com.apple.Virtualization.VirtualMachine, \
+        pid=39040, auid=501, euid=501, binary_path=/System/Library/Frameworks/Virtualization.framework/Versions/A/\
+        XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/\
+        com.apple.Virtualization.VirtualMachine}, },
+        """
+    }
+
+    @Test func findsTheFrameworksMicrophoneRequestOnlyWhenItCanPrompt() {
+        let services = ["kTCCServiceMicrophone"]
+        let processes = [PrivacyLog.frameworkService]
+        let read = Self.frameworkMicrophone("39040.2", preflight: true)
+        let asked = Self.frameworkMicrophone("39040.3", preflight: false)
+
+        #expect(PrivacyLog.requests(in: read, by: processes, for: services, preflights: false).isEmpty)
+        #expect(PrivacyLog.requests(in: read, by: processes, for: services).count == 1)
+        #expect(PrivacyLog.requests(in: asked, by: processes, for: services, preflights: false).count == 1)
+        #expect(PrivacyLog.osmatesdWorkersAndFramework.contains(PrivacyLog.frameworkService))
+    }
+
     @Test func leavesOutOtherProcessesAndOtherServices() {
         let log = [
             Self.request(

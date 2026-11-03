@@ -10,6 +10,11 @@ public enum PrivacyLog {
         "com.osmates.OSMates.Daemon", "com.osmates.OSMates.Worker", "/osmatesd", "/OSMatesWorker",
     ]
 
+    // Virtualization.framework's service runs a machine's sound device, and asks for the microphone itself, with the
+    // process that configured the machine as the responsible one (ADR-0144).
+    public static let frameworkService = "com.apple.Virtualization.VirtualMachine"
+    public static let osmatesdWorkersAndFramework = osmatesdAndWorkers + [frameworkService]
+
     // sandboxd asks about Full Disk Access first, in a line of its own, before it asks the person for a folder,
     // whose line can be missing.
     public static let fileServices = [
