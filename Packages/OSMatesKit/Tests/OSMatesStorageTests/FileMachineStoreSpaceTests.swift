@@ -43,11 +43,39 @@ extension FileMachineStoreTests {
     static let backupAttribute = "com.apple.metadata:com_apple_backup_excludeItem"
 
     // Read on a new URL, which keeps no value it read before, and as the attribute Time Machine reads.
-    func isExcludedFromBackup(_ folder: URL) throws -> Bool {
+    func backupExclusion(of folder: URL) throws -> (key: Bool, attribute: Bool) {
         let key = try URL(filePath: folder.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
         let hasAttribute = getxattr(folder.path, Self.backupAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0
-        #expect(key.isExcludedFromBackup == hasAttribute, "\(folder.lastPathComponent)")
-        return key.isExcludedFromBackup == true
+        return (key.isExcludedFromBackup == true, hasAttribute)
+    }
+
+    func isExcludedFromBackup(_ folder: URL) throws -> Bool {
+        let read = try backupExclusion(of: folder)
+        #expect(read.key == read.attribute, "\(folder.lastPathComponent)")
+        return read.key
+    }
+
+    // The key's setter writes the attribute, then again from a queue, so a folder switched back can show the first
+    // value again for milliseconds to seconds (macOS 27, FX-118). Read at each change of its attributes.
+    func isExcludedFromBackup(_ folder: URL, settlingAt expected: Bool) async throws -> Bool {
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor, eventMask: .attrib, queue: .global())
+        source.setEventHandler { continuation.yield() }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        defer { source.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 40) { continuation.finish() }
+        var read = try backupExclusion(of: folder)
+        var waiting = changes.makeAsyncIterator()
+        while read != (expected, expected), await waiting.next() != nil {
+            read = try backupExclusion(of: folder)
+        }
+        continuation.finish()
+        #expect(read.key == read.attribute, "\(folder.lastPathComponent)")
+        return read.key
     }
 
     @Test func describesAMachineWhoseDisksAreLockedExclusively() async throws {
@@ -114,7 +142,7 @@ extension FileMachineStoreTests {
         try await store.keepBundles(outOfBackups: false)
 
         for folder in [first.url, staging] {
-            #expect(try !isExcludedFromBackup(folder))
+            #expect(try await !isExcludedFromBackup(folder, settlingAt: false))
         }
     }
 
@@ -167,7 +195,7 @@ extension FileMachineStoreTests {
 
         try FileMachineStore.setExcludedFromBackup(false, store.trash.folder)
         store.trash.resume()
-        #expect(try isExcludedFromBackup(store.trash.folder))
+        #expect(try await isExcludedFromBackup(store.trash.folder, settlingAt: true))
         await store.trash.settle()
     }
 }
