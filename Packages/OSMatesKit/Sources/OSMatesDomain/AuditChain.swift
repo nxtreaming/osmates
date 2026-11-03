@@ -18,7 +18,9 @@ public struct AuditFile: Hashable, Sendable {
     }
 
     public static func firstSeq(of name: String) -> UInt64? {
-        guard name.hasSuffix(".jsonl"), let dash = name.firstIndex(of: "-") else { return nil }
+        guard name.hasSuffix(".jsonl"), let dash = name.firstIndex(of: "-"), name[..<dash].isASCIIDigits() else {
+            return nil
+        }
         return UInt64(name[..<dash])
     }
 
@@ -62,7 +64,8 @@ public struct AuditHead: Codable, Hashable, Sendable {
 
     public init?(message: String, source: Source) {
         let parts = message.split(separator: " ", omittingEmptySubsequences: false)
-        guard parts.count == 5, parts[0] == "audit", parts[1] == "head", let seq = UInt64(parts[2]),
+        guard parts.count == 5, parts[0] == "audit", parts[1] == "head", parts[2].isASCIIDigits(),
+            let seq = UInt64(parts[2]),
             parts[3].utf8.count == 64, AuditFile.firstSeq(of: String(parts[4])) != nil
         else { return nil }
         self.init(seq: seq, hash: String(parts[3]), file: String(parts[4]), source: source)

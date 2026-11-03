@@ -163,7 +163,8 @@ struct TarReader {
             return value
         }
         let digits = field.prefix { $0 != 0 && $0 != UInt8(ascii: " ") }.drop { $0 == UInt8(ascii: " ") }
-        guard let value = UInt64(String(decoding: digits, as: UTF8.self), radix: 8) ?? (digits.isEmpty ? 0 : nil)
+        let text = String(decoding: digits, as: UTF8.self)
+        guard let value = text.isASCIIDigits(radix: 8) ? UInt64(text, radix: 8) : (digits.isEmpty ? 0 : nil)
         else { throw ImageError.invalidArchive("bad number field at \(offset)") }
         guard value < largestNumber else { throw refused("a number field reaches 2^63") }
         return value

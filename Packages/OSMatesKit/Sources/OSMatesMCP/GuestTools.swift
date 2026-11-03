@@ -103,7 +103,7 @@ extension VirtualMachineToolbox {
         }
         var mode: UInt16?
         if let text = arguments["mode"]?.stringValue {
-            guard let value = UInt16(text, radix: 8), value <= 0o7777 else {
+            guard text.isASCIIDigits(radix: 8), let value = UInt16(text, radix: 8), value <= 0o7777 else {
                 throw ToolError("mode must be octal permissions, such as 0644.")
             }
             mode = value

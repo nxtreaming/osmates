@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 // Block YAML edited in place: only the lines of the value at `path` change.
 struct YAMLDocument: ConfigurationDocument {
@@ -540,7 +541,8 @@ struct YAMLDocument: ConfigurationDocument {
                 }
             if let digits {
                 let hex = String(String.UnicodeScalarView((0..<digits).compactMap { _ in scalars.next() }))
-                guard hex.count == digits, let code = UInt32(hex, radix: 16), let decoded = Unicode.Scalar(code)
+                guard hex.isASCIIHex(count: digits, allowingUppercase: true), let code = UInt32(hex, radix: 16),
+                    let decoded = Unicode.Scalar(code)
                 else { return nil }
                 result.append(decoded)
                 continue

@@ -105,8 +105,9 @@ public struct FileReportOutbox: ReportOutbox {
         }
         return names.compactMap { name in
             guard name.hasSuffix(".json") else { return nil }
-            let parts = name.dropLast(".json".count).split(separator: "-", maxSplits: 2)
-            guard parts.count == 3, let kind = ReportKind(rawValue: String(parts[0])),
+            let parts = name.dropLast(".json".count).split(
+                separator: "-", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count == 3, let kind = ReportKind(rawValue: String(parts[0])), parts[1].isASCIIDigits(),
                 let milliseconds = Int64(parts[1]), let id = UUID(uuidString: String(parts[2]))
             else { return nil }
             return File(

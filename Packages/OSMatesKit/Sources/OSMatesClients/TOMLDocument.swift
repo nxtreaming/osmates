@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 
 // An entry is a table such as `[mcp_servers.osmates]` together with its sub-tables.
 struct TOMLDocument: ConfigurationDocument {
@@ -251,8 +252,9 @@ struct TOMLDocument: ConfigurationDocument {
             case "r": result += "\r"
             case "e": result += "\u{1B}"
             case "u", "U":
-                let digits = (0..<(escape == "u" ? 4 : 8)).compactMap { _ in scalars.next() }
-                if let code = UInt32(String(String.UnicodeScalarView(digits)), radix: 16),
+                let hex = (0..<(escape == "u" ? 4 : 8)).compactMap { _ in scalars.next() }
+                let digits = String(String.UnicodeScalarView(hex))
+                if digits.isASCIIHex(count: 1..., allowingUppercase: true), let code = UInt32(digits, radix: 16),
                     let decoded = Unicode.Scalar(code)
                 {
                     result.unicodeScalars.append(decoded)

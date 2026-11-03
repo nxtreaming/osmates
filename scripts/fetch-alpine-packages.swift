@@ -42,7 +42,6 @@ guard let keysDirectory, let outputDirectory, !repositories.isEmpty, !packageNam
 
 // MARK: - Gzip members and tar entries
 
-/// Splits concatenated gzip streams into the raw bytes of each stream, and decompresses each one.
 func gzipMembers(of data: Data) throws -> [(raw: Data, contents: Data)] {
     let bytes = [UInt8](data)
     var members: [(Data, Data)] = []
@@ -55,7 +54,7 @@ func gzipMembers(of data: Data) throws -> [(raw: Data, contents: Data)] {
     return members
 }
 
-/// Decompresses the gzip stream that starts at `start`, and returns its contents and its compressed length.
+// Returns the contents and the compressed length of the gzip stream at `start`.
 func inflateMember(_ bytes: [UInt8], from start: Int) throws -> (Data, Int) {
     var stream = z_stream()
     // 15 + 16: the largest window, with a gzip header and trailer.
@@ -85,16 +84,19 @@ func inflateMember(_ bytes: [UInt8], from start: Int) throws -> (Data, Int) {
     }
 }
 
-/// The regular files of a tar archive, by name.
-func tarFiles(_ archive: Data) -> [String: Data] {
+func tarFiles(_ archive: Data) throws -> [String: Data] {
     let bytes = [UInt8](archive)
     var files: [String: Data] = [:]
     var offset = 0
     while offset + 512 <= bytes.count, bytes[offset] != 0 {
         let header = bytes[offset..<offset + 512]
         let name = String(decoding: header.prefix(100).prefix { $0 != 0 }, as: UTF8.self)
-        let sizeField = String(decoding: header.dropFirst(124).prefix(12).prefix { $0 != 0 && $0 != 0x20 }, as: UTF8.self)
-        let size = Int(sizeField, radix: 8) ?? 0
+        let sizeField = header.dropFirst(124).prefix(12).prefix { $0 != 0 && $0 != 0x20 }
+        // Int(_:radix:) also takes a sign; the archive comes from the mirror before its signature is checked.
+        guard sizeField.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "7")).contains($0) }),
+            let size = sizeField.isEmpty ? 0 : Int(String(decoding: sizeField, as: UTF8.self), radix: 8),
+            size <= bytes.count - offset - 512
+        else { throw Failure(description: "bad size field in the tar entry at byte \(offset)") }
         let type = header[offset + 156]
         if type == UInt8(ascii: "0") || type == 0 {
             files[name] = Data(bytes[offset + 512..<offset + 512 + size])
@@ -106,7 +108,6 @@ func tarFiles(_ archive: Data) -> [String: Data] {
 
 // MARK: - Verification
 
-/// Checks an RSA signature made with one of the keys in `keysDirectory`, using openssl from the system.
 func verifySignature(_ signatures: [String: Data], over signed: Data, what: String) throws {
     guard let (name, signature) = signatures.first(where: { $0.key.hasPrefix(".SIGN.RSA") }) else {
         throw Failure(description: "\(what) is not signed")
@@ -157,9 +158,10 @@ do {
         let members = try gzipMembers(of: try await download(repository.appending(path: "APKINDEX.tar.gz")))
         guard members.count == 2 else { throw Failure(description: "unexpected APKINDEX layout in \(repository)") }
         try verifySignature(tarFiles(members[0].contents), over: members[1].raw, what: "\(repository) APKINDEX")
-        guard let text = tarFiles(members[1].contents)["APKINDEX"].map({ String(decoding: $0, as: UTF8.self) }) else {
+        guard let indexFile = try tarFiles(members[1].contents)["APKINDEX"] else {
             throw Failure(description: "\(repository) has no APKINDEX")
         }
+        let text = String(decoding: indexFile, as: UTF8.self)
         for record in text.components(separatedBy: "\n\n") {
             var fields: [Character: String] = [:]
             for line in record.split(separator: "\n") where line.dropFirst().first == ":" {
@@ -188,7 +190,7 @@ do {
         guard controlChecksum == entry.controlChecksum else {
             throw Failure(description: "\(file) does not match the signed index")
         }
-        let info = tarFiles(members[1].contents)[".PKGINFO"].map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let info = try tarFiles(members[1].contents)[".PKGINFO"].map { String(decoding: $0, as: UTF8.self) } ?? ""
         let dataHash = info.split(separator: "\n").first { $0.hasPrefix("datahash = ") }?.dropFirst("datahash = ".count)
         let actualHash = SHA256.hash(data: members[2].raw).map { String(format: "%02x", $0) }.joined()
         guard let dataHash, dataHash == actualHash else {

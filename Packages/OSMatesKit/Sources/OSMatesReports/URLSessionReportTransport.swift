@@ -103,7 +103,7 @@ public final class URLSessionReportTransport: ReportTransport {
 
     // Seconds, as the site sends it.
     static func retryAfter(_ response: HTTPURLResponse) -> Duration? {
-        response.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-            .map { .seconds(max($0, 0)) }
+        let seconds = response.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces) ?? ""
+        return seconds.isASCIIDigits() ? Int(seconds).map { .seconds($0) } : nil
     }
 }

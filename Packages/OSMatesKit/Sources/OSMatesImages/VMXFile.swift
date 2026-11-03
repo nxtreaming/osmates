@@ -50,8 +50,9 @@ struct VMXFile: Equatable {
             guard let bytes = Self.uuidBytes(uuid) else { throw .malformed(.vmxFile) }
             systemUUID = UUID(mixedEndianBytes: bytes).flatMap { $0.isUsableSystemUUID ? $0 : nil }
         }
-        cpuCount = values["numvcpus"].flatMap { Int($0) }.flatMap { (1...1024).contains($0) ? $0 : nil }
-        memorySize = values["memsize"].flatMap { UInt64($0) }.flatMap {
+        cpuCount = values["numvcpus"].flatMap { $0.isASCIIDigits() ? Int($0) : nil }
+            .flatMap { (1...1024).contains($0) ? $0 : nil }
+        memorySize = values["memsize"].flatMap { $0.isASCIIDigits() ? UInt64($0) : nil }.flatMap {
             (1...(64 << 20)).contains($0) ? $0 << 20 : nil
         }
         checkpointState = values["checkpoint.vmstate"].flatMap { $0.isEmpty ? nil : $0 }
@@ -88,8 +89,8 @@ struct VMXFile: Equatable {
         let prefixes: [(String, ImportController)] = [("nvme", .nvme), ("sata", .sata), ("scsi", .scsi), ("ide", .ide)]
         for (prefix, controller) in prefixes where name.hasPrefix(prefix) {
             let rest = name.dropFirst(prefix.count).split(separator: ":")
-            guard rest.count == 2, let bus = Int(rest[0]), let unit = Int(rest[1]), (0...99).contains(bus),
-                (0...999).contains(unit)
+            guard rest.count == 2, rest.allSatisfy({ $0.isASCIIDigits() }), let bus = Int(rest[0]),
+                let unit = Int(rest[1]), (0...99).contains(bus), (0...999).contains(unit)
             else { return nil }
             return (controller, bus, unit)
         }
@@ -105,7 +106,9 @@ struct VMXFile: Equatable {
             let pairs = half.split(separator: " ", omittingEmptySubsequences: true)
             guard pairs.count == 8 else { return nil }
             for pair in pairs {
-                guard pair.count == 2, let byte = UInt8(pair, radix: 16) else { return nil }
+                guard pair.isASCIIHex(count: 2, allowingUppercase: true), let byte = UInt8(pair, radix: 16) else {
+                    return nil
+                }
                 bytes.append(byte)
             }
         }
@@ -124,6 +127,7 @@ struct VMXFile: Equatable {
             let character = value[index]
             if character == "|", let first = value.index(index, offsetBy: 1, limitedBy: value.endIndex),
                 let after = value.index(index, offsetBy: 3, limitedBy: value.endIndex), first < value.endIndex,
+                value[first..<after].isASCIIHex(count: 2, allowingUppercase: true),
                 let byte = UInt8(value[first..<after], radix: 16)
             {
                 result.unicodeScalars.append(Unicode.Scalar(byte))
