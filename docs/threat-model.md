@@ -106,10 +106,11 @@ document against the fuzz corpus.
 - Code execution runs as the person.
 - Host memory: a message of 1 MiB at most, 64 unanswered requests, a host key file of 16 KiB.
 - Controls: the bootstrap, the same in every build ([ADR-0040](adr/0040-guest-agent-updates-itself.md)); sizes checked
-  before a frame is read; replies held to their request's shape ([ADR-0032](adr/0032-agent-protocol-2.md)); paths in a
-  patch quoted; host key types and lengths fixed. A `host/next` reply out of shape closes the connection; the
-  worker relays at most 10 calls a minute, one at a time, and `osmatesd` takes them only from the machine's current
-  worker, checks the person's grant before anything is written, and answers with its own words.
+  before a frame is read; replies held to their request's shape ([ADR-0032](adr/0032-agent-protocol-2.md)), their hex
+  ids and digests ASCII only; paths in a patch quoted; host key types and lengths fixed. A `host/next` reply out of
+  shape closes the connection; the worker relays at most 10 calls a minute, one at a time, and `osmatesd` takes them
+  only from the machine's current worker, checks the person's grant before anything is written, and answers with its
+  own words.
   A macOS guest's `locale/get` strings are bounded and kept as the
   guest's; a layout ID reaches the Mac's Text Input Sources only as a filter value, and only once it is letters,
   digits, dots, hyphens and underscores, at most 128 bytes, of Apple's prefix. A key map is read only for a layout the
@@ -242,12 +243,13 @@ document against the fuzz corpus.
 - Controls: XPC peer requirements on OSMates' team and each program's signing identifier, and the hello's process
   checked as OSMates' command-line tool; approvals and leases; tool results as data
   ([ADR-0012](adr/0012-mcp-server.md) point 5); a request whose id is still running gets -32600 and does not run, as
-  MCP forbids reusing an id; a digest is ASCII hex. No typed `osmates agent` command takes a path of the Mac: images go
-  only to `~/Library/Caches/com.osmates.OSMates/agent`, a folder of 0700 refused as a link or another user's, each a
-  new 0600 file opened through no link under a name the command picks; `--image` is base64. `call` passes a tool's
-  paths of the Mac as MCP does (`vm_push`, `vm_pull`, `vm_run`, `vm_workspace_push`, `vm_workspace_diff`,
-  `vm_create`, `vm_import`), and `osmatesd` asks the person for each copy outside an allowed folder and for each file
-  to create or import from, as for MCP, so a client rule allowing `osmates agent *` allows asking for them
+  MCP forbids reusing an id; a digest and the ids of jobs, approvals and recordings are ASCII hex. No typed
+  `osmates agent` command takes a path of the Mac: images go only to `~/Library/Caches/com.osmates.OSMates/agent`, a
+  folder of 0700 refused as a link or another user's, each a new 0600 file opened through no link under a name the
+  command picks; `--image` is base64. `call` passes a tool's paths of the Mac as MCP does (`vm_push`, `vm_pull`,
+  `vm_run`, `vm_workspace_push`, `vm_workspace_diff`, `vm_create`, `vm_import`), and `osmatesd` asks the person for
+  each copy outside an allowed folder and for each file to create or import from, as for MCP, so a client rule
+  allowing `osmates agent *` allows asking for them
   ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 - Left: a line is read whole before it is parsed, without a bound, at the cost of the client's own session. A
   client's rules for its shell match `osmates agent`'s words, not the tool it reaches, so they bound nothing; agents
