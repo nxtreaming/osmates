@@ -154,19 +154,22 @@ extension IntegrationTests.Windows {
         #expect(listed.contains { $0.hasSuffix("\\hole.bin|\(Self.sha256(Data(count: 1 << 20)))") }, "\(listed)")
         #expect(listed.last?.hasSuffix("|\(Self.sha256(Data("file 2".utf8)))") == true, "\(listed)")
 
-        // The guest's files come to a folder on the Mac with the same contents.
+        // A kept clone's folder may hold an earlier run's files.
+        let fromGuest = ["Báo cáo.txt", "😀 ảnh.txt", "你好 " + String(repeating: "n", count: 100) + ".txt"]
+        let quoted = fromGuest.map { "'\($0)'" }.joined(separator: ", ")
         _ = try desktop(
             name,
-            "New-Item -ItemType Directory -Force C:\\Users\\Public\\clip | Out-Null; "
-                + "foreach ($n in ('Báo cáo.txt', 'b.txt', 'c.txt').Normalize()) { Set-Content -LiteralPath (Join-Path "
-                + "C:\\Users\\Public\\clip $n) -Value ($n.Length) -NoNewline }; "
+            "Remove-Item -Recurse -Force C:\\Users\\Public\\clip -ErrorAction SilentlyContinue; "
+                + "New-Item -ItemType Directory -Force C:\\Users\\Public\\clip | Out-Null; $i = 0; "
+                + "foreach ($n in (\(quoted)).Normalize()) { "
+                + "Set-Content -LiteralPath (Join-Path C:\\Users\\Public\\clip $n) -Value $i -NoNewline; $i++ }; "
                 + "Set-Clipboard -LiteralPath (Get-ChildItem C:\\Users\\Public\\clip).FullName", in: environment)
         let pulled = work.appending(path: "pulled", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: pulled, withIntermediateDirectories: true)
         try Data("mine".utf8).write(to: pulled.appending(path: "mine.txt"))
         try environment.run(environment.cli, "vm", "clipboard", "read", name, "--files", pulled.path)
-        for file in ["Báo cáo.txt", "b.txt", "c.txt"] {
-            #expect(try Data(contentsOf: pulled.appending(path: file)) == Data("\(file.count)".utf8), "\(file)")
+        for (index, file) in fromGuest.enumerated() {
+            #expect(try Data(contentsOf: pulled.appending(path: file)) == Data("\(index)".utf8), "\(file)")
             // SF-13: quarantined, as a download is.
             #expect(QuarantineReading.isFromAGuest(pulled.appending(path: file)), "\(file)")
         }
@@ -175,7 +178,7 @@ extension IntegrationTests.Windows {
         let before = try FileManager.default.contentsOfDirectory(atPath: pulled.path).sorted()
         let again = environment.failure(["vm", "clipboard", "read", name, "--files", pulled.path])
         #expect(again?.contains("it is there already") == true, "\(again ?? "it copied")")
-        #expect(["Báo cáo.txt", "b.txt", "c.txt"].contains { again?.contains($0) == true }, "\(again ?? "it copied")")
+        #expect(fromGuest.contains { again?.contains($0) == true }, "\(again ?? "it copied")")
         #expect(try FileManager.default.contentsOfDirectory(atPath: pulled.path).sorted() == before)
 
         // A program that renders late is no change, and its text reads the same twice. It says when it owns the
