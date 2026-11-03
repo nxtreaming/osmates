@@ -15,11 +15,9 @@ struct UpdatePendingView: View {
                 .font(.title2.bold())
             Text(message)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             if let failure = update.failure, update.situation != .failed(failure) {
                 Text(failure)
                     .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if !update.rows.isEmpty {
                 List {
@@ -28,6 +26,7 @@ struct UpdatePendingView: View {
                     }
                 }
                 .listStyle(.bordered)
+                .accessibilityLabel("Machines and Jobs")
             }
             HStack {
                 Spacer()

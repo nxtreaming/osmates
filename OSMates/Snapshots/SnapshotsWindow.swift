@@ -106,6 +106,7 @@ struct SnapshotBrowser: View {
                     .tag(details.id)
             }
         }
+        .accessibilityLabel("Snapshots")
         .overlay {
             if model.isLoaded, model.snapshots.isEmpty, model.pending == nil {
                 ContentUnavailableView(

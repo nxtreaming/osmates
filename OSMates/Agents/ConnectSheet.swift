@@ -162,11 +162,13 @@ private struct FileChange: View {
                             .foregroundStyle(.secondary)
                     case .removed:
                         Text("-" + line.text)
-                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.red.opacity(0.15))
                             .accessibilityLabel(Text("Removed: \(line.text)"))
                     case .added:
                         Text("+" + line.text)
-                            .foregroundStyle(.green)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.green.opacity(0.15))
                             .accessibilityLabel(Text("Added: \(line.text)"))
                     }
                 }

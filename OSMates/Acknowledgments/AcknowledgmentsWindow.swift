@@ -107,7 +107,6 @@ private struct ComponentDetail: View {
                 row("Copyright") {
                     Text(component.copyright ?? String(localized: "In the notice"))
                         .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("copyright")
                 }
                 row("Used in") {

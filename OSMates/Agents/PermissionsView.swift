@@ -122,6 +122,7 @@ struct PermissionsView: View {
                 }
             }
         }
+        .accessibilityLabel("Permissions")
         .accessibilityIdentifier("agents.permissions")
     }
 

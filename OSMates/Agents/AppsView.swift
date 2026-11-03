@@ -26,6 +26,7 @@ struct AppsView: View {
                 }
             }
         }
+        .accessibilityLabel("Apps")
         .accessibilityIdentifier("agents.apps")
         .task { await model.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

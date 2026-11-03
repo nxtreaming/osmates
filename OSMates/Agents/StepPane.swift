@@ -205,6 +205,7 @@ private struct TreeView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
+                .accessibilityLabel(RecordingText.media(.tree))
                 .accessibilityIdentifier("agents.recording.tree")
             case .unavailable(let error)?:
                 ContentUnavailableView {
