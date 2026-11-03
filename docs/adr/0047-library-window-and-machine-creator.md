@@ -99,7 +99,8 @@
   them, which stops on a runner signed without `OSMatesUITests.entitlements`. Roadmap QA-09's amendment of 2026-11-03:
   the filtered run U1 on main `6ae2a8a8` (macOS 27.0.1, 26A434), whose two hangs were XCTest asking a window that did
   not answer for the element at points around a control below the Settings form's fold, 60 seconds a point; the control
-  runs U2 and U2b, a plain SwiftUI app audited on the same build. `BackupsUITests`, `QuitSettingsUITests`,
+  runs U2, U2b and U2c, a plain SwiftUI app audited on the same build (U2c: four audits of 3 to 5 seconds, so U1's
+  slow audits were that morning's environment). `BackupsUITests`, `QuitSettingsUITests`,
   `CommandLineUITests`, `MenuBarUITests`, `ReportsUITests`, `MachineSettingsUITests`, `LibraryUITests` and
   `CreatorUITests` click form controls after `UITestSupport.reveal(_:in:)`, and every audit test goes through
   `UITestSupport.audit`; the next filtered run on main checks them.
