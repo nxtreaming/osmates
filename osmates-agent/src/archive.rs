@@ -907,6 +907,28 @@ mod tests {
         );
         assert_eq!(pax_records(b"10 x.y=\x01\xfe\n").unwrap()[0].1, [1, 0xfe]);
         assert!(pax_records(b"99 path=a\n").is_err());
+        let refused = [
+            (&b"99 path=a\n"[..], "malformed"),
+            (&b"11 size=x5\n"[..], "size"),
+        ];
+        for (index, (records, word)) in refused.into_iter().enumerate() {
+            let target = scratch(&format!("pax-{index}"));
+            let bytes = archive(&[("PaxHeader/a", b'x', records), ("a.txt", b'0', b"hello")]);
+            let error = extract(&mut bytes.as_slice(), &target).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{word}");
+            assert!(error.to_string().contains(word), "{word}: {error}");
+            assert!(fs::read_dir(&target).unwrap().next().is_none(), "{word}");
+        }
+        let global = scratch("pax-global");
+        let bytes = archive(&[
+            ("pax_global_header", b'g', b"15 comment=abc\n"),
+            ("after.txt", b'0', b"after"),
+        ]);
+        extract(&mut bytes.as_slice(), &global).unwrap();
+        assert_eq!(
+            fs::read_to_string(global.join("after.txt")).unwrap(),
+            "after"
+        );
         let mut field = [0u8; 12];
         put_octal(&mut field, 1 << 30);
         assert_eq!(octal(&field).unwrap(), 1 << 30);
@@ -1011,6 +1033,102 @@ mod tests {
         assert!(tar.wait().unwrap().success());
         let copied = target.join("Báo cáo 😀").join(&long).join("ảnh.txt");
         assert_eq!(fs::read_to_string(copied).unwrap(), "x".repeat(700));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page() {
+        use std::io::Write as _;
+        use std::process::{Command, Stdio};
+        let has = |bytes: &[u8], text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+        let pack = |folder: &Path, names: &[&str]| {
+            let packed = Command::new("/usr/bin/tar")
+                .args(["-c", "-f", "-", "--no-mac-metadata", "--no-xattrs"])
+                .args(["--no-read-sparse", "-C"])
+                .arg(folder)
+                .args(names)
+                .env("LC_ALL", "en_US.UTF-8")
+                .output()
+                .unwrap();
+            assert!(packed.status.success());
+            packed.stdout
+        };
+        let source = scratch("ansi-source");
+        let split = ["p".repeat(50), "q".repeat(50), "r".repeat(50)].join("/");
+        fs::create_dir_all(source.join(&split)).unwrap();
+        let files = [
+            "你好 世界.txt".to_string(),
+            "مرحبا.txt".to_string(),
+            "😀🇻🇳 ảnh.txt".to_string(),
+            format!("{}.txt", "a".repeat(150)),
+            format!("{split}/x.txt"),
+        ];
+        for (index, name) in files.iter().enumerate() {
+            fs::write(source.join(name), format!("{index} {name}")).unwrap();
+        }
+        let top = "p".repeat(50);
+        let names = [&files[0], &files[1], &files[2], &files[3], &top].map(String::as_str);
+        let same = |folder: &Path| {
+            for (index, name) in files.iter().enumerate() {
+                assert_eq!(
+                    fs::read_to_string(folder.join(name)).unwrap(),
+                    format!("{index} {name}"),
+                    "{name}"
+                );
+            }
+        };
+
+        let from_mac = pack(&source, &names);
+        assert!(has(&from_mac, &format!("path={}", files[3])));
+        assert!(!has(&from_mac, &format!("path={split}")), "a ustar prefix");
+        let unpacked = scratch("ansi-from-mac");
+        extract(&mut from_mac.as_slice(), &unpacked).unwrap();
+        same(&unpacked);
+
+        let mut to_mac = Vec::new();
+        let source_text = source.to_str().unwrap();
+        create(
+            &mut to_mac,
+            &groups(&[&["-C", source_text][..], &names[..]].concat()).unwrap(),
+        )
+        .unwrap();
+        let mac = scratch("ansi-to-mac");
+        let mut tar = Command::new("/usr/bin/tar")
+            .args([
+                "-x",
+                "-f",
+                "-",
+                "--no-mac-metadata",
+                "--no-xattrs",
+                "--no-acls",
+            ])
+            .args(["--no-fflags", "-C", mac.to_str().unwrap()])
+            .env("LC_ALL", "en_US.UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        tar.stdin.take().unwrap().write_all(&to_mac).unwrap();
+        assert!(tar.wait().unwrap().success());
+        same(&mac);
+
+        let links = scratch("ansi-links");
+        let destination = format!("../Tài liệu 😀/{}.md", "đ".repeat(60));
+        std::os::unix::fs::symlink(&destination, links.join("liên kết 😀")).unwrap();
+        let pushed = pack(&links, &["liên kết 😀"]);
+        assert!(has(&pushed, "linkpath="));
+        let workspace = scratch("ansi-workspace");
+        let options = Extraction {
+            links_as_files: true,
+            ..Extraction::default()
+        };
+        extract_with(&mut pushed.as_slice(), &workspace, &options).unwrap();
+        let link = workspace.join("liên kết 😀");
+        assert!(fs::symlink_metadata(&link).unwrap().is_file());
+        assert_eq!(fs::read(&link).unwrap(), destination.as_bytes());
     }
 
     // A name the Mac decomposed is the one Windows composes.
