@@ -28,7 +28,7 @@ public struct MenuBarContent: Hashable, Sendable {
 
         init(_ item: LibraryEntry) {
             self.item = item
-            usesMicrophone = item.microphone == .live
+            usesMicrophone = item.microphone?.reachesGuest == true
             hostHold = item.hostHold
             indicator =
                 if usesMicrophone {

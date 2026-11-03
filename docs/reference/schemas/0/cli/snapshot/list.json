@@ -68,6 +68,24 @@
       ],
       "type": "object"
     },
+    "FrameworkSound": {
+      "properties": {
+        "plays": {
+          "type": "boolean"
+        },
+        "records": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plays",
+        "records"
+      ],
+      "type": "object"
+    },
     "MachineHardware": {
       "properties": {
         "cpuCount": {
@@ -350,6 +368,9 @@
         "createdAt": {
           "format": "date-time",
           "type": "string"
+        },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
         },
         "guestTools": {
           "type": "boolean"

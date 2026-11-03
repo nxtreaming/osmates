@@ -188,7 +188,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             DockPresence.badge(for: clipboard)
         }
         if let sound = report.sound {
-            toolbarDelegate.soundItem?.show(sound)
+            toolbarDelegate.soundItem?.show(sound, changes: model.traits.changesSound)
         }
         if let display = report.display, display != shownDisplay {
             shownDisplay = display
@@ -856,6 +856,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return container != nil && model.traits.capturesPointer && (state.holdsPointer || state.machineTakesInput)
         case #selector(paste(_:)):
             return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
+        case #selector(toggleMute(_:)), #selector(toggleMicrophone(_:)):
+            return model.report.sound != nil && model.traits.changesSound
         case #selector(takeControl(_:)):
             return commands.canTakeControl
         case #selector(resumeAgent(_:)):
@@ -874,8 +876,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let built: NSMenu
         if menu.identifier == SoundToolbarItem.menuIdentifier {
             built = SoundToolbarItem.menu(
-                for: model.report.sound, target: self, mute: #selector(toggleMute(_:)),
-                microphone: #selector(toggleMicrophone(_:)))
+                for: model.report.sound, changes: model.traits.changesSound, target: self,
+                mute: #selector(toggleMute(_:)), microphone: #selector(toggleMicrophone(_:)))
         } else {
             guard let status = model.report.clipboard else { return }
             built = ClipboardToolbarItem.menu(for: status, target: self, action: #selector(chooseClipboard(_:)))

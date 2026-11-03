@@ -219,6 +219,24 @@
       ],
       "type": "string"
     },
+    "FrameworkSound": {
+      "properties": {
+        "plays": {
+          "type": "boolean"
+        },
+        "records": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plays",
+        "records"
+      ],
+      "type": "object"
+    },
     "GitObjectFormat": {
       "enum": [
         "sha1",
@@ -1703,6 +1721,9 @@
         "flushed": {
           "type": "boolean"
         },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
         "guestTools": {
           "type": "boolean"
         },
@@ -2670,6 +2691,9 @@
           "format": "date-time",
           "type": "string"
         },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
         "guestTools": {
           "type": "boolean"
         },
@@ -2770,6 +2794,9 @@
             "createdAt": {
               "format": "date-time",
               "type": "string"
+            },
+            "frameworkSound": {
+              "$ref": "#/$defs/FrameworkSound"
             },
             "guestTools": {
               "type": "boolean"

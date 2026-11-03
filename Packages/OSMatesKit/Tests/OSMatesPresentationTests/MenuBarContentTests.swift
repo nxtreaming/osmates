@@ -194,6 +194,27 @@ import Testing
         }
     }
 
+    // A Virtualization.framework run can record the Mac at any time while its run has the input (ADR-0144).
+    @Test func connectedAndUntilStopShowTheMicrophone() throws {
+        var items = items([Machine(name: "mac", state: .running)])
+        for state in [MicrophoneState.connected, .untilStop] {
+            items[0].microphone = state
+            let row = try #require(
+                MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
+            #expect(row.indicator == .microphone && row.usesMicrophone, "\(state)")
+        }
+    }
+
+    @Test func nextStartAndHeldDoNot() throws {
+        var items = items([Machine(name: "mac", state: .running)])
+        for state in [MicrophoneState.nextStart, .heldForAgent] {
+            items[0].microphone = state
+            let row = try #require(
+                MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
+            #expect(row.indicator == .running && !row.usesMicrophone, "\(state)")
+        }
+    }
+
     @Test func saysWhyItListsNothing() {
         let items = items([Machine(name: "desk", state: .running), Machine(name: "dev", state: .stopped)])
         let loading = MenuBarContent(items: [], isLoaded: false, isUnreachable: false, isUpdating: false)

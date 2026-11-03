@@ -96,11 +96,11 @@ extension VirtualMachineToolbox {
                 it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, \
                 its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system \
                 volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that \
-                snapshots and clones hold it longer. On the Hypervisor.framework engine, sound gives whether the Mac \
-                mutes it, the microphone's state and macOS's answer, and while it runs the frames each stream took, \
-                the peak and the latency, without naming the Mac's devices; while it runs and is not paused, activity \
-                gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process \
-                takes on the Mac.
+                snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
+                answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's \
+                devices, and for macOS, running or suspended, thisRun, which holds until it stops; while it runs and \
+                is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU \
+                and power its process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(

@@ -154,12 +154,15 @@ extension VirtualMachineCommand {
                 call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings \
                 through OSMates.
 
-                --mute and --no-mute say whether the Mac plays a Windows machine's sound; muted, the guest still \
-                plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on \
-                every new machine and clone. Turned on while the machine runs, macOS asks once whether OSMates may use \
-                the microphone; the guest hears it only while it records and no agent drives the machine, and silence \
-                otherwise. Both apply at once while the machine runs, and only to machines on OSMates' engine. \
-                Machines that agents make or clone, and throwaway runs, start muted.
+                --mute and --no-mute say whether the Mac plays a Windows or macOS machine's sound; muted, the guest \
+                still plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's \
+                off on every new machine and clone. On a Windows machine both apply at once: turned on while the \
+                machine runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only \
+                while it records and no agent drives the machine, and silence otherwise. On a macOS machine both \
+                apply from its next start, on the Mac's default output and input, and macOS asks once when a run \
+                hears the microphone; no agent drives the machine while its run hears it, and a run started while \
+                an agent's session holds the machine records silence. Machines that agents make or clone, and \
+                throwaway runs, start muted.
 
                 --keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on \
                 either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's \
@@ -186,7 +189,7 @@ extension VirtualMachineCommand {
                 revert to it or a clone of it gives back. The other options apply once the disk has grown.
 
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
-                forwards, mute, microphone and --keep-awake.
+                forwards, --keep-awake and, on OSMates' engine, mute and microphone.
                 """)
 
         @Argument(help: "The machine's name or identifier.")

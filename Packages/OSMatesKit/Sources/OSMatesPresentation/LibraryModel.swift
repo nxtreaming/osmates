@@ -472,9 +472,10 @@ public final class LibraryModel {
     }
 
     // osmatesd keeps the last 2,000 events of all machines, so a load may not see a microphone's: each running
-    // machine whose microphone is on is asked once, in a task of its own. Its events say the rest.
+    // machine whose microphone is on is asked once, in a task of its own, and each running macOS machine on
+    // Virtualization.framework, whose run may record with the setting off (ADR-0144). Its events say the rest.
     private func askMicrophones() {
-        for item in items where item.isUnderway && item.configuration?.sound?.microphone == true {
+        for item in items where item.isUnderway && Self.mayRecord(item.configuration) {
             guard microphones[item.id] == nil, !microphonesAsked.contains(item.id) else { continue }
             microphonesAsked.insert(item.id)
             Task {
@@ -487,6 +488,11 @@ public final class LibraryModel {
                 }
             }
         }
+    }
+
+    private static func mayRecord(_ configuration: MachineConfiguration?) -> Bool {
+        guard let configuration, configuration.takesSound else { return false }
+        return configuration.sound?.microphone == true || configuration.engine == .virtualization
     }
 
     // While a creation runs, its progress is asked for every `creationPoll`.

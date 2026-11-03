@@ -474,17 +474,28 @@ public final class MachineSettingsModel {
         return .guestFailed(reason: GuestText.escaped(reason))
     }
 
-    // MARK: - Sound (ADR-0099)
+    // MARK: - Sound (ADR-0099, ADR-0144)
 
-    // Engine machines have the sound device; Virtualization.framework machines have none until LX-08.
+    // Engine and macOS machines have the sound device; Linux machines on Virtualization.framework get it with LX-08.
     public var hasSound: Bool {
-        configuration?.engine == .hypervisor
+        configuration?.takesSound == true
     }
 
-    // The worker's while the machine runs, else the configuration's; an engine machine without them is quiet.
+    // The worker's while the machine runs, else the configuration's; a machine without them is quiet.
     public var sound: SoundStatus? {
         guard hasSound else { return nil }
         return info?.sound ?? SoundStatus(settings: configuration?.sound ?? .quiet)
+    }
+
+    // A Virtualization machine's streams hold for the run.
+    public var soundAppliesAtNextStart: Bool {
+        hasSound && configuration?.engine == .virtualization
+    }
+
+    // What this run plays and records, while it is not what the settings now give a start without a lease.
+    public var soundOfThisRun: FrameworkSound? {
+        guard let sound, let thisRun = sound.thisRun, !thisRun.follows(sound.settings) else { return nil }
+        return thisRun
     }
 
     public func setMuted(_ muted: Bool) async {

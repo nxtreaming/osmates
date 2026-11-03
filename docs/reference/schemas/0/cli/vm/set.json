@@ -628,6 +628,24 @@
     "FrameID": {
       "type": "string"
     },
+    "FrameworkSound": {
+      "properties": {
+        "plays": {
+          "type": "boolean"
+        },
+        "records": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plays",
+        "records"
+      ],
+      "type": "object"
+    },
     "GitObjectFormat": {
       "enum": [
         "sha1",
@@ -2047,7 +2065,10 @@
         "denied",
         "live",
         "heldForAgent",
-        "unavailable"
+        "unavailable",
+        "connected",
+        "untilStop",
+        "nextStart"
       ],
       "type": "string"
     },
@@ -2945,6 +2966,9 @@
           "format": "date-time",
           "type": "string"
         },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
+        },
         "guestTools": {
           "type": "boolean"
         },
@@ -3115,6 +3139,9 @@
         },
         "settings": {
           "$ref": "#/$defs/SoundSettings"
+        },
+        "thisRun": {
+          "$ref": "#/$defs/FrameworkSound"
         }
       },
       "required": [
@@ -3149,6 +3176,9 @@
         },
         "flushed": {
           "type": "boolean"
+        },
+        "frameworkSound": {
+          "$ref": "#/$defs/FrameworkSound"
         },
         "guestTools": {
           "type": "boolean"

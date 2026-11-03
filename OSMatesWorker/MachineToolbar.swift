@@ -87,7 +87,7 @@ final class MachineToolbar: NSObject, NSToolbarDelegate {
             let item = SoundToolbarItem(
                 mute: { [weak controller] muted in controller?.setMuted(muted) },
                 microphone: { [weak controller] on in controller?.setMicrophone(on) })
-            item.show(controller.model.report.sound)
+            item.show(controller.model.report.sound, changes: controller.model.traits.changesSound)
             soundItem = item
             return item
         default:
