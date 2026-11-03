@@ -421,8 +421,8 @@ import Testing
         let daemon = FakeLaunchAgentControl(status: .enabled)
         let loginJob = FakeLaunchAgentControl(status: .notRegistered)
         let registration = ServiceRegistration(
-            control: daemon, loginJob: loginJob, isOnReadOnlyVolume: false, build: "build-1", openLoginItems: {},
-            whenRegistered: {})
+            control: daemon, loginJob: loginJob, remoteHelper: FakeLaunchAgentControl(), isOnReadOnlyVolume: false,
+            build: "build-1", openLoginItems: {}, whenRegistered: {})
         let model = try await model(machine, pane: .power, registration: registration)
         #expect(!model.startsAtLogin && model.canStartAtLogin && model.startAtLoginRefusal == nil)
 

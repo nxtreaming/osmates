@@ -19,6 +19,12 @@
     `vm set --start-at-login`;
   - point 4 of [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a machine
     that does not start at login is notified.
+  Point 7 is amended on 2026-11-03 with point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
+  Remote's helper's LaunchAgent follows `osmatesd`'s after the login job's, at the same registrations and removals; it
+  records no build, and its failure fails nothing and shows nowhere until Remote serves something
+  (`ServiceRegistrationTests.registersRemotesHelperWithOsmatesd`,
+  `UpdateTransitionTests.anUpdateRegistersRemotesHelperAfterTheLoginJob`).
 - Date: 2026-10-30
 - Evidence: `StartAtLoginRuleTests`, `LoginSessionTests`, `LoginJobTests`, `LoginStartsTests`,
   `SystemLoginSessionsTests`, `MachineConfigurationTests.anAbsentStartsAtLoginIsOff`,

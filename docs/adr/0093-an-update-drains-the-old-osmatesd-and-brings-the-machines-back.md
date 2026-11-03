@@ -63,6 +63,10 @@
     on 2026-11-03: an imported Linux machine carries the OSMATES disc as its first-run tools, a read-only virtio disk on
     Virtualization.framework, and an imported macOS machine the guest tools share, each until its agent answered in the
     run before.
+  Point 4 is amended in place on 2026-11-03 (roadmap RL-18, its part 0): the bootstrap keeps Remote's service, its
+  helper's signing identifier and the helper's LaunchAgent from the first release on, before the helper serves
+  anything, so that Remote comes later without a change to it. With it, points 8 and 9: each registration of
+  `osmatesd`'s LaunchAgent registers the helper's after the login job's, and the check registers it when it is missing.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and
@@ -87,6 +91,17 @@
   (`aShutDownRunWithoutItsNetworkComesBackWithoutIt`,
   `memoryTheUpdateSavedThatDoesNotLoadBootsTheDiskWithoutTheRunsNetwork`). No guest run: `IntegrationTests.Update`
   starts no machine without its network.
+  Point 4's amendment of 2026-11-03: `UpdateBootstrapTests` (`theNamesMatchTheFixture`,
+  `remoteServiceIdentifierAndHelperAgentAreInTheBootstrap`), `PeerRoleTests`
+  (`remoteRefusesEverythingUntilTheHelperShips`, `onlyTheLoginAndRemoteServicesMayBeUnserved`,
+  `theBootstrapTakesADrainOnlyFromTheAppAndAnAnnouncementOnlyFromAWorker`), `PeerRequirementsTests`,
+  `ServiceRegistrationTests.registersRemotesHelperWithOsmatesd`,
+  `UpdateTransitionTests.anUpdateRegistersRemotesHelperAfterTheLoginJob`, `ReleaseBootstrapTests`,
+  `ReleaseReportsTests`, `SystemLogEntryTests.asksForOSMatesSparkleVirtualizationAndTheKernel`,
+  `ExplanationTextTests.everyCaseIsSampled`. To come, in the group run after the merge: osmatesd registered again lists
+  the `.remote` endpoint, a process signed as the helper gets `remoteUnavailable` there and one signed otherwise is
+  refused, the app's and the command line's sessions go on, and the helper's LaunchAgent, registered with them, runs
+  once, exits 0 and is not started again.
 
 ## Context
 
@@ -159,6 +174,20 @@ engine machine whose engine stays the same.
      `com.osmates.OSMates.Daemon`, BundleProgram `Contents/Helpers/osmatesd`, the Mach services
      `com.osmates.OSMates.Daemon.app`, `.cli` and `.worker`, and the signing identifiers `com.osmates.OSMates`,
      `.CLI`, `.Worker` and `.Daemon` that each end requires of the other's running process.
+   - Remote's helper (2026-11-03, roadmap RL-18 part 0): the Mach service `com.osmates.OSMates.Daemon.remote`, which
+     requires the signing identifier `com.osmates.OSMates.Remote`, and the helper's LaunchAgent
+     `Contents/Library/LaunchAgents/com.osmates.OSMates.Remote.plist`, Label `com.osmates.OSMates.Remote`,
+     BundleProgram `Contents/Helpers/osmates-remoted`. Until the helper serves something, the service answers every
+     request of its build with `remoteUnavailable`, and the trail records one that decodes by `remote` as any request
+     its caller may not send ([ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md) point
+     2), and the bootstrap answers it as any program. The app registers the helper's LaunchAgent after the login job's and removes
+     it with them, as [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md) point 7 has the login job's, so
+     the job is real under launchd from the first release; launchd runs the helper at the registration and at each
+     login, and it exits 0 as it starts, which `KeepAlive` leaves alone. An `osmatesd` under a job definition without
+     the service logs that and serves the other programs, as with the login job's (ADR-0123 point 6);
+     `--register-daemon` keeps such a job, so the service appears once the agent is unregistered and registered again.
+     `scripts/release.sh` checks the bundle's three LaunchAgents and their programs' identifiers against
+     `update-bootstrap.json`.
    - The envelope: an XPC dictionary with `build`; one with `bootstrap`, a string, is a bootstrap message, whose other
      values are plain XPC strings, integers, booleans, arrays and dictionaries.
    - `identity`: `version`, `signature`, `engine`, `application` (the path of the `OSMates.app` it runs from), `pid`

@@ -95,6 +95,11 @@
   exits; the command line gains `osmates agent` and `osmates agents profile`, and the rest of it stays the person's.
   Point 11 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
   an agent compares only with element reads its own session got; the gate answers another id as a read no longer kept.
+  Point 1 is amended on 2026-11-03 with point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
+  `osmatesd` listens on a fifth Mach service, `com.osmates.OSMates.Daemon.remote`, which takes only Remote's helper,
+  `com.osmates.OSMates.Remote`; its caller, `remote`, may send no request, and every request on it is answered
+  `remoteUnavailable` until the helper serves something (`PeerRoleTests.remoteRefusesEverythingUntilTheHelperShips`).
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

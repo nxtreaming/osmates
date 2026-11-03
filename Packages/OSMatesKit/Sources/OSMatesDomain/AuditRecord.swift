@@ -51,11 +51,11 @@ public enum AuditRecordType: String, Codable, Hashable, Sendable, CaseIterable {
     case file, session, call, result, job, event, gap, prune
 }
 
-// Who asked: a program of OSMates, osmatesd itself, an agent's session with its client (ADR-0098 point 3), or a program
-// in a guest by its account there (ADR-0131).
+// Who asked: a program of OSMates, osmatesd itself, an agent's session with its client (ADR-0098 point 3), a program
+// in a guest by its account there (ADR-0131), or Remote's helper (ADR-0093 point 4).
 public struct AuditActor: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case app, cli, window, osmatesd, agent, guest
+        case app, cli, window, osmatesd, agent, guest, remote
     }
 
     public var kind: Kind
@@ -325,7 +325,7 @@ extension AuditRecord: CustomStringConvertible {
 extension AuditActor {
     var shown: String {
         switch kind {
-        case .app, .window, .osmatesd: kind.rawValue
+        case .app, .window, .osmatesd, .remote: kind.rawValue
         case .cli, .agent:
             [kind.rawValue, client.map { "“\($0)”" }, session.map { "(\($0))" }].compactMap(\.self).joined(
                 separator: " ")

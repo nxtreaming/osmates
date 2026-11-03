@@ -16,6 +16,10 @@
   `osmatesd` whose bundle was replaced launches no worker, and exits once nothing it runs holds the update.
   Point 2 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): the app registers a second
   LaunchAgent, the login job, which runs `osmatesd --login` once per login session and serves nothing.
+  Point 2 is amended on 2026-11-03 with point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
+  the app registers a third LaunchAgent, Remote's helper `osmates-remoted`, which exits 0 at each start until Remote
+  serves something.
 - Date: 2026-10-06
 
 ## Context

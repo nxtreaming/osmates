@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Label and BundleProgram are frozen in the update's bootstrap (ADR-0093 point 4). The helper exits 0 until it
+     serves something, and KeepAlive restarts it only after a failure. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osmates.OSMates.Remote</string>
+    <key>BundleProgram</key>
+    <string>Contents/Helpers/osmates-remoted</string>
+    <key>MachServices</key>
+    <dict>
+        <key>com.osmates.OSMates.Remote</key>
+        <true/>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.osmates.OSMates</string>
+    </array>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

@@ -60,7 +60,7 @@ public enum DiagnosticsLog {
     public static let virtualization = "com.apple.Virtualization"
     public static let imagePaths = [
         "/Contents/MacOS/OSMates", "/Contents/Helpers/osmatesd", "/Contents/Helpers/osmates",
-        "/Contents/MacOS/OSMatesWorker",
+        "/Contents/Helpers/osmates-remoted", "/Contents/MacOS/OSMatesWorker",
     ]
     // Where Sparkle runs its installer from, outside the app.
     public static let sparkleCaches = "/com.osmates.OSMates/org.sparkle-project.Sparkle/"

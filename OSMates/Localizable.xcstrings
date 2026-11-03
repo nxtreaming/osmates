@@ -2200,6 +2200,9 @@
     "OSMates pastes text while the machine types through an input method." : {
 
     },
+    "OSMates Remote" : {
+
+    },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
 
     },

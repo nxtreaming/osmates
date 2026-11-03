@@ -64,6 +64,7 @@
 		1C0000000000000000000001 /* osmatesd in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0E0000000000000000000031 /* osmatesd */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		1C0000000000000000000004 /* osmates-remoted in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 120000000000000000000031 /* osmates-remoted */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -102,6 +103,13 @@
 			remoteGlobalIDString = 110000000000000000000001;
 			remoteInfo = OSMatesSBOMTool;
 		};
+		1E0000000000000000000006 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 120000000000000000000001;
+			remoteInfo = OSMatesRemoteHelper;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -114,6 +122,7 @@
 				1C0000000000000000000001 /* osmatesd in Embed Helpers */,
 				1C0000000000000000000002 /* osmates in Embed Helpers */,
 				1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */,
+				1C0000000000000000000004 /* osmates-remoted in Embed Helpers */,
 			);
 			name = "Embed Helpers";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -141,6 +150,7 @@
 		0F0000000000000000000031 /* osmates */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = osmates; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000031 /* OSMatesUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OSMatesUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		110000000000000000000031 /* osmates-sbom */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "osmates-sbom"; sourceTree = BUILT_PRODUCTS_DIR; };
+		120000000000000000000031 /* osmates-remoted */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "osmates-remoted"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -167,6 +177,13 @@
 			membershipExceptions = (
 				com.osmates.OSMates.Daemon.plist,
 				com.osmates.OSMates.Login.plist,
+			);
+		};
+		0B0000000000000000000014 /* Exceptions for "OSMatesRemoteHelper" folder in "Embed LaunchAgents" phase from "OSMates" target */ = {
+			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
+			buildPhase = 0C0000000000000000000025 /* Embed LaunchAgents */;
+			membershipExceptions = (
+				com.osmates.OSMates.Remote.plist,
 			);
 		};
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -214,6 +231,14 @@
 		0B0000000000000000000007 /* OSMatesSBOMTool */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = OSMatesSBOMTool;
+			sourceTree = "<group>";
+		};
+		0B0000000000000000000008 /* OSMatesRemoteHelper */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0B0000000000000000000014 /* Exceptions for "OSMatesRemoteHelper" folder in "Embed LaunchAgents" phase from "OSMates" target */,
+			);
+			path = OSMatesRemoteHelper;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -315,6 +340,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		120000000000000000000022 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -328,6 +360,7 @@
 				0B0000000000000000000005 /* OSMatesUITests */,
 				0B0000000000000000000006 /* Icon */,
 				0B0000000000000000000007 /* OSMatesSBOMTool */,
+				0B0000000000000000000008 /* OSMatesRemoteHelper */,
 				0A000000000000000000000D /* Packages */,
 				0A0000000000000000000004 /* Configs */,
 				0A000000000000000000000C /* UnitTests.xctestplan */,
@@ -345,6 +378,7 @@
 				0F0000000000000000000031 /* osmates */,
 				100000000000000000000031 /* OSMatesUITests.xctest */,
 				110000000000000000000031 /* osmates-sbom */,
+				120000000000000000000031 /* osmates-remoted */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -388,6 +422,7 @@
 				1D0000000000000000000002 /* PBXTargetDependency */,
 				1D0000000000000000000003 /* PBXTargetDependency */,
 				1D0000000000000000000005 /* PBXTargetDependency */,
+				1D0000000000000000000006 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0B0000000000000000000001 /* OSMates */,
@@ -563,6 +598,25 @@
 			productReference = 110000000000000000000031 /* osmates-sbom */;
 			productType = "com.apple.product-type.tool";
 		};
+		120000000000000000000001 /* OSMatesRemoteHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 120000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesRemoteHelper" */;
+			buildPhases = (
+				120000000000000000000021 /* Sources */,
+				120000000000000000000022 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0B0000000000000000000008 /* OSMatesRemoteHelper */,
+			);
+			name = OSMatesRemoteHelper;
+			productName = "osmates-remoted";
+			productReference = 120000000000000000000031 /* osmates-remoted */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -592,6 +646,9 @@
 					110000000000000000000001 = {
 						CreatedOnToolsVersion = 27.1;
 					};
+					120000000000000000000001 = {
+						CreatedOnToolsVersion = 27.1;
+					};
 				};
 			};
 			buildConfigurationList = 0A0000000000000000000006 /* Build configuration list for PBXProject "OSMates" */;
@@ -618,6 +675,7 @@
 				0F0000000000000000000001 /* OSMatesCLI */,
 				100000000000000000000001 /* OSMatesUITests */,
 				110000000000000000000001 /* OSMatesSBOMTool */,
+				120000000000000000000001 /* OSMatesRemoteHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -764,6 +822,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		120000000000000000000021 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -791,6 +856,11 @@
 			isa = PBXTargetDependency;
 			target = 110000000000000000000001 /* OSMatesSBOMTool */;
 			targetProxy = 1E0000000000000000000005 /* PBXContainerItemProxy */;
+		};
+		1D0000000000000000000006 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 120000000000000000000001 /* OSMatesRemoteHelper */;
+			targetProxy = 1E0000000000000000000006 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1087,6 +1157,30 @@
 			};
 			name = Release;
 		};
+		120000000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
+				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;
+				PRODUCT_NAME = "osmates-remoted";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		120000000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CREATE_INFOPLIST_SECTION_IN_BINARY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.osmates.OSMates.Remote;
+				PRODUCT_MODULE_NAME = OSMatesRemoteHelper;
+				PRODUCT_NAME = "osmates-remoted";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1149,6 +1243,15 @@
 			buildConfigurations = (
 				110000000000000000000012 /* Debug */,
 				110000000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		120000000000000000000011 /* Build configuration list for PBXNativeTarget "OSMatesRemoteHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				120000000000000000000012 /* Debug */,
+				120000000000000000000013 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

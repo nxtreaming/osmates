@@ -48,8 +48,8 @@ public final class DaemonListener: Sendable {
     public typealias LoginStart = @Sendable () async -> Void
 
     private let restart: Restart
-    // Why the login job's service is not served, when osmatesd runs under a job definition from before it (ADR-0123).
-    public let loginUnserved: String?
+    // Why a service is not served, when osmatesd runs under a job definition from before it (ADR-0123 point 6).
+    public let unserved: [PeerRole: String]
 
     // A session's role is the listener that took it, held to that program's running process (ADR-0077, ADR-0093).
     public init(
@@ -101,15 +101,15 @@ public final class DaemonListener: Sendable {
         }
         do {
             var listeners: [XPCListener] = []
-            var loginUnserved: String?
+            var unserved: [PeerRole: String] = [:]
             for role in PeerRole.allCases {
                 do {
                     listeners.append(try listen(role))
-                } catch  where role == .login {
-                    loginUnserved = String(describing: error)
+                } catch  where role.mayBeUnserved {
+                    unserved[role] = String(describing: error)
                 }
             }
-            self.loginUnserved = loginUnserved
+            self.unserved = unserved
             restart.hold(listeners)
         } catch {
             throw XPCTransportError.connectionFailed(String(describing: error))
@@ -397,6 +397,10 @@ struct Router: Sendable {
         to request: Result<(DaemonRequest, HandedSource?), any Error>,
         from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
+        // What Remote's helper sends and osmatesd cannot read gets the same answer as the rest (ADR-0093 point 4).
+        if peer.role == .remote, case .failure = request {
+            return (.failure(.remoteUnavailable(Self.remoteReserved)), nil)
+        }
         guard let audit, case .success((let body, _)) = request else {
             return await serve(request, from: peer, isFirst: isFirst)
         }
@@ -466,6 +470,7 @@ struct Router: Sendable {
         case .app: return AuditActor(kind: .app)
         case .worker: return AuditActor(kind: .window)
         case .login: return AuditActor(kind: .osmatesd, session: "login")
+        case .remote: return AuditActor(kind: .remote)
         case .agent:
             return peer.agent.withLock { $0 }?.session.map(AuditActor.init(agent:)) ?? AuditActor(kind: .agent)
         case .person:
@@ -764,14 +769,17 @@ struct Router: Sendable {
 
 extension Router {
     static let maximumDaemonLog = 1 << 20
+    static let remoteReserved = "this build of OSMates does not run Remote's helper"
 
-    // An agent's session is told what it may not do; anything else is a program that should not have asked.
+    // An agent's session is told what it may not do, and Remote's helper that Remote is not served yet (ADR-0093 point
+    // 4); anything else is a program that should not have asked.
     static func refusal(of request: DaemonRequest, by caller: DaemonCaller) -> ServiceError {
         let name = request.caseName
-        guard caller == .agent else {
-            return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
+        switch caller {
+        case .agent: return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
+        case .remote: return .remoteUnavailable(remoteReserved)
+        default: return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
         }
-        return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
     }
 
     private func reading() throws -> any AuditService {

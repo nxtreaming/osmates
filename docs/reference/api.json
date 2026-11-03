@@ -562,6 +562,7 @@
     "notTypeable",
     "otherBuild",
     "previousWorkerRunning",
+    "remoteUnavailable",
     "restoreImageRefused",
     "rosettaNeededBySavedMemory",
     "rosettaNotOnThisMachine",

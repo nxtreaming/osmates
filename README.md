@@ -67,10 +67,10 @@ make publish VERSION=0.2.0   # uploads that release to downloads.osmates.com
 make clean          # removes .build, the package's build folder, libtpms and the agent's target folder
 ```
 
-`make integration` registers the `osmatesd` LaunchAgent and its login job for the run, then unregisters them. Its
-first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the same for the UI tests,
-which use your library with machines of their own. Both refuse to run while a machine in your library starts at login.
-Only one such run goes at a time for your user account. A second one says which checkout holds it, and waits.
+`make integration` registers the `osmatesd` LaunchAgent, its login job and Remote's helper for the run, then unregisters
+them. Its first run downloads Alpine Linux into `.cache/` to build the test guest. `make uitest` does the same for the
+UI tests, which use your library with machines of their own. Both refuse to run while a machine in your library starts
+at login. Only one such run goes at a time for your user account. A second one says which checkout holds it, and waits.
 
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`. So do the
 test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh` changes.
@@ -93,6 +93,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 | `OSMatesWorker/` | the worker app; one instance runs one machine |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent, and the login job's property list |
 | `OSMatesCLI/` | `osmates`, the command-line tool |
+| `OSMatesRemoteHelper/` | `osmates-remoted`, Remote's helper, which exits 0 until Remote serves something, and its LaunchAgent's property list |
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
 | `Packages/OSMatesKit/` | the shared modules (domain, use cases, adapters), their tests and the fuzz corpus |
 | `osmates-agent/` | the guest agent, in Rust |

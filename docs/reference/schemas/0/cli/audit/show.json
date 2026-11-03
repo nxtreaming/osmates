@@ -30,7 +30,8 @@
         "window",
         "osmatesd",
         "agent",
-        "guest"
+        "guest",
+        "remote"
       ],
       "type": "string"
     },

@@ -1947,6 +1947,7 @@ Chung:
   - Hỏi quyền qua chỗ đọc quyền của RL-17; thiếu gói thì trả lỗi chuẩn của RL-17.
   - Tạm dừng cùng RL-17.
   - Xong khi: agent trên máy khác gọi được tool MCP qua Streamable HTTP có xác thực; iPhone, iPad hay Mac khác xem và điều khiển được một máy; không có gói Remote thì cả hai trả lỗi chuẩn của RL-17.
+  - Đã làm (phần 0, giữ chỗ trước DMG đầu, 2026-11-03, [ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) điểm 4): `osmatesd` có Mach service `com.osmates.OSMates.Daemon.remote`, chỉ nhận chữ ký `com.osmates.OSMates.Remote` và trả `remoteUnavailable` cho mọi request; `update-bootstrap.json` ghi service, định danh ký và LaunchAgent `com.osmates.OSMates.Remote` (`Contents/Helpers/osmates-remoted`); app đăng ký LaunchAgent đó sau `osmatesd` và login job, gỡ cùng chúng, và helper chỉ thoát 0; mỗi request bị từ chối được ghi vào audit trail với `by` `remote`; `scripts/release.sh` kiểm ba LaunchAgent của bootstrap và định danh ký của chương trình mỗi cái.
 
 ### M9. GPU
 

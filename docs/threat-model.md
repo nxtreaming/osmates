@@ -40,6 +40,7 @@ document against the fuzz corpus.
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, and at each login | hardened runtime; no App Sandbox yet | none: it exits as it starts until Remote serves something ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 4) | nothing | the person's account |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -264,7 +265,14 @@ document against the fuzz corpus.
   `--read-windows-media`, `--import-machine`, `--latest-restore-image` and `--login` also hold, and one request without
   input, `startAtLogin`, that only that service may send; each of them already runs as the person and could run the
   command line, so the service gives them nothing new
-  ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6).
+  ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6). Remote's service,
+  `com.osmates.OSMates.Daemon.remote`, takes only `com.osmates.OSMates.Remote` and answers every request of its build
+  with `remoteUnavailable`, which the trail records. Until Remote serves something, a process signed as the helper
+  reaches only what the bootstrap gives any OSMates program: the `identity` and `plan` reads, and the `otherBuild`
+  answer to a message of another build
+  ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) points 3 and 4). The
+  helper's own Mach service, `com.osmates.OSMates.Remote`, is advertised in the person's session, and a lookup by any
+  process there only starts the helper, which exits 0 at once.
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
   `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`; `LibraryView.open(_:)` and

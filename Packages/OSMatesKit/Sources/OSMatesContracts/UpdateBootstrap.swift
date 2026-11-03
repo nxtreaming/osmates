@@ -19,6 +19,13 @@ public enum UpdateBootstrap {
     // The login job: osmatesd's program with `--login`, run each time launchd loads it (ADR-0123 point 3).
     public static let loginAgentPlist = "com.osmates.OSMates.Login.plist"
     public static let loginLabel = "com.osmates.OSMates.Login"
+    // Remote's helper, its service and its LaunchAgent, kept from the first release on before the helper serves
+    // anything (roadmap RL-18).
+    public static let remoteService = "com.osmates.OSMates.Daemon.remote"
+    public static let remoteIdentifier = "com.osmates.OSMates.Remote"
+    public static let remoteAgentPlist = "com.osmates.OSMates.Remote.plist"
+    public static let remoteLabel = "com.osmates.OSMates.Remote"
+    public static let remoteBundleProgram = "Contents/Helpers/osmates-remoted"
 
     // The envelope: every message carries `build`; one with `bootstrap` is read whatever its build.
     public static let buildKey = "build"

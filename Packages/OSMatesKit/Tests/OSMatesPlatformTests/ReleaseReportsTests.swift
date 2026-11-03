@@ -5,7 +5,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ReleaseReportsTests {
     static let programs = [
         "OSMates.app/Contents/MacOS/OSMates", "OSMates.app/Contents/Helpers/osmatesd",
-        "OSMates.app/Contents/Helpers/osmates",
+        "OSMates.app/Contents/Helpers/osmates", "OSMates.app/Contents/Helpers/osmates-remoted",
         "OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker",
     ]
 
