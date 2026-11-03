@@ -145,6 +145,10 @@
   [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
   a suspension records whether its run had Rosetta's share, and its resume has it so whatever the setting says; a Mac
   without Rosetta refuses that resume with the action that starts the machine from its disk.
+  Point 16 is amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  a suspension of a Virtualization.framework run records the streams the worker built for it, its source included,
+  and its resume has them whatever the settings say, as the framework restores no other sink.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

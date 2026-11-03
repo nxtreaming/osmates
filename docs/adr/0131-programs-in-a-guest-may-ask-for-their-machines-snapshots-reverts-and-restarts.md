@@ -25,6 +25,11 @@
   Points 10 and 12 are amended on 2026-11-02 for roadmap FX-101, after group run 8, where the `vm exec` that ran
   `osmates-agent host revert` ended with `machineStopping` on Debian 13 and Windows, since the machine went before its
   follower read the exit.
+  Point 11 is amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  a memory revert of a macOS machine on Virtualization.framework whose memory records the Mac's microphone starts the
+  reverted disk instead while an agent's lease holds the machine, or when a program asked for it and the microphone is
+  off now, and writes booted and why as for Rosetta's share.
 - Date: 2026-10-31
 - Evidence: the agent's tests (`host::tests` queue and notice tests, `fuzzing::tests::replays_every_corpus` over
   `osmates-agent/fuzz/corpus/agent_host_request`, `host::listen_windows::tests` and

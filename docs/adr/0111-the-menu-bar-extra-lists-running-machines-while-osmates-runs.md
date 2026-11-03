@@ -25,6 +25,10 @@
   Point 4 is amended by
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
   an activation no longer reads a license.
+  Point 15 is amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  the microphone symbol also for `connected` and `untilStop`, a Virtualization.framework run that can
+  record the Mac, and a load asks each running macOS machine on Virtualization.framework once, whatever its setting.
 - Date: 2026-10-29
 - Evidence: `MenuBarContentTests`, `MenuBarPreferenceTests`, the menu bar's tests of `LibraryModelTests`
   (`LibraryModelMenuBarTests.swift`) and its window tests, `ApprovalModelTests.followsOnce`,

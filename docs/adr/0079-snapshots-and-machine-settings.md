@@ -95,6 +95,9 @@
   Point 1 is amended by
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: a snapshot and a revert take every disk an import brought, `disk-2.img` and on.
+  Point 8 is amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  the Sound pane on macOS machines on Virtualization.framework, saying what this run plays and records.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

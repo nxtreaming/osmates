@@ -103,6 +103,6 @@ osmates workspace diff sbx
 - editor tasks and shell settings, such as `.vscode/tasks.json` and `.envrc`;
 - links, executables and names that are one file on your Mac.
 
-The `agent-sandbox` preset makes an ephemeral clone with no shares, the clipboard off and agents' sessions recorded. A Windows clone is muted too. It keeps the source's network. When an ephemeral machine with a workspace stops, OSMates takes its diff first. One whose diff can't be taken stays, until `workspace diff` or `vm delete`.
+The `agent-sandbox` preset makes an ephemeral clone with no shares, the clipboard off and agents' sessions recorded. A Windows or macOS clone is muted too. It keeps the source's network. When an ephemeral machine with a workspace stops, OSMates takes its diff first. One whose diff can't be taken stays, until `workspace diff` or `vm delete`.
 
 `osmates run --workspace` does the same around one command. Agents use `vm_workspace_push` and `vm_workspace_diff`.

@@ -100,6 +100,10 @@
   `osmatesd` listens on a fifth Mach service, `com.osmates.OSMates.Daemon.remote`, which takes only Remote's helper,
   `com.osmates.OSMates.Remote`; its caller, `remote`, may send no request, and every request on it is answered
   `remoteUnavailable` until the helper serves something (`PeerRoleTests.remoteRefusesEverythingUntilTheHelperShips`).
+  Point 9 is amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  a lease of a Virtualization.framework machine whose run, or saved run, records the Mac's microphone is
+  refused (`controlRefusedForMicrophone`) after the permission check, before it is taken or snapshots anything.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

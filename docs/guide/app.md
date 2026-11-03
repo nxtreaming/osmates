@@ -43,7 +43,7 @@ Help > Collect Diagnostics… saves a zip of OSMates' logs, reports and versions
 
 ## Use the menu bar
 
-Turn on Show OSMates in the menu bar in Settings > General. Its menu lists the machines that run and the ones on their way, by name, each with a symbol for its state: a filled circle while it runs, a pause symbol while it's paused, a clock while it starts or waits to start, and a power symbol while it shuts down. A machine that records from your Mac's microphone shows a microphone instead. Control Center says OSMates for every machine; the menu says which one.
+Turn on Show OSMates in the menu bar in Settings > General. Its menu lists the machines that run and the ones on their way, by name, each with a symbol for its state: a filled circle while it runs, a pause symbol while it's paused, a clock while it starts or waits to start, and a power symbol while it shuts down. A machine that records from your Mac's microphone, or a macOS machine whose run can, shows a microphone instead. Control Center says OSMates for every machine; the menu says which one.
 
 Each machine's submenu starts with its state, as the library words it, and why your Mac holds it, if it does. Then come the actions that apply right now:
 
@@ -86,7 +86,7 @@ The new machine's row shows its progress. Quitting the app doesn't stop a creati
 
 ## Use a machine's window
 
-The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys and, for Windows, Clipboard and Sound. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound)). View > Customize Toolbar… adds Force Stop and Keyboard.
+The window has the machine's menus and a toolbar: Start, Pause or Resume, Shut Down, Take Snapshot, Keys, Clipboard for Windows, and Sound for Windows and macOS. Sound, and Machine > Sound, mute the machine and turn its microphone on or off ([Windows machines](windows.md#hear-and-record-sound), [macOS machines](macos.md#hear-and-record-sound)); on macOS from its next start. View > Customize Toolbar… adds Force Stop and Keyboard.
 
 Click into the display and every key goes to the guest, ⌘Q and ⌘W too. ⌘V still pastes from your Mac into a Windows guest that takes your Mac's clipboard, and on OSMates' own engine ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games). Control-Option, or Machine > Release Keyboard, gives the keyboard back to your Mac.
 
@@ -165,7 +165,7 @@ Machine Settings… has these panes:
 - Hardware: processors, memory, a Windows machine's processor name, and whether a Linux machine runs x86_64 programs with Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)), while the machine is shut down;
 - Storage: the disk's size, while the machine is shut down;
 - Display: its size, and Retina on Windows, unless the machine is suspended;
-- Sound: a Windows machine's mute and microphone, and where it plays, any time;
+- Sound: a Windows or macOS machine's mute and microphone, and where it plays, any time, on macOS from its next start;
 - Power: whether the machine keeps the Mac awake while it runs ([When the Mac sleeps](#when-the-mac-sleeps)), and whether it starts when you log in ([Start a machine when you log in](#start-a-machine-when-you-log-in)), any time;
 - Network: NAT or a shared network, while the machine is shut down, and its MAC address, addresses and forwarded ports;
 - Sharing: shared folders, and a Windows machine's clipboard, any time;

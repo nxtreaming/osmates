@@ -107,6 +107,12 @@ the step deletes it after. The step then plays an inaudible tone through the Mac
 the Mac's microphone only when macOS already allows the worker, never asking.
 `IntegrationTests.CoreAudioSound` plays silence on the Mac's default output, and records from its default input only when
 macOS already allows the test process ([ADR-0099](docs/adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
+The macOS suite's sound step plays a system sound at a twentieth of the guest's volume and watches Core Audio's process
+objects for the framework's service, `com.apple.Virtualization.VirtualMachine`, which runs every machine's sound on
+Virtualization.framework: run one guest at a time. Its steps with the Mac's microphone run only when macOS already
+allows the worker and the Mac has an input. Without the grant the run prints that only the Mac's side proved the
+silence; on a Mac without an input, that neither side proved it and the unit tests do
+([ADR-0144](docs/adr/0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md)).
 `IntegrationTests.HostSleep` and the Windows suite's `host-sleep` step feign the Mac's sleep for their machine alone
 through a Debug worker's `TestHostSleep` default, keyed by machine, `asleep` or `awake`, which only a Debug build reads
 and only its changes count; they delete it after. Each deletes its guest's default route once, before a sleep, and

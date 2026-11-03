@@ -86,6 +86,11 @@
   Point 11 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a Linux X11
   desktop takes the window's size through the agent, the display counts as resizing until the agent answers, at most
   10 seconds, and a Linux display on Virtualization.framework takes widths in steps of 8.
+  Points 3 and 4 are amended by
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
+  Machine > Sound and the Sound item on macOS machines on Virtualization.framework, whose changes apply
+  from the next start and whose lines say what this run plays and records; a spec file's machine there shows them with
+  Mute and Microphone off, as its spec file decides both.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,
