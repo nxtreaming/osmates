@@ -174,11 +174,13 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 - RL-17 tạm dừng theo quyết định của chủ dự án; beta chờ nó.
 - AG-26 và AG-27 (P1, thêm vào M1 ngày 2026-11-01) không nằm trên đường găng và không tính vào ước lượng dưới đây.
 - Từ 2026-10-08 tới 2026-10-31, việc mới và các lần tăng cỡ theo thiết kế cộng khoảng 22 đến 37 tuần theo cỡ task; từng lần ghi trong lịch sử git của file này.
-- Còn lại tới beta, tính từ 2026-11-01: khoảng 21 đến 27 tuần cho một người cùng coding agent, chưa tính RL-17, tức beta riêng khoảng 2027-03 đến 2027-05 (ước lượng thô).
-  - Kiểm phần đã merge, cho `make uitest` xanh và sửa lỗi lộ ra: 3 đến 6 tuần.
-  - M4 còn lại theo thiết kế: 14 đến 16 tuần; riêng SF-05 (47 ngày, theo thiết kế sửa ngày 2026-11-01 cho relay) và SF-06 (18 ngày) khoảng 13 tuần.
-  - LX-03 và LX-05: khoảng 2 tuần.
-  - M7 còn lại, trừ RL-17: 2 đến 3 tuần.
+- Số tuần ở cột "Ước lượng ban đầu" và số ngày trong thiết kế là công người, chỉ dùng để so cỡ task. Code do coding agent viết trong workflow, nên thời gian dưới đây là thời gian đo được.
+- Còn lại tới beta, đo ngày 2026-11-03 (ước lượng thô, chưa tính RL-17):
+  - Một task từ thiết kế tới commit mất 1,5 đến 5 giờ workflow (đo từ 2026-11-01: 87 phút cho task nhỏ nhất, 275 phút cho LX-05), tối đa 4 task cùng lúc, merge vài phút sau khi kiểm trên host.
+  - Còn phải viết trên đường găng: SF-05 và QA-09 (đang làm), SF-06, phần còn lại của SF-09, SF-12, phần còn lại của RL-04, RL-05, RL-14 ngay trước DMG đầu. SF-05 và SF-06 chia nhiều phần, mỗi phần một workflow.
+  - Nhịp thật do phần kiểm: 34 task P0 "chờ kiểm" chờ lượt chạy nhóm, mỗi lượt vài giờ với một máy ảo một lúc trên Mac 24 GiB, khoảng một lượt mỗi ngày; lượt `make uitest` đầy đủ mất 3 đến 6 giờ và cần chủ dự án có mặt; mỗi lỗi lộ ra thêm một vòng sửa và kiểm.
+  - Chỗ chờ khác: một build một lúc, chỗ trống trên đĩa trước mỗi task mới, các bước chủ dự án tự làm (quyền Accessibility, Menu Bar, hộp thoại của macOS lúc chạy UI test).
+  - Với nhịp đó, phần còn lại tới beta khoảng 2 đến 4 tuần.
 
 ## 4. Danh sách task
 
