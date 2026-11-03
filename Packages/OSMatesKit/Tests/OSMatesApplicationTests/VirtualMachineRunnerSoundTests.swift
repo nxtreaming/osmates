@@ -6,7 +6,8 @@ import Testing
 @testable import OSMatesApplication
 
 // An engine machine's mute and microphone go to the machine, and whether an agent drives apart from them; what it
-// settles in reaches the window and the events (ADR-0099).
+// settles in reaches the window and the events (ADR-0099). A macOS machine on Virtualization.framework keeps them for
+// its next start (ADR-0144).
 extension VirtualMachineRunnerTests {
     func engineMachine() async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
@@ -98,7 +99,43 @@ extension VirtualMachineRunnerTests {
         #expect(recorded.contains(.soundUnavailable(reason: "the Mac has no output device")))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aVirtualizationMachineHasNoSound() async throws {
+    // A macOS run's streams hold for the run, and the machine shows whether an agent drives (ADR-0144 point 9).
+    @Test(.timeLimit(.minutes(1))) func tellsAMacOSMachineOnVirtualizationWhetherAnAgentDrives() async throws {
+        var spec = spec
+        spec.boot = .macOS(MacOSBoot(hardwareModel: URL(filePath: "/hw"), auxiliaryStorage: URL(filePath: "/aux")))
+        spec.display = DisplaySpec(width: 1920, height: 1200)
+        spec.sound = SoundSettings(muted: false, microphone: true)
+        spec.frameworkSound = FrameworkSound(plays: true, records: false)
+        let (runner, machine, run, _) = try await runningMachine(spec)
+        #expect(machine.agentDrives == [false])
+
+        _ = try await runner.beginControl(ControlState(Self.lease))
+
+        #expect(machine.agentDrives == [false, true])
+        #expect(await runner.soundStatus()?.microphone == .heldForAgent)
+        try await runner.apply(.mute(true))
+        #expect(
+            await runner.soundStatus()?.thisRun == FrameworkSound(plays: true, records: false, source: false),
+            "a setting leaves the run's streams")
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A run that records from its start is news, unlike an engine machine's first idle.
+    @Test(.timeLimit(.minutes(1))) func aConnectedMicrophoneAtTheStartIsRecorded() async throws {
+        let (_, machine, run, coordinator) = try await engineMachine()
+        let connected = SoundReport(
+            settings: SoundSettings(muted: false, microphone: true),
+            thisRun: FrameworkSound(plays: true, records: true),
+            microphone: .connected)
+        machine.emit(.sound(connected))
+        machine.finish(with: .stopped)
+        await run.value
+
+        #expect(coordinator.events.contains(.microphone(.connected)))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aLinuxMachineOnVirtualizationHasNoSound() async throws {
         let (runner, machine, run, _) = try await runningMachine()
         #expect(machine.soundSettings.isEmpty)
         #expect(await runner.soundStatus() == nil)

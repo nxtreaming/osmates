@@ -88,12 +88,14 @@ public protocol RunningMachine: Sendable {
     // The real-time clock counts `offset` from the Mac's UTC clock from now on, and the machine keeps it as it keeps
     // what the guest sets (ADR-0065). Throws on an engine whose clock the host does not keep.
     func setRealTimeClock(_ offset: RealTimeClockOffset) async throws
-    // The person's sound settings (ADR-0099). Throws on an engine without sound.
+    // The person's sound settings (ADR-0099); a Virtualization machine keeps them for its next start, as its streams
+    // hold for the run (ADR-0144). Throws on a machine without sound.
     func setSound(_ settings: SoundSettings) async throws
     // Whether an agent's lease drives the machine, which keeps the Mac's microphone from the guest (ADR-0099), apart
-    // from the settings so that neither change undoes the other; nothing on an engine without sound.
+    // from the settings so that neither change undoes the other; a Virtualization machine only shows it. Nothing on a
+    // machine without sound.
     func setAgentDrives(_ drives: Bool) async
-    // Nil on an engine without sound.
+    // Nil on a machine without sound.
     func soundStatus() async -> SoundStatus?
     // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
     // or without the Mac's hardware HEVC encoder.

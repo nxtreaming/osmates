@@ -100,7 +100,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             checkShareFolder: { share, protected, others in
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
-            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo
+            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo,
+            sound: SoundHosts.framework()
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()

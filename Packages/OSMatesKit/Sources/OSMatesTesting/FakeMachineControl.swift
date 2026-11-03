@@ -30,6 +30,7 @@ public final class FakeMachineControl: MachineControl {
     private let unmounted = Mutex<String?>(nil)
     private let macSoundDevices = Mutex<(output: String, input: String)?>(nil)
     private let reportedSound = Mutex<SoundStatus?>(nil)
+    private let soundFailure = Mutex<ServiceError?>(nil)
     // The MCP tool call each screenshot was asked in, which `osmates mcp` sends with its requests (ADR-0098).
     private let tools = Mutex<[AuditToolCall?]>([])
     public let guest: FakeGuestAgent
@@ -763,9 +764,16 @@ public final class FakeMachineControl: MachineControl {
         set { reportedSound.withLock { $0 = newValue } }
     }
 
+    // What asking the worker for its sound throws, as when the worker does not answer.
+    public var soundStatusFailure: ServiceError? {
+        get { soundFailure.withLock { $0 } }
+        set { soundFailure.withLock { $0 = newValue } }
+    }
+
     // The sound the changes applied so far leave an engine machine that started quiet, on the Mac's devices the test
     // names (ADR-0099).
     public func soundStatus() async throws -> SoundStatus? {
+        if let failure = soundStatusFailure { throw failure }
         if let reported = reportedSoundStatus { return reported }
         let settings = appliedChanges.reduce(SoundSettings?.none) { $1.applied(to: $0) }
         var status = SoundStatus(settings: settings ?? .quiet)

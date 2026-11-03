@@ -14,8 +14,16 @@ public final class FakeEngine: VirtualMachineEngine {
     private let restoreFails = Mutex<(any Error)?>(nil)
     private let startFailure = Mutex<(error: any Error, staysRunning: Bool)?>(nil)
     private let saving = Mutex(MemorySaving.supported)
+    private let hasInput = Mutex(true)
 
     public init() {}
+
+    // Whether the Mac has a default input when new machines are made, which a run that records needs for its source
+    // (ADR-0144).
+    public var macHasInput: Bool {
+        get { hasInput.withLock { $0 } }
+        set { hasInput.withLock { $0 = newValue } }
+    }
 
     // Whether new machines save their memory, as Virtualization.framework says of a configuration (ADR-0064).
     public var memorySaving: MemorySaving {
@@ -159,6 +167,7 @@ public final class FakeEngine: VirtualMachineEngine {
         machine.restoredDisplay = restoredDisplay
         machine.restoreFailure = restoreFailure
         machine.setMemorySaving(memorySaving)
+        machine.buildSound(macHasInput: macHasInput)
         if holdsStarts {
             machine.holdStart()
         }
@@ -256,6 +265,7 @@ public final class FakeMachine: RunningMachine {
         var soundSettings: [SoundSettings] = []
         var agentDrives: [Bool] = []
         var soundStatus: SoundStatus?
+        var builtSound: FrameworkSound?
         var videos: [FakeVideoRecording] = []
         var videoRefusal: (any Error)?
         var holdsVideoStarts = false
@@ -1142,7 +1152,7 @@ extension FakeMachine {
     }
 
     public func setSound(_ settings: SoundSettings) async throws {
-        guard spec.boot.engine == .hypervisor else { throw SoundError.notOnThisEngine }
+        guard spec.takesSound else { throw SoundError.notOnThisMachine }
         state.withLock { $0.soundSettings.append(settings) }
     }
 
@@ -1153,10 +1163,22 @@ extension FakeMachine {
         }
     }
 
+    // The streams a run on Virtualization.framework gets, as the engine builds them (ADR-0144 point 8).
+    func buildSound(macHasInput: Bool) {
+        let built = spec.frameworkSound?.built { macHasInput }
+        state.withLock { $0.builtSound = built }
+    }
+
+    // A Virtualization machine's keeps the run's streams whatever the settings say since, as the framework's (ADR-0144).
     public func soundStatus() async -> SoundStatus? {
-        guard spec.boot.engine == .hypervisor else { return nil }
+        guard spec.takesSound else { return nil }
         return state.withLock { state in
-            state.soundStatus ?? SoundStatus(settings: state.soundSettings.last ?? spec.sound ?? .quiet)
+            if let status = state.soundStatus { return status }
+            let settings = state.soundSettings.last ?? spec.sound ?? .quiet
+            guard let thisRun = state.builtSound else { return SoundStatus(settings: settings) }
+            let microphone = thisRun.microphone(
+                setting: settings.microphone, agentDrives: state.agentDrives.last ?? false, access: .undetermined)
+            return SoundStatus(settings: settings, thisRun: thisRun, microphone: microphone, access: .undetermined)
         }
     }
 

@@ -4,7 +4,8 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// ADR-0099: mute and the microphone change at any time on the path of ADR-0079, live while the worker runs.
+// ADR-0099: mute and the microphone change at any time on the path of ADR-0079, live while the worker runs; on
+// Virtualization.framework from the next start (ADR-0144).
 extension VirtualMachineSupervisorTests {
     @Test func recordsAStoppedMachinesSound() async throws {
         let supervisor = makeSupervisor()
@@ -31,13 +32,29 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.info(of: "win").sound?.settings.microphone == true)
     }
 
-    @Test func refusesSoundOnAVirtualizationMachine() async throws {
+    @Test func refusesSoundOnALinuxMachineOnVirtualization() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        await #expect(throws: ServiceError.soundNotOnThisMachine(SoundError.notOnThisEngine.description)) {
+        await #expect(throws: ServiceError.soundNotOnThisMachine(SoundError.notOnThisMachine.description)) {
             _ = try await supervisor.change(.mute(true), of: "dev")
         }
         #expect(try await supervisor.info(of: "dev").sound == nil)
+    }
+
+    // A macOS creation's install and set-up boots have the device with silent streams; the person's machine plays from
+    // its first start (ADR-0144 points 1 and 3).
+    @Test func anInstallationsBootsAreSilent() async throws {
+        let supervisor = makeSupervisor()
+        let creation = Task { try await supervisor.createMachine(Self.macOSRequest) }
+        let id = try await launchedWorker()
+        let install = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await finishInstalling(id, in: supervisor)
+        let setUp = try await setUpMacOS(id, in: supervisor)
+        let machine = try await creation.value
+
+        #expect(install.spec.frameworkSound == .silent)
+        #expect(setUp.spec.frameworkSound == .silent)
+        #expect(machine.sound == .standard)
     }
 
     // Agents' clones and throwaway runs start muted, whatever the request says.

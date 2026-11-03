@@ -76,6 +76,16 @@ enum AgentSessionWords {
             suggestion: "vm_events says why the lease ended.")
     }
 
+    static func controlRefusedForMicrophone(_ machine: String) -> Explanation {
+        Explanation(
+            problem:
+                "“\(machine)” records from the Mac's microphone in this run, or in the run its saved memory resumes, so "
+                + "no agent may drive it.",
+            suggestion:
+                "Ask the person to turn its microphone off, then restart it, or start it from its disk if it is "
+                + "suspended; reading the screen, files and events still works.")
+    }
+
     static func notThisSessionsProcess(_ process: String) -> Explanation {
         Explanation(problem: "Process \(process) was not started by this session.")
     }

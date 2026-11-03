@@ -533,4 +533,24 @@ extension MachineConfigurationTests {
             #expect(throws: VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)) { try machine.validate() }
         }
     }
+
+    // config.json without sound is quiet on a macOS machine as on the engine, and Linux has none (ADR-0144).
+    @Test func aMacOSMachineWithoutSoundIsQuiet() throws {
+        var machine = configuration(system: .macOS)
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+        machine.display = DisplaySpec(width: 1920, height: 1080)
+        #expect(machine.takesSound && machine.sound == nil)
+        #expect(machine.spec(in: bundle).sound == .quiet)
+        #expect(machine.spec(in: bundle).frameworkSound == nil, "osmatesd chooses it at the launch")
+        machine.sound = .standard
+        #expect(machine.spec(in: bundle).sound == .standard)
+        try machine.validate()
+    }
+
+    @Test func aLinuxMachineOnVirtualizationHasNone() {
+        let linux = configuration()
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: linux.id)
+        #expect(!linux.takesSound)
+        #expect(linux.spec(in: bundle).sound == nil)
+    }
 }

@@ -256,6 +256,8 @@ public actor VirtualMachineSupervisor {
     private var growing: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
+    // Reverts that restore memory of a run that recorded the Mac's microphone, which no lease waits out (ADR-0144).
+    private var recordingRestores: Set<VirtualMachineID> = []
     // Creations whose install worker osmatesd ends, which no worker can rejoin meanwhile (ADR-0063).
     private var endingInstalls: Set<VirtualMachineID> = []
     // By machine, the bounds of the input calls forwarded to its worker and not answered yet, and those past their
@@ -768,13 +770,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         reservedPlaces[spec.id] = spec.name
         defer { releasePlace(of: spec.id) }
-        return try await launch(spec, installation: nil)
+        // A resume takes the streams its run was saved with, whatever the spec file says now (ADR-0144 point 8).
+        var savedSound: FrameworkSound?
+        if spec.savedState == .suspension, let folder = spec.suspension {
+            savedSound = suspensions?.held(at: SuspensionFiles(url: folder))?.suspension?.frameworkSound
+        }
+        return try await launch(spec, installation: nil, savedSound: savedSound)
     }
 
-    // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5).
+    // An outdated osmatesd launches no worker of the new bundle (ADR-0093 point 5). `savedSound` is what the run whose
+    // memory it restores played and recorded on Virtualization.framework (ADR-0144 point 8).
     private func launch(
         _ spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, lock: URL? = nil,
-        opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil
+        opensWindow: Bool = true, startNote: String? = nil, afterUpdate: AfterUpdate? = nil, savedFirst: String? = nil,
+        savedSound: FrameworkSound? = nil
     ) async throws -> VirtualMachineStatus {
         var spec = spec
         var startNote = startNote
@@ -810,6 +819,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             spec.rosetta = nil
             startNote = [startNote, rosettaAtStart.startNote].compactMap(\.self).joined(separator: " ")
         }
+        spec.frameworkSound = frameworkSound(of: spec, installation: installation, saved: savedSound)
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
@@ -831,6 +841,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.launchFailed(String(describing: error))
         }
         return records[spec.id]?.status ?? status
+    }
+
+    // A run's streams on Virtualization.framework, decided after the launch's last wait in the turn that makes its
+    // record, so that a lease taken meanwhile counts and none taken after does; whatever a spec file says is replaced
+    // (ADR-0144 point 3).
+    private func frameworkSound(
+        of spec: VirtualMachineSpec, installation: MachineAssignment.Installation?, saved: FrameworkSound?
+    ) -> FrameworkSound? {
+        guard spec.takesSound, spec.boot.engine == .virtualization else { return nil }
+        if installation != nil { return .silent }
+        if let saved { return saved }
+        expireLeases()
+        return FrameworkSound(spec.sound ?? .quiet, leased: leases.lease(of: spec.id) != nil)
     }
 
     // An ephemeral machine's stop is forced once it outlasts ADR-0049's old bound (ADR-0060). One with a workspace
@@ -1260,17 +1283,21 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.forwards = try? await answered(by: id, call: "the forwards", within: quick) {
                 try await control.forwards()
             }
-            if record.spec.boot.engine == .hypervisor {
+            if record.spec.takesSound {
                 let status = try? await answered(by: id, call: "the sound", within: quick) {
                     try await control.soundStatus()
                 }
-                info.sound = status ?? SoundStatus(settings: record.spec.sound ?? .quiet)
+                info.sound =
+                    status
+                    ?? Self.sound(
+                        record.spec.sound ?? .quiet, thisRun: record.spec.frameworkSound,
+                        agentDrives: leases.lease(of: id).map { !$0.isPaused } ?? false)
             }
         } else if let configuration {
             info.clipboard = Self.clipboard(configuration.clipboard, unavailable: "The machine is not running.")
         }
-        if info.sound == nil, let configuration, configuration.engine == .hypervisor {
-            info.sound = SoundStatus(settings: configuration.sound ?? .quiet)
+        if info.sound == nil, let configuration, configuration.takesSound {
+            info.sound = Self.sound(configuration.sound ?? .quiet, thisRun: info.status.suspension?.frameworkSound)
         }
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
@@ -1292,6 +1319,16 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
         }
         return info
+    }
+
+    // A run's streams with today's settings, while its worker does not answer or as a suspension saved them, which
+    // the resume takes (ADR-0144 points 8 and 9).
+    private static func sound(_ settings: SoundSettings, thisRun: FrameworkSound?, agentDrives: Bool = false)
+        -> SoundStatus
+    {
+        guard let thisRun else { return SoundStatus(settings: settings) }
+        let microphone = thisRun.microphone(setting: settings.microphone, agentDrives: agentDrives, access: nil)
+        return SoundStatus(settings: settings, thisRun: thisRun, microphone: microphone)
     }
 
     // A spec file's run asked for Rosetta whether or not it got it; the Mac's answer is the start's while it runs, and
@@ -1533,6 +1570,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
+        // A spec file's machine on Virtualization.framework has no config.json for its next start (ADR-0144 point 4).
+        if configuration == nil, current.boot.engine == .virtualization {
+            switch change {
+            case .mute, .microphone: throw ServiceError.soundNotOnThisMachine(SoundError.takenFromSpecFile.description)
+            default: break
+            }
+        }
         if case .share(let share) = change {
             try library.checkShares([share])
         }
@@ -1548,8 +1592,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .whileStopped, .anyTime:
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
-                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, mute, "
-                        + "microphone and whether it keeps the Mac awake.")
+                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, an engine "
+                        + "machine's mute and microphone, and whether it keeps the Mac awake.")
             }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
@@ -3227,8 +3271,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             snapshotName: drivers.snapshot.name)
     }
 
-    // A suspended machine resumes as it was saved: its seed stays, and its network, tools share and Rosetta as the save
-    // had them (ADR-0064, ADR-0093 point 13, ADR-0134).
+    // A suspended machine resumes as it was saved: its seed stays, and its network, tools share, Rosetta and sound as the
+    // save had them (ADR-0064, ADR-0093 point 13, ADR-0134, ADR-0144 point 8).
     private func start(
         _ machine: MachineConfiguration, _ plan: StartPlan, options: StartOptions, marked: AfterUpdate?,
         savedFirst: String?, drivers: WindowsDriverPass?
@@ -3260,7 +3304,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return try await launch(
                 spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
                 startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked,
-                savedFirst: savedFirst)
+                savedFirst: savedFirst, savedSound: suspension.frameworkSound)
         }
     }
 
@@ -3452,12 +3496,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }
             holdForSnapshot(machine.id, true)
             defer { holdForSnapshot(machine.id, false) }
-            // Memory of a run without the network device is restored without it (ADR-0078), and with the tools share
-            // the run had (ADR-0093).
+            // Memory of a run without the network device is restored without it (ADR-0078), and with the tools share,
+            // Rosetta and sound the run had (ADR-0093, ADR-0134, ADR-0144).
             snapshot.withoutNetwork =
                 includingMemory && records[machine.id]?.spec.network == nil && machine.network != nil
             snapshot.guestTools = includingMemory ? records[machine.id]?.spec.guestTools : nil
             snapshot.rosetta = includingMemory ? records[machine.id]?.spec.rosetta : nil
+            snapshot.frameworkSound = includingMemory ? records[machine.id]?.spec.frameworkSound : nil
             do {
                 snapshot.isCrashConsistent = try await !control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -3481,6 +3526,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     snapshot.withoutNetwork = suspension.withoutNetwork && machine.network != nil
                     snapshot.guestTools = suspension.guestTools
                     snapshot.rosetta = suspension.rosetta
+                    snapshot.frameworkSound = suspension.frameworkSound
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
                     snapshot.isCrashConsistent = held.suspension?.flushed != true
@@ -3585,7 +3631,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let saved: (before: SnapshotRecord?, notBecause: String?)
         let reverted: MachineConfiguration
         let run: StartOptions?
-        let memoryLeftOut: String?
+        let memoryLeftOut: (notice: String, note: String)?
         do {
             saved = try await saveBeforeRevert(
                 machine, to: target, undoing: session?.clientName, forGuest: answering != nil)
@@ -3596,17 +3642,22 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     await markSessionEnded(session.session, on: [machine.id])
                 }
             }
-            // Memory with Rosetta's share does not restore without it: the reverted disk starts instead, as when memory
-            // does not load (ADR-0134), and the revert's notice says so (ADR-0131 point 11).
-            memoryLeftOut =
-                target.includesMemory && target.rosetta == true && rosettaAvailability() != .installed
-                ? "it has Rosetta, which this Mac doesn't have now" : nil
-            (reverted, run) = try await revertFiles(of: machine, to: target, bootedBecause: memoryLeftOut)
+            // Memory with Rosetta's share does not restore without it, nor memory that records the Mac's microphone
+            // under an agent's lease or for a program once the microphone is off: the reverted disk starts instead, as
+            // when memory does not load (ADR-0134, ADR-0144 point 8), and the revert's notice says so (ADR-0131 point
+            // 11).
+            memoryLeftOut = memoryNotRestored(of: target, on: machine, forGuest: answering != nil)
+            if target.includesMemory, memoryLeftOut == nil, target.frameworkSound?.records == true {
+                recordingRestores.insert(machine.id)
+            }
+            (reverted, run) = try await revertFiles(of: machine, to: target, bootedBecause: memoryLeftOut?.notice)
         } catch {
             reverting.remove(machine.id)
+            recordingRestores.remove(machine.id)
             await library.endRevert(to: target)
             throw error
         }
+        defer { recordingRestores.remove(machine.id) }
         reverting.remove(machine.id)
         await library.endRevert(to: target)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
@@ -3626,11 +3677,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var spec = library.spec(for: reverted)
         let status: VirtualMachineStatus
         let lock = library.machineLock(of: machine.id)
-        if memoryLeftOut != nil {
+        if let memoryLeftOut {
             status = try await coldStart(
                 reverted, options: run ?? StartOptions(),
-                startNote:
-                    "Started from \(target.name)'s disk: its memory has Rosetta, which this Mac doesn't have now.")
+                startNote: "Started from \(target.name)'s disk: \(memoryLeftOut.note).")
         } else if target.includesMemory {
             spec.savedState = .snapshot(library.savedState(of: target, of: machine))
             if target.withoutNetwork {
@@ -3642,7 +3692,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 await resetAnswerInRun(of: reverted)
             }
             spec.rosetta = target.rosetta
-            status = try await launch(spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true)
+            status = try await launch(
+                spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true,
+                savedSound: target.frameworkSound)
         } else if let run {
             status = try await coldStart(reverted, options: run)
         } else {
@@ -3650,6 +3702,26 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 id: machine.id, name: machine.name, state: .stopped, display: reverted.display)
         }
         return RevertResult(status: status, savedBefore: saved.before, notSavedBecause: saved.notBecause)
+    }
+
+    // The revert's notice to the guest, and the start's note. Memory that records the Mac's microphone does not come
+    // back under an agent's lease, nor through a program in the guest once the person turned the microphone off.
+    private func memoryNotRestored(of target: SnapshotRecord, on machine: MachineConfiguration, forGuest: Bool) -> (
+        notice: String, note: String
+    )? {
+        guard target.includesMemory else { return nil }
+        let recording = target.frameworkSound?.records == true
+        let reason: String
+        if target.rosetta == true, rosettaAvailability() != .installed {
+            reason = "has Rosetta, which this Mac doesn't have now"
+        } else if recording, currentLease(of: machine.id) != nil {
+            reason = "records the Mac's microphone, which no run does while an agent's session holds the machine"
+        } else if recording, forGuest, machine.sound?.microphone != true {
+            reason = "records the Mac's microphone, which is off now, and a program's revert does not turn it back on"
+        } else {
+            return nil
+        }
+        return ("it " + reason, "its memory " + reason)
     }
 
     // A machine that is starting is waited for, one that shuts down is stopped first, and one the host holds is
@@ -4346,6 +4418,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 status.workerProcessIdentifier = worker
             }
             records[spec.id]?.control = control
+            takeBuiltSound(spec.frameworkSound, of: spec.id)
             await adoptControl(of: assignment)
             // A rejoin that found no network to make has none; this one makes it (ADR-0078).
             if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
@@ -4488,6 +4561,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if report.endsWorker {
             records[id]?.endingWorker = report.worker
         }
+        takeBuiltSound(report.frameworkSound, of: id)
         var failure: ServiceError?
         if report.state == .failed, let cause = report.startFailure {
             if cause == .machineLimit, waitsAgain(id, after: record) {
@@ -4548,6 +4622,13 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             discardingUpdatesMemory.insert(id)
             Task { await discardUpdatesMemory(id, saved: marked, because: failure) }
         }
+    }
+
+    // The source the worker could build beside osmatesd's choice, which a memory snapshot of the run keeps (ADR-0144
+    // point 8).
+    private func takeBuiltSound(_ built: FrameworkSound?, of id: VirtualMachineID) {
+        guard let source = built?.source else { return }
+        records[id]?.spec.frameworkSound?.source = source
     }
 
     private func discardUpdatesMemory(_ id: VirtualMachineID, saved marked: AfterUpdate, because failure: String) async
@@ -4728,7 +4809,8 @@ extension VirtualMachineSupervisor {
 
     // Takes or renews the machine's lease for an agent's session, waiting up to `wait` for another session's to end.
     // A session's first lease of a library machine starts with a snapshot of its disks, which nothing changes before
-    // it is taken; a lease that starts within 30 seconds of the person's input in the window starts paused.
+    // it is taken; a lease that starts within 30 seconds of the person's input in the window starts paused. None is
+    // taken or renewed while the machine's run records the Mac's microphone, or its saved memory would (ADR-0144).
     public func takeControl(
         of id: VirtualMachineID, for holder: LeaseHolder, minutes: Int? = nil, waiting wait: Duration = .zero,
         takingSnapshot: Bool = true
@@ -4742,7 +4824,11 @@ extension VirtualMachineSupervisor {
             if let start = leaseStarts[id] {
                 _ = try? await start.value
             }
+            let suspendedRecording = await recordingSuspension(of: id)
             expireLeases()
+            if let refused = recordingMachine(id, suspended: suspendedRecording) {
+                throw ServiceError.controlRefusedForMicrophone(machine: refused)
+            }
             let acquisition: LeaseBook.Acquisition
             do {
                 acquisition = try leases.acquire(id, by: holder, minutes: minutes, at: .now)
@@ -4775,6 +4861,32 @@ extension VirtualMachineSupervisor {
                 return try await start.value
             }
         }
+    }
+
+    // The name of a machine whose run records the Mac's microphone, or which restores memory that does: its record's,
+    // or the suspended machine's that `suspended` names.
+    private func recordingMachine(_ id: VirtualMachineID, suspended: String?) -> String? {
+        if recordingRestores.contains(id) { return name(of: id) }
+        if let record = records[id], !record.status.state.isFinal {
+            return record.spec.frameworkSound?.records == true ? record.status.name : nil
+        }
+        return suspended
+    }
+
+    // The name of a stopped machine whose suspension resumes a run that records the Mac's microphone: a library
+    // machine's, or a spec file's while osmatesd keeps its record.
+    private func recordingSuspension(of id: VirtualMachineID) async -> String? {
+        guard !isActive(id) else { return nil }
+        if let machine = await library.machine(id: id) {
+            guard machine.takesSound, machine.engine == .virtualization,
+                await library.suspension(of: machine)?.suspension?.frameworkSound?.records == true
+            else { return nil }
+            return machine.name
+        }
+        guard let record = records[id], let place = suspensionPlace(ofEnded: id),
+            suspensions?.held(at: place)?.suspension?.frameworkSound?.records == true
+        else { return nil }
+        return record.status.name
     }
 
     // A lease that ends or is paused while it starts does not act (ADR-0074 point 15).

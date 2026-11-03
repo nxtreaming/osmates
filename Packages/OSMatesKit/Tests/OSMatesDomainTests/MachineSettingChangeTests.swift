@@ -315,4 +315,22 @@ import Testing
         firmware.guestSystem = .linux
         #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: firmware) }
     }
+
+    // From the next start (ADR-0144).
+    @Test func muteAndMicrophoneValidateForMacOSOnVirtualization() throws {
+        var machine = Self.machine(.macOS)
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        let spec = Self.spec(of: machine)
+        for change in [MachineSettingChange.mute(false), .microphone(true)] {
+            try change.validate(for: spec)
+            change.apply(to: &machine)
+        }
+        #expect(machine.sound == SoundSettings(muted: false, microphone: true))
+    }
+
+    @Test func theyAreRefusedForLinuxOnVirtualization() {
+        let spec = Self.spec(of: Self.machine(.linux))
+        #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.mute(false).validate(for: spec) }
+        #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
+    }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 // The errors whose reason may be the guest agent's keep it as one guest piece, and their remedy outside (ADR-0102).
@@ -214,6 +215,23 @@ import Testing
         let unreachable = ServiceError.serviceUnreachable("Couldn't communicate with a helper application.")
         #expect(unreachable.explanation.kind == .failed && unreachable.explanation.actions.isEmpty)
         #expect(unreachable.explanation.problem.quotesGuest, "the transport's words are of unknown origin")
+    }
+
+    // Only the person turns a machine's microphone off; the refusal stays until the run that records ends, and a
+    // suspended machine's until its memory is discarded (ADR-0144).
+    @Test func controlRefusedForMicrophoneSaysWhoCanChangeIt() {
+        let explanation = ServiceError.controlRefusedForMicrophone(machine: "mac").explanation
+
+        #expect(explanation.code == "controlRefusedForMicrophone" && explanation.kind == .failed)
+        #expect(
+            explanation.problem.description
+                == "“mac” records from the Mac's microphone in this run, or in the run its saved memory resumes, so "
+                + "no agent may drive it.")
+        #expect(
+            explanation.suggestion
+                == "Ask the person to turn its microphone off, then restart it, or start it from its disk if it is "
+                + "suspended; reading the screen, files and events still works.")
+        #expect(ServiceErrorSamples.isAgentSessionOnly(.controlRefusedForMicrophone(machine: "mac")))
     }
 
     // An adapter's error that stands for a service error is explained as that case.

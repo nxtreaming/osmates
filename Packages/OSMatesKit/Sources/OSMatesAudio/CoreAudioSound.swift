@@ -6,6 +6,11 @@ import OSMatesDomain
 public struct CoreAudioSound: Sendable {
     public init() {}
 
+    // Read without opening it, which a Virtualization machine's input stream records (ADR-0144).
+    public static var hasDefaultInput: Bool {
+        DefaultDevices.device(.input) != nil
+    }
+
     public func startOutput(problem: @escaping @Sendable (String) -> Void) throws -> CoreAudioOutput {
         try CoreAudioOutput(problem: problem)
     }

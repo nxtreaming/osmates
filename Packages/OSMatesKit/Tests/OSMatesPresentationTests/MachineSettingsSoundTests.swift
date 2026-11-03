@@ -35,7 +35,7 @@ extension MachineWindowModelTests {
     // The window's Mute and Microphone go through osmatesd, which refuses them on Virtualization.framework.
     @Test func sendsMuteAndMicrophoneThroughOsmatesd() async throws {
         let (model, machine, run) = try await running()
-        let refusal = ServiceError.soundNotOnThisMachine(SoundError.notOnThisEngine.description)
+        let refusal = ServiceError.soundNotOnThisMachine(SoundError.notOnThisMachine.description)
         await #expect(throws: refusal) { try await model.setMuted(false) }
         await #expect(throws: refusal) { try await model.setMicrophone(true) }
         #expect(control.appliedChanges.isEmpty)

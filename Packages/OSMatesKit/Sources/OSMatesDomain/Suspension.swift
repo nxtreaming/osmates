@@ -18,10 +18,13 @@ public struct Suspension: Codable, Hashable, Sendable {
     // Whether a Linux machine's run had Rosetta's share, which its resume has too whatever the setting says; nil had
     // none (ADR-0134).
     public var rosetta: Bool?
+    // What a run on Virtualization.framework played and recorded, which its resume has too whatever the settings say:
+    // the framework restores no other sink or source (ADR-0144 point 8).
+    public var frameworkSound: FrameworkSound?
 
     public init(
         savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
-        guestTools: Bool? = nil, rosetta: Bool? = nil
+        guestTools: Bool? = nil, rosetta: Bool? = nil, frameworkSound: FrameworkSound? = nil
     ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
@@ -31,6 +34,7 @@ public struct Suspension: Codable, Hashable, Sendable {
         self.withoutNetwork = withoutNetwork
         self.guestTools = guestTools
         self.rosetta = rosetta
+        self.frameworkSound = frameworkSound
     }
 
     // "saved 2026-10-26T09:12:40Z, 5.2 GB, its disks flushed"

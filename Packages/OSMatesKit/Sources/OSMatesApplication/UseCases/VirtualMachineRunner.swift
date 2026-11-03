@@ -402,6 +402,9 @@ public actor VirtualMachineRunner {
     // `startedProcessKept` or the machine stops (ADR-0071).
     private var startedProcesses: [String: StartedProcess] = [:]
     private(set) var assignment: MachineAssignment?
+    // The sound streams the engine built for this run, its source included, which a suspend saves and osmatesd hears
+    // with each report, so that a restore builds that set again (ADR-0144 point 8).
+    private(set) var builtSound: FrameworkSound?
     // Reported again to a restarted supervisor on rejoin().
     private(set) var state = VirtualMachineState.starting
     private var isRejoining = false
@@ -539,6 +542,9 @@ public actor VirtualMachineRunner {
         do {
             let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
             self.machine = machine
+            if assignment.spec.frameworkSound != nil {
+                builtSound = await machine.soundStatus()?.thisRun
+            }
             // A restored guest runs before `restore` returns, and may capture at once (ADR-0099 point 10).
             await noteSoundControl()
             guard !isPoweredOff else { return await report(.stopped, detail: forcedOff) }
@@ -796,6 +802,9 @@ public actor VirtualMachineRunner {
             current.installation = installation
             current.control = control?.lease
             current.keptForThePerson = keptForThePerson
+            if let builtSound {
+                current.spec.frameworkSound = builtSound
+            }
             do {
                 let sent = state
                 var renewed = try await coordinator.rejoin(current, state: sent, worker: worker, control: self)
@@ -1264,7 +1273,8 @@ public actor VirtualMachineRunner {
         try? await coordinator.report(
             WorkerReport(
                 state, detail: detail, pauseReason: pauseReason, shutdownWait: wait, startFailure: startFailure,
-                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension),
+                worker: worker, endsWorker: endsWorker, restoreFailure: restoreFailure, suspension: suspension,
+                frameworkSound: builtSound),
             for: id)
     }
 

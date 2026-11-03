@@ -39,7 +39,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // The disc an imported Windows or Linux machine carries while `guestTools` is on, last of its disks: an optical
     // disc on the engine, a read-only disk on Virtualization.framework (ADR-0117, ADR-0147).
     public var guestToolsDisc: URL?
-    // The engine's only; a spec file may leave it out, which is muted with the microphone off (ADR-0099).
+    // An engine or a macOS machine's; a spec file may leave it out, which is muted with the microphone off (ADR-0099,
+    // ADR-0144).
     public var sound: SoundSettings?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
     public var keepsMacAwake: Bool?
@@ -55,6 +56,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // Rosetta for Linux's share, for a Linux guest of Virtualization.framework; a spec file may leave it out, which is
     // none (ADR-0134).
     public var rosetta: Bool?
+    // What a run on Virtualization.framework plays and records: osmatesd writes it at each launch, and it holds for the
+    // run (ADR-0144).
+    public var frameworkSound: FrameworkSound?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -84,7 +88,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         guestKeyboards: [String]? = nil,
         basicDisplay: Bool? = nil,
         windowsDriverPass: WindowsDriverPass? = nil,
-        rosetta: Bool? = nil
+        rosetta: Bool? = nil,
+        frameworkSound: FrameworkSound? = nil
     ) {
         self.id = id
         self.name = name
@@ -114,6 +119,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.basicDisplay = basicDisplay
         self.windowsDriverPass = windowsDriverPass
         self.rosetta = rosetta
+        self.frameworkSound = frameworkSound
     }
 
     public func validate() throws {
@@ -185,8 +191,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
                 throw VirtualMachineSpecError.invalidForwards(error)
             }
         }
-        if sound != nil, boot.engine != .hypervisor {
-            throw VirtualMachineSpecError.invalidSound(.notOnThisEngine)
+        if sound != nil, !takesSound {
+            throw VirtualMachineSpecError.invalidSound(.notOnThisMachine)
         }
         if rosetta == true, !takesRosetta {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
@@ -246,6 +252,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         case .uefi: guestSystem == .linux
         case .macOS, .firmware: false
         }
+    }
+
+    public var takesSound: Bool {
+        boot.engine.takesSound(system)
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024

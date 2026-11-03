@@ -10,7 +10,8 @@ public enum ServiceErrorSamples {
     public static func isAgentSessionOnly(_ error: ServiceError) -> Bool {
         switch error {
         case .notPermitted, .approvalPending, .approvalRefused, .approvalExpired, .controlHeld,
-            .controlPausedByPerson, .controlEnded, .notThisSessionsProcess, .notThisSessionsJob:
+            .controlPausedByPerson, .controlEnded, .controlRefusedForMicrophone, .notThisSessionsProcess,
+            .notThisSessionsJob:
             true
         default:
             false
@@ -102,7 +103,11 @@ public enum ServiceErrorSamples {
         case .clipboardWithheld: [.clipboardWithheld("text copied on the Mac")]
         case .clipboardNotOnThisGuest: [.clipboardNotOnThisGuest("macOS guests share no clipboard with the Mac yet.")]
         case .shortcutsNotOnThisGuest: [.shortcutsNotOnThisGuest("macOS machines have no keyboard shortcut style.")]
-        case .soundNotOnThisMachine: [.soundNotOnThisMachine(SoundError.notOnThisEngine.description)]
+        case .soundNotOnThisMachine:
+            [
+                .soundNotOnThisMachine(SoundError.notOnThisMachine.description),
+                .soundNotOnThisMachine(SoundError.takenFromSpecFile.description),
+            ]
         case .videoRefused: [.videoRefused("This Mac has no hardware HEVC encoder, which a recording's video needs.")]
         case .invalidShare: [.invalidShare("The folder is OSMates' own.")]
         case .shareUnavailable: [.shareUnavailable("the folder is gone")]
@@ -228,6 +233,7 @@ public enum ServiceErrorSamples {
                 .controlEnded(machine: machine, interruptedInput: true),
                 .controlEnded(machine: machine, interruptedInput: false),
             ]
+        case .controlRefusedForMicrophone: [.controlRefusedForMicrophone(machine: machine)]
         case .notThisSessionsProcess: [.notThisSessionsProcess("17")]
         case .notThisSessionsJob: [.notThisSessionsJob(job.description)]
         case .invalidForward: [.invalidForward("Port 0 is not a port.")]
