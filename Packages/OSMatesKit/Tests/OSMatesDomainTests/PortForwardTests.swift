@@ -56,7 +56,7 @@ import Testing
         #expect(throws: PortForwardError.invalidPort("70000")) { try PortForward(parsing: "70000") }
         for text in [
             "8080:80/sctp", ":80", "8080:[::1:80", "8080:::1:80", "[::1]:80", "8080:[1.2.3.4]:80", "abc",
-            "8080:example:80", "",
+            "8080:example:80", "", "+8080:80", "8080:-0",
         ] {
             #expect(throws: PortForwardError.malformed(text)) { try PortForward(parsing: text) }
         }
@@ -98,6 +98,10 @@ import Testing
         #expect(try PortForward.Key(parsing: "8080/tcp").description == "8080")
         #expect(throws: PortForwardError.malformedKey("x")) { try PortForward.Key(parsing: "x") }
         #expect(throws: PortForwardError.invalidPort("0")) { try PortForward.Key(parsing: "0") }
+        #expect(throws: PortForwardError.invalidPort("70000")) { try PortForward.Key(parsing: "70000") }
+        for text in ["+8080", "-0", "+15353/udp", ""] {
+            #expect(throws: PortForwardError.malformedKey(text)) { try PortForward.Key(parsing: text) }
+        }
     }
 
     // config.json and spec files carry {transport, hostPort, guest, guestPort}, guest as one string.

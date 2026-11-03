@@ -38,7 +38,10 @@ import Testing
     @Test func refusesMalformedLists() throws {
         // A tag with a region names no keyboard: its region's keyboard can differ from the language's default.
         let regions = [["fr-FR"], ["en-GB"], ["de-CH"]]
-        let languages = [["0000:0000040C"], ["\u{FF10}\u{FF14}\u{FF10}\u{FF19}:0000040C"], ["1000:0000040C"]]
+        let languages = [
+            ["0000:0000040C"], ["\u{FF10}\u{FF14}\u{FF10}\u{FF19}:0000040C"], ["1000:0000040C"], ["+409:0000040C"],
+            ["-409:0000040C"],
+        ]
         for entries in [[""], ["0409:"], ["409:0000040C"], ["1234567"], ["fr_FR!"], ["zz-ZZ"], ["zz"]] + regions
             + languages
         {

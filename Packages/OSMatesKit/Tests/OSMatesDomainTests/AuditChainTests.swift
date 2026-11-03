@@ -159,6 +159,17 @@ import Testing
         #expect(verification.head?.file == trail.files[2].name)
     }
 
+    @Test func readsSeqsOfNamesAndHeadsAsDigitsOnly() {
+        let name = AuditFile.name(first: 42, at: Self.now)
+        let hash = String(repeating: "a", count: 64)
+        #expect(AuditFile.firstSeq(of: name) == 42)
+        #expect(AuditFile.firstSeq(of: "+" + name.dropFirst()) == nil)
+        #expect(AuditHead(message: "audit head 42 \(hash) \(name)", source: .osmatesd)?.seq == 42)
+        for seq in ["+42", "-0"] {
+            #expect(AuditHead(message: "audit head \(seq) \(hash) \(name)", source: .osmatesd) == nil, "\(seq)")
+        }
+    }
+
     @Test func comparesEveryHeadOsmatesdLogged() throws {
         let heads = [3, 9, 20].map { seq in
             AuditHead(

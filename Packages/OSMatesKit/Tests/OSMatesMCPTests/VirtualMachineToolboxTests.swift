@@ -652,10 +652,13 @@ import Testing
     @Test func refusesAModeThatIsNotOctal() async throws {
         try await startMachine()
 
-        let result = try await harness.callTool(
-            "vm_write_file", ["vm": "alpine", "path": "/x", "content": "", "mode": "rwx"])
+        for mode in ["rwx", "+644", "-0", "+0644", "0o644", "10000"] {
+            let result = try await harness.callTool(
+                "vm_write_file", ["vm": "alpine", "path": "/x", "content": "", "mode": .string(mode)])
 
-        #expect(result["isError"] == true)
+            #expect(result["isError"] == true, "\(mode)")
+            #expect(text(result).contains("mode must be octal permissions"), "\(mode)")
+        }
         #expect(control.guest[file: "/x"] == nil)
     }
 

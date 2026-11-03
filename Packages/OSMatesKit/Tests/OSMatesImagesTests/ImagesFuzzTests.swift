@@ -68,6 +68,12 @@ enum ImagesFuzzTargets {
 
 // The files of one input, written to a folder of the process's own and read back as a client hands them.
 enum FuzzFiles {
+    // Where `text` first ends in `bytes`, as an offset in a region that starts at `start`.
+    static func offset(after text: String, in bytes: [UInt8], region start: Int = 0) -> Int {
+        guard let range = Data(bytes).range(of: Data(text.utf8)) else { fatalError("no \(text) in a fixture") }
+        return range.upperBound - start
+    }
+
     static let folder: URL = {
         let folder = FileManager.default.temporaryDirectory.appending(
             path: "osmates-import-fuzz-\(getpid())", directoryHint: .isDirectory)
@@ -190,14 +196,18 @@ enum VMDKFuzz {
         return program.bytes
     }
 
-    // Each layout whole; a grain size of 7; a directory entry past the file.
+    // Each layout whole; a grain size of 7; a directory entry past the file; a CID and an extent's size with a sign.
     static var seeds: [FuzzSeed] {
-        [
+        let descriptor = built[0].files["disk.vmdk"] ?? []
+        let cid = FuzzFiles.offset(after: "\nCID=", in: descriptor, region: 512)
+        let sectors = FuzzFiles.offset(after: "\nRW ", in: descriptor, region: 512)
+        return [
             FuzzSeed("sparse", program(built: 0, [])),
             FuzzSeed("stream-footer", program(built: 1, [])),
             FuzzSeed("delta", program(built: 2, [])),
             FuzzSeed("grain-size", program(built: 0, [(0, 20, [7])])),
             FuzzSeed("directory", program(built: 0, [(2, 0, [0xFF, 0xFF, 0xFF, 0x7F])])),
+            FuzzSeed("signed-numbers", program(built: 0, [(1, cid, Array("+".utf8)), (1, sectors, Array("-".utf8))])),
         ]
     }
 }
@@ -265,11 +275,15 @@ enum ExpandingDiskFuzz {
     }
 
     static var seeds: [FuzzSeed] {
-        [
+        let xml = built[1].files["W.hdd/DiskDescriptor.xml"] ?? []
+        let size = FuzzFiles.offset(after: "<Disk_size>", in: xml)
+        let block = FuzzFiles.offset(after: "<Blocksize>", in: xml)
+        return [
             FuzzSeed("alone", program(built: 0, [])),
             FuzzSeed("chain-xml", program(built: 1, [])),
             FuzzSeed("chain-top", program(built: 2, [])),
             FuzzSeed("open", program(built: 0, [(0, 44, [0x59, 0x6E, 0x6F, 0x74])])),
+            FuzzSeed("chain-xml-signed", program(built: 1, [(0, size, Array("+".utf8)), (0, block, Array("+".utf8))])),
         ]
     }
 }
@@ -380,7 +394,10 @@ enum MachineBundleFuzz {
     }
 
     static var seeds: [FuzzSeed] {
-        [
+        let other = built[8].files["L.vmx"] ?? []
+        let memory = FuzzFiles.offset(after: "memsize = \"", in: other)
+        let address = FuzzFiles.offset(after: "ethernet0.address = \"", in: other)
+        return [
             FuzzSeed("vmx", program(built: 0, [])),
             FuzzSeed("vmx-encrypted", program(built: 1, [])),
             FuzzSeed("plist-xml", program(built: 2, [])),
@@ -395,6 +412,7 @@ enum MachineBundleFuzz {
             FuzzSeed("layer-beside-raw", program(built: 11, [])),
             FuzzSeed("asif-from-settings", program(built: 12, [])),
             FuzzSeed("loose-other-disks", program(built: 13, [])),
+            FuzzSeed("vmx-signed-numbers", program(built: 8, [(memory, Array("+".utf8)), (address, Array("+".utf8))])),
         ]
     }
 }

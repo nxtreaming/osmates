@@ -41,6 +41,11 @@ import Testing
         }
     }
 
+    @Test(arguments: ["192.168.205.0", "192.168.205.0/", "192.168.205.0/+24", "192.168.205.0/-0", "192.168.205.0/x"])
+    func refusesASubnetWithoutDigitsAfterItsSlash(_ text: String) {
+        #expect(IPv4Subnet(text) == nil)
+    }
+
     @Test(arguments: [7, 31, 32])
     func rejectsUnsupportedPrefixLengths(_ length: Int) {
         let subnet = IPv4Subnet(address: IPv4Address(0), prefixLength: length)

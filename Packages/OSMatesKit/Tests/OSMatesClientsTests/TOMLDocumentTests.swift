@@ -145,6 +145,11 @@ import Testing
         #expect(removed == "[mcp_servers.linear]\ncommand = \"npx\"\n")
     }
 
+    @Test func readsAnEscapeOnlyFromHexDigits() throws {
+        let text = "[mcp_servers.osmates]\n" + #"command = "\u0041\u+041\u-000\U0001F600\U+001F600""# + "\n"
+        #expect(try TOMLDocument(text).entry(at: path) == .object([("command", .string("A\u{1F600}"))]))
+    }
+
     @Test func matchesQuotedHeaderKeys() throws {
         let text = "[ mcp_servers . \"osmates\" ]\ncommand = \"x\"\n"
         #expect(try TOMLDocument(text).entry(at: path) == .object([("command", .string("x"))]))

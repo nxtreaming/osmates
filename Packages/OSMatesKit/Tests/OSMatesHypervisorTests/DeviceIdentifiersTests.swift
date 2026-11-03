@@ -94,7 +94,7 @@ import Testing
         #expect(Self.string(descriptor[15], of: port) == "OSMates Serial Port")
         for text in [
             "", "1209", "1209:5", "1209:00005", "12g9:0005", "1209:0005:0001", " 1209:0005", "+209:0005",
-            "1209:000\u{FF15}", "1209:0\u{FF15}",
+            "1209:-000", "1209:000\u{FF15}", "1209:0\u{FF15}",
         ] {
             #expect(USBDeviceID(text) == nil, "\(text)")
         }

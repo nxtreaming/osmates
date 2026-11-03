@@ -175,6 +175,16 @@ import Testing
         field[11] = 0x00
         #expect(try TarReader.octal(field, 0, 12) == 1 << 24)
     }
+
+    @Test func readsOctalDigitsAloneInANumberField() throws {
+        #expect(try TarReader.octal(Data("00000001750\0".utf8), 0, 12) == 0o1750)
+        #expect(try TarReader.octal(Data(count: 12), 0, 12) == 0)
+        for text in ["+0000001750\0", "-0000000000\0", "+17 ", "00000001790\0"] {
+            #expect(throws: ImageError.invalidArchive("bad number field at 0"), "\(text)") {
+                try TarReader.octal(Data(text.utf8), 0, text.utf8.count)
+            }
+        }
+    }
 }
 
 extension String {

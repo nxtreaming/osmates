@@ -177,7 +177,9 @@ import Testing
         #expect(throws: Line.Problem.self) {
             try Line.drag(Self.vm, points: [1, 2, 3], holding: nil, input: Line.Input())
         }
-        #expect(throws: Line.Problem.self) { try Line.resize(Self.vm, size: "1280", scale: nil) }
+        for size in ["1280", "+1280x800", "1280x-0", "1280x+800"] {
+            #expect(throws: Line.Problem.self, "\(size)") { try Line.resize(Self.vm, size: size, scale: nil) }
+        }
         #expect(throws: Line.Problem.self) {
             try Line.screenshot(Self.vm, region: [1, 2], coordinates: Line.Coordinates(), image: Line.Image())
         }

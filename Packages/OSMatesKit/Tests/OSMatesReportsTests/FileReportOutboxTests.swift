@@ -91,6 +91,21 @@ import Testing
         #expect(try !outbox.contains(id: report.id))
     }
 
+    @Test func takesNoSignInANamesTime() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let report = report(.crash, at: date)
+        try outbox.add(report)
+        let signed = ["+", "-"].map { sign in (sign, UUID()) }
+        for (sign, id) in signed {
+            let name = "crash-\(sign)\(Int64(date.timeIntervalSince1970 * 1000))-\(id.uuidString).json"
+            try Data("{}".utf8).write(to: folder.appending(path: "Reports/outbox/\(name)"))
+        }
+        #expect(try outbox.contains(id: report.id))
+        for (_, id) in signed {
+            #expect(try !outbox.contains(id: id))
+        }
+    }
+
     // A FIFO's open waits for a writer; on its own thread, so a read that blocks fails the test instead of holding it.
     @Test func refusesAFIFOWithoutWaiting() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }

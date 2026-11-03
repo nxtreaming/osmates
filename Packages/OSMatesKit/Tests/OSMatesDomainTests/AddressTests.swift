@@ -9,7 +9,10 @@ import Testing
         #expect(address.description == text)
     }
 
-    @Test(arguments: ["", "1.2.3", "1.2.3.4.5", "256.0.0.1", "1..2.3", "01.2.3.4", "a.b.c.d", " 1.2.3.4", "1.2.3.-4"])
+    @Test(arguments: [
+        "", "1.2.3", "1.2.3.4.5", "256.0.0.1", "1..2.3", "01.2.3.4", "a.b.c.d", " 1.2.3.4", "1.2.3.-4", "+1.2.3.4",
+        "1.2.3.+4", "-0.2.3.4",
+    ])
     func rejectsMalformedText(_ text: String) {
         #expect(IPv4Address(text) == nil)
     }
@@ -35,6 +38,7 @@ import Testing
 
     @Test(arguments: [
         "", "52:54:00:ab:cd", "52:54:00:ab:cd:0f:11", "5:54:00:ab:cd:0f", "zz:54:00:ab:cd:0f", "52-54-00-ab-cd-0f",
+        "+f:54:00:ab:cd:0f", "52:54:00:ab:cd:-0",
     ])
     func rejectsMalformedText(_ text: String) {
         #expect(MACAddress(text) == nil)

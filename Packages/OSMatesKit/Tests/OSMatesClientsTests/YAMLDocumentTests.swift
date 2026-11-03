@@ -199,6 +199,22 @@ import Testing
         #expect(try document.entryText(at: ["missing", "osmates"]) == nil)
     }
 
+    @Test func takesHexDigitsAloneInAnEscapeAndOneSignBeforeANumber() throws {
+        func read(_ value: String) throws -> ConfigValue? {
+            try YAMLDocument("mcp_servers:\n  osmates:\n    v: \(value)\n").entry(at: path)
+        }
+        #expect(try read(#""\x41\u0042\U00000043""#) == .object([("v", .string("ABC"))]))
+        for escape in [#""\x+f""#, #""\x-0""#, #""\u+041""#, #""\U-0000000""#] {
+            #expect(try read(escape) == nil, "\(escape)")
+        }
+        for (text, number) in [("-1", -1.0), ("+1", 1), ("-0x1F", -31), ("+017", 15), ("-0b11", -3)] {
+            #expect(try read(text) == .object([("v", .number(number))]), "\(text)")
+        }
+        for text in ["--1", "+-1", "-+1", "-0x-1", "+0x+1", "-0b-1", "--017", "--.inf"] {
+            #expect(try read(text) == .object([("v", .string(text))]), "\(text)")
+        }
+    }
+
     @Test func walksOnlyTheLinesItNeeds() throws {
         let text = """
             toolsets:

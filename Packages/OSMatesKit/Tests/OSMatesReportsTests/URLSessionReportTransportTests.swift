@@ -162,6 +162,8 @@ final class ReportsStub: URLProtocol {
             (ReportsStub.Answer(status: 415), .refused(415)),
             (ReportsStub.Answer(status: 429, headers: ["Retry-After": "60"]), .wait(.seconds(60))),
             (ReportsStub.Answer(status: 503), .wait(nil)),
+            (ReportsStub.Answer(status: 429, headers: ["Retry-After": "+60"]), .wait(nil)),
+            (ReportsStub.Answer(status: 503, headers: ["Retry-After": "-1"]), .wait(nil)),
             (ReportsStub.Answer(status: 404), .unavailable("it answered 404")),
         ]
         for (answer, expected) in posts {
