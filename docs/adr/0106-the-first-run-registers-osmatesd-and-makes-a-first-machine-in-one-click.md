@@ -17,6 +17,9 @@
     pane says that OSMates sends nothing about a license.
   Point 2 is amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md): each registration of osmatesd
   that succeeded or waits for approval registers the login job after it, and Unregister removes both.
+  Amended on 2026-11-03 by point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the registration also registers
+  Remote's helper after the login job, and Unregister removes all three.
   Point 1 is amended by
   [ADR-0122](0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md):
   the welcome yields to a creator opened for a file as to the other sheets, without `WelcomeShown`, and comes back

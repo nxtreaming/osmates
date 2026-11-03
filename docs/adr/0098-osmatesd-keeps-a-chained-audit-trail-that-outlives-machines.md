@@ -52,6 +52,11 @@
   Points 6 and 13 are amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md):
   an agent's session record opens with the session and closes when its process exits, whatever its connections do, with
   `transport` in its detail; `osmates agent` sets the tool call with its own `<pid>@<start>` as the call.
+  Point 3 is amended on 2026-11-03 with point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
+  `by` may be `remote`, Remote's helper, with no session; every request it sends is refused with `remoteUnavailable`
+  until it serves something, and one that decodes is recorded under point 2
+  (`PeerRoleTests.remoteRefusesEverythingUntilTheHelperShips`).
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

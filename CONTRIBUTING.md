@@ -546,6 +546,15 @@ When you try a build by hand, register it and restart the daemon first:
 launchctl kickstart -k gui/$(id -u)/com.osmates.OSMates.Daemon
 ```
 
+`--register-daemon` keeps the job definition launchd already has. After a change to a LaunchAgent's property list, such
+as a new Mach service in osmatesd's, unregister first. Until then `osmatesd` logs the login or Remote service its job
+lacks and serves the others:
+
+```sh
+"$APP/Contents/MacOS/OSMates" --unregister-daemon
+"$APP/Contents/MacOS/OSMates" --register-daemon
+```
+
 A rebuilt app is another build of OSMates
 ([ADR-0093](docs/adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md)): every process tells its
 build by the signature of the `OSMates.app` it runs from, and the messages between processes of two builds are only the

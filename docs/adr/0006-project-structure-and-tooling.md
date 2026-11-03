@@ -31,6 +31,10 @@
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
   the Info.plist file holds no type of a license file, and `make release` checks neither `OSMatesLicensing` nor the
   test key.
+  Layout is amended on 2026-11-03 with point 4 of
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
+  the target `OSMatesRemoteHelper`, built as `osmates-remoted` into `Contents/Helpers`, with its LaunchAgent's property
+  list.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 
