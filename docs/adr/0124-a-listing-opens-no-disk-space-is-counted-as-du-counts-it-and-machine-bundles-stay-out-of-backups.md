@@ -19,6 +19,14 @@
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: the start's sweep also takes an export's clone, `.export-<job>.img`, left between its clone and its
   unlink, and `vm info` lists each disk an import brought with what it takes.
+  Point 6 has a note of 2026-11-03 (roadmap FX-118): on macOS 27.0.1 the key's setter, `CSBackupSetItemExcluded`,
+  writes the attribute before it returns and again from a queue of the process through `MDItemSetAttribute` and
+  `MDItemRemoveAttribute`. A folder switched on and off within milliseconds can show the first value again, for a few
+  milliseconds in `FileMachineStoreTests` and for about 10 seconds for a folder alone, before the last one; a bundle
+  ends with the last setting once `osmatesd` outlives that second write. If `osmatesd` ends within it, a bundle
+  switched just before can keep the earlier setting: with backups off until the next start, with them on until the
+  next switch. `putsBundlesBackInBackups` and `keepsTheTrashOutOfBackups` read a folder switched back at each change
+  of its attributes until it shows the last setting.
 - Date: 2026-10-30
 - Evidence: `BundleSpaceTests` (`countsAllocatedAsDuDoes`, `countsLogicalAsTheSumOfSizes`, `givesEachSnapshotItsPart`,
   `skipsAnEntryThatWentAway`, `aSnapshotThatWentMidWalkLeavesTheRestCounted`, `anUnreadableFolderLeavesNoFigure`,

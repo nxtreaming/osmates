@@ -144,7 +144,7 @@ public struct WorkspaceStream: Sendable {
             expecting = .length
             return try counted(record)
         }
-        guard record.sha256.count == 64, record.sha256.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else {
+        guard record.sha256.isASCIIHex(count: 64, allowingUppercase: false) else {
             throw broken("file \(GuestText.quoted(path)) has no SHA-256")
         }
         // The agent leaves such a file out itself.

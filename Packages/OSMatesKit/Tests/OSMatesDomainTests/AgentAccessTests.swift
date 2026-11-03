@@ -164,6 +164,8 @@ import Testing
         #expect(ApprovalID(id.description) == id)
         #expect(ApprovalID("apr-0123456789AB") == nil)
         #expect(ApprovalID("job-0123456789ab") == nil)
+        #expect(ApprovalID("apr-012345678\u{FF19}ab") == nil, "a fullwidth 9")
+        #expect(ApprovalID("apr-012345678\u{FF19}") == nil, "a fullwidth 9 in 16 bytes")
     }
 
     @Test func theURLCarriesOnlyTheID() throws {

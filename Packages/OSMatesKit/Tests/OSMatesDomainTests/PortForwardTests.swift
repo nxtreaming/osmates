@@ -178,5 +178,7 @@ import Testing
         #expect(GuestTunnelRequest.isID(id))
         #expect(!GuestTunnelRequest.isID("0123456789ABCDEF"))
         #expect(!GuestTunnelRequest.isID("0123"))
+        // 16 bytes of UTF-8 with a fullwidth 0.
+        #expect(!GuestTunnelRequest.isID(String(repeating: "0", count: 13) + "\u{FF10}"))
     }
 }

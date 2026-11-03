@@ -297,7 +297,7 @@ public struct GuestClipboardState: Codable, Hashable, Sendable {
     }
 
     public static func isDigest(_ text: String) -> Bool {
-        text.count == 64 && text.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        text.isASCIIHex(count: 64, allowingUppercase: false)
     }
 }
 

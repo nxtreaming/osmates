@@ -115,7 +115,7 @@ public enum GuestText {
         let digits = scalars.dropFirst(3).prefix(7)
         guard let brace = digits.firstIndex(of: "}"),
             (1...6).contains(digits.distance(from: digits.startIndex, to: brace)),
-            digits[..<brace].allSatisfy(\.properties.isHexDigit)
+            digits[..<brace].allSatisfy(\.properties.isASCIIHexDigit)
         else { return nil }
         return brace
     }

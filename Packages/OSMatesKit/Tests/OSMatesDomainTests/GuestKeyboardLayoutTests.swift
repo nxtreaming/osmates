@@ -54,6 +54,8 @@ import Testing
                 ]))
         #expect(layout.keys == [space, Entry(scan: 0x21, vk: 0x46, text: "f")])
         #expect(GuestKeyboardLayout(layout: "0409", keys: [space]) == nil)
+        #expect(GuestKeyboardLayout(layout: "0409040\u{FF19}", keys: [space]) == nil, "a fullwidth 9")
+        #expect(GuestKeyboardLayout(layout: "04090\u{FF19}", keys: [space]) == nil, "a fullwidth 9 in 8 bytes")
         #expect(
             GuestKeyboardLayout(layout: "040C040C", keys: [Entry(scan: 0x39, vk: 0x20, text: "^", dead: true)]) == nil)
     }

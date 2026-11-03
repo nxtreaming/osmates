@@ -6,7 +6,7 @@ public struct GuestHostCallID: Codable, Hashable, Sendable, CustomStringConverti
 
     // 32 hexadecimal digits, as the agent picks them.
     public init?(_ text: String) {
-        guard text.utf8.count == 32, text.allSatisfy(\.isHexDigit) else { return nil }
+        guard text.isASCIIHex(count: 32, allowingUppercase: true) else { return nil }
         rawValue = text.lowercased()
     }
 

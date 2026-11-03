@@ -135,7 +135,7 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     }
 
     private static func check(process: String) throws {
-        guard !process.isEmpty, process.count <= 64, process.allSatisfy(\.isHexDigit) else {
+        guard process.isASCIIHex(count: 1...64, allowingUppercase: true) else {
             throw GuestRequestError.invalidProcess(process)
         }
     }

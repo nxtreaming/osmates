@@ -130,7 +130,7 @@ public final class GuestAgentClient: GuestAgent {
     public func digest(ofFile path: String) async throws -> GuestFileDigest {
         let digest: GuestFileDigest = try await channel.call(
             "file/digest", PathParams(path: path), timeout: GuestRequest.digestDeadline)
-        guard digest.sha256.count == 64, digest.sha256.allSatisfy(\.isHexDigit) else {
+        guard digest.sha256.isASCIIHex(count: 64, allowingUppercase: true) else {
             throw channel.violation("The agent sent a digest that is not SHA-256.")
         }
         return digest

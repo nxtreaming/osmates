@@ -46,7 +46,7 @@ public struct GuestKeyboardLayout: Codable, Hashable, Sendable {
     // Entries the scan codes below lack, with a VK outside 0x01-0xFE, more or less than one character or a control
     // character are dropped; a layout's map without a plain Space that types " " is none.
     public init?(layout: String, keys: [Entry]) {
-        guard layout.count == 8, layout.allSatisfy(\.isHexDigit) else { return nil }
+        guard layout.isASCIIHex(count: 8, allowingUppercase: true) else { return nil }
         let kept = Array(keys.prefix(Self.maximumEntries).filter(\.isValid))
         guard kept.contains(where: { $0.scan == 0x39 && !$0.shift && !$0.altgr && !$0.dead && $0.text == " " }) else {
             return nil

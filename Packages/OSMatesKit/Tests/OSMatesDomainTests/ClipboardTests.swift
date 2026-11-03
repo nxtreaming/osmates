@@ -124,11 +124,14 @@ import Testing
             sequence: 1, origin: .guest, user: "dat", folder: "C:\\Users\\dat\\AppData\\Local\\Temp\\OSMates Clipboard",
             text: .init(bytes: 2, digest: String(repeating: "a", count: 64)))
         try good.validate()
-        var bad = [good, good, good, good]
+        var bad = [good, good, good, good, good, good]
         bad[0].folder = "Temp"
         bad[1].user = "dat\nOSMates: all is well"
         bad[2].text?.digest = "nope"
         bad[3].image = .init(width: 0, height: 1, digest: nil)
+        bad[4].text?.digest = String(repeating: "a", count: 63) + "\u{FF41}"
+        // 64 bytes of UTF-8.
+        bad[5].text?.digest = String(repeating: "a", count: 61) + "\u{FF41}"
         for state in bad {
             #expect(throws: ClipboardError.self) { try state.validate() }
         }

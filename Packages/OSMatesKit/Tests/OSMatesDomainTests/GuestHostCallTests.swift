@@ -34,6 +34,8 @@ struct GuestHostCallTests {
         #expect(throws: GuestHostCallError.self) { try Self.call(id: "0123") }
         #expect(throws: GuestHostCallError.self) { try Self.call(id: String(repeating: "g", count: 32)) }
         #expect(throws: GuestHostCallError.self) { try Self.call(id: String(repeating: "0", count: 33)) }
+        // 32 bytes of UTF-8 with a fullwidth 0.
+        #expect(throws: GuestHostCallError.self) { try Self.call(id: String(repeating: "0", count: 29) + "\u{FF10}") }
         #expect(throws: GuestHostCallError.self) { try Self.call(action: "shutdown") }
         #expect(throws: GuestHostCallError.self) { try Self.call(name: String(repeating: "a", count: 101)) }
         // One Character of 50,001 scalars.

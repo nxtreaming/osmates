@@ -78,6 +78,15 @@ import Testing
             "path": "a", "change": "added", "kind": "file", "size": 4, "sha256": String(repeating: "0", count: 63),
         ])
         #expect(throws: WorkspaceError.self) { _ = try stream.read(header + Data("abcd".utf8)) }
+        // 66 and 64 bytes of UTF-8.
+        for digits in [63, 61] {
+            var other = WorkspaceStream()
+            let fullwidth = Self.record([
+                "path": "a", "change": "added", "kind": "file", "size": 4,
+                "sha256": String(repeating: "0", count: digits) + "\u{FF10}",
+            ])
+            #expect(throws: WorkspaceError.self) { _ = try other.read(fullwidth + Data("abcd".utf8)) }
+        }
         #expect(throws: WorkspaceError.self) { _ = try read(Self.change("a", body: "abcd").dropLast(2)) }
         #expect(throws: WorkspaceError.self) { _ = try read(Self.change("a", body: "abcd")) }
     }

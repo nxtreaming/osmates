@@ -27,7 +27,7 @@ public struct GuestTunnelRequest: Hashable, Sendable {
     }
 
     public static func isID(_ text: String) -> Bool {
-        text.utf8.count == 16 && text.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+        text.isASCIIHex(count: 16, allowingUppercase: false)
     }
 }
 

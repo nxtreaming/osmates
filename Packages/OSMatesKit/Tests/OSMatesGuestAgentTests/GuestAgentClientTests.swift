@@ -188,6 +188,18 @@ import Testing
         try await client.flushDisks()
     }
 
+    // 66 and 64 bytes of UTF-8.
+    @Test(arguments: [63, 61]) func aDigestInFullwidthDigitsClosesTheConnection(digits: Int) async throws {
+        let digest = String(repeating: "a", count: digits) + "\u{FF41}"
+        let agent = try ScriptedAgent { id, _, _, _ in
+            .send([ScriptedAgent.result(id, ["size": 5, "sha256": digest])])
+        }
+        let client = try await agent.connect()
+
+        await #expect(throws: ServiceError.self) { _ = try await client.digest(ofFile: "/tmp/x") }
+        #expect(!client.isConnected)
+    }
+
     // Linux's agent answers -32007, which leaves the shutdown to the power button (ADR-0049).
     @Test func powersTheGuestOff() async throws {
         let windows = try ScriptedAgent { id, method, params, _ in

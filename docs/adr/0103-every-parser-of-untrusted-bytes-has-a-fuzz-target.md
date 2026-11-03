@@ -65,6 +65,11 @@
   Linux session helper; the agent's target `agent_atspi_replies` reads AT-SPI's replies through the walk; the library
   gains `tree`, the walk and AT-SPI's rules, and the `fuzz` feature, which the fuzz crate turns on for zvariant; and
   `agent-replies` gains trees without a display.
+  Point 9 is amended on 2026-11-03 (roadmap FX-118): every hex field from outside is ASCII hex, not only a digest,
+  since `Character.isHexDigit` also takes the fullwidth digits and letters: the ids of jobs, questions, recordings,
+  tunnels, guest programs and guest calls, the clipboard's, a file's and the workspace stream's digests, a layout's
+  HKL, a stop code, a test's USB IDs, and the digits of an escape a cut keeps whole. Each parser keeps its case rule.
+  `guest-data`'s oracle takes the same rule and gains the seed `fullwidth-escapes`.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and
@@ -305,6 +310,15 @@
     known issue for a clone without Git for Windows; the agent's Windows unit tests on that clone: 293 passed, 0
     failed, 11 ignored, `clipboard::windows::tests` (14), `host::listen_windows::tests` (10) and
     `workspace::windows_tests::a_link_file_holding_its_target_is_unchanged` among them.
+  - Point 9's note of 2026-11-03: `ApprovalTests.idFormat`, `JobIDTests.roundTripsAndRefusesOtherText`,
+    `RecordingIDTests.formatsAndParses`, `ClipboardTests.refusesAStateThatCouldNotBeTheAgents`,
+    `GuestHostCallTests.refusesWireValuesOutOfShape`, `GuestKeyboardLayoutTests.dropsEntriesItCannotUse`,
+    `GuestTextTests.cutsBetweenCharactersAndOutsideEscapes`, `GuestRequestTests.checksProcessIdsWaitsAndChunks`,
+    `GuestTunnelFramesTests.idsAreSixteenHexDigits`, `WindowsScreenTests.findsNothingWithoutAStopCodeLine`,
+    `WorkspaceStreamTests.refusesAFileWithoutADigestOrACutBody`,
+    `GuestAgentClientTests.aDigestInFullwidthDigitsClosesTheConnection` and
+    `DeviceIdentifiersTests.serialPortTakesATestsIDs` refuse fullwidth digits; `guest-data`'s seed `fullwidth-escapes`,
+    on which the old oracle traps.
 
 ## Context
 
