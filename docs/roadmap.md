@@ -1938,7 +1938,7 @@ Chung:
   - Mốc xem lại: một bản phát hành của SDK có 2026-07-28 và extension tasks.
   - Thử: port `MCPServer` lên `Server` của SDK với Transport riêng, giữ handoff và output có thứ tự.
   - Đo: số test `OSMatesMCPTests` qua; byte của `MCPStaticSurfaceTests` không đổi; `make contract` với Claude Code, Codex và MCP Inspector; số dòng bớt; kích thước `osmates`; thời gian build sạch.
-  - Sửa câu cũ trong ADR-0012 về hoạt động của SDK: bản 0.12.1 ra ngày 2026-05-07, main có merge cuối tháng 10 năm 2026.
+  - Đã sửa câu cũ trong ADR-0012 về hoạt động của SDK (2026-11-03): bản mới nhất 0.12.1 ra ngày 2026-05-07, main hoạt động lại từ cuối tháng 10 năm 2026, 2026-07-28 nằm trong một pull request chưa merge.
   - Xong khi: câu trong ADR-0012 đã sửa; khi tới mốc, số đo và quyết định ghi trong ADR-0012 hay ADR mới.
 - [ ] **DV-13** (P1, S) Duyệt API trước 1.0 ([ADR-0130](adr/0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md)): key vị trí `_0` thành nhãn (cả `GuestFields`), `{}` của case không giá trị, `HostText` dạng mảnh trong `--json` và trong kết quả MCP dựng bằng `JSONValue(encoding:)`, `Explanation` thô trong lỗi của job và trong `lastFailure`, `MachineConfiguration` làm hình dạng API (cả `version` và field nội bộ) hay một kiểu view, tên field mili giây, một kiểu tên key cho output CLI và MCP.
   - Xong khi: `APIBaselineTests` với version 1.0.0 không còn key `_<n>`; mỗi điểm trên có quyết định ghi trong ADR-0130 hay ADR mới và reference khớp.
