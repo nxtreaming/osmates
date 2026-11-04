@@ -61,7 +61,9 @@
   `frames_cross_the_socket_pair`), `main_takes_session_with_its_kind_on_linux`,
   `display::linux_tests::reads_the_x_screens_size`, and clippy for `aarch64-unknown-linux-musl`, which compiles the zbus
   side. Host: `GuestAgentClientAccessibilityTests` (`aTreeWithoutADisplayTakesTheShownSize`,
-  `aTreeWithoutADisplayMayNotHaveBoxes`), `VirtualMachineRunnerAccessibilityTests.aWaylandTreeReadsAtTheShownSize`,
+  `aTreeWithoutADisplayMayNotHaveBoxes`, and since 2026-11-05 `aMachineWithoutADisplayTakesOnlyATreeWithItsOwn`),
+  `VirtualMachineRunnerAccessibilityTests` (`aWaylandTreeReadsAtTheShownSize`, and since 2026-11-05
+  `aMachineWithoutADisplayAsksItsAgent`),
   `ElementToolsTests` (`aLinuxDesktopListsItsElements`, `aWaylandTreeHasNoBoxes`, `aLinuxGuestWithoutADesktopSaysSo`),
   `ToolSchemaTests.theElementToolsNameAllThreeSystems`, `ServiceErrorTextTests` (`aLinuxLoginScreenSaysToRestart`,
   `aLinuxDesktopBeforeItsAutologinSaysToTryAgain`, `aLockedLinuxDesktopSaysToUnlockAtTheWindow`),
@@ -265,7 +267,12 @@ What OSMates had:
     which drive it through UIA's rules.
 13. **Host.** `GuestAgent.accessibilityTree(_:epoch:display:)` takes the size the worker shows, which the runner reads
     before it asks. A guest tree without a display takes that size and may have no box, else it breaks the protocol;
-    the host's model, MCP output and the CLI's schema keep a display. A Linux guest's `-32008` has no sign-in, since
+    the host's model, MCP output and the CLI's schema keep a display. Amended 2026-11-05 (FX-131): a machine without a
+    display asks its agent all the same, with no size, so a Linux guest without a desktop says so with its `-32007`;
+    a tree with a display of its own keeps that size, and one without fails with `ServiceError.elementsWithoutAScreen`,
+    as nothing gives it one. Group run 10's CloudImages machines read "no display in a window" instead, from the
+    display read before the agent. MCP's `screen_elements` still answers that a machine without a display has none,
+    as its boxes are in a display's coordinates. A Linux guest's `-32008` has no sign-in, since
     `vm sign-in` refuses Linux: at a login screen it says to restart the machine; with nobody yet, most often the
     seconds before the autologin, it is temporary and says to try again in a few seconds, then to restart; when locked
     it says to unlock it at the machine's window. `ServiceError.guestNotSignedIn` carries `loginScreen` from the

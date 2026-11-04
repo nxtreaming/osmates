@@ -413,8 +413,9 @@ public final class GuestAgentClient: GuestAgent {
                 keyboardLayouts: notSet.keyboardLayouts))
     }
 
-    // The agent's own limits, 204 seconds, with room: systemsetup lists and sets the zone and languagesetup sets the
-    // language, a minute each, then the session helper has 12 seconds to be there and 12 to answer.
+    // The agent's own limits, 214 seconds, with room: systemsetup lists and sets the zone, a minute each, the zone may
+    // take 10 seconds to read back, languagesetup sets the language within a minute, then the session helper has 12
+    // seconds to be there and 12 to answer.
     static let setLocaleDeadline = Duration.seconds(4 * 60)
 
     private func state(of reply: LocaleReply) throws -> GuestLocaleState {
@@ -688,7 +689,7 @@ public final class GuestAgentClient: GuestAgent {
     static let accessibilityMargin = Duration.seconds(15)
 
     public func accessibilityTree(
-        _ request: AccessibilityTreeRequest, epoch: UInt64, display: (width: Int, height: Int)
+        _ request: AccessibilityTreeRequest, epoch: UInt64, display: (width: Int, height: Int)?
     ) async throws -> AccessibilityTree {
         let params = TreeParams(
             scope: request.scope.rawValue, ref: request.ref, maxDepth: request.maximumDepth,
@@ -706,11 +707,14 @@ public final class GuestAgentClient: GuestAgent {
                 }
                 return truncation
             }
-            // A Wayland desktop gives no screen positions: no box, and the size shown.
+            // A Wayland desktop gives no screen positions: no box, and the size shown, which a machine without a
+            // display does not have.
             if message.display == nil, message.elements.contains(where: { $0.box != nil }) {
                 throw AccessibilityError.invalidTree("a box without a display")
             }
-            let shown = message.display.map { ($0.width, $0.height) } ?? display
+            guard let shown = message.display.map({ ($0.width, $0.height) }) ?? display else {
+                throw ServiceError.elementsWithoutAScreen
+            }
             let tree = AccessibilityTree(
                 displayWidth: shown.0, displayHeight: shown.1, scope: scope,
                 elements: try message.elements.map { try $0.element() }, walked: message.walked,

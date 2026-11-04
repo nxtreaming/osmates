@@ -56,9 +56,9 @@ public protocol GuestAgent: Sendable {
     func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile]
     // The controls of the user's windows; `epoch` is the worker's, so refs of an earlier one are stale (ADR-0058). A
     // desktop without screen positions answers without a display and boxes; its tree takes `display`, the size the
-    // worker shows (ADR-0146).
+    // worker shows, and fails with ServiceError.elementsWithoutAScreen on a machine without a display (ADR-0146).
     func accessibilityTree(
-        _ request: AccessibilityTreeRequest, epoch: UInt64, display: (width: Int, height: Int)
+        _ request: AccessibilityTreeRequest, epoch: UInt64, display: (width: Int, height: Int)?
     ) async throws -> AccessibilityTree
     // An action on a ref of an accessibility tree read with the same epoch.
     func act(_ action: ElementAction, epoch: UInt64) async throws -> ElementActionResult

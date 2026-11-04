@@ -1722,7 +1722,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func accessibilityTree(
-        _ request: AccessibilityTreeRequest, epoch: UInt64, display shown: (width: Int, height: Int)
+        _ request: AccessibilityTreeRequest, epoch: UInt64, display shown: (width: Int, height: Int)?
     ) async throws -> AccessibilityTree {
         try checkConnected()
         return try state.withLock { state in
@@ -1731,6 +1731,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.accessibility.epoch = epoch
             var tree = state.accessibility.tree.listing(for: request)
             if state.accessibility.withoutPositions {
+                guard let shown else { throw ServiceError.elementsWithoutAScreen }
                 (tree.displayWidth, tree.displayHeight) = shown
                 for index in tree.elements.indices {
                     tree.elements[index].box = nil

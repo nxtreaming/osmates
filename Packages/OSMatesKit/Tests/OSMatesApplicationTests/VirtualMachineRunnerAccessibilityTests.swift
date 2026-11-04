@@ -107,6 +107,28 @@ import Testing
         await display.stop(run)
     }
 
+    // A machine without a display reads through its agent: a Linux guest without a desktop says why it has no tree,
+    // and a tree with a screen of its own keeps that size (group run 10's CloudImages).
+    @Test func aMachineWithoutADisplayAsksItsAgent() async throws {
+        var spec = VirtualMachineRunnerDisplayTests.spec(system: .linux)
+        spec.display = nil
+        let (runner, coordinator, run) = try await display.running(
+            spec, prepare: { guest in guest.accessibilityTree = Self.tree })
+        try await display.agentConnected(coordinator)
+        let machine = try display.machine
+
+        #expect(try await read(runner) == Self.tree)
+
+        machine.guest.accessibilityWithoutPositions = true
+        await #expect(throws: ServiceError.elementsWithoutAScreen) { try await read(runner) }
+
+        let noDesktop = ServiceError.guestFeatureUnavailable(
+            "a Linux guest without a desktop has no accessibility tree")
+        machine.guest.accessibilityRefusal = noDesktop
+        await #expect(throws: noDesktop) { try await read(runner) }
+        await display.stop(run)
+    }
+
     @Test func doesNotReadAgainWithoutTimeLeft() async throws {
         let (runner, _, run, machine) = try await running()
         machine.guest.accessibilityDisplays = [(1600, 1000)]
