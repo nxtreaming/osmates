@@ -30,6 +30,7 @@ extension ServiceError: EncodedCases {
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
+        case networkNameTaken
     }
 
     public var encodedCase: EncodedCase {
@@ -160,6 +161,7 @@ extension ServiceError: EncodedCases {
         case .invalidEgressRule: .invalidEgressRule
         case .noEgressLog: .noEgressLog
         case .egressAllowlistNeedsSpec: .egressAllowlistNeedsSpec
+        case .networkNameTaken: .networkNameTaken
         }
     }
 }

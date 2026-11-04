@@ -19,7 +19,7 @@ struct NetworkBinder {
         var description: String {
             switch self {
             case .missingSharedNetwork(let name):
-                "osmatesd did not send the shared network \"\(name)\"."
+                "osmatesd did not send the network \"\(name)\"."
             }
         }
     }
@@ -27,8 +27,9 @@ struct NetworkBinder {
     let coordinator: XPCWorkerCoordinator
     let filter: EgressFilter
 
-    // A direct run takes the framework's NAT or the shared network's attachment; a filtered one a file handle through
-    // the filter to an interface without offloads, on a shared-mode network of its own for NAT.
+    // A direct run takes the framework's NAT or the attachment of the shared or host-only network osmatesd keeps; a
+    // filtered one a file handle through the filter to an interface without offloads, on a shared-mode network of its
+    // own for NAT, or on that named network (ADR-0148).
     @MainActor
     func bind(
         _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?, path: EgressPath

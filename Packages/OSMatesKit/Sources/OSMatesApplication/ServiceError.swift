@@ -225,6 +225,9 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case egressAllowlistNeedsSpec(machine: String)
     // A request's own problem that osmatesd found, with its field (ADR-0130 point 6).
     case machineRequestRefused(MachineRequestProblem)
+    // The name is another network's: other library machines' with another kind, or one that runs with another spec
+    // (ADR-0148).
+    case networkNameTaken(NetworkSpec, machines: [String])
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -415,6 +418,22 @@ extension ServiceError: CustomStringConvertible {
 
     private static func ending(_ text: String) -> String {
         text.hasSuffix(".") ? String(text.dropLast()) : text
+    }
+
+    private static func nameTaken(_ network: NetworkSpec, machines: [String]) -> Explanation {
+        guard network.isPlain else {
+            return Explanation(
+                problem: "“\(network.name)” runs with settings of its own, from a machine started from a spec file.",
+                suggestion: "Give this network another name, or stop the machine that runs it.", kind: .wrongInput)
+        }
+        let kind = network.mode.label
+        let problem =
+            machines.isEmpty
+            ? "“\(network.name)” is a \(kind) network that runs now."
+            : "“\(network.name)” is a \(kind) network, which \(names(machines)) \(machines.count == 1 ? "uses" : "use")."
+        return Explanation(
+            problem: problem, suggestion: "Choose it as a \(kind) network, or give this network another name.",
+            kind: .wrongInput)
     }
 
     private static func waits(_ problem: String, _ suggestion: String? = nil) -> Explanation {
@@ -647,6 +666,8 @@ extension ServiceError: CustomStringConvertible {
                 kind: .wrongInput)
         case .machineRequestRefused(let problem):
             Explanation(problem: problem.description, kind: .wrongInput)
+        case .networkNameTaken(let network, let machines):
+            Self.nameTaken(network, machines: machines)
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):

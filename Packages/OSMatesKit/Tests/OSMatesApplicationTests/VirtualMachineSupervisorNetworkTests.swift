@@ -175,3 +175,194 @@ extension VirtualMachineSupervisorTests {
         #expect(!snapshot.withoutNetwork)
     }
 }
+
+// ADR-0148: one name, one kind, and a network lives while a machine uses it.
+extension VirtualMachineSupervisorTests {
+    // Bounded by the suite's time limit: the release runs in a task of its own.
+    func until(_ condition: () -> Bool) async throws {
+        while !condition() {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    @Test func refusesANameAnotherMachineUsesWithTheOtherKind() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        _ = try await createMachine("web", in: supervisor)
+        _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: "web")
+
+        let taken = ServiceError.networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: ["web"])
+        await #expect(throws: taken) {
+            _ = try await supervisor.change(.network(.shared(name: "lab")), of: "dev")
+        }
+        #expect(NetworkChoice(try await library.machine(named: "dev").network) == .nat)
+        _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: "dev")
+        #expect(NetworkChoice(try await library.machine(named: "dev").network) == .hostOnly(name: "lab"))
+    }
+
+    @Test func refusesANameARunningSpecFileNetworkHolds() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        let running = NetworkSpec(name: "lab", subnet: IPv4Subnet("192.168.209.0/24"))
+        networks.run(running)
+
+        await #expect(throws: ServiceError.networkNameTaken(running, machines: [])) {
+            _ = try await supervisor.change(.network(.shared(name: "lab")), of: "dev")
+        }
+    }
+
+    @Test func acceptsTheMachinesOwnNetworkInAnotherKind() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: "dev")
+
+        _ = try await supervisor.change(.network(.shared(name: "lab")), of: "dev")
+
+        #expect(NetworkChoice(try await library.machine(named: "dev").network) == .shared(name: "lab"))
+    }
+
+    @Test func releasesTheLeaseWhenTheMachineStops() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+        let lease = try #require(try await supervisor.checkIn(spec.id, worker: 4242, control: control).sharedNetwork)
+        try await supervisor.report(WorkerReport(.running, worker: 4242), for: spec.id)
+        #expect(networks.released.isEmpty)
+
+        try await supervisor.report(WorkerReport(.stopped, worker: 4242), for: spec.id)
+
+        try await until { networks.released == [lease] }
+        #expect(try await supervisor.status().runningNetworks.isEmpty)
+    }
+
+    @Test(arguments: [VirtualMachineState.failed, .suspended])
+    func releasesTheLeaseWhenTheMachineFailsOrSuspends(_ state: VirtualMachineState) async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+        let lease = try #require(try await supervisor.checkIn(spec.id, worker: 4242, control: control).sharedNetwork)
+        try await supervisor.report(WorkerReport(.running, worker: 4242), for: spec.id)
+
+        try await supervisor.report(WorkerReport(state, worker: 4242), for: spec.id)
+
+        try await until { networks.released == [lease] }
+        #expect(networks.held.isEmpty)
+    }
+
+    @Test func aNewLeaseReleasesTheOldOne() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+        let first = try #require(try await supervisor.checkIn(spec.id, worker: 4242, control: control).sharedNetwork)
+
+        let second = try #require(try await supervisor.checkIn(spec.id, worker: 4242, control: control).sharedNetwork)
+
+        #expect(first != second)
+        #expect(networks.released == [first])
+        #expect(networks.held == [second])
+    }
+
+    // The machine stopped while osmatesd waited for its network: nobody would release the lease that came after.
+    @Test func releasesALeaseThatCameAfterTheMachineEnded() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+        networks.delay = .milliseconds(200)
+        let checkIn = Task { try await supervisor.checkIn(spec.id, worker: 4242, control: control) }
+        while try await supervisor.virtualMachines().first(where: { $0.id == spec.id })?.workerProcessIdentifier
+            != 4242
+        {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        try await supervisor.report(WorkerReport(.stopped, worker: 4242), for: spec.id)
+        let assignment = try await checkIn.value
+
+        #expect(assignment.sharedNetwork == nil)
+        #expect(networks.acquired.count == 1 && networks.held.isEmpty && networks.released.count == 1)
+    }
+
+    // A check-in waits for its network while its worker exits and the next run checks in.
+    func checkInOutlivedByTheNextRun(
+        _ spec: VirtualMachineSpec, in supervisor: VirtualMachineSupervisor
+    ) async throws -> (late: Task<MachineAssignment, any Error>, next: NetworkLease) {
+        _ = try await supervisor.start(spec)
+        networks.holdNextAcquire()
+        let late = Task { try await supervisor.checkIn(spec.id, worker: 4242, control: control) }
+        try await until { networks.heldAcquires == 1 }
+        launcher.exit(4242)
+        #expect(try await supervisor.virtualMachines().first { $0.id == spec.id }?.state == .failed)
+        _ = try await supervisor.start(spec)
+        let next = try #require(try await supervisor.checkIn(spec.id, worker: 4243, control: control).sharedNetwork)
+        return (late, next)
+    }
+
+    @Test func aLeaseForARunThatEndedLeavesTheNextRunAlone() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        let (late, next) = try await checkInOutlivedByTheNextRun(spec, in: supervisor)
+
+        networks.answerHeldAcquires()
+
+        await #expect(throws: ServiceError.unknownMachine(spec.id)) { try await late.value }
+        #expect(networks.held == [next])
+        #expect(networks.released.count == 1 && !networks.released.contains(next))
+        let status = try #require(try await supervisor.virtualMachines().first { $0.id == spec.id })
+        #expect(status.state == .starting && status.failure == nil)
+        #expect(try await states(of: spec.id, in: supervisor) == ["starting", "failed", "starting"])
+    }
+
+    @Test func aNetworkFailureOfARunThatEndedLeavesTheNextRunAlone() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+        let (late, next) = try await checkInOutlivedByTheNextRun(spec, in: supervisor)
+
+        networks.fail(with: NetworkSetupError(Self.hung))
+        networks.answerHeldAcquires()
+
+        await #expect(throws: ServiceError.self) { try await late.value }
+        #expect(networks.held == [next] && networks.released.isEmpty)
+        let status = try #require(try await supervisor.virtualMachines().first { $0.id == spec.id })
+        #expect(status.state == .starting && status.failure == nil)
+        #expect(try await states(of: spec.id, in: supervisor) == ["starting", "failed", "starting"])
+    }
+
+    @Test func aRejoinOfAStoppedMachineHoldsNoLease() async throws {
+        let supervisor = makeSupervisor()
+        let spec = Fixtures.sharedNetworkSpec()
+
+        let assignment = try await supervisor.rejoin(
+            MachineAssignment(spec: spec), state: .stopped, worker: 4242, control: control)
+
+        #expect(assignment.sharedNetwork == nil)
+        #expect(networks.held.isEmpty && networks.released.count == 1)
+    }
+
+    @Test func listsTheLibrarysNetworksThatDoNotRun() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+        _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: "dev")
+
+        let listing = try await supervisor.library(includingSpace: false)
+
+        #expect(
+            listing.networks == [KnownNetwork(spec: NetworkSpec(name: "lab", mode: .hostOnly), machines: ["dev"])])
+    }
+
+    @Test func aStartThatMeetsATakenNameIsNetworkNameTaken() async throws {
+        let supervisor = makeSupervisor()
+        let running = NetworkSpec(name: "lab", mode: .hostOnly)
+        networks.run(running)
+        let spec = Fixtures.sharedNetworkSpec()
+        _ = try await supervisor.start(spec)
+
+        await #expect(throws: ServiceError.networkNameTaken(running, machines: [])) {
+            try await supervisor.checkIn(spec.id, worker: 4242, control: control)
+        }
+        launcher.exit(4242)
+        let status = try #require(try await supervisor.virtualMachines().first { $0.id == spec.id })
+        #expect(status.state == .failed)
+        #expect(status.failure?.code == "networkNameTaken")
+        #expect(status.detail == status.failure?.description)
+    }
+}

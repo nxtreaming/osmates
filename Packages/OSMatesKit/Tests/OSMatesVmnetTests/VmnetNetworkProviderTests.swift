@@ -12,9 +12,18 @@ import Testing
         let gate = Mutex<[CheckedContinuation<Void, Never>]>([])
 
         func create(_ spec: NetworkSpec) async throws -> VmnetNetwork {
+            await pass()
+            throw VmnetError.noAnswer(.createNetwork, after: .seconds(8))
+        }
+
+        func create(_ spec: NetworkSpec, from networks: StandInNetworks) async -> VmnetNetwork {
+            await pass()
+            return networks.network(spec.name)
+        }
+
+        private func pass() async {
             count.withLock { $0 += 1 }
             await withCheckedContinuation { continuation in gate.withLock { $0.append(continuation) } }
-            throw VmnetError.noAnswer(.createNetwork, after: .seconds(8))
         }
 
         func release() {
@@ -62,6 +71,96 @@ import Testing
             Self.expectNoAnswer(result)
         }
         #expect(provider.requests(waitingFor: "shared") == 0)
+    }
+
+    // One name, one kind: a request for the name another spec is being made under names that spec (ADR-0148).
+    @Test func aTakenNameNamesTheRunningSpec() async throws {
+        let creates = Creates()
+        let provider = VmnetNetworkProvider { try await creates.create($0) }
+        let shared = NetworkSpec(name: "lab")
+        let first = Task { await Result { try await provider.acquire(shared) } }
+        try await until { creates.waiting == 1 }
+
+        await #expect(throws: NetworkNameTaken(running: shared)) {
+            try await provider.acquire(NetworkSpec(name: "lab", mode: .hostOnly))
+        }
+        #expect(provider.requests(waitingFor: "lab") == 1)
+        creates.release()
+        Self.expectNoAnswer(await first.value)
+        #expect(provider.requests(waitingFor: "lab") == 0)
+    }
+
+    // A lease the provider does not know, as one released twice, changes nothing.
+    @Test func releasingAnUnknownLeaseChangesNothing() async {
+        let provider = VmnetNetworkProvider { _ in throw VmnetError.noAnswer(.createNetwork, after: .seconds(8)) }
+
+        await provider.release(NetworkLease(networkName: "lab"))
+
+        #expect(await provider.networks().isEmpty)
+    }
+
+    // ADR-0148 decision 4 with networks that are made: one lives while a lease or a waiting request holds it, and goes
+    // once.
+    @Test func keepsANetworkWhileAnotherLeaseHoldsIt() async throws {
+        let networks = StandInNetworks()
+        let provider = VmnetNetworkProvider { networks.network($0.name) }
+        let spec = NetworkSpec(name: "lab", mode: .hostOnly)
+        let first = try await provider.acquire(spec)
+        let second = try await provider.acquire(spec)
+
+        await provider.release(first)
+        await networks.settled()
+        #expect(await provider.networks() == [spec])
+        #expect(networks.released.isEmpty)
+
+        await provider.release(second)
+        #expect(await provider.networks().isEmpty)
+        try await networks.untilReleased(["lab"])
+        await provider.release(second)
+        await provider.release(first)
+        await networks.settled()
+        #expect(networks.released == ["lab"])
+    }
+
+    // Whichever request resumes first from the create they share, the first lease's release leaves the network to the
+    // other.
+    @Test func aRequestWaitingOnTheCreateKeepsTheNetwork() async throws {
+        let networks = StandInNetworks()
+        let creates = Creates()
+        let provider = VmnetNetworkProvider { await creates.create($0, from: networks) }
+        let spec = NetworkSpec(name: "lab", mode: .hostOnly)
+        let first = Task { try await provider.acquire(spec) }
+        let second = Task { try await provider.acquire(spec) }
+        try await until { provider.requests(waitingFor: "lab") == 2 && creates.waiting == 1 }
+
+        creates.release()
+        await provider.release(try await first.value)
+        let lease = try await second.value
+
+        await networks.settled()
+        #expect(await provider.networks() == [spec])
+        #expect(networks.released.isEmpty && creates.count.withLock { $0 } == 1)
+        await provider.release(lease)
+        try await networks.untilReleased(["lab"])
+    }
+
+    @Test func aNameTakesTheOtherKindOnceItsLastLeaseEnds() async throws {
+        let networks = StandInNetworks()
+        let provider = VmnetNetworkProvider { networks.network("\($0.mode.label):\($0.name)") }
+        let shared = NetworkSpec(name: "lab")
+        let hostOnly = NetworkSpec(name: "lab", mode: .hostOnly)
+        let lease = try await provider.acquire(shared)
+        await #expect(throws: NetworkNameTaken(running: shared)) {
+            try await provider.acquire(hostOnly)
+        }
+
+        await provider.release(lease)
+        let other = try await provider.acquire(hostOnly)
+
+        #expect(await provider.networks() == [hostOnly])
+        try await networks.untilReleased(["shared:lab"])
+        await provider.release(other)
+        try await networks.untilReleased(["shared:lab", "host-only:lab"])
     }
 
     // The order that hung under load: a request that comes once the shared create has failed makes its own, which

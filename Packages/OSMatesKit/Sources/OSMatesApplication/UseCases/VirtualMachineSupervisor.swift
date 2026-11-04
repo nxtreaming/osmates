@@ -5,6 +5,8 @@ public actor VirtualMachineSupervisor {
     private struct Record {
         var spec: VirtualMachineSpec
         var status: VirtualMachineStatus
+        // A new record is a new run, which an answer that waited across a stop and a start is checked against.
+        let run = UUID()
         var sharedNetwork: NetworkLease?
         var control: (any MachineControl)?
         // Its owner exited before its worker checked in.
@@ -516,9 +518,13 @@ public actor VirtualMachineSupervisor {
         if record.status.state.isFinal {
             record.status.canSuspend = false
         }
+        // A network lives while a machine uses it (ADR-0148).
+        var endedLease: NetworkLease?
         if record.status.state.isFinal, !before.state.isFinal {
             record.stoppedAt = .now
             keptForThePerson.remove(id)
+            endedLease = record.sharedNetwork
+            record.sharedNetwork = nil
         }
         record.noteHold(at: .now)
         records[id] = record
@@ -527,7 +533,11 @@ public actor VirtualMachineSupervisor {
             append(.state(after.state, detail: after.detail), for: id, name: after.name)
         }
         if after.state.isFinal, !before.state.isFinal {
+            let networks = networks
             Task {
+                if let endedLease {
+                    await networks.release(endedLease)
+                }
                 await removeIfEphemeral(id)
                 await countLayoutAfterStop(of: id)
             }
@@ -807,7 +817,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             processIdentifier: identity.processIdentifier,
             startedAt: identity.startedAt,
             version: identity.version,
-            sharedNetworks: await networks.networks(),
+            runningNetworks: await networks.networks(),
             host: library.host,
             build: build,
             backsUpMachines: library.backsUpMachines
@@ -1706,13 +1716,14 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     throw ServiceError.machineBeingReverted(configuration.name)
                 }
             }
-            // The machine's next start would be refused by a network of that name made with other settings.
-            if case .network(.shared(let name)) = change,
-                let running = await networks.networks().first(where: { $0.name == name }),
-                running != NetworkSpec(name: name)
+            // One name, one kind: the machine's next start would be refused by a network of that name with another
+            // spec (ADR-0148).
+            if case .network(let choice) = change, let wanted = choice.network,
+                let taken = KnownNetwork.taking(
+                    wanted, from: configuration.id, library: try await library.machines(),
+                    running: await networks.networks())
             {
-                throw ServiceError.invalidSpecification(
-                    "A network named \"\(name)\" already exists with a different configuration.")
+                throw ServiceError.networkNameTaken(taken.spec, machines: taken.machines)
             }
             let recorded = try await library.record(change, for: configuration)
             append(.settingsChanged, for: configuration.id, name: configuration.name)
@@ -2614,7 +2625,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         for index in machines.indices {
             machines[index].status.control = leases.lease(of: machines[index].status.id).map(ControlSummary.init)
         }
-        return LibraryListing(machines: machines, creations: creations)
+        return LibraryListing(
+            machines: machines, creations: creations,
+            networks: KnownNetwork.list(library: configurations, running: await networks.networks()))
     }
 
     // Runs a new creation to its machine; only JobQueue calls it, so that a creation is always a job.
@@ -4617,6 +4630,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     {
         try Self.checkProcess(worker)
         guard let record = records[id], !record.isEnding else { throw ServiceError.unknownMachine(id) }
+        let run = record.run
         // A new worker tells whether it can suspend once it knows (ADR-0111).
         update(id) { status in
             status.workerProcessIdentifier = worker
@@ -4628,25 +4642,36 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         // Before the worker ends, so that the machine's state names why (ADR-0078).
         do {
-            return try await withControl(leaseNetwork(of: record.spec))
+            return try await withControl(leaseNetwork(of: record.spec, in: run))
         } catch let error as NetworkSetupError {
             var problem = await hostNetwork.explain(error.problem)
             problem.systemChange = systemChange()
             let failure = ServiceError.networkUnavailable(machine: await libraryName(of: id), problem)
-            update(id) { status in
-                status.state = .failed
-                status.detail = failure.description
-                status.failure = failure.explanation
-            }
-            records[id]?.startError = failure
+            failCheckIn(of: id, in: run, failure)
+            throw failure
+        } catch let failure as ServiceError {
+            failCheckIn(of: id, in: run, failure)
             throw failure
         } catch {
-            update(id) { status in
-                status.state = .failed
-                status.detail = String(describing: error)
+            if records[id]?.run == run {
+                update(id) { status in
+                    status.state = .failed
+                    status.detail = String(describing: error)
+                }
             }
             throw error
         }
+    }
+
+    // A worker of a run that ended meanwhile fails nothing of the next run's (ADR-0148).
+    private func failCheckIn(of id: VirtualMachineID, in run: UUID, _ failure: ServiceError) {
+        guard records[id]?.run == run else { return }
+        update(id) { status in
+            status.state = .failed
+            status.detail = failure.description
+            status.failure = failure.explanation
+        }
+        records[id]?.startError = failure
     }
 
     public func rejoin(
@@ -4678,7 +4703,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             }
             // A rejoin that found no network to make has none; this one makes it (ADR-0078).
             if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
-                return try await withControl(leaseNetworkKeepingTheMachine(of: record.spec))
+                return try await withControl(leaseNetworkKeepingTheMachine(of: record.spec, in: record.run))
             }
             return try await withControl(self.assignment(of: spec.id))
         }
@@ -4704,6 +4729,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 lock: assignment.lock, opensWindow: assignment.opensWindow, egressRevision: nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
+        guard let run = records[spec.id]?.run else { throw ServiceError.unknownMachine(spec.id) }
         await adoptControl(of: assignment)
         if assignment.installation == nil {
             await rejoinedWithoutItsOwner(assignment)
@@ -4711,7 +4737,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
         // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
-        return try await withControl(leaseNetworkKeepingTheMachine(of: spec))
+        return try await withControl(leaseNetworkKeepingTheMachine(of: spec, in: run))
     }
 
     // A change still on its way can overtake the policy in the rejoin's message (ADR-0086 decision 13).
@@ -4766,29 +4792,48 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             opensWindow: record.opensWindow)
     }
 
-    // Throws NetworkSetupError when the network does not start (ADR-0078).
-    private func leaseNetwork(of spec: VirtualMachineSpec) async throws -> MachineAssignment {
-        if case .vmnet(let network, .daemon, _) = spec.network {
-            let lease: NetworkLease
-            do {
-                lease = try await networks.acquire(network)
-            } catch let error as NetworkSetupError {
-                throw error
-            } catch {
-                throw ServiceError.invalidSpecification(String(describing: error))
-            }
-            records[spec.id]?.sharedNetwork = lease
+    // Throws NetworkSetupError when the network does not start (ADR-0078). A lease gives back the one it replaces, and
+    // goes back itself once its run ended or another run took the record meanwhile, which it leaves alone (ADR-0148).
+    private func leaseNetwork(of spec: VirtualMachineSpec, in run: UUID) async throws -> MachineAssignment {
+        guard case .vmnet(let network, .daemon, _) = spec.network else { return try assignment(of: spec.id) }
+        let lease: NetworkLease
+        do {
+            lease = try await networks.acquire(network)
+        } catch let error as NetworkSetupError {
+            throw error
+        } catch let taken as NetworkNameTaken {
+            throw ServiceError.networkNameTaken(taken.running, machines: [])
+        } catch {
+            throw ServiceError.invalidSpecification(String(describing: error))
         }
-        return try assignment(of: spec.id)
+        guard let record = records[spec.id], record.run == run else {
+            await networks.release(lease)
+            throw ServiceError.unknownMachine(spec.id)
+        }
+        let givenBack: NetworkLease?
+        if record.status.state.isFinal {
+            givenBack = lease
+        } else {
+            records[spec.id]?.sharedNetwork = lease
+            givenBack = record.sharedNetwork == lease ? nil : record.sharedNetwork
+        }
+        let assignment = try assignment(of: spec.id)
+        if let givenBack {
+            await networks.release(givenBack)
+        }
+        return assignment
     }
 
-    private func leaseNetworkKeepingTheMachine(of spec: VirtualMachineSpec) async throws -> MachineAssignment {
+    private func leaseNetworkKeepingTheMachine(of spec: VirtualMachineSpec, in run: UUID) async throws
+        -> MachineAssignment
+    {
         do {
-            return try await leaseNetwork(of: spec)
+            return try await leaseNetwork(of: spec, in: run)
         } catch let error as NetworkSetupError {
-            var assignment = try assignment(of: spec.id)
             var problem = await hostNetwork.explain(error.problem)
             problem.systemChange = systemChange()
+            guard records[spec.id]?.run == run else { throw ServiceError.unknownMachine(spec.id) }
+            var assignment = try assignment(of: spec.id)
             assignment.networkProblem = problem
             return assignment
         }
@@ -6047,7 +6092,8 @@ extension VirtualMachineSupervisor {
 
     // A start the line handed on that the framework refused waits at the front again while one of osmatesd's machines
     // holds a place: it starts once one of those lets go, not at once (ADR-0104 point 10). A creation's installation or
-    // set-up boot keeps its place until its worker has ended, and then goes back to the front.
+    // set-up boot keeps its place until its worker has ended, and then goes back to the front. The state turns stopped
+    // without update(), which would tell a stop and hand the line on.
     private func waitsAgain(_ id: VirtualMachineID, after record: Record) -> Bool {
         guard let entry = handedOn.removeValue(forKey: id) else { return false }
         let own = ownMacOSPlaces(besides: id)
@@ -6056,6 +6102,12 @@ extension VirtualMachineSupervisor {
         records[id]?.status.state = .stopped
         records[id]?.status.detail = nil
         records[id]?.stoppedAt = .now
+        // The refused run lets go of its network as a stop does; the start at its turn leases it again (ADR-0148).
+        if let lease = records[id]?.sharedNetwork {
+            records[id]?.sharedNetwork = nil
+            let networks = networks
+            Task { await networks.release(lease) }
+        }
         if entry.kind == .installation {
             records[id]?.waitsForPlace = true
             return true

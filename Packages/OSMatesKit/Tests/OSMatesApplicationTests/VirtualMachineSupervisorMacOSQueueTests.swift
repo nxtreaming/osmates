@@ -13,10 +13,14 @@ import Testing
 
     // A machine that last ran on this build saves nothing first; one of build B is saved before its start (ADR-0094).
     @discardableResult
-    func macOS(_ name: String, lastRan: AppBuild? = FakeInstalledApp.a) async throws -> MachineConfiguration {
+    func macOS(_ name: String, lastRan: AppBuild? = FakeInstalledApp.a, network: NetworkSpec? = nil) async throws
+        -> MachineConfiguration
+    {
+        let address = MACAddress.randomLocallyAdministered()
         var machine = MachineConfiguration(
             name: name, operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
-            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            network: network.map { .vmnet(network: $0, ownership: .daemon, macAddress: address) }
+                ?? .nat(macAddress: address),
             display: DisplaySpec(width: 1920, height: 1200, scale: 2), account: GuestAccount(user: "ana"))
         machine.lastBuild = lastRan
         try await world.store.update(machine)
@@ -209,16 +213,18 @@ import Testing
     }
 
     // The head the framework refused waits at the front again while one of osmatesd's machines holds a place; with
-    // none, another app holds them, and nothing is waited for.
+    // none, another app holds them, and nothing is waited for. Each refused run lets go of its network (ADR-0148).
     @Test func theFrameworksRefusalPutsTheHeadBackOrSaysAnotherAppHoldsThePlaces() async throws {
         let (mac1, mac2) = try await twoRunning()
-        let mac3 = try await macOS("mac3")
+        let lab = NetworkSpec(name: "lab", mode: .hostOnly)
+        let mac3 = try await macOS("mac3", network: lab)
         _ = try await macOS("mac4")
         _ = try await start("mac3", queue: true)
         _ = try await start("mac4", queue: true)
         try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
         try await world.eventually { launches(of: mac3) == 1 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
+        #expect(world.networks.held.count == 1)
 
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
@@ -226,10 +232,13 @@ import Testing
         #expect(try await status("mac3").macOSWait?.place == 1)
         #expect(try await status("mac4").macOSWait?.place == 2)
         #expect(launches(of: mac3) == 1, "it waits for mac2 to stop, not at once")
+        try await world.eventually { world.networks.held.isEmpty }
+        #expect(await world.networks.networks().isEmpty)
         try await world.supervisor.deleteMachine(named: "mac4")
         try await world.supervisor.report(.stopped, detail: nil, for: mac2.id)
         try await world.eventually { launches(of: mac3) == 2 }
         _ = try await world.supervisor.checkIn(mac3.id, worker: 10, control: FakeMachineControl())
+        #expect(world.networks.held.count == 1, "the start at its turn leases lab again")
         try await world.supervisor.report(
             WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 10), for: mac3.id)
 
@@ -239,6 +248,32 @@ import Testing
         #expect(
             failed.failure?.problem.description.contains("another app, or OSMates in another user's session") == true)
         #expect(failed.failure?.actions.isEmpty == true)
+        try await world.eventually { world.networks.held.isEmpty }
+        #expect(world.networks.acquired == [lab, lab])
+    }
+
+    // Cancel Start of a refused start leaves no network running nor its name held, and the next start leases it anew.
+    @Test func aRefusedStartThatIsCancelledHoldsNoNetwork() async throws {
+        let (mac1, _) = try await twoRunning()
+        let mac3 = try await macOS("mac3", network: NetworkSpec(name: "lab", mode: .hostOnly))
+        _ = try await start("mac3", queue: true)
+        try await world.supervisor.report(.stopped, detail: nil, for: mac1.id)
+        try await world.eventually { launches(of: mac3) == 1 }
+        _ = try await world.supervisor.checkIn(mac3.id, worker: 9, control: FakeMachineControl())
+        try await world.supervisor.report(
+            WorkerReport(.failed, detail: "refused", startFailure: .machineLimit, worker: 9), for: mac3.id)
+        world.launcher.exit(9)
+
+        await world.supervisor.cancelMacOSWait(of: mac3.id)
+
+        #expect(try await status("mac3").state == .stopped)
+        try await world.eventually { world.networks.held.isEmpty }
+        #expect(await world.networks.networks().isEmpty)
+        _ = try await world.run(mac3, worker: 11)
+        #expect(world.networks.held.count == 1)
+        try await world.supervisor.report(.stopped, detail: nil, for: mac3.id)
+        try await world.eventually { world.networks.held.isEmpty }
+        #expect(world.networks.acquired.count == 2)
     }
 
     @Test func anUpdatesDrainEndsTheLineAndNothingWaitingHoldsIt() async throws {

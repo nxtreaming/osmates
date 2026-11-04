@@ -171,7 +171,7 @@ extension VirtualMachineRunner {
             readiness.linkChanged = false
             await setNetwork(network)
             if await joinsAfterWake(network, with: agent) { return }
-            if network == .connected || isOnHostOnlyNetwork { return }
+            if network == .connected || hostOnlyNetwork != nil { return }
             if case .restricted = network { return }
             try? await Task.sleep(for: timing.readinessRecheck)
         }
@@ -241,9 +241,10 @@ extension VirtualMachineRunner {
         }
     }
 
-    private var isOnHostOnlyNetwork: Bool {
-        guard case .vmnet(let network, _, _)? = assignment?.spec.network else { return false }
-        return network.mode == .hostOnly
+    // The network's name when the machine is on a host-only network.
+    private var hostOnlyNetwork: String? {
+        guard case .vmnet(let network, _, _)? = assignment?.spec.network, network.mode == .hostOnly else { return nil }
+        return network.name
     }
 
     // Nil once the task is cancelled or the agent has gone.
@@ -271,9 +272,9 @@ extension VirtualMachineRunner {
         guard !Task.isCancelled, let info else { return nil }
         // Its filter would answer the probes: what the filter saw stands in for them (ADR-0086 decision 14).
         if let restricted = restrictedNetwork { return restricted }
-        // A host-only network does not reach the Mac's name servers; roadmap NW-02 decides what its guests check.
-        if isOnHostOnlyNetwork {
-            return .unchecked(reason: "the machine is on a host-only network, which does not reach the internet")
+        // A host-only network does not reach the Mac's name servers; its lease shows the link (ADR-0148).
+        if let hostOnlyNetwork {
+            return .hostOnly(network: hostOnlyNetwork)
         }
         let hostNetwork = hostNetwork
         let route: (IPv4Address) -> HostRoute? = { hostNetwork.route(toward: $0) }

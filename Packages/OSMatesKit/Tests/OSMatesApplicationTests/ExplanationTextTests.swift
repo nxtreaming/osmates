@@ -69,7 +69,7 @@ import Testing
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
-            "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec",
+            "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
@@ -95,6 +95,19 @@ import Testing
             }
             #expect(error.explanation.kind == expected, "\(error.caseName)")
         }
+    }
+
+    // ADR-0148: the network's kind and the machines on it, or the spec file's settings, and what to choose instead.
+    @Test func aTakenNetworkNameSaysItsKindAndMachines() {
+        let used = ServiceError.networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: ["dev", "web"])
+        #expect(used.explanation.problem.description == "“lab” is a host-only network, which dev and web use.")
+        #expect(used.explanation.suggestion == "Choose it as a host-only network, or give this network another name.")
+        let running = ServiceError.networkNameTaken(NetworkSpec(name: "lab"), machines: [])
+        #expect(running.explanation.problem.description == "“lab” is a shared network that runs now.")
+        let own = ServiceError.networkNameTaken(NetworkSpec(name: "lab", externalInterface: "utun4"), machines: [])
+        #expect(own.explanation.problem.description.contains("settings of its own, from a machine started from a spec"))
+        #expect(own.explanation.suggestion?.contains("stop the machine that runs it") == true)
+        #expect(own.explanation.code == "networkNameTaken" && own.explanation.kind == .wrongInput)
     }
 
     @Test func actionsNeedingAMachineComeOnlyWithItsName() {
