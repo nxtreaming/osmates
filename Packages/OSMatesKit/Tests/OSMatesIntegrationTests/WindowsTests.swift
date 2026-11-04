@@ -1287,6 +1287,7 @@ extension IntegrationTests {
                 "display-fallback": { try await fallsBackToTheFirmwareFramebuffer($0) },
                 "basic-display": { try await startsOnTheBasicDisplay($0) },
                 "sound": { try await checksTheSound($0) },
+                "disc": { try await changesItsDisc($0) },
                 "pause": { try await checksThePause($0.name, in: $0.environment) },
                 "activity": { try await reportsActivity($0) },
                 "host-sleep": { try await checksTheHostSleep($0) },

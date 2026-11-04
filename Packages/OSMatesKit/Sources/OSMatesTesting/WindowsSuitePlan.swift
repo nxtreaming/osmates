@@ -100,6 +100,9 @@ public enum WindowsSuitePlan {
         Step("basic-display", needs: [.desktop]),
         // Tones both ways through the USB audio device, the switches and a suspend, then Core Audio (ADR-0099).
         Step("sound", needs: [.desktop]),
+        // FX-04: the empty DVD drive, a disc in, changed, ejected by Explorer and by the Mac, locked, reverted to and
+        // suspended with, and a link in its place (ADR-0152).
+        Step("disc", needs: [.desktop]),
         Step("pause", needs: [.agent]),
         Step("activity", needs: [.agent]),
         // WE-08: five feigned sleeps of the Mac, the last after the default route went, keep-awake, and a stop through

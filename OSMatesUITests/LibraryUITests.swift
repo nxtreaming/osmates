@@ -368,6 +368,44 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["library.export.progress"].exists)
     }
 
+    // ADR-0152: the Disc row of a shut-down machine records a disc for its next start, and Eject takes it out.
+    @MainActor
+    func testInsertsADiscIntoAShutDownMachine() throws {
+        let name = try machine()
+        select(name)
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let image = try UITestSupport.discImage(labelled: "OSMUI", in: folder)
+        func disc() -> URL? {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let info = (try? UITestSupport.osmates("vm", "info", name, "--json")).flatMap {
+                try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
+            }
+            return info?.discDrives?.first?.disc
+        }
+
+        let insert = app.buttons["library.disc.insert"]
+        XCTAssertTrue(insert.waitForExistence(timeout: 5))
+        insert.click()
+        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(image.path + "\n")
+        app.typeKey(.return, modifierFlags: [])
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc()?.lastPathComponent == image.lastPathComponent })
+        let discName = app.staticTexts["library.disc.name"]
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) {
+                UITestSupport.text(of: discName).contains(image.lastPathComponent)
+            })
+        app.buttons["library.disc.eject"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc() == nil })
+    }
+
     // In a beta, the sidebar ends with the version and a link to the known issues (ADR-0092).
     @MainActor
     func testSidebarSaysBetaAndLinksKnownIssues() throws {

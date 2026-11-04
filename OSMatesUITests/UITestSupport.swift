@@ -175,6 +175,21 @@ enum UITestSupport {
         }
     }
 
+    // A 4 KiB-plus ISO 9660 image with that volume label, made by hdiutil (ADR-0152).
+    static func discImage(labelled label: String, in folder: URL) throws -> URL {
+        let content = folder.appending(path: "\(label)-content", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
+        try Data("\(label) hello\n".utf8).write(to: content.appending(path: "hello.txt"))
+        let image = folder.appending(path: "\(label.lowercased()).iso")
+        _ = try run(
+            URL(filePath: "/usr/bin/hdiutil"),
+            [
+                "makehybrid", "-quiet", "-ov", "-iso", "-joliet", "-default-volume-name", label, "-o", image.path,
+                content.path,
+            ])
+        return image
+    }
+
     static func uniqueName(_ prefix: String = "ui") -> String {
         "\(prefix)-\(UUID().uuidString.prefix(8).lowercased())"
     }
