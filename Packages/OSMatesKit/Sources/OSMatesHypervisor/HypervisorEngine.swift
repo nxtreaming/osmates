@@ -241,10 +241,11 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.serialPortID = serialPortID
     }
 
-    // Every engine run is filtered: its link is a port of the worker's filter (ADR-0086).
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
-        async throws -> any RunningMachine
-    {
+    // Every engine run is filtered: its link is a port of the worker's filter (ADR-0086). The engine reads each disc's
+    // descriptor as the runner opened it (ADR-0152).
+    public func makeMachine(
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+    ) async throws -> any RunningMachine {
         guard case .firmware(let boot) = spec.boot else {
             throw HypervisorError.unsupported("boot methods other than firmware")
         }
@@ -260,7 +261,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
-            consoleLogs: consoleLogs, engineRevision: engineRevision)
+            consoleLogs: consoleLogs, engineRevision: engineRevision, discs: discs.discs)
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

@@ -1,7 +1,8 @@
 import Foundation
 
 // machine.json: the listed fields of a machine and nothing else of its configuration; a new field joins by a decision
-// (ADR-0100 point 6). Never its authorized keys, user-data, Mac folders, snapshot names or screens, or an image's path.
+// (ADR-0100 point 6). Never its authorized keys, user-data, Mac folders, snapshot names or screens, or an image's or a
+// disc's path or name.
 public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
     public struct Image: Encodable, Hashable, Sendable {
         public var name: String
@@ -71,6 +72,8 @@ public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
     public var forwards: [Forward]
     public var preset: String?
     public var hasWorkspace: Bool
+    // Whether drive 1 holds a disc (ADR-0152).
+    public var hasDisc: Bool?
     public var partitionGrowth: UInt64?
     // The Windows driver set's id and each step's result, and a set a revert undid (ADR-0114).
     public var windowsDrivers: String?
@@ -122,6 +125,7 @@ public struct DiagnosticsMachine: Encodable, Hashable, Sendable {
         }
         preset = configuration?.preset?.rawValue
         hasWorkspace = configuration?.workspace != nil
+        hasDisc = (info.discDrives?.first.map { $0.disc != nil }) ?? configuration.map { $0.disc != nil }
         partitionGrowth = configuration?.partitionGrowth?.diskSize
         windowsDrivers = configuration?.windowsDrivers?.set
         windowsDriverResults = configuration?.windowsDrivers?.results.map(\.spoken)

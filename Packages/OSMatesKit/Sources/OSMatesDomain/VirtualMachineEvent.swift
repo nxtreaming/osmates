@@ -124,6 +124,11 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A flow or name the machine's filter refused, coalesced, and a change of its policy (ADR-0086).
         case egressBlocked(EgressBlock)
         case egressChanged(EgressChange)
+        // A disc went in a drive, from 1, came out, by whom, or could not be opened at a start, a resume or a revert,
+        // which left its drive empty (ADR-0152).
+        case discInserted(drive: Int, name: String)
+        case discEjected(drive: Int, name: String, by: DiscEjection)
+        case discUnavailable(drive: Int, name: String, reason: String)
     }
 
     public var sequence: UInt64
@@ -282,6 +287,13 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
                 : "the guest runs x86_64 Linux programs through Rosetta"
         case .egressBlocked(let block): block.description
         case .egressChanged(let change): change.description
+        case .discInserted(let drive, let name): "\(name) is in disc drive \(drive)"
+        case .discEjected(let drive, let name, .person): "\(name) was ejected from disc drive \(drive)"
+        case .discEjected(let drive, let name, .guest): "the guest ejected \(name) from disc drive \(drive)"
+        case .discEjected(let drive, let name, .forced):
+            "\(name) was ejected from disc drive \(drive) though the guest held it"
+        case .discUnavailable(let drive, let name, let reason):
+            "disc drive \(drive) is empty: \(name) could not be opened, as \(reason)"
         }
     }
 }
@@ -330,6 +342,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var memory: MachineMemory?
     // Its policy, and while it runs its network's path and what its filter counted (ADR-0086).
     public var egress: EgressStatus?
+    // Its DVD drives: the worker's while the machine runs, the configuration's otherwise (ADR-0152).
+    public var discDrives: [DiscDrive]?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -338,7 +352,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
         space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil,
-        dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil, egress: EgressStatus? = nil
+        dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil, egress: EgressStatus? = nil,
+        discDrives: [DiscDrive]? = nil
     ) {
         self.dataDisks = dataDisks
         self.status = status
@@ -362,6 +377,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.rosetta = rosetta
         self.memory = memory
         self.egress = egress
+        self.discDrives = discDrives
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
@@ -511,7 +527,8 @@ extension VirtualMachineEvent.Kind {
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
-            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget:
+            .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
+            .discInserted, .discEjected, .discUnavailable:
             nil
         }
     }
@@ -546,6 +563,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
         case memoryOverBudget, memoryWithinBudget
         case egressBlocked, egressChanged
+        case discInserted, discEjected, discUnavailable
     }
 
     public var encodedCase: EncodedCase {
@@ -624,6 +642,9 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .memoryWithinBudget: .memoryWithinBudget
         case .egressBlocked: .egressBlocked
         case .egressChanged: .egressChanged
+        case .discInserted: .discInserted
+        case .discEjected: .discEjected
+        case .discUnavailable: .discUnavailable
         }
     }
 }

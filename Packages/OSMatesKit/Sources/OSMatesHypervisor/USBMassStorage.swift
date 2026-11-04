@@ -3,9 +3,10 @@ import Foundation
 // A USB mass storage device with one logical unit, an optical drive, over Bulk-Only Transport 1.0, whose section
 // numbers these are. It never stalls a data phase: it pads what it sends and takes all it is sent, as 6.7 allows. The
 // disc is read on a reader thread, never on the vCPU that rang the controller's doorbell: the bulk IN endpoint answers
-// NAK until the bytes are in, and the device then wakes its port (ADR-0073).
+// NAK until the bytes are in, and the device then wakes its port (ADR-0073). A read holds the disc it began on, which
+// may leave or change meanwhile (ADR-0152).
 final class USBMassStorage: USBDevice, @unchecked Sendable {
-    // `state`, `read`, `generation`, `wake` and `drive` but its `readMedium` are guarded by `lock`.
+    // `state`, `read`, `generation`, `wake`, `readDisc` and `drive` are guarded by `lock`.
     private static let bulkIn: UInt8 = 0x81
     private static let bulkOut: UInt8 = 0x02
     private static let commandSignature: UInt32 = 0x4342_5355
@@ -21,6 +22,11 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
     // A reset or a new command drops a read in flight.
     private var generation = 0
     private var wake: (@Sendable () -> Void)?
+    // The disc a READ's data phase reads, as its command found it, until that phase ends: an ejected disc closes once
+    // no read holds it.
+    private var readDisc: OpticalDisc?
+    // Told of the disc the guest ejected, outside `lock`.
+    private let ejected: @Sendable (OpticalDisc) -> Void
 
     private struct Read {
         var generation: Int
@@ -72,11 +78,51 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
     // `serial` is 12 or more of the digits 0 to 9 and A to F, as 4.1.1 has it.
     init(
         drive: OpticalDrive, serial: String,
-        reader: BlockIOThreads = BlockIOThreads(name: "usb-storage", count: 1, bufferSize: USBMassStorage.readSize)
+        reader: BlockIOThreads = BlockIOThreads(name: "usb-storage", count: 1, bufferSize: USBMassStorage.readSize),
+        ejected: @escaping @Sendable (OpticalDisc) -> Void = { _ in }
     ) {
         self.drive = drive
         self.serial = serial
         self.reader = reader
+        self.ejected = ejected
+    }
+
+    // MARK: - The disc (ADR-0152)
+
+    // In place of the disc there was, if any.
+    func insert(_ disc: OpticalDisc) {
+        lock.withLock {
+            drive.insert(disc)
+            cutRead(with: .mediumMayHaveChanged)
+        }
+    }
+
+    func eject(force: Bool) -> OpticalDrive.Ejection {
+        lock.withLock {
+            let ejection = drive.eject(force: force)
+            if ejection == .ejected {
+                cutRead(with: .noMedium)
+            }
+            return ejection
+        }
+    }
+
+    var disc: (disc: OpticalDisc?, isHeld: Bool) {
+        lock.withLock { (drive.disc, drive.isRemovalPrevented) }
+    }
+
+    // Under `lock`, once the disc left or changed: a READ whose data phase is under way ends failed, with the residue of
+    // what was left and the sense the host then reads.
+    private func cutRead(with sense: OpticalDrive.Sense) {
+        guard case .dataIn(var phase) = state.phase, case .medium = phase.source else { return }
+        dropRead()
+        drive.readFailed(sense)
+        if state.status == .passed {
+            state.status = .failed
+            state.residue = UInt32(phase.left)
+        }
+        phase.source = .checkCondition
+        state.phase = .dataIn(phase)
     }
 
     func connect(wake: @escaping @Sendable () -> Void) {
@@ -108,10 +154,14 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
         }
     }
 
+    // A data phase is checked against the disc it was saved with; the disc there is now may differ, which the drive
+    // reconciles and which cuts that phase (ADR-0152).
     func restore(_ saved: DeviceState) throws {
         guard case .massStorage(let saved) = saved else { throw DeviceState.mismatch("a USB DVD-ROM drive", saved) }
         let name = "a USB DVD-ROM drive"
-        let sectors = drive.blocks * UInt64(OpticalDrive.blockSize)
+        // A disc's blocks fit READ CAPACITY's 32 bits, as OpticalDisc caps them.
+        guard (saved.drive.disc ?? 0) <= 1 << 32 else { throw DeviceState.invalid(name, "has a disc larger than any") }
+        let sectors = (saved.drive.disc ?? 0) * UInt64(OpticalDrive.blockSize)
         switch saved.phase {
         case .dataIn(let phase):
             let fits =
@@ -141,8 +191,14 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
             restored.residue = saved.residue
             restored.status = saved.status
             state = restored
-            // A data phase under way reads the disc again from where it was.
+            // A data phase under way reads the disc again from where it was, if it is the one it read.
             dropRead()
+            if case .dataIn(let phase) = saved.phase, case .medium = phase.source {
+                readDisc = drive.disc
+            }
+            if saved.drive.disc != drive.disc?.blocks {
+                cutRead(with: drive.disc == nil ? .noMedium : .mediumMayHaveChanged)
+            }
         }
     }
 
@@ -160,18 +216,28 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
     private func dropRead() {
         generation &+= 1
         read = nil
+        readDisc = nil
+    }
+
+    private func tellOfGuestEjection(_ disc: OpticalDisc?) {
+        if let disc {
+            ejected(disc)
+        }
     }
 
     // MARK: - Bulk endpoints
 
     func transferOut(endpoint: Int, data: Data) -> USBTransfer {
-        lock.withLock {
+        var ejectedNow: OpticalDisc?
+        defer { tellOfGuestEjection(ejectedNow) }
+        return lock.withLock {
             guard endpoint == Int(Self.bulkOut), state.standard.configuration != 0 else { return .pending }
             if case .invalid = state.phase { state.standard.halted.insert(Self.bulkOut) }
             guard !state.standard.halted.contains(Self.bulkOut) else { return .stalled }
             switch state.phase {
             case .command:
                 begin([UInt8](data))
+                ejectedNow = drive.takeGuestEjection()
                 return .completed(Data())
             case .dataOut(var phase):
                 let count = min(data.count, phase.left)
@@ -202,7 +268,12 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
                 part.append(Data(count: count - part.count))
                 phase.sent += count
                 phase.left -= count
-                state.phase = phase.left == 0 ? .status : .dataIn(phase)
+                if phase.left == 0 {
+                    state.phase = .status
+                    dropRead()
+                } else {
+                    state.phase = .dataIn(phase)
+                }
                 return .completed(part)
             // A transfer too short for the 13-byte CSW stalls, as QEMU's device does; the CSW waits for the next.
             case .status:
@@ -234,6 +305,9 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
         state.residue = UInt32(expected)
         state.status = .passed
         let outcome = drive.execute(Array(wrapper[15..<15 + Int(wrapper[14])]))
+        if case .medium = outcome, isIn, expected > 0 {
+            readDisc = drive.disc
+        }
         var wanted = 0
         switch outcome {
         case .good:
@@ -282,9 +356,9 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
                 return nil
             }
             guard !read.failed else {
-                self.read = nil
                 // The unit has the sense data; what the host got before this part is all that counts.
-                drive.readFailed()
+                drive.readFailed(readDisc === drive.disc ? .unrecoveredReadError : .noMedium)
+                dropRead()
                 if state.status == .passed {
                     state.status = .failed
                     state.residue = UInt32(phase.left)
@@ -304,17 +378,22 @@ final class USBMassStorage: USBDevice, @unchecked Sendable {
         }
     }
 
-    // Under `lock`. The reader reads outside it, and wakes the port once the bytes are in.
+    // Under `lock`. The reader reads outside it, from the disc the command found, and wakes the port once the bytes
+    // are in.
     private func startRead(at offset: UInt64, count: Int) {
         let generation = generation
         read = Read(generation: generation, offset: offset, count: count)
+        guard let disc = readDisc else {
+            read?.failed = true
+            return
+        }
         let submitted = reader.submit { [self] buffer in
             var data = Data(capacity: count)
             var isWhole = true
             // A part at a time, through the thread's buffer.
             while data.count < count, isWhole {
                 let part = UnsafeMutableRawBufferPointer(rebasing: buffer[..<min(count - data.count, buffer.count)])
-                isWhole = drive.readMedium(at: offset + UInt64(data.count), into: part)
+                isWhole = disc.read(at: offset + UInt64(data.count), into: part)
                 if isWhole {
                     data.append(contentsOf: UnsafeRawBufferPointer(part))
                 }

@@ -46,8 +46,8 @@ import Testing
             Set(object.keys) == [
                 "id", "name", "system", "engine", "cpuCount", "memorySize", "diskSize", "diskUsage", "display",
                 "network", "macAddress", "image", "shares", "clipboard", "snapshotPolicy", "recording", "forwards",
-                "hasWorkspace", "firstAgentAnswer", "lastBuild", "isEphemeral", "creator", "state", "detail", "agent",
-                "guest", "session", "snapshots",
+                "hasWorkspace", "hasDisc", "firstAgentAnswer", "lastBuild", "isEphemeral", "creator", "state",
+                "detail", "agent", "guest", "session", "snapshots",
             ])
         #expect((object["image"] as? [String: Any])?["host"] as? String == "cloud.debian.org")
         #expect(object["hasWorkspace"] as? Bool == true && object["recording"] as? String == "on")
@@ -63,5 +63,18 @@ import Testing
         let machine = DiagnosticsMachine(Self.info(location: "my-own-disk.qcow2"))
         #expect(machine.image?.host == nil && machine.image?.name == "debian-13")
         #expect(!(try Self.json(machine)).contains("my-own-disk"))
+    }
+
+    // ADR-0152: whether drive 1 holds a disc, never its name or its path.
+    @Test func namesNoDiscPath() throws {
+        var info = Self.info(location: "https://cloud.debian.org/images/x.qcow2")
+        info.configuration?.disc = URL(filePath: "/Users/dat/Downloads/secret-installer.iso")
+        info.discDrives = [DiscDrive(disc: URL(filePath: "/Users/dat/Downloads/secret-installer.iso"))]
+        let machine = DiagnosticsMachine(info)
+        #expect(machine.hasDisc == true)
+        let text = try Self.json(machine)
+        #expect(!text.contains("secret-installer") && !text.contains("Downloads"))
+        info.discDrives = [DiscDrive()]
+        #expect(DiagnosticsMachine(info).hasDisc == false, "the running drive's, as the worker has it")
     }
 }

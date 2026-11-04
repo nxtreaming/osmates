@@ -48,6 +48,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private let guestRAM: GuestRAM
     let ram: GuestMemory
     private let identity: MachineIdentity
+    // The drives on ports 4 to 8, by drive from 0, which alone hold their discs: an ejected disc closes once its reads
+    // end (ADR-0152).
+    let drives: [USBMassStorage]
     // The display, when the spec has one: a ramfb for the firmware and a virtio GPU for the OS.
     let ramfb: Ramfb?
     let display: MachineDisplay?
@@ -92,7 +95,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
-        makeVideo: HypervisorEngine.VideoMaker? = nil, consoleLogs: any ConsoleLogs, engineRevision: String?
+        makeVideo: HypervisorEngine.VideoMaker? = nil, consoleLogs: any ConsoleLogs, engineRevision: String?,
+        discs: [OpenedDisc?] = []
     ) throws {
         self.spec = spec
         self.makeVideo = makeVideo
@@ -107,6 +111,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         serialPort = USBSerialPort(serial: identity.serial(of: "serial/0"), id: serialPortID)
         let (events, continuation) = AsyncStream.makeStream(of: MachineEvent.self)
         (self.events, self.continuation) = (events, continuation)
+        drives = try Self.opticalDrives(of: spec, discs: discs, identity: identity, events: continuation)
         self.sound = MachineSound(settings: spec.sound ?? .quiet, host: sound) { continuation.yield($0) }
         let faults = ConsoleFaults { continuation.yield(.guestKernelFault($0)) }
         self.faults = faults
@@ -239,7 +244,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             { level in hv_gic_set_spi(firstSPI + PCIInterrupts.line(forSlot: slot), level) }
         }
         let ports = try XHCIController.ports(
-            fixed: [input.keyboard, input.tablet, serialPort], discs: try opticalDrives(),
+            fixed: [input.keyboard, input.tablet, serialPort], discs: drives,
             trailing: [USBAudioDevice(sound: sound), input.mouse])
         // A remote wakeup waits by the guest's counter, which a hold stops (ADR-0059).
         let usb = XHCIController(
@@ -247,7 +252,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
             interruptLine: interruptLine(forSlot: PCISlots.usb), sendMessage: sendMessage,
             guestClock: { [weak self] in self?.gate.guestTime ?? .zero })
         self.usb = usb
-        let diskSpecs = spec.disks.filter { $0.media == .disk }
+        let diskSpecs = spec.disks
         guard let slots = PCISlots(diskCount: diskSpecs.count) else {
             throw HypervisorError.unsupported("more than \(PCISlots.diskLimit) disks")
         }
@@ -334,12 +339,65 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         source.onChange { supply.update(source.battery()) }
     }
 
-    // Optical discs are in USB drives.
-    private func opticalDrives() throws -> [any USBDevice] {
-        try spec.disks.filter { $0.media == .opticalDisc }.enumerated().map { index, disc in
+    // The drives are USB devices for the run, whatever discs come and go; a required drive's disc is there or the
+    // machine is not made (ADR-0152).
+    private static func opticalDrives(
+        of spec: VirtualMachineSpec, discs: [OpenedDisc?], identity: MachineIdentity,
+        events: AsyncStream<MachineEvent>.Continuation
+    ) throws -> [USBMassStorage] {
+        try (spec.discDrives ?? []).enumerated().map { index, drive in
+            let disc = discs.indices.contains(index) ? discs[index] : nil
+            if drive.required, disc == nil {
+                throw HypervisorError.diskUnavailable(drive.disc?.path ?? "drive \(index + 1)", "it did not open")
+            }
             let serial = identity.serial(of: "optical/\(index)")
-            return USBMassStorage(drive: try OpticalDrive(image: disc.image, serial: serial), serial: serial)
+            return USBMassStorage(
+                drive: OpticalDrive(disc: disc.map { OpticalDisc($0) }, serial: serial), serial: serial
+            ) { ejected in events.yield(.discEjectedByGuest(drive: index, disc: ejected.image)) }
         }
+    }
+
+    public var takesDiscs: Bool {
+        get async { !(spec.discDrives ?? []).isEmpty }
+    }
+
+    // The drive reads the descriptor itself.
+    public func prepareDisc(_ disc: OpenedDisc, for index: Int, within limit: Duration) async throws
+        -> any PreparedDisc
+    {
+        _ = try discDrive(index)
+        return ReadyDisc(disc)
+    }
+
+    public func insertDisc(_ disc: any PreparedDisc, into index: Int, within limit: Duration) async throws
+        -> DiscStatus
+    {
+        let drive = try discDrive(index)
+        drive.insert(OpticalDisc(disc.opened))
+        return DiscStatus(drive: index + 1, disc: disc.opened.path, isHeldByGuest: drive.disc.isHeld)
+    }
+
+    public func ejectDisc(from index: Int, force: Bool) async throws -> DiscEject {
+        switch try discDrive(index).eject(force: force) {
+        case .ejected: .ejected
+        case .askedGuest: .askedGuest
+        case .empty: .empty
+        }
+    }
+
+    public func discs() async -> [DiscStatus] {
+        drives.enumerated().map { index, drive in
+            let (disc, isHeld) = drive.disc
+            return DiscStatus(drive: index + 1, disc: disc?.image.path, isHeldByGuest: isHeld)
+        }
+    }
+
+    private func discDrive(_ index: Int) throws -> USBMassStorage {
+        guard running.withLock({ $0 }) else {
+            throw HypervisorError.unsupported("changing a disc of a stopped machine")
+        }
+        guard drives.indices.contains(index) else { throw HypervisorError.unsupported("disc drive \(index + 1)") }
+        return drives[index]
     }
 
     // Every vCPU exists before any runs, because the interrupt controller's topology is fixed once one does.
@@ -710,9 +768,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     private func shape() throws -> MachineState.Shape {
         MachineState.Shape(
             cpuCount: spec.cpuCount, memorySize: spec.memorySize,
-            disks: spec.disks.map {
-                MachineState.Disk(isOpticalDisc: $0.media == .opticalDisc, isReadOnly: $0.readOnly)
-            },
+            disks: spec.disks.map { MachineState.Disk(isReadOnly: $0.readOnly) },
+            discDrives: spec.discDrives?.count ?? 0,
             hasDisplay: spec.display != nil, macAddress: spec.network?.macAddress.description,
             hasTPM: boot.tpmState != nil, hasGenerationCounter: spec.generation != nil, firmware: try firmware())
     }

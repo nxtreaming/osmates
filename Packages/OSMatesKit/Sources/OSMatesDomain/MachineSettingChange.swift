@@ -5,8 +5,9 @@ import Foundation
 // ADR-0101), forwards while it runs too (ADR-0084), and an engine machine's processor name while it is stopped
 // (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), a macOS machine's at any time, from
 // its next start (ADR-0144), whether a machine keeps the Mac awake on either engine (ADR-0109), whether it starts at
-// login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), and its
-// egress policy while it runs too, which the worker applies by its run's path (ADR-0086).
+// login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
+// egress policy while it runs too, which the worker applies by its run's path (ADR-0086), and the disc in a drive while
+// it runs or is shut down, never suspended (ADR-0152).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
@@ -29,6 +30,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case startsAtLogin(Bool)
     case rosetta(Bool)
     case egress(EgressEdit)
+    case disc(DiscChange)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -42,7 +44,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public var timing: Timing {
         switch self {
         case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward, .mute, .microphone, .keepsMacAwake,
-            .egress:
+            .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta: .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
@@ -89,6 +91,13 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
         case .egress(let edit):
             try edit.applied(to: spec.egress ?? .open).validate()
+        case .disc(let change):
+            let drives = spec.discDrives ?? []
+            guard let index = change.index(among: drives) else { throw DiscDriveError.noSuchDrive(change.drive) }
+            guard !drives[index].required else { throw DiscDriveError.required(change.drive) }
+            if let disc = change.disc {
+                try DiscDrive.check(disc)
+            }
         }
     }
 
@@ -109,6 +118,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
+        // A library machine's one drive is drive 1.
+        case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
         }
     }
 
@@ -122,6 +133,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .mute, .microphone: spec.sound = applied(to: spec.sound)
         case .keepsMacAwake(let on): spec.keepsMacAwake = on ? true : nil
         case .egress(let edit): spec.egress = Self.recorded(edit.applied(to: spec.egress ?? .open))
+        case .disc(let change):
+            if let index = change.index(among: spec.discDrives ?? []) {
+                spec.discDrives?[index].disc = change.disc
+            }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
             break
         }
@@ -200,6 +215,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         case .egress(let edit): edit.description
+        case .disc(let change): change.description
         }
     }
 }

@@ -255,15 +255,17 @@ import Testing
             imported: ImportRecord(.sample(), identity: .kept))
     }
 
-    @Test func setGuestToolsKeepsExactlyOneDiscLast() {
+    // On the engine a required second drive after the person's, port 5, which no command changes (ADR-0152).
+    @Test func setGuestToolsKeepsExactlyOneRequiredDriveAfterThePersons() {
+        let tools = DiscDrive(disc: Self.bundle.agentDisc, isRequired: true)
         var spec = imported(answered: nil).spec(in: Self.bundle)
-        #expect(spec.guestTools == true && spec.disks.last == .opticalDisc(Self.bundle.agentDisc))
+        #expect(spec.guestTools == true && spec.discDrives == [DiscDrive(), tools])
         spec.setGuestTools(true)
-        #expect(spec.disks.count { $0.media == .opticalDisc } == 1)
+        #expect(spec.discDrives == [DiscDrive(), tools])
         spec.setGuestTools(false)
-        #expect(spec.guestTools == false && !spec.disks.contains { $0.media == .opticalDisc })
+        #expect(spec.guestTools == false && spec.discDrives == [DiscDrive()])
         spec.setGuestTools(true)
-        #expect(spec.disks.last == .opticalDisc(Self.bundle.agentDisc) && spec.disks.count == 2)
+        #expect(spec.discDrives == [DiscDrive(), tools] && spec.disks.count == 1)
     }
 
     @Test func anImportedWindowsCarriesTheDiscUntilItsAgentAnswered() {

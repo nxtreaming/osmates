@@ -85,9 +85,7 @@ enum XHCIFuzz {
         var dequeue = (index: 0, cycle: true, size: 16)
 
         init() {
-            guard let drive = try? OpticalDrive(image: FuzzDisc.image, serial: "0123456789AB") else {
-                fatalError("xhci: no disc image")
-            }
+            let drive = OpticalDrive(disc: FuzzDisc.disc(large: true), serial: "0123456789AB")
             let clock = clock
             let sound = MachineSound(
                 settings: .standard, host: nil, report: { _ in }, now: { clock.now }, perform: { $0() })

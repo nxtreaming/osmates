@@ -78,6 +78,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var diskBus: DiskBus?
     // What the machine may reach; nil is open (ADR-0086).
     public var egress: EgressPolicy?
+    // The disc in drive 1, by the path the person chose, for every start until it is ejected; absent when empty
+    // (ADR-0152).
+    public var disc: URL?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -121,7 +124,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
         diskBus: DiskBus? = nil,
-        egress: EgressPolicy? = nil
+        egress: EgressPolicy? = nil,
+        disc: URL? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -168,6 +172,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.dataDisks = dataDisks
         self.diskBus = diskBus
         self.egress = egress
+        self.disc = disc
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -220,6 +225,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.egress = egress
         spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
+        // Every library machine has one DVD drive on either engine, empty or not (ADR-0152).
+        spec.discDrives = [DiscDrive(disc: disc)]
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).
         spec.suspension = isEphemeral ? nil : bundle.suspension.url
         // A macOS machine's agent installs from the share, an imported Windows or Linux machine's from its disc; once
@@ -472,6 +479,9 @@ public struct MachineBundle: Hashable, Sendable {
     public static func dataDiskName(_ number: Int) -> String { "disk-\(number).img" }
     // A clone of a disk an export reads, unlinked once opened (ADR-0147 point 8).
     public func exportClone(_ job: JobID) -> URL { url.appending(path: ".export-\(job).img") }
+    // Virtualization.framework's clones of the discs in a running machine's drives, which no share reaches and no copy of
+    // the bundle takes; the worker deletes them at an eject and at its end (ADR-0152).
+    public var discs: URL { url.appending(path: "discs", directoryHint: .isDirectory) }
     // In the bundle only while Windows installs.
     public var installationMedia: URL { url.appending(path: "install.iso") }
     public var answerFile: URL { url.appending(path: "unattend.iso") }
