@@ -80,7 +80,17 @@ public enum CommandLineRecovery {
         // No command turns it on; the line names where the person does.
         case .openLoginItems: "turn on OSMates in System Settings > General > Login Items & Extensions."
         case .captureScreen(let machine): "osmates vm screenshot \(word(machine))"
+        case .changeDiscAnyway(let machine, .eject(let drive, _)):
+            "osmates vm disc eject \(word(machine))" + driveOption(drive) + " --force"
+        case .changeDiscAnyway(let machine, .insert(let disc, let drive, _)):
+            "osmates vm disc insert \(word(machine)) \(word(disc.path(percentEncoded: false)))" + driveOption(drive)
+                + " --force"
         }
+    }
+
+    // Drive 1 is the default.
+    private static func driveOption(_ drive: Int) -> String {
+        drive == 1 ? "" : " --drive \(drive)"
     }
 
     public static func exitStatus(for kind: ProblemKind) -> Int32 {

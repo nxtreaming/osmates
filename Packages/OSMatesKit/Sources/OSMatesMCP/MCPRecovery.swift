@@ -111,7 +111,8 @@ public enum MCPRecovery {
             return ([Call(tool: "vm_workspace_push", arguments: ["vm": .string(machine)])], ["host_path"])
         case .captureScreen(let machine):
             return ([Call(tool: "screen_capture", arguments: ["vm": .string(machine)])], [])
-        case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems:
+        // A disc is the person's, which no tool changes (ADR-0152).
+        case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway:
             return ([], [])
         }
     }
@@ -125,6 +126,8 @@ public enum MCPRecovery {
             case .openPage(let link): return "Ask the person to \(action.purpose): \(link.url.absoluteString)."
             case .openLoginItems:
                 return "Ask the person to turn on OSMates in System Settings > General > Login Items & Extensions."
+            case .changeDiscAnyway:
+                return "Ask the person to \(action.purpose), in its window or the library."
             default: return "Ask the person to \(action.purpose)."
             }
         }

@@ -15,16 +15,20 @@ public enum BundleSpace {
     }
 
     // A machine's bundle added up entry by entry in fts(3)'s order, with each snapshot's part; a staged snapshot counts
-    // in the bundle only.
+    // in the bundle only. Virtualization.framework's clones of discs count nothing: their blocks are the person's file's
+    // (ADR-0152).
     public struct Totals {
         private let snapshotsFolder: String
+        private let discsFolder: String
         private var bundle = SpaceUsage()
         private var snapshots: [SnapshotSpace] = []
         private var inSnapshots = false
+        private var inDiscs = false
         private var current: Int?
 
-        public init(snapshotsFolder: String) {
+        public init(snapshotsFolder: String, discsFolder: String = "discs") {
             self.snapshotsFolder = snapshotsFolder
+            self.discsFolder = discsFolder
         }
 
         public var space: MachineSpace { MachineSpace(bundle: bundle, snapshots: snapshots) }
@@ -34,6 +38,7 @@ public enum BundleSpace {
             switch (info, level) {
             case (FTS_DP, 1), (FTS_DNR, 1):
                 inSnapshots = false
+                inDiscs = false
             case (FTS_DP, 2):
                 current = nil
             case (FTS_DNR, 2):
@@ -42,6 +47,7 @@ public enum BundleSpace {
                 current = nil
             case (FTS_D, 1):
                 inSnapshots = name() == snapshotsFolder
+                inDiscs = name() == discsFolder
             case (FTS_D, 2) where inSnapshots:
                 if let id = UUID(uuidString: name()) {
                     snapshots.append(SnapshotSpace(id: id, usage: SpaceUsage()))
@@ -50,7 +56,7 @@ public enum BundleSpace {
             default:
                 break
             }
-            guard let usage else { return }
+            guard let usage, !inDiscs else { return }
             bundle += usage
             if let current {
                 snapshots[current].usage += usage
@@ -59,7 +65,9 @@ public enum BundleSpace {
     }
 
     public static func measure(_ folder: URL) -> MachineSpace? {
-        var totals = Totals(snapshotsFolder: MachineBundle(url: folder).snapshots.lastPathComponent)
+        var totals = Totals(
+            snapshotsFolder: MachineBundle(url: folder).snapshots.lastPathComponent,
+            discsFolder: MachineBundle(url: folder).discs.lastPathComponent)
         let walked = walk(folder) { entry, usage in
             totals.add(
                 Int32(entry.pointee.fts_info), level: Int(entry.pointee.fts_level), name: name(of: entry), usage: usage)

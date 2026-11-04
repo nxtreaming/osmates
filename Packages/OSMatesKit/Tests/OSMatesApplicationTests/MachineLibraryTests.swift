@@ -762,11 +762,12 @@ import Testing
                     FirmwareBoot(
                         code: bundle.firmwareCode, variables: bundle.variableStore, tpmState: bundle.tpmState,
                         realTimeClock: bundle.realTimeClock, processor: .standard)))
-        // The answer disc boots Setup from the first drive (ADR-0051).
+        // The answer disc boots Setup from the first drive (ADR-0051), both drives OSMates' own (ADR-0152).
+        #expect(install.disks == [DiskSpec(image: bundle.rootDisk)])
         #expect(
-            install.disks == [
-                DiskSpec(image: bundle.rootDisk), .opticalDisc(bundle.answerFile),
-                .opticalDisc(bundle.installationMedia),
+            install.discDrives == [
+                DiscDrive(disc: bundle.answerFile, isRequired: true),
+                DiscDrive(disc: bundle.installationMedia, isRequired: true),
             ])
         try install.validate()
         await #expect(throws: ServiceError.creationExists("win", interrupted: true)) {
@@ -775,7 +776,8 @@ import Testing
 
         // The machine that joins the library has its disk alone; the Keychain keeps the password for signing in.
         try await library.commitStaged(machine)
-        #expect(library.spec(for: machine).disks.map(\.media) == [.disk])
+        #expect(library.spec(for: machine).disks.count == 1)
+        #expect(library.spec(for: machine).discDrives == [DiscDrive()], "an empty DVD drive")
         #expect(try secrets.secret(for: machine.id.description) == "secret")
     }
 
@@ -1101,6 +1103,86 @@ extension MachineLibraryTests {
             source, files: nil, snapshot: nil, as: "scratch", isEphemeral: true, owner: nil)
         #expect(kept.snapshotPolicy == source.snapshotPolicy)
         #expect(throwaway.snapshotPolicy == .none)
+    }
+
+    // MARK: - Discs (ADR-0152)
+
+    static let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
+    static let otherDisc = URL(filePath: "/Users/dat/osmdisc2.iso")
+
+    func machine(withDisc disc: URL?) async throws -> MachineConfiguration {
+        var source = try await create(request())
+        source.disc = disc
+        try await store.update(source)
+        return source
+    }
+
+    func memorySnapshot(of machine: MachineConfiguration, disc: URL?) async throws -> SnapshotRecord {
+        var snapshot = try await library.newSnapshot(named: "memory", hardware: machine.hardware, includingMemory: true)
+        snapshot.networkPath = .direct
+        snapshot.disc = disc
+        try await library.stageSnapshot(snapshot, of: machine)
+        try await library.commitSnapshot(snapshot, of: machine)
+        return snapshot
+    }
+
+    @Test func aCloneKeepsTheDisc() async throws {
+        let source = try await machine(withDisc: Self.disc)
+        let clone = try await library.clone(
+            source, files: nil, snapshot: nil, as: "copy", isEphemeral: false, owner: nil)
+        #expect(clone.disc == Self.disc)
+    }
+
+    @Test func anAgentsCloneAndAThrowawayRunsCloneHaveNoDisc() async throws {
+        let source = try await machine(withDisc: Self.disc)
+        let agents = try await library.clone(
+            source, files: nil, snapshot: nil, as: "agents", isEphemeral: false, owner: nil, creator: "claude-code")
+        let run = try await library.clone(
+            source, files: nil, snapshot: nil, as: "run", isEphemeral: true, owner: nil, keepsDisc: false)
+        #expect(agents.disc == nil && run.disc == nil)
+    }
+
+    @Test func aCloneOfAMemorySnapshotTakesItsDisc() async throws {
+        let source = try await machine(withDisc: Self.disc)
+        let snapshot = try await memorySnapshot(of: source, disc: Self.otherDisc)
+        let clone = try await library.clone(
+            source, files: library.snapshotFiles(snapshot, of: source), snapshot: snapshot, as: "copy",
+            isEphemeral: false, owner: nil)
+        #expect(clone.disc == Self.otherDisc)
+    }
+
+    @Test func aMemoryRevertPutsTheSnapshotsDiscBack() async throws {
+        let machine = try await machine(withDisc: Self.disc)
+        let withOther = try await memorySnapshot(of: machine, disc: Self.otherDisc)
+        #expect(try await library.revert(machine, to: withOther).disc == Self.otherDisc)
+        var empty = try await library.newSnapshot(named: "empty", hardware: machine.hardware, includingMemory: true)
+        empty.networkPath = .direct
+        try await library.stageSnapshot(empty, of: machine)
+        try await library.commitSnapshot(empty, of: machine)
+        #expect(try await library.revert(machine, to: empty).disc == nil, "its drive was empty")
+    }
+
+    @Test func aDiskRevertKeepsTheDisc() async throws {
+        let machine = try await machine(withDisc: Self.disc)
+        let snapshot = try await snapshot(of: machine, in: library)
+        #expect(try await library.revert(machine, to: snapshot).disc == Self.disc)
+    }
+
+    @Test func installAndSetUpSpecsHaveNoDiscDrives() async throws {
+        _ = try await library.beginCreation(macOSRequest(), file: nil)
+        let recorded = try #require(try await library.creations().first)
+        let (staged, machine, install) = try await library.stageMacOS(recorded) { _ in }
+        #expect(install.discDrives == nil && !install.takesDiscsWhileRunning)
+        #expect(try await library.setUpSpec(for: staged, machine: machine)?.discDrives == nil)
+        #expect(library.spec(for: machine).discDrives == [DiscDrive()], "the machine has its drive from then on")
+    }
+
+    @Test func checksAShutDownMachinesDiscByItsPathAlone() throws {
+        try library.checkDisc(Self.disc)
+        #expect(throws: ServiceError.discUnavailable(disc: "disk.img", reason: .protected)) {
+            try library.checkDisc(library.protectedFolders[0].appending(path: "x.osmate/disk.img"))
+        }
+        #expect(throws: ServiceError.self) { try library.checkDisc(URL(string: "https://example.com/x.iso")!) }
     }
 
     @Test func aCloneOverTheLimitsIsRefused() async throws {

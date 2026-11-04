@@ -68,6 +68,61 @@
       ],
       "type": "object"
     },
+    "DiscChange": {
+      "oneOf": [
+        {
+          "properties": {
+            "insert": {
+              "properties": {
+                "_0": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "drive": {
+                  "type": "integer"
+                },
+                "force": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "_0",
+                "drive",
+                "force"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "insert"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "eject": {
+              "properties": {
+                "drive": {
+                  "type": "integer"
+                },
+                "force": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "drive",
+                "force"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "eject"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "DisplaySpec": {
       "properties": {
         "height": {
@@ -595,6 +650,29 @@
             "captureScreen"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "changeDiscAnyway": {
+              "properties": {
+                "_1": {
+                  "$ref": "#/$defs/DiscChange"
+                },
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "_1",
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "changeDiscAnyway"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -805,6 +883,9 @@
         "bytes": {
           "minimum": 0,
           "type": "integer"
+        },
+        "discController": {
+          "type": "boolean"
         },
         "flushed": {
           "type": "boolean"
@@ -1032,6 +1113,13 @@
             "createdAt": {
               "format": "date-time",
               "type": "string"
+            },
+            "disc": {
+              "format": "uri",
+              "type": "string"
+            },
+            "discController": {
+              "type": "boolean"
             },
             "frameworkSound": {
               "$ref": "#/$defs/FrameworkSound"

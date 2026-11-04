@@ -4,44 +4,50 @@ import Testing
 
 @testable import OSMatesHypervisor
 
-// Sends the drive command descriptor blocks as a transport does; the disc is 64 blocks that start with their number.
+// Sends the drive command descriptor blocks as a transport does; the disc is 64 blocks that start with their number,
+// and another is 32.
 @Suite final class OpticalDriveTests {
     static let blocks = 64
     static let serial = "0123456789AB"
     let image: URL
+    let other: URL
     let clock = Clock()
     let drive: OpticalDrive
 
     // The time the drive's timers run on.
     final class Clock: Sendable {
         let time = Mutex(ContinuousClock.now)
+
+        var now: () -> ContinuousClock.Instant {
+            { [self] in time.withLock { $0 } }
+        }
     }
 
     init() throws {
-        image = FileManager.default.temporaryDirectory.appending(path: "osmates-disc-\(UUID().uuidString).iso")
-        var contents = Data(count: Self.blocks * OpticalDrive.blockSize)
-        for block in 0..<Self.blocks {
-            contents[block * OpticalDrive.blockSize] = UInt8(block)
-        }
-        try contents.write(to: image)
-        let clock = clock
-        drive = try OpticalDrive(image: image, serial: Self.serial, now: { clock.time.withLock { $0 } })
+        image = try TestDiscs.image(blocks: Self.blocks)
+        other = try TestDiscs.image(blocks: 32)
+        drive = OpticalDrive(disc: try TestDiscs.disc(image), serial: Self.serial, now: clock.now)
     }
 
     deinit {
         try? FileManager.default.removeItem(at: image)
+        try? FileManager.default.removeItem(at: other)
+    }
+
+    func emptyDrive() -> OpticalDrive {
+        OpticalDrive(disc: nil, serial: Self.serial, now: clock.now)
     }
 
     // MARK: - Initiator
 
-    func sent(_ cdb: [UInt8]) -> [UInt8]? {
-        guard case .data(let data) = drive.execute(cdb) else { return nil }
+    func sent(_ cdb: [UInt8], to drive: OpticalDrive? = nil) -> [UInt8]? {
+        guard case .data(let data) = (drive ?? self.drive).execute(cdb) else { return nil }
         return [UInt8](data)
     }
 
     // Sense key, additional sense code and qualifier of the last failure.
-    func sense() -> [UInt8] {
-        let data = sent([0x03, 0, 0, 0, 18, 0]) ?? []
+    func sense(of drive: OpticalDrive? = nil) -> [UInt8] {
+        let data = sent([0x03, 0, 0, 0, 18, 0], to: drive) ?? []
         return data.count == 18 ? [data[2], data[12], data[13]] : []
     }
 
@@ -51,9 +57,18 @@ import Testing
         #expect(sense() == [6, 0x28, 0])
     }
 
-    func events(_ classes: UInt8, length: UInt8 = 8) -> [UInt8]? {
-        sent([0x4A, 1, 0, 0, classes, 0, 0, 0, length, 0])
+    func events(_ classes: UInt8, length: UInt8 = 8, of drive: OpticalDrive? = nil) -> [UInt8]? {
+        sent([0x4A, 1, 0, 0, classes, 0, 0, 0, length, 0], to: drive)
     }
+
+    // The media class's event and media status, which also takes the event.
+    func media(of drive: OpticalDrive? = nil) -> [UInt8]? {
+        events(0x10, of: drive).map { Array($0[4...5]) }
+    }
+
+    static let testUnitReady: [UInt8] = [0x00, 0, 0, 0, 0, 0]
+    static let eject: [UInt8] = [0x1B, 0, 0, 0, 0b10, 0]
+    static let noMedium: [UInt8] = [2, 0x3A, 1]
 
     func modeSense(page: UInt8, control: UInt8 = 0) -> [UInt8]? {
         sent([0x5A, 0, control << 6 | page, 0, 0, 0, 0, 0, 255, 0])
@@ -105,7 +120,7 @@ import Testing
         #expect(sent([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == [0, 0, 0, 63, 0, 0, 0x08, 0])
         #expect(drive.execute([0x28, 0, 0, 0, 0, 5, 0, 0, 2, 0]) == .medium(offset: 5 * 2048, count: 4096))
         var blocks = Data(count: 4096)
-        #expect(blocks.withUnsafeMutableBytes { drive.readMedium(at: 5 * 2048, into: $0) })
+        #expect(blocks.withUnsafeMutableBytes { drive.disc?.read(at: 5 * 2048, into: $0) == true })
         #expect(blocks[0] == 5 && blocks[2048] == 6)
         #expect(drive.execute([0x28, 0, 0, 0, 0, 5, 0, 0, 0, 0]) == .good, "no blocks is no error")
 
@@ -122,18 +137,20 @@ import Testing
         let all = try #require(sent([0x46, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0]))
         #expect(
             Array(all[..<8]) == [0, 0, 0, UInt8(all.count - 4), 0, 0, 0x00, 0x10], "the DVD-ROM profile is current")
-        var codes: [Int] = []
-        var offset = 8
-        while offset < all.count {
-            codes.append(Int(all[offset]) << 8 | Int(all[offset + 1]))
-            #expect(all[offset + 2] & 0b11 == 0b11, "persistent and current")
-            offset += 4 + Int(all[offset + 3])
+        #expect(features(all).map(\.code) == [0x0000, 0x0001, 0x0002, 0x0003, 0x0010, 0x001F, 0x0100, 0x0105, 0x0107])
+        for (code, flags) in features(all) {
+            let discs = [0x0010, 0x001F, 0x0107].contains(code)
+            #expect(flags == (discs ? 0b01 : 0b11), "feature \(code): the disc's are current, never persistent")
         }
-        #expect(codes == [0x0000, 0x0001, 0x0002, 0x0003, 0x0010, 0x001F, 0x0100, 0x0105, 0x0107])
+        #expect(
+            sent([0x46, 2, 0x00, 0x03, 0, 0, 0, 0, 255, 0]).map { Array($0[8...]) } == [
+                0, 0x03, 0x0B, 4, 0x09, 0, 0, 0,
+            ],
+            "Removable Medium: a slot that ejects and locks, and does not load")
 
         #expect(
             sent([0x46, 2, 0x00, 0x10, 0, 0, 0, 0, 255, 0])
-                == [0, 0, 0, 16, 0, 0, 0x00, 0x10] + [0x00, 0x10, 0x03, 8, 0, 0, 0x08, 0, 0x00, 0x10, 0x01, 0])
+                == [0, 0, 0, 16, 0, 0, 0x00, 0x10] + [0x00, 0x10, 0x01, 8, 0, 0, 0x08, 0, 0x00, 0x10, 0x01, 0])
         #expect(sent([0x46, 2, 0x00, 0x04, 0, 0, 0, 0, 255, 0]) == [0, 0, 0, 4, 0, 0, 0x00, 0x10])
         #expect(sent([0x46, 0, 0x01, 0x05, 0, 0, 0, 0, 255, 0])?.count == 8 + 8 + 8)
         #expect(drive.execute([0x46, 3, 0, 0, 0, 0, 0, 0, 255, 0]) == .checkCondition)
@@ -290,24 +307,236 @@ import Testing
         #expect(drive.execute([0xB6, 0, 0, 0, 0, 0, 0, 0, 5, 0, 28, 0]) == .checkCondition)
     }
 
-    @Test func locksItsTrayAndNeitherLoadsNorEjects() {
+    // MARK: - The disc comes and goes (ADR-0152)
+
+    @Test func anEmptyDriveIsNotReady() throws {
+        let empty = emptyDrive()
+        #expect(empty.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: empty) == [6, 0x29, 0], "the reset alone, no medium change")
+        for cdb: [UInt8] in [
+            Self.testUnitReady, [0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0], [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0x43, 0, 0, 0, 0, 0, 0, 0, 255, 0], [0xA8, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0],
+            [0x51, 0, 0, 0, 0, 0, 0, 0, 255, 0], [0xAD, 0, 0, 0, 0, 0, 0, 0x00, 0x08, 0x04, 0, 0],
+            [0xAC, 0x10, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0], [0xB6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0],
+        ] {
+            #expect(empty.execute(cdb) == .checkCondition, "\(cdb[0])")
+            #expect(sense(of: empty) == Self.noMedium, "medium not present, tray closed")
+        }
+        #expect(sent([0x12, 0, 0, 0, 255, 0], to: empty)?.count == 74)
+        #expect(sent([0x46, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0], to: empty) != nil)
+        #expect(sent([0x5A, 0, 0x3F, 0, 0, 0, 0, 0, 255, 0], to: empty)?.count == 44)
+        #expect(media(of: empty) == [0, 0], "no event, no media")
+    }
+
+    @Test func anEmptyDriveHasNoCurrentProfile() throws {
+        let all = try #require(sent([0x46, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0], to: emptyDrive()))
+        #expect(Array(all[6..<8]) == [0, 0], "no current profile")
+        #expect(Array(all[8..<16]) == [0, 0, 0x03, 4, 0x00, 0x10, 0x00, 0], "DVD-ROM, not current")
+        for (code, flags) in features(all) {
+            #expect(flags == ([0x0010, 0x001F, 0x0107].contains(code) ? 0 : 0b11), "feature \(code)")
+        }
+    }
+
+    // RT 1: only the features current now, with or without a disc.
+    @Test func theCurrentFeaturesFollowTheDisc() throws {
+        let empty = try #require(sent([0x46, 1, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0], to: emptyDrive()))
+        #expect(features(empty).map(\.code) == [0x0000, 0x0001, 0x0002, 0x0003, 0x0100, 0x0105])
+        #expect(Array(empty[..<4]) == [0, 0, 0, UInt8(empty.count - 4)])
+        ready()
+        let loaded = try #require(sent([0x46, 1, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0]))
+        #expect(
+            features(loaded).map(\.code) == [0x0000, 0x0001, 0x0002, 0x0003, 0x0010, 0x001F, 0x0100, 0x0105, 0x0107])
+        #expect(features(loaded).allSatisfy { $0.flags & 0b01 != 0 })
+        #expect(
+            sent([0x46, 1, 0x00, 0x10, 0, 0, 0, 0, 0xFF, 0xFF], to: emptyDrive()).map { features($0).map(\.code) }
+                == [0x0100, 0x0105], "from Random Readable on, none of the disc's")
+    }
+
+    // Each feature descriptor's code and its Persistent and Current bits.
+    func features(_ configuration: [UInt8]) -> [(code: Int, flags: UInt8)] {
+        var found: [(code: Int, flags: UInt8)] = []
+        var offset = 8
+        while offset + 4 <= configuration.count {
+            found.append(
+                (Int(configuration[offset]) << 8 | Int(configuration[offset + 1]), configuration[offset + 2] & 0b11))
+            offset += 4 + Int(configuration[offset + 3])
+        }
+        return found
+    }
+
+    @Test func anInsertReportsNewMediaAndAUnitAttention() throws {
+        let empty = emptyDrive()
+        #expect(sense(of: empty) == [6, 0x29, 0])
+        empty.insert(try TestDiscs.disc(image))
+        #expect(media(of: empty) == [2, 0x02], "new media, present")
+        #expect(empty.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: empty) == [6, 0x28, 0], "not ready to ready change")
+        #expect(empty.execute(Self.testUnitReady) == .good)
+        #expect(sent([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], to: empty) == [0, 0, 0, 63, 0, 0, 0x08, 0])
+    }
+
+    @Test func aRemovalReportsMediaRemoval() {
+        ready()
+        _ = media()
+        #expect(drive.eject(force: false) == .ejected)
+        #expect(drive.disc == nil)
+        #expect(media() == [3, 0], "media removal, none present")
+        #expect(drive.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense() == Self.noMedium)
+        #expect(drive.eject(force: false) == .empty)
+    }
+
+    @Test func aChangeReportsNewMedia() throws {
+        ready()
+        _ = media()
+        drive.insert(try TestDiscs.disc(other))
+        #expect(media() == [2, 0x02])
+        #expect(drive.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense() == [6, 0x28, 0])
+        #expect(sent([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == [0, 0, 0, 31, 0, 0, 0x08, 0], "the new disc's 32 blocks")
+    }
+
+    @Test func mediaStatusFollowsTheDisc() throws {
+        #expect(media() == [2, 0x02])
+        #expect(media() == [0, 0x02])
+        _ = drive.eject(force: false)
+        _ = media()
+        #expect(media() == [0, 0])
+        drive.insert(try TestDiscs.disc(image))
+        _ = media()
+        #expect(media() == [0, 0x02])
+    }
+
+    @Test func theGuestEjectsAnUnlockedDisc() throws {
+        ready()
+        _ = media()
+        let ejected = try #require(drive.disc)
+        #expect(drive.execute(Self.eject) == .good)
+        #expect(drive.disc == nil)
+        #expect(drive.takeGuestEjection() === ejected, "the very disc that left")
+        #expect(drive.takeGuestEjection() == nil, "told once")
+        #expect(media() == [3, 0])
+        #expect(drive.execute(Self.eject) == .good, "an empty drive's eject")
+        #expect(drive.takeGuestEjection() == nil)
+    }
+
+    @Test(arguments: [UInt8(0b01), 0b11])
+    func aPreventedEjectIsRefused(prevent: UInt8) {
+        ready()
+        #expect(drive.execute([0x1E, 0, 0, 0, prevent, 0]) == .good)
+        #expect(drive.isRemovalPrevented)
+        #expect(drive.execute(Self.eject) == .checkCondition)
+        #expect(sense() == [5, 0x53, 2], "medium removal prevented")
+        #expect(drive.disc != nil && drive.takeGuestEjection() == nil)
+        #expect(drive.execute([0x1E, 0, 0, 0, prevent & 0b10, 0]) == .good, "allowed again")
+        #expect(drive.execute(Self.eject) == .good)
+        #expect(drive.disc == nil)
+    }
+
+    @Test func persistentPreventReportsAnOperationalChangeAndOutlivesAnAllow() {
         ready()
         #expect(drive.execute([0x1E, 0, 0, 0, 0b11, 0]) == .good)
         #expect(events(0x02) == [0, 4, 1, 0b0101_0110, 0, 0x80, 0, 0], "persistent prevent")
+        #expect(drive.execute([0x1E, 0, 0, 0, 0b00, 0]) == .good)
+        #expect(drive.isRemovalPrevented, "a plain allow leaves the persistent prevent")
         #expect(drive.execute([0x1E, 0, 0, 0, 0b10, 0]) == .good)
         #expect(events(0x02) == [0, 4, 1, 0b0101_0110, 0, 0, 0, 0])
-        #expect(drive.execute([0x1E, 0, 0, 0, 0b01, 0]) == .good)
-        for request: UInt8 in [0b10, 0b11] {
-            #expect(drive.execute([0x1B, 0, 0, 0, request, 0]) == .checkCondition)
+        #expect(!drive.isRemovalPrevented)
+    }
+
+    @Test func loadIsInvalid() {
+        ready()
+        for cdb: [UInt8] in [[0x1B, 0, 0, 0, 0b11, 0], [0x1B, 0, 0, 1, 0, 0], [0x1B, 0, 0, 0, 0b100, 0]] {
+            #expect(drive.execute(cdb) == .checkCondition, "a load, or a format layer")
             #expect(sense() == [5, 0x24, 0])
         }
+        #expect(drive.disc != nil)
         #expect(drive.execute([0x1B, 0, 0, 0, 0, 0]) == .good, "Stop")
     }
 
-    @Test func refusesAnImageWithoutASector() throws {
-        let empty = FileManager.default.temporaryDirectory.appending(path: "osmates-disc-\(UUID().uuidString).iso")
-        try Data(count: 100).write(to: empty)
-        defer { try? FileManager.default.removeItem(at: empty) }
-        #expect(throws: HypervisorError.self) { try OpticalDrive(image: empty, serial: Self.serial) }
+    @Test func aHeldDiscGetsAnEjectRequest() {
+        ready()
+        _ = media()
+        #expect(drive.execute([0x1E, 0, 0, 0, 1, 0]) == .good)
+        #expect(drive.eject(force: false) == .askedGuest)
+        #expect(drive.disc != nil)
+        #expect(media() == [1, 0x02], "eject request, still present")
+        #expect(drive.execute(Self.testUnitReady) == .good, "nothing else changed")
+    }
+
+    @Test func aForcedRemovalKeepsTheGuestsLock() {
+        ready()
+        _ = media()
+        #expect(drive.execute([0x1E, 0, 0, 0, 1, 0]) == .good)
+        #expect(drive.eject(force: true) == .ejected)
+        #expect(drive.disc == nil && drive.isRemovalPrevented)
+        #expect(media() == [3, 0])
+        #expect(drive.execute(Self.eject) == .checkCondition, "the guest's own count still says locked")
+        #expect(sense() == [5, 0x53, 2])
+    }
+
+    @Test func aResetKeepsTheDisc() {
+        ready()
+        _ = media()
+        #expect(drive.execute([0x1E, 0, 0, 0, 1, 0]) == .good)
+        drive.reset()
+        ready()
+        #expect(drive.disc != nil && !drive.isRemovalPrevented)
+        #expect(media() == [2, 0x02])
+        #expect(drive.execute(Self.testUnitReady) == .good)
+    }
+
+    @Test func aResetOfAnEmptyDriveReportsNoMedia() {
+        let empty = emptyDrive()
+        empty.reset()
+        #expect(sense(of: empty) == [6, 0x29, 0])
+        #expect(empty.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: empty) == Self.noMedium)
+        #expect(media(of: empty) == [0, 0])
+    }
+
+    @Test func restoresTheSameDiscAsSaved() throws {
+        ready()
+        _ = media()
+        let saved = drive.saved
+        #expect(saved.disc == 64)
+        let restored = OpticalDrive(disc: try TestDiscs.disc(image), serial: Self.serial, now: clock.now)
+        try restored.restore(saved)
+        #expect(media(of: restored) == [0, 0x02])
+        #expect(restored.execute(Self.testUnitReady) == .good)
+    }
+
+    @Test func restoresAMissingDiscAsARemoval() throws {
+        ready()
+        _ = media()
+        let restored = emptyDrive()
+        try restored.restore(drive.saved)
+        #expect(media(of: restored) == [3, 0])
+        #expect(restored.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: restored) == Self.noMedium)
+    }
+
+    @Test func restoresAnotherDiscAsAChange() throws {
+        ready()
+        _ = media()
+        let restored = OpticalDrive(disc: try TestDiscs.disc(other), serial: Self.serial, now: clock.now)
+        try restored.restore(drive.saved)
+        #expect(media(of: restored) == [2, 0x02])
+        #expect(restored.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: restored) == [6, 0x28, 0])
+        #expect(sent([0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], to: restored) == [0, 0, 0, 31, 0, 0, 0x08, 0])
+    }
+
+    @Test func restoresADiscInsertedSinceAsAChange() throws {
+        let empty = emptyDrive()
+        #expect(sense(of: empty) == [6, 0x29, 0])
+        let saved = empty.saved
+        #expect(saved.disc == nil)
+        let restored = OpticalDrive(disc: try TestDiscs.disc(image), serial: Self.serial, now: clock.now)
+        try restored.restore(saved)
+        #expect(media(of: restored) == [2, 0x02])
+        #expect(restored.execute(Self.testUnitReady) == .checkCondition)
+        #expect(sense(of: restored) == [6, 0x28, 0])
+        #expect(restored.execute(Self.testUnitReady) == .good)
     }
 }

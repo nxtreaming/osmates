@@ -264,6 +264,10 @@ extension VirtualMachineToolbox {
         if let forwards = info.forwards, !forwards.isEmpty {
             lines.append(describeForwards(forwards))
         }
+        // The disc's Mac path, as a share's folder is named (ADR-0152).
+        for (index, drive) in (info.discDrives ?? []).enumerated() {
+            lines.append(HostText(host: describe(drive, number: index + 1)))
+        }
         if let sound = info.sound {
             lines.append(HostText(host: describe(sound, namesMacDevices: namesMacDevices)))
         }
@@ -284,6 +288,13 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // "Disc drive 1: osmdisc1.iso (/Users/me/osmdisc1.iso)" or "Disc drive 1: empty"; OSMates' own as such.
+    public static func describe(_ drive: DiscDrive, number: Int) -> String {
+        guard let disc = drive.disc else { return "Disc drive \(number): empty" }
+        let owner = drive.required ? ", OSMates' own" : ""
+        return "Disc drive \(number): \(DiscFile.name(of: disc)) (\(disc.path(percentEncoded: false))\(owner))"
     }
 
     // Whether programs in the machine may ask for its snapshots, reverts and restarts (ADR-0131).

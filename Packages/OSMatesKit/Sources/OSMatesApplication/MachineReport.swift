@@ -41,6 +41,11 @@ public struct MachineReport: Hashable, Sendable {
     // The run's network path and what its policy did to it: the window's subtitle and its Network Access menu
     // (ADR-0086).
     public var egress: EgressStatus?
+    // The run's DVD drives, whether a disc goes in or out while it runs, and whether a change of one is under way
+    // (ADR-0152).
+    public var discDrives: [DiscDrive]?
+    public var takesDiscs: Bool
+    public var isChangingDisc: Bool
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,
@@ -49,7 +54,8 @@ public struct MachineReport: Hashable, Sendable {
         isShutDownUnanswered: Bool = false, control: ControlState? = nil, network: GuestNetwork? = nil,
         startFailure: StartFailure? = nil, canSuspend: Bool = false, isSuspending: Bool = false,
         otherBuild: String? = nil, sound: SoundReport? = nil, displaySource: DisplaySource? = nil,
-        isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false
+        isBasicDisplay: Bool = false, isInstallingDrivers: Bool = false, discDrives: [DiscDrive]? = nil,
+        takesDiscs: Bool = false, isChangingDisc: Bool = false
     ) {
         self.state = state
         self.detail = detail
@@ -71,6 +77,9 @@ public struct MachineReport: Hashable, Sendable {
         self.displaySource = displaySource
         self.isBasicDisplay = isBasicDisplay
         self.isInstallingDrivers = isInstallingDrivers
+        self.discDrives = discDrives
+        self.takesDiscs = takesDiscs
+        self.isChangingDisc = isChangingDisc
     }
 
     // The window's subtitle says Basic Display while Windows draws on the firmware framebuffer (ADR-0114).

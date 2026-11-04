@@ -63,6 +63,8 @@ public final class LibraryModel {
         // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
         // person may accept (ADR-0056).
         case ssh, sshSetup, renewHostKey
+        // Inserting, changing or ejecting a disc (ADR-0152).
+        case disc
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -219,14 +221,19 @@ public final class LibraryModel {
     private var compactionsStartedHere: Set<JobID> = []
     // Exports started here, with their progress, while their jobs run.
     private var exports: [VirtualMachineID: LibraryEntry.Export] = [:]
+    // The machines whose disc changes from here now, and the check of a chosen file before it is sent (ADR-0152).
+    public private(set) var discChanges: Set<VirtualMachineID> = []
+    private let discChoice: @Sendable (URL) throws -> URL
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
     public init(
         service: any VirtualMachineService, jobs: any JobService, reconnections: AsyncStream<Void>, ssh: SSHSetup,
         timing: Timing = Timing(), activation: AppActivation = AppActivation(),
         hostLocale: (any HostLocaleSource)? = nil,
-        importSources: (any ImportSources)? = nil
+        importSources: (any ImportSources)? = nil,
+        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
     ) {
+        self.discChoice = discChoice
         self.service = service
         self.jobs = jobs
         self.reconnections = reconnections
@@ -630,6 +637,8 @@ public final class LibraryModel {
             }
         case .openPage(let link):
             return link.url
+        case .changeDiscAnyway(_, let change):
+            if let item { await changeDisc(change, of: item) }
         case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems,
             .captureScreen:
             break
@@ -1121,6 +1130,39 @@ public final class LibraryModel {
 
     public func report(_ action: Action, machine: String?, error: any Error) {
         failure = Failure(action: action, machine: machine, error: error)
+    }
+
+    // MARK: - Discs (ADR-0152)
+
+    // Drive 1's disc while the machine runs or is shut down; what this cannot tell, such as a run that takes its disc at
+    // its start, the worker refuses with its reason.
+    public func discBlock(of item: LibraryEntry) -> LibraryEntry.DiscBlock? {
+        discChanges.contains(item.id) ? .changing : item.discBlock
+    }
+
+    // The file as chosen: a link or an alias is refused, and the rest of its path resolved, before it is sent.
+    public func insertDisc(_ file: URL, into item: LibraryEntry) async {
+        do {
+            await changeDisc(.insert(try discChoice(file), drive: 1, force: false), of: item)
+        } catch {
+            fail(.disc, item, error)
+        }
+    }
+
+    public func ejectDisc(of item: LibraryEntry) async {
+        await changeDisc(.eject(drive: 1, force: false), of: item)
+    }
+
+    private func changeDisc(_ change: DiscChange, of item: LibraryEntry) async {
+        guard discBlock(of: item) == nil else { return }
+        discChanges.insert(item.id)
+        defer { discChanges.remove(item.id) }
+        do {
+            _ = try await service.change(.disc(change), of: item.name)
+            try await reloadListing()
+        } catch {
+            fail(.disc, item, error)
+        }
     }
 
     // MARK: - Backups (ADR-0124)

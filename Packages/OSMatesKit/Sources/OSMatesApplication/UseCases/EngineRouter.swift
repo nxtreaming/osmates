@@ -9,10 +9,11 @@ public struct EngineRouter: VirtualMachineEngine {
         self.engines = engines
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
-        async throws -> any RunningMachine
-    {
-        try await engine(for: spec).makeMachine(for: spec, sharedNetwork: sharedNetwork, networkPath: networkPath)
+    public func makeMachine(
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+    ) async throws -> any RunningMachine {
+        try await engine(for: spec).makeMachine(
+            for: spec, sharedNetwork: sharedNetwork, networkPath: networkPath, discs: discs)
     }
 
     public func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws

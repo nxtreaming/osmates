@@ -22,19 +22,19 @@ enum SCSIOutcome: Codable, Equatable, Sendable {
     }
 }
 
-// A DVD-ROM drive whose disc, an image of 2048-byte sectors, never leaves it: the DVD-ROM profile of MMC-6, whose
-// section numbers these are, over SPC-3. Its owner serializes the calls.
+// A slot-loading DVD-ROM drive whose disc, an image of 2048-byte sectors, comes and goes while the machine runs: the
+// DVD-ROM profile of MMC-6, whose section numbers these are, over SPC-3 (ADR-0023, ADR-0152). Its owner serializes the
+// calls.
 final class OpticalDrive {
     static let blockSize = 2048
     // What GET PERFORMANCE names as the drive's speed, 16 times a DVD's 1385 kB/s; nothing holds reads to it.
     static let performance: UInt32 = 16 * 1385
-    let blocks: UInt64
-    private let image: Int32
+    private(set) var disc: OpticalDisc?
     private let serial: String
     private let now: () -> ContinuousClock.Instant
-    // pread(2), which tests replace to hold or fail a read.
-    private let readImage: @Sendable (Int32, UnsafeMutableRawPointer, Int, off_t) -> Int
     private var state: State
+    // The disc the guest's START STOP UNIT took out, which the owner tells of outside its lock.
+    private var ejectedByGuest: OpticalDisc?
 
     struct Sense: Codable, Equatable, Sendable {
         var key: UInt8
@@ -48,8 +48,25 @@ final class OpticalDrive {
         static let invalidField = Sense(key: 0x5, code: 0x24)
         static let invalidParameter = Sense(key: 0x5, code: 0x26)
         static let savingNotSupported = Sense(key: 0x5, code: 0x39)
+        static let removalPrevented = Sense(key: 0x5, code: 0x53, qualifier: 0x02)
         static let mediumMayHaveChanged = Sense(key: 0x6, code: 0x28)
         static let reset = Sense(key: 0x6, code: 0x29)
+        static let noMedium = Sense(key: 0x2, code: 0x3A, qualifier: 0x01)
+    }
+
+    // The media events of GET EVENT STATUS NOTIFICATION (6.6.2.4).
+    enum MediaEvent: UInt8 {
+        case ejectRequest = 1
+        case newMedia = 2
+        case mediaRemoval = 3
+    }
+
+    // What the person's eject did.
+    enum Ejection: Equatable {
+        case ejected
+        // The guest prevents removal: it got an Eject Request, as from a drive's button.
+        case askedGuest
+        case empty
     }
 
     // The power states of 4.1.10, by their codes in a Power Management event.
@@ -77,52 +94,83 @@ final class OpticalDrive {
     private struct State {
         // What the last command failed with, for REQUEST SENSE.
         var sense: Sense?
-        // The unit attention conditions a reset leaves, in the order 4.1.10 has them reported.
-        var attentions = [Sense.reset, .mediumMayHaveChanged]
+        // The unit attention conditions a reset leaves, in the order 4.1.10 has them reported: the medium's only with
+        // a disc in.
+        var attentions: [Sense]
         var removalPrevented = false
         var persistentPrevent = false
-        // A reset leaves the drive in Standby, with that and its disc to report (6.6.2.4, 4.1.7).
+        // A reset leaves the drive in Standby, with that and a disc in to report (6.6.2.4, 4.1.7).
         var power = Power.standby
-        var events: [EventClass: UInt8] = [.power: 1, .media: 2]
+        var events: [EventClass: UInt8]
         var idleSince: ContinuousClock.Instant
         var standbySince: ContinuousClock.Instant
         var pages = OpticalDrive.defaultPages
         // The MODE SELECT whose parameter list is yet to come.
         var selecting: [UInt8]?
+
+        init(hasDisc: Bool, at time: ContinuousClock.Instant) {
+            attentions = hasDisc ? [.reset, .mediumMayHaveChanged] : [.reset]
+            events = hasDisc ? [.power: 1, .media: MediaEvent.newMedia.rawValue] : [.power: 1]
+            idleSince = time
+            standbySince = time
+        }
     }
 
-    init(
-        image url: URL, serial: String, now: @escaping () -> ContinuousClock.Instant = { .now },
-        readImage: @escaping @Sendable (Int32, UnsafeMutableRawPointer, Int, off_t) -> Int = { pread($0, $1, $2, $3) }
-    ) throws {
-        self.readImage = readImage
-        image = open(url.path, O_RDONLY)
-        guard image >= 0 else { throw HypervisorError.diskUnavailable(url.path, String(cString: strerror(errno))) }
-        // READ CAPACITY names the last block in 32 bits.
-        blocks = min(UInt64(max(0, lseek(image, 0, SEEK_END))) / UInt64(Self.blockSize), 1 << 32)
-        guard blocks > 0 else {
-            close(image)
-            throw HypervisorError.diskUnavailable(url.path, "it holds no \(Self.blockSize)-byte sector")
-        }
+    init(disc: OpticalDisc?, serial: String, now: @escaping () -> ContinuousClock.Instant = { .now }) {
+        self.disc = disc
         self.serial = serial
         self.now = now
-        state = State(idleSince: now(), standbySince: now())
+        state = State(hasDisc: disc != nil, at: now())
     }
 
-    deinit {
-        close(image)
-    }
-
-    // A power-on or hard reset (4.1.5): mode pages, locks and the power state return to their defaults.
+    // A power-on or hard reset (4.1.5): mode pages, locks and the power state return to their defaults; the disc stays.
     func reset() {
-        state = State(idleSince: now(), standbySince: now())
+        state = State(hasDisc: disc != nil, at: now())
+    }
+
+    // MARK: - The disc (ADR-0152)
+
+    // A disc in, or another in place of the one in: New Media, and a unit attention unless one waits already.
+    func insert(_ disc: OpticalDisc) {
+        self.disc = disc
+        state.events[.media] = MediaEvent.newMedia.rawValue
+        if !state.attentions.contains(.mediumMayHaveChanged) {
+            state.attentions.append(.mediumMayHaveChanged)
+        }
+    }
+
+    // The person's eject: a disc the guest prevents the removal of stays, and the guest gets an Eject Request; `force`
+    // takes it out and leaves the guest's lock as the guest set it.
+    func eject(force: Bool) -> Ejection {
+        guard disc != nil else { return .empty }
+        if isRemovalPrevented, !force {
+            state.events[.media] = MediaEvent.ejectRequest.rawValue
+            return .askedGuest
+        }
+        remove()
+        return .ejected
+    }
+
+    var isRemovalPrevented: Bool {
+        state.removalPrevented || state.persistentPrevent
+    }
+
+    // Once a command's outcome is in: the disc the guest's START STOP UNIT took out, if it did.
+    func takeGuestEjection() -> OpticalDisc? {
+        defer { ejectedByGuest = nil }
+        return ejectedByGuest
+    }
+
+    private func remove() {
+        disc = nil
+        state.events[.media] = MediaEvent.mediaRemoval.rawValue
     }
 
     // MARK: - Saved state (ADR-0064)
 
-    // The timers as the time they had run, which goes on from there.
+    // The timers as the time they had run, which goes on from there; the disc as its sectors, nil for none.
     struct SavedState: Codable, Equatable, Sendable {
-        var blocks: UInt64
+        var disc: UInt64?
         var sense: Sense?
         var attentions: [Sense]
         var removalPrevented: Bool
@@ -138,19 +186,18 @@ final class OpticalDrive {
     var saved: SavedState {
         let time = now()
         return SavedState(
-            blocks: blocks, sense: state.sense, attentions: state.attentions, removalPrevented: state.removalPrevented,
+            disc: disc?.blocks, sense: state.sense, attentions: state.attentions,
+            removalPrevented: state.removalPrevented,
             persistentPrevent: state.persistentPrevent, power: state.power,
             events: Dictionary(uniqueKeysWithValues: state.events.map { ($0.key.rawValue, $0.value) }),
             idleFor: time - state.idleSince, standbyFor: time - state.standbySince,
             pages: state.pages.map(\.values), selecting: state.selecting)
     }
 
-    // A disc of the same size, and mode pages that differ from the defaults only where MODE SELECT changes bits.
+    // Mode pages that differ from the defaults only where MODE SELECT changes bits. The disc the drive has now is never
+    // a reason to refuse: one of the saved size is the saved disc, one gone is a removal, and another a change.
     func restore(_ saved: SavedState) throws {
         let name = "a DVD-ROM drive"
-        guard saved.blocks == blocks else {
-            throw DeviceState.invalid(name, "had a disc of \(saved.blocks) sectors and has one of \(blocks)")
-        }
         guard saved.pages.count == Self.defaultPages.count, saved.attentions.count <= 8,
             saved.selecting.map({ $0.count <= 16 }) ?? true, saved.idleFor >= .zero, saved.standbyFor >= .zero,
             saved.events.keys.allSatisfy({ EventClass(rawValue: $0) != nil })
@@ -164,7 +211,9 @@ final class OpticalDrive {
             pages[index].values = values
         }
         let time = now()
-        var restored = State(idleSince: time - saved.idleFor, standbySince: time - saved.standbyFor)
+        var restored = State(hasDisc: false, at: time)
+        restored.idleSince = time - saved.idleFor
+        restored.standbySince = time - saved.standbyFor
         restored.sense = saved.sense
         restored.attentions = saved.attentions
         restored.removalPrevented = saved.removalPrevented
@@ -176,6 +225,13 @@ final class OpticalDrive {
         restored.pages = pages
         restored.selecting = saved.selecting
         state = restored
+        if saved.disc != disc?.blocks {
+            if let disc {
+                insert(disc)
+            } else {
+                remove()
+            }
+        }
     }
 
     var power: Power {
@@ -199,6 +255,11 @@ final class OpticalDrive {
             state.sense = nil
         }
         elapse()
+        // The commands that read the disc, TEST UNIT READY among them, without one (6.36).
+        let needsDisc: Set<UInt8> = [0x00, 0x25, 0x28, 0x43, 0x51, 0xA8, 0xAC, 0xAD, 0xB6]
+        if needsDisc.contains(operation), disc == nil {
+            return fail(.noMedium)
+        }
         switch operation {
         case 0x00:
             touch()
@@ -243,22 +304,10 @@ final class OpticalDrive {
         state.selecting = nil
     }
 
-    // Fills `buffer` with the disc's bytes from `offset`. It reads only the image's descriptor, so it may run on a
-    // reader thread outside its owner's lock (ADR-0073).
-    func readMedium(at offset: UInt64, into buffer: UnsafeMutableRawBufferPointer) -> Bool {
-        guard let base = buffer.baseAddress else { return true }
-        var position = 0
-        while position < buffer.count {
-            let got = readImage(image, base + position, buffer.count - position, off_t(offset) + off_t(position))
-            if got <= 0 { return false }
-            position += got
-        }
-        return true
-    }
-
-    // A READ's data the disc could not give: the host's REQUEST SENSE reads why.
-    func readFailed() {
-        state.sense = .unrecoveredReadError
+    // A READ's data phase that did not end with its bytes: the disc could not give them, or left or changed meanwhile.
+    // The host's REQUEST SENSE reads why.
+    func readFailed(_ sense: Sense = .unrecoveredReadError) {
+        state.sense = sense
     }
 
     private func fail(_ sense: Sense) -> SCSIOutcome {
@@ -326,6 +375,11 @@ final class OpticalDrive {
 
     // MARK: - Medium
 
+    // With a disc in: `execute` refuses the others.
+    private var blocks: UInt64 {
+        disc?.blocks ?? 0
+    }
+
     private func readCapacity() -> SCSIOutcome {
         touch()
         return .data(Data(Self.be32(UInt32(blocks - 1)) + Self.be32(UInt32(Self.blockSize))))
@@ -340,16 +394,17 @@ final class OpticalDrive {
 
     // MARK: - Configuration and events
 
-    // The features of the DVD-ROM profile (5.4.7), all of them current while the disc is in: code, version, data.
+    // The features of the DVD-ROM profile (5.4.7): code, version, data. Those of the disc are current only while one is
+    // in, and not persistent (5.2.2).
     private static let features: [(code: Int, version: UInt8, data: [UInt8])] = [
-        // Profile List: DVD-ROM, current.
+        // Profile List: DVD-ROM, current while a disc is in.
         (0x0000, 0, [0x00, 0x10, 0x01, 0x00]),
         // Core: a USB device that validates INQUIRY as SPC-3 has it and reports Device Busy events.
         (0x0001, 2, [0, 0, 0, 8, 0x03, 0, 0, 0]),
         // Morphing: operational change events, polled only.
         (0x0002, 1, [0x02, 0, 0, 0]),
-        // Removable Medium: a tray that locks, and neither loads nor ejects on command.
-        (0x0003, 2, [0x21, 0, 0, 0]),
+        // Removable Medium: a slot that locks and ejects on command, and does not load.
+        (0x0003, 2, [0x09, 0, 0, 0]),
         // Random Readable: 2048-byte blocks in units of 16, with the Read/Write Error Recovery page.
         (0x0010, 0, be32(UInt32(blockSize)) + [0x00, 0x10, 0x01, 0x00]),
         // DVD Read.
@@ -362,20 +417,31 @@ final class OpticalDrive {
         (0x0107, 5, [0, 0, 0, 0]),
     ]
 
+    // RT 1 asks for the current features only.
     private func getConfiguration(_ cdb: [UInt8]) -> SCSIOutcome {
         let start = Self.be16(cdb, 2)
+        let hasDisc = disc != nil
         let chosen: [(code: Int, version: UInt8, data: [UInt8])]
         switch cdb[1] & 0b11 {
-        case 0, 1: chosen = Self.features.filter { $0.code >= start }
+        case 0: chosen = Self.features.filter { $0.code >= start }
+        case 1: chosen = Self.features.filter { $0.code >= start && (hasDisc || !Self.discFeatures.contains($0.code)) }
         case 2: chosen = Self.features.filter { $0.code == start }
         default: return fail(.invalidField)
         }
         let descriptors = chosen.flatMap { feature in
-            Self.be16(feature.code) + [feature.version << 2 | 0b11, UInt8(feature.data.count)] + feature.data
+            var data = feature.data
+            if feature.code == 0x0000, !hasDisc {
+                data[2] = 0
+            }
+            let flags: UInt8 = Self.discFeatures.contains(feature.code) ? (hasDisc ? 0b01 : 0) : 0b11
+            return Self.be16(feature.code) + [feature.version << 2 | flags, UInt8(data.count)] + data
         }
-        let header = Self.be32(UInt32(4 + descriptors.count)) + [0, 0, 0x00, 0x10]
+        let header = Self.be32(UInt32(4 + descriptors.count)) + [0, 0] + (hasDisc ? [0x00, 0x10] : [0, 0])
         return send(header + descriptors, limit: Self.be16(cdb, 7))
     }
+
+    // Random Readable, DVD Read and Real-Time Streaming, which need the disc.
+    private static let discFeatures: Set<Int> = [0x0010, 0x001F, 0x0107]
 
     // Polled only (6.6): the event of the most urgent class asked for that has one, or that class's No Change.
     private func getEventStatus(_ cdb: [UInt8]) -> SCSIOutcome {
@@ -394,8 +460,8 @@ final class OpticalDrive {
         switch reported {
         case .operationalChange: information = [state.persistentPrevent ? 0x80 : 0, 0, 0]
         case .power: information = [state.power.rawValue, 0, 0]
-        // The disc is in and the tray closed.
-        case .media: information = [0x02, 0, 0]
+        // Media Present while a disc is in; a slot has no door to open.
+        case .media: information = [disc == nil ? 0 : 0x02, 0, 0]
         case .deviceBusy: information = [0, 0, 0]
         }
         return send([0, 4, reported.rawValue, supported, event] + information, limit: limit)
@@ -453,8 +519,18 @@ final class OpticalDrive {
                 return fail(.invalidField)
             }
         }
-        // No format layers to choose from, and the tray neither loads nor ejects (6.42.2.6).
-        guard cdb[3] & 0b11 == 0, cdb[4] & 0b110 == 0 else { return fail(.invalidField) }
+        // No format layers to choose from (6.42.2.6).
+        guard cdb[3] & 0b11 == 0, cdb[4] & 0b100 == 0 else { return fail(.invalidField) }
+        if cdb[4] & 0b10 != 0 {
+            // A slot does not load; an eject takes the disc out unless the guest prevents it (6.42.2.5).
+            guard cdb[4] & 1 == 0 else { return fail(.invalidField) }
+            guard !isRemovalPrevented else { return fail(.removalPrevented) }
+            if let disc {
+                remove()
+                ejectedByGuest = disc
+            }
+            return .good
+        }
         if cdb[4] & 1 != 0 {
             touch()
         }

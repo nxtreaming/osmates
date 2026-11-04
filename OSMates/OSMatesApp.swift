@@ -72,7 +72,7 @@ struct OSMatesApp: App {
                 isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
                 askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
             hostLocale: SystemHostLocale(),
-            importSources: BookmarkedImportSources())
+            importSources: BookmarkedImportSources(), discChoice: HostDiscImages.chosen)
         _library = State(initialValue: library)
         notifications.notices.library = library
         let registration = ServiceRegistration(

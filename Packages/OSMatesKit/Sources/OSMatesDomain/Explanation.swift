@@ -71,10 +71,13 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     // System Settings > General > Login Items & Extensions, where osmatesd waits for the person (ADR-0106).
     case openLoginItems
     case captureScreen(machine: String)
+    // The same disc change, forced past a guest that holds its disc (ADR-0152).
+    case changeDiscAnyway(machine: String, DiscChange)
 
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
         case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
+        case changeDiscAnyway
     }
 
     public var kind: Kind {
@@ -93,6 +96,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .openPage: .openPage
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen
+        case .changeDiscAnyway: .changeDiscAnyway
         }
     }
 
@@ -100,14 +104,15 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         switch self {
         case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
-            .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name):
+            .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
+            .changeDiscAnyway(let name, _):
             name
         case .listImages, .openPage, .openLoginItems:
             nil
         }
     }
 
-    // It throws away what cannot come back: saved memory, or a creation or machine.
+    // It throws away what cannot come back: saved memory, or a creation or machine. A forced eject throws nothing away.
     public var isDestructive: Bool {
         switch self {
         case .startFromDisk, .delete: true
@@ -135,6 +140,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .openPage(let link): link.purpose
         case .openLoginItems: "let OSMates' background service run"
         case .captureScreen(let machine): "see what \(machine)'s display shows now"
+        case .changeDiscAnyway(let machine, .eject): "eject the disc from \(machine) anyway"
+        case .changeDiscAnyway(let machine, .insert): "change the disc in \(machine) anyway"
         }
     }
 

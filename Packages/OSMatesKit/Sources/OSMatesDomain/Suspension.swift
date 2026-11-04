@@ -23,11 +23,13 @@ public struct Suspension: Codable, Hashable, Sendable {
     public var frameworkSound: FrameworkSound?
     // The path the run's network took when it was saved, which its resume keeps (ADR-0086 decision 3).
     public var networkPath: SavedNetworkPath
+    // Nil only on the engine or without drives: a resume does not guess it (ADR-0152).
+    public var discController: Bool?
 
     public init(
         savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
         guestTools: Bool? = nil, rosetta: Bool? = nil, frameworkSound: FrameworkSound? = nil,
-        networkPath: SavedNetworkPath
+        networkPath: SavedNetworkPath, discController: Bool? = nil
     ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
@@ -39,6 +41,7 @@ public struct Suspension: Codable, Hashable, Sendable {
         self.rosetta = rosetta
         self.frameworkSound = frameworkSound
         self.networkPath = networkPath
+        self.discController = discController
     }
 
     // "saved 2026-10-26T09:12:40Z, 5.2 GB, its disks flushed"

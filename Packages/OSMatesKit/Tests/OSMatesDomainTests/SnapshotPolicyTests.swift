@@ -197,6 +197,15 @@ import Testing
         }
     }
 
+    // ADR-0152: a memory snapshot names the disc its saved drive holds.
+    @Test func aMemorySnapshotKeepsItsDisc() throws {
+        let record = SnapshotRecord(
+            name: "x", createdAt: Date(timeIntervalSince1970: 5000), includesMemory: true,
+            hardware: SnapshotPolicyTests.hardware, networkPath: .direct, disc: URL(filePath: "/Users/dat/x.iso"))
+        let decoded = try SnapshotRecord.decode(record.encoded())
+        #expect(decoded == record && decoded.disc == URL(filePath: "/Users/dat/x.iso"))
+    }
+
     @Test func automaticNamesFitOneHundredCharacters() {
         let target = String(repeating: "a", count: 100)
         let name = SnapshotOrigin.beforeRevert(target: target, undoing: nil).automaticName

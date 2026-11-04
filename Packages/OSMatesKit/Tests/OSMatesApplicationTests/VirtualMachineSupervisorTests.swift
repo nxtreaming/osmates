@@ -51,9 +51,20 @@ import Testing
             suspensions: suspensions)
     }
 
-    // The library's, the image cache's and the folder of OSMates' ssh_config (ADR-0056).
+    // The library's, the image cache's, the folder of OSMates' ssh_config (ADR-0056) and of spec files' machines' disc
+    // clones (ADR-0152).
     static func protectedFolders(_ store: FakeMachineStore) -> [URL] {
-        [store.library, FakeImageProvider().directory, store.sshConfiguration.deletingLastPathComponent()]
+        [
+            store.library, FakeImageProvider().directory, store.sshConfiguration.deletingLastPathComponent(),
+            specFileDiscClones,
+        ]
+    }
+
+    static let specFileDiscClones = URL(filePath: "/fake/Discs", directoryHint: .isDirectory)
+
+    static func ownDiscs(_ id: VirtualMachineID, _ store: FakeMachineStore) -> [URL] {
+        let staging = store.stagingBundle(for: id)
+        return [staging.answerFile, staging.installationMedia, staging.agentDisc, store.bundle(for: id).agentDisc]
     }
 
     @Test func startLaunchesAWorkerAndReportsStarting() async throws {
@@ -229,7 +240,11 @@ import Testing
 
         #expect(
             assignment
-                == MachineAssignment(spec: spec, protectedFolders: Self.protectedFolders(store)))
+                == MachineAssignment(
+                    spec: spec, protectedFolders: Self.protectedFolders(store), ownDiscs: Self.ownDiscs(spec.id, store),
+                    discClones: Self.specFileDiscClones.appending(
+                        path: spec.id.description, directoryHint: .isDirectory))
+        )
         let status = try #require(try await supervisor.virtualMachines().first)
         #expect(status.id == spec.id)
         #expect(status.state == .running)
@@ -842,8 +857,12 @@ extension VirtualMachineSupervisorTests {
         let id = try await launchedWorker()
         let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
         let bundle = store.stagingBundle(for: id)
-        #expect(assignment.spec.disks.map(\.image).suffix(2) == [bundle.answerFile, bundle.installationMedia])
-        #expect(assignment.spec.disks.map(\.media) == [.disk, .opticalDisc, .opticalDisc])
+        #expect(
+            assignment.spec.discDrives == [
+                DiscDrive(disc: bundle.answerFile, isRequired: true),
+                DiscDrive(disc: bundle.installationMedia, isRequired: true),
+            ])
+        #expect(assignment.spec.disks.count == 1)
         try await supervisor.report(.running, detail: nil, for: id)
 
         store.setConsole("BdsDxe: loading Boot0080 \"Windows Setup\" \(Self.setupPath)\r\n" + Self.startsSetup, of: id)

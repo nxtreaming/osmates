@@ -91,6 +91,9 @@ public actor VirtualMachineRunner {
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
         public var rosettaWait: Duration
         public var memoryInterval: Duration
+        // How long an insert waits for its image to open, and an eject the guest holds for the guest (ADR-0152).
+        public var discOpen: Duration
+        public var discGuestWait: Duration
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),
@@ -123,7 +126,8 @@ public actor VirtualMachineRunner {
             lossJoinEvery: Duration = .seconds(60), driverPassLimit: Duration = .seconds(15 * 60),
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
             installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
-            rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval
+            rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
+            discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -177,6 +181,8 @@ public actor VirtualMachineRunner {
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
             self.memoryInterval = memoryInterval
+            self.discOpen = discOpen
+            self.discGuestWait = discGuestWait
         }
     }
 
@@ -185,7 +191,7 @@ public actor VirtualMachineRunner {
     let coordinator: any WorkerCoordinator
     // Keeps the machine while osmatesd is of another build (ADR-0093 point 14).
     let foreignLink: (any ForeignWorkerLink)?
-    private let engine: any VirtualMachineEngine
+    let engine: any VirtualMachineEngine
     // The Mac's routes, name servers and firewall, which the guest's readiness and a network problem name (ADR-0078).
     let hostNetwork: any HostNetwork
     // The keep-awake assertion, and the Mac's own path, which a guest's network after a wake is judged against
@@ -244,6 +250,8 @@ public actor VirtualMachineRunner {
     var videoRoomWatch: Task<Void, Never>?
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []
+    let discImages: (any DiscImages)?
+    var discs = DiscState()
     // Where the agent mounted the shares, and which; the Mac's changes replayed there (ADR-0082).
     var shareMount: (root: String, generation: String, shares: [SharedFolder])?
     // Why the agent did not mount the shares served now.
@@ -466,8 +474,10 @@ public actor VirtualMachineRunner {
         processMemory: (any ProcessMemory)? = nil,
         memoryAllowance: @escaping @Sendable () -> UInt64? = { nil },
         egress: (any EgressControl)? = nil,
-        egressLog: (any EgressLog)? = nil
+        egressLog: (any EgressLog)? = nil,
+        discImages: (any DiscImages)? = nil
     ) {
+        self.discImages = discImages
         self.processMemory = processMemory
         self.memoryAllowance = memoryAllowance
         self.egress = egress
@@ -522,6 +532,7 @@ public actor VirtualMachineRunner {
             if installation == nil {
                 bundleLease = nil
             }
+            releaseDiscs()
         }
         var assignment = assignment
         if let renewed = self.assignment {
@@ -557,9 +568,11 @@ public actor VirtualMachineRunner {
         let plan = Self.plannedPath(of: assignment.spec, saved: saved)
         beginEgress(assignment.spec, path: plan.path, resume: plan.resume)
         do {
-            let machine = try await engine.makeMachine(
-                for: assignment.spec, sharedNetwork: assignment.sharedNetwork, networkPath: plan.path)
+            let machine = try await makeMachine(&assignment, networkPath: plan.path)
             self.machine = machine
+            let takesDiscs = await machine.takesDiscs
+            publish { $0.takesDiscs = takesDiscs }
+            publishDiscs()
             if assignment.spec.frameworkSound != nil {
                 builtSound = await machine.soundStatus()?.thisRun
             }
@@ -719,6 +732,10 @@ public actor VirtualMachineRunner {
                     await noteSoundUnavailable(reason)
                 case .displaySourceChanged(let source):
                     await noteDisplaySource(source)
+                case .discEjectedByGuest(let drive, let disc):
+                    await noteGuestEject(drive, disc: disc)
+                case .discUnavailable(let drive, let name, let reason):
+                    await noteUnavailableDisc(drive, name: name, reason: reason)
                 }
             }
             monitor?.cancel()
@@ -904,11 +921,12 @@ public actor VirtualMachineRunner {
         }
     }
 
-    // The run keeps the policy it applied: osmatesd's answer can predate a change the worker took while it came
-    // (ADR-0086 decision 13).
+    // The run keeps the policy it applied and the discs in its drives: osmatesd's answer can predate a change the
+    // worker took while it came, and osmatesd takes the drives from the worker (ADR-0086 decision 13, ADR-0152).
     private func takeRenewed(_ renewed: MachineAssignment) {
         var renewed = renewed
         renewed.spec.egress = assignment?.spec.egress
+        renewed.spec.discDrives = assignment?.spec.discDrives
         assignment = renewed
     }
 
@@ -2713,6 +2731,10 @@ extension VirtualMachineRunner: MachineControl {
         case .egress(let edit):
             _ = try await applyEgress(edit)
             return
+        case .disc(let change):
+            // applyDisc records what each drive holds, which a guest's eject can change before it returns.
+            try await applyDisc(change)
+            return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
@@ -2726,6 +2748,12 @@ extension VirtualMachineRunner: MachineControl {
     // The policy the run took, which a rejoin brings to a restarted osmatesd (ADR-0086).
     func recordEgress(_ policy: EgressPolicy) {
         assignment?.spec.egress = policy == .open ? nil : policy
+    }
+
+    // The disc a drive has now, which a rejoin brings to a restarted osmatesd (ADR-0152).
+    func recordDisc(_ disc: URL?, inDrive index: Int) {
+        guard assignment?.spec.discDrives?.indices.contains(index) == true else { return }
+        assignment?.spec.discDrives?[index].disc = disc
     }
 
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
@@ -2784,6 +2812,7 @@ extension VirtualMachineRunner: MachineControl {
             let flushed = wasRunning ? await flushGuestDisks(within: timing.snapshotFlush) : false
             let isWhole = includingMemory || flushed
             let networkPath = includingMemory ? savedNetworkPath : nil
+            let disc = includingMemory ? assignment?.spec.discDrives?.first?.disc : nil
             if wasRunning {
                 await resizing?.guestPaused()
             }
@@ -2808,7 +2837,7 @@ extension VirtualMachineRunner: MachineControl {
                 }
             }
             try outcome.get()
-            return SnapshotTaken(isWhole: isWhole, networkPath: networkPath)
+            return SnapshotTaken(isWhole: isWhole, networkPath: networkPath, disc: disc)
         }
     }
 

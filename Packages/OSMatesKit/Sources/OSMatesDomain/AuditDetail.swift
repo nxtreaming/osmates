@@ -239,7 +239,19 @@ public enum AuditDetail {
         case .startsAtLogin(let on): ["startsAtLogin": AuditValue(on)]
         case .rosetta(let on): ["rosetta": AuditValue(on)]
         case .egress(let edit): ["egress": AuditValue(edit.description)]
+        // By the disc's name, not its path (ADR-0152).
+        case .disc(let change): ["disc": .object(disc(change))]
         }
+    }
+
+    private static func disc(_ change: DiscChange) -> Detail {
+        var detail: Detail = ["drive": AuditValue(change.drive), "force": AuditValue(change.force)]
+        if let disc = change.disc {
+            detail["insert"] = AuditValue(DiscFile.name(of: disc))
+        } else {
+            detail["eject"] = true
+        }
+        return detail
     }
 
     // A recording's opening, close and removal, which name its index's digest and why (ADR-0101 point 3).

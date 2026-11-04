@@ -348,4 +348,50 @@ import Testing
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.mute(false).validate(for: spec) }
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
     }
+
+    // ADR-0152: a disc changes while the machine runs, in a drive the machine has and the person may change.
+    @Test func aDiscIsLiveAndChangesDriveOne() throws {
+        var machine = Self.machine(.windows)
+        var spec = Self.spec(of: machine)
+        let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
+        let insert = MachineSettingChange.disc(.insert(disc, drive: 1, force: false))
+        #expect(insert.timing == .live)
+        try insert.validate(for: spec)
+        insert.apply(to: &machine)
+        insert.apply(to: &spec)
+        #expect(machine.disc == disc && spec.discDrives == [DiscDrive(disc: disc)])
+        #expect(insert.description == "disc osmdisc1.iso in drive 1")
+
+        let eject = MachineSettingChange.disc(.eject(drive: 1, force: true))
+        eject.apply(to: &machine)
+        eject.apply(to: &spec)
+        #expect(machine.disc == nil && spec.discDrives == [DiscDrive()])
+        #expect(eject.description == "eject drive 1, forced")
+    }
+
+    @Test func aDiscChangeNeedsADriveThePersonMayChange() throws {
+        var spec = Self.spec(of: Self.machine(.windows))
+        #expect(throws: DiscDriveError.noSuchDrive(2)) {
+            try MachineSettingChange.disc(.eject(drive: 2, force: false)).validate(for: spec)
+        }
+        #expect(throws: DiscDriveError.noSuchDrive(0)) {
+            try MachineSettingChange.disc(.eject(drive: 0, force: false)).validate(for: spec)
+        }
+        for far in [Int.min, .max] {
+            #expect(throws: DiscDriveError.noSuchDrive(far)) {
+                try MachineSettingChange.disc(.eject(drive: far, force: false)).validate(for: spec)
+            }
+            var applied = spec
+            MachineSettingChange.disc(.eject(drive: far, force: false)).apply(to: &applied)
+            #expect(applied == spec)
+        }
+        spec.discDrives?.append(DiscDrive(disc: URL(filePath: "/Machines/x.osmate/agent.iso"), isRequired: true))
+        #expect(throws: DiscDriveError.required(2)) {
+            try MachineSettingChange.disc(.eject(drive: 2, force: false)).validate(for: spec)
+        }
+        #expect(throws: DiscDriveError.self) {
+            try MachineSettingChange.disc(.insert(URL(string: "https://example.com/x.iso")!, drive: 1, force: false))
+                .validate(for: spec)
+        }
+    }
 }

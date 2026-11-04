@@ -182,6 +182,8 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             return .video(try await control.stopVideo(session: session))
         case .shares:
             return .shares(try await control.shares())
+        case .discDrives:
+            return .discDrives(try await control.discDrives())
         case .activity:
             return .activity(try await control.activity())
         case .memory:

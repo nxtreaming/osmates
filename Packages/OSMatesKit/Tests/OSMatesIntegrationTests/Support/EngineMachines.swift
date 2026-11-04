@@ -14,7 +14,8 @@ extension IntegrationEnvironment {
     // saves it (ADR-0064). An `egress` policy logs to osmatesd's folder, as a library machine's does (ADR-0086).
     func makeFirmwareMachine(
         named name: String, firmware package: FirmwarePackage = .edk2,
-        disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
+        disks: [DiskSpec] = [], discDrives: [DiscDrive]? = nil, network: NetworkAttachment? = nil,
+        display: DisplaySpec? = nil, tpm: Bool = false,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, directory: URL? = nil,
         suspension: URL? = nil, processor: ProcessorModel = .standard, sound: SoundSettings? = nil,
         egress: EgressPolicy? = nil, id: VirtualMachineID = VirtualMachineID()
@@ -35,7 +36,7 @@ extension IntegrationEnvironment {
                     code: firmware.code, variables: variables,
                     tpmState: tpm ? work.appending(path: "tpm", directoryHint: .isDirectory) : nil,
                     processor: processor)),
-            disks: disks, network: network,
+            disks: disks, discDrives: discDrives, network: network,
             display: display, serialConsoleLog: work.appending(path: "serial.log"), suspension: suspension,
             shares: shares, sound: sound, egress: egress,
             egressLog: egress.map { _ in EgressLogs.file(of: id, in: Self.egressFolder) })
@@ -49,7 +50,8 @@ extension IntegrationEnvironment {
         named name: String, image id: String = "ubuntu-26.04", firmware: FirmwarePackage = .edk2,
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, files: URL? = nil,
-        dataDisks: [DiskSpec] = [], suspension: URL? = nil, processor: ProcessorModel = .standard,
+        dataDisks: [DiskSpec] = [], discDrives: [DiscDrive]? = nil, suspension: URL? = nil,
+        processor: ProcessorModel = .standard,
         seedFiles: [URL] = [], sound: SoundSettings? = nil, egress: EgressPolicy? = nil,
         machine: VirtualMachineID = VirtualMachineID(), prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
@@ -86,7 +88,8 @@ extension IntegrationEnvironment {
             "-default-volume-name", "cidata", "-o", disc.path, seed.path)
         let (spec, work) = try await makeFirmwareMachine(
             named: name, firmware: firmware,
-            disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
+            disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)],
+            discDrives: discDrives, network: network,
             display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
             suspension: suspension, processor: processor, sound: sound, egress: egress, id: machine)
         let prepared = try prepare()

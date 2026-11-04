@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import Synchronization
 import Testing
 
@@ -23,13 +24,9 @@ import Testing
     static let parameters = Data([UInt8](repeating: 0, count: 8) + [0x01, 0x0A, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
     init() throws {
-        image = FileManager.default.temporaryDirectory.appending(path: "osmates-disc-\(UUID().uuidString).iso")
-        var contents = Data(count: 8 * OpticalDrive.blockSize)
-        for block in 0..<8 {
-            contents[block * OpticalDrive.blockSize] = UInt8(block)
-        }
-        try contents.write(to: image)
-        device = USBMassStorage(drive: try OpticalDrive(image: image, serial: "0123456789AB"), serial: "0123456789AB")
+        image = try TestDiscs.image(blocks: 8)
+        device = USBMassStorage(
+            drive: OpticalDrive(disc: try TestDiscs.disc(image), serial: "0123456789AB"), serial: "0123456789AB")
     }
 
     deinit {
@@ -306,22 +303,23 @@ extension USBMassStorage {
     }
 
     init() throws {
-        image = FileManager.default.temporaryDirectory.appending(path: "osmates-disc-\(UUID().uuidString).iso")
-        var contents = Data(count: 1024 * OpticalDrive.blockSize)
-        for block in 0..<1024 {
-            contents[block * OpticalDrive.blockSize] = UInt8(truncatingIfNeeded: block)
-            contents[block * OpticalDrive.blockSize + 1] = UInt8(truncatingIfNeeded: block >> 8)
-        }
-        try contents.write(to: image)
+        image = try TestDiscs.image(blocks: 1024)
     }
 
     deinit {
         try? FileManager.default.removeItem(at: image)
     }
 
-    func device(_ disc: Disc) throws -> USBMassStorage {
+    func device(_ disc: Disc, ejected: @escaping @Sendable (OpticalDisc) -> Void = { _ in }) throws -> USBMassStorage {
+        device(holding: try TestDiscs.disc(image, readImage: disc.read), ejected: ejected)
+    }
+
+    // Configured, past the reset's unit attentions.
+    func device(holding disc: OpticalDisc, ejected: @escaping @Sendable (OpticalDisc) -> Void = { _ in })
+        -> USBMassStorage
+    {
         let device = USBMassStorage(
-            drive: try OpticalDrive(image: image, serial: "0123456789AB", readImage: disc.read), serial: "0123456789AB")
+            drive: OpticalDrive(disc: disc, serial: "0123456789AB"), serial: "0123456789AB", ejected: ejected)
         let wakes = wakes
         device.connect { wakes.signal() }
         #expect(device.control(USBSetup(requestType: 0x00, request: 0x09, value: 1), data: Data()) != nil)
@@ -437,5 +435,180 @@ extension USBMassStorage {
         #expect(command(Self.read(0, count: 1), expecting: 2048, to: device) == .completed(Data()))
         #expect(device.transferIn(endpoint: 1, length: 2048) == .pending)
         #expect(device.transferIn(endpoint: 1, length: 2048) == .completed(Data(count: 2048)), "nothing more is read")
+    }
+
+    // MARK: - The disc leaves or changes (ADR-0152)
+
+    // The status of a READ whose disc left or changed under it: the data phase goes on as zeros, then fails.
+    func cutRead(of device: USBMassStorage, length: Int) -> (data: Data?, status: [UInt8]?, sense: [UInt8]?) {
+        guard case .completed(let data) = device.transferInWhenReady(endpoint: 1, length: length),
+            case .completed(let wrapper) = device.transferInWhenReady(endpoint: 1, length: 13)
+        else { return (nil, nil, nil) }
+        let residue = wrapper[8..<12].reversed().reduce(0) { $0 << 8 | UInt32($1) }
+        _ = command([0x03, 0, 0, 0, 18, 0], expecting: 18, to: device)
+        guard case .completed(let sense) = device.transferInWhenReady(endpoint: 1, length: 18) else {
+            return (data, [wrapper[12], UInt8(truncatingIfNeeded: residue >> 8)], nil)
+        }
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        return (data, [wrapper[12], UInt8(truncatingIfNeeded: residue >> 8)], [sense[2], sense[12], sense[13]])
+    }
+
+    @Test func aReadUnderWayWhenTheDiscLeavesFails() throws {
+        let disc = Disc()
+        disc.state.withLock { $0.held = true }
+        let device = try device(disc)
+        #expect(command(Self.read(3, count: 2), expecting: 4096, to: device) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 4096) == .pending)
+        #expect(device.eject(force: true) == .ejected)
+        disc.state.withLock { $0.held = false }
+        disc.gate.signal()
+        let (data, status, sense) = cutRead(of: device, length: 4096)
+        #expect(data == Data(count: 4096), "zeros in place of the disc's bytes")
+        #expect(status == [1, 0x10], "failed, with all 4096 bytes left")
+        #expect(sense == [2, 0x3A, 1], "medium not present")
+        device.stop()
+    }
+
+    @Test func aReadUnderWayWhenTheDiscChangesFails() throws {
+        let disc = Disc()
+        disc.state.withLock { $0.held = true }
+        let device = try device(disc)
+        #expect(command(Self.read(3, count: 2), expecting: 4096, to: device) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 4096) == .pending)
+        device.insert(try TestDiscs.disc(image))
+        disc.state.withLock { $0.held = false }
+        disc.gate.signal()
+        let (_, status, sense) = cutRead(of: device, length: 4096)
+        #expect(status == [1, 0x10])
+        #expect(sense == [6, 0x28, 0], "the medium may have changed")
+        device.stop()
+    }
+
+    // The new disc's blocks are numbered from 500, the old one's from 0.
+    @Test func aReadAfterAChangeReadsTheNewDisc() throws {
+        let other = try TestDiscs.image(blocks: 4, numberedFrom: 500)
+        defer { try? FileManager.default.removeItem(at: other) }
+        let disc = Disc()
+        disc.state.withLock { $0.held = true }
+        let device = try device(disc)
+        #expect(command(Self.read(1, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 2048) == .pending, "the old disc's read is under way")
+        device.insert(try TestDiscs.disc(other))
+        disc.state.withLock { $0.held = false }
+        disc.gate.signal()
+        #expect(cutRead(of: device, length: 2048).sense == [6, 0x28, 0], "the old read ends failed")
+        #expect(command([0x00, 0, 0, 0, 0, 0], expecting: 0, to: device) == .completed(Data()))
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        #expect(command(Self.read(1, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        guard case .completed(let data) = device.transferInWhenReady(endpoint: 1, length: 2048) else {
+            Issue.record("no data")
+            return
+        }
+        #expect(Int(data[0]) | Int(data[1]) << 8 == 501, "the new disc's block 1, not the old one's")
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        #expect(command(Self.read(4, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        _ = device.transferInWhenReady(endpoint: 1, length: 2048)
+        #expect(device.transferInWhenReady(endpoint: 1, length: 13).completedData?.last == 1, "past the new disc's 4")
+        device.stop()
+    }
+
+    @Test func aGuestEjectCallsOutsideTheLock() throws {
+        let told = Mutex<USBMassStorage?>(nil)
+        let ejections = Mutex(0)
+        let device = try device(Disc()) { _ in
+            // The device's lock is free here: another call takes it without waiting.
+            _ = told.withLock { $0 }?.disc
+            ejections.withLock { $0 += 1 }
+        }
+        told.withLock { $0 = device }
+        #expect(command([0x1B, 0, 0, 0, 0b10, 0], expecting: 0, to: device) == .completed(Data()))
+        #expect(ejections.withLock { $0 } == 1)
+        #expect(device.disc.disc == nil)
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        #expect(command([0x1B, 0, 0, 0, 0b10, 0], expecting: 0, to: device) == .completed(Data()))
+        #expect(ejections.withLock { $0 } == 1, "an empty drive's eject tells nothing")
+        told.withLock { $0 = nil }
+        device.stop()
+    }
+
+    @Test func anEjectedDiscClosesOnceItsReadEnds() throws {
+        weak var opened: OpenedDisc?
+        let disc = Disc()
+        let device: USBMassStorage
+        do {
+            let image = try TestDiscs.open(image)
+            opened = image
+            device = self.device(holding: OpticalDisc(image, readImage: disc.read))
+        }
+        #expect(command(Self.read(1, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        _ = device.transferInWhenReady(endpoint: 1, length: 2048)
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        disc.state.withLock { $0.held = true }
+        #expect(command(Self.read(2, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 2048) == .pending)
+        #expect(device.eject(force: true) == .ejected)
+        #expect(opened != nil, "the read in flight holds it")
+        disc.state.withLock { $0.held = false }
+        disc.gate.signal()
+        _ = cutRead(of: device, length: 2048)
+        let ended = ContinuousClock.now + .seconds(5)
+        while opened != nil, ContinuousClock.now < ended {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #expect(opened == nil, "nothing holds it once the read ended")
+        device.stop()
+    }
+
+    @Test func aFinishedReadHoldsNoDisc() throws {
+        weak var opened: OpenedDisc?
+        let device: USBMassStorage
+        do {
+            let image = try TestDiscs.open(image)
+            opened = image
+            device = self.device(holding: OpticalDisc(image))
+        }
+        #expect(command(Self.read(1, count: 1), expecting: 2048, to: device) == .completed(Data()))
+        _ = device.transferInWhenReady(endpoint: 1, length: 2048)
+        _ = device.transferInWhenReady(endpoint: 1, length: 13)
+        device.stop()
+        #expect(device.eject(force: true) == .ejected)
+        #expect(opened == nil)
+    }
+
+    @Test func refusesASavedDiscLargerThanAny() throws {
+        let device = try device(Disc())
+        guard case .massStorage(var saved) = device.capture() else {
+            Issue.record("not a mass storage state")
+            return
+        }
+        saved.drive.disc = .max
+        #expect(throws: HypervisorError.self) { try device.restore(.massStorage(saved)) }
+        device.stop()
+    }
+
+    @Test func restoresAMissingDiscMidRead() throws {
+        let disc = Disc()
+        disc.state.withLock { $0.held = true }
+        let device = try device(disc)
+        #expect(command(Self.read(3, count: 2), expecting: 4096, to: device) == .completed(Data()))
+        #expect(device.transferIn(endpoint: 1, length: 4096) == .pending)
+        let saved = device.capture()
+        disc.state.withLock { $0.held = false }
+        disc.gate.signal()
+        device.stop()
+
+        let restored = USBMassStorage(drive: OpticalDrive(disc: nil, serial: "0123456789AB"), serial: "0123456789AB")
+        try restored.restore(saved)
+        let (data, status, sense) = cutRead(of: restored, length: 4096)
+        #expect(data == Data(count: 4096))
+        #expect(status == [1, 0x10])
+        #expect(sense == [2, 0x3A, 1])
+        restored.stop()
+    }
+}
+
+extension USBTransfer {
+    fileprivate var completedData: Data? {
+        if case .completed(let data) = self { data } else { nil }
     }
 }

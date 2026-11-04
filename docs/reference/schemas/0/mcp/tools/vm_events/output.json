@@ -64,6 +64,69 @@
         }
       ]
     },
+    "DiscChange": {
+      "oneOf": [
+        {
+          "properties": {
+            "insert": {
+              "properties": {
+                "_0": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "drive": {
+                  "type": "integer"
+                },
+                "force": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "_0",
+                "drive",
+                "force"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "insert"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "eject": {
+              "properties": {
+                "drive": {
+                  "type": "integer"
+                },
+                "force": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "drive",
+                "force"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "eject"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DiscEjection": {
+      "enum": [
+        "person",
+        "guest",
+        "forced"
+      ],
+      "type": "string"
+    },
     "DisplaySpec": {
       "properties": {
         "height": {
@@ -742,6 +805,29 @@
           },
           "required": [
             "captureScreen"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "changeDiscAnyway": {
+              "properties": {
+                "_1": {
+                  "$ref": "#/$defs/DiscChange"
+                },
+                "machine": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "_1",
+                "machine"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "changeDiscAnyway"
           ],
           "type": "object"
         }
@@ -2514,6 +2600,83 @@
                 },
                 "required": [
                   "egressChanged"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "discInserted": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "name"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "discInserted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "discEjected": {
+                    "properties": {
+                      "by": {
+                        "$ref": "#/$defs/DiscEjection"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "by",
+                      "drive",
+                      "name"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "discEjected"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "discUnavailable": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "name",
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "discUnavailable"
                 ],
                 "type": "object"
               }

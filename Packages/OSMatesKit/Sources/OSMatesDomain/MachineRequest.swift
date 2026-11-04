@@ -152,13 +152,16 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var muted: Bool?
     // Nil keeps the source's, so a clone is never wider by default (ADR-0086).
     public var egress: EgressPolicy?
+    // Nil keeps the source's disc, or a memory snapshot's; a throwaway run's clone has none, and neither has an agent's
+    // (ADR-0152).
+    public var keepsDisc: Bool?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        egress: EgressPolicy? = nil
+        egress: EgressPolicy? = nil, keepsDisc: Bool? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -173,6 +176,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.recording = recording
         self.muted = muted
         self.egress = egress
+        self.keepsDisc = keepsDisc
     }
 
     // The request as its preset leaves it.

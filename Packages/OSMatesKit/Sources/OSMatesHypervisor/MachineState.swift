@@ -43,7 +43,6 @@ struct MachineState: Codable, Equatable, Sendable {
     }
 
     struct Disk: Codable, Equatable, Sendable {
-        var isOpticalDisc: Bool
         var isReadOnly: Bool
     }
 
@@ -53,6 +52,8 @@ struct MachineState: Codable, Equatable, Sendable {
         var cpuCount: Int
         var memorySize: UInt64
         var disks: [Disk]
+        // DVD drives, whose discs a restore reconciles (ADR-0152).
+        var discDrives: Int
         var hasDisplay: Bool
         var macAddress: String?
         var hasTPM: Bool
@@ -69,12 +70,10 @@ struct MachineState: Codable, Equatable, Sendable {
             }
             differs("vCPUs", cpuCount, machine.cpuCount) { "\($0)" }
             differs("bytes of memory", memorySize, machine.memorySize) { "\($0)" }
-            differs("disks and discs", disks, machine.disks) { disks in
-                disks.isEmpty
-                    ? "no"
-                    : disks.map { "\($0.isOpticalDisc ? "a disc" : "a disk")\($0.isReadOnly ? " read-only" : "")" }
-                        .joined(separator: ", ")
+            differs("disks", disks, machine.disks) { disks in
+                disks.isEmpty ? "no" : disks.map { $0.isReadOnly ? "a read-only one" : "one" }.joined(separator: ", ")
             }
+            differs("DVD drives", discDrives, machine.discDrives) { $0 == 0 ? "no" : "\($0)" }
             differs("display", hasDisplay, machine.hasDisplay) { $0 ? "a" : "no" }
             differs("MAC address", macAddress, machine.macAddress) { $0.map { "the \($0)" } ?? "no" }
             differs("TPM", hasTPM, machine.hasTPM) { $0 ? "a" : "no" }

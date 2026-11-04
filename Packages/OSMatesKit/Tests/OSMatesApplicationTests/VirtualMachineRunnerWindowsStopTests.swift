@@ -68,7 +68,8 @@ extension VirtualMachineRunnerTests {
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
             retryDelays: [.milliseconds(1)],
-            timing: timing, guestAgents: .success(FakeGuestAgent.packages), screenReader: recognizer)
+            timing: timing, guestAgents: .success(FakeGuestAgent.packages), screenReader: recognizer,
+            discImages: FakeDiscImages())
         engine.prepareGuest = { guest in
             guest.identity = FakeGuestAgent.identity(system: system)
             start(guest)

@@ -1,38 +1,42 @@
 import CryptoKit
 import Foundation
-import OSMatesDomain
 
 // The UUIDs and serial numbers of a machine and its devices, named after its identifier so that they stay the same
-// from boot to boot and move with the bundle (ADR-0039).
-struct MachineIdentity {
+// from boot to boot and move with the bundle (ADR-0039); Virtualization.framework's disc devices take theirs too
+// (ADR-0152).
+public struct MachineIdentity: Sendable {
     // Changing it, or how a name is spelled, changes every machine's.
     private static let namespace = UUID(
         uuid: (0x0B, 0xCB, 0x16, 0xB9, 0x48, 0x6F, 0x45, 0xF0, 0x86, 0x53, 0xC9, 0x65, 0x23, 0x21, 0xA0, 0xCC))
 
-    let machine: VirtualMachineID
+    public let machine: VirtualMachineID
+
+    public init(machine: VirtualMachineID) {
+        self.machine = machine
+    }
 
     // The identifier in capitals, as `vm info` and Windows show it.
-    func uuid(of name: String) -> UUID {
+    public func uuid(of name: String) -> UUID {
         UUID(name: "\(machine.rawValue.uuidString)/\(name)", namespace: Self.namespace)
     }
 
-    func serial(of name: String) -> String {
+    public func serial(of name: String) -> String {
         String(uuid(of: name).uuidString.filter(\.isHexDigit).prefix(12))
     }
 
-    func namespaceUUID(ofDisk index: Int) -> UUID {
+    public func namespaceUUID(ofDisk index: Int) -> UUID {
         uuid(of: "disk/\(index)")
     }
 
     // The disk's NVMe subsystem NQN takes it (ADR-0057).
-    func subsystemUUID(ofDisk index: Int) -> UUID {
+    public func subsystemUUID(ofDisk index: Int) -> UUID {
         uuid(of: "disk/\(index)/subsystem")
     }
 }
 
 extension UUID {
     // A name-based UUID, version 5 (RFC 9562, 5.5).
-    init(name: String, namespace: UUID) {
+    public init(name: String, namespace: UUID) {
         var hash = Insecure.SHA1()
         hash.update(data: withUnsafeBytes(of: namespace.uuid, Array.init))
         hash.update(data: Data(name.utf8))

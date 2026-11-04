@@ -83,6 +83,24 @@ import Testing
             }
             // ADR-0117, ADR-0147: another app's machine is the wrong input unless it changed while read, its PC is here
             // or this Mac does not run its hardware model.
+            // ADR-0152: a disc the guest holds or a machine busy now can change later; a file or a drive that cannot be
+            // is the wrong input, unless macOS still asks about the file's folder or the machine runs from a spec file.
+            switch error {
+            case .discHeldByGuest:
+                #expect(error.explanation.kind == .temporary)
+                continue
+            case .discUnavailable(_, let reason):
+                #expect(error.explanation.kind == (reason.isTemporary ? .temporary : .wrongInput), "\(reason)")
+                continue
+            case .discNotNow(_, let reason):
+                #expect(error.explanation.kind == (reason == .fromSpecFile ? .wrongInput : .temporary), "\(reason)")
+                continue
+            case .noDiscDrive:
+                #expect(error.explanation.kind == .wrongInput)
+                continue
+            default:
+                break
+            }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {

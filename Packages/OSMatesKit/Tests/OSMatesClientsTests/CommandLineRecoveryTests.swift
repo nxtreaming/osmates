@@ -139,4 +139,25 @@ import Testing
         }
         #expect(CommandLineRecovery.command(for: .delete(name: "a b")) == "osmates vm delete 'a b'")
     }
+
+    // ADR-0152: a disc the guest keeps exits 75 with the same command forced.
+    @Test func aHeldDiscExitsSeventyFiveWithItsForcedCommand() {
+        let eject = ServiceError.discHeldByGuest(
+            machine: "win", disc: "osmdisc1.iso", system: .windows, change: .eject(drive: 1, force: false)
+        ).explanation
+        #expect(CommandLineRecovery.exitStatus(for: eject.kind) == 75)
+        #expect(
+            CommandLineRecovery.actionLines(for: eject).last
+                == "To eject the disc from win anyway: osmates vm disc eject win --force")
+        let change = RecoveryAction.changeDiscAnyway(
+            machine: "deb", .insert(URL(filePath: "/Users/me/my disc.iso"), drive: 2, force: true))
+        #expect(
+            CommandLineRecovery.command(for: change)
+                == "osmates vm disc insert deb '/Users/me/my disc.iso' --drive 2 --force")
+        let refused = ServiceError.discUnavailable(disc: "x.iso", reason: .otherVolume).explanation
+        #expect(CommandLineRecovery.exitStatus(for: refused.kind) == 65)
+        #expect(
+            CommandLineRecovery.exitStatus(
+                for: ServiceError.discNotNow(machine: "deb", .atStart).explanation.kind) == 75)
+    }
 }

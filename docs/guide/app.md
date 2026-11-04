@@ -102,6 +102,14 @@ Drag the window to change the guest's resolution, on every machine whose guest t
 
 Games read the mouse's motion, not where the pointer is. On a Windows or Linux machine of OSMates' own engine, choose Machine > Capture Pointer, or press ⌃⌘P. Your Mac's pointer hides and the guest gets a mouse that moves as yours does. Keep the mouse still and press Control-Option to get the pointer and the keyboard back, or press ⌃⌘P again to keep the keyboard. Switching to another app gives the pointer back too.
 
+## Insert a disc
+
+Each machine has a DVD drive. Choose Machine > Insert Disc… in the machine's window, pick an ISO or CDR file, and the disc goes in while the machine runs. Change Disc… swaps it, and Eject takes it out. In the library, the Disc row of a machine's details has Insert…, Change… and Eject, and takes an ISO dropped on it. A machine that's shut down gets the disc at its next start.
+
+If the guest is using the disc, Eject asks the guest to let it go and waits 10 seconds. A guest that keeps it gets Eject Anyway, which takes the disc out whatever the guest says.
+
+OSMates refuses a symbolic link or a Finder alias: choose the file it points to. On a Linux or macOS machine the disc has to be on your Mac's own disk. [Windows machines](windows.md#use-a-disc), [Linux machines](linux.md#use-a-disc) and [macOS machines](macos.md#use-a-disc) say what each guest shows.
+
 ## Choose what Command does in the guest
 
 A Windows or Linux machine takes Mac Style shortcuts unless Machine > Keyboard Shortcuts says PC Style:

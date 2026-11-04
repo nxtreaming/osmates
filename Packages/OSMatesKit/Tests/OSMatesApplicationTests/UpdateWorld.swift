@@ -87,7 +87,7 @@ final class UpdateWorld: Sendable {
 
     static let suspension = Suspension(
         savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
-        networkPath: .direct)
+        networkPath: .direct, discController: false)
 
     // The worker saves the machine as a suspend does, and reports it suspended.
     func suspends(_ machine: MachineConfiguration, through control: FakeMachineControl, worker: Int32 = 7) {

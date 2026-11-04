@@ -749,4 +749,34 @@ extension MessageEnvelopeTests {
             try MessageEnvelope.handedSource(from: MessageEnvelope.attachment(for: source), shape: shape)
         }
     }
+
+    // ADR-0152: a disc's change and its events cross to osmatesd and the worker whole.
+    @Test func roundTripsADiscChangeAndItsEvents() throws {
+        func roundTrip<Message: Codable>(_ message: Message) throws -> Message {
+            try MessageEnvelope.decode(Message.self, from: MessageEnvelope.encode(message)).body
+        }
+        let change = MachineSettingChange.disc(.insert(URL(filePath: "/Users/dat/x.iso"), drive: 2, force: true))
+        guard
+            case .changeSetting(let decoded, let machine) = try roundTrip(
+                DaemonRequest.changeSetting(change, machine: "dev"))
+        else {
+            Issue.record("not a setting change")
+            return
+        }
+        #expect(decoded == change && machine == "dev")
+        let id = VirtualMachineID()
+        for kind: VirtualMachineEvent.Kind in [
+            .discInserted(drive: 1, name: "x.iso"), .discEjected(drive: 1, name: "x.iso", by: .guest),
+            .discUnavailable(drive: 1, name: "x.iso", reason: "it is a link"),
+        ] {
+            guard case .record(let event, let target) = try roundTrip(DaemonRequest.record(kind, machine: id)) else {
+                Issue.record("not a record")
+                continue
+            }
+            #expect(event == kind && target == id)
+        }
+        let held = ServiceError.discHeldByGuest(
+            machine: "dev", disc: "x.iso", system: .windows, change: .eject(drive: 1, force: false))
+        #expect(try roundTrip(held) == held)
+    }
 }

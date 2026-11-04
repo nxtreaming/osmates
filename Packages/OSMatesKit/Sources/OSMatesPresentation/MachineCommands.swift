@@ -114,6 +114,14 @@ public struct MachineCommands: Hashable, Sendable {
     public var canEndAgentSession: Bool
     // An agent drives the running machine: the window shows its pointer, and the person's input reaches nothing.
     public var agentDrives: Bool
+    // Why a disc cannot go in or out now: nil while the run takes discs, or with a library machine shut down, which
+    // osmatesd records for its next start (ADR-0152).
+    public var discBlock: DiscNotNow?
+    public var hasDiscDrive: Bool
+
+    public var canChangeDisc: Bool {
+        hasDiscDrive && discBlock == nil
+    }
 
     public init(_ report: MachineReport, traits: MachineTraits) {
         let personPaused = report.state == .paused && report.pauseReason == .person
@@ -143,5 +151,25 @@ public struct MachineCommands: Hashable, Sendable {
         canResumeAgent = !isSuspended && report.control?.isPaused ?? false
         canEndAgentSession = report.control != nil
         agentDrives = canTakeControl && report.state == .running
+        hasDiscDrive = !(report.discDrives ?? []).isEmpty
+        discBlock = Self.discBlock(report, traits: traits)
+    }
+
+    private static func discBlock(_ report: MachineReport, traits: MachineTraits) -> DiscNotNow? {
+        if report.isChangingDisc { return .changing }
+        if traits.origin == .installation { return .creating }
+        switch report.state {
+        case .running: return report.takesDiscs ? nil : .atStart
+        case .paused: return .paused
+        case .starting: return .starting
+        case .stopping: return .stopping
+        case .suspended: return .suspended
+        case .stopped, .failed:
+            switch traits.origin {
+            case .specFile: return .fromSpecFile
+            case .library(isEphemeral: true): return .stopping
+            default: return nil
+            }
+        }
     }
 }

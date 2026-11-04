@@ -270,7 +270,7 @@ extension IntegrationTests {
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-udf", "-udf-volume-name", "OSMATES",
                 "-o", disc.path, contents.path)
             let (spec, work) = try await environment.makeFirmwareMachine(
-                named: "uefi-disc", disks: [.opticalDisc(disc)],
+                named: "uefi-disc", discDrives: [DiscDrive(disc: disc)],
                 display: DisplaySpec(width: 1280, height: 800))
             defer { try? FileManager.default.removeItem(at: work) }
             defer { environment.stop(spec) }
@@ -594,7 +594,7 @@ extension IntegrationTests {
             let (spec, files) = try await environment.startEngineLinux(
                 named: "uefi-ids", image: image, display: DisplaySpec(width: 1280, height: 800), running: probe,
                 network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:ef"))),
-                dataDisks: [.opticalDisc(disc)])
+                discDrives: [DiscDrive(disc: disc)])
             defer { remove(files + [folder, disc]) }
             defer { environment.stop(spec) }
 
@@ -625,6 +625,78 @@ extension IntegrationTests {
                     "usb 1209:0005 OSMates Serial Port", "usb 1209:0006 OSMates USB Mouse",
                 ], "\(report)")
             #expect(report.contains("sr0 OSMates"), "\(report)")
+        }
+
+        // ADR-0152: Ubuntu's udev sees a disc go in the second of two empty drives, asks the drive to eject when the Mac's
+        // eject comes as a request, which it answers, and ejects one itself, which the Mac records; drive 1 stays empty
+        // throughout and the seed stays a read-only disk. Debian's cloud kernel, without xHCI, is not asked.
+        @Test(.timeLimit(.minutes(15)))
+        func changesDiscsWhileUbuntuRuns() async throws {
+            let environment = try #require(environment)
+            let folder = environment.workDirectory.appending(
+                path: "discs-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let disc = try environment.discImage(labelled: "OSMDISC1", in: folder)
+            let probe = """
+                systemctl mask --runtime --now serial-getty@ttyAMA0.service
+                say() { printf '%s\\n' "$1" > /dev/ttyAMA0; }
+                udevadm monitor --udev --property --subsystem-match=block | while IFS= read -r line; do
+                  case "$line" in UDEV*|ID_FS_LABEL=*|DISK_EJECT_REQUEST*|DISK_MEDIA_CHANGE*) say "UDEV $line";; esac
+                done &
+                say "DISCPROBE-READY $(lsblk -dna -o NAME,TYPE | awk '$2 == "rom" { print $1 }' | tr '\\n' ' ')"
+                until blkid -L OSMDISC1 > /dev/null 2>&1; do sleep 0.5; done
+                d=$(blkid -L OSMDISC1); say "DISCPROBE-DEVICE $d"
+                mkdir -p /mnt/disc && mount -o ro "$d" /mnt/disc && say "READ $(cat /mnt/disc/hello.txt)"
+                umount /mnt/disc; say DISCPROBE-UNMOUNTED
+                while blkid -L OSMDISC1 > /dev/null 2>&1; do sleep 0.5; done; say DISCPROBE-EMPTY
+                until blkid -L OSMDISC1 > /dev/null 2>&1; do sleep 0.5; done; sleep 2
+                eject "$(blkid -L OSMDISC1)"; say "DISCPROBE-EJECTED $?"
+                """
+            let (spec, files) = try await environment.startEngineLinux(
+                named: "uefi-discs", running: probe,
+                network: .nat(macAddress: try #require(MACAddress("02:05:a7:de:00:ee"))),
+                discDrives: [DiscDrive(), DiscDrive()])
+            defer { remove(files + [folder]) }
+            defer { environment.stop(spec) }
+            func console() -> String { Self.text(of: environment.console(of: spec)) }
+            func drives() throws -> [String?] {
+                try environment.info(of: spec.id.description).discDrives?.map { $0.disc?.lastPathComponent } ?? []
+            }
+
+            #expect(
+                try await environment.eventually(timeout: .seconds(300)) { console().contains("DISCPROBE-READY") },
+                "\(console().suffix(2000))")
+            let ready = console().matches(of: /DISCPROBE-READY ([^\n]*)/).last.map { String($0.1) } ?? ""
+            #expect(ready.split(separator: " ").count == 2, "both drives, and the seed is no drive: \(ready)")
+            let inserted = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "disc", "insert", spec.name, disc.path, "--drive", "2")
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) { console().contains("ID_FS_LABEL=OSMDISC1") },
+                "\(console().suffix(1000))")
+            print("Ubuntu saw OSMDISC1 \(ContinuousClock.now - inserted) after the insert into drive 2.")
+            #expect(try drives() == [nil, "osmdisc1.iso"])
+            #expect(
+                try await environment.eventually(timeout: .seconds(20)) { console().contains("READ OSMDISC1 hello") })
+            #expect(
+                try await environment.eventually(timeout: .seconds(20)) { console().contains("DISCPROBE-UNMOUNTED") })
+
+            let asked = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "disc", "eject", spec.name, "--drive", "2")
+            #expect(ContinuousClock.now - asked < .seconds(10), "udev answered the request")
+            #expect(console().contains("DISK_EJECT_REQUEST"), "\(console().suffix(1000))")
+            #expect(try await environment.eventually(timeout: .seconds(10)) { console().contains("DISCPROBE-EMPTY") })
+            #expect(try drives() == [nil, nil])
+
+            try environment.run(environment.cli, "vm", "disc", "insert", spec.name, disc.path, "--drive", "2")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) { console().contains("DISCPROBE-EJECTED 0") })
+            #expect(
+                try await environment.eventually(timeout: .seconds(10)) {
+                    try environment.events(of: spec).contains {
+                        $0.contains("the guest ejected osmdisc1.iso from disc drive 2")
+                    }
+                })
+            #expect(try drives() == [nil, nil])
         }
 
         // A daemon restart moves a machine on a shared network to the network the new daemon makes: the device's link

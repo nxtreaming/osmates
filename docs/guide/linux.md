@@ -136,6 +136,21 @@ osmates vm copy dev:/tmp/notes.txt .
 
 [Files, the clipboard and shared folders](files.md) has more.
 
+## Use a disc
+
+A disc is a read-only USB disk in the guest, with the image's file system:
+
+```sh
+osmates vm disc insert dev ~/Downloads/tools.iso
+osmates vm exec dev -- lsblk -f
+osmates vm exec dev -- mount -o ro /dev/sda /mnt
+```
+
+Unmount it before you eject it in OSMates: Eject unplugs the disk at once. Ejecting it in the guest doesn't reach OSMates, which shows the disc until you eject it there too. After a resume or a snapshot revert the disc comes back as a new disk, which you mount again.
+
+- A machine without a display that started without a disc takes one only while it's shut down. Shut it down, insert the disc, and start it.
+- The disc has to be on your Mac's own disk. Move an image on an external volume to your Mac first.
+
 ## Run x86_64 programs with Rosetta
 
 A Linux machine runs Linux programs built for Intel processors through Rosetta once you turn it on. It's off for every new machine. Shut the machine down, then turn on Run x86_64 programs with Rosetta in its Settings > Hardware, or run:

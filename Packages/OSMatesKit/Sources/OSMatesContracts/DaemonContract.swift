@@ -403,6 +403,7 @@ public enum WorkerRequest: Codable, Sendable {
     case startVideo(into: URL, session: AgentSessionID, limits: VideoLimits)
     case stopVideo(session: AgentSessionID)
     case shares
+    case discDrives
     case activity
     case memory
     case remountShares
@@ -436,6 +437,7 @@ public enum WorkerReply: Codable, Sendable {
     case egressStatus(EgressStatus)
     case video(VideoSummary?)
     case shares([ShareStatus])
+    case discDrives([DiscDrive])
     case activity(MachineActivity?)
     case memory(MachineMemory?)
     case shareMount(ShareMount)

@@ -145,9 +145,23 @@ public final class FakeEngine: VirtualMachineEngine {
         progress(1)
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
-        async throws -> any RunningMachine
-    {
+    // Whether new machines' runs take discs while they run, as a Linux machine without a display that started without
+    // one does not on Virtualization.framework, and how their guests treat a disc (ADR-0152).
+    public var takesDiscs: Bool {
+        get { discs.withLock { $0.takes } }
+        set { discs.withLock { $0.takes = newValue } }
+    }
+
+    public var discGuest: FakeDiscGuest {
+        get { discs.withLock { $0.guest } }
+        set { discs.withLock { $0.guest = newValue } }
+    }
+
+    private let discs = Mutex<(takes: Bool, guest: FakeDiscGuest)>((true, .letsGo))
+
+    public func makeMachine(
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+    ) async throws -> any RunningMachine {
         making.withLock { $0 += 1 }
         await pass { $0.machines }
         making.withLock { $0 -= 1 }
@@ -169,6 +183,7 @@ public final class FakeEngine: VirtualMachineEngine {
         machine.restoreFailure = restoreFailure
         machine.setMemorySaving(memorySaving)
         machine.buildSound(macHasInput: macHasInput)
+        machine.loadDiscs(discs, takes: takesDiscs, guest: discGuest)
         if holdsStarts {
             machine.holdStart()
         }
@@ -281,6 +296,16 @@ public final class FakeMachine: RunningMachine {
         var consumed = 0
         // The engine's framebuffer, which the display's state names (ADR-0114).
         var displaySource: DisplaySource?
+        // Each drive's disc and whether the guest holds it, the discs it started with, and its guest (ADR-0152).
+        var drives: [(disc: OpenedDisc?, isHeld: Bool)] = []
+        var startDiscs = MachineDiscs()
+        var takesDiscs = true
+        var discGuest = FakeDiscGuest.letsGo
+        var discChanges: [String] = []
+        var guestEjectDelay = Duration.milliseconds(20)
+        var stopsAsADiscGoesIn = false
+        var preparationFailure: ServiceError?
+        var preparedDiscs: [FakePreparedDisc] = []
     }
 
     // Calls that wait while it is on, until it is released.
@@ -355,8 +380,14 @@ public final class FakeMachine: RunningMachine {
         state.withLock { $0.failsStopRequests = true }
     }
 
+    // The machine's end lets its discs go, as Virtualization.framework's does.
     public func finish(with event: MachineEvent) {
-        state.withLock { $0.running = false }
+        state.withLock { state in
+            state.running = false
+            state.drives = state.drives.map { _ in (nil, false) }
+            state.startDiscs.discs = state.startDiscs.discs.map { _ in nil }
+            state.preparedDiscs = []
+        }
         continuation.yield(event)
         continuation.finish()
         windowInputContinuation.finish()
@@ -1218,6 +1249,140 @@ extension FakeMachine {
         }
     }
 
+    // MARK: - Discs (ADR-0152)
+
+    func loadDiscs(_ discs: MachineDiscs, takes: Bool, guest: FakeDiscGuest) {
+        state.withLock { state in
+            state.startDiscs = discs
+            state.takesDiscs = takes
+            state.discGuest = guest
+            state.drives = (spec.discDrives ?? []).indices.map { index in
+                let disc = discs.disc(inDrive: index)
+                return (disc, disc != nil && guest != .letsGo)
+            }
+        }
+    }
+
+    // The discs the machine was made with.
+    public var startDiscs: MachineDiscs {
+        state.withLock { $0.startDiscs }
+    }
+
+    // "insert osmdisc1.iso in 1", "eject 1", "eject 1, forced", "ask 1", in order.
+    public var discChanges: [String] {
+        state.withLock { $0.discChanges }
+    }
+
+    public var takesDiscs: Bool {
+        get async { state.withLock { $0.takesDiscs } }
+    }
+
+    // How long a guest that ejects on request takes to answer.
+    public var guestEjectDelay: Duration {
+        get { state.withLock { $0.guestEjectDelay } }
+        set { state.withLock { $0.guestEjectDelay = newValue } }
+    }
+
+    // The machine stops while a disc goes in, and the insert returns after the run ended.
+    public var stopsAsADiscGoesIn: Bool {
+        get { state.withLock { $0.stopsAsADiscGoesIn } }
+        set { state.withLock { $0.stopsAsADiscGoesIn = newValue } }
+    }
+
+    // What the next preparations fail with, as Virtualization.framework's clone of a disc on another volume.
+    public var discPreparationFailure: ServiceError? {
+        get { state.withLock { $0.preparationFailure } }
+        set { state.withLock { $0.preparationFailure = newValue } }
+    }
+
+    public var preparedDiscs: [FakePreparedDisc] {
+        state.withLock { $0.preparedDiscs }
+    }
+
+    public func prepareDisc(_ disc: OpenedDisc, for index: Int, within limit: Duration) async throws
+        -> any PreparedDisc
+    {
+        try state.withLock { state in
+            guard state.drives.indices.contains(index) else { throw FakeMachineError.noDiscDrive }
+            if let failure = state.preparationFailure { throw failure }
+            let prepared = FakePreparedDisc(opened: disc)
+            state.preparedDiscs.append(prepared)
+            return prepared
+        }
+    }
+
+    public func insertDisc(_ disc: any PreparedDisc, into index: Int, within limit: Duration) async throws
+        -> DiscStatus
+    {
+        let (status, guest, stops) = try state.withLock { state in
+            guard state.drives.indices.contains(index) else { throw FakeMachineError.noDiscDrive }
+            let held = state.discGuest != .letsGo
+            state.drives[index] = (disc.opened, held)
+            state.discChanges.append("insert \(disc.opened.name) in \(index + 1)")
+            return (
+                DiscStatus(drive: index + 1, disc: disc.opened.path, isHeldByGuest: held), state.discGuest,
+                state.stopsAsADiscGoesIn
+            )
+        }
+        if guest == .ejectsAsItGoesIn {
+            guestEjects(index)
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        if stops {
+            finish(with: .stopped)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return status
+    }
+
+    // A guest that holds the disc and ejects on request does so a moment later, as udev answers an eject request; one
+    // that ejects at once does so before the request returns.
+    public func ejectDisc(from index: Int, force: Bool) async throws -> DiscEject {
+        let (ejection, guest, delay) = try state.withLock { state -> (DiscEject, FakeDiscGuest, Duration) in
+            guard state.drives.indices.contains(index) else { throw FakeMachineError.noDiscDrive }
+            guard state.drives[index].disc != nil else { return (.empty, .letsGo, .zero) }
+            if state.drives[index].isHeld, !force {
+                state.discChanges.append("ask \(index + 1)")
+                return (.askedGuest, state.discGuest, state.guestEjectDelay)
+            }
+            state.drives[index] = (nil, false)
+            state.discChanges.append("eject \(index + 1)" + (force ? ", forced" : ""))
+            return (.ejected, .letsGo, .zero)
+        }
+        switch (ejection, guest) {
+        case (.askedGuest, .ejectsOnRequest):
+            Task {
+                try? await Task.sleep(for: delay)
+                guestEjects(index)
+            }
+        case (.askedGuest, .ejectsAtOnce):
+            guestEjects(index)
+            try? await Task.sleep(for: .milliseconds(50))
+        default:
+            break
+        }
+        return ejection
+    }
+
+    public func discs() async -> [DiscStatus] {
+        state.withLock { state in
+            state.drives.enumerated().map { DiscStatus(drive: $0 + 1, disc: $1.disc?.path, isHeldByGuest: $1.isHeld) }
+        }
+    }
+
+    // The guest's own eject, as Explorer's Eject or `eject` in Linux on the engine.
+    public func guestEjects(_ index: Int) {
+        let ejected = state.withLock { state -> OpenedDisc? in
+            guard state.drives.indices.contains(index), let disc = state.drives[index].disc else { return nil }
+            state.drives[index] = (nil, false)
+            state.discChanges.append("guest ejects \(index + 1)")
+            return disc
+        }
+        if let ejected {
+            emit(.discEjectedByGuest(drive: index, disc: ejected))
+        }
+    }
+
     // Each video the machine was asked for, in order (ADR-0101 point 13).
     public var videos: [FakeVideoRecording] {
         state.withLock { $0.videos }
@@ -1256,6 +1421,30 @@ extension FakeMachine {
     }
 }
 
+// How a fake machine's guest treats a disc in its drive: it does not hold it, it holds it and ejects it when asked, as
+// Linux's udev does, before the request even returns, or it holds it and keeps it (ADR-0152).
+// ejectsAsItGoesIn: the guest's eject reaches the runner before the insert returns.
+public enum FakeDiscGuest: Sendable, Equatable {
+    case letsGo, ejectsOnRequest, ejectsAtOnce, ejectsAsItGoesIn, keeps
+}
+
+public final class FakePreparedDisc: PreparedDisc {
+    public let opened: OpenedDisc
+    private let discarded = Mutex(false)
+
+    init(opened: OpenedDisc) {
+        self.opened = opened
+    }
+
+    public var isDiscarded: Bool {
+        discarded.withLock { $0 }
+    }
+
+    public func discard() {
+        discarded.withLock { $0 = true }
+    }
+}
+
 // The installer's answer, which tests change while the set-up agent's responder reads it.
 private final class FakeInstaller: Sendable {
     private let answer = Mutex(GuestCommandResult(exitCode: 0))
@@ -1274,4 +1463,5 @@ public enum FakeMachineError: Error {
     case cannotStop
     case cannotResume
     case stoppedDuringSave
+    case noDiscDrive
 }

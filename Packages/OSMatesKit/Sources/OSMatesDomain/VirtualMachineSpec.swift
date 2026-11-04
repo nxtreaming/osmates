@@ -9,6 +9,12 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // Created on the first start and reused, so the guest sees the same machine every time (ADR-0014).
     public var machineIdentifierFile: URL?
     public var disks: [DiskSpec]
+    // DVD drives, apart from the disks, on the engine's ports 4 to 8 or Virtualization.framework's xHCI controller; a
+    // spec file may leave them out, which is none (ADR-0152).
+    public var discDrives: [DiscDrive]?
+    // Whether a run on Virtualization.framework has the xHCI controller its discs go on: osmatesd decides it at a cold
+    // start, and a restore takes the saved run's, which its memory holds (ADR-0152).
+    public var discController: Bool?
     public var network: NetworkAttachment?
     public var display: DisplaySpec?
     public var serialConsoleLog: URL?
@@ -75,6 +81,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         boot: BootMethod,
         machineIdentifierFile: URL? = nil,
         disks: [DiskSpec] = [],
+        discDrives: [DiscDrive]? = nil,
         network: NetworkAttachment? = nil,
         display: DisplaySpec? = nil,
         serialConsoleLog: URL? = nil,
@@ -108,6 +115,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.boot = boot
         self.machineIdentifierFile = machineIdentifierFile
         self.disks = disks
+        self.discDrives = discDrives
         self.network = network
         self.display = display
         self.serialConsoleLog = serialConsoleLog
@@ -143,7 +151,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
         switch boot {
         case .uefi, .macOS:
-            guard disks.contains(where: { $0.media == .disk }) else { throw VirtualMachineSpecError.noBootDisk }
+            guard !disks.isEmpty else { throw VirtualMachineSpecError.noBootDisk }
         case .firmware(let boot):
             // The identifier is the machine's SMBIOS UUID (ADR-0039).
             guard id.rawValue.isUsableSystemUUID else { throw VirtualMachineSpecError.invalidIdentifier(id) }
@@ -159,8 +167,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if case .macOS = boot, display == nil {
             throw VirtualMachineSpecError.noDisplay
         }
-        guard disks.allSatisfy({ $0.media != .opticalDisc || $0.readOnly }) else {
-            throw VirtualMachineSpecError.writableOpticalDisc
+        do {
+            try DiscDrive.validate(discDrives ?? [])
+        } catch {
+            throw VirtualMachineSpecError.invalidDiscDrives(error)
         }
         try provisioning?.validate()
         if savedState == .suspension, suspension == nil {
@@ -239,17 +249,32 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    // Sets `guestTools`, and keeps the guest tools' disc last in `disks` exactly when it is on, so that a restore's
-    // discs are the ones its state was saved with (ADR-0117).
+    // Sets `guestTools`, and keeps the guest tools' disc exactly when it is on, so that a restore's drives and disks are
+    // the ones its state was saved with (ADR-0117): on the engine a required drive after the person's, on
+    // Virtualization.framework a read-only disk last, as the seed is (ADR-0147, ADR-0152).
     public mutating func setGuestTools(_ value: Bool?) {
         guestTools = value
         guard let guestToolsDisc else { return }
         disks.removeAll { $0.image == guestToolsDisc }
-        if value == true {
-            // Virtualization.framework has no optical drive: the disc is a read-only disk, as the seed is.
-            disks.append(
-                boot.engine == .hypervisor
-                    ? .opticalDisc(guestToolsDisc) : DiskSpec(image: guestToolsDisc, readOnly: true))
+        discDrives?.removeAll { $0.required && $0.disc == guestToolsDisc }
+        guard value == true else { return }
+        if boot.engine == .hypervisor {
+            discDrives = (discDrives ?? []) + [DiscDrive(disc: guestToolsDisc, isRequired: true)]
+        } else {
+            disks.append(DiskSpec(image: guestToolsDisc, readOnly: true))
+        }
+    }
+
+    // Whether a disc goes in or out while a run of it goes on: any drive on the engine; on Virtualization.framework a
+    // drive on the xHCI controller the run starts with, which a macOS machine, one with a display and one with a disc at
+    // start get, and saved memory restores with as it was saved. A Linux guest without its xHCI driver cannot load
+    // saved memory with one (ADR-0079 point 13, ADR-0152).
+    public var takesDiscsWhileRunning: Bool {
+        guard let discDrives, !discDrives.isEmpty else { return false }
+        switch boot {
+        case .firmware: return true
+        case .macOS: return discController ?? true
+        case .uefi, .linuxKernel: return discController ?? (display != nil || discDrives.contains { $0.disc != nil })
         }
     }
 
@@ -476,29 +501,18 @@ public struct GuestProvisioning: Codable, Hashable, Sendable {
     }
 }
 
+// A disk; a disc goes in a `DiscDrive` (ADR-0152).
 public struct DiskSpec: Codable, Hashable, Sendable {
     public var image: URL
     public var readOnly: Bool
-    public var media: DiskMedia
     // Virtualization.framework's bus for a disk; nil is virtio. The engine puts every disk on NVMe (ADR-0147).
     public var bus: DiskBus?
 
-    public init(image: URL, readOnly: Bool = false, media: DiskMedia = .disk, bus: DiskBus? = nil) {
+    public init(image: URL, readOnly: Bool = false, bus: DiskBus? = nil) {
         self.image = image
         self.readOnly = readOnly
-        self.media = media
         self.bus = bus
     }
-
-    public static func opticalDisc(_ image: URL) -> DiskSpec {
-        DiskSpec(image: image, readOnly: true, media: .opticalDisc)
-    }
-}
-
-public enum DiskMedia: String, Codable, Sendable {
-    case disk
-    // An image of a CD or DVD, such as an installer's: a guest only reads it, from a drive on a USB bus.
-    case opticalDisc
 }
 
 public enum NetworkAttachment: Codable, Hashable, Sendable {
@@ -525,7 +539,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case invalidNetwork(NetworkSpecError)
     case invalidDisplay(DisplayError)
     case noBootDisk
-    case writableOpticalDisc
+    case invalidDiscDrives(DiscDriveError)
     case noDisplay
     case invalidProvisioning(String)
     case invalidIdentifier(VirtualMachineID)
@@ -561,8 +575,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             error.description
         case .noBootDisk:
             "A machine that boots from a disk needs one."
-        case .writableOpticalDisc:
-            "An optical disc is read-only."
+        case .invalidDiscDrives(let error):
+            error.description
         case .noDisplay:
             "A macOS machine needs a display."
         case .invalidProvisioning(let reason):

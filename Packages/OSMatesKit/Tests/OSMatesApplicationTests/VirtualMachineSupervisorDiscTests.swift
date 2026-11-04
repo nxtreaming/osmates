@@ -1,0 +1,278 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// A disc changes through the path of every live setting, and a shut-down library machine's is recorded for its next
+// start; a suspended machine keeps the drive its memory holds (ADR-0152).
+extension VirtualMachineSupervisorTests {
+    static let disc = URL(filePath: "/Users/dat/Downloads/osmdisc1.iso")
+
+    func discEvents(of machine: MachineConfiguration, in supervisor: VirtualMachineSupervisor) async throws
+        -> [VirtualMachineEvent.Kind]
+    {
+        try await supervisor.events(after: nil, of: machine.id.description, waiting: .zero).map(\.kind).filter {
+            switch $0 {
+            case .discInserted, .discEjected, .discUnavailable: true
+            default: false
+            }
+        }
+    }
+
+    @Test func recordsADiscOfAStoppedMachine() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+
+        let info = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        #expect(try await library.machine(named: machine.name).disc == Self.disc)
+        #expect(info.discDrives == [DiscDrive(disc: Self.disc)])
+        #expect(control.appliedChanges.isEmpty, "no worker runs it")
+
+        _ = try await supervisor.change(.disc(.eject(drive: 1, force: false)), of: machine.name)
+        #expect(try await library.machine(named: machine.name).disc == nil)
+        #expect(
+            try await discEvents(of: machine, in: supervisor) == [
+                .discInserted(drive: 1, name: "osmdisc1.iso"),
+                .discEjected(drive: 1, name: "osmdisc1.iso", by: .person),
+            ])
+    }
+
+    @Test func refusesRecordingADiscInAProtectedFolder() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        let inside = URL(filePath: "/fake/Machines/other.osmate/disk.img")
+
+        await #expect(throws: ServiceError.discUnavailable(disc: "disk.img", reason: .protected)) {
+            _ = try await supervisor.change(.disc(.insert(inside, drive: 1, force: false)), of: machine.name)
+        }
+        #expect(try await library.machine(named: machine.name).disc == nil)
+    }
+
+    @Test func refusesADiscChangeWhileSuspended() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await suspended(supervisor)
+
+        await #expect(throws: ServiceError.discNotNow(machine: machine.name, .suspended)) {
+            _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        }
+        #expect(try await library.machine(named: machine.name).disc == nil)
+    }
+
+    @Test func refusesADiscChangeOfACreation() async throws {
+        let supervisor = makeSupervisor()
+        let creation = try createWindows(in: supervisor)
+        let id = try await launchedWorker()
+        _ = try await supervisor.checkIn(id, worker: 9, control: control)
+
+        await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
+            _ = try await supervisor.change(.disc(.eject(drive: 1, force: true)), of: "win")
+        }
+        try await supervisor.report(.running, detail: nil, for: id)
+        // The guest's own eject of Setup's disc is an event, and nothing is recorded of the staged machine.
+        try await supervisor.record(.discEjected(drive: 1, name: "unattend.iso", by: .guest), for: id)
+        store.setConsole(Self.startsSetup, of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+        let machine = try await creation.value
+        #expect(machine.disc == nil)
+    }
+
+    @Test func refusesARequiredDrive() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec(name: "from-a-file")
+        spec.discDrives = [DiscDrive(), DiscDrive(disc: URL(filePath: "/Users/dat/tools.iso"), isRequired: true)]
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        await #expect(throws: ServiceError.noDiscDrive(machine: "from-a-file", drive: 2, required: true)) {
+            _ = try await supervisor.change(.disc(.eject(drive: 2, force: true)), of: "from-a-file")
+        }
+        await #expect(throws: ServiceError.noDiscDrive(machine: "from-a-file", drive: 3, required: false)) {
+            _ = try await supervisor.change(.disc(.eject(drive: 3, force: false)), of: "from-a-file")
+        }
+        #expect(control.appliedChanges.isEmpty)
+    }
+
+    @Test func aSpecFileMachineChangesItsDiscOnlyWhileItRuns() async throws {
+        let supervisor = makeSupervisor()
+        var spec = Fixtures.spec(name: "from-a-file")
+        spec.discDrives = [DiscDrive()]
+        _ = try await supervisor.start(spec)
+        _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: spec.id)
+
+        let info = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: "from-a-file")
+        #expect(control.appliedChanges == [.disc(.insert(Self.disc, drive: 1, force: false))])
+        #expect(info.discDrives == [DiscDrive(disc: Self.disc)], "the running machine's, as its worker has it")
+
+        // Once stopped it keeps nothing for a next start: osmatesd forgets it, or refuses while it still lists it.
+        try await supervisor.report(.stopped, detail: nil, for: spec.id)
+        await #expect(throws: ServiceError.self) {
+            _ = try await supervisor.change(.disc(.eject(drive: 1, force: false)), of: "from-a-file")
+        }
+        #expect(control.appliedChanges.count == 1)
+    }
+
+    @Test func sendsADiscChangeToTheWorkerAndRecordsIt() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor)
+
+        let info = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        #expect(control.appliedChanges == [.disc(.insert(Self.disc, drive: 1, force: false))])
+        #expect(try await library.machine(named: machine.name).disc == Self.disc)
+        #expect(info.discDrives == [DiscDrive(disc: Self.disc)])
+    }
+
+    @Test(arguments: [
+        ServiceError.discNotNow(machine: "dev", .atStart),
+        .discHeldByGuest(machine: "dev", disc: "osmdisc1.iso", system: .linux, change: .eject(drive: 1, force: false)),
+    ])
+    func aChangeTheWorkerRefusesIsNotRecorded(refusal: ServiceError) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+
+        control.settingRefusal = refusal
+        await #expect(throws: refusal) {
+            _ = try await supervisor.change(.disc(.eject(drive: 1, force: false)), of: machine.name)
+        }
+        #expect(try await library.machine(named: machine.name).disc == Self.disc, "the record is as it was")
+    }
+
+    @Test(arguments: [true, false])
+    func aGuestEjectClearsTheRecordedDisc(workerAnswers: Bool) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+        control.discDrivesAnswer = workerAnswers ? [DiscDrive()] : nil
+
+        try await supervisor.record(.discEjected(drive: 1, name: "osmdisc1.iso", by: .guest), for: machine.id)
+        try await eventually { try await self.library.machine(named: machine.name).disc == nil }
+        #expect(try await supervisor.info(of: machine.name, includingSpace: false).discDrives == [DiscDrive()])
+    }
+
+    @Test func aPersonsEjectTheWorkerRecordsLeavesTheRecordToTheChange() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+
+        try await supervisor.record(.discEjected(drive: 1, name: "osmdisc1.iso", by: .forced), for: machine.id)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try await library.machine(named: machine.name).disc == Self.disc)
+    }
+
+    // A guest's eject of the disc a change replaced comes late: the worker has the new disc, which stays recorded.
+    @Test func aLateGuestEjectLeavesTheDiscAChangePutIn() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+        let second = URL(filePath: "/Users/dat/Downloads/osmdisc2.iso")
+        control.discDrivesAnswer = [DiscDrive(disc: second)]
+        control.settingDelay = .milliseconds(300)
+        let change = Task { try await supervisor.change(.disc(.insert(second, drive: 1, force: false)), of: "dev") }
+        try await eventually { self.control.requestedChanges.count == 1 }
+
+        try await supervisor.record(.discEjected(drive: 1, name: "osmdisc1.iso", by: .guest), for: machine.id)
+        _ = try await change.value
+        try await eventually { self.control.discDrivesAsked > 0 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try await library.machine(named: machine.name).disc == second)
+        #expect(
+            try await supervisor.info(of: machine.name, includingSpace: false).discDrives == [DiscDrive(disc: second)])
+    }
+
+    // A change that failed after its worker took the old disc out leaves the record as the worker has it.
+    @Test func aFailedChangeTakesTheWorkersDrives() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+        control.settingRefusal = .discUnavailable(disc: "osmdisc2.iso", reason: .unreadable("it timed out"))
+        control.discDrivesAnswer = [DiscDrive()]
+
+        await #expect(throws: ServiceError.self) {
+            _ = try await supervisor.change(
+                .disc(.insert(URL(filePath: "/Users/dat/osmdisc2.iso"), drive: 1, force: false)), of: machine.name)
+        }
+        try await eventually { try await self.library.machine(named: machine.name).disc == nil }
+    }
+
+    // The guest ejected the disc while its worker was away from osmatesd, restarted or not: the rejoin records the
+    // worker's drives.
+    @Test(arguments: [true, false])
+    func aRejoinRecordsTheWorkersDrives(restarted: Bool) async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        let spec = library.spec(for: try await library.machine(named: machine.name))
+        if !restarted {
+            try await run(machine, in: supervisor)
+        }
+        control.discDrivesAnswer = [DiscDrive()]
+
+        let renewed = try await (restarted ? makeSupervisor() : supervisor).rejoin(
+            MachineAssignment(spec: spec), state: .running, worker: 4242, control: control)
+
+        #expect(renewed.spec.discDrives == [DiscDrive()])
+        #expect(try await library.machine(named: machine.name).disc == nil)
+    }
+
+    @Test func anUnavailableDiscClearsTheRecordedDisc() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        try await run(machine, in: supervisor)
+
+        try await supervisor.record(
+            .discUnavailable(drive: 1, name: "osmdisc1.iso", reason: DiscRefusal.link.description), for: machine.id)
+        try await eventually { try await self.library.machine(named: machine.name).disc == nil }
+        #expect(
+            try await discEvents(of: machine, in: supervisor).last
+                == .discUnavailable(drive: 1, name: "osmdisc1.iso", reason: DiscRefusal.link.description))
+    }
+
+    // Virtualization.framework opens a clone by its path, so the guest must reach neither its folder nor one that
+    // holds it through a writable share: a library machine's clones are in its bundle, a spec file's machine's in
+    // OSMates' caches, for a start's discs and a live insert's alike.
+    @Test func aRunsDiscClonesAreWhereNoShareReaches() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.startMachine(named: machine.name)
+        let inLibrary = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        var spec = Fixtures.spec(name: "from-a-file")
+        spec.discDrives = [DiscDrive()]
+        _ = try await supervisor.start(spec)
+        let fromFile = try await supervisor.checkIn(spec.id, worker: 8, control: control)
+
+        #expect(inLibrary.discClones == store.bundle(for: machine.id).discs)
+        #expect(
+            fromFile.discClones
+                == Self.specFileDiscClones.appending(path: spec.id.description, directoryHint: .isDirectory))
+        for assignment in [inLibrary, fromFile] {
+            let clones = try #require(assignment.discClones)
+            for folder in [clones, clones.deletingLastPathComponent()] {
+                let share = SharedFolder(name: "x", folder: folder, readOnly: false)
+                #expect(throws: SharedFolderError.self, "\(folder.path)") {
+                    try SharedFolder.validate([share], outside: assignment.protectedFolders)
+                }
+                #expect(throws: ServiceError.self) { try library.checkShares([share]) }
+            }
+        }
+    }
+
+    @Test func aStartGivesTheWorkerTheRecordedDisc() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await libraryMachine(supervisor)
+        _ = try await supervisor.change(.disc(.insert(Self.disc, drive: 1, force: false)), of: machine.name)
+        _ = try await supervisor.startMachine(named: machine.name)
+        let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
+        #expect(assignment.spec.discDrives == [DiscDrive(disc: Self.disc)])
+    }
+}

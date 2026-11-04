@@ -1,12 +1,14 @@
 import Darwin
 import Foundation
+import OSMatesApplication
 import OSMatesTesting
 
 @testable import OSMatesHypervisor
 
 // OSMates' own USB devices, straight, with what a guest's driver sends their control and bulk endpoints: the
 // keyboard, the tablet and the mouse with their reports by type and ID, the serial port the Windows agent opens, and
-// the DVD drive over Bulk-Only and SCSI.
+// the DVD drive over Bulk-Only and SCSI, empty or with a disc, which the person inserts, changes and ejects between
+// commands (ADR-0152).
 enum USBDeviceFuzz {
     enum Operation: Int, CaseIterable {
         case control, transferIn, transferOut, reset, suspend, host, command
@@ -46,13 +48,17 @@ enum USBDeviceFuzz {
 
     static let storage = target(name: "usb-storage", seeds: storageSeeds) { input in
         let reader = BlockIOThreads(name: "usb-storage fuzz", count: 1, bufferSize: USBMassStorage.readSize)
-        guard let drive = try? OpticalDrive(image: FuzzDisc.image, serial: "0123456789AB") else {
-            fatalError("usb-storage: no disc image")
-        }
+        let drive = OpticalDrive(disc: input.flag() ? FuzzDisc.disc(large: true) : nil, serial: "0123456789AB")
         let device = USBMassStorage(drive: drive, serial: "0123456789AB", reader: reader)
         device.connect {}
         // The disc's reads finish before the next operation, so an input runs the same each time.
-        run(device, &input, after: reader.drain) { _ in }
+        run(device, &input, after: reader.drain) { input in
+            if input.flag() {
+                device.insert(FuzzDisc.disc(large: input.flag()))
+            } else {
+                _ = device.eject(force: input.flag())
+            }
+        }
         device.stop()
     }
 
@@ -243,6 +249,7 @@ enum USBDeviceFuzz {
 
     static var storageSeeds: [FuzzSeed] {
         var ready = Program()
+        ready.program.flag(true)
         ready.describe(configurationLength: 32)
         ready.control(USBSetup(requestType: 0xA1, request: 0xFE, length: 1))
         for tag in UInt32(1)...2 {
@@ -287,15 +294,63 @@ enum USBDeviceFuzz {
         invalid.command([0x00, 0, 0, 0, 0, 0], expecting: 0, tag: 9)
         invalid.transferIn(1, 13)
 
+        // Empty, then a disc in, its lock, the person's eject as a request, the guest's eject, and a forced one.
+        var discs = Program()
+        discs.program.flag(false)
+        discs.describe(configurationLength: 32)
+        let lock: [UInt8] = [0x1E, 0, 0, 0, 1, 0]
+        let events: [UInt8] = [0x4A, 0x01, 0, 0, 0x10, 0, 0, 0, 8, 0]
+        let empty: [[UInt8]] = [[0x00, 0, 0, 0, 0, 0], [0x00, 0, 0, 0, 0, 0], [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0]]
+        for (tag, cdb) in empty.enumerated() {
+            discs.command(cdb, expecting: cdb[0] == 0x25 ? 8 : 0, tag: UInt32(tag + 1))
+            if cdb[0] == 0x25 { discs.transferIn(1, 8) }
+            discs.transferIn(1, 13)
+        }
+        discs.operation(.host)
+        discs.program.flag(true)
+        discs.program.flag(false)
+        discs.command(events, expecting: 8, tag: 4)
+        discs.transferIn(1, 8)
+        discs.transferIn(1, 13)
+        discs.command([0x28, 0, 0, 0, 0, 1, 0, 0, 2, 0], expecting: 4096, tag: 5)
+        discs.transferIn(1, 4096)
+        discs.transferIn(1, 13)
+        discs.command(lock, expecting: 0, tag: 6)
+        discs.transferIn(1, 13)
+        discs.operation(.host)
+        discs.program.flag(false)
+        discs.program.flag(false)
+        discs.command(events, expecting: 8, tag: 7)
+        discs.transferIn(1, 8)
+        discs.transferIn(1, 13)
+        discs.command([0x1B, 0, 0, 0, 0b10, 0], expecting: 0, tag: 8)
+        discs.transferIn(1, 13)
+        discs.command([0x1E, 0, 0, 0, 0, 0], expecting: 0, tag: 9)
+        discs.transferIn(1, 13)
+        discs.command([0x1B, 0, 0, 0, 0b10, 0], expecting: 0, tag: 10)
+        discs.transferIn(1, 13)
+        discs.operation(.host)
+        discs.program.flag(true)
+        discs.program.flag(true)
+        discs.command(lock, expecting: 0, tag: 11)
+        discs.transferIn(1, 13)
+        discs.command([0x28, 0, 0, 0, 0, 1, 0, 0, 2, 0], expecting: 4096, tag: 12)
+        discs.operation(.host)
+        discs.program.flag(false)
+        discs.program.flag(true)
+        discs.transferIn(1, 4096)
+        discs.transferIn(1, 13)
+
         return [
             FuzzSeed("inquiry-capacity-read", reads.program.bytes), FuzzSeed("mode-pages", modes.program.bytes),
-            FuzzSeed("reset-recovery", invalid.program.bytes),
+            FuzzSeed("reset-recovery", invalid.program.bytes), FuzzSeed("disc-comes-and-goes", discs.program.bytes),
         ]
     }
 }
 
 // A disc for the child's lifetime: 2 MiB and 64 KiB of 2048-byte blocks that start with their number. Its file goes
-// as soon as it is open, and each drive opens it again through /dev/fd, so a child that crashes leaves nothing.
+// as soon as it is open, and each drive opens it again through /dev/fd, so a child that crashes leaves nothing. A small
+// disc is its first 64 blocks.
 enum FuzzDisc {
     static let blocks = 1056
 
@@ -311,4 +366,11 @@ enum FuzzDisc {
         guard descriptor >= 0 else { fatalError("no disc image at \(url.path)") }
         return URL(filePath: "/dev/fd/\(descriptor)")
     }()
+
+    static func disc(large: Bool) -> OpticalDisc {
+        let descriptor = open(image.path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { fatalError("usb-storage: no disc image") }
+        let size = UInt64(large ? blocks : 64) * UInt64(OpticalDrive.blockSize)
+        return OpticalDisc(OpenedDisc(descriptor: descriptor, size: size, path: URL(filePath: "/fuzz.iso")))
+    }
 }

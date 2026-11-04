@@ -346,4 +346,18 @@ import Testing
             #expect(request.auditCall(by: caller) == nil, "\(caller)")
         }
     }
+
+    // ADR-0152: a disc's change by the disc's name, never its folder.
+    @Test func describesADiscChangeByName() throws {
+        let insert = try #require(
+            DaemonRequest.changeSetting(
+                .disc(.insert(URL(filePath: "/Users/dat/Downloads/osmdisc1.iso"), drive: 1, force: false)),
+                machine: "dev"
+            ).auditCall(by: .person))
+        #expect(insert.op == "changeSetting")
+        #expect(insert.detail == ["disc": .object(["drive": 1, "force": false, "insert": "osmdisc1.iso"])])
+        let eject = try #require(
+            DaemonRequest.changeSetting(.disc(.eject(drive: 1, force: true)), machine: "dev").auditCall(by: .person))
+        #expect(eject.detail == ["disc": .object(["drive": 1, "force": true, "eject": true])])
+    }
 }

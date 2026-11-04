@@ -90,6 +90,11 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
     public var sharedNetwork: NetworkLease?
     // Folders no share may hold or be inside, as osmatesd has them: OSMates' own (ADR-0043, ADR-0098).
     public var protectedFolders: [URL]
+    // OSMates' own discs in the library, by their exact paths, which a required drive may hold (ADR-0152).
+    public var ownDiscs: [URL]
+    // Where Virtualization.framework's clones of the run's discs go, inside OSMates' own folders, which no share
+    // reaches: the bundle's `discs`, or a spec file's machine's folder in OSMates' caches. Nil clones none (ADR-0152).
+    public var discClones: URL?
     public var installation: Installation?
     // False: the worker builds the machine's window without showing it (ADR-0071).
     public var opensWindow: Bool
@@ -108,12 +113,14 @@ public struct MachineAssignment: Codable, Hashable, Sendable {
         spec: VirtualMachineSpec, lock: URL? = nil, sharedNetwork: NetworkLease? = nil, protectedFolders: [URL] = [],
         installation: Installation? = nil, opensWindow: Bool = true, control: MachineLease? = nil,
         canUndo: Bool = false, keptForThePerson: Bool = false, networkProblem: HostNetworkProblem? = nil,
-        guestNotice: GuestNotice? = nil
+        guestNotice: GuestNotice? = nil, ownDiscs: [URL] = [], discClones: URL? = nil
     ) {
         self.spec = spec
         self.lock = lock
         self.sharedNetwork = sharedNetwork
         self.protectedFolders = protectedFolders
+        self.ownDiscs = ownDiscs
+        self.discClones = discClones
         self.installation = installation
         self.opensWindow = opensWindow
         self.control = control

@@ -32,6 +32,7 @@ extension ServiceError: EncodedCases {
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
         case networkNameTaken
+        case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
     }
 
     public var encodedCase: EncodedCase {
@@ -165,6 +166,10 @@ extension ServiceError: EncodedCases {
         case .noEgressLog: .noEgressLog
         case .egressAllowlistNeedsSpec: .egressAllowlistNeedsSpec
         case .networkNameTaken: .networkNameTaken
+        case .discHeldByGuest: .discHeldByGuest
+        case .discUnavailable: .discUnavailable
+        case .discNotNow: .discNotNow
+        case .noDiscDrive: .noDiscDrive
         }
     }
 }

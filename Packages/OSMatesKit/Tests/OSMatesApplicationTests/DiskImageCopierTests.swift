@@ -19,9 +19,8 @@ import Testing
 
     @Test func separatesOnlyWritableDisks() async {
         let copier = FakeDiskImageCopier(shared: [Self.root, Self.iso, Self.readOnly])
-        let spec = Self.spec([
-            DiskSpec(image: Self.root), .opticalDisc(Self.iso), DiskSpec(image: Self.readOnly, readOnly: true),
-        ])
+        var spec = Self.spec([DiskSpec(image: Self.root), DiskSpec(image: Self.readOnly, readOnly: true)])
+        spec.discDrives = [DiscDrive(disc: Self.iso)]
 
         let outcomes = await copier.separateDisks(of: spec)
 

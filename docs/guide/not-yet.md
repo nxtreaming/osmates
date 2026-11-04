@@ -5,7 +5,6 @@ What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it b
 ## OSMates doesn't do these yet
 
 - USB devices from your Mac don't reach a guest.
-- You can't change or eject a disc while the machine runs. Shut the machine down first.
 - Linux machines on Virtualization.framework have no sound.
 - Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
 - Linux and macOS machines share no clipboard with your Mac.

@@ -32,12 +32,17 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // The path its memory was saved on, which its restore keeps (ADR-0086 decision 3). Every save with memory records
     // it, and a record with memory does not decode without it; nil without memory.
     public var networkPath: SavedNetworkPath?
+    // The disc in drive 1 when its memory was saved, which its revert and a clone of it put back with the saved drive;
+    // nil without memory or without a disc (ADR-0152).
+    public var disc: URL?
+    // Nil only where it does not apply: without memory, on the engine, or without drives (ADR-0152).
+    public var discController: Bool?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
         isCrashConsistent: Bool = false, origin: SnapshotOrigin = .manual, hardware: MachineHardware,
         isKept: Bool = false, withoutNetwork: Bool = false, partitionGrowth: PartitionGrowth? = nil,
-        windowsDrivers: WindowsDriverRecord? = nil, networkPath: SavedNetworkPath? = nil
+        windowsDrivers: WindowsDriverRecord? = nil, networkPath: SavedNetworkPath? = nil, disc: URL? = nil
     ) {
         self.id = id
         self.name = name
@@ -53,6 +58,7 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.partitionGrowth = partitionGrowth
         self.windowsDrivers = windowsDrivers
         self.networkPath = networkPath
+        self.disc = disc
     }
 
     // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
@@ -321,10 +327,13 @@ public struct SnapshotFiles: Hashable, Sendable {
 public struct SnapshotTaken: Codable, Hashable, Sendable {
     public var isWhole: Bool
     public var networkPath: SavedNetworkPath?
+    // Drive 1's disc as the worker had it at the save, which no disc change overlaps (ADR-0152).
+    public var disc: URL?
 
-    public init(isWhole: Bool, networkPath: SavedNetworkPath? = nil) {
+    public init(isWhole: Bool, networkPath: SavedNetworkPath? = nil, disc: URL? = nil) {
         self.isWhole = isWhole
         self.networkPath = networkPath
+        self.disc = disc
     }
 }
 

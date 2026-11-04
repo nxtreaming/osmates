@@ -144,26 +144,73 @@ import Testing
               "boot": { "uefi": { "variableStore": "file:///vm/nvram.bin" } },
               "machineIdentifierFile": "file:///vm/machine-identifier.bin",
               "disks": [
-                { "image": "file:///vm/disk.img", "readOnly": false, "media": "disk" },
-                { "image": "file:///vm/cidata.iso", "readOnly": true, "media": "disk" },
-                { "image": "file:///vm/installer.iso", "readOnly": true, "media": "opticalDisc" }
-              ]
+                { "image": "file:///vm/disk.img", "readOnly": false },
+                { "image": "file:///vm/cidata.iso", "readOnly": true }
+              ],
+              "discDrives": [{ "disc": "file:///vm/installer.iso" }, {}]
             }
             """
         let decoded = try JSONDecoder().decode(VirtualMachineSpec.self, from: Data(json.utf8))
         #expect(decoded.boot == .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin"))))
         #expect(decoded.machineIdentifierFile == URL(filePath: "/vm/machine-identifier.bin"))
-        #expect(decoded.disks.map(\.readOnly) == [false, true, true])
-        #expect(decoded.disks[2] == .opticalDisc(URL(filePath: "/vm/installer.iso")))
+        #expect(decoded.disks.map(\.readOnly) == [false, true])
+        #expect(decoded.discDrives == [DiscDrive(disc: URL(filePath: "/vm/installer.iso")), DiscDrive()])
         try decoded.validate()
+    }
+
+    // ADR-0152: DVD drives apart from disks, at most 5, each disc by the absolute path of a file.
+    @Test func encodesDiscDrivesAndKeepsThemToFive() throws {
+        var machine = spec()
+        machine.discDrives = [DiscDrive(disc: URL(filePath: "/Users/me/x.iso")), DiscDrive(isRequired: true)]
+        let encoded = try JSONEncoder().encode(machine)
+        #expect(try JSONDecoder().decode(VirtualMachineSpec.self, from: encoded) == machine)
+        try machine.validate()
+        machine.discDrives = Array(repeating: DiscDrive(), count: 6)
+        #expect(throws: VirtualMachineSpecError.invalidDiscDrives(.tooMany(6))) { try machine.validate() }
+        machine.discDrives = [DiscDrive(disc: URL(string: "https://example.com/x.iso"))]
+        #expect(throws: VirtualMachineSpecError.invalidDiscDrives(.notAFilePath("https://example.com/x.iso"))) {
+            try machine.validate()
+        }
+        let relative = try JSONDecoder().decode(DiscDrive.self, from: Data(#"{"disc": "x.iso"}"#.utf8))
+        machine.discDrives = [relative]
+        #expect(throws: VirtualMachineSpecError.self) { try machine.validate() }
+    }
+
+    @Test func takesDiscsWhileRunningByEngineSystemDisplayAndDiscAtStart() throws {
+        var linux = spec()
+        linux.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin")))
+        #expect(!linux.takesDiscsWhileRunning, "no drive")
+        linux.discDrives = [DiscDrive()]
+        #expect(!linux.takesDiscsWhileRunning, "no display and no disc at start: no USB controller")
+        linux.discDrives = [DiscDrive(disc: URL(filePath: "/Users/me/x.iso"))]
+        #expect(linux.takesDiscsWhileRunning, "a disc at start")
+        linux.discDrives = [DiscDrive()]
+        linux.display = DisplaySpec(width: 1280, height: 800)
+        #expect(linux.takesDiscsWhileRunning, "a display's USB controller")
+
+        var mac = linux
+        mac.display = nil
+        mac.boot = .macOS(
+            MacOSBoot(hardwareModel: URL(filePath: "/vm/hw"), auxiliaryStorage: URL(filePath: "/vm/aux")))
+        #expect(mac.takesDiscsWhileRunning)
+        mac.discController = false
+        #expect(!mac.takesDiscsWhileRunning, "memory saved by a run without the controller")
+        mac.discController = nil
+        mac.discDrives = nil
+        #expect(!mac.takesDiscsWhileRunning, "an installation or set-up has no drive")
+
+        var engine = linux
+        engine.display = nil
+        engine.boot = .firmware(FirmwareBoot(code: URL(filePath: "/vm/code"), variables: URL(filePath: "/vm/vars")))
+        #expect(engine.takesDiscsWhileRunning, "the engine's drive is on its port for the run")
     }
 
     @Test func requiresADiskToBootWithUEFI() {
         var machine = spec()
         machine.boot = .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin")))
         #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
-        machine.disks = [.opticalDisc(URL(filePath: "/vm/installer.iso"))]
-        #expect(throws: VirtualMachineSpecError.noBootDisk) { try machine.validate() }
+        machine.discDrives = [DiscDrive(disc: URL(filePath: "/vm/installer.iso"))]
+        #expect(throws: VirtualMachineSpecError.noBootDisk, "a disc is no disk") { try machine.validate() }
     }
 
     // A machine on the Hypervisor.framework engine gives its identifier to the guest as its SMBIOS UUID.
@@ -253,12 +300,6 @@ import Testing
                 == ProcessorModel(
                     manufacturer: "OSMates Test", name: "Engine Test CPU", clockSpeed: 2468, midr: 0x610F_0001))
         try decoded.validate()
-    }
-
-    @Test func keepsOpticalDiscsReadOnly() {
-        var machine = spec()
-        machine.disks = [DiskSpec(image: URL(filePath: "/vm/installer.iso"), media: .opticalDisc)]
-        #expect(throws: VirtualMachineSpecError.writableOpticalDisc) { try machine.validate() }
     }
 
     // ADR-0114: a Windows machine on the engine with a display, and never both in one start.

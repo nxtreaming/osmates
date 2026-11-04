@@ -116,7 +116,7 @@ Workaround: delete the machine and create it again.
 
 ## A Linux machine with a display may save no memory
 
-A Linux machine with a display saves its memory only while its guest drives the USB controller of the display's keyboard and pointer. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
+A Linux machine with a display, or one that started with a disc, saves its memory only while its guest drives the USB controller of the display's keyboard and pointer or of the disc. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
 
 Workaround: use an image from the library, whose kernels have the driver, or a kernel with the xHCI driver.
 

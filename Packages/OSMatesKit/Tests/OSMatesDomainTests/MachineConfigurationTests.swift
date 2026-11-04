@@ -22,6 +22,22 @@ import Testing
         )
     }
 
+    // ADR-0152: every library machine has one DVD drive on either engine, and config.json names its disc only when
+    // there is one; a macOS creation's runs have none.
+    @Test(arguments: GuestOperatingSystem.allCases)
+    func everyLibraryMachineHasOneDrive(system: GuestOperatingSystem) throws {
+        var machine = configuration(system: system)
+        let bundle = MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)
+        #expect(machine.spec(in: bundle).discDrives == [DiscDrive()])
+        #expect(!String(decoding: try machine.encoded(), as: UTF8.self).contains("\"disc\""))
+        let disc = URL(filePath: "/Users/dat/x.iso")
+        machine.disc = disc
+        #expect(machine.spec(in: bundle).discDrives == [DiscDrive(disc: disc)])
+        let decoded = try MachineConfiguration.decode(try machine.encoded())
+        #expect(decoded.disc == disc)
+        #expect(bundle.discs == bundle.url.appending(path: "discs", directoryHint: .isDirectory))
+    }
+
     // Only osmatesd sets the creator, for an agent's creation or clone; every account OSMates makes is an administrator.
     @Test func keepsTheCreatorAndTheAdministrator() throws {
         var machine = configuration()

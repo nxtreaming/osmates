@@ -51,6 +51,7 @@ import Testing
         var warm = SnapshotRecord(
             name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware, networkPath: path)
         warm.frameworkSound = sound
+        warm.discController = true
         try await world.store.commitSnapshot(warm, screen: nil, of: machine.id)
         return warm
     }

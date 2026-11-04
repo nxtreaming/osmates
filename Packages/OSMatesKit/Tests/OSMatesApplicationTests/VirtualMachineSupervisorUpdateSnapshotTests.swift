@@ -133,7 +133,7 @@ import Testing
         try await lastRan(machine, on: b) { $0.snapshotPolicy.includesMemory = policySavesMemory }
         let suspension = Suspension(
             savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
-            guestTools: false, networkPath: .direct)
+            guestTools: false, networkPath: .direct, discController: false)
         await world.store.suspend(machine.id, suspension)
 
         try await start()

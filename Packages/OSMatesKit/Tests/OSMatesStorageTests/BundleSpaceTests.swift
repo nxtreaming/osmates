@@ -207,4 +207,17 @@ import Testing
         #expect(BundleSpace.measure(root.appending(path: "gone.osmate")) == nil)
         #expect(BundleSpace.measureSnapshot(root.appending(path: "gone")) == nil)
     }
+
+    // ADR-0152: a disc's clone holds the person's file's blocks, which the bundle does not count.
+    @Test func leavesTheDiscsFolderOut() throws {
+        try makeBundle()
+        let before = try #require(BundleSpace.measure(folder))
+        let discs = folder.appending(path: "discs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: discs, withIntermediateDirectories: true)
+        let outside = root.appending(path: "person.iso")
+        try Data(repeating: 1, count: 4 << 20).write(to: outside)
+        #expect(copyfile(outside.path, discs.appending(path: "x.iso").path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0)
+        let after = try #require(BundleSpace.measure(folder))
+        #expect(after.bundle.allocated - before.bundle.allocated < 64 << 10, "the folder's own entry at most")
+    }
 }

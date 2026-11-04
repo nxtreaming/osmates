@@ -55,7 +55,8 @@ extension LibraryModelTests {
         let running = try await run(model)
         try await until { item(model, "desk")?.canSuspend == true }
 
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct)
+        let suspension = Suspension(
+            savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct, discController: true)
         let suspend = Task { await model.suspend(try #require(item(model, "desk"))) }
         try await until { control.suspendCount == 1 }
         await store.suspend(desk.id, suspension)

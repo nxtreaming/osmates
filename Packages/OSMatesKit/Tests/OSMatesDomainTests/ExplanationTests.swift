@@ -43,6 +43,17 @@ import Testing
         }
     }
 
+    // ADR-0152: a forced eject throws nothing away.
+    @Test func changingADiscAnywayIsNotDestructive() {
+        let eject = RecoveryAction.changeDiscAnyway(machine: "win", .eject(drive: 1, force: true))
+        let change = RecoveryAction.changeDiscAnyway(
+            machine: "win", .insert(URL(filePath: "/Users/me/x.iso"), drive: 1, force: true))
+        #expect(!eject.isDestructive && eject.discards == nil)
+        #expect(eject.purpose == "eject the disc from win anyway")
+        #expect(change.purpose == "change the disc in win anyway")
+        #expect(change.machineName == "win")
+    }
+
     @Test func namesEachPurposeAndTheMachineItActsOn() {
         #expect(
             RecoveryAction.start(machine: "mac3", withoutNetwork: false, queue: true).purpose

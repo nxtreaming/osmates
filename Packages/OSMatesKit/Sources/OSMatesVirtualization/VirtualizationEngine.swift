@@ -97,6 +97,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
     private let makeVideo: VideoMaker?
     private let sound: FrameworkSoundHost?
+    private let discImages: (any DiscImages)?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -115,8 +116,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         reserve: @escaping @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve },
         diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
         makeVideo: VideoMaker? = nil,
-        sound: FrameworkSoundHost? = nil
+        sound: FrameworkSoundHost? = nil,
+        discImages: (any DiscImages)? = nil
     ) {
+        self.discImages = discImages
         self.makeVideo = makeVideo
         self.sound = sound
         self.checkShareFolder = checkShareFolder
@@ -130,9 +133,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.diskCaching = diskCaching
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
-        async throws -> any RunningMachine
-    {
+    public func makeMachine(
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+    ) async throws -> any RunningMachine {
         await diskImages.separateDisks(of: spec)
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
@@ -147,10 +150,17 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         let runSound = Self.soundState(for: spec, host: sound)
         var built = spec
         built.frameworkSound = runSound?.thisRun
-        let configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
-            .makeConfiguration(
-                for: built, networkAttachment: networkBinding?.binding.attachment,
-                console: console?.pipe.fileHandleForWriting, diskCaching: caching)
+        var drives = try await FrameworkDrives.make(for: spec, discs: discs, images: discImages)
+        let configuration: VZVirtualMachineConfiguration
+        do {
+            configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
+                .makeConfiguration(
+                    for: built, networkAttachment: networkBinding?.binding.attachment,
+                    console: console?.pipe.fileHandleForWriting, diskCaching: caching, discs: drives.clones)
+        } catch {
+            drives.removeAll()
+            throw error
+        }
         var persistentFiles = spec.disks.filter { !$0.readOnly }.map(\.image)
         switch spec.boot {
         case .uefi(let boot): persistentFiles.append(boot.variableStore)
@@ -162,18 +172,25 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 "The disks of \(spec.name, privacy: .public) use the test's caching mode \(caching.rawValue)")
         }
         let (reserve, id) = (reserve, spec.id)
-        let machine = try VirtualizationMachine(
-            name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
-            persistentFiles: persistentFiles,
-            identifierToKeep: VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: configuration),
-            diskImages: diskImages, guestAgent: guestAgent,
-            provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
-            pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
-            console: console.map { ($0.pipe.fileHandleForReading, $0.log, consoleLogs) },
-            room: (
-                persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
-                { reserve(id) }
-            ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) })
+        let machine: VirtualizationMachine
+        do {
+            machine = try VirtualizationMachine(
+                name: spec.name, configuration: configuration, network: networkBinding, display: spec.display,
+                persistentFiles: persistentFiles,
+                identifierToKeep: VirtualMachineConfigurationBuilder.identifierToKeep(for: spec, in: configuration),
+                diskImages: diskImages, guestAgent: guestAgent,
+                provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
+                pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
+                console: console.map { ($0.pipe.fileHandleForReading, $0.log, consoleLogs) },
+                room: (
+                    persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
+                    { reserve(id) }
+                ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
+                drives: drives)
+        } catch {
+            drives.removeAll()
+            throw error
+        }
         if let view = machine.displayView, let input = machine.personInput {
             presentDisplay(view, spec, input)
         }

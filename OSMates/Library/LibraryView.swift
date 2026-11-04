@@ -474,6 +474,7 @@ struct LibraryView: View {
         case .pause: String(localized: "\(name) could not pause")
         case .resumeMachine: String(localized: "\(name) could not resume")
         case .suspend: String(localized: "\(name) could not be suspended")
+        case .disc: String(localized: "The disc of \(name) could not change")
         }
     }
 }

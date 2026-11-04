@@ -188,6 +188,26 @@ public enum ServiceErrorSamples {
                 .networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: []),
                 .networkNameTaken(NetworkSpec(name: "lab", externalInterface: "utun4"), machines: []),
             ]
+        case .discHeldByGuest:
+            [
+                .discHeldByGuest(
+                    machine: machine, disc: "osmdisc1.iso", system: .windows, change: .eject(drive: 1, force: false)),
+                .discHeldByGuest(
+                    machine: machine, disc: "osmdisc1.iso", system: .linux,
+                    change: .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: false)),
+            ]
+        case .discUnavailable:
+            [
+                .discUnavailable(disc: "osmdisc1.iso", reason: .link),
+                .discUnavailable(disc: "osmdisc1.iso", reason: .otherVolume),
+                .discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "Downloads")),
+            ]
+        case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
+        case .noDiscDrive:
+            [
+                .noDiscDrive(machine: machine, drive: 2, required: false),
+                .noDiscDrive(machine: machine, drive: 2, required: true),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]
@@ -340,6 +360,7 @@ public enum RecoveryActionSamples {
         case .openPage: .openPage(.windowsArm64Download)
         case .openLoginItems: .openLoginItems
         case .captureScreen: .captureScreen(machine: "debian")
+        case .changeDiscAnyway: .changeDiscAnyway(machine: "win", .eject(drive: 1, force: true))
         }
     }
 
@@ -349,5 +370,6 @@ public enum RecoveryActionSamples {
         .start(machine: "mac3", withoutNetwork: false, queue: false),
         .start(machine: "dev", withoutNetwork: true, queue: false),
         .start(machine: "mac3", withoutNetwork: false, queue: true),
+        .changeDiscAnyway(machine: "debian", .insert(URL(filePath: "/Users/me/osmdisc2.iso"), drive: 2, force: true)),
     ]
 }

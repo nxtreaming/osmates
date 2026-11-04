@@ -48,7 +48,8 @@ import Testing
         var state = SavedStates.state(cpuCount: 2)
         state.machine = MachineState.Machine(
             shape: MachineState.Shape(
-                cpuCount: 2, memorySize: 64 << 20, disks: [], hasDisplay: false, macAddress: nil, hasTPM: false,
+                cpuCount: 2, memorySize: 64 << 20, disks: [], discDrives: 0, hasDisplay: false, macAddress: nil,
+                hasTPM: false,
                 hasGenerationCounter: false, firmware: Data(SHA256.hash(data: Data("firmware".utf8)))),
             devices: [], display: nil, generation: nil)
         try state.write(to: files.machineState)
@@ -95,7 +96,8 @@ import Testing
         var state = SavedStates.state(cpuCount: 1)
         state.machine = MachineState.Machine(
             shape: MachineState.Shape(
-                cpuCount: 1, memorySize: 64 << 20, disks: [], hasDisplay: false, macAddress: nil, hasTPM: false,
+                cpuCount: 1, memorySize: 64 << 20, disks: [], discDrives: 0, hasDisplay: false, macAddress: nil,
+                hasTPM: false,
                 hasGenerationCounter: false, firmware: Data(SHA256.hash(data: Data("firmware".utf8)))),
             devices: [], display: nil, generation: nil)
         try state.write(to: files.machineState)

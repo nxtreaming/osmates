@@ -721,9 +721,6 @@ extension OpticalDriveTests {
         var saved = drive.saved
         saved.pages[2][5] = 99
         #expect(throws: HypervisorError.self) { try drive.restore(saved) }
-        saved = drive.saved
-        saved.blocks += 1
-        #expect(throws: HypervisorError.self) { try drive.restore(saved) }
     }
 }
 

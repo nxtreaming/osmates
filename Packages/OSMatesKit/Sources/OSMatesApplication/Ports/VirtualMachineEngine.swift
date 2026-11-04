@@ -3,12 +3,45 @@ import OSMatesDomain
 
 public protocol VirtualMachineEngine: Sendable {
     // `networkPath` is the run's for its whole life: the framework's own attachment or the worker's filter, which an
-    // engine run always takes (ADR-0086).
-    func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath) async throws
-        -> any RunningMachine
+    // engine run always takes (ADR-0086). `discs` are the discs in the spec's drives as the runner opened them.
+    func makeMachine(
+        for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, discs: MachineDiscs
+    ) async throws -> any RunningMachine
     // Installs macOS from the spec's restore image into its empty disk and auxiliary storage. `progress` receives the
     // fraction done.
     func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
+}
+
+extension VirtualMachineEngine {
+    // With every drive empty.
+    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
+        async throws -> any RunningMachine
+    {
+        try await makeMachine(for: spec, sharedNetwork: sharedNetwork, networkPath: networkPath, discs: MachineDiscs())
+    }
+}
+
+// The discs a run starts with, by drive from 0, and the folder no share reaches where Virtualization.framework's clones
+// of them go, as MachineAssignment.discClones names it; without one the framework takes no disc (ADR-0152).
+public struct MachineDiscs: Sendable {
+    public var discs: [OpenedDisc?]
+    public var clones: URL?
+
+    public init(discs: [OpenedDisc?] = [], clones: URL? = nil) {
+        self.discs = discs
+        self.clones = clones
+    }
+
+    public func disc(inDrive index: Int) -> OpenedDisc? {
+        discs.indices.contains(index) ? discs[index] : nil
+    }
+}
+
+// What an eject did: the disc is out, the guest that holds it was asked for it, or the drive had none.
+public enum DiscEject: Sendable, Equatable {
+    case ejected
+    case askedGuest
+    case empty
 }
 
 // A machine lives until the process that built it exits.
@@ -113,6 +146,19 @@ public protocol RunningMachine: Sendable {
     // A video of the display into a new file, held until told otherwise (ADR-0101 point 13). Throws without a display,
     // or without the Mac's hardware HEVC encoder.
     func recordVideo(into file: URL, limits: VideoLimits) async throws -> any VideoRecording
+
+    // Whether a disc goes in or out while this run goes on: Virtualization.framework's only on the xHCI controller the
+    // run started with (ADR-0152).
+    var takesDiscs: Bool { get async }
+    // Within `limit`, before the drive's own disc goes; a preparation that answers later is undone.
+    func prepareDisc(_ disc: OpenedDisc, for index: Int, within limit: Duration) async throws -> any PreparedDisc
+    // Puts a disc this machine prepared in drive `index`, from 0, which is empty: the runner ejects a disc first. On the
+    // engine the guest sees New Media; on Virtualization.framework a USB disk arrives within `limit`.
+    func insertDisc(_ disc: any PreparedDisc, into index: Int, within limit: Duration) async throws -> DiscStatus
+    // Without `force`, a disc the guest holds stays in and the guest is asked to eject it, as a drive's button does; the
+    // guest's own eject then comes as `discEjectedByGuest`. Virtualization.framework detaches at once.
+    func ejectDisc(from index: Int, force: Bool) async throws -> DiscEject
+    func discs() async -> [DiscStatus]
 }
 
 extension RunningMachine {
@@ -238,6 +284,10 @@ public enum MachineEvent: Sendable, Equatable {
     // A Windows guest on the engine shows the firmware's framebuffer 2 seconds after its GPU drew in this boot, or the
     // GPU again; the runner judges it once the agent answers (ADR-0114).
     case displaySourceChanged(DisplaySource)
+    // The guest ejected `disc` from drive `index`, from 0, on the engine; a disc the machine could not take at its
+    // build, which left its drive empty (ADR-0152).
+    case discEjectedByGuest(drive: Int, disc: OpenedDisc)
+    case discUnavailable(drive: Int, name: String, reason: DiscRefusal)
 }
 
 // What the display device made of a new size.

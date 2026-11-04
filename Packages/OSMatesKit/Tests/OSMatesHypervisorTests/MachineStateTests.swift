@@ -246,10 +246,7 @@ import Testing
 extension MachineStateTests {
     static let shape = MachineState.Shape(
         cpuCount: 2, memorySize: 64 << 20,
-        disks: [
-            MachineState.Disk(isOpticalDisc: false, isReadOnly: false),
-            MachineState.Disk(isOpticalDisc: true, isReadOnly: true),
-        ],
+        disks: [MachineState.Disk(isReadOnly: false), MachineState.Disk(isReadOnly: true)], discDrives: 1,
         hasDisplay: true, macAddress: "02:00:00:00:00:01", hasTPM: true, hasGenerationCounter: true,
         firmware: Data(repeating: 7, count: 32))
 
@@ -380,7 +377,7 @@ extension MachineStateTests {
     }
 
     @Test(arguments: [
-        "vCPUs", "bytes of memory", "disks and discs", "a disk read-only", "display", "MAC address", "TPM",
+        "vCPUs", "bytes of memory", "disks", "a disk read-only", "DVD drives", "display", "MAC address", "TPM",
         "VM generation counter", "other firmware",
     ])
     func refusesAnotherMachine(_ change: String) {
@@ -388,17 +385,37 @@ extension MachineStateTests {
         switch change {
         case "vCPUs": machine.cpuCount = 4
         case "bytes of memory": machine.memorySize = 8 << 30
-        case "disks and discs": machine.disks.removeLast()
+        case "disks": machine.disks.removeLast()
         case "a disk read-only": machine.disks[0].isReadOnly = true
+        case "DVD drives": machine.discDrives = 2
         case "display": machine.hasDisplay = false
         case "MAC address": machine.macAddress = "02:00:00:00:00:02"
         case "TPM": machine.hasTPM = false
         case "VM generation counter": machine.hasGenerationCounter = false
         default: machine.firmware = Data(repeating: 8, count: 32)
         }
-        let named = change == "a disk read-only" ? "disks and discs" : change
+        let named = change == "a disk read-only" ? "disks" : change
         let problems = Self.shape.problems(on: machine)
         #expect(problems.count == 1 && problems[0].contains(named), "\(problems)")
+    }
+
+    // A drive's disc is reconciled at a restore, the number of drives is the machine's (ADR-0152).
+    @Test func namesTheDrivesItWasSavedWith() {
+        var machine = Self.shape
+        machine.discDrives = 0
+        #expect(Self.shape.problems(on: machine) == ["it was saved with 1 DVD drives, and the machine has no"])
+    }
+
+    @Test func roundTripsAnEmptyDrive() throws {
+        let drive = OpticalDrive(disc: nil, serial: "0123456789AB")
+        let saved = USBMassStorage(drive: drive, serial: "0123456789AB").capture()
+        let decoded = try PropertyListDecoder().decode(DeviceState.self, from: PropertyListEncoder().encode(saved))
+        #expect(decoded == saved)
+        guard case .massStorage(let storage) = decoded else {
+            Issue.record("not a drive's state")
+            return
+        }
+        #expect(storage.drive.disc == nil)
     }
 
     // A device is given only its own kind's state.

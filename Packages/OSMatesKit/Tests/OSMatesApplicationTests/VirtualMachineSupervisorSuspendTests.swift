@@ -9,7 +9,7 @@ import Testing
 extension VirtualMachineSupervisorTests {
     static let suspension = Suspension(
         savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
-        networkPath: .direct)
+        networkPath: .direct, discController: false)
 
     func suspended(_ supervisor: VirtualMachineSupervisor, name: String = "dev") async throws
         -> MachineConfiguration

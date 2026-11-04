@@ -47,6 +47,9 @@
   is suspended, and layers beside a disk are refused; `notWindows`, `x64Windows` and `severalWindowsDisks` become
   `nothingStarts`, `x86System` and `severalSystemDisks`. The OSMATES disc also holds Linux's agent, so
   `WindowsAgentDisc` and `WindowsAgentDiscTests` are now `AgentDisc` and `AgentDiscTests`.
+  Point 15 is amended by [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): on the engine
+  the OSMATES disc is in a second DVD drive of the spec, required, after the person's, exactly when the flag is on, and
+  no command of the person's changes it; on Virtualization.framework it stays a read-only disk.
   Point 5 is amended by roadmap QA-10 (2026-11-04): swift-subprocess 1.0.2 was tried and dropped before `ImageChild`
   was ported. With the package and `LogShow`'s port alone, OSMates, osmatesd, osmates and OSMatesWorker, stripped, grew
   from 90,217,944 to 91,658,488 bytes in an unsigned Release build of `9634f390`, each by 350,592 to 370,256 bytes

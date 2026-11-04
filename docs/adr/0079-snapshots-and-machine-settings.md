@@ -106,6 +106,13 @@
   [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): the network setting, the
   Network pane and `vm set --network` gain host-only, and a name another library machine uses with the other kind is
   refused (`networkNameTaken`).
+  Point 13 and the manifest of point 1 are amended by
+  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): a macOS machine, a Linux machine
+  with a display and a Linux machine that starts with a disc get an xHCI controller of the configuration for discs,
+  which a Linux run then has to drive before its memory saves, as one with a display already does; a memory
+  snapshot's manifest names its disc (`disc`) and whether its run had that controller (`discController`), and its
+  revert puts both back. Points 6 and 8: `MachineSettingChange` gains `disc`, live while the machine runs and recorded
+  while it is shut down; the library's machine pane gains a Disc row.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

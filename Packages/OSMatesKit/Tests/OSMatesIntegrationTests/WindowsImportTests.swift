@@ -154,7 +154,9 @@ extension IntegrationTests {
             #expect(info.contains("Stays behind:\n- The TPM"), "\(info)")
             try await environment.stopsAndWaits(imported)
             try await run.startsAlone(imported, "--wait", "agent")
-            #expect(try run.discs(in: imported) == 0, "a cold start after a run with the agent has no OSMATES disc")
+            #expect(
+                try run.discs(in: imported) == WindowsDiscs(drives: 1, osmates: 0),
+                "a cold start after a run with the agent has the person's empty drive and no OSMATES disc")
         }
 
         // An unprepared .hdd folder of an expanding image under an empty top, with the UUID pasted: the disc comes at
@@ -214,11 +216,15 @@ extension IntegrationTests {
 
             try environment.run(environment.cli, "vm", "suspend", imported)
             try await run.startsAlone(imported, "--wait", "agent")
-            #expect(try run.discs(in: imported) == 1, "a resume keeps the disc its state was saved with")
+            #expect(
+                try run.discs(in: imported) == WindowsDiscs(drives: 2, osmates: 1),
+                "a resume keeps the OSMATES drive its state was saved with")
 
             try await environment.stopsAndWaits(imported)
             try await run.startsAlone(imported, "--wait", "agent")
-            #expect(try run.discs(in: imported) == 0, "a cold start after a run with the agent has no disc")
+            #expect(
+                try run.discs(in: imported) == WindowsDiscs(drives: 1, osmates: 0),
+                "a cold start after a run with the agent has only the person's drive")
             _ = try environment.guestOutput(imported, "manage-bde.exe", "-protectors", "-enable", "C:")
             try await run.restartsWithoutRecovery(imported)
             let after = try run.reading(of: imported)
@@ -294,6 +300,11 @@ extension IntegrationTests {
             return hex[0..<8].joined(separator: " ") + "-" + hex[8..<16].joined(separator: " ")
         }
     }
+}
+
+struct WindowsDiscs: Equatable {
+    var drives: Int
+    var osmates: Int
 }
 
 // One test's machines and files: every name is recorded when it is made, and only those are deleted.
@@ -523,10 +534,15 @@ struct ImportCase {
         #expect(one, "\(name) shows \(screens) monitors after sign-in")
     }
 
-    func discs(in name: String) throws -> Int {
-        let count = try environment.guestOutput(
-            name, "powershell.exe", "-NoProfile", "-Command", "@(Get-CimInstance Win32_CDROMDrive).Count")
-        return Int(count) ?? -1
+    // The DVD drives Windows sees, the person's empty one among them (ADR-0152), and those with the OSMATES disc.
+    func discs(in name: String) throws -> WindowsDiscs {
+        let line = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "$d = @(Get-CimInstance Win32_CDROMDrive); "
+                + "\"$($d.Count)|$(@($d | Where-Object VolumeName -eq '\(AgentDisc.volumeName)').Count)\"")
+        let counts = line.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "|").compactMap { Int($0) }
+        guard counts.count == 2 else { return WindowsDiscs(drives: -1, osmates: -1) }
+        return WindowsDiscs(drives: counts[0], osmates: counts[1])
     }
 
     // Run, then the command Install OSMates.cmd from whichever drive holds it, and Yes at UAC.

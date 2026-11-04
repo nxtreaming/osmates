@@ -123,7 +123,7 @@ class MachineWindowUITestCase: XCTestCase {
 
     // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console; with a suspension place,
     // it suspends there (ADR-0064).
-    func startFirmware(suspension: URL? = nil) async throws {
+    func startFirmware(suspension: URL? = nil, discDrives: [DiscDrive]? = nil) async throws {
         let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(.edk2)
         let variables = work.appending(path: "variables.fd")
         try FileManager.default.copyItem(at: firmware.variables, to: variables)
@@ -132,8 +132,8 @@ class MachineWindowUITestCase: XCTestCase {
             VirtualMachineSpec(
                 name: UITestSupport.uniqueName("uiengine"), cpuCount: 2, memorySize: 1 << 30,
                 boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables, processor: .standard)),
-                display: DisplaySpec(width: 1280, height: 800), serialConsoleLog: work.appending(path: "console.log"),
-                suspension: suspension))
+                discDrives: discDrives, display: DisplaySpec(width: 1280, height: 800),
+                serialConsoleLog: work.appending(path: "console.log"), suspension: suspension))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 }
@@ -562,5 +562,49 @@ final class EngineWindowUITests: EngineWindowUITestCase {
             XCTAssertEqual(display.frame, settled, "released")
         }
         worker.typeKey("f", modifierFlags: [.command, .control])
+    }
+}
+
+// ADR-0152: Machine > Insert Disc… opens an Open panel on the window, the disc goes in while the machine runs, and
+// Eject “name” takes it out; the firmware holds no disc, so the eject is at once.
+final class EngineDiscWindowUITests: MachineWindowUITestCase {
+    override func setUp() async throws {
+        try await super.setUp()
+        try await startFirmware(discDrives: [DiscDrive()])
+    }
+
+    func disc() -> URL? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let info = (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
+            try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
+        }
+        return info?.discDrives?.first?.disc
+    }
+
+    func testInsertsAndEjectsADisc() throws {
+        let image = try UITestSupport.discImage(labelled: "OSMUI", in: work)
+        XCTAssertNil(disc())
+
+        chooseMachineMenu("Insert Disc…")
+        let panel = window.sheets.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        panel.typeKey("g", modifierFlags: [.command, .shift])
+        worker.typeText(image.path + "\n")
+        XCTAssertTrue(panel.buttons["Insert"].waitForExistence(timeout: 5))
+        panel.buttons["Insert"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 20) { self.disc()?.lastPathComponent == image.lastPathComponent })
+
+        worker.menuBars.menuBarItems["Machine"].click()
+        XCTAssertTrue(worker.menuBars.menuItems["Change Disc…"].exists)
+        let eject = worker.menuBars.menuItems["Eject “\(image.lastPathComponent)”"]
+        XCTAssertTrue(eject.exists && eject.isEnabled)
+        eject.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 20) { self.disc() == nil })
+        worker.menuBars.menuBarItems["Machine"].click()
+        XCTAssertTrue(worker.menuBars.menuItems["Insert Disc…"].exists)
+        XCTAssertFalse(worker.menuBars.menuItems["Eject"].isEnabled, "nothing to eject")
+        worker.typeKey(.escape, modifierFlags: [])
     }
 }

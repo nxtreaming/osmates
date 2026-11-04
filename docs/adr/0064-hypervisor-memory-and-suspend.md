@@ -153,6 +153,12 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   (2026-11-04): a suspension records its run's network path, `direct`, `detached` or `filtered`, which its resume
   takes under the policy of the moment; a record without it is not resumed, and the machine stays suspended.
+  Point 12 and part 2's DVD drive bullet are amended by
+  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): the shape counts the DVD drives and
+  not their discs; the drive's state names its disc's size or none, and a restore with another disc or none is a
+  change or a removal the guest is told of, never a refusal. Point 16: a suspension of a Virtualization.framework run
+  records whether it had the xHCI controller for discs, and its resume attaches the discs between the restore and the
+  resume.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

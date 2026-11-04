@@ -52,6 +52,8 @@ public protocol MachineControl: Sendable {
     func stopVideo(session: AgentSessionID) async throws -> VideoSummary?
     // What the guest sees of the machine's shares (ADR-0043).
     func shares() async throws -> [ShareStatus]
+    // The run's drives as they are now, which osmatesd records (ADR-0152).
+    func discDrives() async throws -> [DiscDrive]
     // Nil while the machine is paused, and on an engine that cannot tell (ADR-0076).
     func activity() async throws -> MachineActivity?
     // Nil before the worker's first read and after the machine ends (ADR-0149).

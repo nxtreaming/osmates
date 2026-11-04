@@ -16,7 +16,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             """,
         subcommands: [
             Create.self, Import.self, Export.self, Clone.self, Start.self, List.self, Info.self, Settings.self,
-            RemountShares.self,
+            Disc.self, RemountShares.self,
             Suspend.self,
             Stop.self, Restart.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self,
             Compact.self, Egress.self,
