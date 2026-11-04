@@ -7,6 +7,14 @@
       "description": "Stop the clone when this MCP session ends; default false.",
       "type": "boolean"
     },
+    "egress_mode": {
+      "description": "The source's rules under a narrower mode; default the source's network access.",
+      "enum": [
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "ephemeral": {
       "description": "Delete the clone once it stops; default false.",
       "type": "boolean"

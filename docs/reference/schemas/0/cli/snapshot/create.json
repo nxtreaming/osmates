@@ -177,6 +177,14 @@
       ],
       "type": "object"
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "SnapshotOrigin": {
       "oneOf": [
         {
@@ -461,6 +469,9 @@
     },
     "name": {
       "type": "string"
+    },
+    "networkPath": {
+      "$ref": "#/$defs/SavedNetworkPath"
     },
     "origin": {
       "$ref": "#/$defs/SnapshotOrigin"

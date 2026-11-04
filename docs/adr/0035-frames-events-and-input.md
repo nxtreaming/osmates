@@ -43,6 +43,10 @@
   Point 4 is amended by
   [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
   the worker turns text into one engine action of runs on the guest's layout.
+  Amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: the events `egressBlocked`, coalesced per destination, and `egressChanged`, and the log source
+  `egress`, read by a machine's name or id.
 - Date: 2026-10-08
 - Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
   `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,

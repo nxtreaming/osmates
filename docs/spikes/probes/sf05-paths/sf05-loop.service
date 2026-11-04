@@ -1,0 +1,11 @@
+[Unit]
+Description=Probe for SF-05: control loop
+After=network.target
+
+[Service]
+ExecStart=/bin/bash /usr/local/bin/sf05-loop.sh
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

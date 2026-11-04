@@ -273,6 +273,12 @@
         "output": "schemas/0/cli/vm/create.json"
       },
       {
+        "command": "vm egress",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/egress.json"
+      },
+      {
         "command": "vm elements",
         "exitStatuses": [],
         "form": "value",
@@ -340,6 +346,12 @@
         ],
         "form": "value",
         "output": "schemas/0/cli/vm/resize.json"
+      },
+      {
+        "command": "vm restart",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/vm/restart.json"
       },
       {
         "command": "vm set",
@@ -495,6 +507,7 @@
     "diskNotGrowable",
     "displayNotDrawn",
     "displayUnavailable",
+    "egressAllowlistNeedsSpec",
     "exportRefused",
     "forwardUnavailable",
     "frameOutdated",
@@ -525,6 +538,7 @@
     "installationFileNeeded",
     "installationMediaRefused",
     "insufficientSpace",
+    "invalidEgressRule",
     "invalidForward",
     "invalidGuestRequest",
     "invalidInput",
@@ -546,6 +560,7 @@
     "mediaUnreadable",
     "memoryNotSaved",
     "networkUnavailable",
+    "noEgressLog",
     "noPassword",
     "noSuchElementRead",
     "noSuchGuestProcess",
@@ -596,6 +611,14 @@
     "failed",
     "temporary",
     "wrongInput"
+  ],
+  "files": [
+    {
+      "form": "lines",
+      "name": "egress-log",
+      "path": "~/Library/Application Support/OSMates/Egress/<machine id>.jsonl",
+      "schema": "schemas/0/files/egress-log.json"
+    }
   ],
   "major": 0,
   "mcp": {
@@ -685,6 +708,11 @@
         "input": "schemas/0/mcp/tools/vm_delete/input.json",
         "name": "vm_delete",
         "output": "schemas/0/mcp/tools/vm_delete/output.json"
+      },
+      {
+        "input": "schemas/0/mcp/tools/vm_egress/input.json",
+        "name": "vm_egress",
+        "output": "schemas/0/mcp/tools/vm_egress/output.json"
       },
       {
         "input": "schemas/0/mcp/tools/vm_events/input.json",

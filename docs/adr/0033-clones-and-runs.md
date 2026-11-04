@@ -50,6 +50,10 @@
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: a clone copies every disk an import brought; a clone of an imported Linux machine is a plain Linux
   machine with a seed, whose account takes the default name when the import named none.
+  Point 3 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: a clone and a throwaway run keep their source's network access, and an agent's clone may only narrow
+  it.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

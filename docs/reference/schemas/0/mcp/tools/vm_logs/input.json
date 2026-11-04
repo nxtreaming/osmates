@@ -14,7 +14,8 @@
       "enum": [
         "console",
         "worker",
-        "events"
+        "events",
+        "egress"
       ],
       "type": "string"
     },

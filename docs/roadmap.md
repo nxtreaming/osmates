@@ -52,8 +52,8 @@
 | Windows (engine riêng) | Cài từ ISO không bấm phím, kể cả ISO tự tải, answer file nhiều lựa chọn (WE-13, WG-05, WG-06); clipboard và file hai chiều, share virtio-fs (WG-01, WG-02); đổi độ phân giải (WE-02); snapshot RAM và suspend (WE-03); âm thanh qua USB audio (WE-07); đĩa và mạng nhanh (WE-04, WE-05); TPM 2.0, Secure Boot 2011 và 2023 (WE-11, WE-12); SMBIOS và CPU cố định theo máy (WE-01, WE-21); a11y tree qua UIA (WG-08); phím tắt kiểu Mac (WG-04); cuộn mượt, trackpad (WE-09); host ngủ và thức (WE-08); import từ app máy ảo khác (WG-11); suite 75 bước chạy trên clone của base (QA-08) | USB passthrough (WE-16); nhiều màn hình, 120 Hz (WE-18, WE-19); đổi kích thước ở màn hình đăng nhập và UAC (WE-20); cập nhật firmware cho máy có sẵn (WE-12); đổi đĩa quang khi máy chạy (FX-04); 3D (GP-02) |
 | macOS (VZ) | Cài từ IPSW, bản mới nhất hay file; ước lượng dung lượng theo đỉnh đo được 33 GiB (FX-46); agent tự cài lúc tạo (MG-01); a11y tree qua AX (MG-04); hardware model theo restore image để iCloud dùng được (MG-06); tên người dùng theo Mac, ngôn ngữ, vùng, múi giờ và layout lúc tạo (MG-08, MG-11); máy macOS thứ ba xếp hàng (MG-05); share và workspace (DV-02); suite chạy trên clone của base (FX-45); import từ app máy ảo khác (ST-05); âm thanh (MG-14) | Clipboard và kéo thả (MG-03); snapshot trước khi nâng cấp OS (MG-07); giữ identifier khi clone (MG-10); template cho việc iOS và macOS (MG-12); báo mất RAM sau cập nhật (MG-13); USB (NW-07) |
 | Linux (VZ) | Debian 13, Ubuntu 26.04, Fedora 44 từ cloud image có kiểm chữ ký; image tùy ý: qcow2, RAW, xz, ASIF (LX-01); cloud-init; agent vsock; snapshot đĩa và RAM; Rosetta theo máy (LX-06); máy headless có SSH và mở Terminal (LX-10, DV-06); share và workspace (DV-02); import từ app máy ảo khác, xuất đĩa RAW và qcow2 (ST-05) | Desktop image (LX-03); a11y tree qua AT-SPI (LX-05); clipboard (LX-04); cài từ ISO (LX-02); Secure Boot (LX-07); âm thanh (LX-08); ngôn ngữ và layout lúc tạo (LX-12); chọn engine (LX-11); 3D (GP-01) |
-| MCP và agent | 40 tool: lifecycle, suspend, clone, chạy dùng-một-lần, exec nền và stream, file, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, clipboard của guest, a11y tree và thao tác theo ref trên Windows và macOS, đăng nhập, sự kiện, log, job, lease, port forward, workspace, import; 3 profile do daemon ép (13, 35 và 40 tool); input nêu frame nó dựa vào (AG-21); ngân sách kích thước `tools/list` (AG-23); chương trình trong guest xin snapshot, revert, restart (AG-24); đăng ký 14 client; plugin Claude Code | A11y tree trên Linux (LX-05); đọc cây gọn (chỉ phần tử tương tác, skeleton, diff) kèm số đo token và độ trễ (AG-26); nhóm lệnh CLI cho agent kèm skill (AG-27); driver accessibility của bên thứ ba trong guest (AG-28); server instructions nói khi nào dùng cây, khi nào dùng con trỏ (AG-29); contract test với Gemini CLI, Cursor, Hermes và MCP Tasks của Claude Code (AG-18); MCP qua HTTP (HZ-03) |
-| An toàn | Mặc định không share, không clipboard; quyền theo client và theo máy, sheet duyệt trên Mac, lease, Undo Agent Session (SF-01 đến SF-04); xem trực tiếp, giành lại máy và con trỏ của agent (UI-13); audit trail nối hash (SF-07); ghi phiên agent kèm video, xuất ATIF (SF-08 phần 1 và 2); dữ liệu từ guest đánh dấu không tin cậy (SF-11); file từ guest mang quarantine (SF-13); threat model và fuzz parser hướng guest (SF-10 phần 1 tới 3) | Egress allowlist (SF-05); proxy credential (SF-06); guest không với tới loopback của Mac (SF-12); preset "agent sandbox" đủ (SF-09); log egress trong bản ghi (SF-08 phần 3); báo file chạy được trên Mac mà máy ghi qua share (SF-14); MCP server của bên thứ ba chạy trong máy (SF-15); snapshot agent tạo có giới hạn (FX-123) |
+| MCP và agent | 41 tool: lifecycle, suspend, clone, chạy dùng-một-lần, exec nền và stream, file, snapshot, screenshot có frame, chờ màn hình, OCR, input theo từ vựng của Anthropic, OpenAI và Gemini, gõ và dán text, clipboard của guest, a11y tree và thao tác theo ref trên Windows và macOS, đăng nhập, sự kiện, log, job, lease, port forward, egress, workspace, import; 3 profile do daemon ép (13, 36 và 41 tool); input nêu frame nó dựa vào (AG-21); ngân sách kích thước `tools/list` (AG-23); chương trình trong guest xin snapshot, revert, restart (AG-24); đăng ký 14 client; plugin Claude Code | A11y tree trên Linux (LX-05); đọc cây gọn (chỉ phần tử tương tác, skeleton, diff) kèm số đo token và độ trễ (AG-26); nhóm lệnh CLI cho agent kèm skill (AG-27); driver accessibility của bên thứ ba trong guest (AG-28); server instructions nói khi nào dùng cây, khi nào dùng con trỏ (AG-29); contract test với Gemini CLI, Cursor, Hermes và MCP Tasks của Claude Code (AG-18); MCP qua HTTP (HZ-03) |
+| An toàn | Mặc định không share, không clipboard; quyền theo client và theo máy, sheet duyệt trên Mac, lease, Undo Agent Session (SF-01 đến SF-04); xem trực tiếp, giành lại máy và con trỏ của agent (UI-13); audit trail nối hash (SF-07); ghi phiên agent kèm video, xuất ATIF (SF-08 phần 1 và 2); dữ liệu từ guest đánh dấu không tin cậy (SF-11); file từ guest mang quarantine (SF-13); threat model và fuzz parser hướng guest (SF-10 phần 1 tới 3); egress allowlist (SF-05) | Proxy credential (SF-06); guest không với tới loopback của Mac (SF-12); preset "agent sandbox" đủ (SF-09); log egress trong bản ghi (SF-08 phần 3); báo file chạy được trên Mac mà máy ghi qua share (SF-14); MCP server của bên thứ ba chạy trong máy (SF-15); snapshot agent tạo có giới hạn (FX-123) |
 | App GUI | Thư viện; trình tạo máy cho ba OS, kèm import, kéo thả hay Open With ISO và IPSW (UI-02, UI-14, WG-11); cửa sổ máy trên cả hai engine (UI-03); danh sách snapshot (UI-04); cài đặt theo máy: CPU, RAM, màn hình, mạng, share, Storage, Sound, Power, Agents (UI-05); cửa sổ Agents với audit và bản ghi (UI-06 phần 1); onboarding, menu bar extra, thông báo, chẩn đoán, Cmd-Q hỏi trước, lỗi có hướng xử lý (UI-07 đến UI-12) | `make uitest` xanh; mục Credentials (UI-06 phần 2, theo SF-06); bản địa hóa và rà VoiceOver (UI-15); App Intents và Shortcuts (UI-16); app Windows trong cửa sổ Mac riêng (WG-13) |
 | Workflow dev | Port forward (DV-01); workspace sync và share trên máy VZ (DV-02); `osmates ssh` (DV-06); `osmates run` trong clone dùng-một-lần (AG-05); chạy không người trông (DV-11); tự bật máy khi đăng nhập Mac (DV-12) | Runner CI (DV-03); template và image vàng (DV-04); ma trận JUnit (DV-05); SDK Python (DV-07); Vagrant (DV-08); backend terminal cho Hermes (AG-25); registry OCI (DV-10); một lệnh chạy coding agent trong máy (DV-14); máy Linux nhẹ cho agent (LX-13); khởi động lại máy treo (DV-15) |
 | Phát hành | Ký và notarize bằng `make release` trên Mac (RL-01); Sparkle 2 có EdDSA (RL-02); bản cập nhật không làm hỏng máy có sẵn (RL-16); soak Windows một đêm trước mỗi bản (WE-14); site osmates.com có docs, reference CLI và MCP, changelog, download, terms, privacy (RL-04); known issues và nhãn beta (RL-12); notice mã nguồn mở, SBOM SPDX (RL-06); ID thiết bị (RL-07); agent Windows không ký (RL-08); crash report và thống kê opt-in (RL-09); CLI vào `PATH`, Homebrew cask (RL-10) | Các gói Free, Pro, Team (RL-17, tạm dừng); Remote: phần 0 đã giữ chỗ (#162), phần trực tiếp đang làm, relay tạm dừng (RL-18); repo public (RL-14); tracker công khai (RL-05); schema trên osmates.com (RL-04); Enhanced Security (RL-13) |
@@ -65,7 +65,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M1 | 21 | 3 | 1 | 2 | 0 | 27 |
 | M2 | 13 | 17 | 1 | 4 | 0 | 35 |
 | M3 | 0 | 12 | 2 | 2 | 0 | 16 |
-| M4 | 0 | 9 | 3 | 5 | 0 | 17 |
+| M4 | 0 | 10 | 3 | 4 | 0 | 17 |
 | M5 | 0 | 6 | 0 | 10 | 0 | 16 |
 | M6 | 1 | 16 | 4 | 18 | 0 | 39 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
@@ -73,7 +73,7 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
 | Lỗi và nợ kỹ thuật | 31 | 24 | 2 | 10 | 3 | 70 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 68 | 97 | 22 | 78 | 3 | 268 |
+| Tổng | 68 | 98 | 22 | 77 | 3 | 268 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -170,8 +170,8 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 - Phần lớn M2 và M3 đã merge; việc còn lại chủ yếu là kiểm (mục 1).
 - MG-01, MG-04, DV-06, LX-10 và DV-11 đã merge, chờ kiểm.
 - LX-03 đi trước LX-05: cây AT-SPI cần một phiên desktop.
-- Trong M4: SF-01, SF-03 và UI-13 đã merge, chờ kiểm.
-  - Còn SF-05, rồi SF-06 và SF-12 dựa trên phần lọc mạng của SF-05, rồi phần còn lại của SF-09.
+- Trong M4: SF-01, SF-03, UI-13 và SF-05 đã merge, chờ kiểm.
+  - Còn SF-06 và SF-12 dựa trên phần lọc mạng của SF-05, rồi phần còn lại của SF-09.
   - Hướng của SF-05 đã chốt ngày 2026-11-01: relay file-handle có tài liệu chỉ cho máy VZ có egress allowlist hay preset "agent sandbox", máy khác giữ VZ NAT; ADR-0086 ghi lại.
   - SF-05, SF-06 và SF-09 là Pro, chưa có code chặn theo gói, nhưng vẫn nằm trên đường găng (chủ dự án, 2026-11-01).
 - RL-17 tạm dừng theo quyết định của chủ dự án; beta chờ nó.
@@ -183,8 +183,8 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 - Số tuần ở cột "Ước lượng ban đầu" và số ngày trong thiết kế là công người, chỉ dùng để so cỡ task. Code do coding agent viết trong workflow, nên thời gian dưới đây là thời gian đo được.
 - Còn lại tới beta, đo ngày 2026-11-03 (ước lượng thô, chưa tính RL-17):
   - Một task từ thiết kế tới commit mất 1,5 đến 5 giờ workflow (đo từ 2026-11-01: 87 phút cho task nhỏ nhất, 275 phút cho LX-05), tối đa 4 task cùng lúc, merge vài phút sau khi kiểm trên host.
-  - Còn phải viết trên đường găng: SF-05 và QA-09 (đang làm), SF-06, phần còn lại của SF-09, SF-12, các hàng mới của AG-18, phần còn lại của RL-04, RL-05, RL-14 ngay trước DMG đầu. SF-05 và SF-06 chia nhiều phần, mỗi phần một workflow.
-  - Nhịp thật do phần kiểm: 34 task P0 "chờ kiểm" chờ lượt chạy nhóm, mỗi lượt vài giờ với một máy ảo một lúc trên Mac 24 GiB, khoảng một lượt mỗi ngày; lượt `make uitest` đầy đủ mất 3 đến 6 giờ và cần chủ dự án có mặt; mỗi lỗi lộ ra thêm một vòng sửa và kiểm.
+  - Còn phải viết trên đường găng: QA-09 (đang làm), SF-06, phần còn lại của SF-09, SF-12, các hàng mới của AG-18, phần còn lại của RL-04, RL-05, RL-14 ngay trước DMG đầu. SF-06 chia nhiều phần, mỗi phần một workflow.
+  - Nhịp thật do phần kiểm: 35 task P0 "chờ kiểm" chờ lượt chạy nhóm, mỗi lượt vài giờ với một máy ảo một lúc trên Mac 24 GiB, khoảng một lượt mỗi ngày; lượt `make uitest` đầy đủ mất 3 đến 6 giờ và cần chủ dự án có mặt; mỗi lỗi lộ ra thêm một vòng sửa và kiểm.
   - Chỗ chờ khác: một build một lúc, chỗ trống trên đĩa trước mỗi task mới, các bước chủ dự án tự làm (quyền Accessibility, Menu Bar, hộp thoại của macOS lúc chạy UI test).
   - Với nhịp đó, phần còn lại tới beta khoảng 2 đến 4 tuần.
 
@@ -599,6 +599,7 @@ Engine:
   - Thêm hot plug (Port Status Change) cho xHCI; WE-07 không có hot plug ([ADR-0099](adr/0099-engine-machines-play-and-record-through-a-usb-audio-device.md)).
   - Cổng 9 của root hub là thiết bị âm thanh, cổng 10 là chuột tương đối ([ADR-0113](adr/0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)).
   - Cùng NW-07 thêm pane USB vào cửa sổ Settings của máy ([ADR-0079](adr/0079-snapshots-and-machine-settings.md)).
+  - Máy có policy allowlist hay blocked, và sandbox, từ chối thiết bị mạng USB như NW-07 ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md) quyết định 17).
   - Spike `AAUSBAccessory` trả `IOUSBHostDevice` độc quyền, chuyển qua xHCI của engine.
   - Thiết bị gắn lúc Windows đang chạy có driver như gắn lúc máy tắt.
   - Mở interface lỗi `kIOReturnNotReady` thì chờ thiết bị sẵn sàng rồi mở lại.
@@ -1106,24 +1107,48 @@ Chung:
   - Đã làm ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)): lease đầu của mỗi phiên trên máy thư viện chụp snapshot đĩa sau flush của guest agent, tên "Before <client>, <giờ>", đánh dấu phiên; phiên khác chen giữa thì lease sau chụp lại; giữ 3 cái gần nhất và cái mới nhất của mỗi phiên còn sống; snapshot lỗi (đĩa đầy) thì từ chối lease; máy đang start thì chờ trong 30 giây; Undo Agent Session (app, cửa sổ, `osmates vm undo-session`) kết thúc phiên và revert, hỏi trước, không nút mặc định; agent không xóa được snapshot của phiên.
   - Lượt chạy nhóm 1 trên main 5f576a0 ngày 2026-10-26: Undo Agent Session đưa đĩa về trước phiên trên clone Windows (13/13, file của agent mất 23 s sau Undo) và macOS 27.0.1 (10/10, 24 s).
   - Còn lại: scenario Linux của SF-01 (cùng một item). Kiểm tay của chủ dự án: Undo từ menu và thư viện.
-- [ ] **SF-05** (P0, XL, Pro) Egress allowlist:
-  - Hướng chủ dự án chọn ngày 2026-11-01, ADR-0086 ghi lại:
-    - Máy trên Virtualization.framework có egress allowlist hay preset "agent sandbox" (SF-09) nối qua relay file-handle có tài liệu (`VZFileHandleNetworkDeviceAttachment`) tới proxy chính sách trong worker.
-    - Máy VZ khác giữ VZ NAT, đủ tốc độ.
-    - Máy trên engine lọc trong virtio-net của chính nó, như thiết kế.
-    - Không làm card mạng riêng qua `VZCustomVirtioDevice` (đề xuất A): chủ dự án chọn relay có tài liệu.
-  - Proxy chính sách: domain, CIDR, cổng, kiểm DNS, chống DNS rebinding, log JSONL.
-  - Preset: registry gói, GitHub, API model; chế độ chặn hết.
-  - Đổi chính sách khi đang chạy. Chuyển máy VZ giữa VZ NAT và relay có cần restart không: thiết kế kiểm.
-  - Relay đo được 14% và 18% thông lượng của `VZNATNetworkDeviceAttachment` (hai chiều); chỉ máy có allowlist hay preset sandbox chịu mức này.
-  - ADR-0086 giữ số, chưa viết; chưa có code.
-  - Từ 35 lên 47 ngày theo thiết kế sửa ngày 2026-11-01 cho relay; ba câu hỏi của thiết kế còn chờ chủ dự án.
-  - Xong khi: máy Debian 13 của thư viện có allowlist (một domain, một CIDR, một cổng) chỉ tới được các đích đó, kết nối khác bị từ chối và có dòng trong log JSONL; tên trong allowlist trỏ về địa chỉ nội bộ (DNS rebinding) thì bị chặn; chế độ chặn hết không cho kết nối nào; đổi chính sách khi máy chạy có hiệu lực từ kết nối kế; clone của base Windows hiện tại qua cùng các bước trong virtio-net của engine; máy VZ không có allowlist vẫn ở VZ NAT; thông lượng relay đo lại và ghi vào ADR-0086.
+- [ ] **SF-05** (P0, XL, Pro, chờ kiểm) Egress allowlist ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)), kèm phần SF-06 và SF-09 cần:
+  - Đường đi: máy Linux và macOS (Virtualization.framework) chỉ qua bộ lọc của worker khi policy là allowlist hay blocked (blocked là allowlist không cho gì), gồm mọi agent sandbox: `VZFileHandleNetworkDeviceAttachment` qua socketpair tới vmnet. Máy open giữ NAT của framework, đủ tốc độ, không lọc, DNS như cũ. Máy engine (Windows) lọc ở mọi chế độ, giữa virtio-net và vmnet. Không dùng `VZCustomVirtioDevice` (vùng xám ADR-0002).
+  - Giá của đường lọc (đo ở phần bối cảnh của ADR-0086, M4 Pro, chưa có filter): giữa máy và Mac còn 14% và 18% tốc độ VZNAT mỗi chiều, CPU 2,2 giây mỗi GiB thay vì 0,25 đến 0,35. Probe P1 (f) đo lại với filter thật; app nói phần đó ("khoảng một phần sáu") trước khi chọn.
+  - Đổi khi máy VZ đang chạy:
+    - Open sang Blocked và Blocked về Open ngay, bằng rút rồi gắn attachment mới cùng loại như join của ADR-0109; ssh và forward vẫn chạy qua guest agent.
+    - Open sang allowlist cắt mạng ngay và chỉ áp dụng khi OSMates restart máy (reboot trong guest không tính); app hỏi Restart, Restart Later, Cancel. Lý do: Apple không nói đổi loại attachment khi chạy được, lần đo ở phần bối cảnh của ADR-0086 và P1 (a) ([spike](spikes/2026-11-03-sf05-paths.md)) thấy NAT sang file handle lỗi, và offload của guest chỉ đổi khi reset thiết bị.
+    - Trong allowlist mọi sửa đổi áp dụng ngay. Allowlist về Open ngay, đủ tốc độ sau restart.
+    - Máy từ spec file đang chạy NAT chỉ nhận allowlist từ spec.
+  - Một chỗ duy nhất đặt attachment (`NetworkLink`), nên link cycle, rejoin hay restore không gắn lại máy đã rút mạng. Memory ghi đường lúc lưu (direct, detached, filtered) và resume đúng đường đó.
+  - Filter L3/L4 trước NAT của vmnet:
+    - rule tên, `*.tên`, CIDR, `host`, preset `packages`, `github`, `models`, cổng;
+    - SNI ở 443, mọi request HTTP ở 80 qua relay;
+    - DNS qua forwarder trước DNS proxy của vmnet: NXDOMAIN tại chỗ cho tên không được phép, chống rebinding, EDNS 1232; DNS qua TCP trả qua `DNSServiceQueryRecord` (`reduced`) vì proxy đóng TCP (P2);
+    - lớp 2: unicast của guest chỉ tới MAC của Mac hay peer có rule, ARP và ND chỉ mang địa chỉ của chính máy; MAC của Mac lấy từ reply DHCP đầu tiên vì macOS che MAC của bridge với process không phải của Apple (P1 (a));
+    - chặn nhanh bằng RST và ICMP.
+  - Bề mặt:
+    - CLI: `osmates vm egress`, `vm restart`, `vm logs --source egress [--follow]`, `--egress` và `--allow` cho `vm create` và `vm clone`;
+    - MCP: `vm_egress` chỉ thu hẹp (kind `egress`, scope `network`, lease), `vm_info`, `vm_logs`, `vm_events`, `vm_create` với `egress`, `vm_clone` với `egress_mode`; 41 tool;
+    - app: mục Network Access trong pane Network của Settings máy, Restart trong thư viện;
+    - worker: menu Machine > Restart, Machine > Network Access và cửa sổ Network Activity.
+  - Log JSONL chỉ với máy allowlist và blocked trên đường lọc, 4 file 8 MiB, xóa 14 ngày sau lần ghi cuối.
+  - WE-16 và NW-07 từ chối thiết bị USB mạng trên máy có policy lọc và trên sandbox.
+  - Xong khi: trong lần chạy nhóm trên main, mỗi lần một guest:
+    - máy Debian 13 của thư viện (VZ) và Ubuntu 26.04 trên engine có allowlist một domain, một CIDR và một cổng của Mac (`example.com`, `tcp 1.1.1.0/24:443`, `tcp host:<cổng>`) chỉ tới được các đích đó, qua IPv4 và qua ULA của Mac trên IPv6; kết nối khác bị từ chối và có dòng trong log JSONL; tên khác nhận NXDOMAIN không rời Mac; SNI sai và Host thứ hai trên cùng kết nối bị reset; guest trỏ gateway sang MAC khác thì không ra được;
+    - tên trong allowlist trỏ về địa chỉ nội bộ (DNS rebinding) thì bị chặn: guest không nhận địa chỉ đó, log ghi `rebinding`;
+    - chế độ chặn hết không cho kết nối nào, kể cả tới Mac;
+    - đổi chính sách khi máy chạy có hiệu lực từ kết nối kế; đổi sang blocked dừng luồng đang chạy trong 2 giây;
+    - máy VZ đang open chọn allowlist thì mất mạng trong 2 giây và vẫn mất qua join sau khi Mac thức và restart osmatesd, trên NAT và trên mạng chung; sau `osmates vm restart` thì chạy trên đường lọc; máy VZ open vẫn trên VZNAT;
+    - thông lượng relay đo lại (P1 (f): filter lấy tối đa 15% tốc độ relay) và ghi vào ADR-0086; trên đường lọc, throughput mỗi chiều ít nhất 80% tỉ lệ so với VZNAT mà P1 (f) đo, so với VZNAT đo trong cùng lần, CPU tối đa 1,25 lần số của P1 (f); engine ít nhất 3 Gbit/s từ Mac;
+    - suspend và snapshot memory resume đúng đường đã lưu, kể cả memory lưu khi đã rút mạng, trên NAT và trên mạng chung;
+    - clone của base Windows hiện tại qua cùng các bước, lọc giữa virtio-net của engine và vmnet (bước `egress` của bộ Windows), và bước egress của bộ macOS trên clone của macOS base pass;
+    - log đọc được bằng id sau `vm delete`;
+    - `NetworkAccessUITests` pass.
+  - Probe 2026-11-03 (macOS 27.0.1): P1 (a) NAT sang file handle vẫn lỗi (236 ms, "Internal Network Error"); P1 (c), (d), (g) không có datagram nào giữa restore và resume, mạng rút xuống trong nửa giây và memory lưu khi đã rút mạng có lại carrier và lease trong 0,6 giây, nên không cần đường dự phòng; P1 (e) macOS 27.2 trên relay lấy lease trong 46 ms, 4 GiB mỗi chiều 6,08 và 5,22 Gbit/s; P2 proxy phục vụ UDP, đóng TCP; P3 (tường lửa bật stealth) chưa chạy, là bước kiểm của chủ dự án.
+  - Đã làm: module `OSMatesEgress` (frame, LinkGuard, flow, hold 443, relay HTTP, divert, forwarder DNS, resolver, reply), `FrameSocketPair`, `NetworkLink`, đường lọc VZ và cổng filter trên engine trong `NetworkBinder`, policy và rule trong Domain, `vm egress`, `vm restart`, `vm_egress`, log và sự kiện, pane Network Access, menu Machine của worker, cửa sổ Network Activity; test đơn vị và fuzz target của parser; `IntegrationTests.Egress`, bước `egress` của bộ Windows và bước egress của bộ macOS (chưa chạy); ADR-0086. Sau review: DHCP, ND và MLD chỉ qua khi ở trên link (đích, hop limit), lease chỉ từ ACK cho MAC của máy, lỗi ICMP của luồng được phép vào, câu trả lời DNS ghi nén tên, tra cứu của worker cũng bỏ địa chỉ riêng, relay cổng 80 từ chối size có dấu, scheme khác, CL cùng TE và CR, LF lẻ; port của filter chỉ thành port chính khi attachment lên thiết bị; agent đổi được egress qua `changeSetting` và clone không rộng hơn nguồn ở cả hai đường; diagnostics không mang đích bị từ chối. Sau review lần hai: địa chỉ riêng bị bỏ khỏi câu trả lời DNS có dòng `rebinding` trong log; `IntegrationTests.Egress` thêm rule CIDR, tên rebinding, chặn hết, đổi đường và resume trên mạng chung, và bốn trường hợp Ubuntu trên engine; bước Windows thêm CIDR, rebinding; `p1f.sh` trong thư mục probe đo P1 (f). Sau kiểm cuối: `networkPath` bắt buộc trong bản ghi suspend và snapshot có memory, bản ghi thiếu nó không đọc được và memory không rõ đường thì không restore; `vm_run` và `job_status` trả id của clone; schema dòng log egress công bố ở `files/egress-log.json`; `vm info` và `vm egress` nói máy direct ở trên NAT của framework hay mạng chung nào; bước Windows thử cổng của Mac khi blocked, bước macOS in tốc độ hai chiều; `IntegrationTests.Egress` thêm resume suspend trên đường lọc, revert memory lưu khi đã rút mạng và revert trên mạng chung.
+  - Còn lại: lượt chạy nhóm theo TRAIN của SF-05, bắt đầu bằng P1 (f) (giá của filter trên relay, trần 15%, và footprint của worker có lọc sau các đợt kết nối: đỉnh trên 256 MiB thì nâng mức 512 MiB của ADR-0149) rồi `IntegrationTests.Egress`, bước `egress` của bộ Windows và macOS, `NetworkAccessUITests`; số đo vào ADR-0086. Kiểm tay của chủ dự án: P3 với tường lửa bật stealth, ba nút của alert, footer, Restart trong menu và thư viện, Allow… trong Network Activity, VoiceOver và bàn phím trong pane Network.
 - [ ] **SF-06** (P0, XL, Pro) Proxy credential:
   - Guest chỉ có placeholder; proxy thay giá trị thật từ Keychain cho host trong allowlist, lọc phản hồi.
   - Giá trị thật không bao giờ vào guest hay kết quả MCP.
   - Màn hình Credentials trong app là phần 2 của UI-06, làm sau item này.
   - Làm sau SF-05.
+  - Lấy từ SF-05 ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)): chỗ divert để chuyển luồng TLS của host được cấp cho listener của `osmatesd`, endpoint worker tự trả lời ở cổng 80 của gateway (CRL của authority) trước ranh giới host, bản ghi request trong log egress, và `EgressStatus.path`: grant chỉ có tác dụng trên lượt chạy có lọc, tức mọi máy engine và máy VZ ở allowlist; trên máy Linux hay macOS open, `osmates credential grant` nói cần Allowed Destinations Only (chủ dự án, 2026-11-03).
   - Từ L lên XL theo thiết kế: 18 ngày.
   - Xong khi: máy Debian 13 của thư viện có allowlist và một credential cấp cho máy: request mang placeholder tới host trong allowlist thì host nhận giá trị thật, tới host ngoài allowlist thì bị từ chối và giá trị thật không đi; giá trị thật không có trong file, env, output của guest, phản hồi tới guest, kết quả MCP, audit trail hay bản ghi phiên; clone của base Windows hiện tại qua cùng các bước.
 - [ ] **SF-07** (P1, L, chờ kiểm) Audit log append-only ở host ([ADR-0098](adr/0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md)): một trail JSON Lines trong `~/Library/Application Support/OSMates/Audit`, ngoài mọi bundle, chỉ `osmatesd` ghi.
@@ -1167,6 +1192,7 @@ Chung:
   - Preset `agent-sandbox` có từ DV-02 (clone dùng-một-lần, không share, tắt clipboard, [ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)), bật ghi phiên (SF-08) và tắt tiếng (WE-07).
   - Tắt khóa màn hình trong guest. Màn hình VM không khóa theo host, khác với agent chạy trên desktop host.
   - Làm sau SF-05.
+  - Lấy từ SF-05 ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)): `EgressPolicy`, `EgressRule`, preset, `EgressEdit.narrows`, `MachineConfiguration.egress`, `CloneRequest.egress`, pane Network và menu của worker (Open tắt với sandbox), `vm_egress`. Sandbox khởi động từ đĩa với policy có lọc nên có lọc từ frame đầu tiên; trên mạng chung có kiểm link của quyết định 10 ở ADR-0086.
   - Từ S lên M theo thiết kế: 4 ngày.
   - Xong khi: máy tạo bằng preset là clone dùng-một-lần không share, không clipboard, egress chỉ theo allowlist; guest không khóa màn hình sau 30 phút rảnh.
   - Còn lại: egress allowlist (chờ SF-05), tắt khóa màn hình trong guest.
@@ -1207,6 +1233,7 @@ Chung:
 - [ ] **SF-12** (P0, M) Guest không với tới dịch vụ chỉ nghe trên loopback của Mac (`127.0.0.1`, `::1`) ở mọi chế độ mạng, kể cả open.
   - Dịch vụ nghe mọi địa chỉ của Mac chỉ với tới ở chế độ open hoặc khi có rule `host` (SF-05).
   - Làm cùng bộ lọc trong worker của SF-05. Máy VZ không có allowlist giữ VZ NAT, không qua bộ lọc đó: ADR của SF-12 nêu cách giữ tiêu chí cho các máy này.
+  - Theo chủ dự án (2026-11-03, mặc định của ADR-0086): tiêu chí giữ trên mọi lượt chạy có lọc (mọi máy engine, máy Linux hay macOS ở allowlist hay blocked, sandbox); máy Linux hay macOS open dựa vào kernel macOS, bỏ 127/8 nhưng nhận `::1`. `vm info` nói trường hợp nào. Thiết kế của SF-12 sẽ sửa "Xong khi" dưới đây để nêu máy VZ open là ngoại lệ.
   - Từ S lên M theo thiết kế: 5 ngày.
   - Xong khi: integration test trên cả hai engine, một dịch vụ cho mỗi loại địa chỉ, ở chế độ open, allowlist và blocked, đúng như trên; `vm info` nêu guest thấy gì của Mac.
 - [ ] **SF-13** (P2, M, chờ kiểm) File từ guest sang Mac mang quarantine như file tải về ([ADR-0129](adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)): kéo ra khỏi cửa sổ, file clipboard của cửa sổ và `vm clipboard read --files`, `vm copy` và `vm_pull` (file và folder), `osmates run --copy-out` và `copy_out` của `vm_run`; share, patch workspace và file `git apply` tạo từ nó (OSMates không áp patch), file OSMates tự viết (export bản ghi, chẩn đoán, screenshot, ảnh clipboard) giữ nguyên ([threat model](threat-model.md#guest-files-and-disks-on-the-mac)).
@@ -1699,10 +1726,12 @@ Chung:
 - [ ] **NW-05** (P1, L) Bridged sau NW-01 nếu spike đạt; xử lý đổi interface và Wi-Fi.
   - Xong khi: máy VZ và máy engine ở chế độ bridged nhận IP từ DHCP của LAN và máy khác trên LAN mở được kết nối vào guest; đổi mạng Wi-Fi hay rút Ethernet thì guest có lại mạng trong 30 giây mà không restart.
 - [ ] **NW-06** (P2, S) IPv6 cho NAT.
+  - Lượt chạy có lọc của SF-05 đã cho IPv6 qua bộ lọc: guest nhận prefix của mạng vmnet, câu hỏi DNS IPv6 trả qua dnssd ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)); NW-06 còn IPv6 cho máy open trên VZ NAT và trên engine ngoài bộ lọc.
 - [ ] **NW-08** (P1, M) NAT sang tunnel của Mac không cần root, theo kết quả NW-04: `externalInterface` theo route của Mac và đổi mạng khi route đổi, hoặc divert TCP qua socket của Mac như SF-05; MTU của tunnel cho guest.
   - Xong khi: với VPN full-tunnel, guest VZ và guest engine ra internet, MTU đúng, DNS theo VPN, không cần root; bật hay tắt VPN lúc máy chạy thì guest có lại mạng trong 30 giây mà không restart.
 - [ ] **NW-07** (P1, M) USB passthrough cho guest VZ qua AccessoryAccess và `VZUSBPassthroughDevice`.
   - Cùng WE-16 thêm pane USB vào cửa sổ Settings của máy ([ADR-0079](adr/0079-snapshots-and-machine-settings.md)).
+  - Máy có policy allowlist hay blocked, và sandbox, từ chối thiết bị có interface lớp communications (0x02), CDC data (0x0A), wireless controller (0xE0) hay vendor-specific (0xFF), vì card mạng USB sẽ ra ngoài bộ lọc ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md) quyết định 17).
   - Liệt kê lớp thiết bị hỗ trợ; cảnh báo thiết bị isochronous; lỗi gắn thiết bị của framework thành thông báo nêu thiết bị và lý do, không phải mã lỗi trần.
   - Đầu đọc thẻ SD đi qua passthrough nếu là USB, không thì gắn block device của thẻ như ổ tháo rời.
   - Không có API để app xin thiết bị: cửa sổ máy và `vm usb` chỉ tới chỗ chọn trong menu Virtual Machine Accessories của macOS.

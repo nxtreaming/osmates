@@ -72,6 +72,11 @@
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: `vm_import` takes Windows, Linux and macOS machines, with `user` and `other_disks`, and `vm_info` lists
   the disks an import brought; no tool exports a disk.
+  Amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: `vm_egress` narrows a machine's network access, in the operator and full profiles, for 41 tools;
+  `vm_info` says the policy and path, `vm_logs` reads `egress` by name or id, `vm_create` takes `egress` and
+  `vm_clone` a narrower `egress_mode`.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

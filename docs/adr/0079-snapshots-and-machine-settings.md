@@ -98,6 +98,10 @@
   Point 8 is amended by
   [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
   the Sound pane on macOS machines on Virtualization.framework, saying what this run plays and records.
+  Point 2 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: saved memory records the network path it was saved on (`networkPath`: direct, detached or filtered)
+  and resumes or reverts on it, under the policy of the moment.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

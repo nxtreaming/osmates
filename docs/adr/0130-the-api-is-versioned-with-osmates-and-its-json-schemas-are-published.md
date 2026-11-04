@@ -48,6 +48,11 @@
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: `ServiceError.exportRefused` with `DiskExportProblem`, `SpacePurpose.export`, `JobResult.exported` and
   `vm export --json` printing `DiskExportResult` join `api.json` and its schemas.
+  Amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: `api.json` gains `files`, each a file OSMates writes for people to read with its path, its form and
+  its schema under `schemas/<major>/files/`, which `APIReference` compares as outputs; the egress log is the first.
+  `vm_run`'s output schema gains a required `machine`, the clone's identifier.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40

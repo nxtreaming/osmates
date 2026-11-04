@@ -34,6 +34,12 @@
   at most once a minute, once the guest runs; the clock is also set after every full wake of the Mac.
   Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
   start's options also say `basicDisplay` and `installsDrivers`, the person's only.
+  Decisions 2, 4, 8 and 10 are amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: a Virtualization.framework run whose policy limits it at its start is filtered through
+  `VZFileHandleNetworkDeviceAttachment` on a vmnet network of its worker's own, or the shared network; a run whose
+  network is off on purpose keeps its device without an attachment and is `detached`; a restricted run reports
+  `restricted` or `detached` instead of running `network/check`; `NetworkLink` is the one owner of the attachment.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

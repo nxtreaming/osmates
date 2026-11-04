@@ -1,5 +1,13 @@
 {
   "$defs": {
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "GuestNetwork": {
       "oneOf": [
         {
@@ -127,6 +135,36 @@
           },
           "required": [
             "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detached": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "detached"
           ],
           "type": "object"
         }
@@ -295,6 +333,10 @@
           "type": "integer"
         },
         "job": {
+          "type": "string"
+        },
+        "machine": {
+          "format": "uuid",
           "type": "string"
         },
         "network": {
@@ -620,6 +662,7 @@
         "clone",
         "copied_out",
         "job",
+        "machine",
         "stderr",
         "stdout",
         "timed_out",

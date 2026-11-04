@@ -1,0 +1,30 @@
+{
+  "$id": "https://osmates.com/schemas/0/mcp/tools/vm_egress/input.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "description": "Narrower than the machine's now.",
+      "enum": [
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "remove": {
+      "description": "Rules to take out, such as \"example.com\" or \"tcp host:8080\".",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "vm": {
+      "description": "The machine's name or identifier, as vm_list shows it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "vm"
+  ],
+  "type": "object"
+}

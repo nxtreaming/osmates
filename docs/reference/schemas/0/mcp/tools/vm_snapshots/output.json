@@ -154,6 +154,14 @@
       ],
       "type": "object"
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "SnapshotSchedule": {
       "enum": [
         "never",
@@ -322,6 +330,9 @@
                     "type": "object"
                   }
                 ]
+              },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
               },
               "origin": {
                 "oneOf": [

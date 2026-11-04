@@ -104,6 +104,10 @@
   [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
   a lease of a Virtualization.framework machine whose run, or saved run, records the Mac's microphone is
   refused (`controlRefusedForMicrophone`) after the permission check, before it is taken or snapshots anything.
+  Point 5 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: the operation kind `egress`, scope `network`, under the session's lease; an edit that widens a
+  machine's network access, and a restart, are the person's.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
@@ -371,7 +375,8 @@ user cannot already do.
 - The first change of a session waits for a disk snapshot: under a second, plus the guest's flush.
 - On engine machines the person pauses an agent with a click as on the others; keys go to the guest as
   [ADR-0048](0048-the-machine-window.md) has them.
-- What a guest sends over its network is not asked about and not undone until SF-05.
+- What a guest sends over its network is not asked about and not undone; its machine's egress policy limits where it
+  goes ([ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)).
 - A daemon restart forgets open questions, session grants and the leases of stopped machines. Agents ask again.
 - Tests that drive OSMates over MCP first allow their runner with `osmates agents allow --for 24h`, every run, since
   test runners are signed ad hoc. `IntegrationTests.AgentSafety` presses the sheet and the accessory through

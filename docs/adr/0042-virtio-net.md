@@ -11,6 +11,10 @@
   had no learned path MTU for, and vmnet's NAT does not pass a learned one to guests. Point 7 is amended by part 2 of
   [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored device keeps the receive buffers it held and takes
   this run's link down and up.
+  Point 4 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: the device's link is a port of the worker's egress filter in front of the vmnet interface, in every
+  mode, so every frame of an engine machine crosses the filter.
 - Date: 2026-10-10
 - Evidence: `VirtqueueTests`, `VirtioPCITests`, `VirtioNetTests`, `PCISlotsTests`, `EthernetFramesTests`,
   `VirtioGPUTests`, `WindowsDriverTests`, `WindowsAnswerFileTests`, `FileMachineStoreTests`,

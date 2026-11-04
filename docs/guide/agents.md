@@ -81,7 +81,7 @@ An agent that runs inside a machine can snapshot, revert and restart that machin
 
 ## Let an agent use the command line
 
-`osmates agent` runs OSMates' tools from an agent's shell, for agents that work with commands rather than MCP. Each command runs one tool and prints what it returns: `osmates agent screenshot dev`, `osmates agent click dev 640 400`, `osmates agent type dev "hello" --submit`, or any of the 40 tools with `osmates agent call vm_list`. `osmates agent tools` lists them, and `osmates agent guide` prints how to use them.
+`osmates agent` runs OSMates' tools from an agent's shell, for agents that work with commands rather than MCP. Each command runs one tool and prints what it returns: `osmates agent screenshot dev`, `osmates agent click dev 640 400`, `osmates agent type dev "hello" --submit`, or any of the 41 tools with `osmates agent call vm_list`. `osmates agent tools` lists them, and `osmates agent guide` prints how to use them.
 
 The commands open the same session as `osmates mcp`. OSMates finds the agent's program above the command, past macOS's own programs and the shells `/etc/shells` lists, and the session is that program's: OSMates asks you before it acts, holds it to the program's profile, and keeps its snapshot, its recording and the keys it holds until the program exits. Its lease renews with each call and ends 30 minutes after the last one, when the program exits, or when the agent gives it back with `control_release`. A command run from Terminal or a script launchd started has no program above it, so OSMates refuses it.
 
@@ -211,6 +211,7 @@ The tools cover machines, snapshots, programs, files, workspaces and the clipboa
 - `vm_create` also makes a Linux machine from an arm64 disk image: an https URL with its `checksum`, or a file on your Mac. `user_data` takes cloud-init user-data.
 - For computer use on Linux, `vm_create` with image `debian-13-desktop` makes a desktop that signs in by itself and never locks or sleeps. `vm_exec` with `desktop` runs a program there as the signed-in user, and `vm_resize` changes its mode. See [Linux machines](linux.md#create-a-desktop-machine).
 - `vm_import` brings in a Windows machine from another Mac app, in the full profile only. `check` reads it without creating anything. You approve its path each time.
+- `vm_egress` narrows what a machine may reach: Allowed Destinations Only, Blocked, or fewer rules. It needs the network scope on that machine and the lease. Opening it up again, or adding a rule, is yours ([Network](network.md#limit-what-a-machine-reaches)). An agent's clone keeps the original's access, or a narrower one with `egress_mode`. When an allowlist waits for a restart, `vm_stop` then `vm_start` restarts the machine.
 
 ## What the guest returns
 

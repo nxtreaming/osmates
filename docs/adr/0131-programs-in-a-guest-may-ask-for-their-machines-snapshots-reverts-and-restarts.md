@@ -30,6 +30,10 @@
   a memory revert of a macOS machine on Virtualization.framework whose memory records the Mac's microphone starts the
   reverted disk instead while an agent's lease holds the machine, or when a program asked for it and the microphone is
   off now, and writes booted and why as for Rosetta's share.
+  Point 12 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: the person asks for the same restart, `VirtualMachineSupervisor.restart(_:by:)`, through
+  `osmates vm restart`, Machine > Restart and the library, which applies an allowlist that waits for it.
 - Date: 2026-10-31
 - Evidence: the agent's tests (`host::tests` queue and notice tests, `fuzzing::tests::replays_every_corpus` over
   `osmates-agent/fuzz/corpus/agent_host_request`, `host::listen_windows::tests` and

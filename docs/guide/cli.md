@@ -119,12 +119,13 @@ Machines stay out of Time Machine until you include them. `backups include` puts
 ```sh
 osmates vm events dev --follow
 osmates vm logs dev --source console
+osmates vm logs dev --source egress --follow
 osmates vm screenshot dev --output screen.png
 osmates vm text dev
 osmates vm wait dev --until stable
 ```
 
-`vm events` shows the guest agent, the login screen, prompts and state changes. `vm logs` reads the console, the worker or the events. `vm text` prints the text on the screen, with boxes.
+`vm events` shows the guest agent, the login screen, prompts and state changes. `vm logs` reads the console, the worker, the events or the network access log, which it also reads by a deleted machine's identifier. `vm text` prints the text on the screen, with boxes.
 
 ## Drive a machine
 
@@ -164,9 +165,11 @@ osmates vm set dev --record on
 osmates vm set win --no-mute --microphone
 osmates vm set runner --keep-awake
 osmates vm set runner --start-at-login
+osmates vm egress dev --mode allowlist --allow example.com
+osmates vm restart dev
 ```
 
-CPUs, memory, the network, the disk, the processor's name and a Linux machine's Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)) change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows and macOS machines, on macOS from the machine's next start ([macOS machines](macos.md#hear-and-record-sound)): the microphone is off until you turn it on, and macOS asks once then; for a macOS machine, when a run first opens your Mac's input at its next start. `--keep-awake` keeps the Mac from going to sleep on its own while the machine runs; closing the lid, the Apple menu's Sleep and a low battery still sleep the Mac, and the machine pauses until it wakes ([When the Mac sleeps](app.md#when-the-mac-sleeps)). `--start-at-login` starts the machine without a window each time you log in to the Mac, and resumes it if it was suspended; with FileVault on, after a power loss that waits until someone logs in ([Start a machine when you log in](app.md#start-a-machine-when-you-log-in)). [The app](app.md#change-a-machines-settings) has the same settings.
+CPUs, memory, the network, the disk, the processor's name and a Linux machine's Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)) change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows and macOS machines, on macOS from the machine's next start ([macOS machines](macos.md#hear-and-record-sound)): the microphone is off until you turn it on, and macOS asks once then; for a macOS machine, when a run first opens your Mac's input at its next start. `--keep-awake` keeps the Mac from going to sleep on its own while the machine runs; closing the lid, the Apple menu's Sleep and a low battery still sleep the Mac, and the machine pauses until it wakes ([When the Mac sleeps](app.md#when-the-mac-sleeps)). `--start-at-login` starts the machine without a window each time you log in to the Mac, and resumes it if it was suspended; with FileVault on, after a power loss that waits until someone logs in ([Start a machine when you log in](app.md#start-a-machine-when-you-log-in)). `vm egress` sets what the machine may reach, and `vm restart` shuts it down and starts it again, which an allowlist on a running Linux or macOS machine waits for ([Network](network.md#limit-what-a-machine-reaches)). [The app](app.md#change-a-machines-settings) has the same settings.
 
 ## Read the audit trail
 

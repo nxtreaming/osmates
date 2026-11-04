@@ -1285,6 +1285,35 @@
             ],
             "type": "object"
           },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressRule": {
+            "type": "string"
+          },
           "Explanation": {
             "properties": {
               "actions": {
@@ -1525,6 +1554,36 @@
                 },
                 "required": [
                   "unchecked"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "restricted": {
+                    "properties": {
+                      "mode": {
+                        "$ref": "#/$defs/EgressMode"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "restricted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detached": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "detached"
                 ],
                 "type": "object"
               }
@@ -2581,6 +2640,14 @@
               }
             ]
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "SharedFolder": {
             "properties": {
               "events": {
@@ -2862,6 +2929,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -2876,6 +2946,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
@@ -3267,6 +3338,9 @@
               },
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
+              },
+              "egress": {
+                "$ref": "#/$defs/EgressPolicy"
               },
               "firstAgentAnswer": {
                 "format": "date-time",
@@ -3852,6 +3926,9 @@
               "name": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "origin": {
                 "$ref": "#/$defs/SnapshotOrigin"
               },
@@ -3952,6 +4029,9 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "networkPath": {
+                    "$ref": "#/$defs/SavedNetworkPath"
                   },
                   "origin": {
                     "$ref": "#/$defs/SnapshotOrigin"
@@ -4193,6 +4273,10 @@
                 "type": "integer"
               },
               "job": {
+                "type": "string"
+              },
+              "machine": {
+                "format": "uuid",
                 "type": "string"
               },
               "network": {
@@ -4518,6 +4602,7 @@
               "clone",
               "copied_out",
               "job",
+              "machine",
               "stderr",
               "stdout",
               "timed_out",
@@ -6024,6 +6109,14 @@
             "description": "Stop the clone when this MCP session ends; default false.",
             "type": "boolean"
           },
+          "egress_mode": {
+            "description": "The source's rules under a narrower mode; default the source's network access.",
+            "enum": [
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
           "ephemeral": {
             "description": "Delete the clone once it stops; default false.",
             "type": "boolean"
@@ -6155,6 +6248,35 @@
               "width"
             ],
             "type": "object"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressRule": {
+            "type": "string"
           },
           "ForwardTarget": {
             "type": "string"
@@ -7100,6 +7222,9 @@
           "display": {
             "$ref": "#/$defs/DisplaySpec"
           },
+          "egress": {
+            "$ref": "#/$defs/EgressPolicy"
+          },
           "firstAgentAnswer": {
             "format": "date-time",
             "type": "string"
@@ -7392,6 +7517,32 @@
             "description": "windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise; the last four install Pro and upgrade at its first sign-in.",
             "type": "string"
           },
+          "egress": {
+            "additionalProperties": false,
+            "description": "Its network access from its first boot.",
+            "properties": {
+              "allow": {
+                "description": "allowlist's rules, such as \"example.com\" or \"preset:packages\".",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "mode": {
+                "description": "Default open.",
+                "enum": [
+                  "open",
+                  "allowlist",
+                  "blocked"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
           "image": {
             "description": "A catalog image (default debian-13; debian-13-desktop for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
             "type": "string"
@@ -7560,6 +7711,35 @@
               "width"
             ],
             "type": "object"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressRule": {
+            "type": "string"
           },
           "ForwardTarget": {
             "type": "string"
@@ -8526,6 +8706,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "egress": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -8838,11 +9021,218 @@
     },
     {
       "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Narrows what a machine may reach: mode allowlist lets out only what its rules allow, blocked nothing, and remove takes rules out. Only the person opens a machine or adds rules. With neither it says the machine's access: its mode, rules, whether its frames cross OSMates' filter, and what the filter allowed and refused. On a running Linux or macOS machine on the framework's NAT or a shared network, blocked takes the network off at once, and allowlist too until OSMates restarts the machine: vm_stop, then vm_start. ssh and forwards still reach it through its agent.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "Narrower than the machine's now.",
+            "enum": [
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "remove": {
+            "description": "Rules to take out, such as \"example.com\" or \"tcp host:8080\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "vm": {
+            "description": "The machine's name or identifier, as vm_list shows it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vm"
+        ],
+        "type": "object"
+      },
+      "name": "vm_egress",
+      "outputSchema": {
+        "$defs": {
+          "EgressApplied": {
+            "enum": [
+              "live",
+              "detached",
+              "detachedUntilRestart",
+              "atNextStart"
+            ],
+            "type": "string"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPath": {
+            "enum": [
+              "direct",
+              "filtered"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressReason": {
+            "enum": [
+              "open",
+              "rule",
+              "no_rule",
+              "unresolved",
+              "name_mismatch",
+              "address_mismatch",
+              "no_server_name",
+              "not_inspectable",
+              "rebinding",
+              "blocked_mode",
+              "policy_changed",
+              "local_name",
+              "spoofed",
+              "limit",
+              "link",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "EgressRule": {
+            "type": "string"
+          },
+          "EgressRunState": {
+            "enum": [
+              "direct",
+              "filtered",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "EgressTransport": {
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          }
+        },
+        "properties": {
+          "egress": {
+            "properties": {
+              "allowed": {
+                "type": "integer"
+              },
+              "applied": {
+                "$ref": "#/$defs/EgressApplied"
+              },
+              "lastRefusal": {
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "destination": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  },
+                  "port": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/EgressReason"
+                  },
+                  "transport": {
+                    "$ref": "#/$defs/EgressTransport"
+                  }
+                },
+                "required": [
+                  "count",
+                  "destination",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "path": {
+                "$ref": "#/$defs/EgressPath"
+              },
+              "pathFollowsPolicy": {
+                "type": "boolean"
+              },
+              "policy": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
+              "refused": {
+                "type": "integer"
+              },
+              "restartNeeded": {
+                "type": "boolean"
+              },
+              "run": {
+                "$ref": "#/$defs/EgressRunState"
+              },
+              "sharedNetwork": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "allowed",
+              "pathFollowsPolicy",
+              "policy",
+              "refused",
+              "restartNeeded"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "egress"
+        ],
+        "type": "object"
+      },
+      "profiles": [
+        "operator",
+        "full"
+      ],
+      "taskSupport": "forbidden",
+      "title": "Narrow a virtual machine's network access"
+    },
+    {
+      "annotations": {
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Lists what happened to machines, oldest first, each with a number: a creation starting, being interrupted or ending in a machine, a machine deleted, state changes, suspended among them, a resume from saved memory with when the memory was saved and how the GIC came back, a suspension's memory discarded, the guest agent connecting, being updated to the app's build, failing to update or no longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest does not see, the display showing a new size, after which coordinates are of that size, a disk compaction or growth starting and ending, the guest's system volume growing or not, and the disk image's piece count landing in vm_info. At most 100 events a call: pass after to get only newer events, and wait_seconds to wait for one.",
+      "description": "Lists what happened to machines, oldest first, each with a number: a creation starting, being interrupted or ending in a machine, a machine deleted, state changes, suspended among them, a resume from saved memory with when the memory was saved and how the GIC came back, a suspension's memory discarded, the guest agent connecting, being updated to the app's build, failing to update or no longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as User Account Control, a share the guest does not see, the display showing a new size, after which coordinates are of that size, a disk compaction or growth starting and ending, the guest's system volume growing or not, the disk image's piece count landing in vm_info, a destination the machine's network access refused, and a change of that access. At most 100 events a call: pass after to get only newer events, and wait_seconds to wait for one.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -8953,6 +9343,67 @@
               "width"
             ],
             "type": "object"
+          },
+          "EgressChange": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "path": {
+                "$ref": "#/$defs/EgressPath"
+              },
+              "restartNeeded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "restartNeeded"
+            ],
+            "type": "object"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPath": {
+            "enum": [
+              "direct",
+              "filtered"
+            ],
+            "type": "string"
+          },
+          "EgressReason": {
+            "enum": [
+              "open",
+              "rule",
+              "no_rule",
+              "unresolved",
+              "name_mismatch",
+              "address_mismatch",
+              "no_server_name",
+              "not_inspectable",
+              "rebinding",
+              "blocked_mode",
+              "policy_changed",
+              "local_name",
+              "spoofed",
+              "limit",
+              "link",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "EgressTransport": {
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
           },
           "Explanation": {
             "properties": {
@@ -9125,6 +9576,36 @@
                 },
                 "required": [
                   "unchecked"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "restricted": {
+                    "properties": {
+                      "mode": {
+                        "$ref": "#/$defs/EgressMode"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "restricted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detached": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "detached"
                 ],
                 "type": "object"
               }
@@ -11203,6 +11684,75 @@
                         "memoryWithinBudget"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "egressBlocked": {
+                          "properties": {
+                            "_0": {
+                              "properties": {
+                                "count": {
+                                  "type": "integer"
+                                },
+                                "destination": {
+                                  "properties": {
+                                    "guest_data": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "guest_data"
+                                  ],
+                                  "type": "object"
+                                },
+                                "port": {
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "reason": {
+                                  "$ref": "#/$defs/EgressReason"
+                                },
+                                "transport": {
+                                  "$ref": "#/$defs/EgressTransport"
+                                }
+                              },
+                              "required": [
+                                "count",
+                                "destination",
+                                "reason"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "_0"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "egressBlocked"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "egressChanged": {
+                          "properties": {
+                            "_0": {
+                              "$ref": "#/$defs/EgressChange"
+                            }
+                          },
+                          "required": [
+                            "_0"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "egressChanged"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -11893,6 +12443,35 @@
               "width"
             ],
             "type": "object"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressRule": {
+            "type": "string"
           },
           "ForwardTarget": {
             "type": "string"
@@ -13086,6 +13665,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "egress": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -13724,6 +14306,87 @@
             ],
             "type": "object"
           },
+          "EgressApplied": {
+            "enum": [
+              "live",
+              "detached",
+              "detachedUntilRestart",
+              "atNextStart"
+            ],
+            "type": "string"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPath": {
+            "enum": [
+              "direct",
+              "filtered"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressReason": {
+            "enum": [
+              "open",
+              "rule",
+              "no_rule",
+              "unresolved",
+              "name_mismatch",
+              "address_mismatch",
+              "no_server_name",
+              "not_inspectable",
+              "rebinding",
+              "blocked_mode",
+              "policy_changed",
+              "local_name",
+              "spoofed",
+              "limit",
+              "link",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "EgressRule": {
+            "type": "string"
+          },
+          "EgressRunState": {
+            "enum": [
+              "direct",
+              "filtered",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "EgressTransport": {
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          },
           "Explanation": {
             "properties": {
               "actions": {
@@ -14063,6 +14726,36 @@
                 },
                 "required": [
                   "unchecked"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "restricted": {
+                    "properties": {
+                      "mode": {
+                        "$ref": "#/$defs/EgressMode"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "restricted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detached": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "detached"
                 ],
                 "type": "object"
               }
@@ -15421,6 +16114,14 @@
             ],
             "type": "string"
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "SharedFolder": {
             "properties": {
               "events": {
@@ -15824,6 +16525,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -15838,6 +16542,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
@@ -16848,6 +17553,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "egress": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
               "firstAgentAnswer": {
                 "format": "date-time",
                 "type": "string"
@@ -17093,6 +17801,79 @@
           "display": {
             "$ref": "#/$defs/DisplayState"
           },
+          "egress": {
+            "properties": {
+              "allowed": {
+                "type": "integer"
+              },
+              "applied": {
+                "$ref": "#/$defs/EgressApplied"
+              },
+              "lastRefusal": {
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "destination": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  },
+                  "port": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "$ref": "#/$defs/EgressReason"
+                  },
+                  "transport": {
+                    "$ref": "#/$defs/EgressTransport"
+                  }
+                },
+                "required": [
+                  "count",
+                  "destination",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "path": {
+                "$ref": "#/$defs/EgressPath"
+              },
+              "pathFollowsPolicy": {
+                "type": "boolean"
+              },
+              "policy": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
+              "refused": {
+                "type": "integer"
+              },
+              "restartNeeded": {
+                "type": "boolean"
+              },
+              "run": {
+                "$ref": "#/$defs/EgressRunState"
+              },
+              "sharedNetwork": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "allowed",
+              "pathFollowsPolicy",
+              "policy",
+              "refused",
+              "restartNeeded"
+            ],
+            "type": "object"
+          },
           "failure": {
             "$ref": "#/$defs/MCPRecovery.ErrorObject"
           },
@@ -17271,6 +18052,9 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "networkPath": {
+                  "$ref": "#/$defs/SavedNetworkPath"
                 },
                 "origin": {
                   "$ref": "#/$defs/SnapshotOrigin"
@@ -17791,6 +18575,35 @@
               "width"
             ],
             "type": "object"
+          },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
+          "EgressPolicy": {
+            "properties": {
+              "mode": {
+                "$ref": "#/$defs/EgressMode"
+              },
+              "rules": {
+                "items": {
+                  "$ref": "#/$defs/EgressRule"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "rules"
+            ],
+            "type": "object"
+          },
+          "EgressRule": {
+            "type": "string"
           },
           "Explanation": {
             "properties": {
@@ -18558,6 +19371,9 @@
               "display": {
                 "$ref": "#/$defs/DisplaySpec"
               },
+              "egress": {
+                "$ref": "#/$defs/EgressPolicy"
+              },
               "enablesRemoteLogin": {
                 "type": "boolean"
               },
@@ -19018,6 +19834,14 @@
             ],
             "type": "object"
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "ShutdownWait": {
             "properties": {
               "percent": {
@@ -19062,6 +19886,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -19076,6 +19903,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
@@ -19334,7 +20162,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns the end of a machine's log: console (what the guest wrote to its serial console), worker (what OSMates logged while running it) or events, at most 32 KiB.",
+      "description": "Returns the end of a machine's log: console (what the guest wrote to its serial console), worker (what OSMates logged while running it), events, or egress (what its filter decided while its network access was limited, also by the identifier of a machine since deleted, as vm_run's), at most 32 KiB.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -19349,7 +20177,8 @@
             "enum": [
               "console",
               "worker",
-              "events"
+              "events",
+              "egress"
             ],
             "type": "string"
           },
@@ -19370,7 +20199,8 @@
             "enum": [
               "console",
               "worker",
-              "events"
+              "events",
+              "egress"
             ],
             "type": "string"
           }
@@ -20851,6 +21681,14 @@
               }
             ]
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "ShutdownWait": {
             "properties": {
               "percent": {
@@ -21063,6 +21901,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -21077,6 +21918,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
@@ -21300,6 +22142,9 @@
                   "name": {
                     "type": "string"
                   },
+                  "networkPath": {
+                    "$ref": "#/$defs/SavedNetworkPath"
+                  },
                   "origin": {
                     "$ref": "#/$defs/SnapshotOrigin"
                   },
@@ -21521,6 +22366,14 @@
       "name": "vm_run",
       "outputSchema": {
         "$defs": {
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
           "GuestNetwork": {
             "oneOf": [
               {
@@ -21648,6 +22501,36 @@
                 },
                 "required": [
                   "unchecked"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "restricted": {
+                    "properties": {
+                      "mode": {
+                        "$ref": "#/$defs/EgressMode"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "restricted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detached": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "detached"
                 ],
                 "type": "object"
               }
@@ -21814,6 +22697,10 @@
                 "type": "integer"
               },
               "job": {
+                "type": "string"
+              },
+              "machine": {
+                "format": "uuid",
                 "type": "string"
               },
               "network": {
@@ -22139,6 +23026,7 @@
               "clone",
               "copied_out",
               "job",
+              "machine",
               "stderr",
               "stdout",
               "timed_out",
@@ -22414,6 +23302,14 @@
               "name"
             ],
             "type": "object"
+          },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
           },
           "SnapshotOrigin": {
             "oneOf": [
@@ -22722,6 +23618,9 @@
               "name": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "origin": {
                 "$ref": "#/$defs/SnapshotOrigin"
               },
@@ -22967,6 +23866,14 @@
             ],
             "type": "object"
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "SnapshotSchedule": {
             "enum": [
               "never",
@@ -23133,6 +24040,9 @@
                           "type": "object"
                         }
                       ]
+                    },
+                    "networkPath": {
+                      "$ref": "#/$defs/SavedNetworkPath"
                     },
                     "origin": {
                       "oneOf": [
@@ -23484,6 +24394,14 @@
             ],
             "type": "object"
           },
+          "EgressMode": {
+            "enum": [
+              "open",
+              "allowlist",
+              "blocked"
+            ],
+            "type": "string"
+          },
           "Explanation": {
             "properties": {
               "actions": {
@@ -23657,6 +24575,36 @@
                 },
                 "required": [
                   "unchecked"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "restricted": {
+                    "properties": {
+                      "mode": {
+                        "$ref": "#/$defs/EgressMode"
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "restricted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "detached": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "detached"
                 ],
                 "type": "object"
               }
@@ -24098,6 +25046,14 @@
               }
             ]
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "ShutdownWait": {
             "properties": {
               "percent": {
@@ -24142,6 +25098,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -24156,6 +25115,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
@@ -25058,6 +26018,14 @@
               }
             ]
           },
+          "SavedNetworkPath": {
+            "enum": [
+              "direct",
+              "detached",
+              "filtered"
+            ],
+            "type": "string"
+          },
           "ShutdownWait": {
             "properties": {
               "percent": {
@@ -25102,6 +26070,9 @@
               "hostBuild": {
                 "type": "string"
               },
+              "networkPath": {
+                "$ref": "#/$defs/SavedNetworkPath"
+              },
               "rosetta": {
                 "type": "boolean"
               },
@@ -25116,6 +26087,7 @@
             "required": [
               "bytes",
               "flushed",
+              "networkPath",
               "savedAt",
               "withoutNetwork"
             ],
