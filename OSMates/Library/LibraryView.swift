@@ -446,6 +446,7 @@ struct LibraryView: View {
         return switch failure.action {
         case .start: String(localized: "\(name) could not start")
         case .shutDown: String(localized: "\(name) could not shut down")
+        case .restart: String(localized: "\(name) could not restart")
         case .forceStop: String(localized: "\(name) could not be forced to stop")
         case .delete: String(localized: "\(name) could not be deleted")
         case .cancel: String(localized: "The creation of \(name) could not stop")
@@ -476,6 +477,9 @@ struct ItemActions: View {
         }
         if item.canShutDown {
             Button("Shut Down") { Task { await model.shutDown(item) } }
+        }
+        if item.canRestart {
+            Button("Restart") { Task { await model.restart(item) } }
         }
         if item.canCancelStart {
             Button("Cancel Start") { Task { await model.cancelStart(item) } }

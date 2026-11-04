@@ -37,7 +37,8 @@ Every output has a JSON Schema 2020-12 file under `https://osmates.com/schemas/`
 - a command's output, by its path: https://osmates.com/schemas/0/cli/vm/info.json for `vm info --json`, and the flag after a dot for its other output, as `cli/vm/exec.detach.json`; a JSON Lines command's schema describes one line;
 - the error object, `cli/error.json`;
 - an MCP tool's arguments and structured content, `mcp/tools/vm_exec/input.json` and `output.json`, and a failed call's structured content, `mcp/error.json`;
-- the `info` and `events` resources, `mcp/resources/info.json` and `events.json`.
+- the `info` and `events` resources, `mcp/resources/info.json` and `events.json`;
+- a file OSMates writes for you to read, by its name: `files/egress-log.json` for a line of a machine's egress log.
 
 Each file holds the types it uses, so a validator fetches nothing else. Validate with the newest schema of the major version you use: it takes every output of that major. An object may hold properties its schema doesn't list yet; no value is `null`. Every tool has structured content, but over MCP a result with an image carries none, its text saying the same, except a failure, which keeps its `error`. A long MCP tool answers with its job, `{"job": ..., "state": "running"}`, or with its result and `job`, so its schema is either, and each branch's `title` names it: `running`, or the kind of result. `audit show --json` prints the trail's lines as stored, and a line that is no record passes as it is.
 

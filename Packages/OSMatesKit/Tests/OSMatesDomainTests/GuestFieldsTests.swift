@@ -30,7 +30,7 @@ import Testing
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "vm", state: .running), configuration: machine,
             agent: state.agentStatus, snapshots: [HostileGuest.snapshot(of: machine)], clipboard: state.clipboardStatus,
-            shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta)
+            shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta, egress: HostileGuest.egress)
         let encoded = try Self.json(info)
         let otherChannels: Set<GuestPath> = [
             "clipboard.channel.locked.user", "clipboard.channel.unavailable._0", "clipboard.channel.failed._0",
@@ -92,6 +92,7 @@ import Testing
             .windowsDriversNotInstalled(reason: words, retries: true),
             .rosettaNotRegistered(reason: words),
             .guestRequest(action: "revert", snapshot: words, outcome: "reverted"),
+            .egressBlocked(EgressBlock(destination: words, port: 443, transport: .tcp, reason: .noRule)),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))

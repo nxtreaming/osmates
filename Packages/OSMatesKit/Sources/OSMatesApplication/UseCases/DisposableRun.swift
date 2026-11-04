@@ -108,7 +108,8 @@ public struct DisposableRun: Sendable {
             }
         }
         return RunResult(
-            clone: clone.name, exit: exit, copiedOut: copiedOut, readiness: readiness, workspace: diff)
+            clone: clone.name, machine: clone.id, exit: exit, copiedOut: copiedOut, readiness: readiness,
+            workspace: diff)
     }
 
     // The clone is gone once its run ends, so a refusal names its source and offers no start of it (ADR-0104,

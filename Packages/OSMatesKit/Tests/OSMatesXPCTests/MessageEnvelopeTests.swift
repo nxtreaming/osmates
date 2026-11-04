@@ -308,6 +308,86 @@ import XPC
         #expect(decodedStatuses == statuses)
     }
 
+    // An egress edit, how it applied, the run's status, the new events, the egress log, the restart and a run's machine
+    // (ADR-0086).
+    @Test func egressEditAppliedStatusEventsLogSourceRestartAndRunMachineRoundTrip() throws {
+        let policy = EgressPolicy(
+            mode: .allowlist, rules: [try EgressRule("example.com"), try EgressRule("tcp host:22")])
+        let change = try MessageEnvelope.decode(
+            DaemonRequest.self,
+            from: MessageEnvelope.encode(DaemonRequest.changeSetting(.egress(.replace(policy)), machine: "dev")))
+        guard case .changeSetting(.egress(.replace(let decoded)), "dev") = change.body else {
+            Issue.record("Decoded \(change.body)")
+            return
+        }
+        #expect(decoded == policy)
+        let apply = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.applyEgress(policy, over: 3)))
+        guard case .applyEgress(let applied, over: 3) = apply.body else {
+            Issue.record("Decoded \(apply.body)")
+            return
+        }
+        #expect(applied == policy)
+        let settle = try MessageEnvelope.decode(
+            WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.settleEgress))
+        guard case .settleEgress = settle.body else {
+            Issue.record("Decoded \(settle.body)")
+            return
+        }
+        let settled = try MessageEnvelope.decode(
+            WorkerReply.self,
+            from: MessageEnvelope.encode(WorkerReply.egressSettled(AppliedEgress(policy: policy, revision: 4))))
+        guard case .egressSettled(let back) = settled.body else {
+            Issue.record("Decoded \(settled.body)")
+            return
+        }
+        #expect(back == AppliedEgress(policy: policy, revision: 4))
+        let status = EgressStatus(
+            policy: policy, path: .filtered, run: .filtered, allowed: 2, refused: 1,
+            lastRefusal: EgressBlock(destination: "example.org", port: 443, transport: .tcp, reason: .noRule))
+        let reply = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.egressStatus(status)))
+        guard case .egressStatus(let back) = reply.body else {
+            Issue.record("Decoded \(reply.body)")
+            return
+        }
+        #expect(back == status)
+        let answer = try MessageEnvelope.decode(
+            WorkerReply.self, from: MessageEnvelope.encode(WorkerReply.egressApplied(.detachedUntilRestart)))
+        guard case .egressApplied(.detachedUntilRestart) = answer.body else {
+            Issue.record("Decoded \(answer.body)")
+            return
+        }
+        let log = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.log(.egress, machine: "dev", limit: 10)))
+        guard case .log(.egress, "dev", 10) = log.body else {
+            Issue.record("Decoded \(log.body)")
+            return
+        }
+        let restart = try MessageEnvelope.decode(
+            DaemonRequest.self, from: MessageEnvelope.encode(DaemonRequest.restartMachine(named: "dev")))
+        guard case .restartMachine("dev") = restart.body else {
+            Issue.record("Decoded \(restart.body)")
+            return
+        }
+        #expect(DaemonRequest.restartMachine(named: "dev").allowedCallers == [.app, .person, .worker])
+        let event = VirtualMachineEvent(
+            sequence: 1, machine: VirtualMachineID(), name: "dev",
+            kind: .egressBlocked(EgressBlock(destination: "example.org", reason: .noRule, count: 3)))
+        let events = try MessageEnvelope.decode(
+            DaemonReply.self, from: MessageEnvelope.encode(DaemonReply.events([event])))
+        guard case .events(let decodedEvents) = events.body else {
+            Issue.record("Decoded \(events.body)")
+            return
+        }
+        #expect(decodedEvents == [event])
+        let machine = VirtualMachineID()
+        let run = RunResult(
+            clone: "dev-run-1", machine: machine, exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [])
+        let encoded = try JSONEncoder().encode(run)
+        #expect(try JSONDecoder().decode(RunResult.self, from: encoded).machine == machine)
+    }
+
     // The person's pause goes to osmatesd and on to the worker, and a refusal to resume comes back (ADR-0048).
     @Test func roundTripsPauseAndResume() throws {
         let id = VirtualMachineID()
@@ -581,7 +661,8 @@ extension MessageEnvelopeTests {
 extension MessageEnvelopeTests {
     @Test func encodesSuspendAndStopForTheWorker() throws {
         let suspension = Suspension(
-            savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+            savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
+            networkPath: .direct)
         let suspend = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.suspend))
         let stop = try MessageEnvelope.decode(WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.stop))
@@ -609,7 +690,8 @@ extension MessageEnvelopeTests {
                 DaemonRequest.report(
                     WorkerReport(
                         .suspended, worker: 7,
-                        suspension: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: false)),
+                        suspension: Suspension(
+                            savedAt: .now, hostBuild: nil, bytes: 1, flushed: false, networkPath: .direct)),
                     machine: id)))
 
         guard case .suspendMachine("win") = suspend.body, case .stop(id, false, .take, true) = stop.body,

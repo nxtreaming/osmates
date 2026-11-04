@@ -416,6 +416,16 @@ import Testing
         #expect(await store.configurations[source.id] != nil)
     }
 
+    // An agent reads the clone's egress log by its identifier once the clone is gone (ADR-0086).
+    @Test func aRunNamesItsClonesIdentifier() async throws {
+        let source = try await source(.linux)
+        let status = try await run(RunRequest(source: "base", process: GuestProcessRequest(["true"])), from: source)
+
+        guard case .run(let run) = status.result else { throw TestFailure() }
+        #expect(run.machine != source.id)
+        #expect(run.machine == launcher.launched.first { $0 != source.id })
+    }
+
     // Windows needs 4 GiB, which a clone checks (ADR-0079).
     func source(_ system: GuestOperatingSystem, password: String? = "secret") async throws -> MachineConfiguration {
         var source = try await supervisor.createMachine(

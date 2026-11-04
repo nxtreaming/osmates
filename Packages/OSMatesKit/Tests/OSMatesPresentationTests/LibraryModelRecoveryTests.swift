@@ -43,7 +43,8 @@ extension LibraryModelTests {
 
     @Test func aStartFromTheDiskDiscardsTheMemoryThenStarts() async throws {
         let dev = try await machine("dev")
-        await store.suspend(dev.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true))
+        await store.suspend(
+            dev.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct))
         let model = makeModel()
         let running = try await run(model)
         launcher.nextWorker = 12

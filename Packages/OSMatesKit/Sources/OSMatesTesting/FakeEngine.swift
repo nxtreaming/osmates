@@ -145,8 +145,8 @@ public final class FakeEngine: VirtualMachineEngine {
         progress(1)
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
-        -> any RunningMachine
+    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
+        async throws -> any RunningMachine
     {
         making.withLock { $0 += 1 }
         await pass { $0.machines }
@@ -155,7 +155,8 @@ public final class FakeEngine: VirtualMachineEngine {
             if let failure = state.failure { throw failure }
             // Each run's display starts an epoch of its own (ADR-0108).
             let epoch = DisplayEpoch(rawValue: 0x10 * UInt32(state.machines.count + 1))
-            let machine = FakeMachine(spec: spec, sharedNetwork: sharedNetwork, epoch: epoch)
+            let machine = FakeMachine(
+                spec: spec, sharedNetwork: sharedNetwork, networkPath: networkPath, epoch: epoch)
             state.machines.append(machine)
             return machine
         }
@@ -178,6 +179,8 @@ public final class FakeEngine: VirtualMachineEngine {
 public final class FakeMachine: RunningMachine {
     public let spec: VirtualMachineSpec
     public let sharedNetwork: NetworkLease?
+    // The path the runner chose for the run (ADR-0086).
+    public let networkPath: EgressPath
     public let events: AsyncStream<MachineEvent>
     public let windowInputs: AsyncStream<WindowInput>
     public let guest = FakeGuestAgent()
@@ -194,6 +197,8 @@ public final class FakeMachine: RunningMachine {
         var ignoresStopRequests = false
         var failsStopRequests = false
         var reconnections: [NetworkLease?] = []
+        // What the runner did with the device's attachment, in order: detach, attach, and a restore's detached resume.
+        var linkSteps: [String] = []
         var performed: [InputAction] = []
         var performedWindowPointers: [WindowPointer] = []
         var restoredFrom: URL?
@@ -222,6 +227,7 @@ public final class FakeMachine: RunningMachine {
         var snapshotHold = Hold()
         var pauseHold = Hold()
         var reconnectHold = Hold()
+        var attachHold = Hold()
         var failingReconnects = 0
         // Start and restore calls, and snapshots, that have yet to return.
         var starting = 0
@@ -287,10 +293,11 @@ public final class FakeMachine: RunningMachine {
     private let windowInputContinuation: AsyncStream<WindowInput>.Continuation
     private let state: Mutex<State>
 
-    init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, epoch: DisplayEpoch) {
+    init(spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath, epoch: DisplayEpoch) {
         state = Mutex(State(frame: FrameID(epoch: epoch, number: 1)))
         self.spec = spec
         self.sharedNetwork = sharedNetwork
+        self.networkPath = networkPath
         let root = guest
         let installer = FakeInstaller()
         self.installer = installer
@@ -326,6 +333,10 @@ public final class FakeMachine: RunningMachine {
 
     public var reconnections: [NetworkLease?] {
         state.withLock { $0.reconnections }
+    }
+
+    public var linkSteps: [String] {
+        state.withLock { $0.linkSteps }
     }
 
     public var performed: [InputAction] {
@@ -422,12 +433,15 @@ public final class FakeMachine: RunningMachine {
         if let failure { throw failure }
     }
 
-    public func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void)
-        async throws -> RestoredMemory
-    {
+    public func restore(
+        from savedState: SavedStateFiles, detached: Bool, onceRead: @escaping @Sendable () throws -> Void
+    ) async throws -> RestoredMemory {
         state.withLock {
             $0.starting += 1
             $0.steps.append("restore")
+            if detached {
+                $0.linkSteps.append("restore detached")
+            }
         }
         await pass(\.startHold)
         if let failure = state.withLock({ state -> (any Error)? in
@@ -813,6 +827,28 @@ public final class FakeMachine: RunningMachine {
         }
         setUpGuest.reconnect()
         return GuestAgentConnection(identity: setUpGuest.identity, agent: setUpGuest, updater: setUpGuest)
+    }
+
+    public func detachNetwork() async {
+        state.withLock { $0.linkSteps.append("detach") }
+    }
+
+    // Recorded once it ends, as the device takes the attachment; it waits while held.
+    public func attachNetwork() async {
+        await pass(\.attachHold)
+        state.withLock { $0.linkSteps.append("attach") }
+    }
+
+    public func holdAttaches() {
+        state.withLock { $0.attachHold.isOn = true }
+    }
+
+    public func releaseAttaches() {
+        release(\.attachHold)
+    }
+
+    public var heldAttaches: Int {
+        state.withLock { $0.attachHold.waiting.count }
     }
 
     // Recorded as it is asked; it ends once released when held.

@@ -256,6 +256,9 @@ final class ForwardingService: VirtualMachineService {
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await current("startMachine").startMachine(named: name, options: options)
     }
+    func restartMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await current("restartMachine").restartMachine(named: name)
+    }
     func deleteMachine(named name: String) async throws {
         try await current("deleteMachine").deleteMachine(named: name)
     }

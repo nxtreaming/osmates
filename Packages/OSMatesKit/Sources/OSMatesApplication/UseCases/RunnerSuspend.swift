@@ -157,6 +157,7 @@ extension VirtualMachineRunner {
             let guestTools = spec.guestTools
             let hasRosetta = spec.rosetta
             let sound = builtSound ?? spec.frameworkSound
+            let networkPath = savedNetworkPath
             isSuspending = true
             publish { $0.isSuspending = true }
             quiet.hold(Self.savingToSuspend, at: .now)
@@ -171,12 +172,12 @@ extension VirtualMachineRunner {
                     try suspensions.commit(
                         Self.suspension(
                             saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                            guestTools: guestTools, rosetta: hasRosetta, sound: sound),
+                            guestTools: guestTools, rosetta: hasRosetta, sound: sound, networkPath: networkPath),
                         to: place)
                 }
                 let suspension = Self.suspension(
                     saved, hostBuild: hostBuild, flushed: flushed, withoutNetwork: withoutNetwork,
-                    guestTools: guestTools, rosetta: hasRosetta, sound: sound)
+                    guestTools: guestTools, rosetta: hasRosetta, sound: sound, networkPath: networkPath)
                 self.suspension = suspension
                 log("Suspended the machine: \(suspension.summary).")
                 return suspension
@@ -210,11 +211,12 @@ extension VirtualMachineRunner {
 
     private static func suspension(
         _ saved: SavedMachine, hostBuild: String?, flushed: Bool, withoutNetwork: Bool, guestTools: Bool?,
-        rosetta: Bool?, sound: FrameworkSound?
+        rosetta: Bool?, sound: FrameworkSound?, networkPath: SavedNetworkPath
     ) -> Suspension {
         Suspension(
             savedAt: saved.savedAt, hostBuild: hostBuild, bytes: saved.bytes, flushed: flushed,
-            withoutNetwork: withoutNetwork, guestTools: guestTools, rosetta: rosetta, frameworkSound: sound)
+            withoutNetwork: withoutNetwork, guestTools: guestTools, rosetta: rosetta, frameworkSound: sound,
+            networkPath: networkPath)
     }
 
     // The run loop can hear the engine's end before the suspend returns, so the record is read back then.

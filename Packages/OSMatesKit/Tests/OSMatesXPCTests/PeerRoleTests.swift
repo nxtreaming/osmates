@@ -170,6 +170,23 @@ import Testing
         }
     }
 
+    // vm_egress goes as changeSetting, which an agent's session sends to its gate: the gate checks the narrowing and
+    // refuses every other setting (ADR-0086 decision 13).
+    @Test func anAgentSessionSendsAnEgressChangeToItsGate() async throws {
+        let peer = await agentPeer()
+        #expect(DaemonRequest.changeSetting(.egress(.mode(.blocked)), machine: "dev").allowedCallers.contains(.agent))
+        let egress = Self.refusal(await send(.changeSetting(.egress(.mode(.blocked)), machine: "dev"), from: peer))
+        #expect(egress == .noSuchMachine("dev"), "the gate looked the machine up")
+        guard
+            case .notPermitted(let denial)? = Self.refusal(
+                await send(.changeSetting(.clipboard(.off), machine: "dev"), from: peer))
+        else {
+            Issue.record("An agent changed the clipboard setting.")
+            return
+        }
+        #expect(denial.reason == .personOnly)
+    }
+
     // Only the app and the person's command line change backups (ADR-0124 point 7).
     @Test func anAgentCannotChangeBackups() async throws {
         let request = DaemonRequest.setMachineBackups(included: true)

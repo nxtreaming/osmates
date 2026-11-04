@@ -421,7 +421,8 @@ extension VirtualMachineRunnerTests {
         try await eventually { await runner.agentStatus().update != nil }
 
         let started = ContinuousClock.now
-        #expect(try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false) == false)
+        #expect(
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole == false)
 
         #expect(ContinuousClock.now - started < .milliseconds(100))
         #expect(machine.guest.diskFlushes == 0)
@@ -515,6 +516,7 @@ extension VirtualMachineRunnerTests {
     @Test func setsTheClockAfterARestoreOnceUpdated() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let (runner, machine, run, _) = try await runningOldAgent(spec)
 
         _ = try await runner.guest(.info)

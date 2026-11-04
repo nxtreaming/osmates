@@ -32,9 +32,19 @@ final class ByteServer: Sendable {
     let uploads = Mutex<[Upload]>([])
     private let listener: Int32
 
-    // An IPv4 address, such as a machine's gateway, takes connections on that address alone.
-    init(size: Int, address host: String? = nil) throws {
+    // An IPv4 address, such as a machine's gateway, takes connections on that address alone. `ipv6` listens on every
+    // IPv6 address of the host instead, as the Mac's ULA on a machine's network.
+    init(size: Int, address host: String? = nil, ipv6: Bool = false) throws {
         self.size = size
+        if ipv6 {
+            let made = try Self.listen6()
+            listener = made.0
+            port = made.1
+            let thread = Thread { [self] in serve() }
+            thread.name = "ByteServer"
+            thread.start()
+            return
+        }
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
@@ -62,6 +72,31 @@ final class ByteServer: Sendable {
         let thread = Thread { [self] in serve() }
         thread.name = "ByteServer"
         thread.start()
+    }
+
+    private static func listen6() throws -> (Int32, UInt16) {
+        var address = sockaddr_in6()
+        address.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        address.sin6_family = sa_family_t(AF_INET6)
+        address.sin6_addr = in6addr_any
+        let listener = socket(AF_INET6, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw Failure(description: "socket: \(String(cString: strerror(errno)))") }
+        var only: Int32 = 1
+        setsockopt(listener, IPPROTO_IPV6, IPV6_V6ONLY, &only, socklen_t(MemoryLayout<Int32>.size))
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(listener, $0, socklen_t(MemoryLayout<sockaddr_in6>.size))
+            }
+        }
+        guard bound == 0, Darwin.listen(listener, 4) == 0 else {
+            close(listener)
+            throw Failure(description: "bind or listen: \(String(cString: strerror(errno)))")
+        }
+        var length = socklen_t(MemoryLayout<sockaddr_in6>.size)
+        _ = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &length) }
+        }
+        return (listener, UInt16(bigEndian: address.sin6_port))
     }
 
     func stop() {

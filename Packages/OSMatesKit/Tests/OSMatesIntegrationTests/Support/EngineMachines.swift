@@ -1,18 +1,23 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesImages
 import Testing
 
 // Machines on OSMates' own engine (ADR-0018), which boots EDK2 from Debian's archive.
 extension IntegrationEnvironment {
+    // osmatesd's folder of egress logs, where `vm logs --source egress` finds a machine's by its identifier.
+    static let egressFolder = URL.applicationSupportDirectory.appending(
+        path: "OSMates/Egress", directoryHint: .isDirectory)
+
     // A spec file in a folder of its own, with a copy of the firmware's variable store; `suspension` is where a suspend
-    // saves it (ADR-0064).
+    // saves it (ADR-0064). An `egress` policy logs to osmatesd's folder, as a library machine's does (ADR-0086).
     func makeFirmwareMachine(
         named name: String, firmware package: FirmwarePackage = .edk2,
         disks: [DiskSpec] = [], network: NetworkAttachment? = nil, display: DisplaySpec? = nil, tpm: Bool = false,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, directory: URL? = nil,
         suspension: URL? = nil, processor: ProcessorModel = .standard, sound: SoundSettings? = nil,
-        id: VirtualMachineID = VirtualMachineID()
+        egress: EgressPolicy? = nil, id: VirtualMachineID = VirtualMachineID()
     ) async throws -> (VirtualMachineSpec, URL) {
         let firmware = try await ImageCache(unpacker: .inThisProcess).firmware(package)
         let work =
@@ -32,7 +37,8 @@ extension IntegrationEnvironment {
                     processor: processor)),
             disks: disks, network: network,
             display: display, serialConsoleLog: work.appending(path: "serial.log"), suspension: suspension,
-            shares: shares, sound: sound)
+            shares: shares, sound: sound, egress: egress,
+            egressLog: egress.map { _ in EgressLogs.file(of: id, in: Self.egressFolder) })
         try JSONEncoder().encode(spec).write(to: work.appending(path: "spec.json"))
         return (spec, work)
     }
@@ -44,8 +50,8 @@ extension IntegrationEnvironment {
         tpm: Bool = false, display: DisplaySpec? = nil, running script: String, network: NetworkAttachment?,
         shares: [SharedFolder] = [], cpuCount: Int = 2, memorySize: UInt64 = 1 << 30, files: URL? = nil,
         dataDisks: [DiskSpec] = [], suspension: URL? = nil, processor: ProcessorModel = .standard,
-        seedFiles: [URL] = [], sound: SoundSettings? = nil, machine: VirtualMachineID = VirtualMachineID(),
-        prepare: () throws -> [URL] = { [] }
+        seedFiles: [URL] = [], sound: SoundSettings? = nil, egress: EgressPolicy? = nil,
+        machine: VirtualMachineID = VirtualMachineID(), prepare: () throws -> [URL] = { [] }
     ) async throws -> (VirtualMachineSpec, [URL]) {
         let image = try #require(GuestImage.catalog.first { $0.id == id })
         let base = try await ImageCache(unpacker: .inThisProcess).baseImage(of: image, limit: .max) { _ in }
@@ -82,7 +88,7 @@ extension IntegrationEnvironment {
             named: name, firmware: firmware,
             disks: [DiskSpec(image: disk)] + dataDisks + [DiskSpec(image: disc, readOnly: true)], network: network,
             display: display, tpm: tpm, shares: shares, cpuCount: cpuCount, memorySize: memorySize, directory: files,
-            suspension: suspension, processor: processor, sound: sound, id: machine)
+            suspension: suspension, processor: processor, sound: sound, egress: egress, id: machine)
         let prepared = try prepare()
         try run(cli, "vm", "start", work.appending(path: "spec.json").path)
         return (spec, [disk, seed, disc, work] + prepared)

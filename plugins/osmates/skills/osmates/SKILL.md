@@ -43,7 +43,7 @@ own, with bars around it.
 
 ## Every other tool
 
-- `osmates agent tools` lists all 40 tools and the command that runs each; `osmates agent tools vm_exec` prints one's
+- `osmates agent tools` lists all 41 tools and the command that runs each; `osmates agent tools vm_exec` prints one's
   arguments.
 - `osmates agent call vm_exec '{"vm": "dev", "argv": ["uname", "-a"]}'` runs any tool with its MCP arguments; `-`
   reads them from standard input. A tool name in any result or error runs this way.

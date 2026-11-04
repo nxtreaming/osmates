@@ -301,6 +301,87 @@
       ],
       "type": "object"
     },
+    "EgressApplied": {
+      "enum": [
+        "live",
+        "detached",
+        "detachedUntilRestart",
+        "atNextStart"
+      ],
+      "type": "string"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPath": {
+      "enum": [
+        "direct",
+        "filtered"
+      ],
+      "type": "string"
+    },
+    "EgressPolicy": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "EgressReason": {
+      "enum": [
+        "open",
+        "rule",
+        "no_rule",
+        "unresolved",
+        "name_mismatch",
+        "address_mismatch",
+        "no_server_name",
+        "not_inspectable",
+        "rebinding",
+        "blocked_mode",
+        "policy_changed",
+        "local_name",
+        "spoofed",
+        "limit",
+        "link",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressRule": {
+      "type": "string"
+    },
+    "EgressRunState": {
+      "enum": [
+        "direct",
+        "filtered",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
     "Explanation": {
       "properties": {
         "actions": {
@@ -640,6 +721,36 @@
           },
           "required": [
             "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detached": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "detached"
           ],
           "type": "object"
         }
@@ -1898,6 +2009,14 @@
       ],
       "type": "string"
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "SharedFolder": {
       "properties": {
         "events": {
@@ -2301,6 +2420,9 @@
         "hostBuild": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "rosetta": {
           "type": "boolean"
         },
@@ -2315,6 +2437,7 @@
       "required": [
         "bytes",
         "flushed",
+        "networkPath",
         "savedAt",
         "withoutNetwork"
       ],
@@ -3327,6 +3450,9 @@
         "display": {
           "$ref": "#/$defs/DisplaySpec"
         },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
         "firstAgentAnswer": {
           "format": "date-time",
           "type": "string"
@@ -3572,6 +3698,79 @@
     "display": {
       "$ref": "#/$defs/DisplayState"
     },
+    "egress": {
+      "properties": {
+        "allowed": {
+          "type": "integer"
+        },
+        "applied": {
+          "$ref": "#/$defs/EgressApplied"
+        },
+        "lastRefusal": {
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "destination": {
+              "properties": {
+                "guest_data": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "guest_data"
+              ],
+              "type": "object"
+            },
+            "port": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reason": {
+              "$ref": "#/$defs/EgressReason"
+            },
+            "transport": {
+              "$ref": "#/$defs/EgressTransport"
+            }
+          },
+          "required": [
+            "count",
+            "destination",
+            "reason"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "$ref": "#/$defs/EgressPath"
+        },
+        "pathFollowsPolicy": {
+          "type": "boolean"
+        },
+        "policy": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
+        "refused": {
+          "type": "integer"
+        },
+        "restartNeeded": {
+          "type": "boolean"
+        },
+        "run": {
+          "$ref": "#/$defs/EgressRunState"
+        },
+        "sharedNetwork": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed",
+        "pathFollowsPolicy",
+        "policy",
+        "refused",
+        "restartNeeded"
+      ],
+      "type": "object"
+    },
     "forwards": {
       "items": {
         "$ref": "#/$defs/ForwardStatus"
@@ -3747,6 +3946,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "networkPath": {
+            "$ref": "#/$defs/SavedNetworkPath"
           },
           "origin": {
             "$ref": "#/$defs/SnapshotOrigin"

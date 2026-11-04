@@ -184,7 +184,8 @@ import Testing
 
     @Test func buildsJobEndsWithoutSummaryOrProgress() {
         let run = RunResult(
-            clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [])
+            clone: "dev-run-1", machine: VirtualMachineID(), exit: GuestProcessState(isRunning: false, exitCode: 0),
+            copiedOut: [])
         let status = JobStatus(
             id: JobID(), kind: .run, summary: "Run secret-summary in a clone of dev", machine: "dev",
             state: .succeeded, progress: JobProgress(message: "secret-progress"), result: .run(run),

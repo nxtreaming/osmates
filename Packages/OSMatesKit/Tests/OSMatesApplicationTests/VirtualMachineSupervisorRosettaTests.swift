@@ -51,7 +51,8 @@ import Testing
     }
 
     func memorySnapshot(of machine: MachineConfiguration, rosetta: Bool?) async throws -> SnapshotRecord {
-        var warm = SnapshotRecord(name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware)
+        var warm = SnapshotRecord(
+            name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware, networkPath: .direct)
         warm.rosetta = rosetta
         try await world.store.commitSnapshot(warm, screen: nil, of: machine.id)
         return warm

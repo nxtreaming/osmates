@@ -19,6 +19,10 @@
   [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): the plugin's skill keeps the
   instructions' use-when clause and names `osmates agent`; the command group with a skill is measured beside the tools
   in its point 15, and the tools stay unmerged.
+  Amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: `vm_egress` brings the list to 41 tools within the same budget; MCP gets no restart tool, and
+  `vm_egress` tells an agent that `vm_stop` then `vm_start` restarts the machine.
 - Date: 2026-10-30
 - Evidence: `ToolSchemaTests` (`everyClientTakesTheTool`, `theInstructionsFitInClaudeCode`,
   `theInstructionsOpenWithWhatAndWhen`, `everyToolDeclaresItsOperations`, `theRulesCatchWhatClientsReject`,

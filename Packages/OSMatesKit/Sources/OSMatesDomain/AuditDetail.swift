@@ -238,6 +238,7 @@ public enum AuditDetail {
         case .keepsMacAwake(let on): ["keepsMacAwake": AuditValue(on)]
         case .startsAtLogin(let on): ["startsAtLogin": AuditValue(on)]
         case .rosetta(let on): ["rosetta": AuditValue(on)]
+        case .egress(let edit): ["egress": AuditValue(edit.description)]
         }
     }
 

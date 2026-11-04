@@ -17,9 +17,10 @@ organised, and [`docs/adr`](docs/adr) holds the decisions behind it.
 The user guide is at https://osmates.com/docs. Each release publishes it from [`docs/guide`](docs/guide/index.md). Start
 with [what isn't there yet](docs/guide/not-yet.md) and the [known issues](docs/guide/known-issues.md).
 
-`osmates mcp` serves 40 tools over stdio. The `read-only` profile lists 13 of them, `operator` 35 and `full` all 40.
+`osmates mcp` serves 41 tools over stdio. The `read-only` profile lists 13 of them, `operator` 36 and `full` all 41.
 `osmatesd` holds each agent's session to its profile, whatever the client sends. An agent with a shell can run the
-same tools as `osmates agent` commands instead, in the same kind of session.
+same tools as `osmates agent` commands instead, in the same kind of session. Each machine's network access can be
+limited to the destinations you allow, or blocked; an agent can narrow it, and only you widen it.
 
 `osmates mcp install` knows 14 clients, Claude Code, Codex and Gemini CLI among them. It prints the change before it
 makes it. `--dry-run` prints it and stops.

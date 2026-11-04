@@ -11,6 +11,8 @@ let package = Package(
         .library(name: "OSMatesContracts", targets: ["OSMatesContracts"]),
         .library(name: "OSMatesXPC", targets: ["OSMatesXPC"]),
         .library(name: "OSMatesVmnet", targets: ["OSMatesVmnet"]),
+        // The worker's egress filter (ADR-0086).
+        .library(name: "OSMatesEgress", targets: ["OSMatesEgress"]),
         .library(name: "OSMatesVirtualization", targets: ["OSMatesVirtualization"]),
         .library(name: "OSMatesPlatform", targets: ["OSMatesPlatform"]),
         .library(name: "OSMatesMCP", targets: ["OSMatesMCP"]),
@@ -42,6 +44,7 @@ let package = Package(
         .target(name: "OSMatesContracts", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesXPC", dependencies: ["OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesEgress", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
@@ -116,6 +119,9 @@ let package = Package(
             name: "OSMatesVirtualizationTests",
             dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesEgressTests",
+            dependencies: ["OSMatesEgress", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),

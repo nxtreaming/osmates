@@ -149,6 +149,10 @@
   [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
   a suspension of a Virtualization.framework run records the streams the worker built for it, its source included,
   and its resume has them whatever the settings say, as the framework restores no other sink.
+  Point 16 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  (2026-11-04): a suspension records its run's network path, `direct`, `detached` or `filtered`, which its resume
+  takes under the policy of the moment; a record without it is not resumed, and the machine stays suspended.
 - Date: 2026-10-19; part 2 2026-10-23; part 3 2026-10-26; part 4 2026-10-27
 - Evidence: `MachineStateTests`, `GuestCounterTests`, `MemoryImageTests`, `MachineProcessorsTests`, `MachineHoldsTests`,
   `VirtualCPUTests`, `VirtualCPUThreadsTests`; `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC`, which

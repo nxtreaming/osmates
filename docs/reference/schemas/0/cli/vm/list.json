@@ -484,6 +484,35 @@
       ],
       "type": "object"
     },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPolicy": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "EgressRule": {
+      "type": "string"
+    },
     "Explanation": {
       "properties": {
         "actions": {
@@ -1461,6 +1490,9 @@
         "display": {
           "$ref": "#/$defs/DisplaySpec"
         },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
         "firstAgentAnswer": {
           "format": "date-time",
           "type": "string"
@@ -1713,6 +1745,9 @@
         },
         "display": {
           "$ref": "#/$defs/DisplaySpec"
+        },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
         },
         "enablesRemoteLogin": {
           "type": "boolean"
@@ -2440,6 +2475,14 @@
       ],
       "type": "object"
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "SharedFolder": {
       "properties": {
         "events": {
@@ -2594,6 +2637,9 @@
         "hostBuild": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "rosetta": {
           "type": "boolean"
         },
@@ -2608,6 +2654,7 @@
       "required": [
         "bytes",
         "flushed",
+        "networkPath",
         "savedAt",
         "withoutNetwork"
       ],

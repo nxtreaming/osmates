@@ -1,6 +1,6 @@
 # Network, forwarded ports and SSH
 
-Every machine gets a NAT network. Forward a port of your Mac to a guest, or reach a machine with ssh.
+Every machine gets a NAT network. Limit what it reaches, forward a port of your Mac to a guest, or reach a machine with ssh.
 
 ## Check a machine's network
 
@@ -22,6 +22,39 @@ osmates vm set dev --network shared:lab
 ```
 
 Machines on a shared network reach each other. When `osmatesd` restarts, they lose their connection for a few seconds and get new addresses. `--network nat` puts a machine back on its own NAT.
+
+## Limit what a machine reaches
+
+A machine's network access is Open, Allowed Destinations Only or Blocked. New machines are Open. Set it in Machine Settings > Network, from the machine window's Machine > Network Access, or:
+
+```sh
+osmates vm egress dev --mode allowlist --allow example.com --allow preset:github
+osmates vm egress dev --remove example.com
+osmates vm egress dev --mode blocked
+osmates vm egress dev
+```
+
+A rule is `[tcp |udp ]destination[:ports]`:
+
+- `example.com` is that name; `*.example.com` the names under it.
+- Without ports, a name allows TCP 80 and 443, and a `udp` name needs ports.
+- An address range like `10.0.0.0/8` or `[2001:db8::/32]:443` allows every port unless you name some.
+- `tcp host:8080` is a port of your Mac.
+- `preset:packages`, `preset:github` and `preset:models` cover the package registries, GitHub, and the model APIs. Settings shows what each holds.
+
+Under an allowlist, a name it doesn't allow answers as if it didn't exist, and a connection elsewhere is refused at once. Answers that point an allowed name at a private address are dropped, and the log shows them as `rebinding`, unless a range allows that address. `vm create` and `vm clone` take `--egress` and `--allow`, and clones keep their source's access.
+
+When a change applies:
+
+- A shut-down machine takes it at its next start.
+- Windows machines, and anything on a running machine that started limited, take it at once.
+- Linux and macOS machines that started Open: Blocked turns the network off at once, and ssh and forwards keep working through the guest agent. Allowed Destinations Only turns the network off until OSMates restarts the machine. Choose Restart in the alert, Machine > Restart, or run `osmates vm restart dev`. A restart from inside the guest doesn't count.
+
+On Linux and macOS, a machine that starts limited sends every packet through OSMates. Between the guest and your Mac that's about a sixth of the usual speed, and downloads use more of your Mac's processor. Set it back to Open and restart for full speed.
+
+`osmates vm logs dev --source egress` shows what the machine reached and what was refused, and `--follow` keeps reading. The log is JSON Lines in `~/Library/Application Support/OSMates/Egress`. Once a day OSMates deletes the logs last written 14 days ago or more, a deleted machine's too, but never a running machine's. Read a deleted machine's log by its identifier. Machine > Network Access > Show Network Activity lists the same, with Allow… on a refused row, except a `rebinding` one: allow that address with a range you write.
+
+An agent can narrow a machine's access with `vm_egress`, and only you widen it.
 
 ## Start a machine whose network doesn't start
 

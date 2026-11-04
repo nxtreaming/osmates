@@ -436,6 +436,13 @@ public struct DiagnosticsCollector: Sendable {
         return Self.libraryMachines(listing).first { $0.status.name == name || $0.id.description == name }
     }
 
+    // Diagnostics carry no egress records (ADR-0100 point 9): a refusal keeps its reason and count, not where the
+    // guest sent it.
+    private static func text(of kind: VirtualMachineEvent.Kind) -> String {
+        guard case .egressBlocked(let block) = kind else { return "\(kind)" }
+        return "refused: \(block.reason.spoken)" + (block.count > 1 ? " (\(block.count) times)" : "")
+    }
+
     private func readMachines(
         _ request: DiagnosticsRequest, by deadline: ContinuousClock.Instant, into gathered: inout Gathered
     ) async {
@@ -444,7 +451,7 @@ public struct DiagnosticsCollector: Sendable {
                 try await service.events(after: nil, of: nil, waiting: .zero)
             }
             gathered.events = events.map { event in
-                "\(event.sequence) \(DiagnosticsJSON.timestamp(event.date)) \(event.machine) \(event.kind)"
+                "\(event.sequence) \(DiagnosticsJSON.timestamp(event.date)) \(event.machine) \(Self.text(of: event.kind))"
             }.joined(separator: "\n")
         } catch {
             gathered.leftOut.append(DiagnosticsLeftOut("events.log", why: String(describing: error)))

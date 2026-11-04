@@ -103,7 +103,9 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await runner.pause()
         machine.holdSnapshots()
-        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true) }
+        let snapshot = Task {
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true).isWhole
+        }
         try await eventually { machine.snapshots.count == 1 }
 
         let resume = Task { try await runner.resume() }
@@ -151,7 +153,7 @@ extension VirtualMachineRunnerTests {
         try await runner.pause()
 
         let started = ContinuousClock.now
-        let isWhole = try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+        let isWhole = try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
 
         #expect(!isWhole, "crash-consistent")
         #expect(ContinuousClock.now - started < .seconds(2))
@@ -168,7 +170,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { coordinator.reportedStates.last == .paused }
 
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)) {
-            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true)
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         machine.finish(with: .stopped)

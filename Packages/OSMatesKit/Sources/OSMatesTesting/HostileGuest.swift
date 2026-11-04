@@ -79,6 +79,11 @@ public enum HostileGuest {
     public static let rosetta = RosettaStatus(
         on: true, availability: .installed, inThisRun: true, guest: .failed(reason: hostile))
 
+    // A filtered run whose last refusal is a name the guest asked for (ADR-0086).
+    public static let egress = EgressStatus(
+        policy: EgressPolicy(mode: .allowlist), path: .filtered, run: .filtered, allowed: 1, refused: 1,
+        lastRefusal: EgressBlock(destination: hostile, port: 443, transport: .tcp, reason: .noRule))
+
     public static func identity(system: GuestOperatingSystem = .linux) -> GuestAgentIdentity {
         GuestAgentIdentity(
             version: version, build: FakeGuestAgent.appBuild, system: system, architecture: "aarch64",

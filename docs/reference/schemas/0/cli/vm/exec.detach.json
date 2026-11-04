@@ -477,6 +477,35 @@
       ],
       "type": "object"
     },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPolicy": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "EgressRule": {
+      "type": "string"
+    },
     "Explanation": {
       "properties": {
         "actions": {
@@ -804,6 +833,36 @@
           },
           "required": [
             "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detached": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "detached"
           ],
           "type": "object"
         }
@@ -1655,6 +1714,9 @@
         "display": {
           "$ref": "#/$defs/DisplaySpec"
         },
+        "egress": {
+          "$ref": "#/$defs/EgressPolicy"
+        },
         "firstAgentAnswer": {
           "format": "date-time",
           "type": "string"
@@ -2468,6 +2530,9 @@
         "exit": {
           "$ref": "#/$defs/GuestProcessState"
         },
+        "machine": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
         "readiness": {
           "$ref": "#/$defs/GuestReadiness"
         },
@@ -2478,9 +2543,18 @@
       "required": [
         "clone",
         "copiedOut",
-        "exit"
+        "exit",
+        "machine"
       ],
       "type": "object"
+    },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
     },
     "ServiceFailure": {
       "properties": {
@@ -2767,6 +2841,9 @@
         "name": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "origin": {
           "$ref": "#/$defs/SnapshotOrigin"
         },
@@ -2837,6 +2914,9 @@
         "hostBuild": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "rosetta": {
           "type": "boolean"
         },
@@ -2851,6 +2931,7 @@
       "required": [
         "bytes",
         "flushed",
+        "networkPath",
         "savedAt",
         "withoutNetwork"
       ],

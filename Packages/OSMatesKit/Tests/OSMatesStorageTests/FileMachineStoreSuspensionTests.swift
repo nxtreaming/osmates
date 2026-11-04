@@ -10,7 +10,7 @@ import Testing
 extension FileMachineStoreTests {
     static let suspension = Suspension(
         savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "Version 27.0.1 (Build 26A434)", bytes: 4096,
-        flushed: true)
+        flushed: true, networkPath: .direct)
 
     // As a worker leaves it: the saved state under the staged name, then the record and the rename.
     func suspend(_ bundle: MachineBundle) throws {
@@ -150,7 +150,7 @@ extension FileMachineStoreTests {
         let configuration = configuration()
         let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
         try suspend(bundle)
-        let record = SnapshotRecord(name: "saved", includesMemory: true, hardware: .test)
+        let record = SnapshotRecord(name: "saved", includesMemory: true, hardware: .test, networkPath: .direct)
 
         try await store.stageSnapshot(record.id, of: configuration.id, withSuspendedMemory: true)
         try await store.commitSnapshot(record, screen: nil, of: configuration.id)

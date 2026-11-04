@@ -37,7 +37,7 @@ document against the fuzz corpus.
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)), and `diskutil` for an ASIF disk, on a copy in the staging bundle ([ADR-0147](adr/0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)) | another app's Windows, Linux or macOS machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, ASIF, a VMX file, config.plist, a macOS machine's hardware model, machine identifier and auxiliary storage, and the disks' EFI boot files and GPTs | one import | the person's account |
 | `osmatesd --latest-restore-image` | the person | as `osmatesd` | Apple's restore image catalog, read by Virtualization.framework ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) | one lookup | the person's account |
 | `osmatesd --login`, the login job | the person | as `osmatesd` | no guest bytes: its own session record and the library's `config.json` files, which `osmatesd` wrote ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md)) | that login's start of the machines set to start at login | the person's account |
-| `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
+| `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
 | `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, and at each login | hardened runtime; no App Sandbox yet | none: it exits as it starts until Remote serves something ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 4) | nothing | the person's account |
@@ -163,16 +163,25 @@ document against the fuzz corpus.
 
 - What crosses: Ethernet frames from the networks a machine is on. On the engine, vmnet hands them to the worker,
   which puts them in virtio-net's receive buffers and reads the offload headers of what the guest sends
-  ([ADR-0042](adr/0042-virtio-net.md)). Virtualization.framework's network is Apple's.
-- Entry points: `OSMatesVmnet`, `VirtioNet.swift`, `EthernetFrames.swift`.
-- Process: the worker, on virtio-net's queue.
+  ([ADR-0042](adr/0042-virtio-net.md)). Virtualization.framework's network is Apple's on the direct path.
+- What the egress filter reads ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)): every frame of an engine machine, and of a
+  Virtualization.framework run whose policy limited it at its start, through `VZFileHandleNetworkDeviceAttachment`;
+  both ways, the frames' link, IP, TCP, UDP, ICMP, ARP, neighbor discovery and DHCP headers; from the guest, DNS
+  queries, a TLS ClientHello's SNI on 443 and HTTP request heads on 80; from the network, DNS answers from the
+  gateway's proxy and dnssd's records.
+- Entry points: `OSMatesVmnet`, `VirtioNet.swift`, `EthernetFrames.swift`, `OSMatesEgress` (`Frames.swift`,
+  `DNSMessage.swift`, `TLSHold.swift`, `HTTPRequestStream.swift`, `LinkGuard.swift`), `FrameSocketPair.swift`.
+- Process: the worker, on virtio-net's queue, the socket pair's pump threads and the filter's queue.
 - A crash costs the machine.
 - Code execution runs as the person, with the hypervisor entitlement.
-- Controls: frame and header lengths checked before a header is read.
-- Left: SF-05's egress filter is to read DNS, TLS and HTTP in the worker: in virtio-net on the engine, and on
-  Virtualization.framework through its file-handle attachment, only for a machine with an egress allowlist or the agent
-  sandbox preset (SF-09); other Virtualization.framework machines keep its NAT. Port forwards listen on loopback, where
-  any local process can connect ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)).
+- Controls: frame and header lengths checked before a header is read; the guest's MAC and addresses, and the Mac's
+  MAC from the first DHCP server reply, pinned; refused flows reset or answered with ICMP at 100 a second; DNS
+  answers bound to the question, rebinding answers stripped, TTLs held to 300 s; a hold of 16 KiB and 10 s for a
+  ClientHello, 4 MiB and 1,024 flows in all; 16,384 flows; 64 queries in flight and 200 a second.
+- Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see. Port forwards
+  listen on loopback, where any local process can connect
+  ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). A name an allowlist allows can resolve to any
+  public address, and a connection by SNI or Host can reach whatever answers there.
 
 ### Downloaded images and signatures
 
@@ -234,7 +243,7 @@ document against the fuzz corpus.
 - Process: `osmates mcp`, the agent's own process; its requests reach `osmatesd` as binary plists over XPC
   ([ADR-0007](adr/0007-ipc-contracts-and-wire-format.md)), where an `AgentGate` holds each to the person's grants,
   the profile and the lease ([ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)). The profile,
-  `read-only`, `operator` or `full`, lists 13, 35 or 40 tools, and `osmatesd` holds the session to it, bounded by
+  `read-only`, `operator` or `full`, lists 13, 36 or 41 tools, and `osmatesd` holds the session to it, bounded by
   the profile the person set for the client, whatever reaches it (`ToolOperations.swift`). `osmates agent` runs the same
   toolbox in its own process; its session is the client process `ClientLocator` finds above it, past macOS and the
   login shells `/etc/shells` lists, held by the same `AgentGate`, and an unidentified caller opens none. A session
@@ -403,6 +412,10 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | NVMe registers, queues and commands | `OSMatesHypervisor/NVMe.swift`, `NVMeQueues.swift` | the guest | worker, NVMe's queue and pool | the machine | `nvme-commands` |
 | The virtio PCI transport: configuration space, BAR, common configuration, MSI-X table | `OSMatesHypervisor/VirtioPCI.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `virtio-pci` |
 | virtio-net: sent chains and their headers, control commands, frames from the network into receive buffers, the checksum and segmentation offloads | `OSMatesHypervisor/VirtioNet.swift`, `EthernetFrames.swift` | the guest, the network | worker, vCPU and virtio-net's queues | the machine | `virtio-net` |
+| The egress filter's frames: Ethernet, ARP, IPv4, IPv6 with its extension headers, TCP, UDP, ICMP, neighbor discovery, DHCP, and the reply frames it builds ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)) | `OSMatesEgress/Frames.swift`, `LinkGuard.swift`, `FlowTable.swift`, `ReplyFrames.swift`, `EgressFilter.swift` | the guest, the network | worker, the filter's port | the machine | `egress-frames` |
+| DNS queries from the guest and answers from the gateway's proxy, with name compression and EDNS | `OSMatesEgress/DNSMessage.swift`, `DNSForwarder.swift` | the guest, the network | worker, the filter's port | the machine | `egress-dns` |
+| A TLS ClientHello's SNI, over one or more segments | `OSMatesEgress/TLSHold.swift` | the guest | worker, the filter's port | the machine | `egress-tls-hello` |
+| HTTP request heads on port 80, their Host and pipelined requests | `OSMatesEgress/HTTPRequestStream.swift`, `Divert.swift` | the guest | worker, the filter's queue | the machine | `egress-http-requests` |
 | virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
@@ -480,8 +493,6 @@ Notices reach the app's service alone, never the command line or an agent's sess
 
 ## Not yet fuzzed
 
-- **SF-05**: DNS, TLS ClientHello and HTTP in the worker's egress filter, and the frames the file-handle relay hands
-  the worker for a Virtualization.framework machine with an egress allowlist or the agent sandbox preset.
 - **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
 - **LX-02**: autoinstall, kickstart and preseed ISOs.
 - **LX-04**: X11 and Wayland clipboard data in the agent.

@@ -224,7 +224,8 @@ import Testing
     @Test func recordsRosetta() throws {
         var record = SnapshotRecord(
             name: "memory", includesMemory: true,
-            hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil))
+            hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil),
+            networkPath: .direct)
         #expect(try SnapshotRecord.decode(try record.encoded()).rosetta == nil, "absent is none")
         record.rosetta = true
         #expect(try SnapshotRecord.decode(try record.encoded()).rosetta == true)

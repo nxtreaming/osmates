@@ -86,6 +86,93 @@
       ],
       "type": "object"
     },
+    "EgressBlock": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/EgressReason"
+        },
+        "transport": {
+          "$ref": "#/$defs/EgressTransport"
+        }
+      },
+      "required": [
+        "count",
+        "destination",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "EgressChange": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "path": {
+          "$ref": "#/$defs/EgressPath"
+        },
+        "restartNeeded": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "restartNeeded"
+      ],
+      "type": "object"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPath": {
+      "enum": [
+        "direct",
+        "filtered"
+      ],
+      "type": "string"
+    },
+    "EgressReason": {
+      "enum": [
+        "open",
+        "rule",
+        "no_rule",
+        "unresolved",
+        "name_mismatch",
+        "address_mismatch",
+        "no_server_name",
+        "not_inspectable",
+        "rebinding",
+        "blocked_mode",
+        "policy_changed",
+        "local_name",
+        "spoofed",
+        "limit",
+        "link",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    },
     "Explanation": {
       "properties": {
         "actions": {
@@ -339,6 +426,36 @@
           },
           "required": [
             "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detached": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "detached"
           ],
           "type": "object"
         }
@@ -2091,6 +2208,44 @@
           },
           "required": [
             "memoryWithinBudget"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "egressBlocked": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/EgressBlock"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "egressBlocked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "egressChanged": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/EgressChange"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "egressChanged"
           ],
           "type": "object"
         }

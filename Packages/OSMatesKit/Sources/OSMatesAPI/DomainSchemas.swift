@@ -56,6 +56,65 @@ extension MACAddress: SchemaDescribed {
     public static var schemaPlaceholder: MACAddress { known(MACAddress(bytes: [2, 0, 0, 0, 0, 0])) }
 }
 
+// `[tcp |udp ]destination[:ports]` (ADR-0086).
+extension EgressRule: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: EgressRule { known(try? EgressRule("example.com")) }
+}
+
+// A line of a machine's egress log, by its type: each holds its own fields (ADR-0086 decision 16).
+extension EgressRecord: SchemaDescribed {
+    public static func schema(in types: TypeSchema) throws -> JSONSchema {
+        let common: [String: JSONSchema] = [
+            "time": try types.schema(for: Date.self), "machine": try types.schema(for: UUID.self), "seq": .unsigned,
+        ]
+        let decision = JSONSchema.enumeration(Decision.allCases.map(\.rawValue))
+        let reason = JSONSchema.enumeration(EgressReason.allCases.map(\.rawValue))
+        func record(_ type: Kind, _ properties: [String: JSONSchema], required: [String]) -> JSONSchema {
+            .object(
+                common.merging(properties) { $1 }.merging(["type": .enumeration([type.rawValue])]) { $1 },
+                required: ["time", "machine", "seq", "type"] + required)
+        }
+        return .oneOf([
+            record(
+                .dns,
+                [
+                    "name": .string, "query_type": .string, "decision": decision, "reason": reason,
+                    "answers": .array(.string), "ttl": .integer, "rule": .string,
+                ], required: ["name", "query_type", "decision", "reason"]),
+            record(
+                .connection,
+                [
+                    "transport": .string, "source": .string, "address": .string, "port": .unsigned, "name": .string,
+                    "name_source": .enumeration(NameSource.allCases.map(\.rawValue)), "decision": decision,
+                    "reason": reason, "rule": .string, "count": .integer,
+                ], required: ["transport", "source", "address", "decision", "reason"]),
+            record(
+                .end,
+                [
+                    "transport": .string, "address": .string, "port": .unsigned, "bytes_out": .unsigned,
+                    "bytes_in": .unsigned, "duration_ms": .integer,
+                ], required: ["transport", "address", "bytes_out", "bytes_in", "duration_ms"]),
+            record(
+                .policy,
+                [
+                    "mode": .enumeration(EgressMode.allCases.map(\.rawValue)), "rules": .array(.string),
+                    "path": .enumeration(EgressRunState.allCases.map(\.rawValue)),
+                ], required: ["mode", "rules"]),
+            record(.suppressed, ["suppressed": .integer], required: ["suppressed"]),
+        ])
+    }
+
+    public static var schemaPlaceholder: EgressRecord {
+        var record = EgressRecord(
+            time: Date(timeIntervalSince1970: 0),
+            machine: known(VirtualMachineID("00000000-0000-0000-0000-000000000000")),
+            type: .suppressed)
+        record.suppressed = 0
+        return record
+    }
+}
+
 // `localhost` or an address.
 extension ForwardTarget: SchemaDescribed {
     public static func schema(in types: TypeSchema) -> JSONSchema { .string }

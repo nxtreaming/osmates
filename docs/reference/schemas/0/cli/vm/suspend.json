@@ -523,6 +523,14 @@
         }
       ]
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "ShutdownWait": {
       "properties": {
         "percent": {
@@ -567,6 +575,9 @@
         "hostBuild": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "rosetta": {
           "type": "boolean"
         },
@@ -581,6 +592,7 @@
       "required": [
         "bytes",
         "flushed",
+        "networkPath",
         "savedAt",
         "withoutNetwork"
       ],

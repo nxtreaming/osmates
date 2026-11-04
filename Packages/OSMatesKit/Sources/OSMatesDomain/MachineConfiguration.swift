@@ -76,6 +76,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var dataDisks: [DataDisk]?
     // The bus of a Linux machine's disks on Virtualization.framework; nil is virtio (ADR-0147 point 2).
     public var diskBus: DiskBus?
+    // What the machine may reach; nil is open (ADR-0086).
+    public var egress: EgressPolicy?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -118,7 +120,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
-        diskBus: DiskBus? = nil
+        diskBus: DiskBus? = nil,
+        egress: EgressPolicy? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -164,6 +167,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.imported = imported
         self.dataDisks = dataDisks
         self.diskBus = diskBus
+        self.egress = egress
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -198,6 +202,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         engine.takesSound(operatingSystem)
     }
 
+    public var egressPolicy: EgressPolicy {
+        egress ?? .open
+    }
+
     public func spec(in bundle: MachineBundle) -> VirtualMachineSpec {
         var spec = bootSpec(in: bundle)
         spec.clipboard = clipboard
@@ -209,6 +217,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.sound = takesSound ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
+        spec.egress = egress
         spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // A throwaway clone ends when it stops, so it has nothing to suspend to (ADR-0064).

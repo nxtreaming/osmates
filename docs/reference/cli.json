@@ -479,6 +479,49 @@
                 "valueName": "clipboard"
               },
               {
+                "abstract": "Its network access from its first boot: open, allowlist or blocked; open by default.",
+                "allValues": [
+                  "open",
+                  "allowlist",
+                  "blocked"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "egress"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "egress"
+                },
+                "shouldDisplay": true,
+                "valueName": "egress"
+              },
+              {
+                "abstract": "A destination its allowlist allows; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "allow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "allow"
+                },
+                "shouldDisplay": true,
+                "valueName": "rule"
+              },
+              {
                 "abstract": "Go on with the interrupted creation of this name; with --iso, --ipsw or --image <path> when osmatesd needs the file again.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -1018,6 +1061,49 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "preset"
+              },
+              {
+                "abstract": "The clone's network access: open, allowlist or blocked; the source's by default.",
+                "allValues": [
+                  "open",
+                  "allowlist",
+                  "blocked"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "egress"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "egress"
+                },
+                "shouldDisplay": true,
+                "valueName": "egress"
+              },
+              {
+                "abstract": "A destination the clone's allowlist allows; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "allow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "allow"
+                },
+                "shouldDisplay": true,
+                "valueName": "rule"
               },
               {
                 "abstract": "Print machine-readable JSON.",
@@ -1906,6 +1992,46 @@
             ]
           },
           {
+            "abstract": "Shut a library machine down and start it again, with its window and network choice.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "restart",
+            "discussion": "The guest shuts down as with `vm stop`, then the machine starts from its disk, which applies a network access that waits for a restart. A restart from inside the guest keeps the run as it is. A start, stop, suspend, revert or delete meanwhile cancels it. A machine from a spec file has none: stop it and start it again from its file.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Hold a running machine's guest, its clock standing still, until it is resumed.",
             "arguments": [
               {
@@ -2127,6 +2253,108 @@
             ]
           },
           {
+            "abstract": "Show or change what a machine may reach on the network.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "open, allowlist or blocked.",
+                "allValues": [
+                  "open",
+                  "allowlist",
+                  "blocked"
+                ],
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mode"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mode"
+                },
+                "shouldDisplay": true,
+                "valueName": "mode"
+              },
+              {
+                "abstract": "A destination to allow; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "allow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "allow"
+                },
+                "shouldDisplay": true,
+                "valueName": "rule"
+              },
+              {
+                "abstract": "A destination to allow no longer; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "remove"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "remove"
+                },
+                "shouldDisplay": true,
+                "valueName": "rule"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "egress",
+            "discussion": "--mode open lets everything out; allowlist only what a rule allows; blocked nothing. A rule is [tcp |udp ]destination[:ports]: a name, *.name for the names under it, an address range, host for this Mac, or preset:packages, preset:github or preset:models. Without ports a name allows TCP 80 and 443, and a range every port. A running Linux or macOS machine on the framework's NAT or a shared network takes blocked and open at once; an allowlist turns its network off now and applies when OSMates restarts it, with `osmates vm restart`. Inside a run that started limited, every change applies at once. A stopped machine takes the change at its next start.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "List the images machines can be created from, with their defaults.",
             "arguments": [
               {
@@ -2286,7 +2514,7 @@
             ]
           },
           {
-            "abstract": "Print the end of a machine's console, worker or event log.",
+            "abstract": "Print the end of a machine's console, worker, event or egress log.",
             "arguments": [
               {
                 "abstract": "The machine's name or identifier.",
@@ -2298,11 +2526,12 @@
                 "valueName": "machine"
               },
               {
-                "abstract": "console, worker or events.",
+                "abstract": "console, worker, events or egress.",
                 "allValues": [
                   "console",
                   "worker",
-                  "events"
+                  "events",
+                  "egress"
                 ],
                 "defaultValue": "console",
                 "isOptional": true,
@@ -2341,9 +2570,29 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "bytes"
+              },
+              {
+                "abstract": "egress: keep printing new records until interrupted.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "follow"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "follow"
+                },
+                "shouldDisplay": true,
+                "valueName": "follow"
               }
             ],
             "commandName": "logs",
+            "discussion": "The egress log has what the machine's filter decided while its network access was limited; it is read by the machine's identifier after the machine is deleted, as a throwaway run's, for 14 days.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

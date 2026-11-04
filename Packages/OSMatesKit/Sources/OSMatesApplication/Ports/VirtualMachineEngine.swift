@@ -2,7 +2,10 @@ import Foundation
 import OSMatesDomain
 
 public protocol VirtualMachineEngine: Sendable {
-    func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws -> any RunningMachine
+    // `networkPath` is the run's for its whole life: the framework's own attachment or the worker's filter, which an
+    // engine run always takes (ADR-0086).
+    func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath) async throws
+        -> any RunningMachine
     // Installs macOS from the spec's restore image into its empty disk and auxiliary storage. `progress` receives the
     // fraction done.
     func installMacOS(for spec: VirtualMachineSpec, progress: @escaping @Sendable (Double) -> Void) async throws
@@ -32,8 +35,11 @@ public protocol RunningMachine: Sendable {
     // the whole state loaded and before the guest runs, as a suspension's folder goes then; when it throws, the
     // machine does not run. Throws `MachineRestoreFailure.notRestored` when the state did not load and the machine is as it
     // was, so that osmatesd can boot its disk instead (ADR-0079).
-    func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void) async throws
-        -> RestoredMemory
+    // `detached`: the network device has no attachment when the guest runs, and the restore's link cycle is left out
+    // (ADR-0086 decision 3).
+    func restore(
+        from savedState: SavedStateFiles, detached: Bool, onceRead: @escaping @Sendable () throws -> Void
+    ) async throws -> RestoredMemory
     // Whether the machine can save its memory: Virtualization.framework tells of its configuration (ADR-0064).
     var memorySaving: MemorySaving { get async }
     // Saves the running machine into `files` with its guest held, then `commit`, then turns it off without the guest
@@ -54,8 +60,15 @@ public protocol RunningMachine: Sendable {
     // now, as while Virtualization.framework starts or restores it. A second hold changes nothing (ADR-0109).
     func holdForHostSleep() async -> Bool
     func releaseHostSleep() async
-    // The guest sees its link drop and come back, and renews its address.
+    // The guest sees its link drop and come back, and renews its address. A detached run keeps the new network without
+    // its link (ADR-0086).
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws
+    // Takes the network device's attachment off, as a cable pulled: the guest's link goes down, and no link cycle or
+    // join that waited puts one back. Its disconnect is no lost network. Nothing on an engine, whose runs are always
+    // filtered (ADR-0086).
+    func detachNetwork() async
+    // A new attachment of the run's kind on a detached device, on its current network.
+    func attachNetwork() async
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait

@@ -46,6 +46,7 @@ import Testing
         control = FakeMachineControl(
             screenshot: try VirtualMachineToolboxTests.png(width: 1024, height: 768), guest: guest)
         control.report(HostileGuest.workerState())
+        control.egressRun = HostileGuest.egress
         harness = Harness(
             control: control,
             recognizer: FakeTextRecognizer(
@@ -92,6 +93,7 @@ import Testing
         ("element_action", ["vm": "alpine", "ref": "e1", "action": "invoke"]),
         ("vm_resize", ["vm": "alpine", "width": 1280, "height": 800]), ("vm_snapshots", ["vm": "alpine"]),
         ("vm_write_clipboard", ["vm": "alpine", "text": "x"]), ("vm_sign_in", ["vm": "alpine"]),
+        ("vm_egress", ["vm": "alpine", "mode": "blocked"]),
         ("screen_capture", ["vm": "alpine"]), ("screen_wait", ["vm": "alpine", "timeout_seconds": 1]),
         ("input_actions", ["vm": "alpine", "actions": [["action": "key", "text": "a"]]]),
         ("type_text", ["vm": "alpine", "text": "a"]),
@@ -497,7 +499,8 @@ import Testing
         status.kind = .run
         status.result = .run(
             RunResult(
-                clone: "alpine-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
+                clone: "alpine-run-1", machine: VirtualMachineID(),
+                exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
                 readiness: readiness, workspace: diff))
         let toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(),

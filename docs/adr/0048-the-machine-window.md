@@ -91,6 +91,11 @@
   Machine > Sound and the Sound item on macOS machines on Virtualization.framework, whose changes apply
   from the next start and whose lines say what this run plays and records; a spec file's machine there shows them with
   Mute and Microphone off, as its spec file decides both.
+  Points 2 and 3 are amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md) on
+  2026-11-03: the Machine menu gains Restart and a Network Access submenu, without key equivalents, and Show Network
+  Activity, and the subtitle says "Network off until you choose Machine > Restart" for a detached allowlist run and
+  Network Blocked for a blocked one.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

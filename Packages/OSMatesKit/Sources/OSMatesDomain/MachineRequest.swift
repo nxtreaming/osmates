@@ -37,6 +37,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var importIdentity: ImportIdentity?
     // Whether its other disks come along; nil is yes (ADR-0147 point 7).
     public var importOtherDisks: Bool?
+    // The new machine's egress policy; nil is open (ADR-0086).
+    public var egress: EgressPolicy?
 
     public init(
         name: String,
@@ -59,7 +61,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         windows: WindowsChoices? = nil,
         productKey: String? = nil,
         importIdentity: ImportIdentity? = nil,
-        importOtherDisks: Bool? = nil
+        importOtherDisks: Bool? = nil,
+        egress: EgressPolicy? = nil
     ) {
         self.name = name
         self.image = image
@@ -82,6 +85,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.productKey = productKey
         self.importIdentity = importIdentity
         self.importOtherDisks = importOtherDisks
+        self.egress = egress
     }
 }
 
@@ -146,12 +150,15 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var recording: RecordingSetting?
     // Nil keeps an engine source's, and mutes an agent's clone; a throwaway run and a preset mute it (ADR-0099).
     public var muted: Bool?
+    // Nil keeps the source's, so a clone is never wider by default (ADR-0086).
+    public var egress: EgressPolicy?
 
     public init(
         source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
-        preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil
+        preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
+        egress: EgressPolicy? = nil
     ) {
         self.source = source
         self.snapshot = snapshot
@@ -165,6 +172,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
         self.preset = preset
         self.recording = recording
         self.muted = muted
+        self.egress = egress
     }
 
     // The request as its preset leaves it.

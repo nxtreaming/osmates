@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "EgressApplied": {
+      "enum": [
+        "live",
+        "detached",
+        "detachedUntilRestart",
+        "atNextStart"
+      ],
+      "type": "string"
+    },
+    "EgressBlock": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/EgressReason"
+        },
+        "transport": {
+          "$ref": "#/$defs/EgressTransport"
+        }
+      },
+      "required": [
+        "count",
+        "destination",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
+    "EgressPath": {
+      "enum": [
+        "direct",
+        "filtered"
+      ],
+      "type": "string"
+    },
+    "EgressPolicy": {
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/EgressMode"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/EgressRule"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "rules"
+      ],
+      "type": "object"
+    },
+    "EgressReason": {
+      "enum": [
+        "open",
+        "rule",
+        "no_rule",
+        "unresolved",
+        "name_mismatch",
+        "address_mismatch",
+        "no_server_name",
+        "not_inspectable",
+        "rebinding",
+        "blocked_mode",
+        "policy_changed",
+        "local_name",
+        "spoofed",
+        "limit",
+        "link",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressRule": {
+      "type": "string"
+    },
+    "EgressRunState": {
+      "enum": [
+        "direct",
+        "filtered",
+        "detached"
+      ],
+      "type": "string"
+    },
+    "EgressTransport": {
+      "enum": [
+        "tcp",
+        "udp"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/egress.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "allowed": {
+      "type": "integer"
+    },
+    "applied": {
+      "$ref": "#/$defs/EgressApplied"
+    },
+    "lastRefusal": {
+      "$ref": "#/$defs/EgressBlock"
+    },
+    "path": {
+      "$ref": "#/$defs/EgressPath"
+    },
+    "pathFollowsPolicy": {
+      "type": "boolean"
+    },
+    "policy": {
+      "$ref": "#/$defs/EgressPolicy"
+    },
+    "refused": {
+      "type": "integer"
+    },
+    "restartNeeded": {
+      "type": "boolean"
+    },
+    "run": {
+      "$ref": "#/$defs/EgressRunState"
+    },
+    "sharedNetwork": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "allowed",
+    "pathFollowsPolicy",
+    "policy",
+    "refused",
+    "restartNeeded"
+  ],
+  "type": "object"
+}

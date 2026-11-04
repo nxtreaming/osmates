@@ -205,7 +205,8 @@ import Testing
     // A rejoin and a suspension carry it as osmatesd chose it and the worker built it.
     @Test func roundTripsInASpecAndASuspension() throws {
         let sound = FrameworkSound(plays: true, records: true, source: false)
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, frameworkSound: sound)
+        let suspension = Suspension(
+            savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, frameworkSound: sound, networkPath: .direct)
         #expect(try Suspension.decode(suspension.encoded()).frameworkSound == sound)
         var spec = Self.macOS
         spec.frameworkSound = sound

@@ -14,6 +14,12 @@
   - points 6 and 16 of [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md): after every
     boot the soak reads the clone's memory, a worker whose peak passes its budget fails that cycle, and the report and
     the record carry footprints and the budget.
+
+  The context is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  (2026-11-04): a worker also holds its machine's egress filter, in every engine run and in a Virtualization.framework
+  run that starts limited. Its state counts in the same budgets, which stay until a group run measures a filtered
+  worker.
 - Date: 2026-11-02; implemented 2026-11-03.
 - Evidence: `MachineMemoryTests` (`budgetsTheGuestAndTheAllowance`, `aHugeGuestDoesNotWrapItsBudget`, `wordsTheMemory`,
   `aReadAboveTheBudgetBeforeTheWarningSaysOver`, `aReadInTheBandStillWarns`, `encodesWithItsBudget`),

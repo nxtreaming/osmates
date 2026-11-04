@@ -68,7 +68,8 @@ extension MachineLibraryTests {
         await #expect(throws: ServiceError.self) { try await library.startSpec(for: try await stored(machine)) }
         await #expect(throws: ServiceError.self) {
             try await library.revert(
-                try await stored(machine), to: SnapshotRecord(name: "a", includesMemory: true, hardware: .test))
+                try await stored(machine),
+                to: SnapshotRecord(name: "a", includesMemory: true, hardware: .test, networkPath: .direct))
         }
         #expect(await store.reverts.isEmpty, "no files go back without a new generation")
         await store.setFailure(nil)

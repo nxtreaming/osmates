@@ -128,6 +128,12 @@ extension VirtualMachineCommand {
         @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")
         var clipboard: SharingArgument?
 
+        @Option(help: "Its network access from its first boot: open, allowlist or blocked; open by default.")
+        var egress: EgressModeArgument?
+
+        @Option(help: ArgumentHelp("A destination its allowlist allows; repeat for more.", valueName: "rule"))
+        var allow: [String] = []
+
         @Flag(
             help:
                 "Go on with the interrupted creation of this name; with --iso, --ipsw or --image <path> when osmatesd needs the file again."
@@ -236,6 +242,7 @@ extension VirtualMachineCommand {
                     throw ValidationError("\(userData): \(MachineRequestProblem(.userData, reason).description)")
                 }
             }
+            request.egress = try EgressRules.policy(mode: egress, allow: allow)
             request.cpuCount = cpus ?? request.cpuCount
             request.memorySize = memory?.bytes ?? request.memorySize
             request.diskSize = disk?.bytes ?? request.diskSize
@@ -537,6 +544,12 @@ extension VirtualMachineCommand {
         @Option(help: "Settings the clone takes together: agent-sandbox.")
         var preset: PresetArgument?
 
+        @Option(help: "The clone's network access: open, allowlist or blocked; the source's by default.")
+        var egress: EgressModeArgument?
+
+        @Option(help: ArgumentHelp("A destination the clone's allowlist allows; repeat for more.", valueName: "rule"))
+        var allow: [String] = []
+
         @OptionGroup var output: OutputOptions<MachineConfiguration>
 
         func run() async throws {
@@ -545,7 +558,8 @@ extension VirtualMachineCommand {
             let clone = try await service.cloneMachine(
                 CloneRequest(
                     source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
-                    clipboard: clipboard?.sharing, preset: preset?.preset))
+                    clipboard: clipboard?.sharing, preset: preset?.preset,
+                    egress: try EgressRules.policy(mode: egress, allow: allow)))
             if output.json {
                 try output.printJSON(clone)
                 return

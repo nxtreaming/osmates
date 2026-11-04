@@ -57,7 +57,8 @@ import Testing
 
     func run(_ readiness: GuestReadiness?) async throws -> MCPToolResult {
         let result = RunResult(
-            clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
+            clone: "dev-run-1", machine: VirtualMachineID(), exit: GuestProcessState(isRunning: false, exitCode: 0),
+            copiedOut: [],
             readiness: readiness)
         let rendered = try await toolbox.render(
             JobStatus(
@@ -99,7 +100,8 @@ import Testing
             patchPath: patch.path(percentEncoded: false), patchBytes: 58,
             reportPath: folder.appending(path: "a.json").path(percentEncoded: false), report: report)
         let result = RunResult(
-            clone: "dev-run-1", exit: GuestProcessState(isRunning: false, exitCode: 0), copiedOut: [],
+            clone: "dev-run-1", machine: VirtualMachineID(), exit: GuestProcessState(isRunning: false, exitCode: 0),
+            copiedOut: [],
             readiness: GuestReadiness(network: .noDNS(reason: "x"), clock: synced), workspace: diff)
         let rendered = try await toolbox.render(
             JobStatus(

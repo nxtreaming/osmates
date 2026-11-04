@@ -41,6 +41,14 @@
       ],
       "type": "object"
     },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "Explanation": {
       "properties": {
         "actions": {
@@ -214,6 +222,36 @@
           },
           "required": [
             "unchecked"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "restricted": {
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/EgressMode"
+                }
+              },
+              "required": [
+                "mode"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "restricted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "detached": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "detached"
           ],
           "type": "object"
         }
@@ -655,6 +693,14 @@
         }
       ]
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "ShutdownWait": {
       "properties": {
         "percent": {
@@ -699,6 +745,9 @@
         "hostBuild": {
           "type": "string"
         },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
+        },
         "rosetta": {
           "type": "boolean"
         },
@@ -713,6 +762,7 @@
       "required": [
         "bytes",
         "flushed",
+        "networkPath",
         "savedAt",
         "withoutNetwork"
       ],

@@ -26,6 +26,8 @@ public enum GuestMarkup {
         case consoleLog = "console-log"
         case workerLog = "worker-log"
         case eventsLog = "events-log"
+        // Names and Host values the guest sent, as its filter logged them (ADR-0086).
+        case egressLog = "egress-log"
         case screenText = "screen-text"
         case elements, patch
 

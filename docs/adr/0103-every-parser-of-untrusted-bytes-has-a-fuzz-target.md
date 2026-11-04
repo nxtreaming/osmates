@@ -83,6 +83,10 @@
   [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md): the library gains
   `logon_wire`, the request and answer of the Windows login screen's helper, and `agent_helper_wire` reads every frame
   through them, also past a frame that ends a resident helper's calls.
+  Point 7 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: `egress-frames`, `egress-dns`, `egress-tls-hello` and `egress-http-requests`, in `EgressFuzzTests`,
+  read what the worker's egress filter reads from the guest and the network.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

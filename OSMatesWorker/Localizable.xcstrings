@@ -13,6 +13,9 @@
     "%@ could not pause" : {
 
     },
+    "%@ could not restart" : {
+
+    },
     "%@ could not resume" : {
 
     },
@@ -31,6 +34,9 @@
     "%@ is using this machine." : {
 
     },
+    "%@ Network Activity" : {
+
+    },
     "%@ stopped" : {
 
     },
@@ -44,10 +50,35 @@
         }
       }
     },
+    "%@’s network access did not change" : {
+
+    },
+    "%@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %@; restarting from inside %@ does not apply it. Programs in %@ quit as it shuts down." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %2$@; restarting from inside %3$@ does not apply it. Programs in %4$@ quit as it shuts down."
+          }
+        }
+      }
+    },
     "About OSMates" : {
 
     },
+    "All" : {
+
+    },
     "Allow System Shortcuts…" : {
+
+    },
+    "Allowed" : {
+
+    },
+    "Allowed Destinations Only" : {
+
+    },
+    "Allow…" : {
 
     },
     "Alt+Print Screen" : {
@@ -60,6 +91,12 @@
 
     },
     "Basic Display" : {
+
+    },
+    "Between %@ and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
+
+    },
+    "Blocked" : {
 
     },
     "Both Ways" : {
@@ -165,6 +202,9 @@
     "Delete" : {
 
     },
+    "Destination" : {
+
+    },
     "Did Not Shut Down" : {
 
     },
@@ -178,6 +218,9 @@
 
     },
     "Edit" : {
+
+    },
+    "Edit Allowed Destinations…" : {
 
     },
     "Element reported by the guest" : {
@@ -360,6 +403,15 @@
     "Name:" : {
 
     },
+    "Network Access" : {
+
+    },
+    "Network Blocked" : {
+
+    },
+    "Network off until you choose Machine > Restart" : {
+
+    },
     "No Internet Connection" : {
 
     },
@@ -384,6 +436,9 @@
     "OK" : {
 
     },
+    "Open" : {
+
+    },
     "OSMates can’t save the current state first, because %@." : {
 
     },
@@ -406,6 +461,9 @@
 
     },
     "Open System Settings > Privacy & Security > Device Control and Data Access, turn on OSMates, then click the machine’s window." : {
+
+    },
+    "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
     "Paused: the Mac is asleep" : {
@@ -439,6 +497,9 @@
 
     },
     "Pointer of “%@”" : {
+
+    },
+    "Port" : {
 
     },
     "Press ⌃⌥ to release the keyboard" : {
@@ -483,16 +544,34 @@
     "Ready for %@" : {
 
     },
+    "Reason" : {
+
+    },
     "Recorded" : {
 
     },
     "Redo" : {
 
     },
+    "Refused" : {
+
+    },
     "Release Keyboard" : {
 
     },
     "Release Pointer" : {
+
+    },
+    "Restart" : {
+
+    },
+    "Restart Later" : {
+
+    },
+    "Restart “%@” to limit its network?" : {
+
+    },
+    "Result" : {
 
     },
     "Resume" : {
@@ -525,10 +604,16 @@
     "Send keys the Mac keeps for itself or lacks" : {
 
     },
+    "Show" : {
+
+    },
     "Show Agent Activity" : {
 
     },
     "Show All" : {
+
+    },
+    "Show Network Activity" : {
 
     },
     "Show Recordings" : {
@@ -682,6 +767,9 @@
 
     },
     "This agent session is recorded" : {
+
+    },
+    "Time" : {
 
     },
     "This run hears the Mac’s microphone until the machine stops" : {

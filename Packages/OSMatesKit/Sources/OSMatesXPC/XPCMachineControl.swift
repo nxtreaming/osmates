@@ -55,9 +55,9 @@ struct XPCMachineControl: MachineControl {
         try await send(.resizeDisplay(display)) { if case .displayResize(let result) = $0 { result } else { nil } }
     }
 
-    func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+    func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken {
         try await send(.snapshot(into: directory, includingMemory: includingMemory)) {
-            if case .snapshot(let isWhole) = $0 { isWhole } else { nil }
+            if case .snapshot(let taken) = $0 { taken } else { nil }
         }
     }
 
@@ -83,6 +83,20 @@ struct XPCMachineControl: MachineControl {
 
     func apply(_ change: MachineSettingChange) async throws {
         try await send(.apply(change)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func applyEgress(_ policy: EgressPolicy, over revision: Int) async throws -> EgressApplied {
+        try await send(.applyEgress(policy, over: revision)) {
+            if case .egressApplied(let applied) = $0 { applied } else { nil }
+        }
+    }
+
+    func settleEgress() async throws -> AppliedEgress {
+        try await send(.settleEgress) { if case .egressSettled(let settled) = $0 { settled } else { nil } }
+    }
+
+    func egressStatus() async throws -> EgressStatus {
+        try await send(.egressStatus) { if case .egressStatus(let status) = $0 { status } else { nil } }
     }
 
     func clipboardStatus() async throws -> ClipboardStatus {

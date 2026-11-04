@@ -626,6 +626,8 @@ struct Router: Sendable {
                 return (.machine(try await service.cloneMachine(request)), nil)
             case .startMachine(let name, let options):
                 return (.virtualMachine(try await service.startMachine(named: name, options: options)), nil)
+            case .restartMachine(let name):
+                return (.virtualMachine(try await service.restartMachine(named: name)), nil)
             case .deleteMachine(let name):
                 try await service.deleteMachine(named: name)
                 return (.done, nil)

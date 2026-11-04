@@ -28,6 +28,10 @@ public final class FakeMachineControl: MachineControl {
         )
     >(([], nil, nil, nil, .zero, []))
     private let unmounted = Mutex<String?>(nil)
+    // The run's network as a worker would take a policy: its path decides what a change does (ADR-0086).
+    private let egress = Mutex<(status: EgressStatus, policies: [EgressPolicy], revision: Int)>(
+        (EgressStatus(policy: .open, path: .direct, run: .direct, pathFollowsPolicy: true), [], 0))
+    private let egressAnswer = Mutex<ServiceError?>(nil)
     private let macSoundDevices = Mutex<(output: String, input: String)?>(nil)
     private let reportedSound = Mutex<SoundStatus?>(nil)
     private let soundFailure = Mutex<ServiceError?>(nil)
@@ -514,15 +518,23 @@ public final class FakeMachineControl: MachineControl {
 
     private let memoryRefusal = Mutex<ServiceError?>(nil)
 
-    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken {
         guestOrder.withLock { $0.append("snapshot") }
         await pass("snapshot")
         if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
         if includingMemory, let refusal = memoryRefusal.withLock({ $0 }) { throw refusal }
         state.withLock { $0.snapshots.append(directory) }
-        guard !includingMemory else { return true }
-        return (try? await guest.flushDisks()) != nil
+        guard !includingMemory else { return SnapshotTaken(isWhole: true, networkPath: savedNetworkPath) }
+        return SnapshotTaken(isWhole: (try? await guest.flushDisks()) != nil)
     }
+
+    // The path a snapshot with memory says it was saved on; nil, as a worker that does not know.
+    public var savedNetworkPath: SavedNetworkPath? {
+        get { savedPath.withLock { $0 } }
+        set { savedPath.withLock { $0 = newValue } }
+    }
+
+    private let savedPath = Mutex<SavedNetworkPath?>(.direct)
 
     // An action on an element draws a new frame, as a dialog that opens does.
     public var actsChangeTheScreen: Bool {
@@ -741,6 +753,59 @@ public final class FakeMachineControl: MachineControl {
             }
             settings.applied.append(change)
         }
+    }
+
+    public var appliedEgress: [EgressPolicy] {
+        egress.withLock { $0.policies }
+    }
+
+    // The run's network as the worker reports it: a test sets its path.
+    public var egressRun: EgressStatus {
+        get { egress.withLock { $0.status } }
+        set { egress.withLock { $0.status = newValue } }
+    }
+
+    // What the answer to the next policy change is lost to, the change applied, as over a connection that ended.
+    public var lostEgressAnswer: ServiceError? {
+        get { egressAnswer.withLock { $0 } }
+        set { egressAnswer.withLock { $0 = newValue } }
+    }
+
+    // A change that was held arrives as one late over the connection would, after what came meanwhile.
+    public func applyEgress(_ policy: EgressPolicy, over revision: Int) async throws -> EgressApplied {
+        await pass("applyEgress")
+        if let refusal = settings.withLock({ $0.refusal }) {
+            settings.withLock { $0.refusal = nil }
+            throw refusal
+        }
+        let applied = try egress.withLock { egress in
+            guard egress.revision == revision else { throw ServiceError.egressChangedMeanwhile }
+            egress.revision += 1
+            egress.policies.append(policy)
+            let change = (egress.status.run ?? .direct).after(policy)
+            egress.status.policy = policy
+            egress.status.run = change.state
+            egress.status.restartNeeded = change.applied.restartNeeded
+            return change.applied
+        }
+        let lost = egressAnswer.withLock { answer in
+            defer { answer = nil }
+            return answer
+        }
+        if let lost { throw lost }
+        return applied
+    }
+
+    public func settleEgress() async throws -> AppliedEgress {
+        await pass("settleEgress")
+        return egress.withLock { egress in
+            egress.revision += 1
+            return AppliedEgress(policy: egress.status.policy, revision: egress.revision)
+        }
+    }
+
+    public func egressStatus() async throws -> EgressStatus {
+        egress.withLock { $0.status }
     }
 
     // What asking the worker for its clipboard answers with, as when the worker does not answer.
@@ -1056,7 +1121,8 @@ public final class FakeMachineControl: MachineControl {
         var suspends = 0
         var onSuspend: @Sendable () throws -> Suspension = {
             Suspension(
-                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
+                networkPath: .direct)
         }
     }
 

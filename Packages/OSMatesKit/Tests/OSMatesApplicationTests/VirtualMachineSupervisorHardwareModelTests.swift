@@ -100,7 +100,8 @@ import Testing
         _ = try await world.run(mac1, worker: 7)
         _ = try await world.run(mac2, worker: 8)
         let mac3 = try await macOS("mac3")
-        let warm = SnapshotRecord(name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac3.hardware)
+        let warm = SnapshotRecord(
+            name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac3.hardware, networkPath: .direct)
         try await world.store.commitSnapshot(warm, screen: nil, of: mac3.id)
         world.update()
         world.restoreImages.setHardwareModelRuns(false)
@@ -113,7 +114,8 @@ import Testing
 
     @Test func aRevertThatBootsAModelThisMacCannotRunIsRefusedBeforeItSaves() async throws {
         let mac = try await macOS("mac")
-        let warm = SnapshotRecord(name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac.hardware)
+        let warm = SnapshotRecord(
+            name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac.hardware, networkPath: .direct)
         let cold = SnapshotRecord(name: "cold", includesMemory: false, hardware: mac.hardware)
         try await world.store.commitSnapshot(warm, screen: nil, of: mac.id)
         try await world.store.commitSnapshot(cold, screen: nil, of: mac.id)

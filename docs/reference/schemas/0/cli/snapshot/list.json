@@ -177,6 +177,14 @@
       ],
       "type": "object"
     },
+    "SavedNetworkPath": {
+      "enum": [
+        "direct",
+        "detached",
+        "filtered"
+      ],
+      "type": "string"
+    },
     "SnapshotDetails": {
       "properties": {
         "hasScreen": {
@@ -396,6 +404,9 @@
         },
         "name": {
           "type": "string"
+        },
+        "networkPath": {
+          "$ref": "#/$defs/SavedNetworkPath"
         },
         "origin": {
           "$ref": "#/$defs/SnapshotOrigin"

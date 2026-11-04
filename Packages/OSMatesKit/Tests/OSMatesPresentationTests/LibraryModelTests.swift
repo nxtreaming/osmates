@@ -316,7 +316,7 @@ import Testing
     // ADR-0064: a Resume whose memory does not load leaves the machine suspended, and owes no window to a later run.
     @Test func aResumeThatStaysSuspendedShowsNoWindowLater() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct)
         await store.suspend(desk.id, suspension)
         let model = makeModel()
         let running = try await run(model)
@@ -1056,7 +1056,7 @@ extension LibraryModelTests {
         let configuration = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
             account: GuestAccount(user: "dat"))
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct)
         let status = VirtualMachineStatus(
             id: configuration.id, name: "dev", state: .suspended, suspension: suspension)
 
@@ -1076,7 +1076,7 @@ extension LibraryModelTests {
         let configuration = MachineConfiguration(
             name: "dev", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
             account: GuestAccount(user: "dat"))
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct)
         for isPaused in [false, true] {
             var status = VirtualMachineStatus(
                 id: configuration.id, name: "dev", state: .suspended, suspension: suspension)

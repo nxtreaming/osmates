@@ -540,9 +540,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
 
     // A machine of another shape is refused before anything is made; one whose state this host does not take is torn
     // down before its guest runs. Either is notRestored (ADR-0064).
-    public func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void)
-        async throws -> RestoredMemory
-    {
+    // An engine run is never detached: its policy applies in its filter.
+    public func restore(
+        from savedState: SavedStateFiles, detached: Bool, onceRead: @escaping @Sendable () throws -> Void
+    ) async throws -> RestoredMemory {
         let state: MachineState
         let saved: MachineState.Machine
         // Nothing is built yet, so a state that does not fit lets the machine boot instead (ADR-0079).
@@ -729,6 +730,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         firmwareDigest.withLock { $0 = digest }
         return digest
     }
+
+    public func detachNetwork() async {}
+    public func attachNetwork() async {}
 
     // A shared network ends with the daemon that owned it; the device moves to the one that replaced it.
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {

@@ -69,6 +69,7 @@ import Testing
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
+            "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

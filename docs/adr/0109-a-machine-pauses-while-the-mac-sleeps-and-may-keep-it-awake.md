@@ -20,6 +20,10 @@
     of the host, under Measurements, once the night run is in.
   - Guest sleep, which point 10 of [ADR-0059](0059-usb-remote-wakeup.md) handed to this item, is not part of it:
     roadmap FX-44.
+  Point 8 is amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: a run whose network is detached on purpose is not joined again, and its attachment's loss is not a
+  lost network.
 - Date: 2026-10-29
 - Evidence: `MachineHoldsTests`, `FrameworkHoldsTests`, `PausedTimeTests`,
   `GuestAgentClientTests.theDeadlineCountsTheClockItIsGiven`, `HostSleepFollowerTests`,

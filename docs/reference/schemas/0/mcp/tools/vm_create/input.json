@@ -52,6 +52,32 @@
       "description": "windows: pro (default), home, home-single-language, pro-workstations, pro-education, education or enterprise; the last four install Pro and upgrade at its first sign-in.",
       "type": "string"
     },
+    "egress": {
+      "additionalProperties": false,
+      "description": "Its network access from its first boot.",
+      "properties": {
+        "allow": {
+          "description": "allowlist's rules, such as \"example.com\" or \"preset:packages\".",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "description": "Default open.",
+          "enum": [
+            "open",
+            "allowlist",
+            "blocked"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "type": "object"
+    },
     "image": {
       "description": "A catalog image (default debian-13; debian-13-desktop for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
       "type": "string"

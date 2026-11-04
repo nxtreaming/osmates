@@ -123,6 +123,22 @@ extension VirtualMachineToolbox {
             // A removal resets the forward's connections, and an addition replaces the forward of its port.
             annotations: annotations(readOnly: false, destructive: true)),
         MCPTool(
+            name: "vm_egress", title: "Narrow a virtual machine's network access",
+            description: """
+                Narrows what a machine may reach: mode allowlist lets out only what its rules allow, blocked nothing, \
+                and remove takes rules out. Only the person opens a machine or adds rules. With neither it says the \
+                machine's access: its mode, rules, whether its frames cross OSMates' filter, and what the filter \
+                allowed and refused. On a running Linux or macOS machine on the framework's NAT or a shared network, \
+                blocked takes the network off at once, and allowlist too until OSMates restarts the machine: vm_stop, then vm_start. \
+                ssh and forwards still reach it through its agent.
+                """,
+            inputSchema: object(
+                [
+                    "vm": vm, "mode": string("Narrower than the machine's now.", ["allowlist", "blocked"]),
+                    "remove": strings("Rules to take out, such as \"example.com\" or \"tcp host:8080\"."),
+                ], required: ["vm"]),
+            annotations: annotations(readOnly: false, destructive: true)),
+        MCPTool(
             name: "vm_create", title: "Create a virtual machine",
             description: """
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
@@ -195,6 +211,11 @@ extension VirtualMachineToolbox {
                                 1...2),
                         ],
                         required: ["width", "height"], description: "windows: 2880x1800 at scale 2 when left out."),
+                    "egress": object(
+                        [
+                            "mode": string("Default open.", EgressMode.allCases.map(\.rawValue)),
+                            "allow": strings("allowlist's rules, such as \"example.com\" or \"preset:packages\"."),
+                        ], required: ["mode"], description: "Its network access from its first boot."),
                     "wait_seconds": waitSeconds,
                 ], required: ["name"]),
             annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
@@ -251,6 +272,9 @@ extension VirtualMachineToolbox {
                     "bind_to_session": boolean("Stop the clone when this MCP session ends; default false."),
                     "preset": string(
                         "Settings the clone takes together.", MachinePreset.allCases.map(\.rawValue)),
+                    "egress_mode": string(
+                        "The source's rules under a narrower mode; default the source's network access.",
+                        ["allowlist", "blocked"]),
                 ], required: ["source", "name"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
@@ -400,7 +424,8 @@ extension VirtualMachineToolbox {
             name: "vm_logs", title: "Read a virtual machine's logs",
             description: """
                 Returns the end of a machine's log: console (what the guest wrote to its serial console), worker \
-                (what OSMates logged while running it) or events, at most 32 KiB.
+                (what OSMates logged while running it), events, or egress (what its filter decided while its network \
+                access was limited, also by the identifier of a machine since deleted, as vm_run's), at most 32 KiB.
                 """,
             inputSchema: object(
                 [
@@ -418,8 +443,9 @@ extension VirtualMachineToolbox {
                 longer answering, an unresponsive guest, the login screen, sign-ins, locking, system prompts such as \
                 User Account Control, a share the guest does not see, the display showing a new size, after which \
                 coordinates are of that size, a disk compaction or growth starting and ending, the guest's system \
-                volume growing or not, and the disk image's piece count landing in vm_info. At most 100 events a \
-                call: pass after to get only newer events, and wait_seconds to wait for one.
+                volume growing or not, the disk image's piece count landing in vm_info, a destination the machine's \
+                network access refused, and a change of that access. At most 100 events a call: pass after to get \
+                only newer events, and wait_seconds to wait for one.
                 """,
             inputSchema: object(
                 [

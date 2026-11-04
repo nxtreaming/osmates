@@ -253,6 +253,12 @@ import Testing
                         ["uriTemplate": "osmates://{vm}/info", "schema": "schemas/1/mcp/resources/info.json"]
                     ],
                 ],
+                "files": [
+                    [
+                        "name": "egress-log", "path": "~/Egress/<machine id>.jsonl", "form": "lines",
+                        "schema": "schemas/1/files/egress-log.json",
+                    ]
+                ],
             ]
             return try APIReference(
                 version: Self.version, cli: Self.cli(), mcp: ["tools": [Self.tool()], "resourceTemplates": []],
@@ -261,6 +267,7 @@ import Testing
         let paths = [
             "schemas/1/cli/info.json", "schemas/1/cli/info.detach.json", "schemas/1/cli/error.json",
             "schemas/1/mcp/tools/vm_info/output.json", "schemas/1/mcp/error.json", "schemas/1/mcp/resources/info.json",
+            "schemas/1/files/egress-log.json",
         ]
         let base = Dictionary(uniqueKeysWithValues: paths.map { ($0, $0.hasSuffix("detach.json") ? job : info) })
         let before = try reference(base)

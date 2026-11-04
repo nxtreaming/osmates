@@ -160,6 +160,8 @@ extension VirtualMachineRunner {
             await readBackClock(with: agent)
         }
         guard assignment?.spec.network != nil else { return await setNetwork(.off) }
+        // A detached run has no link to check (ADR-0086 decision 14).
+        if let detached = detachedNetwork { return await setNetwork(detached) }
         while !Task.isCancelled, let agent = readyAgent() {
             guard let network = await checkNetwork(with: agent) else { return }
             if awaitsLink(after: network) {
@@ -170,6 +172,7 @@ extension VirtualMachineRunner {
             await setNetwork(network)
             if await joinsAfterWake(network, with: agent) { return }
             if network == .connected || isOnHostOnlyNetwork { return }
+            if case .restricted = network { return }
             try? await Task.sleep(for: timing.readinessRecheck)
         }
     }
@@ -266,6 +269,8 @@ extension VirtualMachineRunner {
             }
         }
         guard !Task.isCancelled, let info else { return nil }
+        // Its filter would answer the probes: what the filter saw stands in for them (ADR-0086 decision 14).
+        if let restricted = restrictedNetwork { return restricted }
         // A host-only network does not reach the Mac's name servers; roadmap NW-02 decides what its guests check.
         if isOnHostOnlyNetwork {
             return .unchecked(reason: "the machine is on a host-only network, which does not reach the internet")

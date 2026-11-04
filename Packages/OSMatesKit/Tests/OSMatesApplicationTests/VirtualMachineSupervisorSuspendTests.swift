@@ -8,7 +8,8 @@ import Testing
 // it, a stop refuses it unless its memory is discarded, and what would no longer meet its memory is refused (ADR-0064).
 extension VirtualMachineSupervisorTests {
     static let suspension = Suspension(
-        savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+        savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
+        networkPath: .direct)
 
     func suspended(_ supervisor: VirtualMachineSupervisor, name: String = "dev") async throws
         -> MachineConfiguration

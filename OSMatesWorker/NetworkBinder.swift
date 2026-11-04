@@ -1,14 +1,17 @@
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesEgress
 import OSMatesHypervisor
+import OSMatesPlatform
 import OSMatesVirtualization
 import OSMatesVmnet
 import OSMatesXPC
 import Virtualization
 
-// Gives both engines their network from the vmnet and XPC adapters, which neither may import (ADR-0004). Every vmnet
-// call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError naming its step
-// (ADR-0078).
+// Gives both engines their network from the vmnet, egress, platform and XPC adapters, which neither may import
+// (ADR-0004). Every vmnet call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError
+// naming its step (ADR-0078). The worker's one filter sits between every engine link and its vmnet interface, and
+// between a filtered Virtualization.framework run's file handle and its interface (ADR-0086).
 struct NetworkBinder {
     enum Failure: Error, CustomStringConvertible {
         case missingSharedNetwork(String)
@@ -22,18 +25,24 @@ struct NetworkBinder {
     }
 
     let coordinator: XPCWorkerCoordinator
+    let filter: EgressFilter
 
-    // A machine on NAT takes the framework's NAT or a network of its worker's own, as its guest's probe results say.
+    // A direct run takes the framework's NAT or the shared network's attachment; a filtered one a file handle through
+    // the filter to an interface without offloads, on a shared-mode network of its own for NAT.
     @MainActor
     func bind(
-        _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?
+        _ attachment: NetworkAttachment, lease: NetworkLease?, system: GuestOperatingSystem?, path: EgressPath
     ) async throws -> VirtualizationEngine.NetworkBinding {
+        if path == .filtered {
+            return try await relay(on: try await network(for: attachment, lease: lease), for: attachment)
+        }
         switch attachment {
         case .nat:
             switch VirtualizationNAT.path(for: system) {
             case .framework:
                 return VirtualizationEngine.NetworkBinding(
-                    attachment: VZNATNetworkDeviceAttachment(), diagnose: Self.askTheSharingService)
+                    attachment: VZNATNetworkDeviceAttachment(), reattach: { (VZNATNetworkDeviceAttachment(), nil) },
+                    cyclesOnRestore: false, diagnose: Self.askTheSharingService)
             case .workerNetwork:
                 return binding(for: try await Self.network(NetworkSpec(name: "nat")))
             }
@@ -44,27 +53,101 @@ struct NetworkBinder {
         }
     }
 
-    // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with an interface on the network,
-    // one for the machine's whole run (ADR-0042). Its NAT network is a shared-mode vmnet network of the machine's own.
+    // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with the filter's port in front of
+    // an interface on the network, one for the machine's whole run (ADR-0042, ADR-0086). Its NAT network is a
+    // shared-mode vmnet network of the machine's own.
     func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkLink {
-        let network: VmnetNetwork
+        let network = try await network(for: attachment, lease: lease)
+        let interface = try await Self.interface(on: network, offloads: .checksumAndSegmentation)
+        let made = filter.port(network: Self.filterNetwork(network, for: attachment), upstream: Self.link(interface))
+        made.activate()
+        let port = made.link
+        return HypervisorEngine.NetworkLink(
+            maximumFrameSize: port.maximumFrameSize, write: port.write, read: port.read, onReadable: port.onReadable,
+            stop: port.stop)
+    }
+
+    private func network(for attachment: NetworkAttachment, lease: NetworkLease?) async throws -> VmnetNetwork {
         switch attachment {
-        case .nat:
-            network = try await Self.network(NetworkSpec(name: "nat"))
-        case .vmnet(let spec, .worker, _):
-            network = try await Self.network(spec)
-        case .vmnet(let spec, .daemon, _):
-            network = try await sharedNetwork(spec, lease: lease)
+        case .nat: try await Self.network(NetworkSpec(name: "nat"))
+        case .vmnet(let spec, .worker, _): try await Self.network(spec)
+        case .vmnet(let spec, .daemon, _): try await sharedNetwork(spec, lease: lease)
         }
-        let interface: VmnetInterface
+    }
+
+    // A file handle on one end of a datagram socket pair, MTU 1500, whose pumps move frames through a port of the
+    // filter to an interface without offloads; a restore's cycle builds a new set on the same network. A set's port
+    // takes over the filter once the machine's network link puts its attachment on the device.
+    @MainActor
+    private func relay(on network: VmnetNetwork, for attachment: NetworkAttachment) async throws
+        -> VirtualizationEngine.NetworkBinding
+    {
+        let first = try await Self.relayParts(on: network, for: attachment, filter: filter)
+        let filter = filter
+        return VirtualizationEngine.NetworkBinding(
+            attachment: first.attachment, retainedObject: first,
+            reattach: {
+                guard let parts = try? await Self.relayParts(on: network, for: attachment, filter: filter) else {
+                    return nil
+                }
+                return (parts.attachment, parts)
+            }, cyclesOnRestore: true)
+    }
+
+    @MainActor
+    private static func relayParts(on network: VmnetNetwork, for attachment: NetworkAttachment, filter: EgressFilter)
+        async throws -> RelayParts
+    {
+        let interface = try await interface(on: network, offloads: .none)
+        let made = filter.port(network: filterNetwork(network, for: attachment), upstream: link(interface))
+        let port = made.link
+        let pair: FrameSocketPair
+        do {
+            pair = try FrameSocketPair()
+        } catch {
+            port.stop()
+            throw NetworkSetupError(
+                HostNetworkProblem(
+                    step: .startInterface,
+                    cause: .socket(code: error.code.rawValue, meaning: String(cString: strerror(error.code.rawValue)))))
+        }
+        pair.start(
+            FrameSocketPair.Link(
+                maximumFrameSize: port.maximumFrameSize, write: port.write, read: port.read,
+                onReadable: port.onReadable))
+        let fileHandle = VZFileHandleNetworkDeviceAttachment(fileHandle: pair.guestEnd)
+        fileHandle.maximumTransmissionUnit = 1500
+        return RelayParts(attachment: fileHandle, pair: pair, port: port, activate: made.activate, network: network)
+    }
+
+    private static func filterNetwork(_ network: VmnetNetwork, for attachment: NetworkAttachment)
+        -> EgressFilter.Network
+    {
+        let addresses = network.hostAddresses()
+        let mode: NetworkSpec.Mode
+        switch attachment {
+        case .nat: mode = .shared
+        case .vmnet(let spec, _, _): mode = spec.mode
+        }
+        return EgressFilter.Network(
+            guestMAC: attachment.macAddress, gateway: addresses.ipv4, subnet: network.subnet,
+            gatewayIPv6: addresses.ipv6, ipv6Prefix: network.ipv6Prefix, mode: mode)
+    }
+
+    private static func link(_ interface: VmnetInterface) -> FrameLink {
+        FrameLink(
+            maximumFrameSize: interface.maximumFrameSize, write: interface.write, read: interface.read(into:),
+            onReadable: interface.onReadable, stop: interface.stop)
+    }
+
+    private static func interface(on network: VmnetNetwork, offloads: VmnetInterface.Offloads) async throws
+        -> VmnetInterface
+    {
         do throws(VmnetError) {
-            interface = try await VmnetCalls.process.interface(on: network)
+            return try await VmnetCalls.process.interface(on: network, offloads: offloads)
         } catch {
             throw NetworkSetupError(error.problem(at: .startInterface))
         }
-        return HypervisorEngine.NetworkLink(
-            maximumFrameSize: interface.maximumFrameSize, write: interface.write, read: interface.read(into:),
-            onReadable: interface.onReadable, stop: interface.stop)
     }
 
     private static func network(_ spec: NetworkSpec) async throws -> VmnetNetwork {
@@ -102,7 +185,37 @@ struct NetworkBinder {
         VirtualizationEngine.NetworkBinding(
             attachment: VZVmnetNetworkDeviceAttachment(network: network.reference),
             retainedObject: network,
-            reattach: { VZVmnetNetworkDeviceAttachment(network: network.reference) }
+            reattach: { (VZVmnetNetworkDeviceAttachment(network: network.reference), network) },
+            cyclesOnRestore: true
         )
+    }
+}
+
+// What keeps a filtered run's attachment working; letting it go stops the pumps, then the port and its interface.
+final class RelayParts: NetworkAttachmentKeeper {
+    let attachment: VZFileHandleNetworkDeviceAttachment
+    private let pair: FrameSocketPair
+    private let port: FrameLink
+    private let activate: @Sendable () -> Void
+    private let network: VmnetNetwork
+
+    init(
+        attachment: VZFileHandleNetworkDeviceAttachment, pair: FrameSocketPair, port: FrameLink,
+        activate: @escaping @Sendable () -> Void, network: VmnetNetwork
+    ) {
+        self.attachment = attachment
+        self.pair = pair
+        self.port = port
+        self.activate = activate
+        self.network = network
+    }
+
+    func attached() {
+        activate()
+    }
+
+    deinit {
+        pair.stop()
+        port.stop()
     }
 }

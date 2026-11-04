@@ -22,7 +22,7 @@ extension VirtualMachineRunnerTests {
         #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
         let taken = Date.now
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole)
 
         try await eventually { machine.guest.clockSettings.count == 2 }
         #expect(try #require(machine.guest.clockSettings.last).date >= taken)
@@ -39,7 +39,7 @@ extension VirtualMachineRunnerTests {
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates == [.running, .paused, .running] }
 
-        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         let snapshotted = Date.now
         machine.guest.holdsClockSettings = false
 
@@ -54,7 +54,7 @@ extension VirtualMachineRunnerTests {
         try await agentAnswers(runner)
         try await runner.pause()
 
-        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         try await Task.sleep(for: .milliseconds(100))
         #expect(machine.guest.clockSettings.count == 1, "the agent's first answer")
 
@@ -74,7 +74,7 @@ extension VirtualMachineRunnerTests {
         machine.guest.holdsDiskFlushes = true
 
         let started = ContinuousClock.now
-        let isWhole = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: includingMemory)
+        let isWhole = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: includingMemory).isWhole
         let took = ContinuousClock.now - started
 
         #expect(isWhole == includingMemory, "crash-consistent disks, whole with the memory")
@@ -89,7 +89,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningMachine(snapshotFlush: .seconds(5))
         try await agentAnswers(runner)
 
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole)
 
         #expect(machine.guest.diskFlushes == 1)
         machine.finish(with: .stopped)
@@ -100,7 +100,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, coordinator) = try await runningMachine()
         try await agentAnswers(runner)
         machine.holdSnapshots()
-        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false) }
+        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole }
         try await eventually { machine.snapshots.count == 1 }
 
         // Held far past the 100 milliseconds after which a silent agent is lost.
@@ -125,7 +125,7 @@ extension VirtualMachineRunnerTests {
         let reports = await runner.reports()
         var window = reports.makeAsyncIterator()
         machine.holdSnapshots()
-        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false) }
+        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole }
 
         try await eventually { coordinator.reports.last == Self.takingSnapshot }
         var shown = await window.next()
@@ -154,7 +154,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { machine.guest.powerOffs == 1 }
 
         await #expect(throws: ServiceError.workerNotReady(spec.id)) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         await shutDown.value
@@ -165,7 +165,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, coordinator) = try await runningMachine(snapshotShownAfter: .milliseconds(300))
         try await agentAnswers(runner)
 
-        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         try await Task.sleep(for: .milliseconds(400))
 
         #expect(!coordinator.reports.contains(Self.takingSnapshot))
@@ -186,11 +186,11 @@ extension VirtualMachineRunnerTests {
             throws: ServiceError.insufficientSpace(
                 needed: needed, available: needed - 1, volume: "Macintosh HD", purpose: .memory)
         ) {
-            _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         #expect(asked.withLock { $0 } == [Self.snapshotFolder])
-        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false)
+        _ = try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole
         #expect(machine.snapshots.map(\.includingMemory) == [false], "the disks need no room")
         #expect(asked.withLock { $0 } == [Self.snapshotFolder])
         machine.finish(with: .stopped)
@@ -202,7 +202,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningMachine(capacity: { _ in
             LibraryVolume(name: "Macintosh HD", available: needed, free: needed)
         })
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole)
         #expect(machine.snapshots.map(\.includingMemory) == [true])
         machine.finish(with: .stopped)
         await run.value
@@ -211,7 +211,7 @@ extension VirtualMachineRunnerTests {
     @Test func takesAMemorySnapshotWhenItsRoomCannotBeRead() async throws {
         struct Unreadable: Error {}
         let (runner, machine, run, _) = try await runningMachine(capacity: { _ in throw Unreadable() })
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole)
         #expect(machine.snapshots.map(\.includingMemory) == [true])
         machine.finish(with: .stopped)
         await run.value

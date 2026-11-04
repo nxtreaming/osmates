@@ -32,6 +32,10 @@
   the Linux and macOS agents kept their bytes and the archive's 12 tests on the Mac passed on both. It would have
   taken `archive.rs` from 617 to 459 non-blank lines outside its tests, and added `tar` and `filetime` 0.2.29 to the
   Windows agent, neither compiling C. The port kept `refuse_sparse` and the refusal of type `S`.
+  Amended by
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
+  on 2026-11-03: `MachineSettingChange.egress` is a live setting, applied by the worker before osmatesd records it, and
+  the one setting an agent may change, narrowing only.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

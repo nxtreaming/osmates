@@ -76,6 +76,34 @@ public final class VmnetNetwork: @unchecked Sendable {
         )
     }
 
+    // The ULA prefix vmnet gave the network; nil without one.
+    public var ipv6Prefix: IPRange? {
+        var prefix = in6_addr()
+        var length: UInt8 = 0
+        vmnet_network_get_ipv6_prefix(reference, &prefix, &length)
+        guard length > 0, let address = IPv6Address(bytes: withUnsafeBytes(of: &prefix) { Array($0) }) else {
+            return nil
+        }
+        return IPRange(address: .ipv6(address), prefixLength: Int(length))
+    }
+
+    // The Mac's addresses on the network: the subnet's host address, and an IPv6 one of the prefix on the interface
+    // that holds it. The interface's link address is not read: macOS gives a process that is not Apple's
+    // 02:00:00:00:00:00 for every bridge (probe P1 (a)).
+    public func hostAddresses(in interfaces: [HostInterfaceAddress] = HostInterfaceAddress.current())
+        -> (ipv4: IPv4Address, ipv6: IPv6Address?)
+    {
+        let ipv4 = subnet.hostAddress
+        guard let prefix = ipv6Prefix,
+            let name = interfaces.first(where: { $0.address == .ipv4(ipv4) })?.interface
+        else { return (ipv4, nil) }
+        let ipv6 = interfaces.lazy.filter { $0.interface == name }.compactMap { entry -> IPv6Address? in
+            guard case .ipv6(let address) = entry.address, prefix.contains(entry.address) else { return nil }
+            return address
+        }.first
+        return (ipv4, ipv6)
+    }
+
     // Balances the +1 reference that vmnet's create functions return, which vmnet exposes as opaque pointers.
     private static func release(_ object: OpaquePointer) {
         Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(object)).release()
@@ -105,5 +133,42 @@ extension ether_addr_t {
     fileprivate init(_ address: MACAddress) {
         let bytes = address.bytes
         self.init(octet: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]))
+    }
+}
+
+// An address an interface of the Mac holds, from getifaddrs.
+public struct HostInterfaceAddress: Hashable, Sendable {
+    public var interface: String
+    public var address: IPAddress
+
+    public init(interface: String, address: IPAddress) {
+        self.interface = interface
+        self.address = address
+    }
+
+    public static func current() -> [HostInterfaceAddress] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(list) }
+        var found: [HostInterfaceAddress] = []
+        for entry in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let socket = entry.pointee.ifa_addr else { continue }
+            let name = String(cString: entry.pointee.ifa_name)
+            switch Int32(socket.pointee.sa_family) {
+            case AF_INET:
+                let address = socket.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+                found.append(
+                    HostInterfaceAddress(
+                        interface: name, address: .ipv4(IPv4Address(UInt32(bigEndian: address.s_addr)))))
+            case AF_INET6:
+                var address = socket.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee.sin6_addr }
+                if let bytes = IPv6Address(bytes: withUnsafeBytes(of: &address) { Array($0) }) {
+                    found.append(HostInterfaceAddress(interface: name, address: .ipv6(bytes)))
+                }
+            default:
+                break
+            }
+        }
+        return found
     }
 }

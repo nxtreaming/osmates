@@ -69,11 +69,12 @@ public final class VmnetCalls: Sendable {
     }
 
     // The interface's start block has run once this returns; one that comes late stops as it is let go.
-    public func interface(on network: VmnetNetwork, within limit: Duration = startLimit) async throws(VmnetError)
-        -> VmnetInterface
-    {
+    public func interface(
+        on network: VmnetNetwork, offloads: VmnetInterface.Offloads = .checksumAndSegmentation,
+        within limit: Duration = startLimit
+    ) async throws(VmnetError) -> VmnetInterface {
         try await call(.startInterface, within: limit) { answer in
-            VmnetInterface.start(on: network, calls: self, answer: answer)
+            VmnetInterface.start(on: network, offloads: offloads, calls: self, answer: answer)
         }
     }
 

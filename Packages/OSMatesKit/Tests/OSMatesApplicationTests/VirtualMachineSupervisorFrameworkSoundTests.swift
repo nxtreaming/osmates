@@ -5,7 +5,8 @@ import OSMatesTesting
 import Testing
 
 // ADR-0144 points 3, 4, 8 and 9: osmatesd fixes a macOS run's streams at its launch, keeps setting changes for the next
-// start, and gives saved memory the streams it was saved with, as the framework restores no other.
+// start, and gives saved memory the streams it was saved with, as the framework restores no other. The memory's network
+// path goes with them (ADR-0086 decision 3).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorFrameworkSoundTests {
     let world = UpdateWorld()
 
@@ -44,8 +45,11 @@ import Testing
         return LeaseHolder(session: session, clientKey: "claude", name: "claude", displayName: "“claude”")
     }
 
-    func memorySnapshot(of machine: MachineConfiguration, sound: FrameworkSound?) async throws -> SnapshotRecord {
-        var warm = SnapshotRecord(name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware)
+    func memorySnapshot(
+        of machine: MachineConfiguration, sound: FrameworkSound?, path: SavedNetworkPath = .direct
+    ) async throws -> SnapshotRecord {
+        var warm = SnapshotRecord(
+            name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware, networkPath: path)
         warm.frameworkSound = sound
         try await world.store.commitSnapshot(warm, screen: nil, of: machine.id)
         return warm
@@ -231,29 +235,52 @@ import Testing
 
     // The run's memory, a running machine's or its suspension's; a disk has none.
     @Test func memorySnapshotsKeepTheRunsSound() async throws {
-        _ = try await start(try await mac())
+        let control = FakeMachineControl()
+        control.savedNetworkPath = .filtered
+        _ = try await start(try await mac(), control: control)
 
         let running = try await supervisor.createSnapshot(of: "mac", named: "running", includingMemory: true)
         #expect(running.frameworkSound == FrameworkSound(plays: true, records: true))
+        #expect(running.networkPath == .filtered, "the worker's")
 
         let stopped = try await mac("stopped")
         var saved = UpdateWorld.suspension
         saved.frameworkSound = FrameworkSound(plays: true, records: false)
+        saved.networkPath = .detached
         await world.store.suspend(stopped.id, saved)
         let snapshot = try await supervisor.createSnapshot(of: "stopped", named: "saved", includingMemory: true)
         let disk = try await supervisor.createSnapshot(of: "stopped", named: "disk", includingMemory: false)
         #expect(snapshot.frameworkSound == saved.frameworkSound && disk.frameworkSound == nil)
+        #expect(snapshot.networkPath == saved.networkPath && disk.networkPath == nil)
+    }
+
+    // Memory whose path the worker does not name is not kept, as no revert could restore it.
+    @Test func memoryWithoutItsNetworkPathIsNotSaved() async throws {
+        let mac = try await mac()
+        let control = FakeMachineControl()
+        control.savedNetworkPath = nil
+        _ = try await start(mac, control: control)
+
+        await #expect(
+            throws: ServiceError.snapshotFailed("the worker did not say which network path the memory has")
+        ) {
+            try await supervisor.createSnapshot(of: "mac", named: "warm", includingMemory: true)
+        }
+        #expect(await world.store.stagedSnapshots[mac.id]?.isEmpty ?? true)
+        #expect(try await world.library.snapshots(of: mac).isEmpty)
     }
 
     @Test func aRevertWithMemoryKeepsTheSavedRunsSound() async throws {
         let mac = try await mac()
-        let warm = try await memorySnapshot(of: mac, sound: FrameworkSound(plays: false, records: false))
+        let warm = try await memorySnapshot(
+            of: mac, sound: FrameworkSound(plays: false, records: false), path: .filtered)
 
         _ = try await supervisor.revert("mac", to: "warm")
         let assignment = try await checkIn(mac)
 
         #expect(assignment.spec.savedState != nil)
         #expect(assignment.spec.frameworkSound == warm.frameworkSound)
+        #expect(assignment.spec.savedNetworkPath == warm.networkPath)
     }
 
     // An agent's session holds the machine, so the reverted disk starts, without the Mac's input, and the guest hears

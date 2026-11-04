@@ -166,6 +166,10 @@ while read -r index; do
     jq -e --argjson i "$index" '.mcp.resources[$i].schema' "$WORK/api-reference.json" |
         publish "mcp/resources/$name.json"
 done < <(jq -r '.mcp.resources | keys[]' "$WORK/api-reference.json")
+while read -r name; do
+    jq -e --arg name "$name" '.files[] | select(.name == $name) | .schema' "$WORK/api-reference.json" |
+        publish "files/$name.json"
+done < <(jq -r '.files[].name' "$WORK/api-reference.json")
 # -e: a schema left out of api-reference's document stops here instead of publishing one that takes anything.
 jq -e '.mcp.error' "$WORK/api-reference.json" | publish "mcp/error.json"
 jq -e '.cli.error' "$WORK/api-reference.json" | publish "cli/error.json"
@@ -192,6 +196,7 @@ jq -S --arg major "$MAJOR" --slurpfile tools "$WORK/mcp.json" '
     | .cli.error = "\($folder)cli/error.json"
     | .mcp.error = "\($folder)mcp/error.json"
     | .mcp.resources |= map({uriTemplate, schema: "\($folder)mcp/resources/\(.uriTemplate | split("/") | last).json"})
+    | .files |= map(.schema = "\($folder)files/\(.name).json")
     | (.mcp.tools | map({(.name): (.output != null)}) | add) as $outputs
     | .mcp.tools = [$tools[0].tools[] | {name, input: "\($folder)mcp/tools/\(.name)/input.json"}
         + (if $outputs[.name] then {output: "\($folder)mcp/tools/\(.name)/output.json"} else {} end)]' \

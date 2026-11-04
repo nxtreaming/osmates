@@ -426,6 +426,10 @@ public actor VirtualMachineRunner {
     // The machine's forwards of the Mac's ports, and ssh's streams, through its agent (ADR-0084); nil in a worker
     // without the Mac's sockets.
     var forwarding: PortForwarding?
+    // The worker's filter and the egress logs, which a worker without them runs without (ADR-0086).
+    let egress: (any EgressControl)?
+    let egressLog: (any EgressLog)?
+    var egressState = RunnerEgress()
     let listening: (any LoopbackListening)?
     let socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))?
     let forwardTiming: PortForwarding.Timing
@@ -460,10 +464,14 @@ public actor VirtualMachineRunner {
         driverSet: WindowsDriverSet = .current,
         hostLocale: (any HostLocaleSource)? = nil,
         processMemory: (any ProcessMemory)? = nil,
-        memoryAllowance: @escaping @Sendable () -> UInt64? = { nil }
+        memoryAllowance: @escaping @Sendable () -> UInt64? = { nil },
+        egress: (any EgressControl)? = nil,
+        egressLog: (any EgressLog)? = nil
     ) {
         self.processMemory = processMemory
         self.memoryAllowance = memoryAllowance
+        self.egress = egress
+        self.egressLog = egressLog
         self.windowsDriverFiles = windowsDriverFiles
         self.driverSet = driverSet
         self.hostLocale = hostLocale
@@ -529,6 +537,7 @@ public actor VirtualMachineRunner {
         }
         await startClipboard(assignment.spec.clipboard ?? .off)
         defer { finishReports() }
+        defer { await endEgress() }
         if let lock = assignment.lock, await !holdBundle(lock) {
             return
         }
@@ -539,8 +548,17 @@ public actor VirtualMachineRunner {
         if await refuseColdStart(of: assignment.spec) {
             return
         }
+        let saved: SavedNetworkPath?
         do {
-            let machine = try await engine.makeMachine(for: assignment.spec, sharedNetwork: assignment.sharedNetwork)
+            saved = try savedNetworkPath(resuming: assignment.spec)
+        } catch {
+            return await reportUnrestored(error, of: assignment.spec)
+        }
+        let plan = Self.plannedPath(of: assignment.spec, saved: saved)
+        beginEgress(assignment.spec, path: plan.path, resume: plan.resume)
+        do {
+            let machine = try await engine.makeMachine(
+                for: assignment.spec, sharedNetwork: assignment.sharedNetwork, networkPath: plan.path)
             self.machine = machine
             if assignment.spec.frameworkSound != nil {
                 builtSound = await machine.soundStatus()?.thisRun
@@ -584,8 +602,17 @@ public actor VirtualMachineRunner {
                 linkChanges()
                 do {
                     let restored = try await machine.restore(
-                        from: savedState, onceRead: consumeSuspension(of: assignment.spec))
+                        from: savedState, detached: plan.resume?.detachesBeforeResume ?? false,
+                        onceRead: consumeSuspension(of: assignment.spec))
                     log("The machine \(restored).")
+                    // A detached save resumed as open gets a new attachment once it runs (ADR-0086 decision 3).
+                    if plan.resume?.attachesAfter == true {
+                        await withEgressTurn {
+                            // A change during the restore may have detached the run.
+                            guard egressState.run == .direct else { return }
+                            await machine.attachNetwork()
+                        }
+                    }
                     await record(.resumedFromMemory(restored))
                     rosetta.again = true
                     startConnectStep()
@@ -612,6 +639,8 @@ public actor VirtualMachineRunner {
             }
             if assignment.spec.network == nil {
                 await showNetwork(.off)
+            } else if let detached = detachedNetwork {
+                await showNetwork(detached)
             }
             for await event in machine.events {
                 switch event {
@@ -639,6 +668,9 @@ public actor VirtualMachineRunner {
                     await report(forcedState, detail: forcedOff)
                 case .failed(let reason):
                     await report(.failed, detail: reason)
+                // Taking the attachment off on purpose is no lost network, and a detached run joins nothing.
+                case .networkLost(let reason) where isEgressDetached:
+                    log("The detached network's attachment ended: \(reason)")
                 case .networkLost(let reason):
                     let isAtStart = ContinuousClock.now - started < timing.startNetworkWindow
                     let reason = await lostNetworkReason(reason, since: started)
@@ -812,7 +844,7 @@ public actor VirtualMachineRunner {
                 await setControl(renewed.controlState)
                 // osmatesd could not make the shared network again; it tries at the next rejoin (ADR-0078).
                 if let problem = renewed.networkProblem, renewed.sharedNetwork == nil {
-                    assignment = renewed
+                    takeRenewed(renewed)
                     let explained = await hostNetwork.explain(problem)
                     await report(state, detail: "Network connection lost: \(explained)")
                     await setNetwork(.lost(reason: explained.description))
@@ -821,7 +853,7 @@ public actor VirtualMachineRunner {
                 // A machine not made yet takes the new network from run(); a made one through the join a wake shares,
                 // which takes the renewed lease (ADR-0109).
                 if renewed.sharedNetwork != current.sharedNetwork, machine != nil {
-                    assignment = renewed
+                    takeRenewed(renewed)
                     do {
                         try await joinNetwork(because: .daemonRestarted).value
                     } catch {
@@ -829,7 +861,7 @@ public actor VirtualMachineRunner {
                         throw error
                     }
                 }
-                assignment = renewed
+                takeRenewed(renewed)
                 if installation == nil {
                     await recordCanSuspend()
                     await recordLastRosettaAnswer()
@@ -870,6 +902,14 @@ public actor VirtualMachineRunner {
                 }
             }
         }
+    }
+
+    // The run keeps the policy it applied: osmatesd's answer can predate a change the worker took while it came
+    // (ADR-0086 decision 13).
+    private func takeRenewed(_ renewed: MachineAssignment) {
+        var renewed = renewed
+        renewed.spec.egress = assignment?.spec.egress
+        assignment = renewed
     }
 
     // An installation from its check-in until its run ends, a macOS installation under way, or a machine from its
@@ -2670,6 +2710,9 @@ extension VirtualMachineRunner: MachineControl {
             try await applySound(change, to: current.spec)
         case .keepsMacAwake:
             break
+        case .egress(let edit):
+            _ = try await applyEgress(edit)
+            return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
@@ -2678,6 +2721,11 @@ extension VirtualMachineRunner: MachineControl {
             assignment?.spec = spec
         }
         keepMacAwake()
+    }
+
+    // The policy the run took, which a rejoin brings to a restarted osmatesd (ADR-0086).
+    func recordEgress(_ policy: EgressPolicy) {
+        assignment?.spec.egress = policy == .open ? nil : policy
     }
 
     public func resizeDisplay(_ requested: DisplaySpec) async throws -> DisplayResizeResult {
@@ -2705,7 +2753,7 @@ extension VirtualMachineRunner: MachineControl {
 
     // A guest the person paused writes nothing, so its snapshot without memory is crash-consistent (ADR-0048). The
     // hold can last seconds, which a running machine says, and the guest's clock is set after it (ADR-0053).
-    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool {
+    public func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken {
         try await withLifecycleTurn {
             // Asked first, so that a stop or a hold that comes while the guest answers meets the checks below.
             let refusal = includingMemory ? await savedMemoryRefusal() : nil
@@ -2735,6 +2783,7 @@ extension VirtualMachineRunner: MachineControl {
             // With memory too: its disks then boot on their own should the memory not load (ADR-0079).
             let flushed = wasRunning ? await flushGuestDisks(within: timing.snapshotFlush) : false
             let isWhole = includingMemory || flushed
+            let networkPath = includingMemory ? savedNetworkPath : nil
             if wasRunning {
                 await resizing?.guestPaused()
             }
@@ -2759,7 +2808,7 @@ extension VirtualMachineRunner: MachineControl {
                 }
             }
             try outcome.get()
-            return isWhole
+            return SnapshotTaken(isWhole: isWhole, networkPath: networkPath)
         }
     }
 

@@ -236,6 +236,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func restartMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await send(.restartMachine(named: name), "restartMachine") {
+            if case .virtualMachine(let status) = $0 { status } else { nil }
+        }
+    }
+
     public func deleteMachine(named name: String) async throws {
         try await perform(.deleteMachine(named: name), "deleteMachine")
     }

@@ -71,6 +71,8 @@ public struct AgentOperation: Hashable, Sendable {
         case delete
         // Grows a stopped machine's disk (ADR-0088).
         case growDisk = "grow_disk"
+        // Narrows a machine's egress policy; widening it is the person's (ADR-0086).
+        case egress
     }
 
     public var kind: Kind
@@ -191,6 +193,11 @@ public struct AgentOperation: Hashable, Sendable {
                 CopyQuestion(
                     direction: direction, machine: machine.id, machineName: machine.name, guestPath: guest,
                     hostPath: host)))
+    }
+
+    // An agent only narrows a policy, with scope network and the lease; osmatesd refuses a wider edit as the person's.
+    public static func egress(_ machine: MachineFacts) -> AgentOperation {
+        AgentOperation(kind: .egress, target: .machine(machine.id), scopes: [.network], needsControl: true)
     }
 
     // Removing forwards needs scope network and the lease. Each request that adds one asks the person too: it puts code

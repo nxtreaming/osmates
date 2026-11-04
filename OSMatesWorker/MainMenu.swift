@@ -99,6 +99,9 @@ enum MainMenu {
             String(localized: "Shut Down"), #selector(MachineWindowController.shutDownMachine(_:)), "r",
             [.command, .shift], to: menu)
         add(String(localized: "Force Stop…"), #selector(MachineWindowController.forceStopMachine(_:)), to: menu)
+        // No key equivalents, so the guest keeps its keys (ADR-0086).
+        add(String(localized: "Restart"), #selector(MachineWindowController.restartMachine(_:)), to: menu)
+        menu.addItem(item(with: networkAccessMenu()))
         menu.addItem(.separator())
         add(String(localized: "Take Snapshot…"), #selector(MachineWindowController.takeSnapshot(_:)), to: menu)
         add(String(localized: "Show Snapshots"), #selector(MachineWindowController.showSnapshots(_:)), to: menu)
@@ -157,6 +160,27 @@ enum MainMenu {
                 String(localized: "Capture Pointer"), #selector(MachineWindowController.togglePointerCapture(_:)), "p",
                 [.control, .command], to: menu)
         }
+        return menu
+    }
+
+    // The three modes as radio items, the pane where the rules are, and what the filter decided.
+    @MainActor
+    private static func networkAccessMenu() -> NSMenu {
+        let menu = NSMenu(title: MachineText.networkAccess)
+        for mode in EgressMode.allCases {
+            let item = NSMenuItem(
+                title: MachineText.mode(mode), action: #selector(MachineWindowController.chooseNetworkAccess(_:)),
+                keyEquivalent: "")
+            item.representedObject = mode.rawValue
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        add(
+            String(localized: "Edit Allowed Destinations…"),
+            #selector(MachineWindowController.editAllowedDestinations(_:)), to: menu)
+        add(
+            String(localized: "Show Network Activity"), #selector(MachineWindowController.showNetworkActivity(_:)),
+            to: menu)
         return menu
     }
 

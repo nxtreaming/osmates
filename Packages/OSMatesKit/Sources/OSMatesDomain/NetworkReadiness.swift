@@ -36,6 +36,8 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case refused(status: UInt32, meaning: String)
         // Virtualization.framework disconnected the machine's NAT attachment as the machine started, in its words.
         case disconnected(String)
+        // A socket of the worker's own failed, as the socket pair a filtered run's frames take: errno and its text.
+        case socket(code: Int32, meaning: String)
     }
 
     public enum InternetRoute: Codable, Hashable, Sendable {
@@ -72,7 +74,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     public var isUnanswered: Bool {
         switch cause {
         case .noAnswer, .pending: true
-        case .refused, .disconnected: false
+        case .refused, .disconnected, .socket: false
         }
     }
 
@@ -129,6 +131,9 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case .disconnected(let reason):
             "The network could not start: Virtualization.framework disconnected the machine's network as it started: "
                 + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason)."
+        case .socket(let code, let meaning):
+            "The network could not start: macOS refused the socket pair that carries the machine's frames to OSMates: "
+                + "\(meaning) (errno \(code))."
         }
     }
 
@@ -147,6 +152,9 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
     // Options, which only a firewall that is on offers.
     private var advice: String {
         let restart = "Restart the Mac and start the machine again."
+        if case .socket = cause {
+            return "Quit apps to free memory, then start the machine again."
+        }
         if case .refused(let status, _) = cause {
             return switch status {
             case Self.sharingServiceBusy:
@@ -193,11 +201,17 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
     // The machine runs without its network device.
     case off
     case unchecked(reason: String)
+    // A filtered run in allowlist or blocked, which runs no network/check: its filter would answer the probes
+    // (ADR-0086 decision 14).
+    case restricted(mode: EgressMode)
+    // A direct run whose attachment was taken off for an allowlist, until OSMates restarts it.
+    case detached
 
     // Shown in the window, the library and the warnings of runs.
     public var warns: Bool {
         switch self {
-        case .noAddress, .noDNS, .isolated, .tunnelUnchecked, .lost: true
+        case .noAddress, .noDNS, .isolated, .tunnelUnchecked, .lost, .detached: true
+        case .restricted(let mode): mode == .blocked
         case .connected, .off, .unchecked: false
         }
     }
@@ -214,6 +228,9 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
         case .lost(let reason): "lost: \(reason)"
         case .off: "off: the machine runs without its network device"
         case .unchecked(let reason): "unchecked: \(reason)"
+        case .restricted(.blocked): "blocked: its network access lets nothing out"
+        case .restricted(let mode): "restricted: \(mode.rawValue)"
+        case .detached: "off until OSMates restarts it, which applies its allowlist"
         }
     }
 }
@@ -356,7 +373,7 @@ extension GuestClock: EncodedCases {
 
 extension GuestNetwork: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
-        case connected, noAddress, noDNS, isolated, tunnelUnchecked, lost, off, unchecked
+        case connected, noAddress, noDNS, isolated, tunnelUnchecked, lost, off, unchecked, restricted, detached
     }
 
     public var encodedCase: EncodedCase {
@@ -369,6 +386,8 @@ extension GuestNetwork: EncodedCases {
         case .lost: .lost
         case .off: .off
         case .unchecked: .unchecked
+        case .restricted: .restricted
+        case .detached: .detached
         }
     }
 }

@@ -21,10 +21,13 @@ public struct Suspension: Codable, Hashable, Sendable {
     // What a run on Virtualization.framework played and recorded, which its resume has too whatever the settings say:
     // the framework restores no other sink or source (ADR-0144 point 8).
     public var frameworkSound: FrameworkSound?
+    // The path the run's network took when it was saved, which its resume keeps (ADR-0086 decision 3).
+    public var networkPath: SavedNetworkPath
 
     public init(
         savedAt: Date, hostBuild: String?, bytes: UInt64, flushed: Bool, withoutNetwork: Bool = false,
-        guestTools: Bool? = nil, rosetta: Bool? = nil, frameworkSound: FrameworkSound? = nil
+        guestTools: Bool? = nil, rosetta: Bool? = nil, frameworkSound: FrameworkSound? = nil,
+        networkPath: SavedNetworkPath
     ) {
         // suspension.json keeps whole seconds.
         self.savedAt = Date(timeIntervalSince1970: savedAt.timeIntervalSince1970.rounded(.down))
@@ -35,6 +38,7 @@ public struct Suspension: Codable, Hashable, Sendable {
         self.guestTools = guestTools
         self.rosetta = rosetta
         self.frameworkSound = frameworkSound
+        self.networkPath = networkPath
     }
 
     // "saved 2026-10-26T09:12:40Z, 5.2 GB, its disks flushed"

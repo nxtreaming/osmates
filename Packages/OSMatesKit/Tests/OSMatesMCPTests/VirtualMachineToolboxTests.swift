@@ -51,7 +51,7 @@ import Testing
     // Diagnostics are the person's: no tool gathers them, and vm_logs keeps its sources (ADR-0100 point 16).
     @Test func listsNoDiagnosticsTool() throws {
         let tools = VirtualMachineToolbox.allTools
-        #expect(tools.count == 40)
+        #expect(tools.count == 41)
         for tool in tools {
             for text in [tool.name, tool.title, tool.description] {
                 #expect(!text.lowercased().contains("diagnos"), "\(tool.name)")
@@ -59,7 +59,7 @@ import Testing
         }
         let logs = try #require(tools.first { $0.name == "vm_logs" })
         let sources = logs.inputSchema["properties"]?["source"]?["enum"]?.arrayValue?.compactMap(\.stringValue)
-        #expect(sources == ["console", "worker", "events"])
+        #expect(sources == ["console", "worker", "events", "egress"])
     }
 
     @Test func stopsAMachineOrPowersItOff() async throws {
@@ -978,6 +978,38 @@ import Testing
         #expect(call["error"]?["code"] == -32602, "a tool outside the profile is unknown")
     }
 
+    // vm_run and job_status name the throwaway clone's id, by which vm_logs reads its egress log once it is gone
+    // (ADR-0086).
+    @Test func runNamesItsMachine() async throws {
+        let clone = VirtualMachineID()
+        let jobs = FinishedJobs(
+            result: .run(
+                RunResult(
+                    clone: "alpine-run-1", machine: clone, exit: GuestProcessState(isRunning: false, exitCode: 0),
+                    copiedOut: [])))
+        let toolbox = VirtualMachineToolbox(
+            service: harness.supervisor, jobs: jobs, recognizer: FakeTextRecognizer(),
+            openFile: Harness.openFile, openSource: { HandedSource(try Harness.openFile($0)) })
+
+        let run = await toolbox.call("vm_run", arguments: ["source": "alpine", "argv": ["true"]], context: .init())
+        guard case .result(let ran) = run else {
+            Issue.record("\(run)")
+            return
+        }
+        let status = await toolbox.call(
+            "job_status", arguments: ["job": .string(jobs.id.description)], context: .init())
+        guard case .result(let asked) = status else {
+            Issue.record("\(status)")
+            return
+        }
+        for result in [ran, asked] {
+            #expect(!result.isError)
+            #expect(result.structuredContent?["machine"] == .string(clone.description))
+            let text = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined()
+            #expect(text.contains("Ran in clone alpine-run-1 (\(clone)), which is deleted."), "\(text)")
+        }
+    }
+
     @Test func profilesNest() {
         for tool in VirtualMachineToolbox.allTools.map(\.name) {
             if VirtualMachineToolbox.allows(.readOnly, tool) { #expect(VirtualMachineToolbox.allows(.operator, tool)) }
@@ -1055,4 +1087,30 @@ extension VirtualMachineToolboxTests {
                 + "screen, files and events still works. Wait for controlResumed with vm_events, then take a "
                 + "screenshot before acting again.")
     }
+}
+
+// A job service whose every job has already ended with `result`.
+private struct FinishedJobs: JobService {
+    let id = JobID()
+    let result: JobResult
+
+    func status() -> JobStatus {
+        JobStatus(
+            id: id, kind: .run, summary: "Run true in a clone of alpine", machine: "alpine", state: .succeeded,
+            result: result)
+    }
+
+    func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus { status() }
+
+    func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus { status() }
+
+    func jobOutput(_ id: JobID, stream: GuestOutputStream, at offset: UInt64, length: Int, waiting wait: Duration)
+        async throws -> GuestOutputChunk
+    {
+        GuestOutputChunk(data: Data(), offset: offset, isEnd: true)
+    }
+
+    func cancelJob(_ id: JobID) async throws {}
+
+    func jobs() async throws -> [JobStatus] { [status()] }
 }

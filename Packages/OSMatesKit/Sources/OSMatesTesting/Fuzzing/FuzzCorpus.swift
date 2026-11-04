@@ -42,6 +42,7 @@ public enum FuzzCorpus {
             "desktop-setup-console",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages"],
+        "EgressFuzzTests": ["egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests"],
         "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],
         "PresentationFuzzTests": ["app-links"],
     ]

@@ -1470,7 +1470,8 @@ extension MachineLibrary {
         settings: FakeLibrarySettings = FakeLibrarySettings(), hostLocale: FakeHostLocale = FakeHostLocale(),
         importer: FakeMachineImporter = FakeMachineImporter(),
         exporter: FakeDiskExporter = FakeDiskExporter(),
-        log: @escaping @Sendable (String) -> Void = { _ in }
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        egressFolder: URL? = nil
     ) -> MachineLibrary {
         MachineLibrary(
             store: store, images: images, restoreImages: restoreImages, secrets: secrets, hostNetwork: hostNetwork,
@@ -1479,7 +1480,7 @@ extension MachineLibrary {
             defaultUser: defaultUser,
             sshCommand: FakeSSHKeys.command,
             personSSH: personSSH, macName: macName, hostBuild: hostBuild, appBuild: appBuild, gate: gate,
-            protecting: protecting, log: log)
+            protecting: protecting, log: log, egressFolder: egressFolder)
     }
 }
 

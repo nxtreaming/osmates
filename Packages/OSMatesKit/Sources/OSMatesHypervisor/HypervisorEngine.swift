@@ -241,8 +241,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
         self.serialPortID = serialPortID
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
-        -> any RunningMachine
+    // Every engine run is filtered: its link is a port of the worker's filter (ADR-0086).
+    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
+        async throws -> any RunningMachine
     {
         guard case .firmware(let boot) = spec.boot else {
             throw HypervisorError.unsupported("boot methods other than firmware")

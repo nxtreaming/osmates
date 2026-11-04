@@ -246,7 +246,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
 // resumes, before any lease changes, and End Agent Session still ends the lease (ADR-0064).
 extension VirtualMachineSupervisorLeaseTests {
     func suspend(_ machine: MachineConfiguration) async throws {
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct)
         await world.store.suspend(machine.id, suspension)
         try await supervisor.report(WorkerReport(.suspended, worker: 7, suspension: suspension), for: machine.id)
     }

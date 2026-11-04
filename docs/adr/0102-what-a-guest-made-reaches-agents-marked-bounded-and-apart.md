@@ -47,11 +47,15 @@
   [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md)'s `mode` and `since`
   of `screen_elements`,
   [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)'s
-  `screen_elements`, `element_action` and instructions naming AT-SPI on a Linux desktop, and
+  `screen_elements`, `element_action` and instructions naming AT-SPI on a Linux desktop,
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)'s
-  `vm_import` for three systems with `user` and `other_disks`, and
+  `vm_import` for three systems with `user` and `other_disks`,
   [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md)'s `vm_info`
-  sound sentence for Windows and macOS with `thisRun` (2026-11-03).
+  sound sentence for Windows and macOS with `thisRun`, and
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)'s
+  `vm_egress`, `vm_create`'s `egress`, `vm_clone`'s `egress_mode`, `vm_logs`'s `egress` source and the egress
+  sentences of `vm_logs` and `vm_events`; a refusal's destination, in `egressBlocked` and in the egress status's
+  `lastRefusal`, is a guest field (2026-11-03).
 - Date: 2026-10-28
 - Evidence: `HostTextTests`, `GuestMarkupTests`, `GuestFieldsTests`, `GuestTextTests`, `ServiceErrorTextTests`,
   `IPv6AddressTests`, `TrajectoryBuilderTests` (`marksAFailuresWords`), `VirtualMachineRunnerTests`
@@ -67,10 +71,10 @@
   (`cutsWhatGuestInfoNames`, `cutsAnAgentsErrorMessage`, `cutsAHellosErrorMessage`), `GuestAgentClientNetworkTests`;
   `IntegrationTests.GuestData` on a Debian 13 machine of the library and the Windows suite's `guest-data` step on a
   clone of `winbase-dd8add0`, both through `osmates mcp`. `tools/list` as a 2025-06-18 client gets it, which carries no
-  server version, is 58,062 bytes for the full profile (SHA-256
-  `377aed136ad3cded1f9e9e76b66534ecf48b556ef013bd61b44615bd9fc7a582`), 45,167 for operator
-  (`68c87fd4b64da62dac800b5249d88401f28cafe275931d4fb0efd61f3283deac`) and 15,257 for read-only
-  (`54b4d3567bc1a3ea5e8174c38f3f1e3cc1ff247af0651ed3fff4b117f33cac1f`), the same bytes before and after the hostile
+  server version, is 59,981 bytes for the full profile (SHA-256
+  `fcc72b9b4415a04943ca664c04a016a42fd8820bd8bd02f8b756c98940243961`), 46,554 for operator
+  (`25860d3b9ae5839e534dda7b2b54a425e4ca2ffb99db1620a1edcdc619154d23`) and 15,479 for read-only
+  (`3b205119b2107b705266bee958c6e78c6c03db0d813f42e8784db29a716ea948`), the same bytes before and after the hostile
   guest. `MCPFuzzTests` with the `guest-data` target, whose seven seeds put a result together as the tools do, from a
   program's streams, a file's pages, the clipboard, the screen's lines, guest/info, a log, a spent budget, bytes that
   are not UTF-8 and cut quotes, and read it back as `GuestMarkupScan` and a client do. Its first run stopped on

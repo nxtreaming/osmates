@@ -45,7 +45,7 @@ import Testing
         case .snapshot: .snapshot(snapshot)
         case .reverted: .reverted(RevertResult(status: status, savedBefore: snapshot))
         case .process: .process(exited)
-        case .run: .run(RunResult(clone: "dev-run-1", exit: exited, copiedOut: [transfer]))
+        case .run: .run(RunResult(clone: "dev-run-1", machine: VirtualMachineID(), exit: exited, copiedOut: [transfer]))
         case .transfer: .transfer(transfer)
         case .clipboard: .clipboard(ClipboardFileCopy(paths: [HostileGuest.hostile], bytes: 12))
         case .compaction:

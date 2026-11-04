@@ -11,7 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, rosetta
+        case keepsMacAwake, startsAtLogin, rosetta, egress, restart
         case share(String)
         case newShare
     }
@@ -335,6 +335,98 @@ public final class MachineSettingsModel {
     public func setNetwork(_ choice: NetworkChoice) async {
         guard choice != network else { return }
         await change(.network(choice), field: .network)
+    }
+
+    // MARK: - Network access (ADR-0086)
+
+    // The running machine's from its worker, else the configuration's.
+    public var egress: EgressStatus {
+        info?.egress ?? EgressStatus(policy: configuration?.egressPolicy ?? .open)
+    }
+
+    // A Virtualization.framework machine that runs on the direct path: an allowlist takes its network off until
+    // OSMates restarts it, which the pane asks about first (ADR-0086 decision 6).
+    public func asksBeforeLimiting(to mode: EgressMode) -> Bool {
+        mode == .allowlist && egress.run == .direct && configuration?.engine == .virtualization && isRunning
+    }
+
+    // The words under the mode picker, by the machine's engine, state and path: when a change applies, then on
+    // Virtualization.framework what Allowed Destinations Only costs, before it is chosen too.
+    public var egressFooter: [String] {
+        let name = self.name
+        var lines: [String] = []
+        if egress.slowUntilRestart {
+            lines.append(String(localized: "\(name) gets its full speed back when it restarts."))
+        } else if egress.restartNeeded {
+            lines.append(String(localized: "\(name)’s network is off until OSMates restarts it."))
+        } else if !isRunning, configuration?.egressPolicy != .open {
+            lines.append(String(localized: "Takes effect when \(name) starts."))
+        }
+        if configuration?.engine == .virtualization {
+            lines.append(
+                egress.policy.mode == .allowlist
+                    ? String(localized: "Every packet of \(name) goes through OSMates. \(relayCost)")
+                    : String(
+                        localized:
+                            "With Allowed Destinations Only, every packet of \(name) goes through OSMates. \(relayCost)"
+                    ))
+        }
+        return lines
+    }
+
+    // What the relay costs a Virtualization.framework machine, measured with the filter (ADR-0086 decision 6).
+    public var relayCost: String {
+        String(
+            localized:
+                "Between \(name) and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor."
+        )
+    }
+
+    // The footer offers a restart: to apply a waiting allowlist, or for full speed after Open.
+    public var offersRestart: Bool {
+        isRunning && configuration != nil && (egress.restartNeeded || egress.slowUntilRestart)
+    }
+
+    public func setEgressMode(_ mode: EgressMode) async {
+        guard mode != egress.policy.mode else { return }
+        await change(.egress(.mode(mode)), field: .egress)
+    }
+
+    public func allow(_ rule: EgressRule) async {
+        await change(.egress(.allow([rule])), field: .egress)
+    }
+
+    public func remove(_ rules: [EgressRule]) async {
+        await change(.egress(.remove(rules)), field: .egress)
+    }
+
+    public func setPreset(_ preset: EgressPreset, on: Bool) async {
+        let rule = (try? EgressRule(transport: nil, destination: .preset(preset)))
+        guard let rule else { return }
+        await change(.egress(on ? .allow([rule]) : .remove([rule])), field: .egress)
+    }
+
+    public func usesPreset(_ preset: EgressPreset) -> Bool {
+        egress.policy.rules.contains { $0.preset == preset }
+    }
+
+    // The rules a person wrote, without the presets the switches show.
+    public var egressRules: [EgressRule] {
+        egress.policy.rules.filter { $0.preset == nil }
+    }
+
+    public func restart() async {
+        applying.insert(.restart)
+        defer { applying.remove(.restart) }
+        do {
+            _ = try await service.restartMachine(named: machine.description)
+            errors[.restart] = nil
+            try await reload()
+        } catch let error as ServiceError {
+            errors[.restart] = error
+        } catch {
+            failure = error
+        }
     }
 
     // MARK: - Forwards (ADR-0084)

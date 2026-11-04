@@ -52,7 +52,7 @@ import Testing
     @Test func snapshotsCarryTheProcessor() throws {
         var hardware = Self.hardware
         hardware.processor = .standard
-        let record = SnapshotRecord(name: "warm", includesMemory: true, hardware: hardware)
+        let record = SnapshotRecord(name: "warm", includesMemory: true, hardware: hardware, networkPath: .direct)
         let details = [SnapshotDetails(record: record, reclaimableBytes: nil, hasScreen: false)]
         guard case .snapshots(let decoded) = try roundTrip(DaemonReply.snapshots(details)) else {
             Issue.record("expected snapshots")
