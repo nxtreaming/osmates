@@ -1,0 +1,19 @@
+{
+  "name": "Swift Crypto",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-crypto"},
+  "homepage": "https://github.com/apple/swift-crypto",
+  "source": {
+    "url": "https://github.com/apple/swift-crypto"
+  },
+  "files": {
+    "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE.txt": "b3ddc2ae068e76b3beb71be03c0400f90090f9469aa491bf7b1ac42320af37b8"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-crypto",
+  "license": "Apache-2.0",
+  "licenseComments": "Crypto and _CryptoExtras; the BoringSSL they build is its own component.",
+  "copyright": "Copyright 2019 The SwiftCrypto Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

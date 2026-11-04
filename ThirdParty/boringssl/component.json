@@ -1,0 +1,19 @@
+{
+  "name": "BoringSSL",
+  "supplier": "Organization: Google LLC",
+  "version": {"packageResolved": "swift-crypto"},
+  "homepage": "https://boringssl.googlesource.com/boringssl",
+  "source": {
+    "url": "https://boringssl.googlesource.com/boringssl/+/0226f30467f540a3f62ef48d453f93927da199b6"
+  },
+  "files": {
+    "LICENSE.txt": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f",
+    "LICENSE-fiat.txt": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+  },
+  "purl": "pkg:generic/boringssl@0226f30467f540a3f62ef48d453f93927da199b6",
+  "license": "Apache-2.0",
+  "licenseComments": "swift-crypto's CCryptoBoringSSL, BoringSSL at commit 0226f30467f540a3f62ef48d453f93927da199b6 as its hash.txt names it, which _CryptoExtras builds for swift-certificates' X509; its fiat-crypto files are Apache-2.0 too. The Go license of BoringSSL's TLS test suite covers nothing that is compiled.",
+  "copyright": "Copyright the BoringSSL authors; fiat-crypto Copyright 2015-2020 the fiat-crypto authors",
+  "notices": ["LICENSE.txt", "LICENSE-fiat.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

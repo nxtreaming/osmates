@@ -43,6 +43,10 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", exact: "2.104.0"),
         .package(url: "https://github.com/apple/swift-nio-transport-services.git", exact: "1.28.0"),
+        // X509 pulls swift-crypto's _CryptoExtras, which builds BoringSSL (ADR-0151).
+        .package(url: "https://github.com/apple/swift-certificates.git", exact: "1.9.0"),
+        .package(url: "https://github.com/apple/swift-asn1.git", exact: "1.7.4"),
+        .package(url: "https://github.com/apple/swift-crypto.git", exact: "3.15.1"),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -76,14 +80,18 @@ let package = Package(
         // A recording's video, which the worker hands both engines (ADR-0101 point 13).
         .target(name: "OSMatesVideo", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesReports", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        // SwiftNIO on Network.framework, for osmates-remoted only (ADR-0150).
+        // SwiftNIO on Network.framework and swift-certificates, for osmates-remoted only (ADR-0150, ADR-0151).
         .target(
             name: "OSMatesRemote",
             dependencies: [
                 "OSMatesApplication", "OSMatesDomain",
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOWebSocket", package: "swift-nio"),
                 .product(name: "NIOTransportServices", package: "swift-nio-transport-services"),
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+                .product(name: "Crypto", package: "swift-crypto"),
             ]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
@@ -162,7 +170,13 @@ let package = Package(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesRemoteTests",
-            dependencies: ["OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesPlatform",
+                "OSMatesTesting",
+                .product(name: "NIOEmbedded", package: "swift-nio"),
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+            ]),
         .testTarget(
             name: "OSMatesReportsTests",
             dependencies: ["OSMatesReports", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
