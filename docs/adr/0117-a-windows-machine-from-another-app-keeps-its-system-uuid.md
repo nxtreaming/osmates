@@ -99,7 +99,8 @@
     `aDroppedMachineResumesAnImportAndAnISOIsRefused`, `aGoneCreationForgetsItsSource`). Fuzz targets: `vmdk`,
     `expanding-disk`, `machine-bundle`, `efi-boot-check`.
   - Written, results after the merge: `IntegrationTests.WindowsImport` on clones of the Windows suite's base without
-    the virtio drivers and the agent, one of them run first under QEMU with `-uuid` and swtpm;
+    the virtio drivers and the agent, one of them run first under QEMU with `-uuid` (without a TPM since 2026-11-05:
+    QEMU 11.1.2 under HVF refuses `tpm-tis-device`);
     `IntegrationTests.Library` (`importTakesOneIdentityAndSavesThePreparationDisc`); the host cross-check,
     `ImportCrossCheckTests` on a 4,100 MiB disk, whose split sets have three extents, which converts in the test's
     process through `MachineImportSurveyor.open` and the sparse writer; `ImportChildTests` converts the small fixtures

@@ -41,13 +41,15 @@ extension IntegrationTests.LinuxDesktop {
             && line.y + line.height <= box.y + box.height + slack
     }
 
-    // Every OCR line equal to a listed name lies in that element's box; the names compared.
+    // Every OCR line inside the read window's box that equals a listed name lies in that element's box; the names
+    // compared. Lines outside the window, as the panel's user menu and the taskbar's buttons, name other things.
     func namesInsideTheirBoxes(of name: String, in environment: IntegrationEnvironment) throws -> (Int, [String]) {
         let tree = try environment.elements(of: name).tree
+        guard let window = tree.elements.first?.box else { return (0, []) }
         let lines = try environment.screenLines(of: name)
         var compared = 0
         var outside: [String] = []
-        for line in lines {
+        for line in lines where Self.holds(window, line) {
             let text = Self.words(of: line)
             let named = tree.elements.filter { $0.name == text && $0.box != nil }
             guard !named.isEmpty else { continue }
@@ -118,7 +120,7 @@ extension IntegrationTests.LinuxDesktop {
         let after = try environment.elements(of: name)
         #expect(try element("beta", in: after).states.contains(.selected))
         let again = try environment.act(name, try element("beta", in: after).ref, "select")
-        #expect(again.contains("unchanged"), "\(again)")
+        #expect(again.contains("shows no change"), "\(again)")
         let refused = environment.failure(["vm", "act", name, try element("alpha", in: after).ref, "toggle"])
         #expect(refused?.contains("it takes invoke, select") == true, "\(refused ?? "it toggled")")
         _ = try environment.act(name, try element("alpha", in: after).ref, "invoke")

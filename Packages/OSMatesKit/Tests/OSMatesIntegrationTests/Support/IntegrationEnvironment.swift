@@ -397,7 +397,12 @@ extension IntegrationEnvironment {
         -> (output: String, errors: String)
     {
         let options = (user.map { ["--user", $0] } ?? []) + (renewingHostKey ? ["--renew-host-key"] : [])
-        let arguments = ["ssh", machine] + options + ["--", "-o", "BatchMode=yes", "-n", command]
+        // A guest that reverts or restarts under the session never closes it: keepalives end it within 15 seconds.
+        let arguments =
+            ["ssh", machine] + options + [
+                "--", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-n",
+                command,
+            ]
         let ended = try Self.finished(cli, arguments)
         guard ended.worked else {
             throw CommandFailure(

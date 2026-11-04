@@ -198,8 +198,9 @@ machine, stopped, instead of deleting it, for runs that read it afterwards and t
 `IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
 `OSMATES_WINDOWS_BASE` names, with BitLocker protecting C: and the virtio drivers and the agent removed, deletes the
 clone before its import and the import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder,
-and with `OSMATES_IMPORT_QEMU=1` a `config.plist` bundle that Homebrew's QEMU and `swtpm` run first. It needs
-Homebrew's `qemu-img` 11 and about 60 GB free
+and with `OSMATES_IMPORT_QEMU=1` a `config.plist` bundle that Homebrew's QEMU runs first, without a TPM, which QEMU
+11.1.2 under HVF refuses. It needs Homebrew's `qemu-img` 11 and about 73 GB free, as the clone with BitLocker on holds
+13 GB of its own (group run 10)
 ([ADR-0117](docs/adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
 FX-20's probe runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
 make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached

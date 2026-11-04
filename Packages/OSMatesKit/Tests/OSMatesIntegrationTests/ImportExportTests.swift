@@ -414,7 +414,8 @@ extension IntegrationTests {
             #expect(FileManager.default.fileExists(atPath: file.path))
             kill(export.processIdentifier, SIGINT)
             #expect(try await environment.eventually(timeout: .seconds(60)) { !export.isRunning })
-            #expect(export.terminationStatus == 130)
+            // The CLI ends an interrupted command by its signal, which a shell shows as 130.
+            #expect(export.terminationReason == .uncaughtSignal && export.terminationStatus == SIGINT)
             #expect(try await environment.eventually(timeout: .seconds(60)) { try exportJob()?.state == .cancelled })
             #expect(!FileManager.default.fileExists(atPath: file.path))
         }
