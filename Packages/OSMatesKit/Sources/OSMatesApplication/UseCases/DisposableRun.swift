@@ -199,7 +199,8 @@ public struct DisposableRun: Sendable {
     // A Windows clone sets up its new devices, and may restart, while its agent answers and before any login screen
     // shows. The wait counts only the time the guest writes nothing to its disks and its session stays as it was, up
     // to `startTimeout`, and 10 minutes in all (ADR-0071). A Linux desktop's account has no password: its login screen
-    // waits for the autologin, and one that stays is refused (ADR-0136).
+    // waits for the autologin, and one that stays is refused (ADR-0136). A Linux clone with a display waits for a
+    // session with a user, through answers early in its boot that are not graphical yet.
     private func settledSession(of clone: MachineConfiguration, source: String) async throws -> GuestSessionState {
         let started = SuspendingClock.now
         var counted = Duration.zero
@@ -208,11 +209,13 @@ public struct DisposableRun: Sendable {
         var reason = "it showed no login screen"
         var silence: GuestSilence?
         let waitsForAutologin = clone.operatingSystem == .linux
+        let waitsForDesktop = waitsForAutologin && clone.display != nil
         while true {
             var changed = false
             do {
                 let session = try await service.sessionState(of: clone.id)
-                if !session.isGraphical || session.user != nil { return session }
+                if session.user != nil { return session }
+                if !session.isGraphical, !waitsForDesktop { return session }
                 if session.showsLoginScreen, !waitsForAutologin { return session }
                 changed = previous.map { $0 != session } ?? false
                 previous = session
@@ -238,6 +241,10 @@ public struct DisposableRun: Sendable {
                     throw ServiceError.controlFailed(
                         "\(source) shows its login screen and its account has no password; a Linux desktop signs in by "
                             + "itself only when it starts.")
+                }
+                if waitsForDesktop, previous?.isGraphical == false {
+                    throw ServiceError.controlFailed(
+                        "\(source) has no desktop: its guest reports no graphical session.")
                 }
                 throw ServiceError.controlFailed(
                     "\(clone.name) did not settle for a program on the desktop: \(reason)."

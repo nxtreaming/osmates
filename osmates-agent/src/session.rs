@@ -135,6 +135,10 @@ pub fn read() -> Result<State, RpcError> {
                 "-p",
                 "Type",
                 "-p",
+                "State",
+                "-p",
+                "Remote",
+                "-p",
                 "LockedHint",
             ],
             deadline,
@@ -149,8 +153,9 @@ pub fn read() -> Result<State, RpcError> {
 }
 
 // A guest whose display manager is enabled is graphical from the agent's first answer: a login screen until its
-// greeter or autologin's session is active (ADR-0136).
-#[cfg(any(target_os = "linux", test))]
+// greeter or autologin's session is active (ADR-0136). logind makes a session seat0's active one while it still opens,
+// before the user's manager has started: its user is named once desktop programs can run as them.
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn linux_state(properties: &str, display_manager: bool) -> State {
     let property = |name: &str| {
         properties
@@ -159,9 +164,10 @@ fn linux_state(properties: &str, display_manager: bool) -> State {
     };
     let session_graphical = matches!(property("Type"), Some("x11" | "wayland" | "mir"));
     let graphical = session_graphical || display_manager;
-    let user = property("Name")
-        .filter(|_| session_graphical && property("Class") == Some("user"))
-        .map(str::to_string);
+    let user = match crate::desktop::at_screen_of(properties) {
+        crate::desktop::AtScreen::User(screen) => Some(screen.user),
+        _ => None,
+    };
     let locked = match property("LockedHint") {
         Some("yes") if user.is_some() => Some(true),
         Some("no") if user.is_some() => Some(false),
@@ -714,15 +720,22 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn graphical_while_a_display_manager_is_enabled() {
         let console = linux_state("", false);
         assert!(!console.graphical && !console.login_screen);
         let booting = linux_state("", true);
         assert!(booting.graphical && booting.login_screen && booting.user.is_none());
-        let greeter = linux_state("Name=lightdm\nClass=greeter\nType=x11\n", true);
+        let greeter = linux_state(
+            "Name=lightdm\nClass=greeter\nType=x11\nState=active\n",
+            true,
+        );
         assert!(greeter.graphical && greeter.login_screen && greeter.user.is_none());
-        let signed_in = linux_state("Name=dat\nClass=user\nType=x11\nLockedHint=no\n", true);
+        let signed_in = linux_state(
+            "Name=dat\nClass=user\nType=x11\nState=active\nRemote=no\nLockedHint=no\n",
+            true,
+        );
         assert_eq!(
             (
                 signed_in.user.as_deref(),
@@ -731,8 +744,30 @@ mod tests {
             ),
             (Some("dat"), false, Some(false))
         );
-        let tty = linux_state("Name=dat\nClass=user\nType=tty\n", true);
+        let tty = linux_state("Name=dat\nClass=user\nType=tty\nState=active\n", true);
         assert!(tty.graphical && tty.login_screen && tty.user.is_none());
+    }
+
+    // The autologin's session is seat0's active one from its start, and desktop programs run as its user only once
+    // it is active (run 10's `osmates run --desktop`).
+    #[cfg(unix)]
+    #[test]
+    fn a_session_that_still_opens_names_no_user() {
+        for state in ["opening", "online", "closing"] {
+            let session = linux_state(
+                &format!(
+                    "Name=dat\nClass=user\nType=x11\nState={state}\nRemote=no\nLockedHint=no\n"
+                ),
+                true,
+            );
+            assert!(session.graphical && session.login_screen, "{state}");
+            assert_eq!((session.user, session.locked), (None, None), "{state}");
+        }
+        let remote = linux_state(
+            "Name=dat\nClass=user\nType=x11\nState=active\nRemote=yes\n",
+            true,
+        );
+        assert!(remote.user.is_none() && remote.login_screen);
     }
 
     #[test]
