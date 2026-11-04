@@ -8774,6 +8774,298 @@
         "superCommands": [
           "osmates"
         ]
+      },
+      {
+        "abstract": "Serve OSMates' MCP tools over HTTP on this Mac, with tokens you make for its clients.",
+        "arguments": [],
+        "commandName": "remote",
+        "defaultSubcommand": "status",
+        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. Local is off until you turn it on.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Say whether Local is on, where clients connect and how many use it.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "status",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "Turn MCP over HTTP on this Mac on or off.",
+            "arguments": [
+              {
+                "abstract": "What to turn on or off: local.",
+                "allValues": [
+                  "local"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "local"
+                    ]
+                  }
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "part"
+              },
+              {
+                "abstract": "on or off.",
+                "allValues": [
+                  "on",
+                  "off"
+                ],
+                "completionKind": {
+                  "list": {
+                    "values": [
+                      "on",
+                      "off"
+                    ]
+                  }
+                },
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "state"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "set",
+            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "List the tokens you made, never their secrets.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "tokens",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "Make or revoke a token for an MCP client.",
+            "arguments": [],
+            "commandName": "token",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Make a token for an MCP client on this Mac, and print it once.",
+                "arguments": [
+                  {
+                    "abstract": "A name you know the client by, shown when it asks and in the trail.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "name"
+                  },
+                  {
+                    "abstract": "The tools its sessions may list and call: read-only, operator or full.",
+                    "allValues": [
+                      "read-only",
+                      "operator",
+                      "full"
+                    ],
+                    "defaultValue": "operator",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "profile"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "profile"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "profile"
+                  },
+                  {
+                    "abstract": "Days until it expires, 1 to 365; without it, it lasts until revoked.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "days"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "days"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "days"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "create",
+                "discussion": "The token is shown this once: OSMates keeps only its SHA-256. Give it to the client as `Authorization: Bearer <token>`. Its sessions list and may use the tools of --profile, and the client asks you before it uses a machine, as `osmates mcp`'s clients do. A token works on this Mac only.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "token"
+                ]
+              },
+              {
+                "abstract": "Revoke a token; its clients' sessions end at once, with their leases.",
+                "arguments": [
+                  {
+                    "abstract": "The token's name or id.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "token"
+                  }
+                ],
+                "commandName": "revoke",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "token"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "List the sessions of MCP clients over HTTP.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "connections",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
       }
     ]
   },

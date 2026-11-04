@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "RemoteConnection": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "attached": {
+          "type": "boolean"
+        },
+        "era": {
+          "$ref": "#/$defs/RemoteEra"
+        },
+        "reportedName": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "token": {
+          "$ref": "#/$defs/RemoteTokenID"
+        },
+        "tokenName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "attached",
+        "era",
+        "session",
+        "startedAt",
+        "token",
+        "tokenName"
+      ],
+      "type": "object"
+    },
+    "RemoteEra": {
+      "enum": [
+        "modern",
+        "legacy"
+      ],
+      "type": "string"
+    },
+    "RemoteTokenID": {
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/connections.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/RemoteConnection"
+  },
+  "type": "array"
+}
