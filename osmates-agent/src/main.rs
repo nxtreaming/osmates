@@ -22,6 +22,7 @@ mod keyboard;
 #[cfg(unix)]
 mod local_folder;
 mod locale;
+mod logon;
 mod network;
 mod power;
 #[cfg(windows)]
@@ -205,10 +206,11 @@ fn local_sockets() {
 
 // `install` puts the agent in Program Files and starts it as a service, which runs it with `service`; `display`
 // makes the virtio GPU's display the only one, at the scale `--scale` gives, 1 or 2; the service runs `session <pipe>`
-// in the user's session for a desktop program and the display, and `session <pipe> resident` for the clipboard and
-// the accessibility tree; the host runs `archive` on the desktop for the clipboard's files and for a workspace's copy,
-// and `workspace` for its changes; programs run `host` to ask OSMates for the machine's snapshots, reverts and restarts
-// (ADR-0131). Without an argument it serves from the console.
+// in the user's session for a desktop program and the display, `session <pipe> resident` for the clipboard and
+// the accessibility tree, and `session <pipe> logon` as LocalSystem on the Winlogon desktop for what has the login
+// screen's keyboard (ADR-0145); the host runs `archive` on the desktop for the clipboard's files and for a workspace's
+// copy, and `workspace` for its changes; programs run `host` to ask OSMates for the machine's snapshots, reverts and
+// restarts (ADR-0131). Without an argument it serves from the console.
 #[cfg(windows)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -228,11 +230,11 @@ fn main() -> ExitCode {
         ["workspace", rest @ ..] => workspace::run(rest),
         ["host", rest @ ..] => return host::command::run(rest),
         ["service"] => service::dispatch(),
-        ["session", pipe, mode @ ..] if mode.is_empty() || mode == ["resident"] => {
-            let served = if mode.is_empty() {
-                helper::serve(pipe)
-            } else {
-                helper::serve_resident(pipe)
+        ["session", pipe, mode @ ..] if matches!(mode, [] | ["resident"] | ["logon"]) => {
+            let served = match mode {
+                [] => helper::serve(pipe),
+                ["resident"] => helper::serve_resident(pipe),
+                _ => helper::serve_logon(pipe),
             };
             // The agent reads why the helper stopped from its exit code.
             match served {
@@ -243,7 +245,7 @@ fn main() -> ExitCode {
         [] => serial::run(update::this_agent()),
         _ => {
             eprintln!(
-                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident] | archive ... | workspace changes <root> | host <status | list | snapshot | revert | restart>]"
+                "usage: osmates-agent [install | service | display [--scale 1|2] | session <pipe> [resident | logon] | archive ... | workspace changes <root> | host <status | list | snapshot | revert | restart>]"
             );
             return ExitCode::from(64);
         }

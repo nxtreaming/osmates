@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_TIMEOUT, HWND, RECT, S_OK};
 use windows::Win32::System::Com::{
@@ -377,6 +377,16 @@ impl Uia {
     fn cached(&mut self, element: IUIAutomationElement) -> (IUIAutomationElement, Props<Detail>) {
         let props = uia::props(&raw(&element));
         (element, props)
+    }
+
+    // The focused element's cached properties alone, for the login screen's helper (ADR-0145).
+    pub(crate) fn focused(&mut self) -> Result<Option<Props<Detail>>, Fault> {
+        self.set_deadline(Instant::now() + Duration::from_millis(FOCUS_MS));
+        self.arm_within(FOCUS_MS)?;
+        // SAFETY: the client and the cache request are valid.
+        let focused =
+            optional(unsafe { self.automation.GetFocusedElementBuildCache(&self.cache) })?;
+        Ok(focused.map(|element| self.cached(element).1))
     }
 
     fn top_level(

@@ -366,6 +366,24 @@ fn running_in<const N: usize>(programs: [&str; N], session: u32) -> io::Result<[
     Ok(found)
 }
 
+#[cfg(windows)]
+pub fn pids_of(program: &str, session: u32) -> io::Result<Vec<u32>> {
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let mut pids = Vec::new();
+    processes(|process, name| {
+        let mut process_session = 0;
+        // SAFETY: `process_session` is valid for the call.
+        if name.eq_ignore_ascii_case(program)
+            && unsafe { ProcessIdToSessionId(process, &mut process_session) } != 0
+            && process_session == session
+        {
+            pids.push(process);
+        }
+        std::ops::ControlFlow::Continue(())
+    })?;
+    Ok(pids)
+}
+
 // Every process's executable name, also of those that cannot be opened, such as dwm.exe.
 #[cfg(windows)]
 pub fn process_names() -> io::Result<std::collections::HashMap<u32, String>> {
@@ -671,6 +689,12 @@ mod tests {
         );
         assert_eq!(running_in([name.as_str()], session).unwrap(), [true]);
         assert_eq!(running_in([name.as_str()], session + 1).unwrap(), [false]);
+        assert!(
+            pids_of(&name, session)
+                .unwrap()
+                .contains(&std::process::id())
+        );
+        assert!(pids_of(&name, session + 1).unwrap().is_empty());
     }
 
     #[test]

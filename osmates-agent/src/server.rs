@@ -13,7 +13,7 @@ use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
     accessibility, clipboard, clock, disks, display, dragdrop, files, grow, host, info, keyboard,
-    locale, network, power, rosetta, session, share, usb,
+    locale, logon, network, power, rosetta, session, share, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -35,6 +35,7 @@ const METHODS: &[&str] = &[
     "guest/info",
     "network/check",
     "session/state",
+    "login/focus",
     "clipboard/watch",
     "clipboard/read",
     "clipboard/write",
@@ -285,6 +286,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "guest/info" => no_params(params).and_then(|()| answer(info::read())),
         "network/check" => answer(network::check(serde_json::from_value(params)?)),
         "session/state" => no_params(params).and_then(|()| answer(session::read())),
+        "login/focus" => answer(logon::focus(serde_json::from_value(params)?)),
         "clipboard/watch" => answer(clipboard::watch(serde_json::from_value(params)?)),
         "clipboard/read" => answer_with(clipboard::read(serde_json::from_value(params)?)),
         "clipboard/write" => done(clipboard::write(
@@ -467,10 +469,11 @@ mod tests {
             "rosetta/register",
             "locale/get",
             "locale/set",
+            "login/focus",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
-        assert_eq!(METHODS.len(), 42);
+        assert_eq!(METHODS.len(), 43);
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -508,6 +511,7 @@ mod tests {
             ("guest/info", json!({})),
             ("network/check", json!({ "targets": "all" })),
             ("session/state", json!({})),
+            ("login/focus", json!({ "waitMs": "soon" })),
             ("clipboard/watch", json!({ "after": "now" })),
             ("clipboard/read", json!({ "part": 1 })),
             ("clipboard/write", json!({ "stage": "next" })),
