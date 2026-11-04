@@ -65,6 +65,33 @@ extension FileMachineStoreTests {
         #expect(exists(saving))
     }
 
+    // ADR-0152: Virtualization.framework's clones of discs that a worker left, unless a worker holds the bundle.
+    @Test func movesALeftoverDiscsFolderToTheTrash() async throws {
+        let bundle = try await store.create(configuration(), rootDiskFrom: baseImage, seed: seed)
+        let discs = try folder(bundle.discs)
+
+        let worker = try LockHolder(bundle.workerLock)
+        await store.reclaim(leftBefore: try await startedAfter())
+        #expect(exists(discs), "a running machine's")
+        worker.stop()
+
+        await store.reclaim(leftBefore: try await startedAfter())
+        #expect(!exists(discs))
+    }
+
+    @Test func aCloneAndASnapshotCopyNoDiscs() async throws {
+        let configuration = configuration()
+        let bundle = try await store.create(configuration, rootDiskFrom: baseImage, seed: seed)
+        _ = try folder(bundle.discs)
+        let snapshot = try await snapshot("with discs", of: configuration)
+        #expect(!exists(store.bundle(for: configuration.id).snapshot(snapshot.id).url.appending(path: "discs")))
+        var copy = configuration
+        copy.id = VirtualMachineID()
+        copy.name = "copy"
+        let clone = try await store.clone(copy, from: configuration.id, files: nil, seed: seed, outOfBackups: false)
+        #expect(!exists(clone.discs))
+    }
+
     // A creation cut by a restart waits, interrupted, for Resume or Delete (ADR-0063).
     @Test func keepsACreationsStagingBundle() async throws {
         let creation = creation()

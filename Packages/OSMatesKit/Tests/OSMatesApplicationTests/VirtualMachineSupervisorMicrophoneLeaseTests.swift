@@ -132,6 +132,7 @@ extension VirtualMachineSupervisorLeaseTests {
         var warm = SnapshotRecord(
             name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac.hardware, networkPath: .direct)
         warm.frameworkSound = FrameworkSound(plays: true, records: true, source: true)
+        warm.discController = true
         try await world.store.commitSnapshot(warm, screen: nil, of: mac.id)
         await world.store.holdReverts()
         let revert = Task { try await supervisor.revert("mac", to: "warm") }

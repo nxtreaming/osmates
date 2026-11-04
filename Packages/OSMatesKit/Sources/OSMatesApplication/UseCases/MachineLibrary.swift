@@ -59,6 +59,8 @@ public actor MachineLibrary {
     private let log: @Sendable (String) -> Void
     // Where each machine's egress log goes, by its identifier, which outlives the machine (ADR-0086).
     public nonisolated let egressFolder: URL?
+    // Where a spec file's machine's disc clones go, by its identifier, in OSMates' caches (ADR-0152).
+    private let specFileDiscClones: URL
 
     public init(
         store: any MachineStore,
@@ -84,9 +86,11 @@ public actor MachineLibrary {
         protecting: [URL] = [],
         roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun },
         log: @escaping @Sendable (String) -> Void = { _ in },
-        egressFolder: URL? = nil
+        egressFolder: URL? = nil,
+        discClones: URL
     ) {
         self.egressFolder = egressFolder
+        specFileDiscClones = discClones
         self.roomToRun = roomToRun
         self.log = log
         self.gate = gate
@@ -647,6 +651,8 @@ public actor MachineLibrary {
             MacOSBoot(
                 hardwareModel: bundle.hardwareModel, auxiliaryStorage: bundle.auxiliaryStorage, restoreImage: file))
         install.network = nil
+        // The installer's configuration has no USB controller (ADR-0152).
+        install.discDrives = nil
         return (creation, machine, install)
     }
 
@@ -658,6 +664,7 @@ public actor MachineLibrary {
         }
         var spec = machine.spec(in: store.stagingBundle(for: creation.id))
         spec.suspension = nil
+        spec.discDrives = nil
         spec.provisioning = GuestProvisioning(
             fullName: machine.account.user, user: machine.account.user, password: password,
             enablesRemoteLogin: machine.account.enablesRemoteLogin, locale: creation.macOSLocale)
@@ -686,7 +693,8 @@ public actor MachineLibrary {
     }
 
     // A Windows machine in its staging bundle beside the installation media it copied, and the spec that runs Setup:
-    // the answer disc, which boots it, in the first drive, and the media in the second.
+    // the answer disc, which boots it, in the first drive, port 4, and the media in the second, both OSMates' own
+    // (ADR-0152).
     public func stageWindows(_ creation: MachineCreation) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
@@ -735,7 +743,10 @@ public actor MachineLibrary {
         }
         var install = machine.spec(in: bundle)
         install.suspension = nil
-        install.disks += [.opticalDisc(bundle.answerFile), .opticalDisc(bundle.installationMedia)]
+        install.discDrives = [
+            DiscDrive(disc: bundle.answerFile, isRequired: true),
+            DiscDrive(disc: bundle.installationMedia, isRequired: true),
+        ]
         // Setup installs what the media holds, and asks for no account of Microsoft's, without a network.
         install.network = nil
         return (creation, machine, install)
@@ -1485,9 +1496,11 @@ public actor MachineLibrary {
     }
 
     // OSMates' own folders, which no share may hold or be inside: the machines' disks, the images new machines start
-    // from (ADR-0043), OSMates' ssh_config (ADR-0056) and its Application Support and Caches folders (ADR-0098).
+    // from (ADR-0043), OSMates' ssh_config (ADR-0056), the disc clones of spec files' machines (ADR-0152) and its
+    // Application Support and Caches folders (ADR-0098).
     public nonisolated var protectedFolders: [URL] {
-        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent()] + protecting
+        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones]
+            + protecting
     }
 
     public nonisolated func checkShares(_ shares: [SharedFolder]) throws {
@@ -1496,6 +1509,33 @@ public actor MachineLibrary {
         } catch let error as SharedFolderError {
             throw ServiceError.invalidShare(error.description)
         }
+    }
+
+    // A shut-down machine's disc, by its path alone: osmatesd opens nothing, so macOS asks nothing; the next start's
+    // worker opens and checks the file itself (ADR-0152).
+    public nonisolated func checkDisc(_ disc: URL) throws {
+        do {
+            try DiscDrive.check(disc)
+        } catch {
+            throw ServiceError.invalidSpecification(error.description)
+        }
+        if protectedFolders.contains(where: { SharedFolder.overlap(disc, $0) }) {
+            throw ServiceError.discUnavailable(disc: DiscFile.name(of: disc), reason: .protected)
+        }
+    }
+
+    // Not beside the disc, where a share of its volume lets the guest swap the clone before Virtualization.framework
+    // opens it: the bundle's `discs`, else a spec file's machine's own folder in OSMates' caches (ADR-0152).
+    public nonisolated func discClones(of id: VirtualMachineID, lock: URL?) -> URL {
+        guard let lock else { return specFileDiscClones.appending(path: id.description, directoryHint: .isDirectory) }
+        return MachineBundle(url: lock.deletingLastPathComponent()).discs
+    }
+
+    // OSMates' own discs of a machine, in its bundle or its creation's: the installation's answer disc and media and
+    // the guest tools disc, which a required drive opens inside the library (ADR-0152).
+    public nonisolated func ownDiscs(of id: VirtualMachineID) -> [URL] {
+        let staging = store.stagingBundle(for: id)
+        return [staging.answerFile, staging.installationMedia, staging.agentDisc, store.bundle(for: id).agentDisc]
     }
 
     public nonisolated func bundle(of machine: MachineConfiguration) -> MachineBundle {
@@ -1587,7 +1627,8 @@ public actor MachineLibrary {
     // A clone of `source`, from `files` when they hold a snapshot of it. It keeps the source's system, account,
     // password, shares and processor (ADR-0096), and gets a new identity: identifier, name, MAC address and machine
     // identifier. A clone of `snapshot` has the snapshot's disk size and the growth its guest had yet to make then
-    // (ADR-0088).
+    // (ADR-0088). It keeps the disc, a memory snapshot's own, unless `keepsDisc` is false or an agent makes it
+    // (ADR-0152).
     // `staging` writes `files` from a running source, which it holds, so it runs once the clone is checked and its name
     // held (ADR-0053).
     public func clone(
@@ -1596,7 +1637,7 @@ public actor MachineLibrary {
         owner: MachineOwner?, ownedByRun: Bool = false, clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        egress: EgressPolicy? = nil, staging: (@Sendable () async throws -> Void)? = nil
+        egress: EgressPolicy? = nil, keepsDisc: Bool = true, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         // A Linux clone's seed carries the bundle's guest agent.
         if source.operatingSystem == .linux {
@@ -1648,6 +1689,12 @@ public actor MachineLibrary {
             // The guest's drivers are the snapshot's (ADR-0114).
             clone.windowsDrivers = snapshot.windowsDrivers
             clone.windowsDriversUndone = nil
+            if snapshot.includesMemory {
+                clone.disc = snapshot.disc
+            }
+        }
+        if !keepsDisc || creator != nil {
+            clone.disc = nil
         }
         // A clone of a snapshot holds the state the snapshot keeps, as after a revert (ADR-0094).
         clone.lastBuild = isEphemeral ? nil : (snapshot == nil ? source.lastBuild : appBuild)
@@ -1993,8 +2040,10 @@ public actor MachineLibrary {
             throw ServiceError.noSuchMachine(machine.name)
         }
         let recorded = current
+        // The disc goes back with the drive its memory holds (ADR-0152).
         if snapshot.includesMemory {
             current.hardware = snapshot.hardware
+            current.disc = snapshot.disc
         }
         current.diskSize = snapshot.hardware.diskSize
         current.partitionGrowth = snapshot.partitionGrowth

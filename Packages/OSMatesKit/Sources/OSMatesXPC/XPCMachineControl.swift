@@ -123,6 +123,10 @@ struct XPCMachineControl: MachineControl {
         try await send(.shares) { if case .shares(let statuses) = $0 { statuses } else { nil } }
     }
 
+    func discDrives() async throws -> [DiscDrive] {
+        try await send(.discDrives) { if case .discDrives(let drives) = $0 { drives } else { nil } }
+    }
+
     // The worker's nil is an answer: the machine cannot tell.
     func activity() async throws -> MachineActivity? {
         try await send(.activity) { reply -> MachineActivity?? in

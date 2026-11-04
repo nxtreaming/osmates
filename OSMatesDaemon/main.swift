@@ -189,7 +189,8 @@ let library = MachineLibrary(
     ],
     roomToRun: roomToRun,
     log: { logger.notice("\($0, privacy: .public)") },
-    egressFolder: egressFolder
+    egressFolder: egressFolder,
+    discClones: URL.cachesDirectory.appending(path: "OSMates/Discs", directoryHint: .isDirectory)
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()

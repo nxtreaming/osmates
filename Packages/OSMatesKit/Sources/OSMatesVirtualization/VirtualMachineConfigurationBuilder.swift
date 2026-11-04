@@ -8,15 +8,17 @@ struct VirtualMachineConfigurationBuilder {
     var rosettaShare: () throws -> VZDirectoryShare = { try VZLinuxRosettaDirectoryShare() }
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
-    // A test's control row attaches the disks with `diskCaching`; nil caches them (FX-20).
+    // A test's control row attaches the disks with `diskCaching`; nil caches them (FX-20). `discs` are the clones of
+    // the discs a cold start puts in its drives, by drive from 0 (ADR-0152).
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle?,
-        diskCaching: VZDiskImageCachingMode? = nil
+        diskCaching: VZDiskImageCachingMode? = nil,
+        discs: [Int: URL] = [:]
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = try assemble(
-            for: spec, networkAttachment: networkAttachment, console: console, diskCaching: diskCaching)
+            for: spec, networkAttachment: networkAttachment, console: console, diskCaching: diskCaching, discs: discs)
         do {
             try configuration.validate()
         } catch {
@@ -30,7 +32,8 @@ struct VirtualMachineConfigurationBuilder {
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle? = nil,
-        diskCaching: VZDiskImageCachingMode? = nil
+        diskCaching: VZDiskImageCachingMode? = nil,
+        discs: [Int: URL] = [:]
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = VZVirtualMachineConfiguration()
         configuration.label = spec.name
@@ -57,6 +60,7 @@ struct VirtualMachineConfigurationBuilder {
             throw VirtualizationError.configurationRejected("firmware machines run on the Hypervisor engine")
         }
         configuration.storageDevices = try spec.disks.map { try makeDisk($0, caching: diskCaching ?? .cached) }
+        configuration.usbControllers = try usbControllers(for: spec, discs: discs)
 
         if let network = spec.network, let networkAttachment {
             guard let macAddress = VZMACAddress(string: network.macAddress.description) else {
@@ -104,14 +108,50 @@ struct VirtualMachineConfigurationBuilder {
         return configuration
     }
 
-    // The framework puts any USB device on a USB controller of its own, and fails to restore, with "invalid argument",
-    // the saved memory of a Linux guest that left that controller without a driver (ADR-0079).
+    // A run that takes discs has the xHCI controller its discs go on, NW-07's passthrough devices later. A cold start's
+    // discs are in it; a restore's has none, which loads every save, and the machine attaches them before the guest
+    // runs: the framework refuses a saved device in the configuration once a run detached one (ADR-0152, probe V1).
+    func usbControllers(for spec: VirtualMachineSpec, discs: [Int: URL]) throws -> [VZUSBControllerConfiguration] {
+        guard spec.takesDiscsWhileRunning else { return [] }
+        let controller = VZXHCIControllerConfiguration()
+        if spec.savedState == nil {
+            controller.usbDevices = try discs.sorted { $0.key < $1.key }.map { index, clone in
+                try Self.discDevice(clone, uuid: Self.discUUID(of: spec.id, drive: index))
+            }
+        }
+        return [controller]
+    }
+
+    // Each drive's device keeps its UUID from run to run, named after the machine as the engine names its devices.
+    static func discUUID(of machine: VirtualMachineID, drive index: Int) -> UUID {
+        MachineIdentity(machine: machine).uuid(of: "optical/\(index)")
+    }
+
+    // The one way a disc reaches the framework, at a start and while the machine runs: read-only, cached and synchronized
+    // in full, as read-only disks are since FX-20.
+    static func discAttachment(_ clone: URL) throws -> VZDiskImageStorageDeviceAttachment {
+        do {
+            return try VZDiskImageStorageDeviceAttachment(
+                url: clone, readOnly: true, cachingMode: .cached, synchronizationMode: .full)
+        } catch {
+            throw VirtualizationError.diskUnavailable(clone.path, error.localizedDescription)
+        }
+    }
+
+    static func discDevice(_ clone: URL, uuid: UUID) throws -> VZUSBMassStorageDeviceConfiguration {
+        let device = VZUSBMassStorageDeviceConfiguration(attachment: try discAttachment(clone))
+        device.uuid = uuid
+        return device
+    }
+
+    // The framework puts a USB keyboard or pointer on a USB controller of its own, and fails to restore, with "invalid
+    // argument", the saved memory of a Linux guest that left a controller without a driver (ADR-0079), the discs' one
+    // too (ADR-0152).
     static func savedMemoryNeedsUSBDriver(_ configuration: VZVirtualMachineConfiguration) -> Bool {
         guard configuration.platform is VZGenericPlatformConfiguration else { return false }
         return !configuration.usbControllers.isEmpty
             || configuration.keyboards.contains { $0 is VZUSBKeyboardConfiguration }
             || configuration.pointingDevices.contains { $0 is VZUSBScreenCoordinatePointingDeviceConfiguration }
-            || configuration.storageDevices.contains { $0 is VZUSBMassStorageDeviceConfiguration }
     }
 
     // A macOS guest's tools, while its agent has yet to answer (ADR-0093 point 13), the shares' device, whose shares
@@ -269,13 +309,11 @@ struct VirtualMachineConfigurationBuilder {
         do {
             let attachment = try VZDiskImageStorageDeviceAttachment(
                 url: disk.image, readOnly: disk.readOnly, cachingMode: caching, synchronizationMode: .full)
-            switch disk.media {
             // An imported Linux machine's disks stay on NVMe when they were there (ADR-0147 point 2).
-            case .disk where disk.bus == .nvme: return VZNVMExpressControllerDeviceConfiguration(attachment: attachment)
-            case .disk: return VZVirtioBlockDeviceConfiguration(attachment: attachment)
-            // Virtualization has no optical drive; an installer's image goes on a USB disk, as Apple's samples do.
-            case .opticalDisc: return VZUSBMassStorageDeviceConfiguration(attachment: attachment)
+            if disk.bus == .nvme {
+                return VZNVMExpressControllerDeviceConfiguration(attachment: attachment)
             }
+            return VZVirtioBlockDeviceConfiguration(attachment: attachment)
         } catch {
             throw VirtualizationError.diskUnavailable(disk.image.path, error.localizedDescription)
         }

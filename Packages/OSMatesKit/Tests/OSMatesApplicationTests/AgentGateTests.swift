@@ -669,6 +669,25 @@ import Testing
         #expect(try await world.library.machine(named: machine.name).rosetta == nil)
     }
 
+    // A disc is the person's: no tool and no session changes it (ADR-0152).
+    @Test func refusesDiscChanges() async throws {
+        let machine = try await world.machine()
+        try await world.grant(Set(AgentScope.allCases), on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+
+        for change: DiscChange in [
+            .insert(URL(filePath: "/Users/dat/osmdisc1.iso"), drive: 1, force: false), .eject(drive: 1, force: true),
+        ] {
+            do {
+                _ = try await gate.change(.disc(change), of: machine.name)
+                Issue.record("An agent's session changed a disc.")
+            } catch ServiceError.notPermitted(let denial) {
+                #expect(denial.reason == .personOnly)
+            }
+        }
+        #expect(try await world.library.machine(named: machine.name).disc == nil)
+    }
+
     // Widening is the person's, whatever the session holds (ADR-0086 decision 13).
     @Test func aWideningIsPersonOnly() async throws {
         let machine = try await world.machine()

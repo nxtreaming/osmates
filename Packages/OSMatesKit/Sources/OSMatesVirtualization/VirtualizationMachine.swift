@@ -77,6 +77,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private var microphoneWatch: Task<Void, Never>?
     // From the framework's check of the configuration, before any save (ADR-0064).
     let memorySaving: MemorySaving
+    // The discs in the run's drives, on its xHCI controller (ADR-0152).
+    private var drives: FrameworkDrives
 
     // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
     // reserve's base (ADR-0073). The console's pipe is read into its log.
@@ -96,8 +98,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs)? = nil,
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
-        sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil
+        sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
+        drives: FrameworkDrives
     ) throws {
+        self.drives = drives
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
         self.sound = sound?.state
@@ -116,6 +120,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
         self.events = events
         self.eventContinuation = eventContinuation
+        for unavailable in drives.unavailable {
+            eventContinuation.yield(
+                .discUnavailable(drive: unavailable.drive, name: unavailable.name, reason: unavailable.reason))
+        }
         self.name = name
         self.persistentFiles = persistentFiles
         self.identifierToKeep = identifierToKeep
@@ -496,6 +504,17 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         } catch let passed as FrameworkDeadline.Passed {
             throw await notStarted(within: passed.after)
         }
+        // Before the guest runs and before `onceRead`: a suspension stays for a later start, and a snapshot's machine
+        // boots, which fails on the required disc in its turn.
+        do {
+            try await attachRestoredDiscs()
+        } catch {
+            if virtualMachine.canStop {
+                try? await virtualMachine.stop()
+            }
+            end(with: .failed(String(describing: error)))
+            throw MachineRestoreFailure.notRestored(String(describing: error))
+        }
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
         }
@@ -766,6 +785,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private func end(with event: MachineEvent) {
         guard !hasEnded else { return }
         hasEnded = true
+        drives.removeAll()
         link?.end()
         monitor?.stop()
         liftEnd?.cancel()
@@ -932,6 +952,112 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     func setAgentDrives(_ drives: Bool) async {
         sound?.agentDrives = drives
         publishSound()
+    }
+
+    // MARK: - Discs (ADR-0152)
+
+    var takesDiscs: Bool {
+        get async { drives.count > 0 && !virtualMachine.usbControllers.isEmpty }
+    }
+
+    // The clone and its device, made off the main queue, before the drive's disc goes.
+    func prepareDisc(_ disc: OpenedDisc, for index: Int, within limit: Duration) async throws -> any PreparedDisc {
+        _ = try discController(index)
+        do {
+            return try await drives.prepare(disc, for: index, within: limit)
+        } catch {
+            throw ServiceError.discUnavailable(disc: disc.name, reason: error)
+        }
+    }
+
+    // Attached on the machine's queue within `limit`; one attached later goes again. The framework says nothing of the
+    // guest's own eject, so the disc stays until the person ejects it.
+    func insertDisc(_ disc: any PreparedDisc, into index: Int, within limit: Duration) async throws -> DiscStatus {
+        guard let disc = disc as? FrameworkDisc else {
+            throw ServiceError.controlFailed("\(disc.opened.name) was not prepared for Virtualization.framework.")
+        }
+        let controller = try discController(index)
+        let uuid = drives.uuid(of: index)
+        let device = VZUSBMassStorageDevice(configuration: disc.device)
+        let late: @Sendable (Result<Void, any Error>) -> Void = { [weak self] result in
+            guard case .success = result else { return }
+            Task { @MainActor in await self?.detachLate(index, uuid: uuid) }
+        }
+        do {
+            try await FrameworkDeadline.run(within: limit, on: .main, late: late) { answer in
+                controller.attach(device: device) { error in answer(error.map { .failure($0) } ?? .success(())) }
+            }
+        } catch {
+            throw ServiceError.discUnavailable(disc: disc.opened.name, reason: .unreadable(Self.reason(error)))
+        }
+        drives.put(FrameworkDrives.Disc(opened: disc.opened, clone: disc.clone), in: index)
+        Self.logger.notice(
+            "\(self.name, privacy: .public): \(disc.opened.name, privacy: .public) is in disc drive \(index + 1)")
+        return DiscStatus(drive: index + 1, disc: disc.opened.path)
+    }
+
+    // At once: the framework's device leaves the guest as a USB disk pulled out.
+    func ejectDisc(from index: Int, force: Bool) async throws -> DiscEject {
+        let controller = try discController(index)
+        guard drives.discs[index] != nil else { return .empty }
+        let uuid = drives.uuid(of: index)
+        if let device = controller.usbDevices.first(where: { $0.uuid == uuid }) {
+            do {
+                try await controller.detach(device: device)
+            } catch {
+                throw ServiceError.controlFailed("The disc did not leave \(name): \(Self.reason(error)).")
+            }
+        }
+        drives.put(nil, in: index)
+        return .ejected
+    }
+
+    func discs() async -> [DiscStatus] {
+        (0..<drives.count).map { DiscStatus(drive: $0 + 1, disc: drives.discs[$0]?.opened.path) }
+    }
+
+    private func discController(_ index: Int) throws -> VZUSBController {
+        guard index >= 0, index < drives.count, let controller = virtualMachine.usbControllers.first else {
+            throw ServiceError.discNotNow(machine: name, .atStart)
+        }
+        return controller
+    }
+
+    // A restore's configuration has no disc: the saved ones go on before the guest runs, as new USB disks, which loads
+    // every save (probe V1). A required disc that does not go on fails the restore.
+    private func attachRestoredDiscs() async throws {
+        let controller = virtualMachine.usbControllers.first
+        for (index, disc) in drives.discs.sorted(by: { $0.key < $1.key }) {
+            var reason = Self.noDiscController
+            if let controller {
+                do {
+                    let device = VZUSBMassStorageDevice(
+                        configuration: try VirtualMachineConfigurationBuilder.discDevice(
+                            disc.clone, uuid: drives.uuid(of: index)))
+                    try await controller.attach(device: device)
+                    continue
+                } catch {
+                    reason = Self.reason(error)
+                }
+            }
+            if let event = try drives.restoreFailed(index, reason: .unreadable(reason)) {
+                eventContinuation.yield(event)
+            }
+        }
+    }
+
+    static let noDiscController = "its saved memory has no USB controller for discs"
+
+    // Unless another disc went in the drive meanwhile; the runner removed its clone.
+    private func detachLate(_ index: Int, uuid: UUID) async {
+        guard drives.discs[index] == nil, let controller = virtualMachine.usbControllers.first,
+            let device = controller.usbDevices.first(where: { $0.uuid == uuid })
+        else { return }
+        try? await controller.detach(device: device)
+    }
+
+    private static func reason(_ error: any Error) -> String {
+        (error as NSError).localizedFailureReason ?? error.localizedDescription
     }
 
     func soundStatus() async -> SoundStatus? {

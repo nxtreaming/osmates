@@ -17,7 +17,7 @@ extension DiskImageCopier {
     @discardableResult
     public func separateDisks(of spec: VirtualMachineSpec) async -> [(image: URL, outcome: Result<Duration, any Error>)]
     {
-        let images = spec.disks.filter { $0.media == .disk && !$0.readOnly }.map(\.image)
+        let images = spec.disks.filter { !$0.readOnly }.map(\.image)
         return await withCheckedContinuation { continuation in
             separation.async {
                 continuation.resume(

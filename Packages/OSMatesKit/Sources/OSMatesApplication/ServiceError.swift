@@ -232,6 +232,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // The name is another network's: other library machines' with another kind, or one that runs with another spec
     // (ADR-0148).
     case networkNameTaken(NetworkSpec, machines: [String])
+    // The guest kept the disc past its 10 seconds, whose action is the same change forced; a disc's image refused, by
+    // its name; a disc that cannot change now; a drive the machine lacks, or one of OSMates' own (ADR-0152).
+    case discHeldByGuest(machine: String, disc: String, system: GuestOperatingSystem?, change: DiscChange)
+    case discUnavailable(disc: String, reason: DiscRefusal)
+    case discNotNow(machine: String, DiscNotNow)
+    case noDiscDrive(machine: String, drive: Int, required: Bool)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -438,6 +444,36 @@ extension ServiceError: CustomStringConvertible {
         return Explanation(
             problem: problem, suggestion: "Choose it as a \(kind) network, or give this network another name.",
             kind: .wrongInput)
+    }
+
+    private static func discNotNow(_ machine: String, _ reason: DiscNotNow) -> Explanation {
+        switch reason {
+        case .suspended:
+            Explanation(
+                problem: "\(machine) is suspended, and its saved memory holds its disc drive as it was.",
+                suggestion: "Start it, or start it from its disk, which discards its saved memory, to change its disc.",
+                actions: [
+                    .start(machine: machine, withoutNetwork: false, queue: false), .startFromDisk(machine: machine),
+                ],
+                kind: .temporary)
+        case .paused: waits("\(machine) is paused.", "Resume it, then change its disc.")
+        case .starting: waits("\(machine) is starting.", "Wait until it runs, then change its disc.")
+        case .stopping: waits("\(machine) is stopping.", "Wait until it is shut down, then change its disc.")
+        case .creating: waits("\(machine) is being created, with its installation's discs.", "Wait for it.")
+        case .fromSpecFile:
+            Explanation(
+                problem: "\(machine) runs from a spec file, which keeps no disc for its next start: its disc changes "
+                    + "only while it runs.",
+                suggestion: "Put the disc in its spec file's discDrives, or start it and insert the disc.",
+                kind: .wrongInput)
+        case .atStart:
+            Explanation(
+                problem: "\(machine) takes a disc at its start: a Linux machine without a display that started "
+                    + "without one has no USB controller for it.",
+                suggestion: "Shut it down, insert the disc, then start it.", actions: [.shutDown(machine: machine)],
+                kind: .temporary)
+        case .changing: waits("Another change of \(machine)'s disc is under way.", "Wait for it, then try again.")
+        }
     }
 
     private static func waits(_ problem: String, _ suggestion: String? = nil) -> Explanation {
@@ -672,6 +708,25 @@ extension ServiceError: CustomStringConvertible {
             Explanation(problem: problem.description, kind: .wrongInput)
         case .networkNameTaken(let network, let machines):
             Self.nameTaken(network, machines: machines)
+        case .discHeldByGuest(let machine, let disc, let system, let change):
+            Explanation(
+                problem: "\(machine)'s guest holds \(disc) in drive \(change.drive) and did not let it go within "
+                    + "\(Int(DiscDrive.guestWait / .seconds(1))) seconds.",
+                suggestion: (system == .windows
+                    ? "Eject it in Windows, or close what reads it"
+                    : "Unmount it in the guest") + ", then try again; or take it out anyway, as a program reading it "
+                    + "then loses it.",
+                actions: [.changeDiscAnyway(machine: machine, change.forced)], kind: .temporary)
+        case .discUnavailable(let disc, let reason):
+            Explanation(problem: reason.sentence(name: disc), kind: reason.isTemporary ? .temporary : .wrongInput)
+        case .discNotNow(let machine, let reason):
+            Self.discNotNow(machine, reason)
+        case .noDiscDrive(let machine, let drive, let required):
+            Explanation(
+                problem: required
+                    ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
+                    : "\(machine) has no disc drive \(drive).",
+                kind: .wrongInput)
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):

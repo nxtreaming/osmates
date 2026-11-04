@@ -54,6 +54,7 @@ import Testing
         var warm = SnapshotRecord(
             name: "warm", includesMemory: true, hostBuild: "26A434", hardware: machine.hardware, networkPath: .direct)
         warm.rosetta = rosetta
+        warm.discController = false
         try await world.store.commitSnapshot(warm, screen: nil, of: machine.id)
         return warm
     }

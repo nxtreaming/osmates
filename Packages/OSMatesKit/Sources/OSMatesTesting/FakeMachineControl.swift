@@ -524,7 +524,9 @@ public final class FakeMachineControl: MachineControl {
         if let refusal = pauses.withLock({ $0.snapshotRefusal }) { throw refusal }
         if includingMemory, let refusal = memoryRefusal.withLock({ $0 }) { throw refusal }
         state.withLock { $0.snapshots.append(directory) }
-        guard !includingMemory else { return SnapshotTaken(isWhole: true, networkPath: savedNetworkPath) }
+        guard !includingMemory else {
+            return SnapshotTaken(isWhole: true, networkPath: savedNetworkPath, disc: discDrivesAnswer?.first?.disc)
+        }
         return SnapshotTaken(isWhole: (try? await guest.flushDisks()) != nil)
     }
 
@@ -895,6 +897,29 @@ public final class FakeMachineControl: MachineControl {
     public var sharesUnmounted: String? {
         get { unmounted.withLock { $0 } }
         set { unmounted.withLock { $0 = newValue } }
+    }
+
+    private let drives = Mutex<(answer: [DiscDrive]?, asked: Int)>((nil, 0))
+
+    // What the worker answers `discDrives()` with, and the disc a snapshot with memory names; nil, as a worker that does
+    // not answer.
+    public var discDrivesAnswer: [DiscDrive]? {
+        get { drives.withLock { $0.answer } }
+        set { drives.withLock { $0.answer = newValue } }
+    }
+
+    public var discDrivesAsked: Int {
+        drives.withLock { $0.asked }
+    }
+
+    public func discDrives() async throws -> [DiscDrive] {
+        await pass("discDrives")
+        let answer = drives.withLock { drives in
+            drives.asked += 1
+            return drives.answer
+        }
+        guard let answer else { throw ServiceError.controlFailed("no answer") }
+        return answer
     }
 
     // The shares the changes applied so far leave the machine.

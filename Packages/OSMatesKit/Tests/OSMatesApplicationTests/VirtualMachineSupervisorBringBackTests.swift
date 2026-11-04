@@ -352,7 +352,7 @@ import Testing
     }
 
     func discs(_ spec: VirtualMachineSpec) -> [URL] {
-        spec.disks.filter { $0.media == .opticalDisc }.map(\.image)
+        (spec.discDrives ?? []).filter(\.required).compactMap(\.disc)
     }
 
     @Test func anImportGetsItsDiscAtColdStartsUntilARunWithItsAgent() async throws {

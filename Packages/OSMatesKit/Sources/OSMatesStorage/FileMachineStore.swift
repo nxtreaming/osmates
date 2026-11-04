@@ -1199,6 +1199,11 @@ public struct FileMachineStore: MachineStore {
             {
                 takeUp(saving, bornBefore: startedAt)
             }
+            // Virtualization.framework's clones of discs, which a worker that ended without deleting them left
+            // (ADR-0152).
+            if exists(bundle.discs), FileBundleLock.isFree(at: bundle.workerLock) {
+                takeUp(bundle.discs, bornBefore: startedAt)
+            }
         }
     }
 

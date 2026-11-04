@@ -841,8 +841,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         defer { releasePlace(of: spec.id) }
         // A resume takes the streams its run was saved with, whatever the spec file says now (ADR-0144 point 8).
         var savedSound: FrameworkSound?
+        var spec = spec
         if spec.savedState == .suspension, let folder = spec.suspension {
-            savedSound = suspensions?.held(at: SuspensionFiles(url: folder))?.suspension?.frameworkSound
+            let saved = suspensions?.held(at: SuspensionFiles(url: folder))?.suspension
+            savedSound = saved?.frameworkSound
+            spec.discController = saved?.discController
         }
         return try await launch(spec, installation: nil, savedSound: savedSound)
     }
@@ -889,6 +892,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             startNote = [startNote, rosettaAtStart.startNote].compactMap(\.self).joined(separator: " ")
         }
         spec.frameworkSound = frameworkSound(of: spec, installation: installation, saved: savedSound)
+        // The run keeps the controller its discs go on for its life, and a restore the saved run's (ADR-0152).
+        if spec.boot.engine == .virtualization, spec.discController == nil, spec.discDrives?.isEmpty == false {
+            guard spec.savedState == nil else {
+                throw ServiceError.suspensionUnreadable(spec.name, reason: Self.noDiscController)
+            }
+            spec.discController = spec.takesDiscsWhileRunning
+        }
         let status = VirtualMachineStatus(id: spec.id, name: spec.name, state: .starting, display: spec.display)
         records[spec.id] = Record(
             spec: spec, status: status, lock: lock, installation: installation, opensWindow: opensWindow,
@@ -1373,6 +1383,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         info.rosetta = rosettaStatus(of: configuration, record, suspension: info.status.suspension)
         info.egress = await egressStatus(of: configuration, record)
+        // The running machine's drives as its worker has them, else the configuration's (ADR-0152).
+        if let record, !record.status.state.isFinal {
+            info.discDrives = record.spec.discDrives
+        } else {
+            info.discDrives = configuration.map(library.spec(for:))?.discDrives ?? record?.spec.discDrives
+        }
         if let configuration {
             if info.agent?.identity != nil, configuration.firstAgentAnswer == nil {
                 // An answer this osmatesd did not hear, as while it restarted, counts as the first. A setting change
@@ -1672,6 +1688,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidForward(error.description)
         } catch let error as EgressRuleError {
             throw ServiceError.invalidEgressRule(rule: change.description, reason: error.description)
+        } catch DiscDriveError.noSuchDrive(let drive) {
+            throw ServiceError.noDiscDrive(machine: current.name, drive: drive, required: false)
+        } catch DiscDriveError.required(let drive) {
+            throw ServiceError.noDiscDrive(machine: current.name, drive: drive, required: true)
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
@@ -1684,6 +1704,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if case .egress(let edit) = change {
             return try await applyEgress(edit, current: current, configuration: configuration, record: record)
+        }
+        if case .disc(let disc) = change {
+            try await applyDisc(disc, current: current, configuration: configuration, record: record)
+            return nil
         }
         if case .share(let share) = change {
             try library.checkShares([share])
@@ -1766,6 +1790,68 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return nil
     }
+
+    // A running machine's worker changes the disc, waiting for its guest, then osmatesd records it; a shut-down library
+    // machine's is recorded after the path is checked, and its next start opens it. A suspended machine keeps the drive
+    // its memory holds (ADR-0152).
+    private func applyDisc(
+        _ change: DiscChange, current: VirtualMachineSpec, configuration: MachineConfiguration?, record: Record?
+    ) async throws {
+        let name = configuration?.name ?? current.name
+        if let disc = change.disc {
+            try library.checkDisc(disc)
+        }
+        if let record, !record.status.state.isFinal {
+            let id = record.status.id
+            switch record.status.state {
+            case .running, .paused: break
+            case .starting: throw ServiceError.discNotNow(machine: name, .starting)
+            default: throw ServiceError.discNotNow(machine: name, .stopping)
+            }
+            if record.installation != nil { throw ServiceError.discNotNow(machine: name, .creating) }
+            guard let control = record.control else { throw ServiceError.workerNotReady(id) }
+            do {
+                try await answered(by: id, call: "the disc change", within: Self.discChangeAnswer) {
+                    try await control.apply(.disc(change))
+                }
+            } catch {
+                // A change that failed part way can have taken the old disc out.
+                Task { await settleDiscs(of: id) }
+                throw error
+            }
+            if var spec = records[id]?.spec {
+                MachineSettingChange.disc(change).apply(to: &spec)
+                records[id]?.spec = spec
+            }
+            if let configuration {
+                try await library.record(.disc(change), for: configuration)
+                // The worker's disc event came before the record.
+                append(.settingsChanged, for: id, name: name)
+            }
+            return
+        }
+        guard let configuration else { throw ServiceError.discNotNow(machine: name, .fromSpecFile) }
+        if await suspendedRefusal(of: configuration) != nil {
+            throw ServiceError.discNotNow(machine: name, .suspended)
+        }
+        if reverting.contains(configuration.id) {
+            throw ServiceError.machineBeingReverted(configuration.name)
+        }
+        let before = configuration.disc
+        try await library.record(.disc(change), for: configuration)
+        if let before, change.drive == 1 {
+            append(
+                .discEjected(drive: 1, name: DiscFile.name(of: before), by: .person), for: configuration.id, name: name)
+        }
+        if let disc = change.disc {
+            append(.discInserted(drive: change.drive, name: DiscFile.name(of: disc)), for: configuration.id, name: name)
+        }
+    }
+
+    // 15 seconds for the image to open and go in, 10 for the guest to eject the disc it holds, 5 to spare.
+    static let discChangeAnswer = Duration.seconds(30)
+
+    static let noDiscController = "it does not say whether its run had a USB controller for discs"
 
     // The worker applies the policy by its run's path, then osmatesd records it (ADR-0086 decision 13). A spec-file
     // machine on the direct path takes an allowlist only from its spec: it has no restart that would apply it.
@@ -3260,7 +3346,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
-                    egress: request.egress)
+                    egress: request.egress, keepsDisc: request.keepsDisc != false)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -3275,7 +3361,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
                         creator: request.creator,
                         preset: request.preset, recording: request.recording, muted: request.muted,
-                        egress: request.egress,
+                        egress: request.egress, keepsDisc: request.keepsDisc != false,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -3290,7 +3376,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
                     creator: request.creator,
                     preset: request.preset, recording: request.recording, muted: request.muted,
-                    egress: request.egress)
+                    egress: request.egress, keepsDisc: request.keepsDisc != false)
             }
         }
         if let owner, !ownedByRun {
@@ -3404,6 +3490,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         switch await library.suspension(of: machine) {
         case nil:
             return .boot
+        case .saved(let suspension) where machine.engine == .virtualization && suspension.discController == nil:
+            if marked?.action == .resume {
+                return .discardUpdatesMemory(reason: Self.noDiscController)
+            }
+            throw ServiceError.suspensionUnreadable(machine.name, reason: Self.noDiscController)
         case .saved(let suspension):
             if options.withoutNetwork, !suspension.withoutNetwork, machine.network != nil {
                 throw ServiceError.invalidInput(
@@ -3550,6 +3641,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 await resetAnswerInRun(of: machine)
             }
             spec.rosetta = suspension.rosetta
+            spec.discController = suspension.discController
             return try await launch(
                 spec, installation: nil, lock: library.machineLock(of: machine.id), opensWindow: options.opensWindow,
                 startNote: "Resumed from memory saved \(suspension.savedAt.formatted(.iso8601)).", afterUpdate: marked,
@@ -3752,6 +3844,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             snapshot.guestTools = includingMemory ? records[machine.id]?.spec.guestTools : nil
             snapshot.rosetta = includingMemory ? records[machine.id]?.spec.rosetta : nil
             snapshot.frameworkSound = includingMemory ? records[machine.id]?.spec.frameworkSound : nil
+            snapshot.discController = includingMemory ? records[machine.id]?.spec.discController : nil
             do {
                 let taken = try await control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
@@ -3762,6 +3855,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         throw ServiceError.snapshotFailed("the worker did not say which network path the memory has")
                     }
                     snapshot.networkPath = path
+                    // The disc the saved drive holds, as the worker had it at the save, which a revert puts back
+                    // (ADR-0152).
+                    snapshot.disc = taken.disc
                 }
                 snapshot.isCrashConsistent = !taken.isWhole
             } catch {
@@ -3786,6 +3882,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     snapshot.rosetta = suspension.rosetta
                     snapshot.frameworkSound = suspension.frameworkSound
                     snapshot.networkPath = suspension.networkPath
+                    snapshot.disc = machine.disc
+                    snapshot.discController = suspension.discController
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
                     snapshot.isCrashConsistent = held.suspension?.flushed != true
@@ -3951,6 +4049,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 await resetAnswerInRun(of: reverted)
             }
             spec.rosetta = target.rosetta
+            spec.discController = target.discController
             spec.savedNetworkPath = target.networkPath
             status = try await launch(
                 spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true,
@@ -3972,7 +4071,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard target.includesMemory else { return nil }
         let recording = target.frameworkSound?.records == true
         let reason: String
-        if target.rosetta == true, rosettaAvailability() != .installed {
+        if machine.engine == .virtualization, target.discController == nil {
+            reason = Self.noDiscController
+        } else if target.rosetta == true, rosettaAvailability() != .installed {
             reason = "has Rosetta, which this Mac doesn't have now"
         } else if recording, currentLease(of: machine.id) != nil {
             reason = "records the Mac's microphone, which no run does while an agent's session holds the machine"
@@ -4700,6 +4801,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             await adoptControl(of: assignment)
             if assignment.installation == nil {
                 await settleEgress(of: spec.id)
+                await settleDiscs(of: spec.id)
             }
             // A rejoin that found no network to make has none; this one makes it (ADR-0078).
             if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
@@ -4734,6 +4836,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         if assignment.installation == nil {
             await rejoinedWithoutItsOwner(assignment)
             await settleEgress(of: spec.id)
+            await settleDiscs(of: spec.id)
         }
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
         // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
@@ -4789,7 +4892,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         return MachineAssignment(
             spec: record.spec, lock: record.lock, sharedNetwork: record.sharedNetwork,
             protectedFolders: library.protectedFolders, installation: record.installation,
-            opensWindow: record.opensWindow)
+            opensWindow: record.opensWindow, ownDiscs: library.ownDiscs(of: id),
+            discClones: library.discClones(of: id, lock: record.lock))
     }
 
     // Throws NetworkSetupError when the network does not start (ADR-0078). A lease gives back the one it replaces, and
@@ -5066,6 +5170,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         case .displayRecovered, .restarted: records[id]?.displayFellBack = false
         default: break
         }
+        settleDiscs(after: event, of: id)
         if let outcome = PartitionGrowthOutcome(event), let expected = record.spec.partitionGrowth {
             // config.json is read and written whole, as a setting change does in its turn.
             let turn = Turn(machine: id, kind: .settings)
@@ -5104,6 +5209,56 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         case .rosettaRegistered(let byGuest): records[id]?.rosettaGuest = .registered(byGuest: byGuest)
         case .rosettaNotRegistered(let reason): records[id]?.rosettaGuest = .failed(reason: reason)
         default: break
+        }
+    }
+}
+
+extension VirtualMachineSupervisor {
+    // The worker's drives are the run's: after any disc event osmatesd takes them in a settings turn, so that an event
+    // that comes late never undoes a change made since, and records drive 1's disc in config.json. Without the worker's
+    // answer, a guest's eject or a disc that did not open still clears the disc osmatesd knew of when it came, if that
+    // is still the drive's. A creation's worker keeps its own discs (ADR-0152).
+    private func settleDiscs(after event: VirtualMachineEvent.Kind, of id: VirtualMachineID) {
+        let gone: Int
+        switch event {
+        case .discEjected(let drive, _, .guest), .discUnavailable(let drive, _, _): gone = drive
+        case .discInserted, .discEjected: gone = 0
+        default: return
+        }
+        let drives = records[id]?.spec.discDrives ?? []
+        let left = DiscChange.eject(drive: gone, force: false).index(among: drives).map { ($0, drives[$0].disc) }
+        Task { await settleDiscs(of: id, left: left) }
+    }
+
+    private func settleDiscs(of id: VirtualMachineID, left: (index: Int, disc: URL?)? = nil) async {
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        guard let record = records[id], record.installation == nil, var drives = record.spec.discDrives else { return }
+        let worker = record.status.workerProcessIdentifier
+        if let answer = await workersDiscDrives(record), answer.count == drives.count {
+            drives = zip(drives, answer).map { DiscDrive(disc: $1.disc, isRequired: $0.isRequired) }
+        } else if let left, drives.indices.contains(left.index), drives[left.index].disc == left.disc {
+            drives[left.index].disc = nil
+        } else {
+            return
+        }
+        guard records[id]?.status.workerProcessIdentifier == worker else { return }
+        records[id]?.spec.discDrives = drives
+        guard let configuration = await library.machine(id: id), configuration.disc != drives.first?.disc else {
+            return
+        }
+        let change =
+            drives.first?.disc.map { DiscChange.insert($0, drive: 1, force: false) } ?? .eject(drive: 1, force: false)
+        guard (try? await library.record(.disc(change), for: configuration)) != nil else { return }
+        // The disc event came before this turn, so the library's Disc row reads config.json again on this one.
+        append(.settingsChanged, for: id, name: configuration.name)
+    }
+
+    private func workersDiscDrives(_ record: Record) async -> [DiscDrive]? {
+        guard let control = record.control, !record.status.state.isFinal else { return nil }
+        return try? await answered(by: record.status.id, call: "the disc drives", within: timing.quickAnswer) {
+            try await control.discDrives()
         }
     }
 }
