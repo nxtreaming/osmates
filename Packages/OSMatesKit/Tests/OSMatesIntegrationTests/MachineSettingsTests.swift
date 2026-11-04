@@ -61,5 +61,63 @@ extension IntegrationTests {
             #expect(try environment.run(environment.cli, "status").contains("it-settings"))
             #expect(!(try environment.guestOutput(name, "hostname", "-I")).isEmpty)
         }
+
+        // ADR-0148: the guest reaches the Mac and not the internet; the network stays in the library once it stops. The
+        // same connection on NAT first shows that the internet answers this Mac's guests.
+        @Test(.timeLimit(.minutes(15)))
+        func aHostOnlyNetworkReachesTheMacAndNotTheInternet() async throws {
+            let environment = try #require(environment)
+            let id = UUID().uuidString.prefix(8).lowercased()
+            let name = "it-host-only-\(id)"
+            let network = "it-host-only-\(id)"
+            let outside = ["timeout", "5", "bash", "-c", "exec 3<>/dev/tcp/1.1.1.1/443"]
+            try environment.run(environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G")
+            defer { environment.remove(name) }
+
+            try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            let onNAT = try environment.exec(name, outside)
+            guard onNAT.exitCode == 0 else {
+                throw UnmetNeed(
+                    description: "the guest on NAT opened no connection to 1.1.1.1:443 (exit "
+                        + "\(onNAT.exitCode.map(String.init) ?? "-"): \(String(decoding: onNAT.standardError, as: UTF8.self))), "
+                        + "so one refused on a host-only network would show nothing")
+            }
+            try environment.run(environment.cli, "vm", "stop", name)
+            var changed = ""
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    changed =
+                        (try? environment.run(environment.cli, "vm", "set", name, "--network", "host-only:\(network)"))
+                        ?? ""
+                    return !changed.isEmpty
+                })
+            #expect(changed.contains("network host-only:\(network)"), "\(changed)")
+            let started = try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            #expect(started.contains("Network: host-only on \(network)"), "\(started)")
+
+            let address = try #require(
+                try environment.guestOutput(name, "hostname", "-I").split(separator: " ").first.map(String.init))
+            try environment.run(URL(filePath: "/usr/bin/nc"), "-z", "-G", "3", address, "22")
+            let onHostOnly = try environment.exec(name, outside)
+            #expect(onHostOnly.exitCode != 0, "the guest opened a connection to 1.1.1.1:443")
+            let lookup = ContinuousClock.now
+            let answer = try environment.exec(name, ["timeout", "20", "getent", "hosts", "example.com"])
+            print(
+                "On a host-only network, getent hosts example.com ended \(answer.exitCode.map(String.init) ?? "-") "
+                    + "after \(ContinuousClock.now - lookup): "
+                    + String(decoding: answer.standardOutput, as: UTF8.self))
+
+            let networks = "\(network) (host-only: \(name); running)"
+            #expect(try environment.run(environment.cli, "vm", "list").contains("Networks: "))
+            #expect(try environment.run(environment.cli, "vm", "list").contains(networks))
+            #expect(try environment.run(environment.cli, "status").contains("\(network) (host-only)"))
+
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually {
+                    !(try environment.run(environment.cli, "status").contains(network))
+                })
+            #expect(try environment.run(environment.cli, "vm", "list").contains("\(network) (host-only: \(name))"))
+        }
     }
 }

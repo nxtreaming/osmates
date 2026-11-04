@@ -275,7 +275,7 @@ extension IntegrationTests {
                 try environment.start(shared)
             }
             #expect(
-                problem?.problem.description.contains("osmatesd made the shared network") == true,
+                problem?.problem.description.contains("osmatesd made the network machines join") == true,
                 "\(String(describing: problem))")
 
             let requested = ContinuousClock.now
