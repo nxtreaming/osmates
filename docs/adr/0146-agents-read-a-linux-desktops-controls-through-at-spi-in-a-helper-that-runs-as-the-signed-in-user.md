@@ -76,8 +76,15 @@
   3.24.49, Firefox ESR 153, 2026-11-02): Settings Manager lists 13 elements of 32 walked in 7.44 ms and Thunar 89 of 126
   in 23.03 ms (medians of 5, chunks of 64, four Gets per element; one call at a time 28.87 and 118.49 ms); boxes lie on
   the screenshot's OCR lines at 1280x800; SetTextContents takes 0.60 ms; a stopped app costs its 250 ms probe and the
-  rest is read. To come: `IntegrationTests.LinuxDesktop`'s tree rows in the group run, one guest at a time, whose
-  numbers this ADR then records as ADR-0058 and ADR-0081 do.
+  rest is read. Group run 10 on main `6ae2a8a8` (2026-11-03), where the Xfce tree rows failed (roadmap LX-05): Thunar
+  lists 52 of 81 walked, medians of 10 reads 40 ms in the guest and 125 ms through the CLI; Settings Manager 17 of 32,
+  26 and 173 ms. On Wayland, with no boxes: nautilus 70 of 176 in 115 ms and gnome-control-center 80 of 179 in 100 ms
+  (GNOME, GTK 3.24.52); dolphin 41 of 80 in 42 ms and systemsettings 42 of 101 in 41 ms (KDE Plasma, Qt 6.11.2), where
+  GetAll erred on every Qt element (115 of 115, 132 of 132). On the kept Xfce machine: xfwm4's root window is offscreen
+  with no box; the focused read names alpha's table cell alone and the location entry's text alone; the entry's icon
+  lists invoke; GTK 3's ScrollTo answers false and moves nothing; Application's GetAll fails with "Property
+  unavailable". To come: the tree rows passing in a group run, one guest at a time, whose numbers this ADR then
+  records as ADR-0058 and ADR-0081 do.
 
 ## Context
 
