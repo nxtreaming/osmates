@@ -1,0 +1,292 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// Lines in memory: what the helper writes `lines` yields, and what the other side sends `sent` keeps (ADR-0151).
+public final class FakeLineChannel: LineChannel, Sendable {
+    public let lines: AsyncStream<Data>
+    private let continuation: AsyncStream<Data>.Continuation
+    private let state = Mutex((sent: [Data](), finished: false, closed: false, refusing: false))
+
+    public init() {
+        (lines, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
+    }
+
+    public var sent: [Data] { state.withLock { $0.sent } }
+    public var finished: Bool { state.withLock { $0.finished } }
+    public var closed: Bool { state.withLock { $0.closed } }
+
+    // The helper's side.
+    public func deliver(_ line: Data) {
+        continuation.yield(line)
+    }
+
+    public func end() {
+        continuation.finish()
+    }
+
+    // Sends fail from now on, as after the helper's end went.
+    public func refuse() {
+        state.withLock { $0.refusing = true }
+    }
+
+    public func send(_ line: Data) async -> Bool {
+        state.withLock { state in
+            guard !state.refusing, !state.closed else { return false }
+            state.sent.append(line)
+            return true
+        }
+    }
+
+    public func finishWriting() {
+        state.withLock { $0.finished = true }
+    }
+
+    public func close() {
+        state.withLock { $0.closed = true }
+        continuation.finish()
+    }
+}
+
+// osmatesd's side of This Network for the helper's tests: pairings it answers, Macs it keeps, dials it takes back.
+public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDeviceRequests, Sendable {
+    public struct Dialed: Sendable {
+        public var dial: RemoteDialID
+        public var outcome: RemoteDialOutcome
+        public var socket: FileHandle?
+    }
+
+    private struct State {
+        var reports: [RemoteNetworkState] = []
+        var asks: [PairingAsk] = []
+        var askEnded: [DeviceFingerprint] = []
+        var forgotten: [DeviceFingerprint] = []
+        var remembered: [RemoteMac] = []
+        var dialed: [Dialed] = []
+        var connections: [(RemoteDeviceID, DeviceProtocol.Route, Bool)] = []
+        var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] = []
+        var questions: [[ApprovalRequest]] = []
+        var cursors: [UInt64?] = []
+        var paired: [PairedMac] = []
+        var machines: [RemoteMachine] = []
+        var pairingAnswer: PairingAnswer = .refused(.closed)
+        var answering: CheckedContinuation<PairingAnswer, Never>?
+        var keysDone: [(DeviceKeyRequest, DeviceKeyOutcome)] = []
+    }
+
+    private let state = Mutex(State())
+
+    public init(paired: [PairedMac] = [], machines: [RemoteMachine] = []) {
+        state.withLock {
+            $0.paired = paired
+            $0.machines = machines
+        }
+    }
+
+    public var reports: [RemoteNetworkState] { state.withLock { $0.reports } }
+    public var asks: [PairingAsk] { state.withLock { $0.asks } }
+    public var askEnded: [DeviceFingerprint] { state.withLock { $0.askEnded } }
+    public var forgotten: [DeviceFingerprint] { state.withLock { $0.forgotten } }
+    public var remembered: [RemoteMac] { state.withLock { $0.remembered } }
+    public var dialed: [Dialed] { state.withLock { $0.dialed } }
+    public var connections: [(RemoteDeviceID, DeviceProtocol.Route, Bool)] { state.withLock { $0.connections } }
+    public var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] { state.withLock { $0.answers } }
+    // The sequence each read of the questions came after.
+    public var cursors: [UInt64?] { state.withLock { $0.cursors } }
+
+    // The person typed the code, or the window ended: the ask that waits gets this.
+    public func answerPairing(_ answer: PairingAnswer) {
+        let waiting = state.withLock { state in
+            defer { state.answering = nil }
+            state.pairingAnswer = answer
+            return state.answering
+        }
+        waiting?.resume(returning: answer)
+    }
+
+    public func ask(_ questions: [ApprovalRequest]) {
+        state.withLock { $0.questions.append(questions) }
+    }
+
+    public func reportNetwork(_ report: RemoteNetworkState) async throws {
+        state.withLock { $0.reports.append(report) }
+    }
+
+    public var keysDone: [(DeviceKeyRequest, DeviceKeyOutcome)] { state.withLock { $0.keysDone } }
+
+    public func deviceKeyDone(_ request: DeviceKeyRequest, _ outcome: DeviceKeyOutcome) async throws {
+        state.withLock { $0.keysDone.append((request, outcome)) }
+    }
+
+    public func askPairing(_ ask: PairingAsk) async throws -> PairingAnswer {
+        await withCheckedContinuation { continuation in
+            state.withLock { state in
+                state.asks.append(ask)
+                state.answering = continuation
+            }
+        }
+    }
+
+    public func pairingAskEnded(_ fingerprint: DeviceFingerprint) async throws {
+        let waiting = state.withLock { state in
+            state.askEnded.append(fingerprint)
+            defer { state.answering = nil }
+            return state.answering
+        }
+        waiting?.resume(returning: .refused(.closed))
+    }
+
+    public func forgetPairedMac(_ fingerprint: DeviceFingerprint) async throws {
+        state.withLock { $0.forgotten.append(fingerprint) }
+    }
+
+    public func rememberRemoteMac(_ mac: RemoteMac) async throws -> RemoteMac {
+        state.withLock { $0.remembered.append(mac) }
+        return mac
+    }
+
+    // A copy of the descriptor, as XPC hands osmatesd one, since the helper closes its own once this returns.
+    public func dialed(_ dial: RemoteDialID, _ outcome: RemoteDialOutcome, socket: FileHandle?) async throws {
+        let copy = socket.map { FileHandle(fileDescriptor: dup($0.fileDescriptor), closeOnDealloc: true) }
+        state.withLock { $0.dialed.append(Dialed(dial: dial, outcome: outcome, socket: copy)) }
+    }
+
+    public func deviceConnection(
+        _ device: RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool
+    ) async throws -> DeviceReference {
+        let mac = state.withLock { state in
+            state.connections.append((device, route, opened))
+            return state.paired.first { $0.id == device }
+        }
+        guard let mac else { throw ServiceError.deviceNotAllowed("it isn't paired with this Mac") }
+        return mac.reference
+    }
+
+    public func machines(as device: RemoteDeviceID) async throws -> [RemoteMachine] {
+        state.withLock { $0.machines }
+    }
+
+    public func questions(as device: RemoteDeviceID, after sequence: UInt64?, waiting wait: Duration) async throws
+        -> [ApprovalRequest]
+    {
+        state.withLock { $0.cursors.append(sequence) }
+        let deadline = ContinuousClock.now + wait
+        repeat {
+            if let batch = state.withLock({ $0.questions.isEmpty ? nil : $0.questions.removeFirst() }) {
+                return batch
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        } while ContinuousClock.now < deadline
+        return []
+    }
+
+    public func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws {
+        state.withLock { $0.answers.append((question, answer, device)) }
+    }
+}
+
+// The person's paired Macs and pairing window for the app's models, in memory.
+public actor FakeRemoteDeviceService: RemoteDeviceService {
+    public private(set) var devices = RemoteDevices(thisMac: nil, paired: [], reached: [])
+    public private(set) var status = PairingStatus(open: false)
+    public private(set) var typed: [String] = []
+    public private(set) var unpaired: [String] = []
+    public private(set) var keyAsks: [DeviceKeyRequest.Action] = []
+    // What the next ask of the device key comes to; a new key drops every pairing.
+    public var keyOutcome: DeviceKeyOutcome = .ready(DeviceFingerprint(spki: Data("this Mac".utf8)))
+    private var code = "123456"
+
+    public init(devices: RemoteDevices = RemoteDevices(thisMac: nil, paired: [], reached: [])) {
+        self.devices = devices
+    }
+
+    // A Mac connected inside the window and shows `code`.
+    public func asked(by name: String, fingerprint: DeviceFingerprint, code: String) {
+        self.code = code
+        status.askingName = name
+        status.askingFingerprint = fingerprint
+        status.sequence += 1
+    }
+
+    public func remoteDevices() async throws -> RemoteDevices { devices }
+
+    public func unpairDevice(_ name: String) async throws -> DeviceReference {
+        unpaired.append(name)
+        if let mac = devices.paired.first(where: { $0.id.rawValue == name || $0.name == name }) {
+            devices.paired.removeAll { $0.id == mac.id }
+            return mac.reference
+        }
+        guard let mac = devices.reached.first(where: { $0.id.rawValue == name || $0.name == name }) else {
+            throw ServiceError.invalidInput(RemoteDeviceProblem.noSuchMac(name).description)
+        }
+        devices.reached.removeAll { $0.id == mac.id }
+        return DeviceReference(id: mac.id, name: mac.name, fingerprint: mac.fingerprint)
+    }
+
+    public func openPairingWindow() async throws -> PairingStatus {
+        status = PairingStatus(
+            open: true, expires: .now.addingTimeInterval(PairingWindow.length), sequence: status.sequence + 1)
+        return status
+    }
+
+    public func pairingStatus(after sequence: UInt64?, waiting wait: Duration) async throws -> PairingStatus {
+        let deadline = ContinuousClock.now + wait
+        while sequence == status.sequence, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return status
+    }
+
+    public func typePairingCode(_ typed: String) async throws -> PairingTyped {
+        self.typed.append(typed)
+        guard let name = status.askingName, let fingerprint = status.askingFingerprint else {
+            return .ended(.nobodyAsked)
+        }
+        guard PairingCode.typed(typed) == code else {
+            status.triesLeft -= 1
+            status.sequence += 1
+            return .wrong(triesLeft: status.triesLeft)
+        }
+        let mac = PairedMac(name: name, fingerprint: fingerprint, pairedAt: .now)
+        devices.paired.append(mac)
+        status.open = false
+        status.paired = mac
+        status.ended = .paired
+        status.sequence += 1
+        return .paired(mac)
+    }
+
+    public func closePairingWindow() async throws {
+        status.open = false
+        status.ended = status.ended ?? .closed
+        status.sequence += 1
+    }
+
+    public func setKeyOutcome(_ outcome: DeviceKeyOutcome) {
+        keyOutcome = outcome
+    }
+
+    public func allowDeviceKey() async throws -> RemoteStatus {
+        keyAsks.append(.allow)
+        return keyStatus()
+    }
+
+    public func renewDeviceKey() async throws -> DeviceKeyRenewal {
+        keyAsks.append(.renew)
+        guard case .ready(let fingerprint) = keyOutcome else { throw ServiceError.remoteUnavailable("no new key") }
+        let dropped =
+            devices.paired.map(\.reference)
+            + devices.reached.map { DeviceReference(id: $0.id, name: $0.name, fingerprint: $0.fingerprint) }
+        devices = RemoteDevices(thisMac: fingerprint, paired: [], reached: [])
+        return DeviceKeyRenewal(status: keyStatus(), dropped: dropped)
+    }
+
+    private func keyStatus() -> RemoteStatus {
+        let problem: DeviceKeyProblem? = if case .refused(let problem) = keyOutcome { problem } else { nil }
+        return RemoteStatus(
+            settings: RemoteSettings(network: true), tokens: 0, connections: 0, helperRunning: true,
+            networkListening: problem == nil, networkProblem: problem?.reason, fingerprint: devices.thisMac,
+            deviceKey: problem, pairedMacs: devices.paired.count, reachedMacs: devices.reached.count)
+    }
+}

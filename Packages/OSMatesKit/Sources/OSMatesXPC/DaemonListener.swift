@@ -54,18 +54,38 @@ public final class DaemonListener: Sendable {
                 services: Services, session: RemoteAgentSession, detached: @Sendable () async -> Void
             )
 
+        // A socket to a paired Mac, and the program above the command that asks for MCP (ADR-0151 point 5).
+        public typealias Connector =
+            @Sendable (RemoteMacRequest, _ client: AgentClient?) async throws -> (
+                connection: RemoteMacConnection, socket: FileHandle
+            )
+
         public var service: any RemoteService
         public var helper: any RemoteHelperService
+        public var devices: any RemoteDeviceService
+        public var deviceHelper: any RemoteDeviceHelperService
+        public var pairedReference: @Sendable (RemoteDeviceID) async throws -> DeviceReference
+        public var connect: Connector
+        public var clientAbove: @Sendable (Int32) -> AgentClient?
         public var open: Opener
         public var helperConnected: @Sendable () async -> Void
         public var helperEnded: @Sendable () async -> Void
 
         public init(
-            service: any RemoteService, helper: any RemoteHelperService, open: @escaping Opener,
-            helperConnected: @escaping @Sendable () async -> Void, helperEnded: @escaping @Sendable () async -> Void
+            service: any RemoteService, helper: any RemoteHelperService, devices: any RemoteDeviceService,
+            deviceHelper: any RemoteDeviceHelperService,
+            pairedReference: @escaping @Sendable (RemoteDeviceID) async throws -> DeviceReference,
+            connect: @escaping Connector, clientAbove: @escaping @Sendable (Int32) -> AgentClient?,
+            open: @escaping Opener, helperConnected: @escaping @Sendable () async -> Void,
+            helperEnded: @escaping @Sendable () async -> Void
         ) {
             self.service = service
             self.helper = helper
+            self.devices = devices
+            self.deviceHelper = deviceHelper
+            self.pairedReference = pairedReference
+            self.connect = connect
+            self.clientAbove = clientAbove
             self.open = open
             self.helperConnected = helperConnected
             self.helperEnded = helperEnded
@@ -445,6 +465,9 @@ struct Router: Sendable {
         case .writePreparationDisc:
             return HandedSource(
                 try MessageEnvelope.handedFile(from: attachment, name: AgentDisc.defaultSaveName))
+        // Only a socket, which osmatesd hands on to the app or the command line (ADR-0084 point 10).
+        case .remoteDialed(_, .connected):
+            return HandedSource(HandedFile(handle: try MessageEnvelope.socket(from: attachment), name: "socket"))
         default:
             guard attachment == nil else {
                 throw XPCTransportError.malformedMessage("the request carries an attachment it does not take")
@@ -459,21 +482,24 @@ struct Router: Sendable {
         to request: Result<(DaemonRequest, HandedSource?), any Error>,
         from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
+        if case .success((.asDevice(let device, let inner), _)) = request {
+            return await serveAsDevice(device, inner, from: peer)
+        }
         guard let audit, case .success((let body, _)) = request else {
-            return await serve(request, from: peer, isFirst: isFirst)
+            return await serve(request, from: peer, isFirst: isFirst, process: process)
         }
         let caller = peer.caller
         let tool = caller == .agent ? tool : nil
         guard body.allowedCallers.contains(caller) else {
             let ticket = try? await audit.begin(
                 body.auditSummary, by: await actor(of: peer, caller, process: process), tool: tool)
-            let reply = await serve(request, from: peer, isFirst: isFirst)
+            let reply = await serve(request, from: peer, isFirst: isFirst, process: process)
             await audit.end(ticket, reply.0.auditOutcome(keepingText: body.keepsErrorText).0, detail: [:])
             return reply
         }
         let firstOfCall = tool.map { peer.see($0.call) } ?? false
         guard let call = body.auditCall(by: caller) ?? (firstOfCall ? body.auditSummary : nil) else {
-            return await serve(request, from: peer, isFirst: isFirst)
+            return await serve(request, from: peer, isFirst: isFirst, process: process)
         }
         let ticket: AuditTicket?
         let interval = inputPathSignposter.beginInterval("audit", id: inputPathSignposter.makeSignpostID())
@@ -490,7 +516,7 @@ struct Router: Sendable {
             await recording?.willServe(recorded)
         }
         let reply = await AuditContext.$ticket.withValue(ticket) {
-            await serve(request, from: peer, isFirst: isFirst)
+            await serve(request, from: peer, isFirst: isFirst, process: process)
         }
         if let recorded {
             await recording?.served(recorded.seq, reply.0.recorded)
@@ -529,6 +555,7 @@ struct Router: Sendable {
         case .worker: return AuditActor(kind: .window)
         case .login: return AuditActor(kind: .osmatesd, session: "login")
         case .remote: return AuditActor(kind: .remote)
+        case .device: return AuditActor(kind: .device)
         case .agent:
             return peer.agent.withLock { $0 }?.session.map(AuditActor.init(agent:)) ?? AuditActor(kind: .agent)
         case .person:
@@ -563,6 +590,11 @@ struct Router: Sendable {
             detail["listener"] = AuditValue(remote.listener.rawValue)
             detail["address"] = AuditValue(remote.address)
             detail["era"] = AuditValue(remote.era.rawValue)
+            if let device = remote.device {
+                detail["mac"] = AuditValue(device.id.rawValue)
+                detail["macName"] = AuditValue(device.name)
+                detail["fingerprint"] = AuditValue(device.fingerprint.hex)
+            }
         }
         for (key, value) in [
             ("organization", client.organization), ("signer", client.signer), ("executable", client.executable),
@@ -577,7 +609,7 @@ struct Router: Sendable {
 
     private func serve(
         _ request: Result<(DaemonRequest, HandedSource?), any Error>,
-        from peer: Peer, isFirst: Bool
+        from peer: Peer, isFirst: Bool, process: Int32? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
         do {
             let (request, source) = try request.get()
@@ -769,14 +801,14 @@ struct Router: Sendable {
                 return (.guestAnswer(try await coordinator.guestAsks(call, worker: worker, for: id)), nil)
             case .openAgentSession, .openRemoteAgentSession:
                 return (.done, nil)
-            case .remoteHello:
+            case .remoteHello(let hello):
                 let remote = try remoted()
-                let state = try await remote.helper.helperHello()
+                // Counted before its state is taken, so a machine network made meanwhile waits for it to follow.
                 if peer.becomeHelper() {
                     await remote.helperConnected()
                     await peer.onEnd(remote.helperEnded)
                 }
-                return (.remoteHelper(state), nil)
+                return (.remoteHelper(try await remote.helper.helperHello(hello)), nil)
             case .remoteHelperState(let sequence, let wait):
                 let remote = try remoted()
                 // A helper that met a restarted osmatesd goes on with its wait.
@@ -804,6 +836,61 @@ struct Router: Sendable {
                 return (.done, nil)
             case .remoteConnections:
                 return (.remoteConnections(try await remoted().service.remoteConnections()), nil)
+            case .remoteDevices:
+                return (.remoteDevices(try await remoted().devices.remoteDevices()), nil)
+            case .unpairDevice(let name):
+                return (.deviceReference(try await remoted().devices.unpairDevice(name)), nil)
+            case .openPairingWindow:
+                return (.pairingStatus(try await remoted().devices.openPairingWindow()), nil)
+            case .pairingStatus(let sequence, let wait):
+                return (.pairingStatus(try await remoted().devices.pairingStatus(after: sequence, waiting: wait)), nil)
+            case .typePairingCode(let code):
+                return (.pairingTyped(try await remoted().devices.typePairingCode(code)), nil)
+            case .closePairingWindow:
+                try await remoted().devices.closePairingWindow()
+                return (.done, nil)
+            case .connectRemoteMac(let request):
+                let remote = try remoted()
+                var client: AgentClient?
+                if case .mcp = request.route {
+                    client = process.flatMap(remote.clientAbove)
+                }
+                let (connection, socket) = try await remote.connect(request, client)
+                // XPC sends a duplicate; osmatesd's copy closes with the handle once the reply is made.
+                return (.remoteMacConnection(connection), try MessageEnvelope.attachment(for: socket))
+            case .allowDeviceKey:
+                return (.remoteStatus(try await remoted().devices.allowDeviceKey()), nil)
+            case .renewDeviceKey:
+                return (.deviceKeyRenewed(try await remoted().devices.renewDeviceKey()), nil)
+            case .reportRemoteNetwork(let state):
+                try await remoted().deviceHelper.reportNetwork(state)
+                return (.done, nil)
+            case .deviceKeyDone(let request, let outcome):
+                try await remoted().deviceHelper.deviceKeyDone(request, outcome)
+                return (.done, nil)
+            case .askPairing(let ask):
+                return (.pairingAnswer(try await remoted().deviceHelper.askPairing(ask)), nil)
+            case .pairingAskEnded(let fingerprint):
+                try await remoted().deviceHelper.pairingAskEnded(fingerprint)
+                return (.done, nil)
+            case .forgetPairedMac(let fingerprint):
+                try await remoted().deviceHelper.forgetPairedMac(fingerprint)
+                return (.done, nil)
+            case .rememberRemoteMac(let mac):
+                return (.remoteMac(try await remoted().deviceHelper.rememberRemoteMac(mac)), nil)
+            case .remoteDialed(let dial, let outcome):
+                try await remoted().deviceHelper.dialed(dial, outcome, socket: file?.handle)
+                return (.done, nil)
+            case .deviceConnection(let device, let route, let address, let opened):
+                let remote = try remoted()
+                let reference = try await remote.deviceHelper.deviceConnection(
+                    device, route: route, address: address, opened: opened)
+                await audit?.session(
+                    AuditActor(device: reference), opened: opened,
+                    detail: ["route": AuditValue(route.rawValue), "address": AuditValue(address)])
+                return (.deviceReference(reference), nil)
+            case .asDevice:
+                return (.done, nil)
             case .machineAccess:
                 return (.access(try await access.machineAccess()), nil)
             case .acquireControl(let machine, let minutes, let wait):
@@ -886,6 +973,50 @@ extension Router {
     private func remoted() throws -> DaemonListener.Remote {
         guard let remote else { throw ServiceError.remoteUnavailable("this osmatesd serves no Remote") }
         return remote
+    }
+
+    // A paired Mac's request, carried by the helper: served as the person within decision 16's set, recorded by the
+    // Mac, never by the helper (ADR-0151 point 7).
+    private func serveAsDevice(_ device: RemoteDeviceID, _ inner: DaemonRequest, from peer: Peer) async
+        -> (DaemonReply, xpc_object_t?)
+    {
+        do {
+            guard peer.caller == .remote else { throw Self.refusal(of: .asDevice(device, inner), by: peer.caller) }
+            let reference = try await remoted().pairedReference(device)
+            guard inner.allowedCallers.contains(.device) else {
+                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(inner.caseName)")
+            }
+            let actor = AuditActor(device: reference)
+            var ticket: AuditTicket?
+            if let call = inner.auditCall(by: .device), let audit {
+                ticket = try await audit.begin(call, by: actor, tool: nil)
+            }
+            let reply: DaemonReply
+            switch inner {
+            case .library(let includingSpace):
+                reply = .library(try await person.service.library(includingSpace: includingSpace))
+            case .approvals(let sequence, let wait):
+                reply = .approvals(try await person.access.approvals(after: sequence, waiting: wait))
+            case .answerApproval(let id, let answer):
+                do {
+                    try await person.access.answer(id, with: answer)
+                    reply = .done
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            default:
+                throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(inner.caseName)")
+            }
+            if let ticket {
+                let (outcome, detail) = reply.auditOutcome(keepingText: inner.keepsErrorText)
+                await audit?.end(ticket, outcome, detail: detail)
+            }
+            return (reply, nil)
+        } catch let error as ServiceError {
+            return (.failure(error), nil)
+        } catch {
+            return (.rejected(String(describing: error)), nil)
+        }
     }
 
     // The caller is shared with every XPC session that takes the session back (ADR-0150 point 9).

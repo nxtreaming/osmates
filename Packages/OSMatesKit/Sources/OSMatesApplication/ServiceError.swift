@@ -194,6 +194,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case remoteUnavailable(String)
     // An unknown, revoked or expired token; the helper answers 401 (ADR-0150 point 7).
     case remoteTokenRefused
+    // A Mac that is not paired, or asks what a paired Mac may not, and why (ADR-0151).
+    case deviceNotAllowed(String)
+    // The other Mac speaks another version of the device protocol: the Mac to update, by name (ADR-0151 point 9).
+    case deviceProtocolMismatch(update: String)
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
@@ -831,6 +835,14 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "The client's token isn't one made on this Mac, or it was revoked or has expired.",
                 suggestion: "Make a token in Settings > Remote and give it to the client.")
+        case .deviceNotAllowed(let reason):
+            Explanation(
+                problem: "The other Mac isn't allowed: \(guest: Self.ending(reason)).",
+                suggestion: "Pair the two Macs again from Settings > Remote on the Mac that has the machines.")
+        case .deviceProtocolMismatch(let update):
+            Explanation(
+                problem: "The two Macs run versions of OSMates that can't connect to each other.",
+                suggestion: "Update OSMates on \(update), then try again.")
         case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):

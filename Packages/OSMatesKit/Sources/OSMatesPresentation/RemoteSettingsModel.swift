@@ -3,14 +3,14 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// Settings > Remote > On This Mac: Local's switch and URL, the tokens and the sessions of their clients (ADR-0150).
+// Settings > Remote (ADR-0150, ADR-0151).
 @MainActor
 @Observable
 public final class RemoteSettingsModel {
     // A change that failed, which the pane's alert words as a RecoverableFailure (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
-            case local, create, revoke
+            case local, create, revoke, network, unpair, allowKey, newKey
         }
 
         public let id = UUID()
@@ -21,27 +21,41 @@ public final class RemoteSettingsModel {
     public private(set) var status: RemoteStatus?
     public private(set) var tokens: [RemoteToken] = []
     public private(set) var connections: [RemoteConnection] = []
+    public private(set) var devices = RemoteDevices(thisMac: nil, paired: [], reached: [])
     // Why the last load failed, which the pane shows with Try Again.
     public private(set) var problem: (any Error)?
     public var failure: Failure?
     // The token just made, its secret shown this once.
     public private(set) var created: RemoteTokenCreated?
     @ObservationIgnored private let service: any RemoteService
+    @ObservationIgnored private let deviceService: any RemoteDeviceService
 
-    public init(service: any RemoteService) {
+    public init(service: any RemoteService, devices: any RemoteDeviceService) {
         self.service = service
+        deviceService = devices
     }
 
     public var url: String { status?.url ?? LocalListener.url }
     public var isLocalOn: Bool { status?.settings.local ?? false }
-    // Local is on and osmatesd has not heard from osmates-remoted yet.
-    public var isHelperMissing: Bool { isLocalOn && status?.helperRunning == false }
+    // Something is on and osmatesd has not heard from osmates-remoted yet.
+    public var isHelperMissing: Bool { (isLocalOn || isNetworkOn) && status?.helperRunning == false }
+    public var isNetworkOn: Bool { status?.settings.network ?? false }
+    public var isNetworkListening: Bool { status?.networkListening ?? false }
+    public var networkProblem: String? { status?.networkProblem }
+    public var fingerprint: DeviceFingerprint? { status?.fingerprint ?? devices.thisMac }
+    // Why This Network doesn't listen when the device key needs the person (FX-128).
+    public var keyProblem: DeviceKeyProblem? { status?.deviceKey }
+    public var offersAllow: Bool { keyProblem == .needsPermission || keyProblem == .denied }
+    public var offersNewKey: Bool { keyProblem?.needsNewKey ?? false }
+    // While the helper reads the key with the keychain's dialog, which the person answers there.
+    public private(set) var isAskingForKey = false
 
     public func reload() async {
         do {
             status = try await service.remoteStatus()
             tokens = try await service.remoteTokens().sorted { $0.createdAt < $1.createdAt }
             connections = try await service.remoteConnections()
+            devices = try await deviceService.remoteDevices()
             problem = nil
         } catch {
             problem = error
@@ -65,6 +79,52 @@ public final class RemoteSettingsModel {
         } catch {
             failure = Failure(action: .local, error: error)
         }
+    }
+
+    // Off ends the paired Macs' sessions here; on listens on port 7331 for them alone.
+    public func setNetwork(_ on: Bool) async {
+        var settings = status?.settings ?? RemoteSettings()
+        settings.network = on
+        do {
+            status = try await service.setRemoteSettings(settings)
+            connections = try await service.remoteConnections()
+        } catch {
+            failure = Failure(action: .network, error: error)
+        }
+    }
+
+    // A Mac that connects here loses its sessions and grants here; one this Mac reaches goes from Remote Macs.
+    public func unpair(_ id: RemoteDeviceID) async {
+        do {
+            _ = try await deviceService.unpairDevice(id.rawValue)
+        } catch {
+            failure = Failure(action: .unpair, error: error)
+        }
+        await reload()
+    }
+
+    // The keychain's own dialog shows in this session; Always Allow there lets this build use the key from then on.
+    public func allowKey() async {
+        isAskingForKey = true
+        defer { isAskingForKey = false }
+        do {
+            status = try await deviceService.allowDeviceKey()
+        } catch {
+            failure = Failure(action: .allowKey, error: error)
+        }
+        await reload()
+    }
+
+    // Every paired Mac pairs again: the pane says so before it asks this.
+    public func newKey() async {
+        isAskingForKey = true
+        defer { isAskingForKey = false }
+        do {
+            status = try await deviceService.renewDeviceKey().status
+        } catch {
+            failure = Failure(action: .newKey, error: error)
+        }
+        await reload()
     }
 
     // True once made; its secret stays in `created` until the sheet lets it go.

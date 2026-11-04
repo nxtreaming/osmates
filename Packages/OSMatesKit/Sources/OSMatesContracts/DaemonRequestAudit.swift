@@ -22,7 +22,9 @@ extension DaemonRequest {
             .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
-            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken:
+            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
+            .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
+            .allowDeviceKey, .renewDeviceKey:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -44,7 +46,11 @@ extension DaemonRequest {
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
             .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
-            .remoteConnections:
+            .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
+            .remoteDialed, .deviceConnection, .deviceKeyDone:
+            .none
+        // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
+        case .asDevice:
             .none
         }
     }
@@ -116,7 +122,11 @@ extension DaemonRequest {
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
             .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile, .remoteHello,
             .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus,
-            .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections:
+            .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections,
+            .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
+            .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
+            .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
+            .renewDeviceKey:
             nil
         }
     }
@@ -176,7 +186,15 @@ extension DaemonRequest {
             ]
         case .setClientProfile(let request):
             ["client": AuditValue(request.client), "profile": AuditValue(request.profile.rawValue)]
-        case .setRemoteSettings(let settings): ["local": AuditValue(settings.local)]
+        case .setRemoteSettings(let settings):
+            ["local": AuditValue(settings.local), "network": AuditValue(settings.network)]
+        // Never a code or a nonce: the reply names the Mac that paired (ADR-0151 point 11).
+        case .unpairDevice(let name): ["mac": AuditValue(name)]
+        case .forgetPairedMac(let fingerprint): ["fingerprint": AuditValue(fingerprint.hex)]
+        case .rememberRemoteMac(let mac):
+            ["name": AuditValue(mac.name), "fingerprint": AuditValue(mac.fingerprint.hex)]
+        case .connectRemoteMac(let request):
+            ["mac": AuditValue(request.mac), "route": AuditValue(Self.route(request.route))]
         // Never the secret, which only the reply carries (ADR-0150 point 7).
         case .createRemoteToken(let request):
             ["name": AuditValue(request.name), "profile": AuditValue(request.profile.rawValue)].merging(
@@ -195,8 +213,19 @@ extension DaemonRequest {
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
             .handleNotice, .startAtLogin, .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken,
-            .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections:
+            .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
+            .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
+            .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
+            .allowDeviceKey, .renewDeviceKey:
             [:]
+        }
+    }
+
+    private static func route(_ route: RemoteMacRequest.Route) -> String {
+        switch route {
+        case .pair: "pair"
+        case .events: "events"
+        case .mcp: "mcp"
         }
     }
 
@@ -257,11 +286,36 @@ extension DaemonReply {
         case .lease(let lease): (.ok, lease.map { ["holder": AuditValue($0.holder.name)] } ?? [:])
         case .grant(let grant): (.ok, ["grant": AuditValue(grant.id.uuidString)])
         case .remoteTokenCreated(let created): (.ok, ["token": AuditValue(created.token.id.rawValue)])
+        case .pairingTyped(.paired(let mac)): (.ok, Self.detail(of: mac.reference))
+        case .pairingTyped(.wrong(let left)): (.ok, ["triesLeft": AuditValue(left)])
+        case .pairingTyped(.ended(let end)): (.ok, ["ended": AuditValue(end.rawValue)])
+        case .deviceReference(let device): (.ok, Self.detail(of: device))
+        case .remoteMac(let mac):
+            (.ok, Self.detail(of: DeviceReference(id: mac.id, name: mac.name, fingerprint: mac.fingerprint)))
+        case .remoteMacConnection(let connection):
+            (.ok, connection.session.map { ["session": AuditValue("remote:\($0)")] } ?? [:])
+        // Every Mac a new key unpaired, as an unpairing names each.
+        case .deviceKeyRenewed(let renewal):
+            (
+                .ok,
+                [
+                    "fingerprint": AuditValue(renewal.status.fingerprint?.hex ?? ""),
+                    "dropped": AuditValue.list(renewal.dropped.map { .object(Self.detail(of: $0)) }),
+                ]
+            )
         case .count(let count): (.ok, ["count": AuditValue(count)])
         case .log(let text): (.ok, ["bytes": AuditValue(text.utf8.count)])
         case .stopped(let diff): (.ok, diff.map { ["workspaceDiff": AuditValue($0)] } ?? [:])
         default: (.ok, [:])
         }
+    }
+
+    // A paired Mac by its id, name and fingerprint.
+    public static func detail(of device: DeviceReference) -> [String: AuditValue] {
+        [
+            "mac": AuditValue(device.id.rawValue), "name": AuditValue(device.name),
+            "fingerprint": AuditValue(device.fingerprint.hex),
+        ]
     }
 
     private static func outcome(of error: ServiceError, keepingText: Bool) -> AuditOutcome {

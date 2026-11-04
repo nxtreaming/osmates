@@ -5,24 +5,32 @@ import Synchronization
 
 // Remote's settings and tokens in memory, with what was saved, as osmatesd's files would hold them (ADR-0150).
 public final class FakeRemoteStore: RemoteStore, Sendable {
-    private let state = Mutex((settings: RemoteSettings?.none, book: RemoteTokenBook?.none, saves: 0))
+    private let state = Mutex(
+        (settings: RemoteSettings?.none, book: RemoteTokenBook?.none, devices: RemoteDeviceBook?.none, saves: 0))
     private let failing = Mutex(false)
 
-    public init(settings: RemoteSettings? = nil, book: RemoteTokenBook? = nil) {
+    public init(settings: RemoteSettings? = nil, book: RemoteTokenBook? = nil, devices: RemoteDeviceBook? = nil) {
         state.withLock {
             $0.settings = settings
             $0.book = book
+            $0.devices = devices
         }
     }
 
     public var settings: RemoteSettings? { state.withLock { $0.settings } }
     public var book: RemoteTokenBook? { state.withLock { $0.book } }
+    public var devices: RemoteDeviceBook? { state.withLock { $0.devices } }
     public var saves: Int { state.withLock { $0.saves } }
 
     // The bytes tokens.json would hold.
     public var storedTokens: String {
         let data = (try? JSONEncoder().encode(book ?? RemoteTokenBook())) ?? Data()
         return String(decoding: data, as: UTF8.self)
+    }
+
+    // As the person's files held them before osmatesd read them.
+    public func saveSettingsQuietly(_ settings: RemoteSettings) {
+        state.withLock { $0.settings = settings }
     }
 
     public func failSaves(_ fails: Bool = true) {
@@ -49,6 +57,18 @@ public final class FakeRemoteStore: RemoteStore, Sendable {
         if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
         state.withLock {
             $0.book = book
+            $0.saves += 1
+        }
+    }
+
+    public func loadDevices() throws -> RemoteDeviceBook {
+        state.withLock { $0.devices } ?? RemoteDeviceBook()
+    }
+
+    public func saveDevices(_ book: RemoteDeviceBook) throws {
+        if failing.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
+        state.withLock {
+            $0.devices = book
             $0.saves += 1
         }
     }
@@ -126,7 +146,9 @@ public final class FakeRemoteHelperService: RemoteHelperService, Sendable {
 
     public var handOffsWaiting: Int { current.withLock { $0.handOffs.count } }
 
-    public func helperHello() async throws -> RemoteHelperState {
+    public func helperHello(_ hello: RemoteHelperHello = RemoteHelperHello(fingerprint: nil)) async throws
+        -> RemoteHelperState
+    {
         try current.withLock { state in
             if let failure = state.failure { throw failure }
             return state.state
@@ -189,9 +211,17 @@ public actor FakeRemoteService: RemoteService {
         status.connections = connections.count
     }
 
-    // osmates-remoted connected to osmatesd, some time after Local turned on.
+    // osmates-remoted connected to osmatesd, some time after Local or This Network turned on.
     public func helperStarted() {
-        status.helperRunning = status.settings.local
+        status.helperRunning = status.settings.servesAnything
+        status.networkListening = status.settings.network
+    }
+
+    // This Mac's key and This Network's problem, as osmates-remoted reports them.
+    public func report(fingerprint: DeviceFingerprint?, problem: String? = nil, key: DeviceKeyProblem? = nil) {
+        status.fingerprint = fingerprint
+        status.networkProblem = problem ?? key?.reason
+        status.deviceKey = key
     }
 
     public func remoteStatus() async throws -> RemoteStatus {
@@ -202,8 +232,13 @@ public actor FakeRemoteService: RemoteService {
     public func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus {
         if let failure { throw failure }
         status.settings = settings
-        if !settings.local {
+        if !settings.servesAnything {
             status.helperRunning = false
+        }
+        if !settings.network {
+            status.networkListening = false
+        }
+        if !settings.local {
             connections = []
         }
         status.connections = connections.count
@@ -262,8 +297,10 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
     private let expiresAt: Date?
     private let now: @Sendable () -> Date
     private let state = Mutex(
-        (opened: [Opened](), ended: [RemoteSessionID](), closed: [RemoteSessionID](), revoked: Set<RemoteTokenDigest>())
-    )
+        (
+            opened: [Opened](), ended: [RemoteSessionID](), closed: [RemoteSessionID](),
+            revoked: Set<RemoteTokenDigest>(), unpaired: Set<RemoteDeviceID>()
+        ))
     private let gate = Mutex((holding: false, waiting: [CheckedContinuation<Void, Never>]()))
 
     // Its tokens have `profile` and last until `expiresAt`, by the clock of `now`.
@@ -325,16 +362,31 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
                 continuation.resume()
             }
         }
-        let known = try accepted(hello.token)
-        // As osmatesd answers: an older client's session is its own token's alone.
-        if hello.era == .legacy, let owner = hello.resuming.flatMap(owner(of:)), owner != tokens[known] {
+        let credential: RemoteCredentialID
+        let sessionProfile: AgentProfile
+        switch hello.credential {
+        case .token(let digest):
+            credential = .token(tokens[try accepted(digest)])
+            sessionProfile = profile
+        case .device(let device, let client):
+            guard !state.withLock({ $0.unpaired.contains(device) }) else {
+                throw ServiceError.deviceNotAllowed("it isn't paired with this Mac")
+            }
+            credential = .device(device, client: client.client.key)
+            sessionProfile = client.profile
+        }
+        // As osmatesd answers: an older client's session is its own token's alone, a paired Mac's command's its own,
+        // and one that ended is nobody's.
+        if hello.era != .modern, let owner = hello.resuming.flatMap(owner(of:)), owner != credential {
+            throw ServiceError.remoteUnavailable("the session ended")
+        }
+        if let resuming = hello.resuming, state.withLock({ $0.ended.contains(resuming) }) {
             throw ServiceError.remoteUnavailable("the session ended")
         }
         // Opened after any state the helper's tests send, which then end it only with a sequence of .max.
         let session = RemoteAgentSession(
-            id: hello.resuming ?? RemoteSessionID(), token: tokens[known], profile: profile, era: hello.era,
-            opened: .max,
-            expiresAt: expiresAt)
+            id: hello.resuming ?? RemoteSessionID(), credential: credential, profile: sessionProfile, era: hello.era,
+            opened: .max, expiresAt: credential.token == nil ? nil : expiresAt)
         state.withLock { $0.opened.append(Opened(hello: hello, session: session)) }
         return Link(session: session, opener: self)
     }
@@ -343,8 +395,13 @@ public final class FakeRemoteSessionOpener: RemoteSessionOpener, Sendable {
         _ = try accepted(token)
     }
 
-    private func owner(of session: RemoteSessionID) -> RemoteTokenID? {
-        state.withLock { $0.opened.first { $0.session.id == session }?.session.token }
+    private func owner(of session: RemoteSessionID) -> RemoteCredentialID? {
+        state.withLock { $0.opened.first { $0.session.id == session }?.session.credential }
+    }
+
+    // osmatesd refuses the Mac from now on, as after the person unpaired it.
+    public func unpair(_ device: RemoteDeviceID) {
+        _ = state.withLock { $0.unpaired.insert(device) }
     }
 
     private func accepted(_ token: RemoteTokenDigest) throws -> Int {

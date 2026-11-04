@@ -39,7 +39,7 @@ public enum FuzzCorpus {
         "DomainFuzzTests": [
             "workspace-stream", "ssh-host-key", "gpt", "cast-text", "udf", "wim-image-list", "crash-summary",
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
-            "desktop-setup-console",
+            "desktop-setup-console", "pairing-message", "device-message",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
         "EgressFuzzTests": ["egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests"],

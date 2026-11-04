@@ -487,8 +487,10 @@ extension XPCVirtualMachineService: RemoteService {
 
 // osmates-remoted's requests on its own session (ADR-0150 point 3).
 extension XPCVirtualMachineService: RemoteHelperService {
-    public func helperHello() async throws -> RemoteHelperState {
-        try await send(.remoteHello, "remoteHello") { if case .remoteHelper(let state) = $0 { state } else { nil } }
+    public func helperHello(_ hello: RemoteHelperHello) async throws -> RemoteHelperState {
+        try await send(.remoteHello(hello), "remoteHello") {
+            if case .remoteHelper(let state) = $0 { state } else { nil }
+        }
     }
 
     public func helperState(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteHelperState {
@@ -510,5 +512,141 @@ extension XPCVirtualMachineService: RemoteHelperService {
 
     public func checkRemoteToken(_ token: RemoteTokenDigest) async throws {
         try await perform(.checkRemoteToken(token), "checkRemoteToken")
+    }
+}
+
+// The person's paired Macs and the pairing window, from the app and the command line (ADR-0151).
+extension XPCVirtualMachineService: RemoteDeviceService, RemoteMacConnector {
+    public func remoteDevices() async throws -> RemoteDevices {
+        try await send(.remoteDevices, "remoteDevices") {
+            if case .remoteDevices(let devices) = $0 { devices } else { nil }
+        }
+    }
+
+    public func unpairDevice(_ name: String) async throws -> DeviceReference {
+        try await send(.unpairDevice(name), "unpairDevice") {
+            if case .deviceReference(let device) = $0 { device } else { nil }
+        }
+    }
+
+    public func openPairingWindow() async throws -> PairingStatus {
+        try await send(.openPairingWindow, "openPairingWindow") {
+            if case .pairingStatus(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func pairingStatus(after sequence: UInt64?, waiting wait: Duration) async throws -> PairingStatus {
+        try await send(.pairingStatus(after: sequence, wait: wait), "pairingStatus") {
+            if case .pairingStatus(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func typePairingCode(_ code: String) async throws -> PairingTyped {
+        try await send(.typePairingCode(code), "typePairingCode") {
+            if case .pairingTyped(let typed) = $0 { typed } else { nil }
+        }
+    }
+
+    public func closePairingWindow() async throws {
+        try await perform(.closePairingWindow, "closePairingWindow")
+    }
+
+    public func allowDeviceKey() async throws -> RemoteStatus {
+        try await send(.allowDeviceKey, "allowDeviceKey") {
+            if case .remoteStatus(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func renewDeviceKey() async throws -> DeviceKeyRenewal {
+        try await send(.renewDeviceKey, "renewDeviceKey") {
+            if case .deviceKeyRenewed(let renewal) = $0 { renewal } else { nil }
+        }
+    }
+
+    // The socket comes as the reply's attachment, refused unless it is one (ADR-0084 point 10).
+    public func connectRemoteMac(_ request: RemoteMacRequest) async throws -> (
+        connection: RemoteMacConnection, socket: FileHandle
+    ) {
+        let response = try await connection.send(.connectRemoteMac(request))
+        switch response.reply {
+        case .remoteMacConnection(let connected):
+            return (connected, try MessageEnvelope.socket(from: response.attachment?.object))
+        case .failure(let error):
+            throw error
+        case .rejected(let reason):
+            throw XPCTransportError.rejected(reason)
+        default:
+            throw XPCTransportError.unexpectedReply("connectRemoteMac")
+        }
+    }
+}
+
+// osmates-remoted's side of This Network, on its own session (ADR-0151 point 5).
+extension XPCVirtualMachineService: RemoteDeviceHelperService, RemoteDeviceRequests {
+    public func reportNetwork(_ state: RemoteNetworkState) async throws {
+        try await perform(.reportRemoteNetwork(state), "reportRemoteNetwork")
+    }
+
+    public func deviceKeyDone(_ request: DeviceKeyRequest, _ outcome: DeviceKeyOutcome) async throws {
+        try await perform(.deviceKeyDone(request, outcome), "deviceKeyDone")
+    }
+
+    public func askPairing(_ ask: PairingAsk) async throws -> PairingAnswer {
+        try await send(.askPairing(ask), "askPairing") {
+            if case .pairingAnswer(let answer) = $0 { answer } else { nil }
+        }
+    }
+
+    public func pairingAskEnded(_ fingerprint: DeviceFingerprint) async throws {
+        try await perform(.pairingAskEnded(fingerprint), "pairingAskEnded")
+    }
+
+    public func forgetPairedMac(_ fingerprint: DeviceFingerprint) async throws {
+        try await perform(.forgetPairedMac(fingerprint), "forgetPairedMac")
+    }
+
+    public func rememberRemoteMac(_ mac: RemoteMac) async throws -> RemoteMac {
+        try await send(.rememberRemoteMac(mac), "rememberRemoteMac") {
+            if case .remoteMac(let kept) = $0 { kept } else { nil }
+        }
+    }
+
+    public func dialed(_ dial: RemoteDialID, _ outcome: RemoteDialOutcome, socket: FileHandle?) async throws {
+        let attachment = try socket.map { XPCObject(try MessageEnvelope.attachment(for: $0)) }
+        let reply = try await connection.send(.remoteDialed(dial, outcome), attachment: attachment).reply
+        switch reply {
+        case .done: return
+        case .failure(let error): throw error
+        case .rejected(let reason): throw XPCTransportError.rejected(reason)
+        default: throw XPCTransportError.unexpectedReply("remoteDialed")
+        }
+    }
+
+    public func deviceConnection(
+        _ device: RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool
+    ) async throws -> DeviceReference {
+        try await send(
+            .deviceConnection(device, route: route, address: address, opened: opened), "deviceConnection"
+        ) {
+            if case .deviceReference(let reference) = $0 { reference } else { nil }
+        }
+    }
+
+    public func machines(as device: RemoteDeviceID) async throws -> [RemoteMachine] {
+        try await send(.asDevice(device, .library(includingSpace: false)), "asDevice") {
+            if case .library(let listing) = $0 { listing.machines.map(RemoteMachine.init) } else { nil }
+        }
+    }
+
+    public func questions(as device: RemoteDeviceID, after sequence: UInt64?, waiting wait: Duration) async throws
+        -> [ApprovalRequest]
+    {
+        try await send(.asDevice(device, .approvals(after: sequence, wait: wait)), "asDevice") {
+            if case .approvals(let questions) = $0 { questions } else { nil }
+        }
+    }
+
+    public func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws {
+        try await perform(.asDevice(device, .answerApproval(question, answer)), "asDevice")
     }
 }

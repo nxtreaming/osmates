@@ -56,6 +56,8 @@ public enum AuditRecordType: String, Codable, Hashable, Sendable, CaseIterable {
 public struct AuditActor: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case app, cli, window, osmatesd, agent, guest, remote
+        // A paired Mac, by its id, name and fingerprint (ADR-0151 point 11).
+        case device
     }
 
     public var kind: Kind
@@ -64,16 +66,24 @@ public struct AuditActor: Codable, Hashable, Sendable {
     public var client: String?
     public var clientKind: String?
     public var organization: String?
+    // A paired Mac's device certificate.
+    public var fingerprint: String?
 
     public init(
         kind: Kind, session: String? = nil, client: String? = nil, clientKind: String? = nil,
-        organization: String? = nil
+        organization: String? = nil, fingerprint: String? = nil
     ) {
         self.kind = kind
         self.session = session
         self.client = client.map { AuditValue.cut(GuestText.escaped($0)) }
         self.clientKind = clientKind
         self.organization = organization.map { AuditValue.cut(GuestText.escaped($0)) }
+        self.fingerprint = fingerprint
+    }
+
+    // Its session is the Mac's id, which `audit show --session` finds.
+    public init(device: DeviceReference) {
+        self.init(kind: .device, session: device.id.rawValue, client: device.name, fingerprint: device.fingerprint.hex)
     }
 
     public init(agent: AgentSession) {
@@ -330,6 +340,9 @@ extension AuditActor {
             [kind.rawValue, client.map { "“\($0)”" }, session.map { "(\($0))" }].compactMap(\.self).joined(
                 separator: " ")
         case .guest: client.map { "guest “\($0)”" } ?? "guest"
+        case .device:
+            [kind.rawValue, client.map { "“\($0)”" }, session.map { "(\($0))" }].compactMap(\.self).joined(
+                separator: " ")
         }
     }
 }

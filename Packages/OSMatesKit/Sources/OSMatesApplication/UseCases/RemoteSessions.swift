@@ -1,7 +1,8 @@
 import Foundation
 import OSMatesDomain
 
-// A token is the connection the person allowed; a session outlives its helper by 2 minutes (ADR-0150).
+// A token or a paired Mac is the connection the person allowed; a session outlives its helper, and a paired Mac's its cut
+// connection, by 2 minutes (ADR-0150, ADR-0151).
 public actor RemoteSessions: RemoteService, RemoteHelperService {
     public struct Timing: Sendable {
         // How long a session waits for a helper to take it back.
@@ -13,16 +14,26 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         public var wakeEvery: Duration
         // The Mac's clock can change, so a wait for expiry looks again at least this often.
         public var expiryCheck: Duration
+        // How long the app or the command line waits for the helper to dial a paired Mac.
+        public var dial: Duration
+        // How long a new machine network waits for the listening helper to close it out.
+        public var closeOut: Duration
+        // How long the person's ask of the device key waits for the helper, a keychain dialog included.
+        public var keyRequest: Duration
 
         public init(
             detached: Duration = .seconds(120), poll: Duration = .milliseconds(100), wakePause: Duration = .seconds(2),
-            wakeEvery: Duration = .seconds(10), expiryCheck: Duration = .seconds(60)
+            wakeEvery: Duration = .seconds(10), expiryCheck: Duration = .seconds(60), dial: Duration = .seconds(30),
+            closeOut: Duration = .seconds(10), keyRequest: Duration = .seconds(5 * 60)
         ) {
             self.detached = detached
             self.poll = poll
             self.wakePause = wakePause
             self.wakeEvery = wakeEvery
             self.expiryCheck = expiryCheck
+            self.dial = dial
+            self.closeOut = closeOut
+            self.keyRequest = keyRequest
         }
     }
 
@@ -35,7 +46,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     // An id has one lifecycle at a time, from the hello, hand-over or restart that starts it until its end is done.
     private struct Entry {
         let lifecycle: UInt64
-        let token: RemoteTokenID
+        let credential: RemoteCredentialID
         let expiresAt: Date?
         var phase: Phase
         var countdown: Countdown?
@@ -80,6 +91,8 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     private struct Session {
         var agent: AgentSession
         var info: RemoteAgentSession
+        // A paired Mac's: the client that Mac found, which a hand-over carries to the next osmatesd.
+        var client: AgentClient?
         var attachment: UInt64?
         var mcpSession: String?
         var handoff: Data?
@@ -91,19 +104,41 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         let task: Task<Void, Never>
     }
 
-    private let store: any RemoteStore
-    private let access: AgentAccess
-    private let launcher: any RemoteHelperLauncher
-    private let timing: Timing
+    let store: any RemoteStore
+    let access: AgentAccess
+    let launcher: any RemoteHelperLauncher
+    let timing: Timing
     // Counts a session's wait for a helper.
     private let clock: any Clock<Duration>
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
     // The supervisor ends the session's leases and marks its snapshots, as for a process that exited.
     private let ended: @Sendable (AgentSessionID) async -> Void
+    // osmatesd's own networks, which the Device listener closes out with vmnet's (ADR-0151 point 2).
+    let machineNetworks: @Sendable () -> [IPRange]
     private var settings: RemoteSettings?
     private var book: RemoteTokenBook?
     private var sessions: [RemoteSessionID: Entry] = [:]
     private var sequence: UInt64 = 1
+    // The latest state a helper applied: it asks for the next one only after it followed the last.
+    private var applied: UInt64 = 0
+    // This Network's: the paired Macs, the pairing window, what the helper reported and the dials it makes.
+    var devices: RemoteDeviceBook?
+    var pairing: PairingWindow?
+    var pairingSequence: UInt64 = 0
+    var pairingAsker: (fingerprint: DeviceFingerprint, reply: CheckedContinuation<PairingAnswer, Never>)?
+    var pairingEnding: Task<Void, Never>?
+    var lastPaired: PairedMac?
+    var network: RemoteNetworkState = .off
+    // As a dial or the person's ask found the key, This Network on or off (FX-128).
+    var outgoingKey: DeviceKeyProblem?
+    var dials: [RemoteDialID: PendingDial] = [:]
+    // The person's latest ask of the device key, and who waits for what came of it.
+    var keyRequest: DeviceKeyRequest?
+    var keyRequests: UInt64 = 0
+    var keyWaiters: [UInt64: [CheckedContinuation<KeyDone?, Never>]] = [:]
+    // Each paired Mac's open connections and the Mac as they began, so that the end of one an unpairing closed is
+    // recorded as the Mac it was.
+    var connected: [RemoteDeviceID: (reference: DeviceReference, count: Int)] = [:]
     private var serial: UInt64 = 0
     private var attachments: UInt64 = 0
     private var helpers = 0
@@ -115,6 +150,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     public init(
         store: any RemoteStore, access: AgentAccess, launcher: any RemoteHelperLauncher, timing: Timing = Timing(),
         clock: any Clock<Duration> = ContinuousClock(), now: @escaping @Sendable () -> Date = { .now },
+        machineNetworks: @escaping @Sendable () -> [IPRange] = { [] },
         sessionEnded: @escaping @Sendable (AgentSessionID) async -> Void = { _ in }
     ) {
         self.store = store
@@ -123,6 +159,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         self.timing = timing
         self.clock = clock
         self.now = now
+        self.machineNetworks = machineNetworks
         ended = sessionEnded
     }
 
@@ -132,7 +169,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         }
     }
 
-    private func currentSettings() throws -> RemoteSettings {
+    func currentSettings() throws -> RemoteSettings {
         if let settings { return settings }
         do {
             let loaded = try store.loadSettings()
@@ -165,19 +202,33 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         book = changed
     }
 
-    private func changed() {
+    func changed() {
         sequence += 1
     }
 
     // MARK: - The person's
 
     public func remoteStatus() async throws -> RemoteStatus {
-        RemoteStatus(
-            settings: try currentSettings(), tokens: try tokens().tokens.count,
-            connections: sessions.values.compactMap(\.session).count, helperRunning: helpers > 0)
+        let book = try deviceBook()
+        let settings = try currentSettings()
+        var problem: String?
+        var key: DeviceKeyProblem?
+        if settings.network {
+            switch network {
+            case .failed(let reason): problem = reason
+            case .keyRefused(let refused): (problem, key) = (refused.reason, refused)
+            case .off, .starting, .listening: break
+            }
+        }
+        return RemoteStatus(
+            settings: settings, tokens: try tokens().tokens.count,
+            connections: sessions.values.compactMap(\.session).count, helperRunning: helpers > 0,
+            networkListening: settings.network && network.isListening && helpers > 0, networkProblem: problem,
+            fingerprint: book.thisMac, deviceKey: key ?? outgoingKey, pairedMacs: book.paired.count,
+            reachedMacs: book.reached.count)
     }
 
-    // Turning Local off ends its sessions, so that no lease waits for a client that can't come back.
+    // Turning Local or This Network off ends its sessions, so that no lease waits for a client that can't come back.
     public func setRemoteSettings(_ new: RemoteSettings) async throws -> RemoteStatus {
         let old = try currentSettings()
         do {
@@ -186,9 +237,17 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             throw ServiceError.storageFailed("Remote's settings cannot be saved: \(error)")
         }
         settings = new
+        if !new.network {
+            network = .off
+            pairing?.close()
+            settlePairing()
+        } else if !old.network {
+            network = .starting
+        }
         changed()
-        if old.local, !new.local {
-            for (id, entry) in sessions {
+        for (id, entry) in sessions {
+            let isToken = entry.credential.token != nil
+            if isToken ? old.local && !new.local : old.network && !new.network {
                 await end(id, entry.lifecycle)
             }
         }
@@ -224,18 +283,28 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         }
         let token = try tokens().tokens[index].token
         try changeTokens { $0.tokens.remove(at: index) }
-        for (id, entry) in sessions where entry.token == token.id {
+        for (id, entry) in sessions where entry.credential == .token(token.id) {
             await end(id, entry.lifecycle)
         }
+    }
+
+    // A paired Mac that goes takes its sessions, their leases and its clients' grants with it (ADR-0151 point 8).
+    func endSessions(of device: RemoteDeviceID) async {
+        for (id, entry) in sessions where entry.credential.device == device {
+            await end(id, entry.lifecycle)
+        }
+        await access.forgetClients(withKeyPrefix: RemoteCredentialID.device(device, client: "").clientKey)
     }
 
     // A recovered holder is listed once its era and address are known.
     public func remoteConnections() async throws -> [RemoteConnection] {
         let names = Dictionary(try tokens().tokens.map { ($0.token.id, $0.token.name) }) { first, _ in first }
         return sessions.values.compactMap(\.session).sorted { $0.agent.startedAt < $1.agent.startedAt }.map { session in
-            RemoteConnection(
-                session: session.agent.id.description, token: session.info.token,
-                tokenName: names[session.info.token] ?? session.info.token.rawValue, era: session.info.era,
+            let token = session.info.credential.token
+            return RemoteConnection(
+                session: session.agent.id.description,
+                client: token.flatMap { names[$0] } ?? session.agent.client.name, token: token,
+                device: session.info.credential.device, era: session.info.era,
                 address: session.agent.remote?.address ?? "", reportedName: session.agent.client.reportedName,
                 startedAt: session.agent.startedAt, attached: session.attachment != nil)
         }
@@ -243,11 +312,17 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
 
     // MARK: - The helper's
 
-    public func helperHello() async throws -> RemoteHelperState {
-        try state()
+    public func helperHello(_ hello: RemoteHelperHello) async throws -> RemoteHelperState {
+        if let fingerprint = hello.fingerprint, try deviceBook().thisMac != fingerprint {
+            try changeDevices { $0.thisMac = fingerprint }
+        }
+        return try state()
     }
 
     public func helperState(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteHelperState {
+        if let after = sequence, after <= self.sequence {
+            applied = max(applied, after)
+        }
         let deadline = ContinuousClock.now + wait
         // A sequence past this one's is an osmatesd before it: the helper learns the state at once.
         while let after = sequence, self.sequence == after, ContinuousClock.now < deadline {
@@ -257,14 +332,39 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     }
 
     private func state() throws -> RemoteHelperState {
-        RemoteHelperState(
-            sequence: sequence, settings: try currentSettings(), open: Set(sessions.filter { $0.value.isLive }.keys),
-            detached: sessions.values.compactMap(\.session).filter { $0.attachment == nil && $0.info.era == .legacy }
+        let settings = try currentSettings()
+        let at = now()
+        return RemoteHelperState(
+            sequence: sequence, settings: settings, open: Set(sessions.filter { $0.value.isLive }.keys),
+            detached: sessions.values.compactMap(\.session).filter { $0.attachment == nil && $0.info.era != .modern }
                 .map {
                     RemoteDetachedSession(
-                        id: $0.info.id, token: $0.info.token, era: $0.info.era, address: $0.agent.remote?.address ?? "",
-                        mcpSession: $0.mcpSession, handoff: $0.handoff)
-                })
+                        id: $0.info.id, credential: $0.info.credential, era: $0.info.era,
+                        address: $0.agent.remote?.address ?? "", mcpSession: $0.mcpSession, handoff: $0.handoff,
+                        profile: $0.info.profile, client: $0.client)
+                },
+            paired: settings.network ? try deviceBook().paired : [],
+            pairingUntil: settings.network ? pairing.flatMap { $0.isOpen(at: at) ? $0.expires : nil } : nil,
+            machineNetworks: settings.network ? machineNetworks() : [], dials: dials.values.map(\.dial),
+            keyRequest: keyRequest, thisMac: try deviceBook().thisMac)
+    }
+
+    // A new machine network is in the next state; while This Network is on and a helper runs, which listens or may
+    // start to with the state it has, the network's machines wait for it to follow that state, so the listener closes
+    // their peers out before the first of them starts. A helper that doesn't within `closeOut` fails their start
+    // (ADR-0151 point 2).
+    public func machineNetworksChanged() async throws {
+        changed()
+        let wanted = sequence
+        let deadline = ContinuousClock.now + timing.closeOut
+        while applied < wanted, helpers > 0, (try? currentSettings())?.network == true {
+            guard ContinuousClock.now < deadline else {
+                throw ServiceError.remoteUnavailable(
+                    "This Network's listener didn't close out the machine's network in time, so the machine doesn't "
+                        + "start: try again, or turn This Network off")
+            }
+            try await Task.sleep(for: timing.poll)
+        }
     }
 
     // The helper's own session to osmatesd began or ended; a helper gone while something is on comes back.
@@ -274,74 +374,145 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
 
     public func helperEnded() async {
         helpers = max(0, helpers - 1)
-        guard helpers == 0, (try? currentSettings())?.servesAnything == true else { return }
+        guard helpers == 0, needsHelper else { return }
         let clock = ContinuousClock()
         if let lastWake, clock.now - lastWake < timing.wakeEvery { return }
         lastWake = clock.now
         try? await Task.sleep(for: timing.wakePause)
-        guard helpers == 0, (try? currentSettings())?.servesAnything == true else { return }
+        guard helpers == 0, needsHelper else { return }
         await launcher.wake()
     }
 
-    public func checkRemoteToken(_ token: RemoteTokenDigest) async throws {
-        _ = try accepted(token)
+    var needsHelper: Bool {
+        (try? currentSettings())?.servesAnything == true || !dials.isEmpty || keyRequest != nil
     }
 
-    private func accepted(_ token: RemoteTokenDigest) throws -> RemoteToken {
-        guard try currentSettings().local else {
-            throw ServiceError.remoteUnavailable("Local is off on this Mac")
+    var helperRunning: Bool { helpers > 0 }
+
+    public func checkRemoteToken(_ token: RemoteTokenDigest) async throws {
+        _ = try accepted(.token(token))
+    }
+
+    // What a session opens with: the person's token, or a paired Mac and the client it found above its command.
+    struct Holder {
+        let credential: RemoteCredentialID
+        let client: AgentClient
+        let profile: AgentProfile
+        let expiresAt: Date?
+        let device: PairedMac?
+        let token: RemoteToken?
+        // The client the paired Mac found, before it is named under the Mac.
+        var deviceClient: AgentClient? = nil
+    }
+
+    private func accepted(_ credential: RemoteCredential) throws -> Holder {
+        switch credential {
+        case .token(let digest):
+            guard try currentSettings().local else {
+                throw ServiceError.remoteUnavailable("Local is off on this Mac")
+            }
+            guard let record = try tokens().record(matching: digest), !record.token.hasExpired(at: now()) else {
+                throw ServiceError.remoteTokenRefused
+            }
+            return holder(record.token)
+        case .device(let id, let hello):
+            let mac = try pairedMac(id)
+            guard let hello = hello.checked else {
+                throw ServiceError.deviceNotAllowed("the client it names is not a program's")
+            }
+            return holder(mac, hello)
         }
-        guard let record = try tokens().record(matching: token), !record.token.hasExpired(at: now()) else {
-            throw ServiceError.remoteTokenRefused
+    }
+
+    private func holder(_ token: RemoteToken) -> Holder {
+        Holder(
+            credential: .token(token.id), client: token.client, profile: token.profile, expiresAt: token.expiresAt,
+            device: nil, token: token)
+    }
+
+    private func holder(_ mac: PairedMac, _ hello: DeviceMCPHello) -> Holder {
+        Holder(
+            credential: .device(mac.id, client: hello.client.key), client: AgentClient.onMac(hello.client, mac: mac),
+            profile: hello.profile, expiresAt: nil, device: mac, token: nil, deviceClient: hello.client)
+    }
+
+    // A Mac paired with this one, while This Network is on.
+    func pairedMac(_ id: RemoteDeviceID) throws -> PairedMac {
+        guard try currentSettings().network else {
+            throw ServiceError.remoteUnavailable("This Network is off on this Mac")
         }
-        return record.token
+        guard let mac = try deviceBook().paired.first(where: { $0.id == id }) else {
+            throw ServiceError.deviceNotAllowed("it isn't paired with this Mac")
+        }
+        return mac
     }
 
     public func open(_ hello: RemoteAgentHello) async throws -> (AgentSession, RemoteAgentSession, Attachment) {
-        var token = try accepted(hello.token)
+        var holder = try accepted(hello.credential)
         // In an update the next helper can serve while the last one's hand-over still opens the token's session.
-        while hello.era == .modern, let id = modernOpening(of: token.id) {
+        while hello.era == .modern, let id = modernOpening(of: holder.credential) {
             await opened(id)
-            token = try accepted(hello.token)
+            holder = try accepted(hello.credential)
         }
-        let origin = RemoteOrigin(listener: .local, address: hello.address, era: hello.era)
+        let origin = origin(of: holder, address: hello.address, era: hello.era)
         if let id = hello.resuming, let session = sessions[id]?.session {
-            if session.info.token == token.id, session.info.era == hello.era {
+            if session.info.credential == holder.credential, session.info.era == hello.era {
                 return (session.agent, session.info, attach(id))
             }
-        } else if let id = hello.resuming, let entry = sessions[id], entry.isRecovered, entry.token == token.id {
-            let session = try await restore(id, origin: origin, reportedName: hello.reportedName)
+        } else if let id = hello.resuming, let entry = sessions[id], entry.isRecovered,
+            entry.credential == holder.credential
+        {
+            let session = try await restore(
+                id, origin: origin, reportedName: hello.reportedName, client: Self.deviceClient(of: hello),
+                profile: holder.profile)
             return (session.agent, session.info, attach(id))
         } else if hello.era == .modern {
-            let shared = sessions.first { $0.value.token == token.id && $0.value.session?.info.era == .modern }
+            let shared = sessions.first {
+                $0.value.credential == holder.credential && $0.value.session?.info.era == .modern
+            }
             if let (id, entry) = shared, let session = entry.session {
                 return (session.agent, session.info, attach(id))
             }
             // A 2026-07-28 client whose helper restarted with osmatesd comes back with its token alone.
-            if let id = sessions.first(where: { $0.value.isRecovered && $0.value.token == token.id })?.key {
+            if let id = sessions.first(where: { $0.value.isRecovered && $0.value.credential == holder.credential })?
+                .key
+            {
                 let session = try await restore(id, origin: origin, reportedName: hello.reportedName)
                 return (session.agent, session.info, attach(id))
             }
         }
-        // An older client's session is its Mcp-Session-Id's alone; a 2026-07-28 client's goes on in a new one.
-        if hello.resuming != nil, hello.era == .legacy {
+        // An older client's session is its Mcp-Session-Id's alone, and a paired Mac's command's its own; a 2026-07-28
+        // client's goes on in a new one.
+        if hello.resuming != nil, hello.era != .modern {
             throw ServiceError.remoteUnavailable("the session ended")
         }
         let id = RemoteSessionID()
-        let lifecycle = begin(id, token: token, phase: .opening(Opening(era: hello.era)))
-        let session = try await settle(id, lifecycle, token: token, origin: origin, reportedName: hello.reportedName)
-        try? changeTokens { book in
-            if let index = book.tokens.firstIndex(where: { $0.token.id == token.id }) {
-                book.tokens[index].token.lastUsedAt = Date(
-                    timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
+        let lifecycle = begin(id, holder: holder, phase: .opening(Opening(era: hello.era)))
+        let session = try await settle(id, lifecycle, holder: holder, origin: origin, reportedName: hello.reportedName)
+        if let token = holder.token {
+            try? changeTokens { book in
+                if let index = book.tokens.firstIndex(where: { $0.token.id == token.id }) {
+                    book.tokens[index].token.lastUsedAt = Date(
+                        timeIntervalSince1970: now().timeIntervalSince1970.rounded(.down))
+                }
             }
         }
         return (session.agent, session.info, attach(id))
     }
 
-    private func modernOpening(of token: RemoteTokenID) -> RemoteSessionID? {
+    private static func deviceClient(of hello: RemoteAgentHello) -> AgentClient? {
+        if case .device(_, let device) = hello.credential { device.checked?.client } else { nil }
+    }
+
+    private func origin(of holder: Holder, address: String, era: RemoteEra) -> RemoteOrigin {
+        RemoteOrigin(
+            listener: holder.device == nil ? .local : .device, address: address, era: era,
+            device: holder.device?.reference)
+    }
+
+    private func modernOpening(of credential: RemoteCredentialID) -> RemoteSessionID? {
         sessions.first { _, entry in
-            guard entry.token == token, case .opening(let opening) = entry.phase else { return false }
+            guard entry.credential == credential, case .opening(let opening) = entry.phase else { return false }
             return !opening.ended && opening.era == .modern
         }?.key
     }
@@ -360,8 +531,27 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         }
     }
 
-    // The token while Local is on and it is neither revoked nor expired.
-    private func current(_ token: RemoteTokenID) throws -> RemoteToken {
+    // The token while Local is on and it is neither revoked nor expired; the paired Mac while This Network is on and it
+    // stays paired, with the client it found, which a hand-over carries and a recovered holder gets back only from its
+    // command's next connection.
+    private func current(
+        _ credential: RemoteCredentialID, client: AgentClient? = nil, profile: AgentProfile? = nil
+    ) throws -> Holder {
+        switch credential {
+        case .token(let token):
+            return holder(try currentToken(token))
+        case .device(let device, let key):
+            let mac = try pairedMac(device)
+            guard let client, client.key == key else {
+                throw ServiceError.remoteUnavailable("the session's client is unknown until its command connects again")
+            }
+            return Holder(
+                credential: credential, client: AgentClient.onMac(client, mac: mac), profile: profile ?? .readOnly,
+                expiresAt: nil, device: mac, token: nil, deviceClient: client)
+        }
+    }
+
+    private func currentToken(_ token: RemoteTokenID) throws -> RemoteToken {
         guard (try? currentSettings())?.local == true else {
             throw ServiceError.remoteUnavailable("Local is off on this Mac")
         }
@@ -371,22 +561,29 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         return record.token
     }
 
-    private func begin(_ id: RemoteSessionID, token: RemoteToken, phase: Phase) -> UInt64 {
+    private func begin(_ id: RemoteSessionID, holder: Holder, phase: Phase) -> UInt64 {
+        begin(id, credential: holder.credential, expiresAt: holder.expiresAt, phase: phase)
+    }
+
+    private func begin(_ id: RemoteSessionID, credential: RemoteCredentialID, expiresAt: Date?, phase: Phase) -> UInt64
+    {
         serial += 1
-        sessions[id] = Entry(lifecycle: serial, token: token.id, expiresAt: token.expiresAt, phase: phase)
+        sessions[id] = Entry(lifecycle: serial, credential: credential, expiresAt: expiresAt, phase: phase)
         followExpiry()
         return serial
     }
 
     // Opens the agent session unless it ended, Local went off or the token went meanwhile; then it ends there, once.
     private func settle(
-        _ id: RemoteSessionID, _ lifecycle: UInt64, token: RemoteToken, origin: RemoteOrigin, reportedName: String?
+        _ id: RemoteSessionID, _ lifecycle: UInt64, holder: Holder, origin: RemoteOrigin, reportedName: String?
     ) async throws -> Session {
         let agent: AgentSession
         let settled: Opening
         do {
-            agent = try await access.openRemoteSession(id, token: token, origin: origin, reportedName: reportedName)
-            _ = try current(token.id)
+            agent = try await access.openRemoteSession(
+                id, client: holder.client, profile: holder.profile, transport: holder.device == nil ? .http : .device,
+                origin: origin, reportedName: reportedName)
+            _ = try current(holder.credential, client: holder.deviceClient, profile: holder.profile)
             guard let entry = sessions[id], entry.lifecycle == lifecycle, case .opening(let opening) = entry.phase,
                 !opening.ended
             else { throw ServiceError.remoteUnavailable("the session ended") }
@@ -399,9 +596,9 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         let session = Session(
             agent: agent,
             info: RemoteAgentSession(
-                id: id, token: token.id, profile: token.profile, era: origin.era, opened: sequence,
-                expiresAt: token.expiresAt),
-            mcpSession: settled.handed?.mcpSession, handoff: settled.handed?.handoff)
+                id: id, credential: holder.credential, profile: agent.profile, era: origin.era, opened: sequence,
+                expiresAt: holder.expiresAt),
+            client: holder.deviceClient, mcpSession: settled.handed?.mcpSession, handoff: settled.handed?.handoff)
         sessions[id]?.phase = .open(session)
         for waiter in settled.waiters {
             waiter.resume()
@@ -454,18 +651,24 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         await end(id, entry.lifecycle)
     }
 
-    // Sessions this osmatesd does not have yet open again here and wait for the next helper (ADR-0150 point 9).
+    // Sessions this osmatesd does not have yet open again here and wait for the next helper (ADR-0150 point 9). A
+    // paired Mac's comes here too when its connection was cut, for its command to take back (ADR-0151 point 6).
     public func handOff(_ handed: [RemoteDetachedSession]) async throws {
         for detached in handed {
-            let origin = RemoteOrigin(listener: .local, address: detached.address, era: detached.era)
+            let device = detached.credential.device.flatMap { try? pairedMac($0) }
+            let origin = RemoteOrigin(
+                listener: detached.credential.device == nil ? .local : .device, address: detached.address,
+                era: detached.era, device: device?.reference)
             guard let entry = sessions[detached.id] else {
                 await adopt(detached, origin: origin)
                 continue
             }
-            guard entry.token == detached.token else { continue }
+            guard entry.credential == detached.credential else { continue }
             switch entry.phase {
             case .recovered:
-                _ = try? await restore(detached.id, origin: origin, reportedName: nil, handed: detached)
+                _ = try? await restore(
+                    detached.id, origin: origin, reportedName: nil, handed: detached, client: detached.client,
+                    profile: detached.profile)
             case .opening(var opening) where !opening.ended && opening.era == detached.era:
                 opening.handed = detached
                 sessions[detached.id]?.phase = .opening(opening)
@@ -481,24 +684,29 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         changed()
     }
 
-    // Found by a restarted osmatesd, maybe again: waits 2 minutes for a helper, or ends at once without its token.
+    // Found by a restarted osmatesd, maybe again: waits 2 minutes for a helper, or ends at once without its token or
+    // its paired Mac. A paired Mac's opens again only with the client its command's next connection names.
     public func keep(_ id: RemoteSessionID, clientKey: String) async {
         guard sessions[id] == nil else { return }
-        guard clientKey.hasPrefix(AgentClient.remoteKeyPrefix),
-            let tokenID = RemoteTokenID(String(clientKey.dropFirst(AgentClient.remoteKeyPrefix.count))),
-            let token = try? current(tokenID)
-        else {
-            await ended(.remote(id))
-            return
+        guard let credential = RemoteCredentialID(clientKey: clientKey) else { return await ended(.remote(id)) }
+        let expiresAt: Date?
+        switch credential {
+        case .token(let token):
+            guard let found = try? currentToken(token) else { return await ended(.remote(id)) }
+            expiresAt = found.expiresAt
+        case .device(let device, _):
+            guard (try? pairedMac(device)) != nil else { return await ended(.remote(id)) }
+            expiresAt = nil
         }
-        _ = begin(id, token: token, phase: .recovered)
+        _ = begin(id, credential: credential, expiresAt: expiresAt, phase: .recovered)
         wait(id, for: timing.detached)
         changed()
     }
 
     // A recovered holder keeps its id and token, and a hand-over's the rest of its 2 minutes.
     private func restore(
-        _ id: RemoteSessionID, origin: RemoteOrigin, reportedName: String?, handed: RemoteDetachedSession? = nil
+        _ id: RemoteSessionID, origin: RemoteOrigin, reportedName: String?, handed: RemoteDetachedSession? = nil,
+        client: AgentClient? = nil, profile: AgentProfile? = nil
     ) async throws -> Session {
         guard let entry = sessions[id], entry.isRecovered else {
             throw ServiceError.remoteUnavailable("the session ended")
@@ -507,24 +715,26 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
         if handed == nil {
             stopCountdown(id)
         }
-        let token: RemoteToken
+        let holder: Holder
         do {
-            token = try current(entry.token)
+            holder = try current(entry.credential, client: client, profile: profile)
         } catch {
             await finish(id, entry.lifecycle)
             throw error
         }
-        return try await settle(id, entry.lifecycle, token: token, origin: origin, reportedName: reportedName)
+        return try await settle(id, entry.lifecycle, holder: holder, origin: origin, reportedName: reportedName)
     }
 
     private func adopt(_ detached: RemoteDetachedSession, origin: RemoteOrigin) async {
         let id = detached.id
-        guard let token = try? current(detached.token) else {
+        guard let holder = try? current(detached.credential, client: detached.client, profile: detached.profile) else {
             await ended(.remote(id))
             return
         }
-        let lifecycle = begin(id, token: token, phase: .opening(Opening(era: origin.era, handed: detached)))
-        guard (try? await settle(id, lifecycle, token: token, origin: origin, reportedName: nil)) != nil else { return }
+        let lifecycle = begin(id, holder: holder, phase: .opening(Opening(era: origin.era, handed: detached)))
+        guard (try? await settle(id, lifecycle, holder: holder, origin: origin, reportedName: nil)) != nil else {
+            return
+        }
         wait(id, for: timing.detached)
     }
 

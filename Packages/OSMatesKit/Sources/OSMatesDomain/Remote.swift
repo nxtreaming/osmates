@@ -1,16 +1,19 @@
 import CryptoKit
 import Foundation
 
-// What Remote serves; everything is off until the person turns it on (ADR-0150).
+// What Remote serves; everything is off until the person turns it on (ADR-0150, ADR-0151).
 public struct RemoteSettings: Codable, Hashable, Sendable {
     // MCP over HTTP on 127.0.0.1:7330.
     public var local: Bool
+    // This Network: the Device listener on port 7331 of every interface, for the person's paired Macs.
+    public var network: Bool
 
-    public init(local: Bool = false) {
+    public init(local: Bool = false, network: Bool = false) {
         self.local = local
+        self.network = network
     }
 
-    public var servesAnything: Bool { local }
+    public var servesAnything: Bool { local || network }
 }
 
 // The Local listener: plain HTTP on loopback, IPv4 only until the egress work keeps guests off ::1 (ADR-0150 point 4).
@@ -262,15 +265,17 @@ public struct RemoteTokenCreated: Codable, Hashable, Sendable {
     }
 }
 
-// How a client speaks MCP over HTTP: 2026-07-28 without a protocol session, or 2025-03-26 to 2025-11-25 with one.
+// How a client speaks MCP: over HTTP, 2026-07-28 without a protocol session or 2025-03-26 to 2025-11-25 with one; or
+// as lines from a paired Mac's `osmates mcp --mac`, a session for each of its processes (ADR-0151 point 6).
 public enum RemoteEra: String, Codable, Hashable, Sendable, CaseIterable {
     case modern
     case legacy
+    case stdio
 }
 
 // Trusted as `osmates mcp`'s hello is: the `.remote` service takes only the helper's signature (ADR-0150 point 8).
 public struct RemoteAgentHello: Codable, Hashable, Sendable {
-    public var token: RemoteTokenDigest
+    public var credential: RemoteCredential
     public var era: RemoteEra
     // A session osmatesd kept for this helper's predecessor, which this one takes back.
     public var resuming: RemoteSessionID?
@@ -280,10 +285,10 @@ public struct RemoteAgentHello: Codable, Hashable, Sendable {
     public var reportedName: String?
 
     public init(
-        token: RemoteTokenDigest, era: RemoteEra, resuming: RemoteSessionID? = nil, address: String,
+        credential: RemoteCredential, era: RemoteEra, resuming: RemoteSessionID? = nil, address: String,
         reportedName: String? = nil
     ) {
-        self.token = token
+        self.credential = credential
         self.era = era
         self.resuming = resuming
         self.address = address
@@ -294,7 +299,7 @@ public struct RemoteAgentHello: Codable, Hashable, Sendable {
 // The session osmatesd opened or gave back.
 public struct RemoteAgentSession: Codable, Hashable, Sendable {
     public var id: RemoteSessionID
-    public var token: RemoteTokenID
+    public var credential: RemoteCredentialID
     public var profile: AgentProfile
     public var era: RemoteEra
     // The sequence of osmatesd's state that first listed it: a state before it says nothing of it.
@@ -303,11 +308,11 @@ public struct RemoteAgentSession: Codable, Hashable, Sendable {
     public var expiresAt: Date?
 
     public init(
-        id: RemoteSessionID, token: RemoteTokenID, profile: AgentProfile, era: RemoteEra, opened: UInt64,
+        id: RemoteSessionID, credential: RemoteCredentialID, profile: AgentProfile, era: RemoteEra, opened: UInt64,
         expiresAt: Date? = nil
     ) {
         self.id = id
-        self.token = token
+        self.credential = credential
         self.profile = profile
         self.era = era
         self.opened = opened
@@ -315,10 +320,11 @@ public struct RemoteAgentSession: Codable, Hashable, Sendable {
     }
 }
 
-// Kept by osmatesd up to 2 minutes while no helper has it (ADR-0150 point 9).
+// Kept by osmatesd up to 2 minutes while no helper has it, or while a paired Mac's cut connection comes back
+// (ADR-0150 point 9, ADR-0151 point 6).
 public struct RemoteDetachedSession: Codable, Hashable, Sendable {
     public var id: RemoteSessionID
-    public var token: RemoteTokenID
+    public var credential: RemoteCredentialID
     public var era: RemoteEra
     // Where its client connected from last.
     public var address: String
@@ -326,43 +332,75 @@ public struct RemoteDetachedSession: Codable, Hashable, Sendable {
     public var mcpSession: String?
     // The MCP handoff of ADR-0093 point 15, as the helper wrote it.
     public var handoff: Data?
+    // The session's own, which a paired Mac's command chose; a token's sessions take the token's.
+    public var profile: AgentProfile?
+    // The program the other Mac found above its command, as it checked it: a paired Mac's session opens again only as
+    // that client, never as one osmatesd can't name.
+    public var client: AgentClient?
 
     public init(
-        id: RemoteSessionID, token: RemoteTokenID, era: RemoteEra, address: String, mcpSession: String? = nil,
-        handoff: Data? = nil
+        id: RemoteSessionID, credential: RemoteCredentialID, era: RemoteEra, address: String,
+        mcpSession: String? = nil, handoff: Data? = nil, profile: AgentProfile? = nil, client: AgentClient? = nil
     ) {
         self.id = id
-        self.token = token
+        self.credential = credential
         self.era = era
         self.address = address
         self.mcpSession = mcpSession
         self.handoff = handoff
+        self.profile = profile
+        self.client = client
     }
 }
 
-// What osmates-remoted follows: the settings, the sessions osmatesd still has for it, and those it may take back.
+// What osmates-remoted follows: the settings, the sessions osmatesd still has for it, those it may take back, and for
+// This Network the Macs it pins, the pairing window, the machine networks it closes out and the dials it makes.
+// osmatesd never sends the helper a request, so each of these rides here (ADR-0151 point 5).
 public struct RemoteHelperState: Codable, Hashable, Sendable {
     public var sequence: UInt64
     public var settings: RemoteSettings
     public var open: Set<RemoteSessionID>
     public var detached: [RemoteDetachedSession]
+    public var paired: [PairedMac]
+    // Until when any self-signed client may pair.
+    public var pairingUntil: Date?
+    // osmatesd's own networks' subnets and prefixes.
+    public var machineNetworks: [IPRange]
+    public var dials: [RemoteDial]
+    // The person's latest ask of the device key, until the helper answers it.
+    public var keyRequest: DeviceKeyRequest?
+    // The device key the paired Macs know, which the helper uses and never makes again in its place.
+    public var thisMac: DeviceFingerprint?
 
     public init(
         sequence: UInt64, settings: RemoteSettings, open: Set<RemoteSessionID> = [],
-        detached: [RemoteDetachedSession] = []
+        detached: [RemoteDetachedSession] = [], paired: [PairedMac] = [], pairingUntil: Date? = nil,
+        machineNetworks: [IPRange] = [], dials: [RemoteDial] = [], keyRequest: DeviceKeyRequest? = nil,
+        thisMac: DeviceFingerprint? = nil
     ) {
         self.sequence = sequence
         self.settings = settings
         self.open = open
         self.detached = detached
+        self.paired = paired
+        self.pairingUntil = pairingUntil
+        self.machineNetworks = machineNetworks
+        self.dials = dials
+        self.keyRequest = keyRequest
+        self.thisMac = thisMac
     }
+
+    // The helper keeps running while it serves something or osmatesd waits for a dial or the device key.
+    public var needsHelper: Bool { settings.servesAnything || !dials.isEmpty || keyRequest != nil }
 }
 
-// A session of a remote client, as `osmates remote connections` lists it.
+// A session of a remote client, as `osmates remote connections` lists it: a token's, or a paired Mac's client's.
 public struct RemoteConnection: Codable, Hashable, Sendable {
     public var session: String
-    public var token: RemoteTokenID
-    public var tokenName: String
+    // The token's name, or the client's as `<client> on <Mac>`.
+    public var client: String
+    public var token: RemoteTokenID?
+    public var device: RemoteDeviceID?
     public var era: RemoteEra
     public var address: String
     public var reportedName: String?
@@ -371,12 +409,13 @@ public struct RemoteConnection: Codable, Hashable, Sendable {
     public var attached: Bool
 
     public init(
-        session: String, token: RemoteTokenID, tokenName: String, era: RemoteEra, address: String,
-        reportedName: String?, startedAt: Date, attached: Bool
+        session: String, client: String, token: RemoteTokenID? = nil, device: RemoteDeviceID? = nil, era: RemoteEra,
+        address: String, reportedName: String?, startedAt: Date, attached: Bool
     ) {
         self.session = session
+        self.client = client
         self.token = token
-        self.tokenName = tokenName
+        self.device = device
         self.era = era
         self.address = address
         self.reportedName = reportedName
@@ -393,14 +432,32 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
     public var tokens: Int
     public var connections: Int
     public var helperRunning: Bool
+    // This Network's listener on port 7331, as osmates-remoted last reported it, and why it fails when it does.
+    public var networkListening: Bool
+    public var networkProblem: String?
+    // This Mac's device certificate, which a paired Mac pins.
+    public var fingerprint: DeviceFingerprint?
+    // Set when the key needs the person, as This Network's listener or a connection out found it: Allow… for
+    // `needsPermission`, else a new key.
+    public var deviceKey: DeviceKeyProblem?
+    public var pairedMacs: Int
+    public var reachedMacs: Int
 
     public init(
-        settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool
+        settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool,
+        networkListening: Bool = false, networkProblem: String? = nil, fingerprint: DeviceFingerprint? = nil,
+        deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0
     ) {
         self.settings = settings
         self.url = url
         self.tokens = tokens
         self.connections = connections
         self.helperRunning = helperRunning
+        self.networkListening = networkListening
+        self.networkProblem = networkProblem
+        self.fingerprint = fingerprint
+        self.deviceKey = deviceKey
+        self.pairedMacs = pairedMacs
+        self.reachedMacs = reachedMacs
     }
 }

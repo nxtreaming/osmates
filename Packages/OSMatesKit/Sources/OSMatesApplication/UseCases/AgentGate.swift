@@ -105,7 +105,7 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Resuming a paused machine")
     }
 
-    // Every machine, so that the person can name one and the agent ask for it (ADR-0077 point 13).
+    // Every machine, so that the person can name one and the agent ask for it (ADR-0077 point 1).
     public func virtualMachines() async throws -> [VirtualMachineStatus] {
         try await supervisor.virtualMachines()
     }

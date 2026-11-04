@@ -25,6 +25,7 @@ extension ServiceError: EncodedCases {
         case controlEnded, notThisSessionsProcess, notThisSessionsJob, invalidForward, forwardUnavailable
         case guestConnectFailed, noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending
         case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, remoteUnavailable, remoteTokenRefused
+        case deviceNotAllowed, deviceProtocolMismatch
         case macOSMachineLimit
         case installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
@@ -146,6 +147,8 @@ extension ServiceError: EncodedCases {
         case .auditUnavailable: .auditUnavailable
         case .remoteUnavailable: .remoteUnavailable
         case .remoteTokenRefused: .remoteTokenRefused
+        case .deviceNotAllowed: .deviceNotAllowed
+        case .deviceProtocolMismatch: .deviceProtocolMismatch
         case .macOSMachineLimit: .macOSMachineLimit
         case .installationMediaRefused: .installationMediaRefused
         case .notTypeable: .notTypeable
@@ -162,6 +165,17 @@ extension ServiceError: EncodedCases {
         case .noEgressLog: .noEgressLog
         case .egressAllowlistNeedsSpec: .egressAllowlistNeedsSpec
         case .networkNameTaken: .networkNameTaken
+        }
+    }
+}
+
+extension ServiceError {
+    // The error another Mac's or this helper's refusal names; a code osmatesd doesn't know is the helper's own.
+    public init(_ refusal: DeviceRefusal) {
+        switch EncodedCase(rawValue: refusal.code) {
+        case .deviceNotAllowed: self = .deviceNotAllowed(refusal.message)
+        case .deviceProtocolMismatch: self = .deviceProtocolMismatch(update: refusal.message)
+        default: self = .remoteUnavailable(refusal.message)
         }
     }
 }
