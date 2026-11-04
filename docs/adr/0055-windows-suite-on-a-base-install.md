@@ -95,6 +95,9 @@
   the runner signs in once, and a sign-in that is not verified fails the step; `stops` keeps a wrong password with
   `vm password` at the login screen, checks that the next sign-in types nothing while LogonUI's OK has the keyboard,
   and restores the password; the consequence on FX-14 goes.
+  Point 1 is amended by [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): the `disc`
+  step after `sound`, 77 in all, which inserts, changes and ejects discs while Windows runs; a base made before it has
+  one drive fewer and is stale.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,

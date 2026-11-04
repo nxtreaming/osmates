@@ -11,6 +11,11 @@
   Point 2 is amended by
   [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): discs keep
   ports 4 to 8 and sound port 9, of ten; the relative mouse is on port 10.
+  Point 1, point 4's first bullet and the last two consequences are amended by
+  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): discs are in the spec's DVD drives,
+  apart from its disks, and `DiskSpec.media` goes; the engine's drive is a slot-loading drive whose disc goes in and
+  out while the machine runs, and ejects on the guest's command unless the guest prevents removal; the worker opens
+  an image through one routine that follows no link, and Virtualization.framework reads a clone of it.
 - Date: 2026-10-08
 - Evidence: `IntegrationTests.HypervisorEngine` (EDK2 reads a UDF disc), `OpticalDriveTests`, `USBMassStorageTests`,
   `XHCITests`; Windows 11 Setup installing unattended from its ISO image with the answer file on a second disc;

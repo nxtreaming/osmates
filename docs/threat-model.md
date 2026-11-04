@@ -86,7 +86,10 @@ document against the fuzz corpus.
   height, before their product; the TPM's FIFO sizes a command before it reads it, and its CRB takes a command's size
   from its header, at most its 3968-byte buffer, at fixed addresses, so neither reads nor writes guest RAM; a restore
   checks every saved value as the guest's commands would ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a
-  device copies a guest structure once and checks the copy (ADR-0103 point 11).
+  device copies a guest structure once and checks the copy (ADR-0103 point 11). The DVD drive's START STOP UNIT and
+  PREVENT ALLOW MEDIUM REMOVAL can only empty its own drive or keep the person's eject a request, which the person
+  can force; a read holds the disc it reads, so an eject never closes a descriptor under it
+  ([ADR-0152](adr/0152-a-disc-goes-in-and-out-while-the-machine-runs.md)).
 - Left: libtpms and libcrypto, which AddressSanitizer does not see; a value the guest changes between two reads,
   which fuzzing cannot find.
 
@@ -206,7 +209,8 @@ document against the fuzz corpus.
 - What crosses: disk images the person opens or names by an https URL with a checksum they give, ISOs, IPSWs, and
   user-data files ([ADR-0090](adr/0090-linux-machines-from-any-arm64-disk-image.md)); other apps' machine folders and
   disks ([ADR-0117](adr/0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
-- Entry points: the unpacker and boot check of the boundary above; `OSMatesDomain/GuestUserData.swift`; a Windows
+- Entry points: the unpacker and boot check of the boundary above; `OSMatesPlatform/HostDiscImages.swift` for a
+  disc; `OSMatesDomain/GuestUserData.swift`; a Windows
   ISO's UDF volume and WIM image list, `OSMatesDomain/UDFVolume.swift` and `WindowsImageFile.swift`, in
   `osmatesd --read-windows-media`; `diskutil` and `hdiutil` for ASIF images and the ISO's copy, which the answer disc
   takes Setup's files from. The ISO then reaches the guest as a disc.
@@ -231,6 +235,16 @@ document against the fuzz corpus.
   client opened, which `osmatesd` refuses unless it is a regular file outside the library, by its path and as no hard
   link to a library file, before it empties it
   ([ADR-0147](adr/0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)).
+  A disc's path comes only from the person, never from an agent or a guest: the app and `osmates` refuse a chosen
+  link or alias and send its path with only its folder resolved, and `osmatesd` records a shut-down machine's disc
+  only outside the library and the image cache. The worker opens it with `O_NOFOLLOW_ANY`, so a link a guest left in
+  a shared folder fails the open at any start, and keeps it only as a regular file outside OSMates' folders by its
+  path without firmlinks, of whole sectors; inside them only OSMates' own installation and guest tools discs of a
+  required drive, by the exact paths `osmatesd` names. Virtualization.framework, which opens by URL, gets a clone of
+  that descriptor's file in a folder `osmatesd` names and keeps out of every share, the bundle's `discs` or, for a
+  spec file's machine, its folder in OSMates' caches, never one beside the disc, so no swap between the check and the
+  open reaches it ([ADR-0152](adr/0152-a-disc-goes-in-and-out-while-the-machine-runs.md)). The guest reads the disc's
+  bytes and nothing else of the file.
 
 ### MCP clients and agents' commands to osmatesd
 

@@ -106,6 +106,10 @@ A change applies from the machine's next start: a running machine keeps the soun
 - Machines that agents make or clone, and throwaway runs, start muted.
 - OSMates doesn't show how loud the guest plays, and doesn't pick another device: the machine plays and records through your Mac's default output and input.
 
+## Use a disc
+
+A disc mounts in the guest under `/Volumes` with its label, as a USB disk. Eject it in Finder in the guest before Eject in OSMates; otherwise macOS says the disk wasn't ejected properly. After a resume or a snapshot revert, macOS mounts it again. The disc has to be on your Mac's own disk: move an image on an external volume to your Mac first.
+
 ## Update macOS inside a machine
 
 Take a snapshot first. Some updates inside a machine leave macOS at a black screen: see [known issues](known-issues.md#updating-macos-inside-a-machine-can-leave-it-stuck).

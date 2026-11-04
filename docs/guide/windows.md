@@ -136,6 +136,14 @@ osmates vm copy notes.txt 'win:C:\Users\Public\'
 
 `--desktop` opens a program on the user's desktop, and `--arch x64` runs a program's x64 code. [Files, the clipboard and shared folders](files.md) covers shares, drag and drop and the clipboard.
 
+## Use a disc
+
+Explorer shows the machine's DVD drive, empty until you insert a disc from the machine's window, the library or `osmates vm disc insert` ([The app](app.md#insert-a-disc)). Windows reads a new disc within a second, and a change at once.
+
+Explorer's Eject takes the disc out, and so does Eject in OSMates. A program that locks the drive keeps the disc: then Explorer's Eject does nothing, and OSMates' Eject waits 10 seconds and offers Eject Anyway, or exits 75 on the command line, where `--force` takes it out.
+
+A disc on an external volume keeps that volume busy until you eject the disc or shut the machine down.
+
 ## Stop Windows
 
 `osmates vm stop` has the guest agent shut Windows down. When the guest agent can't, it presses the power button.

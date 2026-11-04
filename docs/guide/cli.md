@@ -171,6 +171,16 @@ osmates vm restart dev
 
 CPUs, memory, the network, the disk, the processor's name and a Linux machine's Rosetta ([Linux machines](linux.md#run-x86_64-programs-with-rosetta)) change while the machine is shut down, CPUs and memory within the limits of your Mac. The rest change at once. `--record` is `off`, `on` or `video`, which also keeps a video of the display ([AI agents](agents.md#record-what-agents-do)). `--mute` and `--microphone`, and their `--no-` forms, are for Windows and macOS machines, on macOS from the machine's next start ([macOS machines](macos.md#hear-and-record-sound)): the microphone is off until you turn it on, and macOS asks once then; for a macOS machine, when a run first opens your Mac's input at its next start. `--keep-awake` keeps the Mac from going to sleep on its own while the machine runs; closing the lid, the Apple menu's Sleep and a low battery still sleep the Mac, and the machine pauses until it wakes ([When the Mac sleeps](app.md#when-the-mac-sleeps)). `--start-at-login` starts the machine without a window each time you log in to the Mac, and resumes it if it was suspended; with FileVault on, after a power loss that waits until someone logs in ([Start a machine when you log in](app.md#start-a-machine-when-you-log-in)). `vm egress` sets what the machine may reach, and `vm restart` shuts it down and starts it again, which an allowlist on a running Linux or macOS machine waits for ([Network](network.md#limit-what-a-machine-reaches)). [The app](app.md#change-a-machines-settings) has the same settings.
 
+## Change a disc
+
+```sh
+osmates vm disc insert win ~/Downloads/tools.iso
+osmates vm disc eject win
+osmates vm disc eject win --force
+```
+
+The disc goes in or out while the machine runs, and a shut-down machine gets it at its next start. A guest that's using the disc gets 10 seconds to let it go; one that doesn't makes `vm disc eject` exit 75, and `--force` takes the disc out anyway. `--drive` picks a drive other than the first. A link, a file that isn't a disc image's size, or one in OSMates' own folders exits 65. [The app](app.md#insert-a-disc) has the same.
+
 ## Read the audit trail
 
 ```sh

@@ -25,6 +25,9 @@
   Point 9 is amended by
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md):
   the license file is withdrawn and leaves the list of secrets.
+  Point 6 is amended by [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): `machine.json`
+  says whether a disc is in the machine's drive (`hasDisc`), never which; its path is the person's, like a share's
+  folder (`DiagnosticsMachineTests.namesNoDiscPath`).
 - Date: 2026-10-28
 - Evidence: `DiagnosticsArchiveTests`, `ImageMarkersTests`, `RedactionTests`, `DiagnosticReportTests`,
   `DiagnosticsMachineTests`, `DiagnosticsRequestTests`, `SystemLogEntryTests`, `DiagnosticsCollectorTests`,
