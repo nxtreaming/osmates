@@ -473,6 +473,17 @@ public final class GuestAgentClient: GuestAgent {
             utcOffset: session.utcOffset, isAccessibilityAllowed: isAccessibilityAllowed)
     }
 
+    // The agent's helper gets 10 s to start and the wait plus 5 s to answer (ADR-0145).
+    public func loginFocus(waiting wait: Duration) async throws -> LoginFocus {
+        let reply: LoginFocusReply = try await channel.call(
+            "login/focus", LoginFocusParams(waitMs: Self.milliseconds(wait)),
+            timeout: wait + GuestRequest.waitMargin * 2)
+        guard let focus = LoginFocus(rawValue: reply.focus) else {
+            throw channel.violation("The agent reported login focus \(GuestText.quoted(reply.focus)).")
+        }
+        return focus
+    }
+
     // MARK: - Clipboard (ADR-0045)
 
     // The agent holds a watch up to `wait`, and its session helper ten seconds more.
@@ -1119,6 +1130,14 @@ private struct Session: Decodable {
     let dialogs: [String]
     let utcOffset: Int?
     let accessibility: String?
+}
+
+private struct LoginFocusParams: Encodable {
+    let waitMs: Int64
+}
+
+private struct LoginFocusReply: Decodable {
+    let focus: String
 }
 
 private struct WatchClipboardParams: Encodable {

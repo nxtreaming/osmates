@@ -12,8 +12,8 @@ extension DaemonRequest {
             case .startProcess, .writeInput, .signalProcess, .releaseProcess, .writeFile, .stageClipboard,
                 .setClipboard, .elementAction:
                 true
-            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .clipboardState, .readClipboard,
-                .readOutput, .waitForProcess, .accessibilityTree:
+            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .loginFocus, .clipboardState,
+                .readClipboard, .readOutput, .waitForProcess, .accessibilityTree:
                 false
             }
         default:

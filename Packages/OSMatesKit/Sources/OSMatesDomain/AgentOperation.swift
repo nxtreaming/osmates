@@ -234,7 +234,7 @@ public struct AgentOperation: Hashable, Sendable {
         case .writeInput, .readOutput, .waitForProcess, .signalProcess, .releaseProcess: .followProcess(machine)
         case .readFile, .fileStatus, .fileDigest: .readFiles(machine)
         case .writeFile: .writeFiles(machine)
-        case .info, .sessionState, .clipboardState, .readClipboard, .accessibilityTree: .observe(machine)
+        case .info, .sessionState, .loginFocus, .clipboardState, .readClipboard, .accessibilityTree: .observe(machine)
         case .stageClipboard, .setClipboard, .elementAction: .input(machine)
         }
     }

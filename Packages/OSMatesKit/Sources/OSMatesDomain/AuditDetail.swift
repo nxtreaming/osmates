@@ -439,6 +439,7 @@ public enum AuditDetail {
             ]) { _, new in new }
         case .fileStatus(let path), .fileDigest(let path): ["path": AuditValue(path)]
         case .info, .sessionState, .clipboardState: [:]
+        case .loginFocus(let wait): ["waitMs": AuditValue(Milliseconds(wait).count)]
         case .readClipboard(let part, _, let offset, let length):
             ["part": AuditValue(part.rawValue), "offset": AuditValue(offset), "bytes": AuditValue(length)]
         case .stageClipboard(_, let offset, let total, let data):
@@ -471,6 +472,7 @@ public enum AuditDetail {
         case .fileDigest: "fileDigest"
         case .info: "guestInfo"
         case .sessionState: "sessionState"
+        case .loginFocus: "loginFocus"
         case .clipboardState: "clipboardState"
         case .readClipboard: "readClipboard"
         case .stageClipboard: "stageClipboard"

@@ -495,8 +495,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             abstract: "Type the account's password at a macOS or Windows machine's login or lock screen.",
             discussion: """
                 The password comes from the Keychain, where `vm create` or `vm password` put it. Nothing is typed \
-                when the account is already signed in. macOS does not tell whether its screen is locked: pass \
-                --locked when it shows the lock screen.
+                when the account is already signed in. On Windows it types once the login screen's password box has \
+                the keyboard, which can take up to a minute after a slow start. macOS does not tell whether its \
+                screen is locked: pass --locked when it shows the lock screen.
                 """)
 
         @Argument(help: "The machine's name or identifier.")

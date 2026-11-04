@@ -18,6 +18,8 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     case fileDigest(path: String)
     case info
     case sessionState
+    // Answers once Windows' password box has the keyboard, or after `wait` with what has it (ADR-0145).
+    case loginFocus(wait: Duration)
     // The guest's clipboard, a part of it read in chunks, and what is staged in chunks and then set (ADR-0045).
     case clipboardState
     case readClipboard(part: ClipboardPart, sequence: UInt64, offset: UInt64, length: Int)
@@ -35,7 +37,7 @@ public enum GuestRequest: Codable, Hashable, Sendable {
         switch self {
         case .writeInput, .readOutput, .waitForProcess, .signalProcess, .releaseProcess: true
         case .startProcess(_, _, let again): again
-        case .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState: false
+        case .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState, .loginFocus: false
         case .clipboardState, .readClipboard, .stageClipboard, .setClipboard: false
         case .accessibilityTree, .elementAction: false
         }
@@ -46,7 +48,7 @@ public enum GuestRequest: Codable, Hashable, Sendable {
     public var isRepeatable: Bool {
         switch self {
         case .startProcess, .writeInput, .readOutput, .waitForProcess, .releaseProcess: true
-        case .signalProcess, .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState: false
+        case .signalProcess, .readFile, .writeFile, .fileStatus, .fileDigest, .info, .sessionState, .loginFocus: false
         case .clipboardState, .readClipboard, .stageClipboard, .setClipboard: false
         case .accessibilityTree, .elementAction: false
         }
@@ -66,6 +68,8 @@ public enum GuestRequest: Codable, Hashable, Sendable {
         case .startProcess: Self.startDeadline
         case .writeInput(_, _, _, _, let wait), .readOutput(_, _, _, _, let wait), .waitForProcess(_, let wait):
             wait + Self.waitMargin
+        // The agent gives its helper 10 s to start and the wait plus 5 s to answer.
+        case .loginFocus(let wait): wait + Self.waitMargin * 2
         case .fileDigest: Self.digestDeadline
         case .readClipboard, .setClipboard: .seconds(300)
         case .accessibilityTree(let request): (request.timeout + .seconds(15)) * 2
@@ -115,6 +119,8 @@ public enum GuestRequest: Codable, Hashable, Sendable {
             try GuestFile.validate(path: path)
         case .info, .sessionState, .clipboardState:
             break
+        case .loginFocus(let wait):
+            guard wait >= .zero, wait <= LoginFocus.maximumWait else { throw GuestRequestError.invalidWait(wait) }
         case .readClipboard(_, _, _, let length):
             guard (1...ClipboardLimits.maximumChunk).contains(length) else {
                 throw GuestRequestError.invalidReadLength(length)
@@ -156,6 +162,7 @@ public enum GuestReply: Codable, Hashable, Sendable {
     case fileDigest(GuestFileDigest)
     case info(GuestInfo)
     case session(GuestSessionState)
+    case loginFocus(LoginFocus)
     case clipboardState(GuestClipboardState)
     case clipboardChunk(ClipboardChunk)
     // The guest clipboard's sequence after a set.
