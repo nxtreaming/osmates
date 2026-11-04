@@ -56,6 +56,8 @@ enum ActivityText {
             return actor.client.map { String(localized: "A program in the machine, as “\($0)”") }
                 ?? String(localized: "A program in the machine")
         case .remote: return String(localized: "OSMates Remote")
+        case .device:
+            return actor.client.map { String(localized: "You, on “\($0)”") } ?? String(localized: "A paired Mac")
         }
     }
 

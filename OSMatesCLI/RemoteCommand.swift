@@ -1,26 +1,35 @@
 import ArgumentParser
+import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesPlatform
 import OSMatesXPC
 
-// MCP over HTTP on this Mac, with the tokens the person makes for its clients (ADR-0150).
+// Local's tokens (ADR-0150) and This Network's paired Macs (ADR-0151).
 struct RemoteCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "remote",
-        abstract: "Serve OSMates' MCP tools over HTTP on this Mac, with tokens you make for its clients.",
+        abstract: "Serve OSMates' MCP tools over HTTP on this Mac, and pair it with your other Macs.",
         discussion: """
             While Local is on, OSMates serves MCP over Streamable HTTP at \(LocalListener.url), on this Mac's \
             loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session \
             opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what \
-            you allow its client. Local is off until you turn it on.
+            you allow its client. While This Network is on, your other Macs pair with this one on port \
+            \(DeviceProtocol.port) of its network or your own VPN, see its machines and answer its questions, and an \
+            agent there drives its machines with `osmates mcp --mac`. Both are off until you turn them on.
             """,
-        subcommands: [Status.self, Change.self, Tokens.self, Token.self, Connections.self],
+        subcommands: [
+            Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
+            Key.self,
+        ],
         defaultSubcommand: Status.self)
 
     struct Status: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            commandName: "status", abstract: "Say whether Local is on, where clients connect and how many use it.")
+            commandName: "status",
+            abstract:
+                "Say whether Local and This Network are on, where clients connect, the paired Macs and this Mac's key.")
 
         @OptionGroup var output: OutputOptions<RemoteStatus>
 
@@ -36,14 +45,16 @@ struct RemoteCommand: AsyncParsableCommand {
 
     struct Change: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            commandName: "set", abstract: "Turn MCP over HTTP on this Mac on or off.",
+            commandName: "set", abstract: "Turn MCP over HTTP on this Mac, or This Network, on or off.",
             discussion: """
                 `set local on` listens on \(LocalListener.host):\(LocalListener.port) and nowhere else, so machines \
                 and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with \
-                their leases.
+                their leases. `set network on` listens on port \(DeviceProtocol.port) of every interface for your \
+                paired Macs alone, and announces this Mac as \(DeviceProtocol.serviceType); your machines are shut \
+                out before any TLS. `set network off` closes it and ends the paired Macs' sessions.
                 """)
 
-        @Argument(help: "What to turn on or off: local.")
+        @Argument(help: "What to turn on or off: local or network.")
         var part: Part
 
         @Argument(help: "on or off.")
@@ -53,6 +64,7 @@ struct RemoteCommand: AsyncParsableCommand {
 
         enum Part: String, ExpressibleByArgument, CaseIterable {
             case local
+            case network
         }
 
         enum Switch: String, ExpressibleByArgument, CaseIterable {
@@ -65,6 +77,7 @@ struct RemoteCommand: AsyncParsableCommand {
             var settings = try await service.remoteStatus().settings
             switch part {
             case .local: settings.local = state == .on
+            case .network: settings.network = state == .on
             }
             let status = try await service.setRemoteSettings(settings)
             if output.json {
@@ -153,7 +166,8 @@ struct RemoteCommand: AsyncParsableCommand {
 
     struct Connections: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
-            commandName: "connections", abstract: "List the sessions of MCP clients over HTTP.")
+            commandName: "connections",
+            abstract: "List the sessions of MCP clients over HTTP and of agents on paired Macs.")
 
         @OptionGroup var output: OutputOptions<[RemoteConnection]>
 
@@ -170,8 +184,9 @@ struct RemoteCommand: AsyncParsableCommand {
             for connection in connections {
                 let reported = connection.reportedName.map { ", says it is \(GuestText.quoted($0))" } ?? ""
                 let waiting = connection.attached ? "" : ", waiting for osmates-remoted"
+                let client = connection.token == nil ? connection.client : "token “\(connection.client)”"
                 print(
-                    "\(connection.session): token “\(connection.tokenName)”, \(connection.era.rawValue) MCP, from "
+                    "\(connection.session): \(client), \(connection.era.rawValue) MCP, from "
                         + "\(connection.address)\(reported), since \(connection.startedAt.formatted(.iso8601))"
                         + waiting)
             }
@@ -179,13 +194,282 @@ struct RemoteCommand: AsyncParsableCommand {
     }
 
     static func describe(_ status: RemoteStatus) -> String {
-        guard status.settings.local else {
-            return "Local is off. Turn it on with `osmates remote set local on`."
+        var lines: [String] = []
+        if status.settings.local {
+            let tokens = status.tokens == 1 ? "1 token" : "\(status.tokens) tokens"
+            let connections = status.connections == 1 ? "1 session" : "\(status.connections) sessions"
+            let helper = status.helperRunning ? "" : " osmates-remoted isn't running yet."
+            lines.append("Local is on at \(status.url), with \(tokens) and \(connections).\(helper)")
+        } else {
+            lines.append("Local is off. Turn it on with `osmates remote set local on`.")
         }
-        let tokens = status.tokens == 1 ? "1 token" : "\(status.tokens) tokens"
-        let connections = status.connections == 1 ? "1 session" : "\(status.connections) sessions"
-        let helper = status.helperRunning ? "" : " osmates-remoted isn't running yet."
-        return "Local is on at \(status.url), with \(tokens) and \(connections).\(helper)"
+        if status.settings.network {
+            let state =
+                status.networkProblem.map { "can't listen: \($0)" }
+                ?? (status.networkListening
+                    ? "listens on port \(DeviceProtocol.port)" : "starts on port \(DeviceProtocol.port)")
+            lines.append(
+                "This Network is on and \(state), with \(count(status.pairedMacs, "Mac")) that may connect here.")
+        } else {
+            lines.append("This Network is off. Turn it on with `osmates remote set network on`.")
+        }
+        // A Mac that only connects out needs its key too.
+        if let key = status.deviceKey {
+            if !status.settings.network {
+                lines.append("Connections to your paired Macs fail: \(key.reason).")
+            }
+            lines.append(Key.next(key))
+        }
+        if status.reachedMacs > 0 {
+            lines.append("This Mac reaches \(count(status.reachedMacs, "paired Mac")).")
+        }
+        if let fingerprint = status.fingerprint {
+            lines.append("This Mac's key: \(fingerprint.short) (\(fingerprint.hex)).")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func count(_ number: Int, _ noun: String) -> String {
+        number == 1 ? "1 \(noun)" : "\(number) \(noun)s"
+    }
+
+    struct Devices: AsyncParsableCommand, JSONCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "devices",
+            abstract: "List the Macs that may connect to this one and those this Mac reaches, with their keys.")
+
+        @OptionGroup var output: OutputOptions<RemoteDevices>
+
+        func run() async throws {
+            let devices = try await makeService().remoteDevices()
+            if output.json {
+                try output.printJSON(devices)
+                return
+            }
+            if let fingerprint = devices.thisMac {
+                print("This Mac's key: \(fingerprint.short)")
+            }
+            guard !devices.paired.isEmpty || !devices.reached.isEmpty else {
+                print("No Mac is paired yet. Pair one with `osmates remote pair`.")
+                return
+            }
+            for mac in devices.paired {
+                let seen = mac.lastSeenAt.map { ", last seen \($0.formatted(.iso8601))" } ?? ""
+                print("\(mac.name) (\(mac.id)): may connect here, key \(mac.fingerprint.short)\(seen)")
+            }
+            for mac in devices.reached {
+                let seen = mac.lastSeenAt.map { ", last reached \($0.formatted(.iso8601))" } ?? ""
+                print(
+                    "\(mac.name) (\(mac.id)): this Mac reaches it at \(mac.address), key \(mac.fingerprint.short)\(seen)"
+                )
+            }
+        }
+    }
+
+    struct Pair: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "pair", abstract: "Pair this Mac with another of yours.",
+            discussion: """
+                Without --to, this Mac is the host: a pairing window opens for 5 minutes, and once the other Mac \
+                connects you type the 6 digits it shows here. With --to, this Mac connects to that one, which must \
+                have its window open: it shows the code to type there, then asks you to confirm that the other Mac \
+                said it paired with this one. Each Mac then keeps the other's key, and the code is never kept.
+                """)
+
+        @Option(help: "The other Mac: a name or an address on your network or VPN, with :port when not 7331.")
+        var to: String?
+
+        func run() async throws {
+            guard isatty(STDIN_FILENO) != 0 else {
+                throw ValidationError("Pairing asks you to type or confirm a code, which needs a terminal.")
+            }
+            if let to {
+                try await pair(to: to)
+            } else {
+                try await host()
+            }
+        }
+
+        // The window here; the person types the code the other Mac shows.
+        private func host() async throws {
+            let service = makeService()
+            var status = try await service.openPairingWindow()
+            let until = status.expires.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+            print(
+                "Pairing is open\(until). On the other Mac, choose File > Connect to Mac... and pick this Mac, or run "
+                    + "`osmates remote pair --to <this Mac's name or address>`.")
+            while true {
+                if let fingerprint = status.askingFingerprint, let name = status.askingName {
+                    print(
+                        "Type the code \(GuestText.quoted(name)) shows (its key \(fingerprint.short)): ", terminator: ""
+                    )
+                    guard let typed = readLine(strippingNewline: true) else {
+                        try? await service.closePairingWindow()
+                        throw ExitCode.failure
+                    }
+                    switch try await service.typePairingCode(typed) {
+                    case .paired(let mac):
+                        print("Paired with \(mac.name) (\(mac.id)). Confirm on \(mac.name) that this Mac said so.")
+                        return
+                    case .wrong(let left):
+                        print("That isn't the code. \(count(left, "try")) left.")
+                        continue
+                    case .ended(let end):
+                        printError(end.reason)
+                        throw ExitCode.failure
+                    }
+                }
+                if !status.open {
+                    printError((status.ended ?? .expired).reason)
+                    throw ExitCode.failure
+                }
+                status = try await service.pairingStatus(after: status.sequence, waiting: .seconds(30))
+            }
+        }
+
+        // The other Mac's window: this Mac shows the code, then the person confirms what the host said.
+        private func pair(to address: String) async throws {
+            let (_, socket) = try await makeService().connectRemoteMac(RemoteMacRequest(mac: address, route: .pair))
+            let lines = LineSocket(socket, limit: DeviceProtocol.maximumFrame)
+            defer { lines.close() }
+            for await line in lines.lines {
+                guard let progress = try? DeviceFrames.progress(line) else { break }
+                switch progress {
+                case .code(let code, let host, let fingerprint):
+                    print("Type \(code) on \(GuestText.quoted(host)) (its key \(fingerprint.short)).")
+                case .hostPaired(let host, let named):
+                    print(
+                        "Did \(GuestText.quoted(host)) say it paired with \(GuestText.quoted(named))? [y/N] ",
+                        terminator: "")
+                    let keep = readLine()?.lowercased().hasPrefix("y") == true
+                    await lines.send(DeviceFrames.encode(PairingProgress.keep(keep)))
+                case .kept(let mac):
+                    print(
+                        "Paired with \(mac.name) (\(mac.id)). Its machines show in OSMates' library, and `osmates mcp "
+                            + "--mac \(GuestText.quoted(mac.name))` drives them.")
+                    return
+                case .failed(let reason):
+                    printError(reason)
+                    throw ExitCode.failure
+                case .refused(let refusal):
+                    throw ServiceError(refusal)
+                case .keep:
+                    break
+                }
+            }
+            printError("The pairing ended before it was kept.")
+            throw ExitCode.failure
+        }
+    }
+
+    struct Unpair: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "unpair",
+            abstract: "Unpair a Mac, by its name or id as `osmates remote devices` lists it.",
+            discussion: """
+                A Mac that may connect here loses its connections and its agents' sessions here at once, with their \
+                hold on machines, and what you allowed its agents. A Mac this one reaches goes from Remote Macs.
+                """)
+
+        @Argument(help: "The Mac's name or id.")
+        var mac: String
+
+        func run() async throws {
+            let device = try await makeService().unpairDevice(mac)
+            print("Unpaired \(device.name) (\(device.id)).")
+        }
+    }
+
+    // This Mac's device key, which the keychain may refuse a build whose signature differs from the one it allows.
+    struct Key: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "key", abstract: "Allow this Mac's device key again, or make a new one.",
+            discussion: """
+                After an update or a build from source, the login keychain may ask before OSMates uses this Mac's \
+                device key, and This Network stops and connections to your paired Macs fail until you answer. \
+                `key allow` shows the keychain's dialog on this Mac's screen: choose Always Allow, and the key and \
+                every pairing stay as they are. `key new` makes a new key when the old one is gone or refused: every \
+                paired Mac then pairs again.
+                """,
+            subcommands: [Allow.self, New.self])
+
+        static func next(_ problem: DeviceKeyProblem) -> String {
+            switch problem {
+            case .needsPermission:
+                "Run `osmates remote key allow` and choose Always Allow in the keychain's dialog on this Mac's screen."
+            case .denied:
+                "Run `osmates remote key allow` to be asked again, or `osmates remote key new` for a new key, which "
+                    + "every paired Mac pairs with again."
+            case .missing, .unreadable:
+                "Run `osmates remote key new` for a new key, which every paired Mac pairs with again."
+            }
+        }
+
+        struct Allow: AsyncParsableCommand, JSONCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Show the keychain's dialog for this Mac's device key, and listen again once you allow it.")
+
+            @OptionGroup var output: OutputOptions<RemoteStatus>
+
+            func run() async throws {
+                if !output.json {
+                    printError(
+                        "Answer the keychain's dialog on this Mac's screen; Always Allow keeps it from asking again.")
+                }
+                let status = try await makeService().allowDeviceKey()
+                if output.json {
+                    try output.printJSON(status)
+                    return
+                }
+                print(RemoteCommand.describe(status))
+            }
+        }
+
+        struct New: AsyncParsableCommand, JSONCommand {
+            static let configuration = CommandConfiguration(
+                abstract: "Make a new device key for this Mac; every paired Mac pairs again.",
+                discussion: """
+                    The Macs that may connect here and those this Mac reaches pin the old key, so each pairing goes \
+                    with it, and their sessions here end with their hold on machines. Without --yes, it asks first.
+                    """)
+
+            @Flag(help: "Do not ask first.")
+            var yes = false
+
+            @OptionGroup var output: OutputOptions<DeviceKeyRenewal>
+
+            func run() async throws {
+                // JSON output carries only the result (ADR-0130), so it never asks.
+                if !yes, output.json {
+                    throw ValidationError(
+                        "Pass --yes with --json: a new key unpairs every Mac, and --json asks nothing.")
+                }
+                let service = makeService()
+                if !yes {
+                    let devices = try await service.remoteDevices()
+                    let macs = devices.paired.count + devices.reached.count
+                    guard isatty(STDIN_FILENO) != 0 else {
+                        throw ValidationError("Pass --yes to make a new key without a terminal to ask on.")
+                    }
+                    print(
+                        "A new key unpairs \(count(macs, "Mac")), and each pairs with this one again. Make it? [y/N] ",
+                        terminator: "")
+                    guard readLine()?.lowercased().hasPrefix("y") == true else {
+                        print("Nothing changed.")
+                        return
+                    }
+                }
+                let renewal = try await service.renewDeviceKey()
+                if output.json {
+                    try output.printJSON(renewal)
+                    return
+                }
+                for mac in renewal.dropped {
+                    print("Unpaired \(mac.name) (\(mac.id)).")
+                }
+                print(RemoteCommand.describe(renewal.status))
+            }
+        }
     }
 
     static func describe(_ token: RemoteToken) -> String {

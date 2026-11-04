@@ -8,12 +8,15 @@ import SwiftUI
 struct ApprovalSheet: View {
     @Environment(ApprovalModel.self) private var approvals
     let question: ApprovalRequest
+    // A paired Mac's question names that Mac (ADR-0151 point 7).
+    let mac: String?
     @State private var choices: ApprovalChoices
     @State private var isAnswering = false
     @State private var failure: String?
 
-    init(question: ApprovalRequest) {
+    init(question: ApprovalRequest, mac: String? = nil) {
         self.question = question
+        self.mac = mac
         _choices = State(initialValue: ApprovalChoices(for: question))
     }
 
@@ -22,6 +25,12 @@ struct ApprovalSheet: View {
             HStack(alignment: .top, spacing: 14) {
                 ClientIcon(executable: question.client.executable)
                 VStack(alignment: .leading, spacing: 4) {
+                    if let mac {
+                        Text("On “\(mac)”")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("approval.mac")
+                    }
                     Text(title)
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)

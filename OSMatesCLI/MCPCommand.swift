@@ -27,11 +27,22 @@ struct MCPCommand: AsyncParsableCommand {
         @Option(help: "The tools the agent may list and call: read-only, operator or full.")
         var profile = ProfileArgument(.full)
 
+        @Option(
+            help: """
+                A Mac paired with this one, by name or id: the agent drives its machines as an agent session there, \
+                asked about and held to what you allow on that Mac.
+                """)
+        var mac: String?
+
         // Every session to osmatesd opens as this process's agent session, which osmatesd holds to the profile, to the
         // client's, and to what the person allowed the program that started it (ADR-0077 point 1, ADR-0143). A session
         // that meets the build installed after this one goes on in that build's server, in this process (ADR-0093
-        // point 15).
+        // point 15). With --mac, the session is on the other Mac and this process copies its lines (ADR-0151).
         func run() async throws {
+            if let mac {
+                try await RemoteMCP.run(mac: mac, profile: profile.profile)
+                return
+            }
             let process = getpid()
             let reported = ReportedName()
             let profile = profile.profile

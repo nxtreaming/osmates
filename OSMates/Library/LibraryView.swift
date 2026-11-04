@@ -12,6 +12,7 @@ struct LibraryView: View {
     @Environment(WelcomeModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
+    @Environment(RemoteMacsModel.self) private var remoteMacs
     @Environment(UpdateModel.self) private var update
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
@@ -20,6 +21,7 @@ struct LibraryView: View {
     @SceneStorage("library.selection") private var storedSelection = ""
     @State private var showsCreator = false
     @State private var importing = false
+    @State private var connectingToMac = false
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
     @State private var afterWelcome: AfterWelcome?
@@ -42,6 +44,7 @@ struct LibraryView: View {
                             .tag(item.id)
                     }
                 }
+                RemoteMacsSection()
             }
             .contextMenu(forSelectionType: VirtualMachineID.self) { ids in
                 if let id = ids.first, let item = model.item(id) {
@@ -92,6 +95,9 @@ struct LibraryView: View {
         }
         .sheet(item: $model.sshSetupRequest) { _ in
             SSHIncludeSheet()
+        }
+        .sheet(isPresented: $connectingToMac) {
+            ConnectToMacSheet()
         }
         .sheet(isPresented: Binding(get: { update.isSheetShown }, set: { if !$0 { update.later() } })) {
             UpdateSheet()
@@ -148,7 +154,8 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, requests: requests, newMachine: newMachine, importMachine: importMachine)
+                model: model, requests: requests, newMachine: newMachine, importMachine: importMachine,
+                connectToMac: { connectingToMac = true })
         )
         .focusedSceneValue(\.find, { searchFocused = true })
         .onOpenURL { open($0) }
@@ -287,9 +294,10 @@ struct LibraryView: View {
         }
     }
 
-    // A question's link brings it forward (ADR-0077), the update's its sheet (ADR-0111); a machine's link only opens its
-    // window (ADR-0079), or the Agents window for it (ADR-0107); a file, opened or dropped, waits for the creator
-    // (ADR-0122), another app's machine for its import (ADR-0117). Anything else is dropped.
+    // A question's link brings it forward (ADR-0077), a paired Mac's question's that Mac's (ADR-0151 point 7), the
+    // update's its sheet (ADR-0111); a machine's link only opens its window (ADR-0079), or the Agents window for it
+    // (ADR-0107); a file, opened or dropped, waits for the creator (ADR-0122), another app's machine for its import
+    // (ADR-0117). Anything else is dropped.
     private func open(_ url: URL) {
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
@@ -297,6 +305,10 @@ struct LibraryView: View {
         }
         if ApprovalID(url: url) != nil {
             approvals.open(url)
+            return
+        }
+        if RemoteApprovalLink(url: url) != nil {
+            remoteMacs.open(url)
             return
         }
         if UpdateModel.isLink(url) {
@@ -349,7 +361,7 @@ struct LibraryView: View {
 
     private var othersBlockTheCreator: Bool {
         model.sshSetupRequest != nil || diagnostics != nil || update.isSheetShown || update.showsPending
-            || approvals.current != nil
+            || approvals.current != nil || remoteMacs.current != nil
     }
 
     // A file waits for the creator, which opens once osmatesd answers and no other sheet is up (ADR-0122).

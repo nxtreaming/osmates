@@ -1,0 +1,94 @@
+{
+  "$defs": {
+    "DeviceFingerprint": {
+      "type": "string"
+    },
+    "PairedMac": {
+      "properties": {
+        "fingerprint": {
+          "$ref": "#/$defs/DeviceFingerprint"
+        },
+        "id": {
+          "$ref": "#/$defs/RemoteDeviceID"
+        },
+        "lastSeenAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pairedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "id",
+        "name",
+        "pairedAt"
+      ],
+      "type": "object"
+    },
+    "RemoteDeviceID": {
+      "type": "string"
+    },
+    "RemoteMac": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/DeviceFingerprint"
+        },
+        "id": {
+          "$ref": "#/$defs/RemoteDeviceID"
+        },
+        "lastSeenAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pairedAt": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "address",
+        "fingerprint",
+        "id",
+        "name",
+        "pairedAt"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/devices.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "paired": {
+      "items": {
+        "$ref": "#/$defs/PairedMac"
+      },
+      "type": "array"
+    },
+    "reached": {
+      "items": {
+        "$ref": "#/$defs/RemoteMac"
+      },
+      "type": "array"
+    },
+    "thisMac": {
+      "$ref": "#/$defs/DeviceFingerprint"
+    }
+  },
+  "required": [
+    "paired",
+    "reached"
+  ],
+  "type": "object"
+}

@@ -7,6 +7,8 @@ struct LibraryFocus {
     var requests: WindowRequests
     var newMachine: () -> Void
     var importMachine: () -> Void
+    // Pairs with another of the person's Macs (ADR-0151 point 4).
+    var connectToMac: () -> Void
 }
 
 extension FocusedValues {
@@ -44,6 +46,9 @@ struct LibraryCommands: Commands {
                 .keyboardShortcut("n")
                 .disabled(library == nil || library?.model.status == nil)
             Button("Import Machine…") { library?.importMachine() }
+                .disabled(library == nil || library?.model.status == nil)
+            Divider()
+            Button("Connect to Mac…") { library?.connectToMac() }
                 .disabled(library == nil || library?.model.status == nil)
         }
         CommandGroup(after: .textEditing) {

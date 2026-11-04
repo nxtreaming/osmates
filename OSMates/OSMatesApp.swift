@@ -48,6 +48,9 @@ struct OSMatesApp: App {
     @State private var commandLine: CommandLineModel
     @State private var reports: ReportsModel
     @State private var remote: RemoteSettingsModel
+    @State private var pairing: PairingModel
+    @State private var nearbyMacs = NearbyMacsModel(nearby: BonjourNearbyMacs())
+    @State private var remoteMacs: RemoteMacsModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -124,7 +127,23 @@ struct OSMatesApp: App {
         let switches = Self.reportSwitches()
         let reporter = Self.reporter(switches: switches, service: service)
         _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
-        _remote = State(initialValue: RemoteSettingsModel(service: service))
+        _remote = State(initialValue: RemoteSettingsModel(service: service, devices: service))
+        // The app reads only its own helper's lines, parsed and written again there (ADR-0151 point 5).
+        let lines: RemoteMacLines = { request in
+            let (_, socket) = try await service.connectRemoteMac(request)
+            return LineSocket(socket, limit: DeviceProtocol.maximumFrame)
+        }
+        _pairing = State(initialValue: PairingModel(service: service, connect: lines))
+        let remoteMacs = RemoteMacsModel(
+            devices: service, connect: lines,
+            alerts: RemoteMacsModel.Alerts(
+                announce: { notifications.approvals.announce($2, on: $0, named: $1) },
+                withdraw: notifications.approvals.withdraw))
+        notifications.approvals.remoteMacs = remoteMacs
+        _remoteMacs = State(initialValue: remoteMacs)
+        if !Self.runsCommand {
+            remoteMacs.follow()
+        }
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
         if !Self.runsCommand, let reporter {
             Task { await reporter.run() }
@@ -298,14 +317,29 @@ struct OSMatesApp: App {
                     .environment(approvals)
                     .environment(update)
                     .environment(reports)
+                    .environment(pairing)
+                    .environment(nearbyMacs)
+                    .environment(remoteMacs)
                     .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                         ApprovalSheet(question: question)
                             .environment(approvals)
                             .id(question.id)
                     }
-                    // osmates://approval/<id> brings that question forward in this window, osmates://update the
-                    // update's sheet, osmates://machine/<id>/… opens that machine's window and a file opens the
-                    // creator; LibraryView takes them all.
+                    // A paired Mac's questions, as the same sheet titled with that Mac's name (ADR-0151 point 7).
+                    .sheet(
+                        item: Binding(
+                            get: { approvals.current == nil ? remoteMacs.current?.question : nil }, set: { _ in })
+                    ) {
+                        question in
+                        if let current = remoteMacs.current, let model = remoteMacs.approvals[current.mac.id] {
+                            ApprovalSheet(question: question, mac: current.mac.name)
+                                .environment(model)
+                                .id(question.id)
+                        }
+                    }
+                    // osmates://approval/<id> brings that question forward in this window, osmates://mac/<id>/
+                    // approval/<id> a paired Mac's, osmates://update the update's sheet, osmates://machine/<id>/…
+                    // opens that machine's window and a file opens the creator; LibraryView takes them all.
                     .handlesExternalEvents(
                         preferring: [AppLink.scheme, Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
@@ -384,6 +418,7 @@ struct OSMatesApp: App {
                 .environment(commandLine)
                 .environment(reports)
                 .environment(remote)
+                .environment(pairing)
         }
     }
 }
