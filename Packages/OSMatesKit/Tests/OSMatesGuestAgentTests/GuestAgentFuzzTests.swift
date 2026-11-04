@@ -356,7 +356,10 @@ enum AgentRepliesFuzz {
         case .controllers:
             [Call(name: "usb/controllers") { _ = try await $0.usbControllers() }]
         case .session:
-            [Call(name: "session/state") { _ = try await $0.sessionState() }]
+            [
+                Call(name: "session/state") { _ = try await $0.sessionState() },
+                Call(name: "login/focus") { _ = try await $0.loginFocus(waiting: .zero) },
+            ]
         case .drag:
             [Call(name: "drag/files") { _ = try await $0.takeDraggedFiles(at: DisplayPoint(x: 10, y: 20)) }]
         case .keyboard:

@@ -17,6 +17,9 @@
     every boot the soak reads the clone's `vm info --json` memory, and a worker whose peak passes its budget fails that
     cycle's `memory` check once. The report carries each cycle's footprint and peak; the report and the record carry
     each phase's largest peak, a restart phase's worker growth and the budget.
+  - Point 4 is amended by
+    [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
+    a sign-in that is not verified fails the cycle; nothing is noted as FX-14.
 - Date: 2026-10-30
 - Evidence: `ReleaseSoakPlanTests` (`ordersThePhases`, `selectsPhases`, `signsInOnSchedule`, `plansDaemonRestarts`,
   `resumesWhereItStopped`, `abandonsARunAskedForAnotherSoak`, `keepsATreeDirtyOnceItWas`, `judgesTheConsole`,

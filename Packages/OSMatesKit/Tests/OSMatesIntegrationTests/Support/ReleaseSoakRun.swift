@@ -583,15 +583,11 @@ final class ReleaseSoakRun {
     }
 
     func signsIn() async {
-        let noted = windows.notes.count
         do {
             try await windows.showsTheDesktop()
             current.signedIn = true
         } catch {
             fail(.signIn, "\(error)")
-        }
-        for text in windows.notes.dropFirst(noted) {
-            note("FX-14: \(text)")
         }
     }
 

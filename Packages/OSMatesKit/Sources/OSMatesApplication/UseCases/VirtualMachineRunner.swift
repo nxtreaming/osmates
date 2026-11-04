@@ -2924,6 +2924,8 @@ extension VirtualMachineRunner: MachineControl {
             return .info(try await agent.info())
         case .sessionState:
             return .session(try await agent.sessionState())
+        case .loginFocus(let wait):
+            return .loginFocus(try await agent.loginFocus(waiting: wait))
         case .clipboardState, .readClipboard, .stageClipboard, .setClipboard:
             return try await serveClipboard(request, with: agent)
         case .accessibilityTree(let request):

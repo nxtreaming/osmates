@@ -90,11 +90,16 @@
   `windows-drivers` after `device-ids`, and `graphics`, `display-fallback` and `basic-display` after `display`, 74 in
   all; `keyboard-bugcheck` and `servicing-stop` check that no fall back is reported, and `snapshot-revert`, `clone` and
   `moved-bundle` read Windows' license row.
+  Point 1 is amended by
+  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
+  the runner signs in once, and a sign-in that is not verified fails the step; `stops` keeps a wrong password with
+  `vm password` at the login screen, checks that the next sign-in types nothing while LogonUI's OK has the keyboard,
+  and restores the password; the consequence on FX-14 goes.
 - Date: 2026-10-14
 - Evidence: `WindowsSuitePlanTests` (`selectsSteps`, `leavesTheInstallToTheISO`, `skipsForASetting`,
   `listsTheSuitesSteps`, `namesWhatMakesABaseStale`, `choosesABase`, `comparesDevicesWithoutSerials`,
   `namesABaseAfterItsInputs`, `fingerprintsTheAnswerDisc`, `fingerprintsTheVariableStore`, `endsTheRunAtAThrow`,
-  `restartsAnOldWorker`, `signsInAgainAfterAFailedSignIn`, `writesTheStepLines`, `listsTheDiskSteps`,
+  `restartsAnOldWorker`, `writesTheStepLines`, `listsTheDiskSteps`,
   `runsOneGuestAtATime`); `IntegrationBaseTests` (`choosesABase`, `keepsOneBase`, moved there by ADR-0112);
   `IntegrationTests.Windows` (`makesABase`, `checksWindows`).
   On 2026-10-14 with Windows 11 build 26300's ISO:

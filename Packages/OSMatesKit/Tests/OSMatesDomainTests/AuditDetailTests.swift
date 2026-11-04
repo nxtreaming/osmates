@@ -116,6 +116,12 @@ import Testing
         #expect(chunk["sha256"] == nil && chunk["bytes"] == 4096)
     }
 
+    // A read of the login screen's focus keeps its wait (ADR-0145).
+    @Test func recordsALoginFocusRead() {
+        #expect(AuditDetail.guestOp(.loginFocus(wait: .seconds(3))) == "loginFocus")
+        #expect(AuditDetail.guest(.loginFocus(wait: .milliseconds(2500))) == ["waitMs": 2500])
+    }
+
     // A machine's network change names the network it moves to (ADR-0098 point 2).
     @Test func recordsANetworkChange() {
         #expect(AuditDetail.settingChange(.network(.shared(name: "lab"))) == ["network": "shared:lab"])

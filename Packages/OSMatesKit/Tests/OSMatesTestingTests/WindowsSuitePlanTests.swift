@@ -589,15 +589,6 @@ struct WindowsSuitePlanTests {
         #expect(inTheWay(run, [("\(run)-copy", .running)], beside) == ["\(run)-copy"])
     }
 
-    @Test func signsInAgainAfterAFailedSignIn() {
-        let failed = "Failed: The guest agent still reports no one signed in; the password may be wrong.\n"
-        #expect(Plan.signsInAgain(after: failed, attempt: 1) == String(failed.dropLast()))
-        #expect(Plan.signsInAgain(after: "warning: slow\n" + failed, attempt: 2) == String(failed.dropLast()))
-        #expect(Plan.signsInAgain(after: failed, attempt: 3) == nil)
-        #expect(Plan.signsInAgain(after: "Error: There is no machine named qa-qa08.\n", attempt: 1) == nil)
-        #expect(Plan.signsInAgain(after: "did not end in 600 seconds", attempt: 1) == nil)
-    }
-
     @Test func writesTheStepLines() {
         typealias Report = Plan.Report
         let base = Self.manifest()

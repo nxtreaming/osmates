@@ -8,5 +8,6 @@ pub mod fuzzing;
 pub mod gitignore;
 pub mod helper_wire;
 pub mod host_request;
+pub mod logon_wire;
 pub mod protocol;
 pub mod tree;

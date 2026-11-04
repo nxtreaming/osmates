@@ -109,6 +109,10 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var keyboardLayoutFailure = ServiceError.guestFeatureUnavailable("keyboard/layout is not available here.")
         var keyboardLayoutDelay = Duration.zero
         var keyboardLayoutRequests = 0
+        var loginFocusAnswers: [LoginFocus] = [.passwordBox]
+        var loginFocusFailure: ServiceError?
+        var loginFocusAtOnce = false
+        var loginFocusWaits: [Duration] = []
         // rosetta/register: each request's `again`, and its answer (ADR-0134).
         var rosettaRequests: [Bool] = []
         var rosettaRefusal: ServiceError?
@@ -1244,6 +1248,37 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         } catch is DeadlineExceeded {
             throw ServiceError.guestAgentUnavailable("The agent did not answer session/state within \(timeout).")
         }
+    }
+
+    // The last answer repeats; `atOnce` answers before the wait ends, as a guest that ignores it.
+    public func setLoginFocus(_ answers: [LoginFocus], failure: ServiceError? = nil, atOnce: Bool = false) {
+        state.withLock { state in
+            state.loginFocusAnswers = answers
+            state.loginFocusFailure = failure
+            state.loginFocusAtOnce = atOnce
+        }
+    }
+
+    public var loginFocusWaits: [Duration] {
+        state.withLock { $0.loginFocusWaits }
+    }
+
+    // As the agent, it answers a password box at once and anything else at the end of the wait.
+    public func loginFocus(waiting wait: Duration) async throws -> LoginFocus {
+        try await answer("login/focus")
+        let (focus, atOnce) = try state.withLock { state in
+            state.loginFocusWaits.append(wait)
+            if let failure = state.loginFocusFailure { throw failure }
+            guard let focus = state.loginFocusAnswers.first else { return (LoginFocus.nothing, state.loginFocusAtOnce) }
+            if state.loginFocusAnswers.count > 1 {
+                state.loginFocusAnswers.removeFirst()
+            }
+            return (focus, state.loginFocusAtOnce)
+        }
+        if focus != .passwordBox, !atOnce {
+            try await Task.sleep(for: wait)
+        }
+        return focus
     }
 
     public func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState {

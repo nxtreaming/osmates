@@ -573,6 +573,7 @@ public final class FakeMachineControl: MachineControl {
         case .fileDigest(let path): return .fileDigest(try await guest.digest(ofFile: path))
         case .info: return .info(try await guest.info())
         case .sessionState: return .session(try await guest.sessionState())
+        case .loginFocus(let wait): return .loginFocus(try await guest.loginFocus(waiting: wait))
         case .accessibilityTree(let read):
             let pending = try elementReads.withLock { try $0.begin(read, now: .now) }
             let shown = try await displayState()

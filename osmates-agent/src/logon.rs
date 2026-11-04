@@ -1,0 +1,285 @@
+// What has the keyboard at Windows' login and lock screens, from a LocalSystem helper on Winlogon (ADR-0145).
+
+#[cfg(any(windows, test))]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
+
+#[cfg(any(windows, test))]
+use osmates_agent::logon_wire::Focus;
+use osmates_agent::logon_wire::{Answer, Params};
+
+use crate::protocol::RpcError;
+
+#[cfg(not(windows))]
+pub fn focus(params: Params) -> Result<Answer, RpcError> {
+    params.check()?;
+    Err(RpcError::unavailable(
+        "the agent reads the login screen in Windows guests only",
+    ))
+}
+
+#[cfg(windows)]
+pub fn focus(params: Params) -> Result<Answer, RpcError> {
+    let params = params.check()?;
+    let _reading = Reading::take()?;
+    let Some(session) = crate::session::console_session() else {
+        return Ok(Answer {
+            focus: Focus::Nothing,
+        });
+    };
+    let focus = crate::helper::read_login_focus(session, params)?;
+    Ok(Answer { focus })
+}
+
+// Each read starts a LocalSystem process on the secure desktop, so one runs at a time.
+#[cfg(any(windows, test))]
+static READING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(any(windows, test))]
+struct Reading;
+
+#[cfg(any(windows, test))]
+impl Reading {
+    fn take() -> Result<Reading, RpcError> {
+        READING
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map(|_| Reading)
+            .map_err(|_| {
+                RpcError::new(
+                    RpcError::BUSY,
+                    "another read of the login screen is running",
+                )
+            })
+    }
+}
+
+#[cfg(any(windows, test))]
+impl Drop for Reading {
+    fn drop(&mut self) {
+        READING.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Focused {
+    pub password: bool,
+    pub enabled: bool,
+    pub offscreen: bool,
+    pub pid: u32,
+}
+
+// Only LogonUI's element counts, not consent.exe's on the same desktop; names and ids are localized, IsPassword is not.
+#[cfg(any(windows, test))]
+pub fn classify(input_desktop: Option<&str>, focused: Option<Focused>, logon_ui: &[u32]) -> Focus {
+    if !input_desktop.is_some_and(|name| name.eq_ignore_ascii_case("Winlogon")) {
+        return Focus::Nothing;
+    }
+    match focused {
+        Some(focused) if logon_ui.contains(&focused.pid) => {
+            if focused.password && focused.enabled && !focused.offscreen {
+                Focus::PasswordBox
+            } else {
+                Focus::OtherControl
+            }
+        }
+        _ => Focus::Nothing,
+    }
+}
+
+#[cfg(windows)]
+const EVERY: Duration = Duration::from_millis(100);
+
+// In the login screen's helper, whose request checked the wait.
+#[cfg(windows)]
+pub fn watch(params: Params) -> Result<Focus, RpcError> {
+    use crate::accessibility::walk::Fault;
+    let until = Instant::now() + Duration::from_millis(u64::from(params.wait_ms));
+    let mut uia = crate::accessibility::windows::Uia::new().map_err(|error| {
+        RpcError::new(
+            RpcError::SYSTEM_ERROR,
+            format!("cannot start UI Automation: {error}"),
+        )
+    })?;
+    let session = own_session()?;
+    let mut logon_ui = logon_ui_in(session)?;
+    loop {
+        let desktop = input_desktop();
+        let focused = match uia.focused() {
+            Ok(props) => props.map(|props| Focused {
+                password: props.password,
+                enabled: props.enabled,
+                offscreen: props.offscreen,
+                pid: props.process,
+            }),
+            // LogonUI does not answer while it starts.
+            Err(Fault::TimedOut | Fault::Gone) => None,
+            Err(fault) => {
+                return Err(RpcError::new(
+                    RpcError::SYSTEM_ERROR,
+                    format!("UI Automation cannot read the focused element: {fault:?}"),
+                ));
+            }
+        };
+        // LogonUI starts again between a sign-out and the next login screen.
+        if focused.is_some_and(|focused| !logon_ui.contains(&focused.pid)) {
+            logon_ui = logon_ui_in(session)?;
+        }
+        let focus = classify(desktop.as_deref(), focused, &logon_ui);
+        let now = Instant::now();
+        if focus == Focus::PasswordBox || now >= until {
+            return Ok(focus);
+        }
+        std::thread::sleep(EVERY.min(until - now));
+    }
+}
+
+#[cfg(windows)]
+fn own_session() -> Result<u32, RpcError> {
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    let mut session = 0;
+    // SAFETY: `session` is valid for the call.
+    if unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } == 0 {
+        return Err(RpcError::system(
+            "cannot read the helper's session",
+            &std::io::Error::last_os_error(),
+        ));
+    }
+    Ok(session)
+}
+
+#[cfg(windows)]
+fn logon_ui_in(session: u32) -> Result<Vec<u32>, RpcError> {
+    crate::session::pids_of("LogonUI.exe", session)
+        .map_err(|error| RpcError::system("cannot list the processes", &error))
+}
+
+// None when the input desktop cannot be opened, as while it changes.
+#[cfg(windows)]
+fn input_desktop() -> Option<String> {
+    use windows_sys::Win32::System::StationsAndDesktops::{
+        CloseDesktop, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
+    };
+    // SAFETY: no memory requirements; the handle is closed below.
+    let desktop = unsafe { OpenInputDesktop(0, 0, DESKTOP_READOBJECTS) };
+    if desktop.is_null() {
+        return None;
+    }
+    let mut name = [0u16; 64];
+    let mut needed = 0;
+    // SAFETY: the desktop is open and `name` holds its size in bytes.
+    let read = unsafe {
+        GetUserObjectInformationW(
+            desktop,
+            UOI_NAME,
+            name.as_mut_ptr().cast(),
+            size_of_val(&name) as u32,
+            &mut needed,
+        )
+    } != 0;
+    // SAFETY: the desktop is open and owned here.
+    unsafe { CloseDesktop(desktop) };
+    read.then(|| {
+        let length = name
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(name.len());
+        String::from_utf16_lossy(&name[..length])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOGON_UI: u32 = 704;
+
+    fn element(password: bool, enabled: bool, offscreen: bool, pid: u32) -> Option<Focused> {
+        Some(Focused {
+            password,
+            enabled,
+            offscreen,
+            pid,
+        })
+    }
+
+    #[test]
+    fn classifies_the_login_screens_focus() {
+        let logon_ui = [LOGON_UI, 1220];
+        let box_ = element(true, true, false, LOGON_UI);
+        assert_eq!(
+            classify(Some("Winlogon"), box_, &logon_ui),
+            Focus::PasswordBox
+        );
+        assert_eq!(
+            classify(
+                Some("WINLOGON"),
+                element(true, true, false, 1220),
+                &logon_ui
+            ),
+            Focus::PasswordBox,
+            "the desktop's name compares without case"
+        );
+        for (other, why) in [
+            (element(true, false, false, LOGON_UI), "disabled"),
+            (element(true, true, true, LOGON_UI), "offscreen"),
+            (element(false, true, false, LOGON_UI), "a button"),
+        ] {
+            assert_eq!(
+                classify(Some("Winlogon"), other, &logon_ui),
+                Focus::OtherControl,
+                "{why}"
+            );
+        }
+        assert_eq!(
+            classify(
+                Some("Winlogon"),
+                element(true, true, false, 3300),
+                &logon_ui
+            ),
+            Focus::Nothing,
+            "consent.exe's password box"
+        );
+        assert_eq!(classify(Some("Default"), box_, &logon_ui), Focus::Nothing);
+        assert_eq!(classify(None, box_, &logon_ui), Focus::Nothing);
+        assert_eq!(classify(Some("Winlogon"), None, &logon_ui), Focus::Nothing);
+        assert_eq!(classify(Some("Winlogon"), box_, &[]), Focus::Nothing);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn login_focus_is_unavailable_outside_windows() {
+        let error = focus(Params { wait_ms: 3000 }).unwrap_err();
+        assert_eq!(error.code, RpcError::UNAVAILABLE);
+        assert_eq!(
+            focus(Params { wait_ms: 10001 }).unwrap_err().code,
+            RpcError::INVALID_PARAMS
+        );
+    }
+
+    #[test]
+    fn one_login_focus_at_a_time() {
+        let first = Reading::take().unwrap();
+        assert_eq!(Reading::take().err().unwrap().code, RpcError::BUSY);
+        drop(first);
+        let again = Reading::take();
+        assert!(again.is_ok());
+    }
+
+    // As LocalSystem outside the agent's job, with the login screen's password box shown (CONTRIBUTING).
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn reads_the_password_box_as_localsystem() {
+        let started = Instant::now();
+        let answer = focus(Params { wait_ms: 5000 }).unwrap();
+        assert_eq!(
+            answer.focus,
+            Focus::PasswordBox,
+            "after {:?}",
+            started.elapsed()
+        );
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
+}

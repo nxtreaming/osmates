@@ -21,6 +21,7 @@ import Testing
             !DaemonRequest.guest(.accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)), machine: id)
                 .changesScreen)
         #expect(!DaemonRequest.guest(.readFile(path: "/x", offset: 0, length: 1), machine: id).changesScreen)
+        #expect(!DaemonRequest.guest(.loginFocus(wait: .seconds(3)), machine: id).changesScreen)
     }
 
     @Test func recordsScreenshotTreeAndRefusalReplies() {

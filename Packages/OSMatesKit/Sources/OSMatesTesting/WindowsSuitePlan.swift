@@ -281,13 +281,6 @@ public enum WindowsSuitePlan {
         }.map(\.name).sorted()
     }
 
-    // Up to three sign-ins, as `osmates run` (ADR-0041): a login screen can lose the keys, and the next Return may only
-    // dismiss "The password is incorrect". The failed verification to note before the next, nil to give up.
-    public static func signsInAgain(after output: String, attempt: Int) -> String? {
-        guard attempt < 3 else { return nil }
-        return output.split(whereSeparator: \.isNewline).first { $0.hasPrefix("Failed: ") }.map(String.init)
-    }
-
     static func notFresh(_ base: WindowsBaseManifest?) -> String {
         guard let base else { return "the machine is not a fresh install" }
         let day = IntegrationBase.day(base.madeAt)

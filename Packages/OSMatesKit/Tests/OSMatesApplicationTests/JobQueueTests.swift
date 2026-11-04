@@ -36,7 +36,8 @@ import Testing
             hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
-                signInVerification: .milliseconds(500), rejoinGrace: .milliseconds(10)))
+                signInVerification: .milliseconds(500), rejoinGrace: .milliseconds(10),
+                signInFocus: .milliseconds(300), signInFocusRound: .milliseconds(20)))
         jobs = JobQueue(service: supervisor, output: output, host: host, startTimeout: .seconds(5))
     }
 
@@ -516,17 +517,16 @@ import Testing
         control.performed.filter { $0 == .type(text) }.count
     }
 
-    // A login screen that has just shown loses keys. Windows then says the password is incorrect, which the next
-    // sign-in's Return only dismisses, and the third signs in.
+    // The retried sign-in types again, replacing what the box held (ADR-0145).
     @Test(.timeLimit(.minutes(1)))
-    func signsInAgainWhenTheLoginScreenLosesThePassword() async throws {
+    func signsInAgainAfterASignInThatSawNobody() async throws {
         let source = try await source(.windows)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let signingIn = Task {
-            for _ in 0..<1000 where typed("secret") < 3 {
+            for _ in 0..<1000 where typed("secret") < 2 {
                 try? await Task.sleep(for: .milliseconds(10))
             }
-            if typed("secret") == 3 {
+            if typed("secret") == 2 {
                 control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
             }
         }
@@ -537,13 +537,15 @@ import Testing
             from: source)
 
         #expect(status.state == .succeeded, "\(String(describing: status.failure))")
-        #expect(typed("secret") == 3)
+        #expect(typed("secret") == 2)
         #expect(control.guest.commands.last?.runsOnDesktop == true)
     }
 
+    // After a refused password LogonUI's OK keeps the keyboard, so the password is typed once, not at every attempt.
     @Test(.timeLimit(.minutes(1)))
     func failsADesktopRunThatCannotSignIn() async throws {
         let source = try await source(.windows)
+        control.guest.setLoginFocus([.passwordBox, .otherControl])
         let signingIn = signsIn(with: "another password")
         defer { signingIn.cancel() }
 
@@ -553,8 +555,25 @@ import Testing
 
         #expect(status.state == .failed)
         let failure = String(describing: status.failure)
-        #expect(failure.contains("could not be signed in") && failure.contains("password may be wrong"), "\(failure)")
-        #expect(typed("secret") == 3)
+        #expect(failure.contains("could not be signed in") && failure.contains("another control"), "\(failure)")
+        #expect(typed("secret") == 1)
+        #expect(control.guest.commands.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func failsADesktopRunWhosePasswordBoxNeverHasTheKeyboard() async throws {
+        let source = try await source(.windows)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing])
+
+        let status = try await run(
+            RunRequest(source: "base", process: GuestProcessRequest(["winver.exe"], runsOnDesktop: true)),
+            from: source)
+
+        #expect(status.state == .failed)
+        let failure = String(describing: status.failure)
+        #expect(failure.contains("could not be signed in") && failure.contains("Nothing was typed"), "\(failure)")
+        #expect(typed("secret") == 0)
         #expect(control.guest.commands.isEmpty)
     }
 

@@ -221,6 +221,13 @@ public struct GuestSessionState: Codable, Hashable, Sendable {
     }
 }
 
+// What has the keyboard at Windows' login or lock screen, as the agent reads it from LogonUI (ADR-0145).
+public enum LoginFocus: String, Codable, Hashable, Sendable, CaseIterable {
+    case passwordBox, otherControl, nothing
+
+    public static let maximumWait = Duration.seconds(10)
+}
+
 // A macOS guest's time zone and, with a user signed in, the account's languages, region and keyboard, as its agent's
 // locale/get reads them in a new process; every string is the guest's (ADR-0102, ADR-0125).
 public struct GuestLocaleState: Codable, Hashable, Sendable {

@@ -27,8 +27,8 @@ extension DaemonRequest {
         case .guest(let request, _):
             switch request {
             case .startProcess, .signalProcess, .writeFile, .stageClipboard, .setClipboard, .elementAction: .change
-            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .clipboardState, .readClipboard,
-                .accessibilityTree:
+            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .loginFocus, .clipboardState,
+                .readClipboard, .accessibilityTree:
                 .read
             case .writeInput, .readOutput, .waitForProcess, .releaseProcess: .none
             }
@@ -280,6 +280,7 @@ extension DaemonReply {
         case .clipboardChunk(let chunk): ["bytes": AuditValue(chunk.data.count)]
         case .clipboardSequence(let sequence): ["sequence": AuditValue(sequence)]
         case .accessibilityTree(let read): ["read": AuditValue(read.id)]
+        case .loginFocus(let focus): ["focus": AuditValue(focus.rawValue)]
         case .elementAction, .info, .session, .clipboardState, .done: [:]
         }
     }

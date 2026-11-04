@@ -97,6 +97,20 @@ import Testing
         #expect(GuestRequest.info.answerBound == .seconds(180) + .seconds(30) + .seconds(10))
     }
 
+    // The agent gives its helper 10 s to start and the wait plus 5 s to answer, and the host waits longer (ADR-0145).
+    @Test func boundsALoginFocusRead() throws {
+        #expect(throws: GuestRequestError.invalidWait(.seconds(11))) {
+            try GuestRequest.loginFocus(wait: .seconds(11)).validate()
+        }
+        #expect(throws: GuestRequestError.invalidWait(.milliseconds(-1))) {
+            try GuestRequest.loginFocus(wait: .milliseconds(-1)).validate()
+        }
+        try GuestRequest.loginFocus(wait: LoginFocus.maximumWait).validate()
+        let read = GuestRequest.loginFocus(wait: .seconds(3))
+        #expect(read.replyDeadline == .seconds(3) + .seconds(20))
+        #expect(!read.isRepeatable && !read.continuesAProcess)
+    }
+
     @Test func checksClipboardReadsAndStages() {
         let chunk = ClipboardLimits.maximumChunk
         for length in [0, chunk + 1] {

@@ -1953,9 +1953,30 @@ extension IntegrationTests {
                 "\(initiators)")
             // WG-03: a desktop program is refused while nobody is signed in.
             expectsNotSignedIn(name, in: environment)
+            try refusedPasswordKeepsTheKeyboard(run)
             try await run.showsTheDesktop()
             #expect(try environment.event("is signed in", of: name, after: mark) != nil)
             #expect(try hardware(of: name, in: environment) == started, "after a restart")
+        }
+
+        // After a refused password LogonUI's OK has the keyboard, so the next sign-in types nothing (ADR-0145).
+        func refusedPasswordKeepsTheKeyboard(_ run: WindowsRun) throws {
+            let (environment, name) = (run.environment, run.name)
+            try IntegrationEnvironment.run(environment.cli, ["vm", "password", name], input: "not-\(Self.password)\n")
+            do {
+                let refused = environment.failure(["vm", "sign-in", name])
+                #expect(refused?.contains("Failed: ") == true, "\(refused ?? "it signed in")")
+                let held = try environment.run(environment.cli, "vm", "sign-in", name)
+                #expect(held.hasPrefix("Unverified: Nothing was typed: another control"), "\(held)")
+                try environment.run(environment.cli, "vm", "key", name, "return")
+            } catch {
+                // A kept machine would otherwise start its next run with this password and LogonUI's message.
+                _ = try? environment.run(environment.cli, "vm", "key", name, "return")
+                _ = try? IntegrationEnvironment.run(
+                    environment.cli, ["vm", "password", name], input: Self.password + "\n")
+                throw error
+            }
+            try IntegrationEnvironment.run(environment.cli, ["vm", "password", name], input: Self.password + "\n")
         }
 
         // UI-10: a clean stop through the agent, then `osmates diagnostics`: the guest part has that stop's 1074 and the

@@ -13,6 +13,10 @@
   Linux agent runs `desktop` programs as the user of seat0's active graphical session, with that user's environment,
   and a throwaway run from a Linux source waits for its autologin and types no password; macOS still answers `-32007`
   until MG-03.
+  Points 4 and 13 are amended by
+  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
+  the agent also starts `session <pipe> logon` as LocalSystem on the Winlogon desktop of the console session for
+  `login/focus`, and after a refused password the next sign-in types nothing, since OK keeps the keyboard.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `every_method_refuses_unknown_fields`,
   `the_bootstrap_ignores_unknown_fields`, `refuses_malformed_start_fields`, `a_start_holds_a_slot_not_the_lock`,

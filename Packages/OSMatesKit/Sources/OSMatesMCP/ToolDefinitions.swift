@@ -361,9 +361,10 @@ extension VirtualMachineToolbox {
             description: """
                 Types the account's password, which OSMates keeps in the Keychain, at a macOS or Windows machine's \
                 login or lock screen, and reports whether the guest agent then sees the account signed in. The \
-                password never appears in a result. Nothing is typed when the account is already signed in. macOS \
-                does not tell whether its screen is locked: look at the screen, and pass locked when it shows the \
-                lock screen.
+                password never appears in a result. Nothing is typed when the account is already signed in. On \
+                Windows it types once the login screen's password box has the keyboard, which can take up to a \
+                minute after a slow start. macOS does not tell whether its screen is locked: look at the screen, and \
+                pass locked when it shows the lock screen.
                 """,
             inputSchema: object(
                 [

@@ -1,5 +1,4 @@
-// Windows' session helpers (ADR-0041, ADR-0045, ADR-0058): one that serves a request, and the resident one. Their
-// messages and the checks of their replies build in every system's tests.
+// Windows' session helpers (ADR-0041, ADR-0045, ADR-0058, ADR-0145); their wire builds in every system's tests.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -12,7 +11,7 @@ use crate::display;
 use crate::dragdrop;
 use crate::protocol::RpcError;
 
-// Agent to a helper that serves one request.
+// Agent to a user's helper that serves one request. The login screen's helper takes logon_wire's request alone.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "method", content = "params", rename_all = "lowercase")]
 pub enum Request {
@@ -22,6 +21,30 @@ pub enum Request {
     Drag(dragdrop::TakeParams),
     // Sent after the agent has taken the program's handles, so the helper may exit and leave the job running.
     Done,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Mode {
+    One,
+    Resident,
+    Logon,
+}
+
+impl Mode {
+    fn argument(self) -> &'static str {
+        match self {
+            Mode::One => "",
+            Mode::Resident => " resident",
+            Mode::Logon => " logon",
+        }
+    }
+
+    fn desktop(self) -> &'static str {
+        match self {
+            Mode::Logon => "winsta0\\winlogon",
+            Mode::One | Mode::Resident => "winsta0\\default",
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -150,7 +173,7 @@ fn idles(
 }
 
 #[cfg(windows)]
-pub use pipe::{Helper, Resident, serve, serve_resident};
+pub use pipe::{Helper, Resident, read_login_focus, serve, serve_logon, serve_resident};
 
 #[cfg(windows)]
 mod pipe {
@@ -164,6 +187,8 @@ mod pipe {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use osmates_agent::logon_wire;
+    use serde::Serialize;
     use serde_json::{Value, json};
 
     use windows_sys::Win32::Foundation::{
@@ -173,9 +198,12 @@ mod pipe {
         INVALID_HANDLE_VALUE, STATUS_DLL_INIT_FAILED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Security::{
-        ACL, ACL_REVISION, AddAccessAllowedAce, AddMandatoryAce, CreateWellKnownSid, InitializeAcl,
-        InitializeSecurityDescriptor, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
-        SetSecurityDescriptorDacl, SetSecurityDescriptorSacl, WinLocalSystemSid, WinMediumLabelSid,
+        ACL, ACL_REVISION, AddAccessAllowedAce, AddMandatoryAce, CreateWellKnownSid,
+        DuplicateTokenEx, InitializeAcl, InitializeSecurityDescriptor, PSID, SECURITY_ATTRIBUTES,
+        SECURITY_DESCRIPTOR, SecurityImpersonation, SetSecurityDescriptorDacl,
+        SetSecurityDescriptorSacl, SetTokenInformation, TOKEN_ADJUST_DEFAULT,
+        TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
+        TokenSessionId, WinLocalSystemSid, WinMediumLabelSid,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FlushFileBuffers,
@@ -196,9 +224,9 @@ mod pipe {
     };
     use windows_sys::Win32::System::Threading::{
         CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessAsUserW,
-        GetCurrentProcess, GetExitCodeProcess, GetProcessId, INFINITE, PROCESS_INFORMATION,
-        PROCESS_QUERY_LIMITED_INFORMATION, ResetEvent, STARTUPINFOW, SetEvent, TerminateProcess,
-        WaitForMultipleObjects, WaitForSingleObject,
+        GetCurrentProcess, GetExitCodeProcess, GetProcessId, INFINITE, OpenProcessToken,
+        PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, ResetEvent, STARTUPINFOW, SetEvent,
+        TerminateProcess, WaitForMultipleObjects, WaitForSingleObject,
     };
     use windows_sys::Win32::UI::HiDpi::{
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -209,8 +237,8 @@ mod pipe {
     };
 
     use super::{
-        IDLE, Request, StartReply, StartRequest, display_reply, drag_reply, drop_reply, idles,
-        start_reply,
+        IDLE, Mode, Request, StartReply, StartRequest, display_reply, drag_reply, drop_reply,
+        idles, start_reply,
     };
     use crate::accessibility::queue::Queue;
     use crate::accessibility::walk::{Accessibility, Job};
@@ -220,12 +248,15 @@ mod pipe {
     use crate::display;
     use crate::dragdrop;
     use crate::helper::wire::{Answer, Calls, Inbox, ReplyError, call_frames, frame, header};
+    use crate::logon;
     use crate::process::windows::create;
     use crate::protocol::{MAX_MESSAGE, RpcError};
     use crate::service::wide;
     use crate::session;
 
     const DEADLINE: Duration = Duration::from_secs(10);
+    // The login screen's helper reads last before its wait ends, and that UIA call takes at most a second.
+    const LOGON_ANSWER: Duration = Duration::from_secs(5);
     // Windows scans a program it has not seen before it creates it, which took 24 seconds on Windows 11; the host
     // waits 90 for a start.
     const START_DEADLINE: Duration = Duration::from_secs(60);
@@ -456,13 +487,13 @@ mod pipe {
     // Starts a helper in the token's session and connects it: only that process may be the pipe's client.
     fn launch(
         token: &OwnedHandle,
-        resident: bool,
+        mode: Mode,
         deadline: Instant,
     ) -> Result<(OwnedHandle, OwnedHandle), RpcError> {
         let name = pipe_name();
         let pipe = make_pipe(&name, token)
             .map_err(|error| RpcError::system("cannot make the helper pipe", &error))?;
-        let process = spawn_helper(token, &name, resident)
+        let process = spawn_helper(token, &name, mode)
             .map_err(|error| RpcError::system("cannot start the session helper", &error))?;
         let event = event().map_err(|error| RpcError::system("cannot make an event", &error))?;
         let end = End {
@@ -505,7 +536,7 @@ mod pipe {
         Ok((pipe, process))
     }
 
-    // A helper that creates one desktop program or sets the display.
+    // A helper for one request: a start, the display, a drop or a drag, or the login screen's focus.
     pub struct Helper {
         process: OwnedHandle,
         pipe: OwnedHandle,
@@ -515,8 +546,12 @@ mod pipe {
 
     impl Helper {
         pub fn start(token: &OwnedHandle) -> Result<Helper, RpcError> {
+            Helper::start_in(token, Mode::One)
+        }
+
+        fn start_in(token: &OwnedHandle, mode: Mode) -> Result<Helper, RpcError> {
             let deadline = Instant::now() + DEADLINE;
-            let (pipe, process) = launch(token, false, deadline)?;
+            let (pipe, process) = launch(token, mode, deadline)?;
             let event =
                 event().map_err(|error| RpcError::system("cannot make an event", &error))?;
             Ok(Helper {
@@ -543,6 +578,17 @@ mod pipe {
             self.send(&Request::Drag(params))?;
             let json = self.receive()?;
             drag_reply(&json)
+        }
+
+        fn login_focus(
+            mut self,
+            params: logon_wire::Params,
+        ) -> Result<logon_wire::Focus, RpcError> {
+            self.send(&logon_wire::Request::Focus(params))?;
+            self.deadline =
+                Instant::now() + Duration::from_millis(u64::from(params.wait_ms)) + LOGON_ANSWER;
+            let json = self.receive()?;
+            logon_wire::reply(&json)
         }
 
         #[expect(clippy::too_many_arguments)]
@@ -677,7 +723,7 @@ mod pipe {
             }
         }
 
-        fn send(&mut self, request: &Request) -> Result<(), RpcError> {
+        fn send(&mut self, request: &impl Serialize) -> Result<(), RpcError> {
             let json = serde_json::to_vec(request).expect("a request always serialises");
             self.pipe_end()
                 .write_frame(&json, &[], Some(self.deadline))
@@ -742,7 +788,7 @@ mod pipe {
                 }
                 resident.end("another user is at the screen");
             }
-            let (pipe, process) = launch(&token, true, Instant::now() + DEADLINE)?;
+            let (pipe, process) = launch(&token, Mode::Resident, Instant::now() + DEADLINE)?;
             let events = event().and_then(|writer| Ok((writer, event()?)));
             let (writer, reader) =
                 events.map_err(|error| RpcError::system("cannot make an event", &error))?;
@@ -867,6 +913,65 @@ mod pipe {
                 .lock()
                 .expect("the reply lock is never poisoned")
         }
+    }
+
+    // What has the keyboard at the console session's login or lock screen, from a helper on its Winlogon desktop.
+    pub fn read_login_focus(
+        session: u32,
+        params: logon_wire::Params,
+    ) -> Result<logon_wire::Focus, RpcError> {
+        let token = console_system_token(session).map_err(|error| {
+            RpcError::system("cannot make a token for the login screen", &error)
+        })?;
+        Helper::start_in(&token, Mode::Logon)?.login_focus(params)
+    }
+
+    // No user token exists at the login screen, so the service's own token moves to the console session.
+    fn console_system_token(session: u32) -> io::Result<OwnedHandle> {
+        let mut own: HANDLE = ptr::null_mut();
+        // SAFETY: the pseudo handle needs no closing; `own` is owned below.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &mut own) }
+            == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: OpenProcessToken opened the handle.
+        let own = unsafe { OwnedHandle::from_raw_handle(own) };
+        let mut primary: HANDLE = ptr::null_mut();
+        // SAFETY: the token is open; `primary` is owned below.
+        let duplicated = unsafe {
+            DuplicateTokenEx(
+                own.as_raw_handle(),
+                // Setting its session also takes TOKEN_ADJUST_DEFAULT, or Windows denies it.
+                TOKEN_QUERY
+                    | TOKEN_DUPLICATE
+                    | TOKEN_ASSIGN_PRIMARY
+                    | TOKEN_ADJUST_DEFAULT
+                    | TOKEN_ADJUST_SESSIONID,
+                ptr::null(),
+                SecurityImpersonation,
+                TokenPrimary,
+                &mut primary,
+            )
+        } != 0;
+        if !duplicated {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: DuplicateTokenEx opened the handle.
+        let primary = unsafe { OwnedHandle::from_raw_handle(primary) };
+        // SAFETY: the token is open and `session` outlives the call.
+        let moved = unsafe {
+            SetTokenInformation(
+                primary.as_raw_handle(),
+                TokenSessionId,
+                (&raw const session).cast(),
+                size_of::<u32>() as u32,
+            )
+        } != 0;
+        if !moved {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(primary)
     }
 
     fn pipe_name() -> Vec<u16> {
@@ -997,13 +1102,15 @@ mod pipe {
         })
     }
 
-    fn spawn_helper(token: &OwnedHandle, name: &[u16], resident: bool) -> io::Result<OwnedHandle> {
+    fn spawn_helper(token: &OwnedHandle, name: &[u16], mode: Mode) -> io::Result<OwnedHandle> {
         let program = helper_program()?;
         let path: String = program.display().to_string();
         let pipe_name = String::from_utf16_lossy(&name[..name.len() - 1]);
-        let mode = if resident { " resident" } else { "" };
-        let mut command_line = wide(&format!("\"{path}\" session {pipe_name}{mode}"));
-        let mut desktop = wide("winsta0\\default");
+        let mut command_line = wide(&format!(
+            "\"{path}\" session {pipe_name}{}",
+            mode.argument()
+        ));
+        let mut desktop = wide(mode.desktop());
         let info = STARTUPINFOW {
             cb: size_of::<STARTUPINFOW>() as u32,
             lpDesktop: desktop.as_mut_ptr(),
@@ -1098,6 +1205,20 @@ mod pipe {
             Request::Start(request) => channel.start(request),
             Request::Done => Ok(()),
         }
+    }
+
+    pub fn serve_logon(name: &str) -> io::Result<()> {
+        let mut channel = Channel {
+            pipe: open_pipe(name, 0)?,
+        };
+        let json = channel.receive()?;
+        let outcome = logon_wire::request(&json)
+            .and_then(logon::watch)
+            .map(|focus| {
+                serde_json::to_value(logon_wire::Answer { focus })
+                    .expect("a reply always serialises")
+            });
+        channel.answer(&outcome)
     }
 
     struct Channel {
@@ -1648,7 +1769,8 @@ mod pipe {
         fn the_clipboard_helper_ends_with_its_pipe() {
             let _turn = crate::clipboard::windows::tests::turn();
             let (token, _) = session::screen(None).unwrap();
-            let (pipe, process) = launch(&token, true, Instant::now() + DEADLINE).unwrap();
+            let (pipe, process) =
+                launch(&token, Mode::Resident, Instant::now() + DEADLINE).unwrap();
             assert!(is_running(&process));
             drop(pipe);
             // SAFETY: the helper handle is open.
@@ -1701,6 +1823,7 @@ mod pipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use osmates_agent::logon_wire;
 
     fn value(json: serde_json::Value) -> Vec<u8> {
         serde_json::to_vec(&json).unwrap()
@@ -1872,6 +1995,37 @@ mod tests {
         assert_eq!(
             display_reply(&refused, &params).unwrap_err().code,
             RpcError::NOT_SIGNED_IN
+        );
+    }
+
+    #[test]
+    fn each_helper_serves_its_own_requests() {
+        let focus = logon_wire::Request::Focus(logon_wire::Params { wait_ms: 3000 });
+        let display = Request::Display(display::Params {
+            width: 1920,
+            height: 1200,
+            scale: 1,
+        });
+        assert!(
+            serde_json::from_value::<Request>(serde_json::to_value(&focus).unwrap()).is_err(),
+            "a user's helper does not read the login screen"
+        );
+        for other in [display, Request::Done] {
+            assert_eq!(
+                logon_wire::request(&serde_json::to_vec(&other).unwrap())
+                    .unwrap_err()
+                    .code,
+                RpcError::INVALID_PARAMS,
+                "the login screen's helper only reads the focus: {other:?}"
+            );
+        }
+        assert_eq!(
+            [Mode::One, Mode::Resident, Mode::Logon].map(Mode::argument),
+            ["", " resident", " logon"]
+        );
+        assert_eq!(
+            [Mode::One, Mode::Resident, Mode::Logon].map(Mode::desktop),
+            ["winsta0\\default", "winsta0\\default", "winsta0\\winlogon"]
         );
     }
 

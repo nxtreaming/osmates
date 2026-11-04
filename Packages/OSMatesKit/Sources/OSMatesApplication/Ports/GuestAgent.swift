@@ -38,6 +38,8 @@ public protocol GuestAgent: Sendable {
     func sessionState() async throws -> GuestSessionState
     // The heartbeat, whose reply may come up to `timeout` late (ADR-0071).
     func sessionState(within timeout: Duration) async throws -> GuestSessionState
+    // Answers once Windows' password box has the keyboard, or after `wait` with what has it (ADR-0145).
+    func loginFocus(waiting wait: Duration) async throws -> LoginFocus
     // Answers once the sequence is other than `after`, or `wait` has passed (ADR-0045).
     func watchClipboard(after sequence: UInt64?, waiting wait: Duration) async throws -> GuestClipboardState
     // A whole part, of the sequence `state` names: text, an image as a PNG, or the paths of files.

@@ -170,9 +170,7 @@ public struct DisposableRun: Sendable {
         return clone.operatingSystem == .windows ? nil : user
     }
 
-    // A login screen that has just shown loses keys, more so on a busy host. Windows then says the password is
-    // incorrect, which the next sign-in's Return only dismisses, so the third one signs in. A sign-in that comes
-    // through late is verified by the next one without typing.
+    // A later attempt verifies a sign-in that came through late without typing again (ADR-0145).
     private func signIn(_ clone: MachineConfiguration, of source: String) async throws -> GuestSessionState {
         var attempts = 0
         while true {

@@ -42,8 +42,9 @@ document against the fuzz corpus.
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
 | `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, and at each login | hardened runtime; no App Sandbox yet | none: it exits as it starts until Remote serves something ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 4) | nothing | the person's account |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
-| `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
+| `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
+| the login screen's helper, Windows | LocalSystem, in the console session on the Winlogon desktop | none in the guest | the agent's frames over a pipe only LocalSystem opens, LogonUI's UI Automation properties ([ADR-0145](adr/0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)) | it starts again for the next read | LocalSystem in that guest |
 
 ## Trust boundaries
 
@@ -305,14 +306,17 @@ document against the fuzz corpus.
 - What crosses: the host's frames to the agent, the session helper's frames, a workspace's gitignore files, clipboard
   bitmaps that guest programs put on the clipboard, the tar the host sends for `archive extract`, and the replies of
   the desktop's apps on the accessibility bus to the Linux session helper.
-- Entry points: `osmates-agent/src/protocol.rs` and `server.rs`; `vsock.rs`, which takes connections from the host's
-  CID only; `serial.rs`, which opens the Windows COM port with share mode 0; `helper_wire.rs` and `helper/windows.rs`,
-  whose pipe takes the first instance, no remote client and the helper's process; `helper/linux.rs`, a socket pair
-  the agent makes for the helper it starts, where nothing listens; `gitignore.rs` and `workspace.rs`;
-  `clipboard_formats.rs`; `archive.rs`; in the Linux helper `tree/atspi/replies.rs`, through `accessibility/linux.rs`.
-  `protocol.rs`, `helper_wire.rs`, `gitignore.rs`, `clipboard_formats.rs`, `clipboard_limits.rs`, `host_request.rs`
-  and `tree/` are the crate's library, which the fuzz crate in `osmates-agent/fuzz` reads.
-- Process: the agent, root or LocalSystem; the helper as the signed-in user.
+- Entry points: `osmates-agent/src/protocol.rs` and `server.rs`; `vsock.rs`, which takes connections from the host's CID
+  only; `serial.rs`, which opens the Windows COM port with share mode 0; `helper_wire.rs`, `logon_wire.rs` and
+  `helper/windows.rs`, whose pipe takes the first instance, no remote client and the helper's process;
+  `helper/linux.rs`, a socket pair the agent makes for the helper it starts, where nothing listens; `gitignore.rs` and
+  `workspace.rs`; `clipboard_formats.rs`; `archive.rs`; in the Linux helper `tree/atspi/replies.rs`, through
+  `accessibility/linux.rs`. `protocol.rs`, `helper_wire.rs`, `logon_wire.rs`, `gitignore.rs`, `clipboard_formats.rs`,
+  `clipboard_limits.rs`, `host_request.rs` and `tree/` are the crate's library, which the fuzz crate in
+  `osmates-agent/fuzz` reads.
+- Process: the agent, root or LocalSystem; the helper as the signed-in user; in Windows the login screen's helper as
+  LocalSystem on the Winlogon desktop, without a window, one at a time
+  ([ADR-0145](adr/0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)).
 - A crash costs the agent's requests in flight; its service manager starts it again.
 - Code execution runs as root or LocalSystem in that guest, which matters to the guest's own users, not to the Mac.
 - Controls: the agent answers the host alone; its frames are sized before they are read
@@ -426,6 +430,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |
+| The Windows login screen helper's request and answer ([ADR-0145](adr/0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)) | `osmates-agent/src/logon_wire.rs` | the agent, and the helper's answer to it | the login screen's helper, the agent | that read | `agent_helper_wire` |
 | AT-SPI replies from the session's apps: references, roles, states, interface names, properties, texts, values, extents, action names ([ADR-0146](adr/0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md)) | `osmates-agent/src/tree/atspi/replies.rs`, then `tree/atspi.rs`, `tree/atspi/source.rs` and `tree/walk.rs` | the session's apps | the Linux session helper, as the signed-in user | the read in flight | `agent_atspi_replies` |
 | D-Bus message headers from the accessibility bus | zbus, in `osmates-agent/src/accessibility/linux.rs` | the bus daemon and the session's apps | the Linux session helper | the helper | none: a parser that runs as the account whose programs write its bytes; what it gives root crosses the helper's wire (`agent_helper_wire`) and the host's checks |
 | A workspace's gitignore rules and the paths they match | `osmates-agent/src/gitignore.rs`, through `workspace.rs` | guest users' files in the workspace | the agent's `workspace changes` | that diff | `agent_gitignore` |

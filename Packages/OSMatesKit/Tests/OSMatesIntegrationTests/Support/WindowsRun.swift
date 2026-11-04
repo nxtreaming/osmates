@@ -523,14 +523,13 @@ final class WindowsRun {
     func showsTheDesktop(within limit: Duration = .seconds(300)) async throws {
         let deadline = SuspendingClock.now + limit
         var signedIn = false
-        var signIns = 0
         var woken = SuspendingClock.now
         var moves = 0
         while SuspendingClock.now < deadline {
             let screen = (try? environment.run(environment.cli, "vm", "info", name)) ?? ""
             if !signedIn, screen.contains("Screen: the login screen shows") || screen.contains("screen is locked") {
-                signIns += 1
-                signedIn = try signsIn(attempt: signIns)
+                try signsIn()
+                signedIn = true
             } else if screen.contains(" is signed in") {
                 if (try? environment.screenText(of: name).isEmpty) == false, hasTheShell() { return }
                 if SuspendingClock.now - woken > .seconds(20) {
@@ -554,17 +553,10 @@ final class WindowsRun {
             .flatMap { Int($0) }.map { $0 > 0 } ?? false
     }
 
-    private func signsIn(attempt: Int) throws -> Bool {
-        do {
-            let answer = try environment.run(environment.cli, "vm", "sign-in", name)
-            #expect(answer.hasPrefix("Verified"), "\(answer)")
-            return true
-        } catch let failure as CommandFailure {
-            guard let verification = Plan.signsInAgain(after: failure.output, attempt: attempt) else { throw failure }
-            note("sign-in \(attempt) failed: \(verification)")
-            withKnownIssue("FX-14: a sign-in at a login screen that had just shown lost the password") { throw failure }
-            return false
-        }
+    // One sign-in not verified fails the step or the soak's cycle (ADR-0145).
+    private func signsIn() throws {
+        let answer = try environment.run(environment.cli, "vm", "sign-in", name)
+        guard answer.hasPrefix("Verified") else { throw CommandFailure(command: "vm sign-in \(name)", output: answer) }
     }
 
     // MARK: - The disk (ADR-0053)

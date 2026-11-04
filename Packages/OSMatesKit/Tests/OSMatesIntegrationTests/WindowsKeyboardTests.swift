@@ -394,8 +394,7 @@ extension IntegrationTests.Windows {
             + "\"\(String(sent[from..<min(sent.count, index + 20)]))\""
     }
 
-    // `vm stop` returns once the guest was asked; the start waits for the stop. FX-14: the first sign-in after a cold
-    // boot can lose the password, which the runner's sign-in tries again.
+    // `vm stop` returns once the guest was asked; the start waits for the stop.
     func restartsAndSignsIn(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         try environment.run(environment.cli, "vm", "stop", name)

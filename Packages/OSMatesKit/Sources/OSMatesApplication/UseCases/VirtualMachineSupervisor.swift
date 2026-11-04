@@ -144,6 +144,9 @@ public actor VirtualMachineSupervisor {
         // A sign-in while macOS draws nothing of the window: the waits before Control and between it and the password.
         public var signInUndrawnBefore: Duration
         public var signInUndrawnAfter: Duration
+        // A Windows sign-in's wait for the password box to have the keyboard, and one round of it (ADR-0145).
+        public var signInFocus: Duration
+        public var signInFocusRound: Duration
         // How long a start waits for the worker of the last run that said it ends (ADR-0078).
         public var endingWorkerWait: Duration
         // How long the agent of an ephemeral machine with a workspace has to answer before its stop keeps it, and
@@ -171,6 +174,7 @@ public actor VirtualMachineSupervisor {
             screenshotAnswer: Duration = .seconds(30), quickAnswer: Duration = .seconds(10),
             logAnswer: Duration = .seconds(5 * 60), answerScale: Double = 1,
             signInUndrawnBefore: Duration = .seconds(1), signInUndrawnAfter: Duration = .seconds(3),
+            signInFocus: Duration = .seconds(60), signInFocusRound: Duration = .seconds(3),
             endingWorkerWait: Duration = .seconds(5), workspaceAgentWait: Duration = .seconds(10),
             workspaceDiffAtStop: Duration = .seconds(30 * 60), agentHintDelay: Duration = .seconds(180)
         ) {
@@ -185,6 +189,8 @@ public actor VirtualMachineSupervisor {
             self.answerScale = answerScale
             self.signInUndrawnBefore = signInUndrawnBefore
             self.signInUndrawnAfter = signInUndrawnAfter
+            self.signInFocus = signInFocus
+            self.signInFocusRound = signInFocusRound
             self.recordRetention = recordRetention
             self.endingWorkerWait = endingWorkerWait
             self.setupBootTimeout = setupBootTimeout
@@ -2071,9 +2077,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let account = machine.account.user
         switch before?.isSignedIn {
         case true?:
-            let who = Self.who(before?.user, account: account)
-            let subject = who == account ? who : who.prefix(1).uppercased() + who.dropFirst()
-            return Verification(.verified, "\(subject) is already signed in.")
+            return Self.alreadySignedIn(before?.user, account: account)
         case nil where before != nil && !assumingLocked:
             return Verification(
                 .unverified,
@@ -2082,42 +2086,44 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         default:
             break
         }
-        if let before, before.isGraphical, before.user == nil, !before.showsLoginScreen {
-            return Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon.")
+        if let before, Self.showsNoLoginScreen(before) {
+            return Verification(.unverified, Self.noLoginScreen)
         }
-        // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing. Keys that come
-        // while the login screen still draws itself, or while the curtain lifts, are lost, which a Windows that has
-        // just started shows for seconds. The screen's frames tell when it stands still. A still interval is shorter
-        // than a caret's blink. A display macOS draws nothing of gives no frames, so fixed waits stand in (ADR-0071).
         let id = machine.id
-        let shown = try await displayState(of: id, with: control)
-        if shown.undrawn == nil {
-            let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
-            _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
-            let lifting = try await displayState(of: id, with: control).frame
-            try await perform(
-                [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
-            _ = try await waitForDisplay(
-                of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
-            _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
-        } else {
-            try await Task.sleep(for: timing.signInUndrawnBefore)
-            try await perform(
-                [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
-            try await Task.sleep(for: timing.signInUndrawnAfter)
-        }
-        // The worker types it on the guest's layout, or refuses before a key (ADR-0115).
-        do {
-            try await perform(
-                [.type(password), .press(Keystroke(.return))], on: id, with: control, by: .osmatesd, origin: origin,
-                frame: nil)
-        } catch ServiceError.notTypeable(let refusal, _) {
-            if case .character(_, let layout) = refusal {
-                throw ServiceError.notTypeable(.password(layout: layout), signingInTo: machine.name)
+        var unseen = ""
+        if machine.operatingSystem == .windows, before != nil {
+            // The agent says where Windows' keys go, so no frame is waited for.
+            if let ended = try await untilThePasswordBoxHasTheKeyboard(of: machine, with: control, origin: origin) {
+                return ended
             }
-            throw ServiceError.notTypeable(refusal, signingInTo: machine.name)
+            // The box keeps what a lost key left in it, so the password replaces it.
+            try await type(
+                password, after: [.press(Keystroke(.a, modifiers: [.control]))], to: machine, with: control,
+                origin: origin)
+        } else {
+            // A key lifts the lock screen's curtain and wakes a sleeping display; Control types nothing. Keys that come
+            // while the login screen still draws itself, or while the curtain lifts, are lost. The screen's frames
+            // tell when it stands still. A still interval is shorter than a caret's blink. A display macOS draws
+            // nothing of gives no frames, so fixed waits stand in (ADR-0037, ADR-0071).
+            let shown = try await displayState(of: id, with: control)
+            if shown.undrawn == nil {
+                let quiet = DisplayCondition.stable(quiet: timing.signInQuiet)
+                _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
+                let lifting = try await displayState(of: id, with: control).frame
+                try await perform(
+                    [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
+                _ = try await waitForDisplay(
+                    of: id, with: control, until: .changed(since: lifting), timeout: timing.signInSettle)
+                _ = try await waitForDisplay(of: id, with: control, until: quiet, timeout: timing.signInSettle)
+            } else {
+                try await Task.sleep(for: timing.signInUndrawnBefore)
+                try await perform(
+                    [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
+                try await Task.sleep(for: timing.signInUndrawnAfter)
+                unseen = " The password was typed while OSMates could not see the screen."
+            }
+            try await type(password, after: [], to: machine, with: control, origin: origin)
         }
-        let unseen = shown.undrawn == nil ? "" : " The password was typed while OSMates could not see the screen."
         guard let before else {
             return Verification(
                 .unverified, "The password was typed; the guest agent cannot tell who is signed in.\(unseen)")
@@ -2142,6 +2148,80 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return Verification(
             .failed, "The guest agent still reports no one signed in; the password may be wrong.\(unseen)")
+    }
+
+    // A Control sent to the black screen is lost, so each round presses it again (ADR-0145).
+    private func untilThePasswordBoxHasTheKeyboard(
+        of machine: MachineConfiguration, with control: any MachineControl, origin: InputOrigin
+    ) async throws -> Verification? {
+        let id = machine.id
+        let deadline = SuspendingClock.now + timing.signInFocus
+        var focus = LoginFocus.nothing
+        repeat {
+            let round = SuspendingClock.now
+            try await perform(
+                [.press(Keystroke(.control))], on: id, with: control, by: .osmatesd, origin: origin, frame: nil)
+            let left = max(.zero, deadline - SuspendingClock.now)
+            focus = try await loginFocus(of: id, with: control, waiting: min(timing.signInFocusRound, left))
+            if focus == .passwordBox { return nil }
+            if let state = try? await session(of: control, in: id) {
+                if state.isSignedIn == true { return Self.alreadySignedIn(state.user, account: machine.account.user) }
+                if Self.showsNoLoginScreen(state) { return Verification(.unverified, Self.noLoginScreen) }
+            }
+            // A guest that answers before the wait ends does not set the pace of the presses.
+            let next = min(round + timing.signInFocusRound, deadline)
+            if SuspendingClock.now < next { try await Task.sleep(until: next, clock: .suspending) }
+        } while SuspendingClock.now < deadline
+        let seconds = Milliseconds(timing.signInFocus).wholeSeconds
+        let bound = seconds == 1 ? "1 second" : "\(seconds) seconds"
+        if focus == .otherControl {
+            return Verification(
+                .unverified,
+                "Nothing was typed: another control of Windows' login screen kept the keyboard for \(bound), as the "
+                    + "message that a password is incorrect does; dismiss it, then sign in again.")
+        }
+        return Verification(
+            .unverified,
+            "Nothing was typed: Windows' login screen did not give its password box the keyboard within \(bound); "
+                + "try again.")
+    }
+
+    private func loginFocus(of id: VirtualMachineID, with control: any MachineControl, waiting wait: Duration)
+        async throws -> LoginFocus
+    {
+        guard case .loginFocus(let focus) = try await guest(.loginFocus(wait: wait), in: id, with: control) else {
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a login focus request.")
+        }
+        return focus
+    }
+
+    // The worker types it on the guest's layout after `keys`, or refuses the whole request before a key (ADR-0115).
+    private func type(
+        _ password: String, after keys: [InputAction], to machine: MachineConfiguration,
+        with control: any MachineControl, origin: InputOrigin
+    ) async throws {
+        do {
+            try await perform(
+                keys + [.type(password), .press(Keystroke(.return))], on: machine.id, with: control, by: .osmatesd,
+                origin: origin, frame: nil)
+        } catch ServiceError.notTypeable(let refusal, _) {
+            if case .character(_, let layout) = refusal {
+                throw ServiceError.notTypeable(.password(layout: layout), signingInTo: machine.name)
+            }
+            throw ServiceError.notTypeable(refusal, signingInTo: machine.name)
+        }
+    }
+
+    private static func alreadySignedIn(_ user: String?, account: String) -> Verification {
+        let who = who(user, account: account)
+        let subject = who == account ? who : who.prefix(1).uppercased() + who.dropFirst()
+        return Verification(.verified, "\(subject) is already signed in.")
+    }
+
+    private static let noLoginScreen = "Nothing was typed: the guest shows no login screen yet; try again soon."
+
+    private static func showsNoLoginScreen(_ state: GuestSessionState) -> Bool {
+        state.isGraphical && state.user == nil && !state.showsLoginScreen
     }
 
     // Evidence is OSMates' words: it names the machine's account when the guest reports that one, and otherwise sends
