@@ -1312,6 +1312,10 @@
           },
           "type": "array"
         },
+        "disc": {
+          "format": "uri",
+          "type": "string"
+        },
         "diskBus": {
           "$ref": "#/$defs/DiskBus"
         },

@@ -82,6 +82,25 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var microphone: MicrophoneState? = nil
 
     public var isCreation: Bool { creation != nil }
+
+    // Why drive 1's disc cannot change now (ADR-0152).
+    public enum DiscBlock: Hashable, Sendable {
+        case suspended, paused, starting, stopping, creating, changing
+    }
+
+    public var disc: URL? { configuration?.disc }
+
+    public var discBlock: DiscBlock? {
+        guard !isCreation else { return .creating }
+        switch state {
+        case .running, .stopped, .failed: return nil
+        case .suspended: return .suspended
+        case .paused: return .paused
+        case .starting, .waitingToStart: return .starting
+        case .stopping: return .stopping
+        case .creating, .interrupted: return .creating
+        }
+    }
     public var isTemporary: Bool { configuration?.isEphemeral == true }
     public var hasDisplay: Bool { display != nil }
     // Reached over SSH, as Linux machines from cloud images are (ADR-0056).
@@ -133,7 +152,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     // What the library does of a failure's actions; the others are words (ADR-0104).
     public static let libraryActions: Set<RecoveryAction.Kind> = [
-        .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage,
+        .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage, .changeDiscAnyway,
     ]
 
     // A failed machine's actions, as buttons in its detail.

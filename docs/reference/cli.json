@@ -1872,6 +1872,156 @@
             ]
           },
           {
+            "abstract": "Insert, change or eject the disc in a machine's DVD drive, while it runs or is shut down.",
+            "arguments": [],
+            "commandName": "disc",
+            "discussion": "Every machine has a DVD drive. An ISO or CDR image goes in while the machine runs, and a shut-down machine keeps it for its next start. The image is opened by its path at each start: move it, and the drive starts empty. A link or a Finder alias is refused: name the file itself. Windows shows the drive with its letter; Linux and macOS see a USB disk, which they mount by themselves or with mount -o ro. Linux and macOS machines take an image only from this Mac's own disk.\n\nA running guest that holds its disc, as Linux always does and Windows does while a program locks it, is asked to eject it and has 10 seconds; one that keeps it exits 75, and --force takes it out anyway, as a program reading it then loses it. A Linux machine without a display that started without a disc takes one only while shut down. A suspended machine keeps the disc its saved memory holds: start it, or discard the memory with vm stop --discard, to change it.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Put a disc in the drive, in place of the one there.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "An ISO or CDR image.",
+                    "completionKind": {
+                      "file": {
+                        "extensions": [
+                          "iso",
+                          "cdr"
+                        ]
+                      }
+                    },
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "image"
+                  },
+                  {
+                    "abstract": "The drive, from 1.",
+                    "defaultValue": "1",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "drive"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "drive"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "drive"
+                  },
+                  {
+                    "abstract": "Take out a disc the guest holds.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "force"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "force"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "force"
+                  }
+                ],
+                "commandName": "insert",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "disc"
+                ]
+              },
+              {
+                "abstract": "Take the disc out of the drive.",
+                "arguments": [
+                  {
+                    "abstract": "The machine's name or identifier.",
+                    "isOptional": false,
+                    "isRepeating": false,
+                    "kind": "positional",
+                    "parsingStrategy": "default",
+                    "shouldDisplay": true,
+                    "valueName": "machine"
+                  },
+                  {
+                    "abstract": "The drive, from 1.",
+                    "defaultValue": "1",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "option",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "drive"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "drive"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "drive"
+                  },
+                  {
+                    "abstract": "Take out a disc the guest holds.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "force"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "force"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "force"
+                  }
+                ],
+                "commandName": "eject",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "vm",
+                  "disc"
+                ]
+              }
+            ],
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Have a running Linux or macOS guest mount its shares again.",
             "arguments": [
               {

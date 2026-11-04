@@ -123,6 +123,18 @@
     "Capture Pointer" : {
 
     },
+    "Change" : {
+
+    },
+    "Change Anyway" : {
+
+    },
+    "Change Disc…" : {
+
+    },
+    "Choose an ISO or CDR image for the DVD drive of %@." : {
+
+    },
     "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
 
     },
@@ -223,6 +235,15 @@
     "Edit Allowed Destinations…" : {
 
     },
+    "Eject" : {
+
+    },
+    "Eject Anyway" : {
+
+    },
+    "Eject “%@”" : {
+
+    },
     "Element reported by the guest" : {
 
     },
@@ -281,6 +302,9 @@
 
     },
     "Insert" : {
+
+    },
+    "Insert Disc…" : {
 
     },
     "Installing Updates" : {
@@ -692,6 +716,15 @@
 
     },
     "Target of “%@”" : {
+
+    },
+    "The disc did not come out of %@" : {
+
+    },
+    "The disc did not go in %@" : {
+
+    },
+    "The disc of %@ did not change" : {
 
     },
     "The Mac plays nothing from this machine" : {

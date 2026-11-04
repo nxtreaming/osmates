@@ -16,6 +16,8 @@ enum RecoveryText {
         case .renewHostKey: String(localized: "Use the New Key")
         case .openPage: String(localized: "Open Download Page")
         case .openLoginItems: String(localized: "Open Login Items Settings")
+        case .changeDiscAnyway(_, .eject): String(localized: "Eject Anyway")
+        case .changeDiscAnyway(_, .insert): String(localized: "Change Anyway")
         default: String(localized: "Start")
         }
     }

@@ -316,7 +316,8 @@ import Testing
     // ADR-0064: a Resume whose memory does not load leaves the machine suspended, and owes no window to a later run.
     @Test func aResumeThatStaysSuspendedShowsNoWindowLater() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct)
+        let suspension = Suspension(
+            savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct, discController: true)
         await store.suspend(desk.id, suspension)
         let model = makeModel()
         let running = try await run(model)

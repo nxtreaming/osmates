@@ -50,13 +50,14 @@ import Testing
     func window(
         of spec: VirtualMachineSpec, startWait: Duration = .seconds(5),
         hostNetwork: FakeHostNetwork = FakeHostNetwork(),
-        service: (any VirtualMachineService)? = nil
+        service: (any VirtualMachineService)? = nil, discImages: FakeDiscImages? = nil
     ) async throws -> (model: MachineWindowModel, machine: FakeMachine, run: Task<Void, Never>) {
         _ = try await supervisor.checkIn(spec.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: spec.id)
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
-            engine: engine, hostNetwork: hostNetwork, guestAgents: .success(FakeGuestAgent.packages))
+            engine: engine, hostNetwork: hostNetwork, guestAgents: .success(FakeGuestAgent.packages),
+            discImages: discImages)
         let model = MachineWindowModel(
             spec: spec, runner: runner, service: service ?? supervisor, worker: 7,
             timing: MachineWindowModel.Timing(eventWait: .milliseconds(100), startWait: startWait))

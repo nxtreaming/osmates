@@ -1231,6 +1231,61 @@
             ],
             "type": "object"
           },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "DiskBus": {
             "enum": [
               "nvme"
@@ -2646,6 +2701,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -2925,6 +3003,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"
@@ -3337,6 +3418,10 @@
                   "$ref": "#/$defs/DataDisk"
                 },
                 "type": "array"
+              },
+              "disc": {
+                "format": "uri",
+                "type": "string"
               },
               "diskBus": {
                 "$ref": "#/$defs/DiskBus"
@@ -3904,6 +3989,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
+              "discController": {
+                "type": "boolean"
+              },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
               },
@@ -4010,6 +4102,13 @@
                   "createdAt": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "disc": {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "discController": {
+                    "type": "boolean"
                   },
                   "frameworkSound": {
                     "$ref": "#/$defs/FrameworkSound"
@@ -7221,6 +7320,10 @@
             },
             "type": "array"
           },
+          "disc": {
+            "format": "uri",
+            "type": "string"
+          },
           "diskBus": {
             "$ref": "#/$defs/DiskBus"
           },
@@ -8705,6 +8808,10 @@
                 },
                 "type": "array"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
               "diskBus": {
                 "$ref": "#/$defs/DiskBus"
               },
@@ -9330,6 +9437,69 @@
                 "type": "object"
               }
             ]
+          },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "DiscEjection": {
+            "enum": [
+              "person",
+              "guest",
+              "forced"
+            ],
+            "type": "string"
           },
           "DisplaySpec": {
             "properties": {
@@ -10009,6 +10179,29 @@
                 },
                 "required": [
                   "captureScreen"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
                 ],
                 "type": "object"
               }
@@ -11779,6 +11972,83 @@
                       },
                       "required": [
                         "egressChanged"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "discInserted": {
+                          "properties": {
+                            "drive": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "drive",
+                            "name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "discInserted"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "discEjected": {
+                          "properties": {
+                            "by": {
+                              "$ref": "#/$defs/DiscEjection"
+                            },
+                            "drive": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "by",
+                            "drive",
+                            "name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "discEjected"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "discUnavailable": {
+                          "properties": {
+                            "drive": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "drive",
+                            "name",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "discUnavailable"
                       ],
                       "type": "object"
                     }
@@ -13683,6 +13953,10 @@
                 },
                 "type": "array"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
               "diskBus": {
                 "$ref": "#/$defs/DiskBus"
               },
@@ -14204,6 +14478,73 @@
               "number",
               "size"
             ],
+            "type": "object"
+          },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "DiscDrive": {
+            "properties": {
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
+              "isRequired": {
+                "type": "boolean"
+              }
+            },
             "type": "object"
           },
           "DiskBus": {
@@ -16153,6 +16494,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -16562,6 +16926,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"
@@ -17593,6 +17960,10 @@
                 },
                 "type": "array"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
               "diskBus": {
                 "$ref": "#/$defs/DiskBus"
               },
@@ -17842,6 +18213,12 @@
             },
             "type": "array"
           },
+          "discDrives": {
+            "items": {
+              "$ref": "#/$defs/DiscDrive"
+            },
+            "type": "array"
+          },
           "disk": {
             "$ref": "#/$defs/DiskUsage"
           },
@@ -18074,6 +18451,13 @@
                 "createdAt": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "disc": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "discController": {
+                  "type": "boolean"
                 },
                 "frameworkSound": {
                   "$ref": "#/$defs/FrameworkSound"
@@ -18603,6 +18987,61 @@
               "sha512"
             ],
             "type": "string"
+          },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
           },
           "DisplaySpec": {
             "properties": {
@@ -19852,6 +20291,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -19923,6 +20385,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"
@@ -21188,6 +21653,61 @@
             ],
             "type": "object"
           },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "DisplaySpec": {
             "properties": {
               "height": {
@@ -21715,6 +22235,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -21925,6 +22468,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"
@@ -22150,6 +22696,13 @@
                   "createdAt": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "disc": {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "discController": {
+                    "type": "boolean"
                   },
                   "frameworkSound": {
                     "$ref": "#/$defs/FrameworkSound"
@@ -23630,6 +24183,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
+              "discController": {
+                "type": "boolean"
+              },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
               },
@@ -24028,6 +24588,13 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "disc": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "discController": {
+                      "type": "boolean"
+                    },
                     "frameworkSound": {
                       "$ref": "#/$defs/FrameworkSound"
                     },
@@ -24401,6 +24968,61 @@
               "name"
             ],
             "type": "object"
+          },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
           },
           "DisplaySpec": {
             "properties": {
@@ -25092,6 +25714,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -25134,6 +25779,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"
@@ -25562,6 +26210,61 @@
               "name"
             ],
             "type": "object"
+          },
+          "DiscChange": {
+            "oneOf": [
+              {
+                "properties": {
+                  "insert": {
+                    "properties": {
+                      "_0": {
+                        "format": "uri",
+                        "type": "string"
+                      },
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "_0",
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "insert"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "eject": {
+                    "properties": {
+                      "drive": {
+                        "type": "integer"
+                      },
+                      "force": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "drive",
+                      "force"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "eject"
+                ],
+                "type": "object"
+              }
+            ]
           },
           "DisplaySpec": {
             "properties": {
@@ -26064,6 +26767,29 @@
                   "captureScreen"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "changeDiscAnyway": {
+                    "properties": {
+                      "_1": {
+                        "$ref": "#/$defs/DiscChange"
+                      },
+                      "machine": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "_1",
+                      "machine"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "changeDiscAnyway"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -26106,6 +26832,9 @@
               "bytes": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "discController": {
+                "type": "boolean"
               },
               "flushed": {
                 "type": "boolean"

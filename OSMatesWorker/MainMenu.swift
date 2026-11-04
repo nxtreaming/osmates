@@ -106,6 +106,10 @@ enum MainMenu {
         add(String(localized: "Take Snapshot…"), #selector(MachineWindowController.takeSnapshot(_:)), to: menu)
         add(String(localized: "Show Snapshots"), #selector(MachineWindowController.showSnapshots(_:)), to: menu)
         menu.addItem(.separator())
+        // The window sets their titles: Change Disc… with a disc in, Eject with its name (ADR-0152).
+        add(MachineText.insertDisc(changing: false), #selector(MachineWindowController.insertDisc(_:)), to: menu)
+        add(MachineText.eject(nil), #selector(MachineWindowController.ejectDisc(_:)), to: menu)
+        menu.addItem(.separator())
         add(
             String(localized: "Machine Settings…"), #selector(MachineWindowController.showMachineSettings(_:)),
             to: menu)

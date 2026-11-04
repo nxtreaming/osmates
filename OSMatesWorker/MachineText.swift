@@ -215,6 +215,19 @@ enum MachineText {
         }
     }
 
+    // Machine > Insert Disc… or Change Disc…, and Eject “name”, or Eject with no disc in (ADR-0152).
+    static func insertDisc(changing: Bool) -> String {
+        changing ? String(localized: "Change Disc…") : String(localized: "Insert Disc…")
+    }
+
+    static func eject(_ disc: String?) -> String {
+        disc.map { String(localized: "Eject “\($0)”") } ?? String(localized: "Eject")
+    }
+
+    static func discPanelMessage(machine: String) -> String {
+        String(localized: "Choose an ISO or CDR image for the DVD drive of \(machine).")
+    }
+
     static func primary(_ primary: MachineCommands.Primary) -> String {
         switch primary {
         case .start: String(localized: "Start")

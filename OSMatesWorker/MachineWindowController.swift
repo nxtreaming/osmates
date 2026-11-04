@@ -4,6 +4,7 @@ import OSMatesContracts
 import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
+import UniformTypeIdentifiers
 
 // Closing only hides the window: the machine keeps running, and agents still see and control it (ADR-0011).
 final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
@@ -720,6 +721,34 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // An Open panel as a sheet, which takes the keyboard from the guest as the snapshot sheet does; a link or an alias
+    // is refused before anything is sent (ADR-0152).
+    @objc func insertDisc(_ sender: Any?) {
+        guard model.commands.canChangeDisc, !model.isChangingDisc, machineWindow.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.allowedContentTypes = Self.discTypes
+        panel.message = MachineText.discPanelMessage(machine: model.spec.name)
+        panel.prompt = model.disc == nil ? String(localized: "Insert") : String(localized: "Change")
+        show(activating: true)
+        panel.beginSheetModal(for: machineWindow) { [weak self] response in
+            guard response == .OK, let file = panel.url, let self else { return }
+            self.run(failure: String(localized: "The disc did not go in \(self.model.spec.name)")) {
+                try await $0.insertDisc(file)
+            }
+        }
+    }
+
+    @objc func ejectDisc(_ sender: Any?) {
+        run(failure: String(localized: "The disc did not come out of \(model.spec.name)")) { try await $0.ejectDisc() }
+    }
+
+    static let discTypes = [UTType(filenameExtension: "iso") ?? .diskImage, UTType(filenameExtension: "cdr")]
+        .compactMap(\.self)
+
     // The app's windows for the machine, opened by link; a link never changes the machine (ADR-0079).
     @objc func showSnapshots(_ sender: Any?) {
         openLink(AppLink(machine: model.spec.id, destination: .snapshots))
@@ -875,6 +904,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return true
         case #selector(takeSnapshot(_:)):
             return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
+        case #selector(insertDisc(_:)):
+            menuItem?.title = MachineText.insertDisc(changing: model.disc != nil)
+            return commands.canChangeDisc && !model.isChangingDisc && machineWindow.attachedSheet == nil
+        case #selector(ejectDisc(_:)):
+            menuItem?.title = MachineText.eject(model.disc.map(DiscFile.name(of:)))
+            return commands.canChangeDisc && model.disc != nil && !model.isChangingDisc
         case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)), #selector(showAgentActivity(_:)),
             #selector(showRecordings(_:)):
             return model.hasLibraryWindows
@@ -1028,6 +1063,12 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // A start from the disk asks first, with no default button: it discards the saved memory.
     private func confirm(_ action: RecoveryAction) {
+        // Eject Anyway and Change Anyway throw nothing away, and work on a running machine too (ADR-0152).
+        if case .changeDiscAnyway(_, let change) = action {
+            return run(failure: String(localized: "The disc of \(model.spec.name) did not change")) {
+                try await $0.changeDisc(change)
+            }
+        }
         guard action.isDestructive else { return start(action) }
         let alert = NSAlert()
         alert.alertStyle = .warning

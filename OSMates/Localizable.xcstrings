@@ -490,10 +490,28 @@
     "Blocked" : {
 
     },
+    "Change Anyway" : {
+
+    },
+    "Choose an ISO or CDR image for the DVD drive of %@." : {
+
+    },
     "cloud-init applies it at the first boot with OSMates' account and agent, before the desktop is installed; where both set a value, yours wins." : {
 
     },
     "Destination" : {
+
+    },
+    "Disc" : {
+
+    },
+    "Drive 1" : {
+
+    },
+    "Eject" : {
+
+    },
+    "Eject Anyway" : {
 
     },
     "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
@@ -511,16 +529,37 @@
     "In Use" : {
 
     },
+    "Insert" : {
+
+    },
+    "Insert…" : {
+
+    },
     "Installing the desktop" : {
 
     },
     "Installing the desktop, %lld%%" : {
 
     },
+    "It is being created." : {
+
+    },
+    "It is starting." : {
+
+    },
+    "It is stopping." : {
+
+    },
     "It passed its budget. Shut it down and start it again to give the memory back." : {
 
     },
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
+
+    },
+    "Its disc is changing." : {
+
+    },
+    "Its saved memory holds the drive: start it, or discard its memory." : {
 
     },
     "Last sent" : {
@@ -625,6 +664,9 @@
     "Restart “%@” to limit its network?" : {
 
     },
+    "Resume it to change its disc." : {
+
+    },
     "Running Networks" : {
 
     },
@@ -647,6 +689,9 @@
 
     },
     "The agent's profile did not change" : {
+
+    },
+    "The disc of %@ could not change" : {
 
     },
     "The guest's memory and what OSMates needs beside it, as Activity Monitor counts them." : {

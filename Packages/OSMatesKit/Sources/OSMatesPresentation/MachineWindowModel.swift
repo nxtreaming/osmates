@@ -32,12 +32,15 @@ public final class MachineWindowModel {
     private let service: any VirtualMachineService
     private let worker: Int32
     private let timing: Timing
+    private let discChoice: @Sendable (URL) throws -> URL
 
     // `origin` is known without osmatesd for an installation, from its assignment.
     public init(
         spec: VirtualMachineSpec, runner: VirtualMachineRunner, service: any VirtualMachineService, worker: Int32,
-        origin: MachineTraits.Origin? = nil, timing: Timing = Timing()
+        origin: MachineTraits.Origin? = nil, timing: Timing = Timing(),
+        discChoice: @escaping @Sendable (URL) throws -> URL = { $0 }
     ) {
+        self.discChoice = discChoice
         self.spec = spec
         self.runner = runner
         self.service = service
@@ -100,10 +103,12 @@ public final class MachineWindowModel {
         report.shortcuts ?? ShortcutProfile.effective(spec.shortcuts, for: spec.system)
     }
 
-    // Returns once the machine has stopped and its last report is in.
+    // Returns once the machine has stopped and its last report is in. A report's drives supersede what a change from
+    // here said, as after the guest's own eject.
     public func follow() async {
         for await report in await runner.reports() {
             self.report = report
+            if recordedDisc != nil { recordedDisc = nil }
         }
     }
 
@@ -276,8 +281,41 @@ public final class MachineWindowModel {
         report.state == .paused && report.pauseReason == .person
     }
 
+    // MARK: - Discs (ADR-0152)
+
+    // The disc in drive 1: the run's while it runs, and once it ended what osmatesd recorded since, from here, the
+    // library or the command line.
+    public var disc: URL? {
+        switch report.state {
+        case .running, .paused, .starting, .stopping: report.discDrives?.first?.disc
+        case .stopped, .failed, .suspended: recordedDisc ?? report.discDrives?.first?.disc
+        }
+    }
+
+    // osmatesd's drive 1 once it answered; nil leaves the run's last report.
+    private var recordedDisc: URL??
+    public private(set) var isChangingDisc = false
+
+    // The file as chosen: a link or an alias is refused, and the rest of its path resolved, before it is sent.
+    public func insertDisc(_ file: URL) async throws {
+        try await changeDisc(.insert(try discChoice(file), drive: 1, force: false))
+    }
+
+    public func ejectDisc() async throws {
+        try await changeDisc(.eject(drive: 1, force: false))
+    }
+
+    // Through osmatesd, as `osmates vm disc` does: the running machine's worker changes it, a shut-down one's is
+    // recorded.
+    public func changeDisc(_ change: DiscChange) async throws {
+        isChangingDisc = true
+        defer { isChangingDisc = false }
+        let info = try await service.change(.disc(change), of: spec.id.description)
+        recordedDisc = .some(info.discDrives?.first?.disc)
+    }
+
     // What the window does of a failure's actions; the others are words (ADR-0104).
-    public static let windowActions: Set<RecoveryAction.Kind> = [.start, .startFromDisk]
+    public static let windowActions: Set<RecoveryAction.Kind> = [.start, .startFromDisk, .changeDiscAnyway]
 
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {
         RecoverableFailure(title: title, error: error, performing: Self.windowActions)
@@ -286,7 +324,11 @@ public final class MachineWindowModel {
     // A failure's action, run from the window: a start, once without its network or waiting in line, or a start from
     // the disk, which the window confirmed, as the window's own Start does.
     public func perform(_ action: RecoveryAction, forThePerson: Bool) async throws -> Int32? {
-        switch action {
+        if case .changeDiscAnyway(_, let change) = action {
+            try await changeDisc(change)
+            return nil
+        }
+        return switch action {
         case .start(_, let withoutNetwork, let queue):
             try await start(forThePerson: forThePerson, withoutNetwork: withoutNetwork, queue: queue)
         case .startFromDisk:
@@ -347,8 +389,11 @@ public final class MachineWindowModel {
 
     // Returns once the machine is no longer this window's: another worker took it, as after a start from the CLI, and
     // runs it or ended its start there, or it left the library. A Start from here hands over or says why itself.
+    // Meanwhile the drive follows osmatesd's record, which a change from the library or the command line makes, and
+    // the record of the run's last disc event.
     public func waitUntilReplaced() async throws {
         var sequence = try await latestEvent()
+        await readRecordedDisc()
         while true {
             let status = try await service.virtualMachines().first { $0.id == spec.id }
             if !isStarting, let status, let pid = status.workerProcessIdentifier, pid != worker,
@@ -358,9 +403,25 @@ public final class MachineWindowModel {
             }
             let events = try await service.events(after: sequence, of: spec.id.description, waiting: timing.eventWait)
             if events.contains(where: { $0.kind == .deleted }) { return }
+            if events.contains(where: { Self.changesDisc($0.kind) }) {
+                await readRecordedDisc()
+            }
             sequence = events.last?.sequence ?? sequence
             try Task.checkCancellation()
         }
+    }
+
+    private static func changesDisc(_ kind: VirtualMachineEvent.Kind) -> Bool {
+        switch kind {
+        case .settingsChanged, .discInserted, .discEjected, .discUnavailable: true
+        default: false
+        }
+    }
+
+    // An answer that does not come keeps what shows.
+    private func readRecordedDisc() async {
+        guard let info = try? await service.info(of: spec.id.description) else { return }
+        recordedDisc = .some(info.discDrives?.first?.disc)
     }
 
     private func latestEvent() async throws -> UInt64? {

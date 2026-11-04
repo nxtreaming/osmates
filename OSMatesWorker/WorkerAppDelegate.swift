@@ -68,6 +68,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053),
         // and write their consoles' logs off the guest's threads (ADR-0073).
         let diskImages = APFSDiskImageCopier()
+        // The one routine that opens a disc's image, for the runner and both engines (ADR-0152).
+        let discImages = HostDiscImages()
         // One filter for the machine's run, which starts with nothing allowed; the runner gives it the spec's policy
         // before the machine is made (ADR-0086).
         let egress = EgressFilter(machine: id, resolver: SystemNameResolver())
@@ -105,7 +107,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo,
-            sound: SoundHosts.framework()
+            sound: SoundHosts.framework(), discImages: discImages
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -178,7 +180,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             windowsDriverFiles: WindowsDriverFolder(
                 url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
             hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance,
-            egress: egress, egressLog: FileEgressLog())
+            egress: egress, egressLog: FileEgressLog(), discImages: discImages)
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -222,7 +224,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // An installation's window never stays: the worker ends with its creation (ADR-0063).
                 let model = MachineWindowModel(
                     spec: assignment.spec, runner: runner, service: service, worker: getpid(),
-                    origin: assignment.isInstallation ? .installation : nil)
+                    origin: assignment.isInstallation ? .installation : nil, discChoice: HostDiscImages.chosen)
                 self.model = model
                 Task { await model.follow() }
                 Task { _ = try? await model.learnTraits() }

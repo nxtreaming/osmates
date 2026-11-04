@@ -2,6 +2,7 @@ import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
+import UniformTypeIdentifiers
 
 // While it runs: addresses, agent, engine load (ADR-0076) and the worker's memory (ADR-0149).
 struct MachineDetailView: View {
@@ -121,6 +122,9 @@ struct MachineDetailView: View {
                         }
                     }
                     .accessibilityIdentifier("library.disks")
+                }
+                if item.isInLibrary, !item.isCreation {
+                    DiscSection(item: item)
                 }
                 Section("Account") {
                     LabeledContent("User", value: machine.account.user)
@@ -430,6 +434,78 @@ private struct MemorySection: View {
                 )
                 .accessibilityIdentifier("library.memory.over")
             }
+        }
+    }
+}
+
+// The disc in the machine's DVD drive, while it runs or is shut down; one ISO or CDR file dropped here goes in, before
+// the library's own drop, which would open a creator (ADR-0122, ADR-0152).
+private struct DiscSection: View {
+    @Environment(LibraryModel.self) private var model
+    let item: LibraryEntry
+
+    var body: some View {
+        let block = model.discBlock(of: item)
+        Section("Disc") {
+            LabeledContent("Drive 1") {
+                Text(item.disc.map(DiscFile.name(of:)) ?? String(localized: "None"))
+                    .accessibilityIdentifier("library.disc.name")
+            }
+            HStack {
+                Button(item.disc == nil ? "Insert…" : "Change…") {
+                    DiscPanel.choose(for: item.name, changing: item.disc != nil) { file in
+                        Task { await model.insertDisc(file, into: item) }
+                    }
+                }
+                .accessibilityIdentifier("library.disc.insert")
+                Button("Eject") { Task { await model.ejectDisc(of: item) } }
+                    .disabled(item.disc == nil)
+                    .accessibilityIdentifier("library.disc.eject")
+            }
+            .disabled(block != nil)
+            .help(block.map(DiscPanel.reason) ?? "")
+        }
+        .dropDestination(for: URL.self, isEnabled: block == nil) { urls, _ in
+            guard let file = urls.first(where: { $0.isFileURL && DiscPanel.isDisc($0) }) else { return }
+            Task { await model.insertDisc(file, into: item) }
+        }
+        .dropConfiguration { _ in .oneFile }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.disc")
+    }
+}
+
+// The library's Open panel for a disc, as the machine window's: an alias is the file it is, which the library refuses
+// before sending (ADR-0152).
+@MainActor
+enum DiscPanel {
+    static let types = [ChosenFiles.iso, UTType(filenameExtension: "cdr")].compactMap(\.self)
+
+    static func choose(for machine: String, changing: Bool, _ chosen: (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.allowedContentTypes = types
+        panel.message = String(localized: "Choose an ISO or CDR image for the DVD drive of \(machine).")
+        panel.prompt = changing ? String(localized: "Change") : String(localized: "Insert")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        chosen(url)
+    }
+
+    static func isDisc(_ url: URL) -> Bool {
+        ["iso", "cdr"].contains(url.pathExtension.lowercased())
+    }
+
+    static func reason(_ block: LibraryEntry.DiscBlock) -> String {
+        switch block {
+        case .suspended: String(localized: "Its saved memory holds the drive: start it, or discard its memory.")
+        case .paused: String(localized: "Resume it to change its disc.")
+        case .starting: String(localized: "It is starting.")
+        case .stopping: String(localized: "It is stopping.")
+        case .creating: String(localized: "It is being created.")
+        case .changing: String(localized: "Its disc is changing.")
         }
     }
 }

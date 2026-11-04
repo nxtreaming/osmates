@@ -275,6 +275,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "disc": {
+                "format": "uri",
+                "type": "string"
+              },
+              "discController": {
+                "type": "boolean"
+              },
               "frameworkSound": {
                 "$ref": "#/$defs/FrameworkSound"
               },

@@ -10,7 +10,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineToolboxSuspendTests {
     static let suspension = Suspension(
         savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
-        networkPath: .direct)
+        networkPath: .direct, discController: false)
 
     let store = FakeMachineStore()
     let control = FakeMachineControl()

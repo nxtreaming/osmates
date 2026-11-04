@@ -8,6 +8,8 @@ enum RecoveryText {
         case .start(_, true, _): String(localized: "Start Without Network")
         case .start(_, _, true): String(localized: "Wait to Start")
         case .startFromDisk: String(localized: "Start From Disk…")
+        case .changeDiscAnyway(_, .eject): String(localized: "Eject Anyway")
+        case .changeDiscAnyway(_, .insert): String(localized: "Change Anyway")
         default: String(localized: "Start")
         }
     }
