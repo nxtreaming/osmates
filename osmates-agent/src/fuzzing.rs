@@ -10,6 +10,7 @@ use crate::clipboard_limits::{MAX_PIXELS, MAX_STAGE};
 use crate::gitignore::{self, Matcher, Rules};
 use crate::helper_wire::{Answer, Calls, Inbox, Reply};
 use crate::host_request::{self, Action, MAX_REQUEST};
+use crate::logon_wire;
 use crate::protocol::{self, MAX_MESSAGE};
 
 pub type Target = fn(&[u8]);
@@ -49,20 +50,32 @@ pub fn frame(data: &[u8]) {
     }
 }
 
-// The session helper's wire: the first byte sizes the pieces the rest arrives in.
+// The first byte sizes the pieces the rest arrives in; each frame is also read through logon_wire (ADR-0145).
 pub fn helper_wire(data: &[u8]) {
+    let _ = helper_frames(data);
+}
+
+type LogonRead = (
+    Result<logon_wire::Params, protocol::RpcError>,
+    Result<logon_wire::Focus, protocol::RpcError>,
+);
+
+// Each frame's request and answer as the login screen's wire reads them.
+fn helper_frames(data: &[u8]) -> Vec<LogonRead> {
+    let mut reads = Vec::new();
     let Some((&size, rest)) = data.split_first() else {
-        return;
+        return reads;
     };
     let mut inbox = Inbox::default();
-    let mut calls = Calls::default();
+    // A resident helper's connection ends at a frame that is no call, as the login screen's request is.
+    let mut calls = Some(Calls::default());
     for piece in rest.chunks(usize::from(size).max(1)) {
         inbox.push(piece);
         loop {
             let (json, bytes) = match inbox.next() {
                 Ok(Some(frame)) => frame,
                 Ok(None) => break,
-                Err(_) => return,
+                Err(_) => return reads,
             };
             assert!(
                 json.len() <= MAX_MESSAGE && bytes.len() <= MAX_MESSAGE,
@@ -72,16 +85,28 @@ pub fn helper_wire(data: &[u8]) {
             if let Ok(answer) = serde_json::from_slice::<Answer>(&json) {
                 let _ = answer.outcome();
             }
-            match calls.take(&json, bytes) {
+            let request = logon_wire::request(&json);
+            if let Ok(params) = &request {
+                assert!(
+                    params.wait_ms <= logon_wire::MAX_WAIT_MS,
+                    "an accepted request waits at most MAX_WAIT_MS"
+                );
+            }
+            reads.push((request, logon_wire::reply(&json)));
+            let Some(resident) = calls.as_mut() else {
+                continue;
+            };
+            match resident.take(&json, bytes) {
                 Ok(Some((call, whole))) => {
                     assert_eq!(whole.len() as u64, call.bytes, "a whole call has its bytes");
                     assert!(call.bytes <= MAX_STAGE, "a call within MAX_STAGE");
                 }
                 Ok(None) => {}
-                Err(_) => return,
+                Err(_) => calls = None,
             }
         }
     }
+    reads
 }
 
 // Rules up to the first NUL, then paths a line each; the first byte's low bit folds case. Each rule line is also a
@@ -386,6 +411,14 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         [framed(hello, b""), framed(b"{}", b"x")].concat(),
     );
     seed("agent_frame", "cut", framed(hello, b"")[..20].to_vec());
+    seed(
+        "agent_frame",
+        "login-focus",
+        framed(
+            br#"{"jsonrpc":"2.0","id":3,"method":"login/focus","params":{"waitMs":3000}}"#,
+            b"",
+        ),
+    );
     seed("agent_frame", "empty-json", header(0, 0));
 
     let call = |id: u64, method: &str, params: serde_json::Value, data: &[u8]| {
@@ -421,6 +454,14 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         "agent_helper_wire",
         "reply",
         [&[64u8][..], &reply[..]].concat(),
+    );
+    // The login screen's helper: the agent's one request and the helper's answer (ADR-0145).
+    let focus = framed(br#"{"method":"focus","params":{"waitMs":3000}}"#, b"");
+    let focused = framed(br#"{"result":{"focus":"passwordBox"}}"#, b"");
+    seed(
+        "agent_helper_wire",
+        "login-focus",
+        [&[3u8][..], &focus[..], &focused[..]].concat(),
     );
 
     let rules = |fold: u8, rules: &str, paths: &str| {
@@ -627,6 +668,15 @@ mod tests {
                 run(body, bytes, &name);
             }
         }
+    }
+
+    // The target takes the login screen's seed past the frames, to the helper's request and the agent's answer.
+    #[test]
+    fn the_login_seed_reaches_the_helpers_request_and_the_agents_answer() {
+        let bytes = std::fs::read(corpus().join("agent_helper_wire/seed-login-focus")).unwrap();
+        let [(request, _), (_, answer)] = helper_frames(&bytes).try_into().unwrap();
+        assert_eq!(request, Ok(logon_wire::Params { wait_ms: 3000 }));
+        assert_eq!(answer, Ok(logon_wire::Focus::PasswordBox));
     }
 
     // OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds: the seed-* files again, once an encoding changed; crash-*
