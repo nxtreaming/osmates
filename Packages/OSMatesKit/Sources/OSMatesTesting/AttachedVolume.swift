@@ -1,23 +1,22 @@
 import Foundation
 import Synchronization
-import Testing
 
 // An APFS disk image attached for a test: another volume than the library's, and one whose space nothing else
 // changes, as the Mac's data volume's swings by gigabytes while other work runs.
-struct AttachedVolume {
-    static let name = "OSMatesTest"
+public struct AttachedVolume: Sendable {
+    public static let name = "OSMatesTest"
 
-    let image: URL
-    let mountPoint: URL
+    public let image: URL
+    public let mountPoint: URL
     // The image's whole disk, which an eject takes with its volume: an eject that unmounted the volume and did not
     // detach the image leaves the disk to the retry, where the mount point is gone.
-    let disk: String
+    public let disk: String
 
     // hdiutil once failed beside other disk image tools in the unit plan, so these run one at a time, with one retry.
     private static let tools = Mutex(())
 
-    // ExFAT for a volume that clones nothing.
-    init(in folder: URL, size: String = "32m", fileSystem: String = "APFS") throws {
+    // ExFAT for a volume that clones nothing and allocates a file's whole size when it is set.
+    public init(in folder: URL, size: String = "32m", fileSystem: String = "APFS") throws {
         image = folder.appending(path: "volume-\(UUID().uuidString).dmg")
         mountPoint = folder.appending(path: "volume-\(UUID().uuidString)", directoryHint: .isDirectory)
         try Self.diskutil([
@@ -31,12 +30,8 @@ struct AttachedVolume {
         self.disk = String(disk)
     }
 
-    func detach() {
-        do {
-            try Self.diskutil(["eject", disk])
-        } catch {
-            Issue.record(error)
-        }
+    public func detach() throws {
+        try Self.diskutil(["eject", disk])
     }
 
     @discardableResult
@@ -68,11 +63,11 @@ struct AttachedVolume {
         return String(decoding: said, as: UTF8.self)
     }
 
-    struct ToolFailure: Error, CustomStringConvertible {
+    public struct ToolFailure: Error, CustomStringConvertible {
         let command: String
         let status: Int32
         let output: String
 
-        var description: String { "\(command) exited with \(status): \(output)" }
+        public var description: String { "\(command) exited with \(status): \(output)" }
     }
 }

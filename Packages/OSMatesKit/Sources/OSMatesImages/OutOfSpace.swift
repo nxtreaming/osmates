@@ -25,4 +25,12 @@ enum OutOfSpace {
         let values = try? folder.resourceValues(forKeys: [.volumeLocalizedNameKey])
         return VolumeFilled(volume: values?.volumeLocalizedName ?? folder.path)
     }
+
+    // A system call's error on a file being written: a full volume, which an open, a write, a size, a hole and a flush
+    // can each meet, or the write's failure.
+    static func writeError(_ code: Int32, path: String, doing action: String? = nil) -> any Error {
+        if matches(code: code) { return filled(writing: URL(filePath: path)) }
+        let reason = String(cString: strerror(code))
+        return ImageError.writeFailed(path, action.map { "\($0): \(reason)" } ?? reason)
+    }
 }
