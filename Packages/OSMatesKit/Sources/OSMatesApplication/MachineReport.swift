@@ -38,6 +38,9 @@ public struct MachineReport: Hashable, Sendable {
     public var displaySource: DisplaySource?
     public var isBasicDisplay: Bool
     public var isInstallingDrivers: Bool
+    // The run's network path and what its policy did to it: the window's subtitle and its Network Access menu
+    // (ADR-0086).
+    public var egress: EgressStatus?
 
     public init(
         state: VirtualMachineState, detail: String? = nil, pauseReason: PauseReason? = nil,

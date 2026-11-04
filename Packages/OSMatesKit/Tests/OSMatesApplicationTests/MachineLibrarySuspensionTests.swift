@@ -25,7 +25,7 @@ extension MachineLibraryTests {
 
     @Test func readsAndDiscardsASuspension() async throws {
         let machine = try await create(request())
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: false)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: false, networkPath: .direct)
         await store.suspend(machine.id, suspension)
 
         #expect(await library.suspension(of: machine) == .saved(suspension))
@@ -51,7 +51,8 @@ extension MachineLibraryTests {
         let machine = try await stageWindows(windowsRequest()).0
         try await library.commitStaged(machine)
         let first = try #require(try await library.startSpec(for: machine).generation)
-        await store.suspend(machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true))
+        await store.suspend(
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .direct))
 
         let resumed = try await library.startSpec(for: try await library.machine(named: machine.name))
 

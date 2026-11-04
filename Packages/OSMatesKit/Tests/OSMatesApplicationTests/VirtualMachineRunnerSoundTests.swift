@@ -62,6 +62,7 @@ extension VirtualMachineRunnerTests {
         spec.guestSystem = .windows
         spec.sound = SoundSettings(muted: true, microphone: true)
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let assignment = MachineAssignment(spec: spec, control: Self.lease)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
         let runner = makeRunner(coordinator)

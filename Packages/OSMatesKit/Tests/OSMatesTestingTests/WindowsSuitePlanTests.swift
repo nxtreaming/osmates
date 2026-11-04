@@ -123,7 +123,7 @@ struct WindowsSuitePlanTests {
         #expect(
             steps.map(\.id) == [
                 "install", "secure-boot-store", "first-desktop", "agent", "agent-file", "network", "ssh", "forwards",
-                "smbios", "processors", "clock", "device-ids", "windows-drivers", "file-copy", "workspace",
+                "egress", "smbios", "processors", "clock", "device-ids", "windows-drivers", "file-copy", "workspace",
                 "agent-update", "agent-silence", "agent-down", "stops", "diagnostics", "restarts", "power-supply",
                 "secure-boot", "display", "graphics", "display-fallback", "basic-display", "sound", "pause",
                 "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
@@ -143,7 +143,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 75)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 76)
         // WE-09: the wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })

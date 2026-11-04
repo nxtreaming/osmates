@@ -111,9 +111,33 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
+    // A file OSMates writes for people and programs to read, and the schema of its value or of each of its lines.
+    public struct File: Codable, Hashable, Sendable {
+        public var name: String
+        // Where it is, with <placeholders>.
+        public var path: String
+        public var form: JSONForm
+        public var schema: JSONSchema
+
+        public init(name: String, path: String, form: JSONForm, schema: JSONSchema) {
+            self.name = name
+            self.path = path
+            self.form = form
+            self.schema = schema
+        }
+
+        // `vm logs --source egress` reads it, by the machine's identifier too once it is deleted (ADR-0086).
+        public static func egressLog() throws -> File {
+            File(
+                name: "egress-log", path: "~/Library/Application Support/OSMates/Egress/<machine id>.jsonl",
+                form: .lines, schema: try TypeSchema.document(for: EgressRecord.self, context: .commandLine))
+        }
+    }
+
     public var major: Int
     public var cli: CLI
     public var mcp: MCP
+    public var files: [File]
     public var errorCodes: [String]
     public var errorKinds: [String]
 
@@ -127,8 +151,9 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
     }
 
-    public init(version: String, cli: CLI, mcp: MCP) throws {
+    public init(version: String, cli: CLI, mcp: MCP, files: [File] = []) throws {
         major = try Self.major(of: version)
+        self.files = files.sorted { $0.name < $1.name }
         var cli = cli
         cli.commands.sort { $0.command < $1.command }
         self.cli = cli

@@ -10,7 +10,7 @@ public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Compa
     case hostTransfer = "host_transfer"
     case snapshots
     case lifecycle
-    // Forwards of the Mac's ports (ADR-0084), and the network once SF-05 lets agents change it.
+    // Forwards of the Mac's ports (ADR-0084), and narrowing the machine's egress policy (ADR-0086).
     case network
 
     public static func < (lhs: AgentScope, rhs: AgentScope) -> Bool {
@@ -60,7 +60,7 @@ public enum AgentProfile: String, Codable, Hashable, Sendable, CaseIterable, Com
     private static let looking: Set<AgentOperation.Kind> = [.observe, .readFiles]
     private static let using: Set<AgentOperation.Kind> = [
         .input, .execute, .writeFiles, .snapshot, .revert, .start, .stop, .copy, .control, .cancel, .forward,
-        .growDisk,
+        .growDisk, .egress,
     ]
 }
 

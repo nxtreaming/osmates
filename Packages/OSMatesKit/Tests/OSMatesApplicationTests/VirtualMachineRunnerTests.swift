@@ -433,15 +433,15 @@ import Testing
         let directory = URL(filePath: "/tmp/snapshot")
         try await eventually { await runner.agentStatus().guest != nil }
 
-        #expect(try await runner.snapshot(into: directory, includingMemory: false))
+        #expect(try await runner.snapshot(into: directory, includingMemory: false).isWhole)
         #expect(machine.guest.diskFlushes == 1)
-        #expect(try await runner.snapshot(into: directory, includingMemory: true))
+        #expect(try await runner.snapshot(into: directory, includingMemory: true).isWhole)
         #expect(machine.guest.diskFlushes == 2)
         #expect(!machine.guest.answered.contains("usb/controllers"), "the engine saves its own USB controller")
 
         machine.refuseGuestAgentConnections(.max)
         machine.guest.disconnect()
-        #expect(try await runner.snapshot(into: directory, includingMemory: false) == false)
+        #expect(try await runner.snapshot(into: directory, includingMemory: false).isWhole == false)
         #expect(machine.snapshots.map(\.includingMemory) == [false, true, false])
         machine.finish(with: .stopped)
         await run.value
@@ -626,6 +626,7 @@ import Testing
     @Test func setsTheClockOfARestoredMachine() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let before = Date.now
         let (_, machine, run, _) = try await runningMachine(spec)
 
@@ -696,7 +697,7 @@ import Testing
         let paused = ServiceError.machinePaused(spec.id, Self.fullVolume, reason: Self.volumeFull)
 
         await #expect(throws: paused) {
-            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
         }
         await #expect(throws: paused) { try await runner.perform([.type("a")], by: .agent) }
         await #expect(throws: paused) {

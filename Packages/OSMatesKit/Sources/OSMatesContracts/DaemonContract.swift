@@ -110,6 +110,8 @@ public enum DaemonRequest: Codable, Sendable {
         template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?)
     case cloneMachine(CloneRequest)
     case startMachine(named: String, options: StartOptions)
+    // The person's restart, which applies a policy that waits for it (ADR-0086 decision 5).
+    case restartMachine(named: String)
     case deleteMachine(named: String)
     // The person's backup setting, for every machine bundle (ADR-0124).
     case setMachineBackups(included: Bool)
@@ -213,8 +215,11 @@ public enum DaemonRequest: Codable, Sendable {
             [.app, .person]
         case .openAgentSession:
             [.person]
-        case .start, .pause, .resume, .changeSetting, .remountShares, .setPassword, .personControl, .undoAgentSession:
+        case .start, .pause, .resume, .remountShares, .setPassword, .personControl, .undoAgentSession, .restartMachine:
             [.app, .person, .worker]
+        // An agent narrows a machine's network access; its gate refuses every other setting (ADR-0086 decision 13).
+        case .changeSetting:
+            [.app, .person, .worker, .agent]
         // Only the library, its menu bar extra and the machine's window ask for it for the person (ADR-0074 point 8,
         // ADR-0111).
         case .showWindow:
@@ -316,6 +321,10 @@ public enum WorkerRequest: Codable, Sendable {
     case agentStatus
     case workerLog
     case apply(MachineSettingChange)
+    // The machine's policy as its run's path takes it, over the worker's revision, and the run's state (ADR-0086).
+    case applyEgress(EgressPolicy, over: Int)
+    case settleEgress
+    case egressStatus
     case clipboardStatus
     case soundStatus
     // A recording's video, into the file osmatesd names (ADR-0101 point 13).
@@ -350,13 +359,16 @@ public enum WorkerReply: Codable, Sendable {
     case agentStatus(GuestAgentStatus)
     case clipboardStatus(ClipboardStatus)
     case soundStatus(SoundStatus?)
+    case egressApplied(EgressApplied)
+    case egressSettled(AppliedEgress)
+    case egressStatus(EgressStatus)
     case video(VideoSummary?)
     case shares([ShareStatus])
     case activity(MachineActivity?)
     case memory(MachineMemory?)
     case shareMount(ShareMount)
     case log(String)
-    case snapshot(isWhole: Bool)
+    case snapshot(SnapshotTaken)
     case suspended(Suspension)
     case suspendRefusal(SuspendRefusal?)
     case controlBegan(pausedByPerson: Bool)

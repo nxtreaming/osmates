@@ -8,7 +8,7 @@ import Testing
 extension JobQueueTests {
     @Test func suspendsAsAJob() async throws {
         let machine = try await runningMachine()
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct)
         let (store, supervisor) = (store, supervisor)
         control.onSuspend = {
             Task {

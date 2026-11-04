@@ -104,6 +104,7 @@ public struct VirtualMachineToolbox: MCPToolbox {
             case "vm_list": return .result(try await listMachines(arguments))
             case "vm_info": return .result(try await machineInfo(arguments))
             case "vm_forward": return .result(try await forward(arguments))
+            case "vm_egress": return .result(try await egress(arguments))
             case "vm_create": return try await createMachine(arguments, context)
             case "vm_import": return try await importMachine(arguments, context)
             case "vm_clone": return .result(try await cloneMachine(arguments))

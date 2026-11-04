@@ -40,7 +40,7 @@ import UniformTypeIdentifiers
         let spec = VirtualMachineSpec(
             name: "win", cpuCount: 1, memorySize: 64 << 20, boot: .firmware(boot), disks: [],
             display: DisplaySpec(width: 1600, height: 1000), guestSystem: .windows)
-        let machine = try await engine.makeMachine(for: spec, sharedNetwork: nil)
+        let machine = try await engine.makeMachine(for: spec, sharedNetwork: nil, networkPath: .filtered)
         let view = try #require(presented.view)
         let keys = try #require(presented.keys)
         let actions: [InputAction] = [

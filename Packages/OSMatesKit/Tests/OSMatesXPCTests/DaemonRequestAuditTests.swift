@@ -42,7 +42,8 @@ import Testing
         .offeredChecksum(URL(filePath: "/x")),
         .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil),
         .cloneMachine(CloneRequest(source: "dev", name: "copy")),
-        .startMachine(named: "dev", options: StartOptions()), .deleteMachine(named: "dev"),
+        .startMachine(named: "dev", options: StartOptions()), .restartMachine(named: "dev"),
+        .deleteMachine(named: "dev"),
         .createSnapshot(machine: "dev", name: nil, includingMemory: false),
         .listSnapshots(machine: "dev", includingReclaimableBytes: false),
         .revertSnapshot(machine: "dev", snapshot: "s"), .deleteSnapshot(machine: "dev", snapshot: "s"),
@@ -99,8 +100,8 @@ import Testing
         switch request {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
-            .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
-            .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
+            .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
+            .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:

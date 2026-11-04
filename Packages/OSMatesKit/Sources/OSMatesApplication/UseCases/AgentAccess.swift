@@ -923,6 +923,7 @@ public actor AgentAccess {
             case .run: "running throwaway clones of"
             case .delete: "deleting"
             case .growDisk: "growing the disk of"
+            case .egress: "narrowing the network access of"
             }
         guard operation.kind != .create else { return what }
         return "\(what) \(facts?.name ?? "machines")"

@@ -572,6 +572,7 @@ import Testing
     @Test func takesTheDisplayOfTheRestoredState() async throws {
         var spec = Self.spec()
         spec.savedState = .snapshot(URL(filePath: "/win/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         engine.restoredDisplay = DisplaySpec(width: 2880, height: 1800, scale: 2)
         let (_, coordinator, run) = try await running(spec, prepare: { $0.isReachable = false })
 
@@ -894,7 +895,9 @@ import Testing
         try await settled(coordinator)
         let machine = try machine
         machine.holdSnapshots()
-        let snapshot = Task { try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false) }
+        let snapshot = Task {
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
+        }
         try await eventually { machine.snapshots.count == 1 }
 
         try await ask(runner, 1600, 1000)

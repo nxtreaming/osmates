@@ -192,7 +192,7 @@ import Testing
         ] {
             let record = SnapshotRecord(
                 name: "x", createdAt: Date(timeIntervalSince1970: 5000), includesMemory: true, origin: origin,
-                hardware: hardware, isKept: true)
+                hardware: hardware, isKept: true, networkPath: .direct)
             #expect(try SnapshotRecord.decode(record.encoded()) == record)
         }
     }
@@ -289,7 +289,9 @@ import Testing
 
     @Test func contentsAndCaveatAreUnchanged() {
         let hardware = SnapshotPolicyTests.hardware
-        #expect(SnapshotRecord(name: "a", includesMemory: true, hardware: hardware).contents == "memory and disk")
+        #expect(
+            SnapshotRecord(name: "a", includesMemory: true, hardware: hardware, networkPath: .direct).contents
+                == "memory and disk")
         let crash = SnapshotRecord(name: "a", includesMemory: false, isCrashConsistent: true, hardware: hardware)
         #expect(crash.contents == "disk, as after a power cut" && crash.caveat != nil)
     }

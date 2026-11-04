@@ -18,7 +18,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             Create.self, Import.self, Export.self, Clone.self, Start.self, List.self, Info.self, Settings.self,
             RemountShares.self,
             Suspend.self,
-            Stop.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self, Compact.self,
+            Stop.self, Restart.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self,
+            Compact.self, Egress.self,
             Images.self, SignIn.self, Password.self, Resize.self, Logs.self, Events.self,
             Screenshot.self, Text.self, Elements.self, Act.self, Wait.self, TypeText.self, Key.self, Move.self,
             Click.self, Drag.self,
@@ -534,19 +535,48 @@ struct VirtualMachineCommand: AsyncParsableCommand {
 
     struct Logs: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Print the end of a machine's console, worker or event log.")
+            abstract: "Print the end of a machine's console, worker, event or egress log.",
+            discussion: """
+                The egress log has what the machine's filter decided while its network access was limited; it is \
+                read by the machine's identifier after the machine is deleted, as a throwaway run's, for 14 days.
+                """)
 
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @Option(help: "console, worker or events.")
+        @Option(help: "console, worker, events or egress.")
         var source = LogSourceArgument(.console)
 
         @Option(help: "How much of the end to print, in bytes.")
         var bytes = 64 * 1024
 
+        @Flag(help: "egress: keep printing new records until interrupted.")
+        var follow = false
+
+        func validate() throws {
+            if follow, source.source != .egress {
+                throw ValidationError("--follow reads the egress log only.")
+            }
+        }
+
         func run() async throws {
-            print(try await makeService().log(source.source, of: machine, limit: bytes))
+            let service = makeService()
+            let printed = try await service.log(source.source, of: machine, limit: bytes)
+            print(printed)
+            guard follow else { return }
+            var follower = LogTailFollower(printed: printed)
+            while !Task.isCancelled {
+                try await Task.sleep(for: .seconds(1))
+                guard let tail = try? await service.log(.egress, of: machine, limit: bytes) else { continue }
+                let (lines, missedSome) = follower.next(tail)
+                if missedSome {
+                    FileHandle.standardError.write(
+                        Data("More records came in a second than --bytes holds; some are not printed.\n".utf8))
+                }
+                for line in lines {
+                    print(line)
+                }
+            }
         }
     }
 

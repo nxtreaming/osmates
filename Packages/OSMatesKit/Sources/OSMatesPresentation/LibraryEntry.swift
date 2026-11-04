@@ -186,6 +186,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var canShutDown: Bool { hasRunningWorker }
+    // A library machine osmatesd stops and starts again; one from a spec file starts from its file.
+    public var canRestart: Bool { isInLibrary && !isCreation && !isTemporary && (state == .running || isPaused) }
     // Take Control pauses the agent and shows the machine's window; Resume Agent gives it back (ADR-0085). A suspended
     // machine runs no agent until it resumes (ADR-0064).
     public var canTakeControl: Bool { !isSuspended && control.map { !$0.isPaused } ?? false }

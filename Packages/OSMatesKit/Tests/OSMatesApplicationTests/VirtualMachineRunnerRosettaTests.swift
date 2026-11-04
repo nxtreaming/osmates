@@ -92,6 +92,7 @@ import Testing
     @Test func registersAgainAfterARestore() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let (runner, machine, run, _) = try await running(spec)
 
         try await eventually { machine.guest.rosettaRequests == [true] }

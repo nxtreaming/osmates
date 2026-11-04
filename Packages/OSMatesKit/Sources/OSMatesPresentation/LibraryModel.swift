@@ -52,6 +52,8 @@ public final class LibraryModel {
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
+        // Stop, then start: what applies an allowlist chosen while the machine ran (ADR-0086).
+        case restart
         // A disk written into a file of the person's (ADR-0147 point 8).
         case export
         // The person's pause and its resume, and a suspend (ADR-0111).
@@ -653,6 +655,17 @@ public final class LibraryModel {
             try await reloadListing()
         } catch {
             fail(.shutDown, item, error)
+        }
+    }
+
+    // osmatesd's restart: the guest shuts down and the machine starts again with its window choice (ADR-0086).
+    public func restart(_ item: LibraryEntry) async {
+        guard item.canRestart else { return }
+        do {
+            _ = try await service.restartMachine(named: item.name)
+            try await reloadListing()
+        } catch {
+            fail(.restart, item, error)
         }
     }
 

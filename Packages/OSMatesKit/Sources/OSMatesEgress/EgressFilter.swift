@@ -1,0 +1,1321 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import Synchronization
+
+// A machine's filter, one a worker for the machine's run, in front of vmnet's NAT (ADR-0086 decisions 2 and 9 to 14).
+// Each link the worker binds gets a port of it; a rebind's new port keeps the policy and the names, and ends the old
+// port's flows. A frame's decision runs inline on the thread that hands it over, with the state locked once a batch;
+// what waits, the Mac's resolver, the relay, the listeners and the records, runs on the filter's own queue.
+public final class EgressFilter: EgressControl, @unchecked Sendable {
+    // What the network of a port gives the filter.
+    public struct Network: Sendable {
+        public var guestMAC: MACAddress
+        // The Mac's address on the network, which DHCP names the gateway and its DNS proxy.
+        public var gateway: IPv4Address?
+        public var subnet: IPv4Subnet?
+        public var gatewayIPv6: IPv6Address?
+        public var ipv6Prefix: IPRange?
+        // Nil: the first DHCP server reply's source, which the guard pins for the port.
+        public var gatewayMAC: MACAddress?
+        // A host-only network reaches no further than the Mac: the HTTP relay and the Mac's resolver, which would, are
+        // not used on it.
+        public var mode: NetworkSpec.Mode
+
+        public init(
+            guestMAC: MACAddress, gateway: IPv4Address? = nil, subnet: IPv4Subnet? = nil,
+            gatewayIPv6: IPv6Address? = nil, ipv6Prefix: IPRange? = nil, gatewayMAC: MACAddress? = nil,
+            mode: NetworkSpec.Mode = .shared
+        ) {
+            self.guestMAC = guestMAC
+            self.gateway = gateway
+            self.subnet = subnet
+            self.gatewayIPv6 = gatewayIPv6
+            self.ipv6Prefix = ipv6Prefix
+            self.gatewayMAC = gatewayMAC
+            self.mode = mode
+        }
+    }
+
+    // A port for a link, which passes nothing until `activate` makes it the filter's current one; the port before it
+    // stops then, with its flows. A Virtualization.framework run activates the port of the attachment its device
+    // takes, so a link made and not used never takes the filter (ADR-0086 decision 2).
+    public struct MadePort: Sendable {
+        public let link: FrameLink
+        public let activate: @Sendable () -> Void
+    }
+
+    public struct Limits: Sendable {
+        public var repliesPerSecond = 100
+        public var recordsPerSecond = 200
+        public var injectedQueue = 256
+
+        public init() {}
+    }
+
+    static let isolationWait: UInt64 = 30 * 1_000_000_000
+
+    let machine: VirtualMachineID
+    let resolver: any NameResolving
+    let clock: @Sendable () -> UInt64
+    let limits: Limits
+    let queue = DispatchQueue(label: "com.osmates.egress.filter", qos: .userInitiated)
+    let state: Mutex<State>
+    public let records: AsyncStream<[EgressRecord]>
+    private let continuation: AsyncStream<[EgressRecord]>.Continuation
+    private let timer: DispatchSourceTimer
+    // The listeners the diverts of the current port reach, which a newer port's replace; none once the filter stopped.
+    let listeners = Mutex<(current: DivertListeners?, generation: Int, stopped: Bool)>((nil, 0, false))
+    private let makeListeners: MakeListeners?
+
+    typealias MakeListeners = @Sendable (EgressFilter, Network, _ generation: Int) -> DivertListeners?
+
+    public convenience init(
+        machine: VirtualMachineID, resolver: any NameResolving,
+        clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }, limits: Limits = Limits(),
+        listens: Bool = true
+    ) {
+        let makeListeners: MakeListeners = { filter, network, generation in
+            DivertListeners(filter: filter, network: network, generation: generation)
+        }
+        self.init(
+            machine: machine, resolver: resolver, clock: clock, limits: limits,
+            makeListeners: listens ? makeListeners : nil)
+    }
+
+    init(
+        machine: VirtualMachineID, resolver: any NameResolving, clock: @escaping @Sendable () -> UInt64,
+        limits: Limits, makeListeners: MakeListeners?
+    ) {
+        self.machine = machine
+        self.resolver = resolver
+        self.clock = clock
+        self.limits = limits
+        state = Mutex(State())
+        (records, continuation) = AsyncStream.makeStream(of: [EgressRecord].self, bufferingPolicy: .bufferingNewest(64))
+        self.makeListeners = makeListeners
+        timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+    }
+
+    deinit {
+        timer.cancel()
+        continuation.finish()
+    }
+
+    struct State {
+        var policy = CompiledPolicy(.blocked)
+        var flows = FlowTable()
+        var names = NameMap()
+        var forwarder = DNSForwarder()
+        var guardian: LinkGuard?
+        var network: Network?
+        var generation = 0
+        var readable: (@Sendable () -> Void)?
+        var toGuest: [[UInt8]] = []
+        var diverts: [DivertKey: DivertEntry] = [:]
+        var listenerPorts: [Bool: UInt16] = [:]
+        var allowed = 0
+        var refused = 0
+        var pending: [EgressRecord] = []
+        var refusals: [String: (record: EgressRecord, count: Int)] = [:]
+        var recordSecond: UInt64 = 0
+        var recordsThisSecond = 0
+        var suppressed = 0
+        var replySecond: UInt64 = 0
+        var repliesThisSecond = 0
+        var unansweredSince: UInt64?
+        var stopped = false
+        var port = WeakPort()
+    }
+
+    // MARK: - EgressControl
+
+    public func apply(_ policy: EgressPolicy) {
+        let now = clock()
+        let resets = state.withLock { state -> [[UInt8]] in
+            state.policy = CompiledPolicy(policy)
+            return endRefusedFlows(&state, now: now)
+        }
+        send(resets)
+    }
+
+    public func status() -> EgressFilterStatus {
+        let now = clock()
+        return state.withLock { state in
+            EgressFilterStatus(
+                allowed: state.allowed, refused: state.refused, upstreamSilent: state.forwarder.upstreamSilent,
+                isolated: state.unansweredSince.map { now &- $0 > Self.isolationWait } ?? false)
+        }
+    }
+
+    // MARK: - Ports
+
+    // The guest's side of a new link through the filter to `upstream`.
+    public func port(network: Network, upstream: FrameLink) -> MadePort {
+        let port = Port(filter: self, upstream: upstream)
+        let link = FrameLink(
+            maximumFrameSize: upstream.maximumFrameSize,
+            write: { frames in port.fromGuest(frames) },
+            read: { buffers in port.toGuest(buffers) },
+            onReadable: { handler in port.onReadable(handler) },
+            stop: { port.stop() })
+        return MadePort(link: link) { [weak self] in self?.activate(port, network: network) }
+    }
+
+    // A join that waited past the run's end can still activate its port (ADR-0086 decision 7).
+    private func activate(_ port: Port, network: Network) {
+        let now = clock()
+        let generation = state.withLock { state -> Int? in
+            guard !state.stopped else { return nil }
+            state.generation += 1
+            state.network = network
+            let subnet = network.subnet.map {
+                AddressRange(address: .v4($0.address.value), prefixLength: $0.prefixLength)
+            }
+            state.guardian = LinkGuard(
+                guestMAC: MAC(network.guestMAC), gateway: network.gateway?.value,
+                macMAC: network.gatewayMAC.map(MAC.init), subnet: subnet,
+                prefixes: network.ipv6Prefix.map { [AddressRange($0)] } ?? [])
+            state.toGuest = []
+            state.diverts = [:]
+            state.listenerPorts = [:]
+            state.forwarder.forget()
+            state.unansweredSince = nil
+            port.begin(state.generation)
+            state.port = WeakPort(port: port)
+            recordEnds(state.flows.removeAll(), &state, now: now)
+            return state.generation
+        }
+        guard let generation else { return }
+        let made = makeListeners?(self, network, generation)
+        let replaced = listeners.withLock { listeners -> DivertListeners? in
+            guard !listeners.stopped, generation > listeners.generation else { return made }
+            defer { listeners = (made, generation, false) }
+            return listeners.current
+        }
+        replaced?.stop()
+    }
+
+    // The run's end: every port's flows end, the listeners close with the connections they took, nothing passes, the
+    // tables empty, and `records` finishes with the last ones, the refusals of a second not yet over among them.
+    public func stop() {
+        let now = clock()
+        let stops = state.withLock { state -> Bool in
+            guard !state.stopped else { return false }
+            state.stopped = true
+            state.generation += 1
+            releaseRefusals(&state)
+            state.names = NameMap()
+            state.forwarder.forget()
+            state.diverts = [:]
+            state.toGuest = []
+            recordEnds(state.flows.removeAll(), &state, now: now)
+            return true
+        }
+        guard stops else { return }
+        let listening = listeners.withLock { listeners -> DivertListeners? in
+            defer { listeners = (nil, listeners.generation, true) }
+            return listeners.current
+        }
+        listening?.stop()
+        // On the queue, so that a tick under way puts its records out first.
+        queue.sync {
+            timer.cancel()
+            flush(last: true)
+        }
+        continuation.finish()
+    }
+
+    // MARK: - Frames from the guest
+
+    // What goes upstream, in the guest's order: a frame as it came, or one the filter wrote.
+    struct Batch {
+        enum Output {
+            case original(Int)
+            case replaced(Int)
+        }
+
+        var outputs: [Output] = []
+        var replaced: [[UInt8]] = []
+        var injected: [[UInt8]] = []
+
+        mutating func add(_ frame: [UInt8]) {
+            outputs.append(.replaced(replaced.count))
+            replaced.append(frame)
+        }
+    }
+
+    func fromGuest(_ frames: [UnsafeRawBufferPointer], generation: Int) -> (Batch, Bool) {
+        let now = clock()
+        return state.withLock { state in
+            var batch = Batch()
+            guard state.generation == generation, !state.stopped else { return (batch, false) }
+            for (index, frame) in frames.enumerated() {
+                switch decideFromGuest(frame, &state, now: now, injected: &batch.injected) {
+                case .pass: batch.outputs.append(.original(index))
+                case .drop: break
+                case .replace(let bytes): batch.add(bytes)
+                case .release(let held):
+                    for frame in held { batch.add(frame) }
+                }
+            }
+            let notify = !batch.injected.isEmpty
+            queueToGuest(&state, batch.injected)
+            return (batch, notify)
+        }
+    }
+
+    enum Outcome {
+        case pass
+        case drop
+        case replace([UInt8])
+        // A hold's frames, let through in order.
+        case release([[UInt8]])
+    }
+
+    private func decideFromGuest(
+        _ frame: UnsafeRawBufferPointer, _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+    ) -> Outcome {
+        guard let parsed = FrameParser.parse(frame), state.guardian != nil else { return .drop }
+        let restricted = state.policy.mode != .open
+        if case .drop(let reason)? = state.guardian?.fromGuest(frame, parsed, restricted: restricted) {
+            refuse(&state, reason: reason, parsed: parsed, now: now)
+            return .drop
+        }
+        guard let ip = parsed.ip else { return .pass }
+        guard let guardian = state.guardian else { return .drop }
+        // MLD carries a hop-by-hop Router Alert (RFC 3810 5), the one option the link's own messages need.
+        if ip.hasOnlyRouterAlert, guardian.isListenerMessage(ip) { return .pass }
+        if restricted, ip.hasOptions || ip.isFragment {
+            refuse(&state, reason: .notInspectable, parsed: parsed, now: now)
+            return .drop
+        }
+        if guardian.staysOnLink(frame, parsed, ip, fromGuest: true) { return .pass }
+        if parsed.destination.isGroup {
+            guard restricted else { return .pass }
+            refuse(&state, reason: .link, parsed: parsed, now: now)
+            return .drop
+        }
+        let gateway = gatewayAddress(state, ipv6: ip.source.isIPv6)
+        let reachesBeyond = state.network?.mode != .hostOnly
+        switch ip.transport {
+        case .udp(let udp) where udp.destinationPort == 53:
+            return dnsQuery(frame, parsed, ip, udp, gateway: gateway, &state, now: now, injected: &injected)
+        case .tcp(let tcp)
+        where tcp.destinationPort == 53 && reachesBeyond && (ip.destination == gateway || restricted):
+            return divert(
+                frame, parsed, ip, tcp, kind: .dns, rule: nil, name: nil, &state, now: now, injected: &injected)
+        default:
+            return flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+        }
+    }
+
+    private func flowFromGuest(
+        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, gateway: HostAddress?,
+        _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+    ) -> Outcome {
+        guard let key = Self.key(ip, fromGuest: true) else {
+            if state.policy.mode == .open { return .pass }
+            refuse(&state, reason: .notInspectable, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        if var flow = state.flows[key] {
+            flow.lastSeen = now
+            let outcome = continueFromGuest(frame, parsed, ip, key: key, &flow, &state, now: now, injected: &injected)
+            state.flows[key] = flow
+            if !(state.guardian?.isOnLink(ip.destination) ?? true), state.unansweredSince == nil {
+                state.unansweredSince = now
+            }
+            return outcome
+        }
+        if case .tcp(let tcp) = ip.transport, !tcp.flags.contains(.syn) || tcp.flags.contains(.ack) {
+            // A segment of a flow the filter does not know, as after a rebind: an open run passes it.
+            if state.policy.mode == .open { return .pass }
+            refuse(&state, reason: .noRule, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        if case .icmp(let icmp) = ip.transport, !isEchoRequest(icmp, ipv6: ip.source.isIPv6) {
+            return state.policy.mode == .open ? .pass : .drop
+        }
+        let isHost = ip.destination == gateway
+        let names = state.names.names(for: ip.destination, at: now)
+        let verdict: CompiledPolicy.Verdict
+        switch ip.transport {
+        case .tcp(let tcp):
+            verdict = state.policy.verdict(
+                to: ip.destination, transport: .tcp, port: tcp.destinationPort, isHost: isHost, names: names)
+        case .udp(let udp):
+            verdict = state.policy.verdict(
+                to: ip.destination, transport: .udp, port: udp.destinationPort, isHost: isHost, names: names)
+        default:
+            verdict = state.policy.echoVerdict(to: ip.destination, isHost: isHost, names: names)
+        }
+        var flow = Flow(decision: .allowed, fromGuest: true, created: now, lastSeen: now)
+        switch verdict {
+        case .refused(let reason):
+            refuse(&state, reason: reason, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        case .address(let rule):
+            flow.rule = rule
+        case .name(let rule, let name):
+            flow.rule = rule
+            flow.name = name
+            flow.nameSource = .dns
+            if case .tcp(let tcp) = ip.transport, tcp.destinationPort == 80, state.network?.mode != .hostOnly {
+                return divert(
+                    frame, parsed, ip, tcp, kind: .http, rule: rule, name: name, &state, now: now, injected: &injected)
+            }
+            if case .tcp(let tcp) = ip.transport, tcp.destinationPort == 443 {
+                flow.decision = .held
+                flow.hold = TLSHold(start: tcp.sequence &+ 1, since: now)
+                flow.guestNext = tcp.sequence &+ 1
+                guard state.flows.insert(flow, for: key) else {
+                    refuse(&state, reason: .limit, parsed: parsed, frame: frame, now: now, injected: &injected)
+                    return .drop
+                }
+                // A SYN's data and Fast Open option are taken off; the client sends the data again (RFC 7413).
+                if tcp.hasFastOpen || ip.payloadLength > 0 {
+                    return .replace(Self.withoutFastOpen(frame, ip, tcp))
+                }
+                return .pass
+            }
+        }
+        if case .tcp(let tcp) = ip.transport { flow.guestNext = tcp.sequence &+ 1 }
+        guard state.flows.insert(flow, for: key) else {
+            refuse(&state, reason: .limit, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        state.allowed += 1
+        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: verdict.reason, now: now))
+        if !(state.guardian?.isOnLink(ip.destination) ?? true), state.unansweredSince == nil {
+            state.unansweredSince = now
+        }
+        return .pass
+    }
+
+    private func continueFromGuest(
+        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, key: FlowKey, _ flow: inout Flow,
+        _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+    ) -> Outcome {
+        flow.bytesOut &+= UInt64(ip.payloadLength)
+        switch flow.decision {
+        case .refused(let reason):
+            refuse(&state, reason: reason, parsed: parsed, frame: frame, now: now, injected: &injected, record: false)
+            return .drop
+        case .diverted(let listenerPort):
+            track(&flow, ip, fromGuest: true)
+            return rewriteToListener(frame, ip, listenerPort: listenerPort, state)
+        case .allowed:
+            track(&flow, ip, fromGuest: true)
+            // Held bytes stay until acknowledged: a retransmission over them must carry them.
+            if let hold = flow.hold, case .tcp(let tcp) = ip.transport, ip.payloadLength > 0 {
+                let data = UnsafeRawBufferPointer(
+                    rebasing: frame[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)])
+                if !hold.matches(data, at: tcp.sequence) { return .drop }
+            }
+            return .pass
+        case .held:
+            guard case .tcp(let tcp) = ip.transport else { return .drop }
+            if tcp.flags.contains(.rst) || tcp.flags.contains(.fin) {
+                flow.decision = .refused(.noServerName)
+                return .pass
+            }
+            guard ip.payloadLength > 0, var hold = flow.hold else { return .pass }
+            let data = UnsafeRawBufferPointer(rebasing: frame[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)])
+            let before = hold.stored
+            switch hold.take(data, at: tcp.sequence, frame: frame) {
+            case .repeated:
+                return .drop
+            case .conflicting, .tooLarge:
+                flow.hold = hold
+                return endHeld(
+                    key, &flow, reason: .notInspectable, &state, now: now, injected: &injected, parsed: parsed)
+            case .added:
+                break
+            }
+            // The flow in the table still counts its hold as it was.
+            let totals = state.flows.holds
+            guard totals.count <= FlowTable.holdLimit, totals.bytes - before + hold.stored <= FlowTable.holdBytes else {
+                flow.hold = hold
+                return endHeld(key, &flow, reason: .limit, &state, now: now, injected: &injected, parsed: parsed)
+            }
+            flow.hold = hold
+            switch TLSClientHello.read(hold.bytes) {
+            case .needMore:
+                return .drop
+            case .notHello:
+                return endHeld(
+                    key, &flow, reason: .notInspectable, &state, now: now, injected: &injected, parsed: parsed)
+            case .hello(nil, _):
+                return endHeld(key, &flow, reason: .noServerName, &state, now: now, injected: &injected, parsed: parsed)
+            case .hello(let serverName?, _):
+                guard let name = try? DomainName(serverName),
+                    let rule = state.policy.allowsName(name, transport: .tcp, port: 443)
+                else {
+                    return endHeld(
+                        key, &flow, reason: .nameMismatch, &state, now: now, injected: &injected, parsed: parsed)
+                }
+                flow.name = name
+                flow.nameSource = .serverName
+                flow.rule = rule
+                if state.names.holds(name, at: key.remote, now: now) {
+                    return releaseHeld(key, &flow, &state, now: now)
+                }
+                // Resolved off the pump; the flow stays held meanwhile, and its retransmissions wait.
+                resolveHeld(key, name: name, reachesBeyond: state.network?.mode != .hostOnly)
+                return .drop
+            }
+        }
+    }
+
+    private func releaseHeld(_ key: FlowKey, _ flow: inout Flow, _ state: inout State, now: UInt64) -> Outcome {
+        flow.decision = .allowed
+        // Until now the server had nothing past the SYN, where a RST to it belongs (RFC 5961 3.2).
+        if let hold = flow.hold { flow.guestNext = hold.end }
+        state.allowed += 1
+        state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule, now: now))
+        return .release(flow.hold?.frames ?? [])
+    }
+
+    private func endHeld(
+        _ key: FlowKey, _ flow: inout Flow, reason: EgressReason, _ state: inout State, now: UInt64,
+        injected: inout [[UInt8]], parsed: ParsedFrame
+    ) -> Outcome {
+        flow.decision = .refused(reason)
+        state.refused += 1
+        state.pending.append(connectionRecord(key, flow, decision: .refused, reason: reason, now: now))
+        if let resets = resets(of: key, flow, guardian: state.guardian, macs: (parsed.source, parsed.destination)) {
+            if allowReply(&state, now: now) { injected.append(resets.toGuest) }
+            return .replace(resets.toRemote)
+        }
+        return .drop
+    }
+
+    // The worker's own lookup of a server name the forwarder did not answer for the flow's address; a host-only
+    // network has nothing the Mac's resolver would name.
+    private func resolveHeld(_ key: FlowKey, name: DomainName, reachesBeyond: Bool) {
+        guard reachesBeyond else {
+            return queue.async { self.heldResolved(key, name: name, .noSuchRecord) }
+        }
+        let type = key.remote.isIPv6 ? DNSMessage.RecordType.aaaa : DNSMessage.RecordType.a
+        resolver.resolve(name, type: type) { [weak self] resolution in
+            guard let self else { return }
+            self.queue.async { self.heldResolved(key, name: name, resolution) }
+        }
+    }
+
+    private func heldResolved(_ key: FlowKey, name: DomainName, _ resolution: NameResolution) {
+        let now = clock()
+        var toRemote: [[UInt8]] = []
+        let (port, notify) = state.withLock { state -> (Port?, Bool) in
+            guard !state.stopped else { return (nil, false) }
+            if case .records(let records) = resolution {
+                state.names.bind(name, to: DNSForwarder.addresses(of: name, in: records, policy: state.policy), at: now)
+            }
+            guard var flow = state.flows[key], flow.decision == .held else { return (nil, false) }
+            var injected: [[UInt8]] = []
+            if state.names.holds(name, at: key.remote, now: now) {
+                flow.decision = .allowed
+                if let hold = flow.hold { flow.guestNext = hold.end }
+                state.allowed += 1
+                state.pending.append(connectionRecord(key, flow, decision: .allowed, reason: .rule, now: now))
+                toRemote = flow.hold?.frames ?? []
+            } else {
+                flow.decision = .refused(.addressMismatch)
+                state.refused += 1
+                state.pending.append(
+                    connectionRecord(key, flow, decision: .refused, reason: .addressMismatch, now: now))
+                if let resets = resets(of: key, flow, guardian: state.guardian) {
+                    toRemote = [resets.toRemote]
+                    if allowReply(&state, now: now) { injected.append(resets.toGuest) }
+                }
+            }
+            state.flows[key] = flow
+            queueToGuest(&state, injected)
+            return (state.port.port, !injected.isEmpty)
+        }
+        port?.writeUpstream(toRemote)
+        if notify { port?.notifyReadable() }
+    }
+
+    // MARK: - DNS
+
+    private func dnsQuery(
+        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, _ udp: UDPHeader,
+        gateway: HostAddress?, _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+    ) -> Outcome {
+        let payload = Array(frame[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)])
+        let action = state.forwarder.query(
+            payload, from: ip.source, port: udp.sourcePort, to: ip.destination, gateway: gateway,
+            policy: state.policy, macs: (parsed.source, parsed.destination), now: now, records: &state.pending,
+            machine: machine, resolves: state.network?.mode != .hostOnly)
+        switch action {
+        case .pass:
+            return flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+        case .forward(let server, let changed):
+            if server == ip.destination, changed == nil { return .pass }
+            return .replace(
+                ReplyFrames.udp(
+                    source: parsed.source, destination: parsed.destination, from: ip.source, port: udp.sourcePort,
+                    to: server, port: 53, payload: changed ?? payload))
+        case .answer(let answer):
+            injected.append(
+                ReplyFrames.udp(
+                    source: parsed.destination, destination: parsed.source, from: ip.destination, port: 53,
+                    to: ip.source, port: udp.sourcePort, payload: answer))
+            return .drop
+        case .resolve(let query):
+            resolveQuery(
+                query, guest: ip.source, guestPort: udp.sourcePort, server: ip.destination,
+                macs: (parsed.source, parsed.destination), reachesBeyond: state.network?.mode != .hostOnly)
+            return .drop
+        }
+    }
+
+    // A query the Mac's resolver answers, `reduced`: the proxy did not answer, or the query is IPv6's. Its start was
+    // counted against the forwarder's budget, and its end is here. A host-only network gets SERVFAIL instead.
+    private func resolveQuery(
+        _ query: DNSMessage, guest: HostAddress, guestPort: UInt16, server: HostAddress,
+        macs: (guest: MAC, server: MAC),
+        reachesBeyond: Bool
+    ) {
+        guard let name = query.questionName, reachesBeyond else {
+            return queue.async {
+                self.answerQuery(query, .failed, guest: guest, guestPort: guestPort, server: server, macs: macs)
+            }
+        }
+        resolver.resolve(name, type: query.questions[0].type) { [weak self] resolution in
+            guard let self else { return }
+            self.queue.async {
+                self.answerQuery(query, resolution, guest: guest, guestPort: guestPort, server: server, macs: macs)
+            }
+        }
+    }
+
+    private func answerQuery(
+        _ query: DNSMessage, _ resolution: NameResolution, guest: HostAddress, guestPort: UInt16, server: HostAddress,
+        macs: (guest: MAC, server: MAC)
+    ) {
+        let now = clock()
+        let port = state.withLock { state -> Port? in
+            guard !state.stopped else { return nil }
+            state.forwarder.endResolving()
+            let answer = DNSForwarder.answer(
+                query, from: resolution, policy: state.policy, names: &state.names, now: now,
+                records: &state.pending, machine: machine, limit: DNSForwarder.size(offeredBy: query))
+            queueToGuest(
+                &state,
+                [
+                    ReplyFrames.udp(
+                        source: macs.server, destination: macs.guest, from: server, port: 53, to: guest,
+                        port: guestPort, payload: answer)
+                ])
+            return state.port.port
+        }
+        port?.notifyReadable()
+    }
+
+    // A DNS message over TCP from the divert's listener: answered here, or through the Mac's resolver in allowlist
+    // and open, since the proxy closes TCP (probe P2).
+    func answerStream(_ message: [UInt8], answer: @escaping @Sendable ([UInt8]) -> Void) {
+        let now = clock()
+        let local = state.withLock { state -> (DNSMessage?, [UInt8]?) in
+            guard !state.stopped else { return (nil, nil) }
+            guard let query = try? DNSMessage.parse(message), !query.isResponse else {
+                return (nil, DNSMessage.failure(id: DNSMessage.id(of: message) ?? 0, code: 1))
+            }
+            guard query.opcode == 0, query.questions.count == 1, let name = query.questionName else {
+                return (nil, DNSMessage.answer(to: query, code: query.opcode == 0 ? 1 : 4).encoded())
+            }
+            if let local = DNSForwarder.local(query, name: name, policy: state.policy) {
+                return (nil, local.answer.encoded())
+            }
+            switch state.policy.answer(for: name) {
+            case .refused:
+                state.pending.append(
+                    .dns(
+                        name.text, type: DNSForwarder.typeName(query.questions[0].type), decision: .refused,
+                        reason: state.policy.mode == .blocked ? .blockedMode : .noRule, machine: machine))
+                return (nil, DNSMessage.answer(to: query, code: 3, extendedError: 15).encoded())
+            case .noData:
+                return (nil, DNSMessage.answer(to: query, code: 0).encoded())
+            case .allowed:
+                let type = query.questions[0].type
+                if state.policy.mode == .allowlist,
+                    type == DNSMessage.RecordType.https || type == DNSMessage.RecordType.svcb
+                {
+                    return (nil, DNSMessage.answer(to: query, code: 0).encoded())
+                }
+                // The same budget as queries over UDP: past it, SERVFAIL.
+                guard state.network?.mode != .hostOnly, state.forwarder.startResolving(at: now) else {
+                    state.pending.append(
+                        .dns(
+                            name.text, type: DNSForwarder.typeName(type), decision: .refused, reason: .limit,
+                            machine: machine))
+                    return (nil, DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.serverFailure).encoded())
+                }
+                return (query, nil)
+            }
+        }
+        if let bytes = local.1 { return answer(bytes) }
+        guard let query = local.0, let name = query.questionName else { return }
+        resolver.resolve(name, type: query.questions[0].type) { [weak self] resolution in
+            guard let self else { return }
+            let bytes = self.state.withLock { state -> [UInt8]? in
+                guard !state.stopped else { return nil }
+                state.forwarder.endResolving()
+                return DNSForwarder.answer(
+                    query, from: resolution, policy: state.policy, names: &state.names, now: now,
+                    records: &state.pending, machine: self.machine, limit: 65535)
+            }
+            if let bytes { answer(bytes) }
+        }
+    }
+
+    // MARK: - Diverts
+
+    private func divert(
+        _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, _ tcp: TCPHeader, kind: DivertKind,
+        rule: String?, name: DomainName?, _ state: inout State, now: UInt64, injected: inout [[UInt8]]
+    ) -> Outcome {
+        let key = Self.key(ip, fromGuest: true)
+        if let key, var flow = state.flows[key] {
+            flow.lastSeen = now
+            let outcome = continueFromGuest(frame, parsed, ip, key: key, &flow, &state, now: now, injected: &injected)
+            state.flows[key] = flow
+            return outcome
+        }
+        guard let key, tcp.flags.contains(.syn), !tcp.flags.contains(.ack) else {
+            refuse(&state, reason: .noRule, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        guard let listenerPort = state.listenerPorts[ip.source.isIPv6],
+            gatewayAddress(state, ipv6: ip.source.isIPv6) != nil
+        else {
+            // The listener is not ready, or the Mac has no address of the family: the guest tries again.
+            refuse(&state, reason: .limit, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        var flow = Flow(decision: .diverted(listenerPort: listenerPort), fromGuest: true, created: now, lastSeen: now)
+        flow.rule = rule
+        flow.name = name
+        flow.guestNext = tcp.sequence &+ 1
+        guard state.flows.insert(flow, for: key) else {
+            refuse(&state, reason: .limit, parsed: parsed, frame: frame, now: now, injected: &injected)
+            return .drop
+        }
+        state.diverts[DivertKey(guest: ip.source, port: tcp.sourcePort)] = DivertEntry(
+            remote: ip.destination, remotePort: tcp.destinationPort, kind: kind, rule: rule, name: name)
+        return rewriteToListener(frame, ip, listenerPort: listenerPort, state)
+    }
+
+    private func rewriteToListener(
+        _ frame: UnsafeRawBufferPointer, _ ip: IPHeader, listenerPort: UInt16, _ state: State
+    )
+        -> Outcome
+    {
+        guard let listener = gatewayAddress(state, ipv6: ip.source.isIPv6) else { return .drop }
+        var bytes = Array(frame)
+        bytes.withUnsafeMutableBytes { buffer in
+            buffer.store(listener, at: ip.offset + (ip.source.isIPv6 ? 24 : 16))
+            buffer.store(listenerPort, at: ip.transportOffset + 2)
+            Checksum.complete(buffer, Self.moved(ip, destination: listener))
+        }
+        return .replace(bytes)
+    }
+
+    func listenerReady(port: UInt16, ipv6: Bool, generation: Int) {
+        state.withLock { state in
+            guard state.generation == generation else { return }
+            state.listenerPorts[ipv6] = port
+        }
+    }
+
+    var generation: Int { state.withLock { $0.generation } }
+
+    // Where a connection the listener accepted was going, while its flow is diverted.
+    func divertEntry(guest: HostAddress, port: UInt16) -> DivertEntry? {
+        state.withLock { $0.diverts[DivertKey(guest: guest, port: port)] }
+    }
+
+    // A request on a diverted port-80 connection: its origin must be allowed for 80 and resolve, by the worker, to
+    // the address the guest connected to.
+    func checkRequest(
+        origin: String, entry: DivertEntry, guest: HostAddress, port: UInt16, answer: @escaping @Sendable (Bool) -> Void
+    ) {
+        let now = clock()
+        guard let name = try? DomainName(origin) else {
+            state.withLock { state in
+                recordRequest(origin, entry, guest: guest, port: port, allowed: false, reason: .nameMismatch, &state)
+            }
+            return answer(false)
+        }
+        let decided = state.withLock { state -> Bool? in
+            guard !state.stopped else { return false }
+            let decided: Bool?
+            if state.policy.allowsName(name, transport: .tcp, port: 80) == nil
+                || !(entry.remote.domain.isGloballyReachable || state.policy.keepsPrivate(entry.remote))
+            {
+                decided = false
+            } else {
+                decided = state.names.holds(name, at: entry.remote, now: now) ? true : nil
+            }
+            if let decided {
+                recordRequest(
+                    origin, entry, guest: guest, port: port, allowed: decided, reason: decided ? .rule : .nameMismatch,
+                    &state)
+            }
+            return decided
+        }
+        if let decided { return answer(decided) }
+        let type = entry.remote.isIPv6 ? DNSMessage.RecordType.aaaa : DNSMessage.RecordType.a
+        resolver.resolve(name, type: type) { [weak self] resolution in
+            guard let self else { return answer(false) }
+            let now = self.clock()
+            let holds = self.state.withLock { state -> Bool in
+                guard !state.stopped else { return false }
+                if case .records(let records) = resolution {
+                    state.names.bind(
+                        name, to: DNSForwarder.addresses(of: name, in: records, policy: state.policy), at: now)
+                }
+                let holds = state.names.holds(name, at: entry.remote, now: now)
+                self.recordRequest(
+                    origin, entry, guest: guest, port: port, allowed: holds, reason: holds ? .rule : .addressMismatch,
+                    &state)
+                return holds
+            }
+            answer(holds)
+        }
+    }
+
+    // In the decision's hold of the state, so that a stop finds both or neither.
+    private func recordRequest(
+        _ origin: String, _ entry: DivertEntry, guest: HostAddress, port: UInt16, allowed: Bool, reason: EgressReason,
+        _ state: inout State
+    ) {
+        guard !state.stopped else { return }
+        if allowed { state.allowed += 1 } else { state.refused += 1 }
+        state.pending.append(
+            .connection(
+                transport: "tcp", source: "\(guest):\(port)", address: entry.remote.description,
+                port: entry.remotePort, name: origin, nameSource: .request, decision: allowed ? .allowed : .refused,
+                reason: reason, rule: entry.rule, machine: machine))
+    }
+
+    // MARK: - Frames from the network
+
+    func fromNetwork(_ buffers: [UnsafeMutableRawBufferPointer], lengths: [Int], generation: Int) -> [Int] {
+        let now = clock()
+        return state.withLock { state in
+            guard state.generation == generation, !state.stopped else { return [] }
+            var kept: [Int] = []
+            for (index, length) in lengths.enumerated() {
+                let result = decideFromNetwork(buffers[index], length: length, &state, now: now)
+                guard let newLength = result else { continue }
+                if kept.count != index {
+                    let target = buffers[kept.count]
+                    target.copyMemory(from: UnsafeRawBufferPointer(rebasing: buffers[index][0..<newLength]))
+                }
+                kept.append(newLength)
+            }
+            return kept
+        }
+    }
+
+    // The frame's length once let through, or nil. `buffer` is the whole read buffer, which a rewritten answer may
+    // fill past the frame it replaces.
+    private func decideFromNetwork(
+        _ buffer: UnsafeMutableRawBufferPointer, length: Int, _ state: inout State, now: UInt64
+    ) -> Int? {
+        let frame = UnsafeMutableRawBufferPointer(rebasing: buffer[0..<length])
+        let bytes = UnsafeRawBufferPointer(frame)
+        guard let parsed = FrameParser.parse(bytes), var guardian = state.guardian else { return nil }
+        let policy = state.policy
+        guardian.learn(bytes, parsed, allowsPeer: policy.allowsPeer)
+        state.guardian = guardian
+        if case .drop(let reason) = guardian.fromNetwork(parsed) {
+            refuse(&state, reason: reason, parsed: parsed, now: now)
+            return nil
+        }
+        guard let ip = parsed.ip else { return frame.count }
+        if parsed.destination.isGroup || guardian.staysOnLink(bytes, parsed, ip, fromGuest: false) {
+            return frame.count
+        }
+        if !guardian.isOnLink(ip.source) { state.unansweredSince = nil }
+        if case .udp(let udp) = ip.transport, udp.sourcePort == 53,
+            state.forwarder.pending[
+                DNSForwarder.PendingKey(
+                    guest: ip.destination, guestPort: udp.destinationPort,
+                    id: DNSMessage.id(of: bytes[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)]) ?? 0)] != nil
+        {
+            let payload = Array(bytes[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)])
+            switch state.forwarder.reply(
+                payload, from: ip.source, to: ip.destination, port: udp.destinationPort, policy: state.policy,
+                names: &state.names, now: now, records: &state.pending, machine: machine)
+            {
+            case .pass:
+                return frame.count
+            case .drop:
+                return nil
+            case .replace(let answer, let server):
+                let reply = ReplyFrames.udp(
+                    source: parsed.source, destination: parsed.destination, from: server, port: 53, to: ip.destination,
+                    port: udp.destinationPort, payload: answer)
+                guard reply.count <= buffer.count else { return nil }
+                reply.withUnsafeBytes { buffer.copyMemory(from: $0) }
+                return reply.count
+            }
+        }
+        // A reply from a divert's listener goes back as from where the guest connected.
+        if case .tcp(let tcp) = ip.transport, ip.source == gatewayAddress(state, ipv6: ip.source.isIPv6),
+            tcp.sourcePort == state.listenerPorts[ip.source.isIPv6],
+            let entry = state.diverts[DivertKey(guest: ip.destination, port: tcp.destinationPort)]
+        {
+            frame.store(entry.remote, at: ip.offset + (ip.source.isIPv6 ? 8 : 12))
+            frame.store(entry.remotePort, at: ip.transportOffset)
+            Checksum.complete(frame, Self.moved(ip, source: entry.remote))
+            let key = FlowKey(
+                protocolNumber: IPProtocol.tcp, guest: ip.destination, guestPort: tcp.destinationPort,
+                remote: entry.remote, remotePort: entry.remotePort)
+            if var flow = state.flows[key] {
+                flow.lastSeen = now
+                track(&flow, ip, fromGuest: false)
+                state.flows[key] = flow
+            }
+            return frame.count
+        }
+        guard let key = Self.key(ip, fromGuest: false) else {
+            if state.policy.mode == .open { return frame.count }
+            // An error about an allowed flow, as Packet Too Big, which path MTU discovery needs (RFC 4890 4.3.1).
+            guard let quoted = FrameParser.quotedFlow(bytes, ip), quoted.guest == ip.destination,
+                let flow = state.flows[quoted], flow.decision == .allowed || flow.decision == .held
+            else { return nil }
+            return frame.count
+        }
+        if var flow = state.flows[key] {
+            flow.lastSeen = now
+            flow.bytesIn &+= UInt64(ip.payloadLength)
+            track(&flow, ip, fromGuest: false)
+            if case .tcp(let tcp) = ip.transport, let hold = flow.hold, flow.decision == .allowed,
+                tcp.flags.contains(.ack), Int32(bitPattern: tcp.acknowledgment &- hold.end) >= 0
+            {
+                flow.hold = nil
+            }
+            state.flows[key] = flow
+            if case .refused = flow.decision { return nil }
+            return frame.count
+        }
+        // Something the other end opens: the Mac in every mode, peers with a rule.
+        let fromMac =
+            ip.source == gatewayAddress(state, ipv6: ip.source.isIPv6)
+            && (guardian.macMAC == nil || parsed.source == guardian.macMAC)
+        let opens: Bool
+        switch ip.transport {
+        case .tcp(let tcp): opens = tcp.flags.contains(.syn) && !tcp.flags.contains(.ack)
+        case .icmp(let icmp): opens = isEchoRequest(icmp, ipv6: ip.source.isIPv6)
+        default: opens = true
+        }
+        guard opens else { return state.policy.mode == .open ? frame.count : nil }
+        let allowed =
+            fromMac || state.policy.mode == .open
+            || (guardian.isOnLink(ip.source) && state.policy.allowsPeer(ip.source))
+        guard allowed else {
+            refuse(&state, reason: .noRule, parsed: parsed, now: now)
+            return nil
+        }
+        var flow = Flow(decision: .allowed, fromGuest: false, rule: fromMac ? "host" : nil, created: now, lastSeen: now)
+        if case .tcp(let tcp) = ip.transport { flow.remoteNext = tcp.sequence &+ 1 }
+        _ = state.flows.insert(flow, for: key)
+        return frame.count
+    }
+
+    // MARK: - Refusals and records
+
+    // A drop without an answer: link-layer checks, and what comes from the network.
+    private func refuse(_ state: inout State, reason: EgressReason, parsed: ParsedFrame, now: UInt64) {
+        state.refused += 1
+        noteRefusal(&state, reason: reason, parsed: parsed, now: now)
+    }
+
+    // A refused flow answered fast: a RST to TCP, administratively prohibited to the rest, at most 100 a second.
+    private func refuse(
+        _ state: inout State, reason: EgressReason, parsed: ParsedFrame, frame: UnsafeRawBufferPointer, now: UInt64,
+        injected: inout [[UInt8]], record: Bool = true
+    ) {
+        if record {
+            refuse(&state, reason: reason, parsed: parsed, now: now)
+        }
+        guard allowReply(&state, now: now) else { return }
+        let reply =
+            parsed.tcp != nil
+            ? ReplyFrames.reset(answering: frame, parsed) : ReplyFrames.prohibited(answering: frame, parsed)
+        if let reply { injected.append(reply) }
+    }
+
+    // One record a destination and reason each second, with the count of its repeats.
+    private func noteRefusal(_ state: inout State, reason: EgressReason, parsed: ParsedFrame, now: UInt64) {
+        let ip = parsed.ip
+        var port: UInt16?
+        var transport = "ethernet"
+        switch ip?.transport {
+        case .tcp(let tcp)?: (port, transport) = (tcp.destinationPort, "tcp")
+        case .udp(let udp)?: (port, transport) = (udp.destinationPort, "udp")
+        case .icmp?: transport = ip?.source.isIPv6 == true ? "icmpv6" : "icmp"
+        case .other(let number)?: transport = "ip \(number)"
+        case nil: if case .arp = parsed.content { transport = "arp" }
+        }
+        let address = ip?.destination.description ?? parsed.destination.description
+        let key = "\(transport) \(address) \(port ?? 0) \(reason.rawValue)"
+        if var held = state.refusals[key] {
+            held.count += 1
+            state.refusals[key] = held
+            return
+        }
+        state.refusals[key] = (
+            .connection(
+                transport: transport, source: ip?.source.description ?? parsed.source.description, address: address,
+                port: port, decision: .refused, reason: reason, machine: machine), 1
+        )
+    }
+
+    private func connectionRecord(
+        _ key: FlowKey, _ flow: Flow, decision: EgressRecord.Decision, reason: EgressReason, now: UInt64
+    ) -> EgressRecord {
+        .connection(
+            transport: Self.transportName(key.protocolNumber, ipv6: key.remote.isIPv6), source: key.guest.description,
+            address: key.remote.description,
+            port: key.protocolNumber == IPProtocol.tcp || key.protocolNumber == IPProtocol.udp ? key.remotePort : nil,
+            name: flow.name?.text, nameSource: flow.nameSource, decision: decision, reason: reason, rule: flow.rule,
+            machine: machine)
+    }
+
+    private func recordEnds(_ ended: [(FlowKey, Flow)], _ state: inout State, now: UInt64) {
+        for (key, flow) in ended where flow.decision == .allowed || flow.decision == .held {
+            var record = EgressRecord(time: .now, machine: machine, type: .end)
+            record.transport = Self.transportName(key.protocolNumber, ipv6: key.remote.isIPv6)
+            record.address = key.remote.description
+            record.port = key.remotePort
+            record.bytesOut = flow.bytesOut
+            record.bytesIn = flow.bytesIn
+            record.durationMilliseconds = Int((now &- flow.created) / 1_000_000)
+            state.pending.append(record)
+        }
+    }
+
+    private func allowReply(_ state: inout State, now: UInt64) -> Bool {
+        let second = now / 1_000_000_000
+        if second != state.replySecond {
+            state.replySecond = second
+            state.repliesThisSecond = 0
+        }
+        guard state.repliesThisSecond < limits.repliesPerSecond else { return false }
+        state.repliesThisSecond += 1
+        return true
+    }
+
+    // MARK: - Policy changes
+
+    // Flows the new policy refuses are reset both ways (TCP) or refused from now on, with reason policy_changed.
+    private func endRefusedFlows(_ state: inout State, now: UInt64) -> [[UInt8]] {
+        var toRemote: [[UInt8]] = []
+        var injected: [[UInt8]] = []
+        let gateway4 = gatewayAddress(state, ipv6: false)
+        let gateway6 = gatewayAddress(state, ipv6: true)
+        for (key, flow) in state.flows.flows where flow.fromGuest {
+            guard
+                flow.decision == .allowed || flow.decision == .held
+                    || {
+                        if case .diverted = flow.decision { true } else { false }
+                    }()
+            else { continue }
+            let isHost = key.remote == gateway4 || key.remote == gateway6
+            let stillAllowed: Bool
+            if let name = flow.name, flow.nameSource != .dns || key.remotePort == 443 || key.remotePort == 80 {
+                stillAllowed =
+                    state.policy.allowsName(
+                        name, transport: key.protocolNumber == IPProtocol.udp ? .udp : .tcp, port: key.remotePort)
+                    != nil
+            } else {
+                let names = state.names.names(for: key.remote, at: now)
+                let verdict: CompiledPolicy.Verdict
+                switch key.protocolNumber {
+                case IPProtocol.tcp:
+                    verdict = state.policy.verdict(
+                        to: key.remote, transport: .tcp, port: key.remotePort, isHost: isHost, names: names)
+                case IPProtocol.udp:
+                    verdict = state.policy.verdict(
+                        to: key.remote, transport: .udp, port: key.remotePort, isHost: isHost, names: names)
+                default:
+                    verdict = state.policy.echoVerdict(to: key.remote, isHost: isHost, names: names)
+                }
+                if case .refused = verdict { stillAllowed = false } else { stillAllowed = true }
+            }
+            guard !stillAllowed else { continue }
+            var ended = flow
+            ended.decision = .refused(.policyChanged)
+            state.flows[key] = ended
+            state.refused += 1
+            state.pending.append(connectionRecord(key, ended, decision: .refused, reason: .policyChanged, now: now))
+            if key.protocolNumber == IPProtocol.tcp, let resets = resets(of: key, flow, guardian: state.guardian) {
+                toRemote.append(resets.toRemote)
+                if allowReply(&state, now: now) { injected.append(resets.toGuest) }
+            }
+        }
+        queueToGuest(&state, injected)
+        return toRemote
+    }
+
+    // RSTs at the sequence each side expects (RFC 5961 3), between the guest's MAC and the Mac's.
+    private func resets(of key: FlowKey, _ flow: Flow, guardian: LinkGuard?, macs: (guest: MAC, mac: MAC)? = nil)
+        -> (toGuest: [UInt8], toRemote: [UInt8])?
+    {
+        guard key.protocolNumber == IPProtocol.tcp,
+            let guestMAC = macs?.guest ?? guardian?.guestMAC, let macMAC = macs?.mac ?? guardian?.macMAC
+        else { return nil }
+        let toGuest = ReplyFrames.tcpFrame(
+            source: macMAC, destination: guestMAC, from: key.remote, to: key.guest,
+            ReplyFrames.TCPSegment(
+                sourcePort: key.remotePort, destinationPort: key.guestPort, sequence: flow.remoteNext,
+                acknowledgment: flow.guestNext, flags: [.rst, .ack]))
+        let toRemote = ReplyFrames.tcpFrame(
+            source: guestMAC, destination: macMAC, from: key.guest, to: key.remote,
+            ReplyFrames.TCPSegment(
+                sourcePort: key.guestPort, destinationPort: key.remotePort, sequence: flow.guestNext,
+                acknowledgment: flow.remoteNext, flags: [.rst, .ack]))
+        return (toGuest, toRemote)
+    }
+
+    // MARK: - Upkeep
+
+    private func tick() {
+        let now = clock()
+        let (late, toRemote, port) = state.withLock {
+            state -> ([(DNSForwarder.PendingKey, DNSForwarder.Pending)], [[UInt8]], Port?) in
+            let ended = state.flows.expire(at: now, holdWait: UInt64(TLSHold.wait / .nanoseconds(1)))
+            var toRemote: [[UInt8]] = []
+            var injected: [[UInt8]] = []
+            for (key, flow) in ended where flow.decision == .held {
+                state.refused += 1
+                state.pending.append(connectionRecord(key, flow, decision: .refused, reason: .noServerName, now: now))
+                if let resets = resets(of: key, flow, guardian: state.guardian) {
+                    toRemote.append(resets.toRemote)
+                    if allowReply(&state, now: now) { injected.append(resets.toGuest) }
+                }
+            }
+            queueToGuest(&state, injected)
+            if now / 1_000_000_000 != state.recordSecond {
+                releaseRefusals(&state)
+            }
+            recordEnds(ended.filter { $0.1.decision != .held }, &state, now: now)
+            return (state.forwarder.unanswered(at: now), toRemote, state.port.port)
+        }
+        port?.writeUpstream(toRemote)
+        port?.notifyReadable()
+        let reachesBeyond = state.withLock { $0.network?.mode != .hostOnly }
+        for (key, entry) in late {
+            resolveQuery(
+                entry.query, guest: key.guest, guestPort: key.guestPort, server: entry.server,
+                macs: (entry.guestMAC, entry.serverMAC), reachesBeyond: reachesBeyond)
+        }
+        flush()
+    }
+
+    // Each refusal coalesced in the second, with the count of its repeats.
+    private func releaseRefusals(_ state: inout State) {
+        for (_, held) in state.refusals {
+            var record = held.record
+            record.count = held.count > 1 ? held.count : nil
+            state.pending.append(record)
+        }
+        state.refusals = [:]
+    }
+
+    // Records go out in batches, at most 200 a second; past that, one `suppressed` record counts the rest, at once in
+    // the last batch.
+    private func flush(last: Bool = false) {
+        let now = clock()
+        let batch = state.withLock { state -> [EgressRecord] in
+            let second = now / 1_000_000_000
+            var out: [EgressRecord] = []
+            if second != state.recordSecond {
+                if let record = suppressedRecord(&state) { out.append(record) }
+                state.recordSecond = second
+                state.recordsThisSecond = 0
+            }
+            let room = max(0, limits.recordsPerSecond - state.recordsThisSecond)
+            out += state.pending.prefix(room)
+            state.suppressed += max(0, state.pending.count - room)
+            state.recordsThisSecond += min(room, state.pending.count)
+            state.pending = []
+            if last, let record = suppressedRecord(&state) { out.append(record) }
+            return out
+        }
+        if !batch.isEmpty { continuation.yield(batch) }
+    }
+
+    private func suppressedRecord(_ state: inout State) -> EgressRecord? {
+        guard state.suppressed > 0 else { return nil }
+        var record = EgressRecord(time: .now, machine: machine, type: .suppressed)
+        record.suppressed = state.suppressed
+        state.suppressed = 0
+        return record
+    }
+
+    // MARK: - Helpers
+
+    func send(_ frames: [[UInt8]]) {
+        guard !frames.isEmpty else { return }
+        let port = state.withLock { $0.port.port }
+        port?.writeUpstream(frames)
+        port?.notifyReadable()
+    }
+
+    func queueToGuest(_ state: inout State, _ frames: [[UInt8]]) {
+        for frame in frames where state.toGuest.count < limits.injectedQueue {
+            state.toGuest.append(frame)
+        }
+    }
+
+    func takeToGuest(generation: Int, room: Int) -> [[UInt8]] {
+        state.withLock { state in
+            guard state.generation == generation, !state.toGuest.isEmpty else { return [] }
+            let taken = Array(state.toGuest.prefix(room))
+            state.toGuest.removeFirst(taken.count)
+            return taken
+        }
+    }
+
+    func gatewayAddress(_ state: State, ipv6: Bool) -> HostAddress? {
+        guard let network = state.network else { return nil }
+        if ipv6 { return network.gatewayIPv6.map { .v6(IPv6Bits($0.bytes)) } }
+        return network.gateway.map { .v4($0.value) }
+    }
+
+    private func isEchoRequest(_ icmp: ICMPHeader, ipv6: Bool) -> Bool {
+        ipv6 ? icmp.type == 128 : icmp.type == 8
+    }
+
+    private func track(_ flow: inout Flow, _ ip: IPHeader, fromGuest: Bool) {
+        guard case .tcp(let tcp) = ip.transport else { return }
+        var length = UInt32(ip.payloadLength)
+        if tcp.flags.contains(.syn) { length &+= 1 }
+        if tcp.flags.contains(.fin) { length &+= 1 }
+        let next = tcp.sequence &+ length
+        if fromGuest {
+            if Int32(bitPattern: next &- flow.guestNext) > 0 || flow.guestNext == 0 { flow.guestNext = next }
+            if tcp.flags.contains(.fin) { flow.guestFinished = true }
+        } else {
+            if Int32(bitPattern: next &- flow.remoteNext) > 0 || flow.remoteNext == 0 { flow.remoteNext = next }
+            if tcp.flags.contains(.fin) { flow.remoteFinished = true }
+            if tcp.flags.contains(.syn) { flow.established = true }
+        }
+        if tcp.flags.contains(.rst) { flow.reset = true }
+    }
+
+    static func key(_ ip: IPHeader, fromGuest: Bool) -> FlowKey? {
+        let (local, remote) = fromGuest ? (ip.source, ip.destination) : (ip.destination, ip.source)
+        switch ip.transport {
+        case .tcp(let tcp):
+            return FlowKey(
+                protocolNumber: IPProtocol.tcp, guest: local,
+                guestPort: fromGuest ? tcp.sourcePort : tcp.destinationPort,
+                remote: remote, remotePort: fromGuest ? tcp.destinationPort : tcp.sourcePort)
+        case .udp(let udp):
+            return FlowKey(
+                protocolNumber: IPProtocol.udp, guest: local,
+                guestPort: fromGuest ? udp.sourcePort : udp.destinationPort,
+                remote: remote, remotePort: fromGuest ? udp.destinationPort : udp.sourcePort)
+        case .icmp(let icmp) where [0, 8, 128, 129].contains(icmp.type):
+            return FlowKey(
+                protocolNumber: ip.protocolNumber, guest: local, guestPort: icmp.identifier, remote: remote,
+                remotePort: icmp.identifier)
+        default:
+            return nil
+        }
+    }
+
+    static func transportName(_ number: UInt8, ipv6: Bool) -> String {
+        switch number {
+        case IPProtocol.tcp: "tcp"
+        case IPProtocol.udp: "udp"
+        case IPProtocol.icmp: "icmp"
+        case IPProtocol.icmpv6: "icmpv6"
+        default: "ip \(number)"
+        }
+    }
+
+    static func moved(_ ip: IPHeader, source: HostAddress? = nil, destination: HostAddress? = nil) -> IPHeader {
+        var moved = ip
+        if let source { moved.source = source }
+        if let destination { moved.destination = destination }
+        return moved
+    }
+
+    // The SYN without its data and with its Fast Open option made no-ops.
+    static func withoutFastOpen(_ frame: UnsafeRawBufferPointer, _ ip: IPHeader, _ tcp: TCPHeader) -> [UInt8] {
+        var bytes = Array(frame[0..<ip.payloadOffset])
+        bytes.withUnsafeMutableBytes { buffer in
+            var cursor = ip.transportOffset + 20
+            let end = ip.transportOffset + tcp.headerLength
+            while cursor < end {
+                let kind = buffer[cursor]
+                if kind == 0 { break }
+                if kind == 1 {
+                    cursor += 1
+                    continue
+                }
+                guard cursor + 1 < end else { break }
+                let length = max(Int(buffer[cursor + 1]), 2)
+                if kind == 34 {
+                    for index in cursor..<min(cursor + length, end) { buffer[index] = 1 }
+                }
+                cursor += length
+            }
+            let newTotal = ip.payloadOffset - ip.offset
+            if ip.source.isIPv6 {
+                buffer.store(UInt16(newTotal - 40), at: ip.offset + 4)
+            } else {
+                buffer.store(UInt16(newTotal), at: ip.offset + 2)
+            }
+            var shrunk = ip
+            shrunk.totalLength = newTotal
+            shrunk.payloadLength = 0
+            Checksum.complete(buffer, shrunk)
+        }
+        return bytes
+    }
+}
+
+extension CompiledPolicy.Verdict {
+    var reason: EgressReason {
+        switch self {
+        case .address(let rule): rule == "open" ? .open : .rule
+        case .name: .rule
+        case .refused(let reason): reason
+        }
+    }
+}
+
+extension CompiledPolicy {
+    // ICMP echo goes to an address some rule allows, whatever its ports.
+    func echoVerdict(to address: HostAddress, isHost: Bool, names: [DomainName]) -> Verdict {
+        switch mode {
+        case .open: return .address(rule: "open")
+        case .blocked: return .refused(.blockedMode)
+        case .allowlist: break
+        }
+        for rule in rules {
+            switch rule.source.destination {
+            case .host where isHost: return .address(rule: rule.text)
+            case .addresses where rule.range?.contains(address) == true: return .address(rule: rule.text)
+            case .name(let pattern):
+                if let name = names.first(where: pattern.matches) { return .name(rule: rule.text, name: name) }
+            default: break
+            }
+        }
+        return .refused(.noRule)
+    }
+}

@@ -48,6 +48,11 @@ struct MachineDetailView: View {
                 switch item.shownNetwork {
                 case .off?:
                     LabeledContent("Network", value: String(localized: "No Network"))
+                // Its network access took the network off: until a restart for an allowlist (ADR-0086).
+                case .detached?:
+                    LabeledContent("Network", value: String(localized: "Network Off Until Restart"))
+                case .restricted(.blocked)?:
+                    LabeledContent("Network", value: String(localized: "Network Blocked"))
                 case let network?:
                     Label(String(describing: network), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)

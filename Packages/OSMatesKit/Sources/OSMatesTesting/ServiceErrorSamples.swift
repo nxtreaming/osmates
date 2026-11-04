@@ -178,6 +178,10 @@ public enum ServiceErrorSamples {
                 .exportRefused(.tooLargeForVolume(size: 64 << 30, volume: "USB Stick")),
                 .exportRefused(.noDisk(machine: machine, disk: 3, disks: 2)),
             ]
+        case .invalidEgressRule:
+            [.invalidEgressRule(rule: "*.com", reason: EgressRuleError.wildcardTooWide("*.com").description)]
+        case .noEgressLog: [.noEgressLog(machine: machine)]
+        case .egressAllowlistNeedsSpec: [.egressAllowlistNeedsSpec(machine: machine)]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]

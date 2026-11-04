@@ -64,8 +64,10 @@ extension VirtualMachineRunner {
         networkJoins.lastLossJoin = .now
     }
 
+    // A detached run joins only a restarted osmatesd's new network, and stays detached on it (ADR-0086).
     private func join(because reasons: [NetworkJoin]) async throws {
         guard let machine, !hasLetGo, await machine.isRunning else { return }
+        guard !isEgressDetached || reasons.contains(.daemonRestarted) else { return }
         for case .wake(let network) in reasons {
             let detail = "The network did not come back after the Mac woke (\(network)); joining it again."
             log(detail)
@@ -86,6 +88,7 @@ extension VirtualMachineRunner {
         } else {
             await reportNetworkJoin(detail)
         }
+        guard !isEgressDetached else { return }
         linkChanges()
         startReadinessCheck()
     }

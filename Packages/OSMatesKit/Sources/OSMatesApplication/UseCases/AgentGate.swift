@@ -120,8 +120,17 @@ extension AgentGate: VirtualMachineService {
         return info
     }
 
+    // The one setting an agent changes is the network access, and only to narrow it, with scope network and the lease
+    // (ADR-0086 decision 13).
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
-        throw Self.personOnly("Changing a machine's settings or shares")
+        guard case .egress = change else { throw Self.personOnly("Changing a machine's settings or shares") }
+        let facts = try await lookUp(machine)
+        try await authorize(.egress(facts), facts)
+        return try await supervisor.change(change, of: machine, narrowingOnly: true)
+    }
+
+    public func restartMachine(named name: String) async throws -> VirtualMachineStatus {
+        throw Self.personOnly("Restarting a machine; an agent stops it, then starts it")
     }
 
     public func remountShares(of machine: String) async throws -> ShareMount {
@@ -329,8 +338,17 @@ extension AgentGate: VirtualMachineService {
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         let request = try agents(request)
         let source = try await lookUp(request.source)
+        try await refuseWiderEgress(request)
         try await authorize([.cloneSource(source), .makeMachine(.clone)], [request.source: source])
         return try await supervisor.cloneMachine(request)
+    }
+
+    // An agent's clone is never wider than its source (ADR-0086 decision 13), as a job or at once.
+    private func refuseWiderEgress(_ clone: CloneRequest) async throws {
+        guard let egress = clone.egress,
+            !EgressEdit.replace(egress).narrows(try await supervisor.egressPolicy(of: clone.source))
+        else { return }
+        throw Self.personOnly("Cloning a machine with wider network access than its source's")
     }
 
     // A clone bound to the session is owned by the session's process, which osmatesd knows; an agent names no process
@@ -503,6 +521,9 @@ extension AgentGate: JobService {
             }
         } catch AgentOperationError.personOnly(let what) {
             throw Self.personOnly(what)
+        }
+        if case .cloneMachine(let clone) = request {
+            try await refuseWiderEgress(clone)
         }
         // A diff of a stopped machine starts and stops it, and deletes a throwaway clone then (ADR-0082 point 13).
         if case .workspaceDiff(let name, _) = request, let machine = facts[name] {

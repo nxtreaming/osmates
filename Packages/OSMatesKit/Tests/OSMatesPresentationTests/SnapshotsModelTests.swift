@@ -129,7 +129,8 @@ import Testing
     // ADR-0064: a suspended machine's snapshot clones the memory of its suspension.
     @Test func memoryIsOnForASuspendedMachine() async throws {
         let machine = try await machine()
-        await store.suspend(machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+        await store.suspend(
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct))
 
         let model = try await model(machine)
 

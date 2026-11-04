@@ -2,6 +2,7 @@ import AppKit
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesEgress
 import OSMatesFUSE
 import OSMatesGuestAgent
 import OSMatesHypervisor
@@ -67,7 +68,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Both engines copy running disks in their holds and separate shared ones before the guest runs (ADR-0053),
         // and write their consoles' logs off the guest's threads (ADR-0073).
         let diskImages = APFSDiskImageCopier()
-        let networks = NetworkBinder(coordinator: coordinator)
+        // One filter for the machine's run, which starts with nothing allowed; the runner gives it the spec's policy
+        // before the machine is made (ADR-0086).
+        let egress = EgressFilter(machine: id, resolver: SystemNameResolver())
+        let networks = NetworkBinder(coordinator: coordinator, filter: egress)
         let consoleLogs = FileConsoleLogs()
         #if DEBUG
             // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
@@ -86,8 +90,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try DisplayVideo(file: file, width: width, height: height, limits: limits, frames: frames)
         }
         let virtualization = VirtualizationEngine(
-            bindNetwork: { attachment, lease, system in
-                try await networks.bind(attachment, lease: lease, system: system)
+            bindNetwork: { attachment, lease, system, path in
+                try await networks.bind(attachment, lease: lease, system: system, path: path)
             },
             presentDisplay: { [weak self] view, _, input in self?.present(view, input: input) },
             guestAgent: VirtualizationEngine.GuestAgentEndpoint(
@@ -173,7 +177,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),
             windowsDriverFiles: WindowsDriverFolder(
                 url: resources.appending(path: "WindowsDrivers", directoryHint: .isDirectory)),
-            hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance)
+            hostLocale: SystemHostLocale(), processMemory: SystemProcessMemory(), memoryAllowance: memoryAllowance,
+            egress: egress, egressLog: FileEgressLog())
         activations = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in

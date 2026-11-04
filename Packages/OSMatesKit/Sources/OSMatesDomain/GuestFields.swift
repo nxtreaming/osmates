@@ -30,6 +30,9 @@ public enum GuestFields {
 
     public static let readiness: [GuestPath] = ["clock.drifted.setError"]
 
+    // A refused name came from the guest's query, ClientHello or request (ADR-0086).
+    public static let egress: [GuestPath] = ["lastRefusal.destination"]
+
     // A macOS guest's locale/get (ADR-0125).
     public static let locale: [GuestPath] = [
         "timeZone", "user", "languages.*", "locale", "inputSource", "layout",
@@ -49,7 +52,8 @@ public enum GuestFields {
             "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
             "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
             "rosetta.guest.failed.reason",
-        ] + under("agent.guest", guestInfo) + under("agent.readiness", readiness) + under("agent.locale", locale)
+        ] + under("agent.guest", guestInfo) + under("egress", egress) + under("agent.readiness", readiness)
+        + under("agent.locale", locale)
         + under("configuration", configuration) + under("snapshots.*", snapshot)
 
     public static let event: [GuestPath] = [
@@ -60,6 +64,7 @@ public enum GuestFields {
         "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
         "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
         "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason", "kind.guestRequest.snapshot",
+        "kind.egressBlocked._0.destination",
     ]
 
     // A snapshot a program in the guest took has its name and account from the guest, and the save before such a

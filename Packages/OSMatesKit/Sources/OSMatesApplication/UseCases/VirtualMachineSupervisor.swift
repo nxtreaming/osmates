@@ -60,6 +60,8 @@ public actor VirtualMachineSupervisor {
         var waitsForPlace = false
         // Windows shows its basic display after a fall back the worker recorded in this boot (ADR-0114).
         var displayFellBack = false
+        // Nil while a change or a settling may have reached the worker unanswered (ADR-0086 decision 13).
+        var egressRevision: Int? = 0
         // The Mac's answer when a run with Rosetta started, and the guest's answer since (ADR-0134).
         var rosettaAtStart: RosettaAvailability?
         var rosettaGuest: RosettaGuest?
@@ -327,6 +329,9 @@ public actor VirtualMachineSupervisor {
     private var guestRestarts: [VirtualMachineID: UUID] = [:]
     // osmatesd's answers to programs in the guest, which `answerGuests(with:)` sets.
     private var guestRequests: GuestHostRequests?
+    // The machines' egress logs and their folder, purged once a day (ADR-0086 decision 16).
+    private var egressLogs: (log: any EgressLog, folder: URL)?
+    private var egressPurge: Task<Void, Never>?
 
     static let retainedEvents = 2000
     // Also how long an installation's worker waits for a daemon that takes it back (ADR-0063).
@@ -378,6 +383,52 @@ public actor VirtualMachineSupervisor {
 
     public func answerGuests(with requests: GuestHostRequests) {
         guestRequests = requests
+    }
+
+    // Logs last written 14 days ago go once a day, deleted machines' too, never a running machine's: the first purge
+    // waits for the workers that rejoin a restarted osmatesd, which only then knows what runs.
+    public func keepEgressLogs(_ log: any EgressLog, in folder: URL, every interval: Duration = .seconds(24 * 60 * 60))
+    {
+        egressLogs = (log, folder)
+        egressPurge?.cancel()
+        let grace = timing.rejoinGrace
+        egressPurge = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            while !Task.isCancelled {
+                await self?.purgeEgressLogs()
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    func purgeEgressLogs(now: Date = .now) async {
+        guard let (log, folder) = egressLogs else { return }
+        let running = Set(records.filter { !$0.value.status.state.isFinal }.keys)
+        let cutoff = now.addingTimeInterval(-TimeInterval(EgressLogs.kept / .seconds(1)))
+        _ = try? log.purge(in: folder, writtenBefore: cutoff, keeping: running)
+    }
+
+    // A machine's egress log, by its name or by its identifier once it is gone, as a deleted throwaway run's.
+    private func egressLog(of name: String, limit: Int) async throws -> String {
+        guard let (log, folder) = egressLogs else { throw ServiceError.noEgressLog(machine: name) }
+        let id: VirtualMachineID
+        if let (configuration, record) = try? await lookUp(name), let found = configuration?.id ?? record?.status.id {
+            id = found
+        } else if let parsed = VirtualMachineID(name) {
+            id = parsed
+        } else {
+            throw ServiceError.noSuchMachine(name)
+        }
+        let file = EgressLogs.file(of: id, in: folder)
+        let records: [EgressRecord]
+        do {
+            // A summary line takes 32 bytes at least, so these are enough to fill `limit`.
+            records = try log.tail(of: file, limit: min(10_000, limit / 32 + 1))
+        } catch {
+            throw ServiceError.noEgressLog(machine: name)
+        }
+        guard !records.isEmpty else { throw ServiceError.noEgressLog(machine: name) }
+        return records.map(\.summary).joined(separator: "\n")
     }
 
     // Picks up what a previous daemon left: owners to watch, ephemeral machines whose worker did not rejoin, and
@@ -1309,6 +1360,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
         }
         info.rosetta = rosettaStatus(of: configuration, record, suspension: info.status.suspension)
+        info.egress = await egressStatus(of: configuration, record)
         if let configuration {
             if info.agent?.identity != nil, configuration.firstAgentAnswer == nil {
                 // An answer this osmatesd did not hear, as while it restarted, counts as the first. A setting change
@@ -1498,6 +1550,25 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // The worker applies the change first, so a change it refuses is not recorded either. A machine's changes go one
     // at a time, each checked against what the one before left.
     public func change(_ change: MachineSettingChange, of name: String) async throws -> MachineInfo {
+        try await self.change(change, of: name, narrowingOnly: false)
+    }
+
+    public func restartMachine(named name: String) async throws -> VirtualMachineStatus {
+        try await restart(named: name)
+    }
+
+    // A machine's policy now: the running machine's, else its configuration's.
+    public func egressPolicy(of name: String) async throws -> EgressPolicy {
+        let (configuration, record) = try await lookUp(name)
+        if let record, !record.status.state.isFinal { return record.spec.egressPolicy }
+        guard let configuration else { throw ServiceError.noSuchMachine(name) }
+        return configuration.egressPolicy
+    }
+
+    // `narrowingOnly`: an agent's edit, which may not let out anything the policy now does not.
+    public func change(_ change: MachineSettingChange, of name: String, narrowingOnly: Bool) async throws
+        -> MachineInfo
+    {
         let (configuration, record) = try await lookUp(name)
         guard let id = configuration?.id ?? record?.status.id else {
             if let creation = try await library.creation(named: name) {
@@ -1515,8 +1586,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let turn = Turn(machine: id, kind: .settings)
         await waitForTurn(turn)
         defer { endTurn(turn) }
-        try await apply(change, of: name)
-        return try await info(of: name)
+        // An agent's edit narrows the policy the worker applies, not one a lost answer left behind.
+        if case .egress = change {
+            try await settleUnknownEgress(of: id)
+        }
+        if narrowingOnly, case .egress(let edit) = change, !edit.narrows(try await egressPolicy(of: name)) {
+            throw ServiceError.notPermitted(
+                PermissionDenial(operation: "Widening a machine's network access", reason: .personOnly))
+        }
+        let applied = try await apply(change, of: name)
+        var info = try await info(of: name)
+        if let applied {
+            info.egress?.applied = applied
+        }
+        return info
     }
 
     private struct Turn: Hashable {
@@ -1543,7 +1626,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
-    private func apply(_ change: MachineSettingChange, of name: String) async throws {
+    // How an egress change reached the machine; nil for every other change.
+    @discardableResult
+    private func apply(_ change: MachineSettingChange, of name: String) async throws -> EgressApplied? {
         let (configuration, record) = try await lookUp(name)
         guard configuration != nil || record?.status.state.isFinal == false else {
             throw ServiceError.noSuchMachine(name)
@@ -1573,6 +1658,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as PortForwardError {
             throw ServiceError.invalidForward(error.description)
+        } catch let error as EgressRuleError {
+            throw ServiceError.invalidEgressRule(rule: change.description, reason: error.description)
         } catch {
             throw ServiceError.invalidSpecification(String(describing: error))
         }
@@ -1582,6 +1669,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             case .mute, .microphone: throw ServiceError.soundNotOnThisMachine(SoundError.takenFromSpecFile.description)
             default: break
             }
+        }
+        if case .egress(let edit) = change {
+            return try await applyEgress(edit, current: current, configuration: configuration, record: record)
         }
         if case .share(let share) = change {
             try library.checkShares([share])
@@ -1598,8 +1688,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .whileStopped, .anyTime:
             guard let configuration else {
                 throw ServiceError.invalidSpecification(
-                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, an engine "
-                        + "machine's mute and microphone, and whether it keeps the Mac awake.")
+                    "A machine from a spec file changes only its clipboard, shares, shortcuts, forwards, its network "
+                        + "access, an engine machine's mute and microphone, and whether it keeps the Mac awake.")
             }
             if change.timing == .whileStopped {
                 if isActive(configuration.id) {
@@ -1635,7 +1725,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             default:
                 break
             }
-            return
+            return nil
         }
         // A paused machine's worker takes the change at once, and its guest sees it once it runs (ADR-0046).
         if let record, !record.status.state.isFinal {
@@ -1661,6 +1751,67 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let id = configuration?.id ?? record?.status.id {
             append(.settingsChanged, for: id, name: configuration?.name ?? record?.status.name ?? name)
         }
+        return nil
+    }
+
+    // The worker applies the policy by its run's path, then osmatesd records it (ADR-0086 decision 13). A spec-file
+    // machine on the direct path takes an allowlist only from its spec: it has no restart that would apply it.
+    private func applyEgress(
+        _ edit: EgressEdit, current: VirtualMachineSpec, configuration: MachineConfiguration?, record: Record?
+    ) async throws -> EgressApplied {
+        let policy = edit.applied(to: configuration?.egressPolicy ?? current.egressPolicy)
+        var applied = EgressApplied.atNextStart
+        var path: EgressPath?
+        if let record, !record.status.state.isFinal {
+            let id = record.status.id
+            guard record.status.state == .running || record.status.state == .paused, let control = record.control
+            else { throw ServiceError.workerNotReady(id) }
+            if configuration == nil, policy.mode == .allowlist {
+                let status = try await answered(by: id, call: "the network access", within: timing.quickAnswer) {
+                    try await control.egressStatus()
+                }
+                if status.run != .filtered {
+                    throw ServiceError.egressAllowlistNeedsSpec(machine: record.status.name)
+                }
+            }
+            guard let revision = records[id]?.egressRevision else { throw ServiceError.egressChangedMeanwhile }
+            // Until its answer comes, the change may or may not have reached the worker.
+            records[id]?.egressRevision = nil
+            applied = try await answered(by: id, call: "the network access change", within: timing.quickAnswer) {
+                try await control.applyEgress(policy, over: revision)
+            }
+            records[id]?.egressRevision = revision + 1
+            records[id]?.spec.egress = policy == .open ? nil : policy
+            path = try? await answered(by: id, call: "the network access", within: timing.quickAnswer) {
+                try await control.egressStatus()
+            }.path
+        }
+        if let configuration {
+            try await library.record(.egress(.replace(policy)), for: configuration)
+        }
+        if let id = configuration?.id ?? record?.status.id {
+            let name = configuration?.name ?? record?.status.name ?? current.name
+            append(.settingsChanged, for: id, name: name)
+            append(
+                .egressChanged(EgressChange(mode: policy.mode, path: path, restartNeeded: applied.restartNeeded)),
+                for: id, name: name)
+        }
+        return applied
+    }
+
+    // A running machine's from its worker; a stopped one's from its configuration.
+    private func egressStatus(of configuration: MachineConfiguration?, _ record: Record?) async -> EgressStatus? {
+        if let record, record.status.state == .running || record.status.state == .paused, let control = record.control,
+            let status = try? await answered(
+                by: record.status.id, call: "the network access", within: timing.quickAnswer,
+                {
+                    try await control.egressStatus()
+                })
+        {
+            return status
+        }
+        guard let policy = configuration?.egressPolicy ?? record.map({ $0.spec.egressPolicy }) else { return nil }
+        return EgressStatus(policy: policy)
     }
 
     public func screenshot(of id: VirtualMachineID) async throws -> Screenshot {
@@ -3093,7 +3244,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     as: request.name, isEphemeral: request.isEphemeral, owner: owner, ownedByRun: ownedByRun,
                     clipboard: request.clipboard,
                     shares: request.shares, creator: request.creator,
-                    preset: request.preset, recording: request.recording, muted: request.muted)
+                    preset: request.preset, recording: request.recording, muted: request.muted,
+                    egress: request.egress)
             }
         } else if isActive(source.id) {
             // A running machine's disks are cloned as for a snapshot: once its agent, if it answers, has written the
@@ -3108,6 +3260,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                         owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
                         creator: request.creator,
                         preset: request.preset, recording: request.recording, muted: request.muted,
+                        egress: request.egress,
                         staging: { _ = try await control.snapshot(into: files.url, includingMemory: false) })
                 }
             } catch {
@@ -3121,7 +3274,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     source, files: nil, snapshot: nil, as: request.name, isEphemeral: request.isEphemeral,
                     owner: owner, ownedByRun: ownedByRun, clipboard: request.clipboard, shares: request.shares,
                     creator: request.creator,
-                    preset: request.preset, recording: request.recording, muted: request.muted)
+                    preset: request.preset, recording: request.recording, muted: request.muted,
+                    egress: request.egress)
             }
         }
         if let owner, !ownedByRun {
@@ -3584,8 +3738,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             snapshot.rosetta = includingMemory ? records[machine.id]?.spec.rosetta : nil
             snapshot.frameworkSound = includingMemory ? records[machine.id]?.spec.frameworkSound : nil
             do {
-                snapshot.isCrashConsistent = try await !control.snapshot(
+                let taken = try await control.snapshot(
                     into: library.stagedSnapshot(snapshot, of: machine), includingMemory: includingMemory)
+                // The memory's path, which its revert resumes on, as the worker had it at the save (ADR-0086
+                // decision 3).
+                if includingMemory {
+                    guard let path = taken.networkPath else {
+                        throw ServiceError.snapshotFailed("the worker did not say which network path the memory has")
+                    }
+                    snapshot.networkPath = path
+                }
+                snapshot.isCrashConsistent = !taken.isWhole
             } catch {
                 await library.discardStagedSnapshot(snapshot, of: machine)
                 throw (error as? ServiceError) ?? ServiceError.snapshotFailed(String(describing: error))
@@ -3607,6 +3770,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     snapshot.guestTools = suspension.guestTools
                     snapshot.rosetta = suspension.rosetta
                     snapshot.frameworkSound = suspension.frameworkSound
+                    snapshot.networkPath = suspension.networkPath
                 } else {
                     // A record that cannot be read does not say whether the agent flushed the disks.
                     snapshot.isCrashConsistent = held.suspension?.flushed != true
@@ -3772,6 +3936,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 await resetAnswerInRun(of: reverted)
             }
             spec.rosetta = target.rosetta
+            spec.savedNetworkPath = target.networkPath
             status = try await launch(
                 spec, installation: nil, lock: lock, opensWindow: run?.opensWindow ?? true,
                 savedSound: target.frameworkSound)
@@ -4343,16 +4508,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         guard (1...Self.maximumLog).contains(limit) else {
             throw ServiceError.invalidInput("A log is read in 1 to \(Self.maximumLog) bytes.")
         }
-        let (configuration, record) = try await lookUp(name)
-        guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
         let text: String
         switch source {
+        // A deleted machine's egress log stays readable by its identifier.
+        case .egress:
+            text = try await egressLog(of: name, limit: limit)
         case .console:
+            let (configuration, record) = try await lookUp(name)
             guard let spec = record?.spec ?? configuration.map(library.spec(for:)) else {
                 throw ServiceError.noSuchMachine(name)
             }
             text = library.console(of: spec, last: limit)
         case .worker:
+            let (configuration, record) = try await lookUp(name)
+            guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
             guard isActive(id), let control = record?.control else {
                 throw ServiceError.invalidInput("A worker's log can be read while its machine runs.")
             }
@@ -4360,6 +4529,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await control.workerLog()
             }
         case .events:
+            let (configuration, record) = try await lookUp(name)
+            guard let id = configuration?.id ?? record?.status.id else { throw ServiceError.noSuchMachine(name) }
             text = events.filter { $0.machine == id }
                 .map { "\($0.date.formatted(.iso8601))  \($0.kind)" }.joined(separator: "\n")
         }
@@ -4500,6 +4671,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             records[spec.id]?.control = control
             takeBuiltSound(spec.frameworkSound, of: spec.id)
             await adoptControl(of: assignment)
+            if assignment.installation == nil {
+                await settleEgress(of: spec.id)
+            }
             // A rejoin that found no network to make has none; this one makes it (ADR-0078).
             if record.sharedNetwork == nil, case .vmnet(_, .daemon, _) = record.spec.network {
                 return try await withControl(leaseNetworkKeepingTheMachine(of: record.spec))
@@ -4525,16 +4699,39 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             // The run's window choice, which a revert's start and an update's mark keep.
             records[spec.id] = Record(
                 spec: spec, status: status, control: control, stoppedAt: state.isFinal ? .now : nil,
-                lock: assignment.lock, opensWindow: assignment.opensWindow)
+                lock: assignment.lock, opensWindow: assignment.opensWindow, egressRevision: nil)
             append(.state(state, detail: nil), for: spec.id, name: spec.name)
         }
         await adoptControl(of: assignment)
         if assignment.installation == nil {
             await rejoinedWithoutItsOwner(assignment)
+            await settleEgress(of: spec.id)
         }
         // A network ends with the process that created it (ADR-0008), so a restarted supervisor makes a new one; the
         // machine stays when it cannot, and the next rejoin tries again (ADR-0078).
         return try await withControl(leaseNetworkKeepingTheMachine(of: spec))
+    }
+
+    // A change still on its way can overtake the policy in the rejoin's message (ADR-0086 decision 13).
+    private func settleEgress(of id: VirtualMachineID) async {
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        records[id]?.egressRevision = nil
+        try? await settleUnknownEgress(of: id)
+    }
+
+    private func settleUnknownEgress(of id: VirtualMachineID) async throws {
+        guard let record = records[id], record.egressRevision == nil,
+            record.status.state == .running || record.status.state == .paused, let control = record.control
+        else { return }
+        let settled = try await answered(by: id, call: "the network access", within: timing.quickAnswer) {
+            try await control.settleEgress()
+        }
+        records[id]?.egressRevision = settled.revision
+        records[id]?.spec.egress = settled.policy == .open ? nil : settled.policy
+        guard let machine = await library.machine(id: id), machine.egressPolicy != settled.policy else { return }
+        try await library.record(.egress(.replace(settled.policy)), for: machine)
     }
 
     // A run's clone the person held when its osmatesd ended is kept for them, as its run ended then (ADR-0085 point
@@ -6031,6 +6228,42 @@ extension VirtualMachineSupervisor {
         async throws -> VirtualMachineStatus?
     {
         try refuseUnlessRunningForGuest(machine)
+        return try await restart(machine, by: .guest(answering: answering))
+    }
+
+    // Who asked for a restart: the person, or a program in the guest, which hears the notice and gets its answer before
+    // the stop.
+    public enum Restarter: Sendable {
+        case person
+        case guest(answering: @Sendable () async -> Void)
+    }
+
+    // The person's restart, which applies an allowlist to a run that took its network off for it (ADR-0086 decision
+    // 16). A library machine only: one from a spec file starts again from its file.
+    public func restart(named name: String) async throws -> VirtualMachineStatus {
+        let (configuration, record) = try await lookUp(name)
+        guard let configuration else {
+            if record != nil {
+                throw ServiceError.invalidInput(
+                    "\(name) runs from a spec file, which OSMates does not restart: stop it and start it again from its "
+                        + "file.")
+            }
+            throw ServiceError.noSuchMachine(name)
+        }
+        try refuseWhileBusy(configuration.id, name: configuration.name)
+        try refuseDuringWorkspaceWork(configuration)
+        guard isActive(configuration.id), let state = records[configuration.id]?.status.state,
+            state == .running || state == .paused
+        else { throw ServiceError.machineNotRunning(configuration.name) }
+        guard let status = try await restart(configuration, by: .person) else {
+            throw ServiceError.invalidInput("\(configuration.name)'s restart gave way to another request.")
+        }
+        return status
+    }
+
+    private func restart(_ machine: MachineConfiguration, by restarter: Restarter) async throws
+        -> VirtualMachineStatus?
+    {
         try await gate.allowLaunch()
         guard let record = records[machine.id] else { throw ServiceError.unknownMachine(machine.id) }
         let token = UUID()
@@ -6045,12 +6278,14 @@ extension VirtualMachineSupervisor {
                 if machine.operatingSystem == .macOS { releasePlace(of: machine.id) }
             }
         }
-        await changeGuestNotice(of: machine.id) { $0.restarted(at: .now) }
-        // A start, stop, suspend, revert or delete meanwhile cancels the restart, before its answer or after it.
-        guard guestRestarts[machine.id] == token else {
-            throw ServiceError.invalidInput(GuestHostWords.restartGaveWay(machine.name))
+        if case .guest(let answering) = restarter {
+            await changeGuestNotice(of: machine.id) { $0.restarted(at: .now) }
+            // A start, stop, suspend, revert or delete meanwhile cancels the restart, before its answer or after it.
+            guard guestRestarts[machine.id] == token else {
+                throw ServiceError.invalidInput(GuestHostWords.restartGaveWay(machine.name))
+            }
+            await answering()
         }
-        await answering()
         guard guestRestarts[machine.id] == token else { return nil }
         try await requestStop(machine.id)
         while guestRestarts[machine.id] == token {

@@ -217,6 +217,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case importRefused(ImportProblem)
     // A disk that is not exported (ADR-0147 point 8).
     case exportRefused(DiskExportProblem)
+    // An egress rule that does not parse, a log by an identifier with none, and an allowlist for a spec-file machine
+    // that runs on the direct path, which only its spec file can give it (ADR-0086).
+    case invalidEgressRule(rule: String, reason: String)
+    case noEgressLog(machine: String)
+    case egressAllowlistNeedsSpec(machine: String)
     // A request's own problem that osmatesd found, with its field (ADR-0130 point 6).
     case machineRequestRefused(MachineRequestProblem)
 }
@@ -277,6 +282,9 @@ extension ServiceError {
 
     public static let displayChangedSize = ServiceError.controlFailed(
         "The display changed size while its elements were read; read them again.")
+
+    public static let egressChangedMeanwhile = ServiceError.controlFailed(
+        "The machine's network access changed while the change was on its way; make the change again.")
 }
 
 // What the guest said stays a guest piece of the explanation, so each surface marks it its way (ADR-0102).
@@ -619,6 +627,23 @@ extension ServiceError: CustomStringConvertible {
             problem.explanation
         case .exportRefused(let problem):
             problem.explanation
+        case .invalidEgressRule(let rule, let reason):
+            Explanation(
+                problem: "\(rule) is not an egress rule: \(reason).",
+                suggestion: "Write it as [tcp |udp ]destination[:ports], as example.com or tcp host:8080.",
+                kind: .wrongInput)
+        case .noEgressLog(let machine):
+            Explanation(
+                problem: "\(machine) has no egress log: OSMates keeps one only while a machine's network access is "
+                    + "limited.",
+                kind: .wrongInput)
+        case .egressAllowlistNeedsSpec(let machine):
+            Explanation(
+                problem: "\(machine) runs from a spec file outside OSMates' filter, and an allowlist takes a restart "
+                    + "that only its spec file can give it.",
+                suggestion:
+                    "Put egress in its spec file and start \(machine) again to limit it to allowed destinations.",
+                kind: .wrongInput)
         case .machineRequestRefused(let problem):
             Explanation(problem: problem.description, kind: .wrongInput)
         case .mediaUnreadable(let reason):

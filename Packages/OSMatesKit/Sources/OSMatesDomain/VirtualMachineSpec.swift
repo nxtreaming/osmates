@@ -59,6 +59,13 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // What a run on Virtualization.framework plays and records: osmatesd writes it at each launch, and it holds for the
     // run (ADR-0144).
     public var frameworkSound: FrameworkSound?
+    // The machine's egress policy; a spec file may leave it out, which is open (ADR-0086).
+    public var egress: EgressPolicy?
+    // Where the worker appends the egress log of a run that limits its network; nil keeps none.
+    public var egressLog: URL?
+    // The path the snapshot's memory it resumes from was saved on, from the snapshot's record, without which the
+    // memory is not restored; a suspension's record says its own.
+    public var savedNetworkPath: SavedNetworkPath?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -89,7 +96,10 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         basicDisplay: Bool? = nil,
         windowsDriverPass: WindowsDriverPass? = nil,
         rosetta: Bool? = nil,
-        frameworkSound: FrameworkSound? = nil
+        frameworkSound: FrameworkSound? = nil,
+        egress: EgressPolicy? = nil,
+        egressLog: URL? = nil,
+        savedNetworkPath: SavedNetworkPath? = nil
     ) {
         self.id = id
         self.name = name
@@ -120,6 +130,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.windowsDriverPass = windowsDriverPass
         self.rosetta = rosetta
         self.frameworkSound = frameworkSound
+        self.egress = egress
+        self.egressLog = egressLog
+        self.savedNetworkPath = savedNetworkPath
     }
 
     public func validate() throws {
@@ -267,6 +280,15 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         case .suspension: suspension.map { SuspensionFiles(url: $0).savedState }
         case nil: nil
         }
+    }
+
+    public var egressPolicy: EgressPolicy {
+        egress ?? .open
+    }
+
+    // The path a run of this spec takes as it begins from its disk.
+    public var egressPathAtStart: EgressPath {
+        EgressPath.atStart(engine: boot.engine, policy: egressPolicy)
     }
 
     // A macOS boot runs macOS whether the spec names it or not, which the keyboard and the window's menus go by.

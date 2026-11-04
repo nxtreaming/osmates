@@ -25,9 +25,10 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         public var state: VirtualMachineState
         public var worker: Int32
         public var sharedNetwork: NetworkLease?
-        // The display and the run's sound of the worker's assignment.
+        // The display, the run's sound and the policy it applied, of the worker's assignment.
         public var display: DisplaySpec?
         public var frameworkSound: FrameworkSound?
+        public var egress: EgressPolicy?
         public var installation: MachineAssignment.Installation?
         // The agent's lease the worker showed (ADR-0077), and whether its clone is kept for the person (ADR-0085).
         public var control: MachineLease?
@@ -158,7 +159,7 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
                 Rejoin(
                     state: state, worker: worker, sharedNetwork: assignment.sharedNetwork,
                     display: assignment.spec.display, frameworkSound: assignment.spec.frameworkSound,
-                    installation: assignment.installation,
+                    egress: assignment.spec.egress, installation: assignment.installation,
                     control: assignment.control, keptForThePerson: assignment.keptForThePerson))
         }
         while holdsRejoins {

@@ -47,7 +47,7 @@ extension VirtualMachineRunnerDisplayTests {
         machine.emit(.resumed)
         try await eventually { coordinator.reportedStates.last == .running }
         #expect(try await runner.resizeDisplay(DisplaySpec(width: 1600, height: 1000)).outcome == .shown)
-        _ = try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+        _ = try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
 
         let result = try await runner.resizeDisplay(DisplaySpec(width: 1280, height: 800))
 

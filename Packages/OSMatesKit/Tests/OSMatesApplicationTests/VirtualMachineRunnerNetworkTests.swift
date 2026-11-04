@@ -233,7 +233,7 @@ import Testing
         try await eventually { machine.guest.networkChecks.count == 1 }
         machine.holdSnapshots()
         let snapshot = Task {
-            try await runner.snapshot(into: FileManager.default.temporaryDirectory, includingMemory: false)
+            try await runner.snapshot(into: FileManager.default.temporaryDirectory, includingMemory: false).isWhole
         }
         try await eventually { machine.snapshots.count == 1 }
         // Past the request's limit of heartbeatTimeout and probeTimeout.
@@ -296,6 +296,7 @@ import Testing
     @Test func aRestoredGuestIsCheckedAgainUntilItsLinkReturns() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let (_, machine, run, coordinator) = try await running(spec) { $0.probeOutcome = .timedOut }
         try await eventually { machine.guest.networkChecks.count >= 3 }
         #expect(networks(coordinator).isEmpty)
@@ -308,6 +309,7 @@ import Testing
     @Test func aRestoredGuestStillIsolatedAfterTheAddressWindowIsRecorded() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         let (_, machine, run, coordinator) = try await running(spec, addressWithin: .seconds(3)) {
             $0.probeOutcome = .timedOut
         }

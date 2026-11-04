@@ -89,7 +89,7 @@ import Testing
     @Test func hardwareIsNotEditableWhileSuspended() async throws {
         let machine = try await machine()
         await store.suspend(
-            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct))
 
         let model = try await model(machine)
 
@@ -503,14 +503,16 @@ import Testing
     @Test func aSuspensionWithRosettaOnAMacWithoutItStartsOnlyFromItsDisk() async throws {
         let machine = try await machine()
         _ = try await supervisor.change(.rosetta(true), of: machine.name)
-        var saved = Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+        var saved = Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true, networkPath: .direct)
         saved.rosetta = true
         await store.suspend(machine.id, saved)
         rosettaAvailability.withLock { $0 = .notInstalled }
         let model = try await model(machine)
         #expect(model.rosettaNote == .savedMemoryNeedsIt(.notInstalled))
 
-        await store.suspend(machine.id, Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true))
+        await store.suspend(
+            machine.id,
+            Suspension(savedAt: .now, hostBuild: "26A434", bytes: 3 << 30, flushed: true, networkPath: .direct))
         #expect(await model.load() && model.rosettaNote == .notInstalled)
     }
 

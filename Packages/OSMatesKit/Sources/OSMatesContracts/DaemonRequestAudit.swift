@@ -18,7 +18,8 @@ extension DaemonRequest {
         switch self {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
-            .startMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot, .editSnapshot,
+            .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
+            .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
             .change
@@ -91,7 +92,8 @@ extension DaemonRequest {
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
             .resizeDisplay(let name, _, _, _), .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
-            .startMachine(let name, _), .deleteMachine(let name), .createSnapshot(let name, _, _),
+            .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
+            .createSnapshot(let name, _, _),
             .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _),
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
@@ -173,7 +175,8 @@ extension DaemonRequest {
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
             .writePreparationDisc, .offeredChecksum,
-            .storageEstimate, .deleteMachine, .listSnapshots, .resourceLimits, .events, .job, .jobOutput, .listJobs,
+            .storageEstimate, .deleteMachine, .restartMachine, .listSnapshots, .resourceLimits, .events, .job,
+            .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
             .openAgentSession,
             .machineAccess, .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions,

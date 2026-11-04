@@ -153,7 +153,7 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         case .resizeDisplay(let display):
             return .displayResize(try await control.resizeDisplay(display))
         case .snapshot(let directory, let includingMemory):
-            return .snapshot(isWhole: try await control.snapshot(into: directory, includingMemory: includingMemory))
+            return .snapshot(try await control.snapshot(into: directory, includingMemory: includingMemory))
         case .guest(let request):
             return .guest(try await control.guest(request))
         case .waitForAgent(let wait):
@@ -165,6 +165,12 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         case .apply(let change):
             try await control.apply(change)
             return .done
+        case .applyEgress(let policy, let revision):
+            return .egressApplied(try await control.applyEgress(policy, over: revision))
+        case .settleEgress:
+            return .egressSettled(try await control.settleEgress())
+        case .egressStatus:
+            return .egressStatus(try await control.egressStatus())
         case .clipboardStatus:
             return .clipboardStatus(try await control.clipboardStatus())
         case .soundStatus:

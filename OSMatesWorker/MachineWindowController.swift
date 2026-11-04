@@ -644,6 +644,47 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // osmatesd stops the machine and starts it again with its window; this worker ends with the stop (ADR-0086).
+    @objc func restartMachine(_ sender: Any?) {
+        run(failure: String(localized: "\(model.spec.name) could not restart")) {
+            try await $0.restart()
+        }
+    }
+
+    // A run on the direct path asks before an allowlist takes its network off (ADR-0086 decision 6).
+    @objc func chooseNetworkAccess(_ sender: NSMenuItem) {
+        guard let mode = (sender.representedObject as? String).flatMap(EgressMode.init(rawValue:)),
+            mode != model.egress?.policy.mode
+        else { return }
+        let model = model
+        let failure = String(localized: "\(model.spec.name)’s network access did not change")
+        guard model.asksBeforeLimiting(to: mode), machineWindow.attachedSheet == nil else {
+            run(failure: failure) { _ = try await $0.setEgress(.mode(mode)) }
+            return
+        }
+        RestartQuestion.ask(machine: model.spec.name, on: machineWindow) { [weak self] answer in
+            switch answer {
+            case .restart:
+                self?.run(failure: failure) {
+                    _ = try await $0.setEgress(.mode(mode))
+                    try await $0.restart()
+                }
+            case .later:
+                self?.run(failure: failure) { _ = try await $0.setEgress(.mode(mode)) }
+            case .cancel:
+                break
+            }
+        }
+    }
+
+    @objc func editAllowedDestinations(_ sender: Any?) {
+        openLink(AppLink(machine: model.spec.id, destination: .settings(pane: .network)))
+    }
+
+    @objc func showNetworkActivity(_ sender: Any?) {
+        NetworkActivityWindow.show(for: model)
+    }
+
     // An uncommon action that loses the guest's unsaved work, so it asks first: Return does not confirm it, and Escape
     // cancels it.
     @objc func forceStopMachine(_ sender: Any?) {
@@ -822,6 +863,16 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return commands.canShutDown
         case #selector(forceStopMachine(_:)):
             return commands.canForceStop
+        case #selector(restartMachine(_:)):
+            return commands.canRestart
+        case #selector(chooseNetworkAccess(_:)):
+            let mode = model.egress?.policy.mode ?? model.spec.egressPolicy.mode
+            menuItem?.state = mode.rawValue == menuItem?.representedObject as? String ? .on : .off
+            return model.hasLibraryWindows || model.report.state == .running || model.report.state == .paused
+        case #selector(editAllowedDestinations(_:)):
+            return model.hasLibraryWindows
+        case #selector(showNetworkActivity(_:)):
+            return true
         case #selector(takeSnapshot(_:)):
             return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
         case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)), #selector(showAgentActivity(_:)),

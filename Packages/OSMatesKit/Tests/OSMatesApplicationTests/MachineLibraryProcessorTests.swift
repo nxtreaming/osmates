@@ -56,7 +56,8 @@ extension MachineLibraryTests {
     // Its saved guest saw the processor it was saved with.
     @Test func aMemoryRevertBringsTheProcessorBack() async throws {
         let machine = try await windowsMachine()
-        let snapshot = SnapshotRecord(name: "warm", includesMemory: true, hardware: machine.hardware)
+        let snapshot = SnapshotRecord(
+            name: "warm", includesMemory: true, hardware: machine.hardware, networkPath: .direct)
         _ = try await library.record(.processorName("Renamed CPU"), for: machine)
 
         let reverted = try await library.revert(try await stored(machine), to: snapshot)

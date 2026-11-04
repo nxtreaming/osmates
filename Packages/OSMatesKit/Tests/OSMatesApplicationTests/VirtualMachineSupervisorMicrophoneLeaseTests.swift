@@ -84,7 +84,7 @@ extension VirtualMachineSupervisorLeaseTests {
             mac.id,
             Suspension(
                 savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true,
-                frameworkSound: FrameworkSound(plays: false, records: true)))
+                frameworkSound: FrameworkSound(plays: false, records: true), networkPath: .direct))
 
         await #expect(throws: ServiceError.controlRefusedForMicrophone(machine: "mac")) {
             try await supervisor.takeControl(of: mac.id, for: holder())
@@ -94,7 +94,7 @@ extension VirtualMachineSupervisorLeaseTests {
             mac.id,
             Suspension(
                 savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true,
-                frameworkSound: FrameworkSound(plays: true, records: false)))
+                frameworkSound: FrameworkSound(plays: true, records: false), networkPath: .direct))
         _ = try await supervisor.takeControl(of: mac.id, for: holder(), takingSnapshot: false)
     }
 
@@ -129,7 +129,8 @@ extension VirtualMachineSupervisorLeaseTests {
     // the run refuses them until it stops (ADR-0144 point 8).
     @Test func aLeaseIsRefusedWhileARevertRestoresRecordingMemory() async throws {
         let mac = try await mac(in: world, sound: .quiet)
-        var warm = SnapshotRecord(name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac.hardware)
+        var warm = SnapshotRecord(
+            name: "warm", includesMemory: true, hostBuild: "26A434", hardware: mac.hardware, networkPath: .direct)
         warm.frameworkSound = FrameworkSound(plays: true, records: true, source: true)
         try await world.store.commitSnapshot(warm, screen: nil, of: mac.id)
         await world.store.holdReverts()

@@ -63,7 +63,8 @@ extension MachineSettingsModelTests {
         await store.suspend(
             machine.id,
             Suspension(
-                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 1 << 30, flushed: true)
+                savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 1 << 30, flushed: true,
+                networkPath: .direct)
         )
         #expect(try await model(machine).storage.availability == .suspended)
     }

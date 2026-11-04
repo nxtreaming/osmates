@@ -342,7 +342,8 @@ import Testing
     @Test func resumesFromItsSuspensionAndDeletesItBeforeTheGuestRuns() async throws {
         var spec = spec
         spec.savedState = .suspension
-        suspensions.place(place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true))
+        suspensions.place(
+            place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .direct))
         let (runner, machine, run, coordinator) = try await running(spec)
 
         #expect(machine.restoredFrom == place.url)
@@ -357,7 +358,8 @@ import Testing
     @Test func doesNotRunAMachineWhoseSuspensionCannotBeDeleted() async throws {
         var spec = spec
         spec.savedState = .suspension
-        suspensions.place(place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true))
+        suspensions.place(
+            place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .direct))
         suspensions.discardFailure = TestFailure()
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
 
@@ -370,7 +372,7 @@ import Testing
     @Test func keepsASuspensionWhoseMemoryDoesNotLoad() async throws {
         var spec = spec
         spec.savedState = .suspension
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .direct)
         suspensions.place(place, holds: suspension)
         engine.restoreFailure = MachineRestoreFailure.notRestored("the processor differs")
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
@@ -387,7 +389,7 @@ import Testing
     }
 
     @Test func refusesAColdStartOverASuspension() async throws {
-        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true)
+        let suspension = Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .direct)
         suspensions.place(place, holds: suspension)
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
 
@@ -740,7 +742,7 @@ import Testing
         stoppingMachine.runWhileHeld()
         stoppingMachine.holdSnapshots()
         let snapshot = Task {
-            try await stopping.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+            try await stopping.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
         }
         try await eventually { stoppingMachine.snapshots.count == 1 }
         let shutdown = Task { await stopping.shutDown(timeout: .milliseconds(300)) }

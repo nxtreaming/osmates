@@ -121,6 +121,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The worker's footprint stayed over its budget, or came back within it (ADR-0149).
         case memoryOverBudget(MachineMemory)
         case memoryWithinBudget(MachineMemory)
+        // A flow or name the machine's filter refused, coalesced, and a change of its policy (ADR-0086).
+        case egressBlocked(EgressBlock)
+        case egressChanged(EgressChange)
     }
 
     public var sequence: UInt64
@@ -180,6 +183,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .rosettaNotRegistered(let reason): "the guest did not set up Rosetta: \(guest: reason)"
         case .guestRequest(let action, let snapshot?, let outcome):
             "a program in the guest asked to \(host: action) \(guest: snapshot): \(host: outcome)"
+        case .egressBlocked(let block): block.text
         default: HostText(host: description)
         }
     }
@@ -276,6 +280,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             byGuest
                 ? "the guest runs x86_64 Linux programs through its own entry for Rosetta"
                 : "the guest runs x86_64 Linux programs through Rosetta"
+        case .egressBlocked(let block): block.description
+        case .egressChanged(let change): change.description
         }
     }
 }
@@ -322,6 +328,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var guestRequests: Bool?
     // The worker's, while the machine runs or is paused (ADR-0149).
     public var memory: MachineMemory?
+    // Its policy, and while it runs its network's path and what its filter counted (ADR-0086).
+    public var egress: EgressStatus?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -330,7 +338,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         access: MachineAccess? = nil, control: MachineLease? = nil, activity: MachineActivity? = nil,
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
         space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil,
-        dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil
+        dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil, egress: EgressStatus? = nil
     ) {
         self.dataDisks = dataDisks
         self.status = status
@@ -353,6 +361,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.basicDisplay = basicDisplay
         self.rosetta = rosetta
         self.memory = memory
+        self.egress = egress
     }
 
     // The latest snapshot of an agent's session, which Undo Agent Session reverts to.
@@ -410,6 +419,8 @@ public enum MachineLogSource: String, Codable, Hashable, Sendable, CaseIterable 
     case worker
     // The machine's events.
     case events
+    // What its filter decided while its network access was limited, by name or identifier (ADR-0086).
+    case egress
 }
 
 extension VirtualMachineEvent.Kind {
@@ -458,6 +469,21 @@ extension VirtualMachineEvent.Kind {
             )
         case .guestRequestsRefused(let count): ("guestRequestsRefused", ["count": AuditValue(count)])
         case .guestRequestsLimited(let count): ("guestRequestsLimited", ["count": AuditValue(count)])
+        case .egressBlocked(let block):
+            (
+                "egressBlocked",
+                [
+                    "destination": AuditValue(block.destination), "reason": AuditValue(block.reason.rawValue),
+                    "count": AuditValue(block.count),
+                ].merging(block.port.map { ["port": AuditValue(Int($0))] } ?? [:]) { _, new in new }
+            )
+        case .egressChanged(let change):
+            (
+                "egressChanged",
+                ["mode": AuditValue(change.mode.rawValue), "restartNeeded": AuditValue(change.restartNeeded)].merging(
+                    change.path.map { ["path": AuditValue($0.rawValue)] } ?? [:]
+                ) { _, new in new }
+            )
         case .controlStarted(let holder): ("controlStarted", ["holder": AuditValue(holder)])
         case .controlPaused(let holder): ("controlPaused", ["holder": AuditValue(holder)])
         case .controlResumed(let holder): ("controlResumed", ["holder": AuditValue(holder)])
@@ -519,6 +545,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case windowsDriversInstalling, windowsDriversInstalled, windowsDriversNotInstalled, rosettaUnavailable
         case rosettaRegistered, rosettaNotRegistered, guestRequest, guestRequestsRefused, guestRequestsLimited
         case memoryOverBudget, memoryWithinBudget
+        case egressBlocked, egressChanged
     }
 
     public var encodedCase: EncodedCase {
@@ -595,6 +622,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .guestRequestsLimited: .guestRequestsLimited
         case .memoryOverBudget: .memoryOverBudget
         case .memoryWithinBudget: .memoryWithinBudget
+        case .egressBlocked: .egressBlocked
+        case .egressChanged: .egressChanged
         }
     }
 }

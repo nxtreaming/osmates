@@ -130,7 +130,8 @@ import Testing
 
     @Test func startFromDiskDiscardsTheSavedMemoryThenStarts() async throws {
         let (model, mac3, _) = try await stoppedWindow(twoRun: false)
-        await store.suspend(mac3.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true))
+        await store.suspend(
+            mac3.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 1 << 30, flushed: true, networkPath: .direct))
 
         let start = Task { try await model.perform(.startFromDisk(machine: "mac3"), forThePerson: true) }
         try await until { launches(of: mac3) == 2 }

@@ -389,6 +389,7 @@ struct NetworkPane: View {
                 }
             }
             .disabled(!model.isHardwareEditable)
+            NetworkAccessSection(model: model)
             Section {
                 if let address = model.configuration?.network?.macAddress {
                     LabeledContent("MAC Address") {

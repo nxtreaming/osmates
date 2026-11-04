@@ -44,7 +44,8 @@ extension VirtualMachineToolbox {
     {
         var content: [MCPToolResult.Content] = []
         var fields: [String: JSONValue] = [
-            "clone": .string(run.clone), "copied_out": try JSONValue(encoding: run.copiedOut),
+            "clone": .string(run.clone), "machine": .string(run.machine.description),
+            "copied_out": try JSONValue(encoding: run.copiedOut),
         ]
         if let readiness = run.readiness {
             if let warning = readiness.warning {
@@ -67,7 +68,8 @@ extension VirtualMachineToolbox {
             fields["workspace"] = Self.workspaceFields(diff, report: report.json, patch: patch)
         }
         let copies = run.copiedOut.map { "Copied \($0.bytes) bytes to \($0.destination). \($0.verification)" }
-        content.append(.text((["Ran in clone \(run.clone), which is deleted."] + copies).joined(separator: "\n")))
+        let ran = "Ran in clone \(run.clone) (\(run.machine)), which is deleted."
+        content.append(.text(([ran] + copies).joined(separator: "\n")))
         return MCPToolResult(content: content, structuredContent: process.structuredContent?.merging(.object(fields)))
     }
 

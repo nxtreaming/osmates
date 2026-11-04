@@ -327,6 +327,8 @@ public struct FileCopy: Codable, Hashable, Sendable {
 
 public struct RunResult: Codable, Hashable, Sendable {
     public var clone: String
+    // The clone's identifier, by which its egress log is read once it is gone (ADR-0086).
+    public var machine: VirtualMachineID
     public var exit: GuestProcessState
     public var copiedOut: [TransferResult]
     // The clone's network and clock when the command started; the run goes on whatever they are (ADR-0078).
@@ -334,10 +336,11 @@ public struct RunResult: Codable, Hashable, Sendable {
     public var workspace: WorkspaceDiffResult?
 
     public init(
-        clone: String, exit: GuestProcessState, copiedOut: [TransferResult], readiness: GuestReadiness? = nil,
-        workspace: WorkspaceDiffResult? = nil
+        clone: String, machine: VirtualMachineID, exit: GuestProcessState, copiedOut: [TransferResult],
+        readiness: GuestReadiness? = nil, workspace: WorkspaceDiffResult? = nil
     ) {
         self.clone = clone
+        self.machine = machine
         self.exit = exit
         self.copiedOut = copiedOut
         self.readiness = readiness

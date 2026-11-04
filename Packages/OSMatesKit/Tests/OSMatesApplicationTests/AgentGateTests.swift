@@ -925,7 +925,7 @@ extension AgentGateTests {
         let machine = try await world.machine()
         try await world.grant([.input, .guestFiles], on: .machine("dev"))
         await world.store.suspend(
-            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true))
+            machine.id, Suspension(savedAt: .now, hostBuild: nil, bytes: 2 << 30, flushed: true, networkPath: .direct))
         let gate = world.gate(try await world.session())
 
         await #expect(throws: ServiceError.machineSuspended("dev")) {

@@ -74,6 +74,9 @@
     "%@ could not pause" : {
 
     },
+    "%@ could not restart" : {
+
+    },
     "%@ could not resume" : {
 
     },
@@ -404,6 +407,16 @@
         }
       }
     },
+    "%@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %@; restarting from inside %@ does not apply it. Programs in %@ quit as it shuts down. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %2$@; restarting from inside %3$@ does not apply it. Programs in %4$@ quit as it shuts down. %5$@"
+          }
+        }
+      }
+    },
     "%lld agents ask for permission…" : {
 
     },
@@ -465,7 +478,28 @@
     "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
     },
+    "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
+
+    },
+    "Add Destination" : {
+
+    },
+    "Allowed Destinations Only" : {
+
+    },
+    "Blocked" : {
+
+    },
     "cloud-init applies it at the first boot with OSMates' account and agent, before the desktop is installed; where both set a value, yours wins." : {
+
+    },
+    "Destination" : {
+
+    },
+    "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
+
+    },
+    "GitHub" : {
 
     },
     "In Use" : {
@@ -484,6 +518,18 @@
 
     },
     "Last sent" : {
+
+    },
+    "Model APIs" : {
+
+    },
+    "Network Access" : {
+
+    },
+    "Network Blocked" : {
+
+    },
+    "Network Off Until Restart" : {
 
     },
     "Muted, and hears the Mac’s microphone until the machine stops" : {
@@ -519,6 +565,12 @@
     "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
 
     },
+    "Package registries" : {
+
+    },
+    "Ports" : {
+
+    },
     "OSMates' Process" : {
 
     },
@@ -534,10 +586,28 @@
     "Profile" : {
 
     },
+    "Protocol" : {
+
+    },
+    "Remove Destination" : {
+
+    },
     "Reports appear here before and after OSMates sends them." : {
 
     },
     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn't sent." : {
+
+    },
+    "Restart" : {
+
+    },
+    "Restart %@" : {
+
+    },
+    "Restart Later" : {
+
+    },
+    "Restart “%@” to limit its network?" : {
 
     },
     "Send crash reports" : {
@@ -555,6 +625,9 @@
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for `osmates ssh %@`." : {
 
     },
+    "TCP and UDP" : {
+
+    },
     "The agent's profile did not change" : {
 
     },
@@ -568,6 +641,9 @@
 
     },
     "This build doesn't send reports." : {
+
+    },
+    "This Mac" : {
 
     },
     "This Run" : {

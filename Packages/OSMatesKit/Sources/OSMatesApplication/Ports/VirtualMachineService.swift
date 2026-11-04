@@ -80,6 +80,9 @@ public protocol VirtualMachineService: Sendable {
     ) async throws -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
+    // Stop, then start with the run's window and network choice: the person's, which applies a policy that waits for
+    // it; an agent stops and starts the machine instead (ADR-0086 decision 5).
+    func restartMachine(named name: String) async throws -> VirtualMachineStatus
     // Deletes a machine, or a creation, which stops first.
     func deleteMachine(named name: String) async throws
     // The person's setting: every machine bundle goes into Time Machine backups, or none does (ADR-0124).

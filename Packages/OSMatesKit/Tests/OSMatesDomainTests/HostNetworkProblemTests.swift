@@ -146,7 +146,7 @@ import Testing
         let snapshot = SnapshotRecord(
             name: "off", includesMemory: true,
             hardware: MachineHardware(cpuCount: 2, memorySize: 4 << 30, diskSize: 32 << 30, display: nil),
-            withoutNetwork: true)
+            withoutNetwork: true, networkPath: .direct)
         #expect(try SnapshotRecord.decode(snapshot.encoded()) == snapshot)
     }
 

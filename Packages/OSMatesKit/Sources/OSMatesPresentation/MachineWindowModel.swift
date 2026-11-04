@@ -55,12 +55,44 @@ public final class MachineWindowModel {
     public enum NetworkNotice: Hashable, Sendable {
         case noInternet
         case off
+        // Its network access took its attachment off: until a restart by OSMates for an allowlist (ADR-0086).
+        case offUntilRestart
+        case blocked
     }
 
     public var networkNotice: NetworkNotice? {
         guard report.state == .running, let network = report.network else { return nil }
-        if network == .off { return .off }
-        return network.warns ? .noInternet : nil
+        switch network {
+        case .off: return .off
+        case .detached: return .offUntilRestart
+        case .restricted(.blocked): return .blocked
+        default: return network.warns ? .noInternet : nil
+        }
+    }
+
+    // The run's path and what its policy did to it, which the Network Access menu and the subtitle follow.
+    public var egress: EgressStatus? {
+        report.egress
+    }
+
+    // Choosing Allowed Destinations Only for a run on the direct path takes its network off until OSMates restarts it,
+    // which the person is asked about first (ADR-0086 decision 6).
+    public func asksBeforeLimiting(to mode: EgressMode) -> Bool {
+        mode == .allowlist && report.egress?.run == .direct && spec.boot.engine == .virtualization
+            && (report.state == .running || report.state == .paused)
+    }
+
+    public func setEgress(_ edit: EgressEdit) async throws -> EgressStatus? {
+        try await service.change(.egress(edit), of: spec.id.description).egress
+    }
+
+    public func restart() async throws {
+        _ = try await service.restartMachine(named: spec.id.description)
+    }
+
+    // The run's recent decisions, oldest first, for Network Activity.
+    public func egressActivity() async -> [EgressRecord] {
+        await runner.egressActivity()
     }
 
     // The spec's until the runner's first report says (ADR-0054).

@@ -211,6 +211,9 @@ extension VirtualMachineToolbox {
         if let rosetta = info.rosetta.flatMap(describe) {
             lines.append(rosetta)
         }
+        if let egress = info.egress {
+            lines += describe(egress, machine: info.status.name, restart: namesMacDevices ? .commandLine : .agent)
+        }
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
@@ -696,6 +699,121 @@ extension VirtualMachineToolbox {
             structuredContent: ["forwards": try JSONValue(encoding: statuses)])
     }
 
+    // vm_egress narrows only: allowlist or blocked, and rules removed; the person widens (ADR-0086 decision 13).
+    func egress(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
+        let machine = try Self.string(arguments, "vm")
+        var edits: [EgressEdit] = []
+        let removing = try (arguments["remove"]?.arrayValue ?? []).map { value -> EgressRule in
+            guard let text = value.stringValue else { throw ToolError("remove takes strings.") }
+            return try Self.rule(text)
+        }
+        if !removing.isEmpty { edits.append(.remove(removing)) }
+        if let text = arguments["mode"]?.stringValue {
+            guard let mode = EgressMode(rawValue: text), mode != .open else {
+                throw ToolError("mode is allowlist or blocked: only the person opens a machine's network.")
+            }
+            edits.append(.mode(mode))
+        }
+        var info = try await service.info(of: machine)
+        var applied: EgressApplied?
+        for edit in edits {
+            info = try await service.change(.egress(edit), of: machine)
+            applied = info.egress?.applied ?? applied
+        }
+        guard var status = info.egress else { throw ToolError("\(machine) did not say its network access.") }
+        status.applied = applied
+        return MCPToolResult(
+            content: [
+                .text(
+                    GuestData.text(
+                        Self.describe(status, machine: info.status.name, restart: .agent).joined(separator: " ")))
+            ],
+            structuredContent: ["egress": try GuestData.json(status, marking: GuestFields.egress)])
+    }
+
+    // How a waiting allowlist is applied: the person's command, or an agent's stop and start.
+    public enum RestartWords: Sendable {
+        case commandLine
+        case agent
+    }
+
+    // `vm info`'s, vm_info's, `vm egress`'s and vm_egress's lines of a machine's network access.
+    public static func describe(_ status: EgressStatus, machine: String, restart: RestartWords) -> [HostText] {
+        let policy = status.policy
+        var lines: [HostText] = ["Network access: \(host: policy.mode.title + Self.path(status))."]
+        if policy.mode == .allowlist {
+            lines.append(
+                policy.rules.isEmpty
+                    ? "No destination is allowed yet."
+                    : "Allowed: \(host: policy.rules.map(\.description).joined(separator: ", "))."
+            )
+        }
+        switch status.applied {
+        case .atNextStart?: lines.append("Takes effect when \(host: machine) starts.")
+        case .detached?:
+            lines.append("\(host: machine)’s network is off; ssh and forwards still reach it through its agent.")
+        default: break
+        }
+        if status.restartNeeded {
+            lines.append(
+                restart == .commandLine
+                    ? "\(host: machine)’s network is off until OSMates restarts it: run osmates vm restart \(host: machine)."
+                    : "\(host: machine)’s network is off until OSMates restarts it: vm_stop, then vm_start restarts it."
+            )
+        } else if status.slowUntilRestart {
+            lines.append("\(host: machine) gets its full speed back when it restarts.")
+        }
+        if status.run == .filtered {
+            var counted: HostText = "Its filter allowed \(status.allowed) and refused \(status.refused)"
+            if let last = status.lastRefusal { counted += "; last " + last.text }
+            lines.append(counted + ".")
+        } else if status.run == .direct {
+            let neighbors: HostText =
+                status.sharedNetwork.map { ", and it reaches the other machines on \(host: $0) directly" } ?? ""
+            lines.append(
+                "Outside the filter OSMates sees none of its traffic\(neighbors); macOS's kernel drops 127.0.0.0/8 "
+                    + "from it, but not ::1.")
+        }
+        return lines
+    }
+
+    private static func path(_ status: EgressStatus) -> String {
+        switch status.run {
+        case .direct?:
+            ", outside OSMates' filter, on "
+                + (status.sharedNetwork.map { "the shared network \($0)" } ?? "Virtualization.framework's NAT")
+        case .filtered?: ", through OSMates' filter"
+        case .detached?: ", its network off"
+        case nil: ""
+        }
+    }
+
+    static func rule(_ text: String) throws -> EgressRule {
+        do {
+            return try EgressRule(text)
+        } catch {
+            throw ToolError("\(text) is not an egress rule: \(error.description).")
+        }
+    }
+
+    // vm_create's `egress`: a mode, and the rules of an allowlist.
+    static func policy(_ value: JSONValue) throws -> EgressPolicy {
+        guard let text = value["mode"]?.stringValue, let mode = EgressMode(rawValue: text) else {
+            throw ToolError("egress needs mode: open, allowlist or blocked.")
+        }
+        let rules = try (value["allow"]?.arrayValue ?? []).map { item -> EgressRule in
+            guard let text = item.stringValue else { throw ToolError("egress.allow takes strings.") }
+            return try rule(text)
+        }
+        let policy = EgressPolicy(mode: mode, rules: rules)
+        do {
+            try policy.validate()
+        } catch {
+            throw ToolError(error.description)
+        }
+        return policy
+    }
+
     public static func describe(_ clipboard: ClipboardStatus) -> HostText {
         let sharing =
             switch clipboard.sharing {
@@ -802,6 +920,9 @@ extension VirtualMachineToolbox {
                 throw ToolError("display needs width and height.")
             }
             request.display = DisplaySpec(width: width, height: height, scale: size["scale"]?.intValue ?? 1)
+        }
+        if let egress = arguments["egress"] {
+            request.egress = try Self.policy(egress)
         }
         if let cpus = arguments["cpus"]?.intValue {
             request.cpuCount = cpus
@@ -924,12 +1045,20 @@ extension VirtualMachineToolbox {
             guard let named = MachinePreset(rawValue: name) else { throw ToolError("\(name) is not a preset.") }
             preset = named
         }
-        let request = CloneRequest(
+        var request = CloneRequest(
             source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset)
         try MachineName.validate(request.name)
-        let forwards = try? await service.info(of: request.source).configuration?.forwards
+        let source = try? await service.info(of: request.source)
+        let forwards = source?.configuration?.forwards
+        // The source's rules under a narrower mode; osmatesd refuses a wider one (ADR-0086).
+        if let text = arguments["egress_mode"]?.stringValue {
+            guard let mode = EgressMode(rawValue: text), mode != .open else {
+                throw ToolError("egress_mode is allowlist or blocked.")
+            }
+            request.egress = EgressPolicy(mode: mode, rules: source?.egress?.policy.rules ?? [])
+        }
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
         if let preset = clone.preset { notes.append(Self.describe(preset)) }
@@ -1055,7 +1184,7 @@ extension VirtualMachineToolbox {
     func logs(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {
         let name = try Self.string(arguments, "vm")
         guard let source = MachineLogSource(rawValue: arguments["source"]?.stringValue ?? "console") else {
-            throw ToolError("source must be console, worker or events.")
+            throw ToolError("source must be console, worker, events or egress.")
         }
         let limit = arguments["max_bytes"]?.intValue ?? Self.defaultLog
         guard (1...Self.maximumLog).contains(limit) else {
@@ -1069,6 +1198,7 @@ extension VirtualMachineToolbox {
             case .console: .consoleLog
             case .worker: .workerLog
             case .events: .eventsLog
+            case .egress: .egressLog
             }
         let page = GuestMarkup.payload(Data(text.utf8), source: marked, fromEnd: true, isEnd: true, budget: &budget)
         return MCPToolResult(

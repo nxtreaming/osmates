@@ -57,6 +57,8 @@ public actor MachineLibrary {
     private let roomToRun: @Sendable () -> UInt64
     // osmatesd's log, which keeps each refused hardware model (ADR-0132).
     private let log: @Sendable (String) -> Void
+    // Where each machine's egress log goes, by its identifier, which outlives the machine (ADR-0086).
+    public nonisolated let egressFolder: URL?
 
     public init(
         store: any MachineStore,
@@ -81,8 +83,10 @@ public actor MachineLibrary {
         gate: UpdateGate = UpdateGate(),
         protecting: [URL] = [],
         roomToRun: @escaping @Sendable () -> UInt64 = { HostRoom.toRun },
-        log: @escaping @Sendable (String) -> Void = { _ in }
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        egressFolder: URL? = nil
     ) {
+        self.egressFolder = egressFolder
         self.roomToRun = roomToRun
         self.log = log
         self.gate = gate
@@ -133,7 +137,9 @@ public actor MachineLibrary {
     }
 
     public nonisolated func spec(for machine: MachineConfiguration) -> VirtualMachineSpec {
-        machine.spec(in: store.bundle(for: machine.id))
+        var spec = machine.spec(in: store.bundle(for: machine.id))
+        spec.egressLog = egressFolder.map { EgressLogs.file(of: machine.id, in: $0) }
+        return spec
     }
 
     // With a Windows machine's VM generation. Never provisioning: the creation's set-up boot used it (ADR-0080).
@@ -1032,7 +1038,8 @@ public actor MachineLibrary {
                 user: user, authorizedKeys: request.authorizedKeys, enablesRemoteLogin: request.enablesRemoteLogin),
             clipboard: request.clipboard ?? .standard(for: template.system),
             creator: request.creator,
-            lastBuild: appBuild
+            lastBuild: appBuild,
+            egress: request.egress.flatMap { $0 == .open ? nil : $0 }
         )
         if machine.takesSound {
             machine.sound = Self.newSound(muted: request.creator != nil)
@@ -1356,7 +1363,8 @@ public actor MachineLibrary {
             account: GuestAccount(user: system == .windows ? "" : request.user ?? ""),
             clipboard: request.clipboard ?? .standard(for: system), creator: request.creator, lastBuild: appBuild,
             imported: record, dataDisks: dataDisks.isEmpty ? nil : dataDisks,
-            diskBus: system == .linux ? survey.disk.controller?.bus : nil)
+            diskBus: system == .linux ? survey.disk.controller?.bus : nil,
+            egress: request.egress.flatMap { $0 == .open ? nil : $0 })
         if machine.takesSound {
             machine.sound = Self.newSound(muted: request.creator != nil)
         }
@@ -1588,7 +1596,7 @@ public actor MachineLibrary {
         owner: MachineOwner?, ownedByRun: Bool = false, clipboard: ClipboardSharing? = nil,
         shares: [SharedFolder]? = nil, creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,
-        staging: (@Sendable () async throws -> Void)? = nil
+        egress: EgressPolicy? = nil, staging: (@Sendable () async throws -> Void)? = nil
     ) async throws -> MachineConfiguration {
         // A Linux clone's seed carries the bundle's guest agent.
         if source.operatingSystem == .linux {
@@ -1601,6 +1609,8 @@ public actor MachineLibrary {
         clone.preset = preset
         // An agent's clone of a recorded machine is recorded too (ADR-0101 point 2).
         clone.recording = recording.map { $0 == .off ? nil : $0 } ?? source.recording
+        // A clone is never wider than its source by default (ADR-0086).
+        clone.egress = (egress ?? source.egress).flatMap { $0 == .open ? nil : $0 }
         // The microphone is off on every clone, and an agent's clone is muted (ADR-0099, ADR-0144).
         if source.takesSound {
             let quiet = muted ?? (creator != nil || (source.sound ?? .quiet).muted)

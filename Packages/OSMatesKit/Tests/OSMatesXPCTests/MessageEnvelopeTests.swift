@@ -581,7 +581,8 @@ extension MessageEnvelopeTests {
 extension MessageEnvelopeTests {
     @Test func encodesSuspendAndStopForTheWorker() throws {
         let suspension = Suspension(
-            savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true)
+            savedAt: Date(timeIntervalSince1970: 1_790_000_100), hostBuild: "26A434", bytes: 3 << 30, flushed: true,
+            networkPath: .direct)
         let suspend = try MessageEnvelope.decode(
             WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.suspend))
         let stop = try MessageEnvelope.decode(WorkerRequest.self, from: MessageEnvelope.encode(WorkerRequest.stop))
@@ -609,7 +610,8 @@ extension MessageEnvelopeTests {
                 DaemonRequest.report(
                     WorkerReport(
                         .suspended, worker: 7,
-                        suspension: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: false)),
+                        suspension: Suspension(
+                            savedAt: .now, hostBuild: nil, bytes: 1, flushed: false, networkPath: .direct)),
                     machine: id)))
 
         guard case .suspendMachine("win") = suspend.body, case .stop(id, false, .take, true) = stop.body,

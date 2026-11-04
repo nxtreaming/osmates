@@ -66,6 +66,8 @@ public enum WindowsSuitePlan {
         Step("ssh", needs: [.agent]),
         // TCP and UDP from the Mac's 127.0.0.1 and ::1 to the guest's loopback through the agent (ADR-0084).
         Step("forwards", needs: [.agent]),
+        // SF-05: an allowlist, blocked and open on the running machine, all through the filter (ADR-0086).
+        Step("egress", needs: [.agent]),
         Step("smbios", needs: [.agent]),
         Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),

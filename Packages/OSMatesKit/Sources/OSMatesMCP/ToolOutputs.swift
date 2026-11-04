@@ -36,6 +36,9 @@ public enum ToolOutputs {
             root = try parts.info(failure: true)
         case "vm_forward":
             root = .object(["forwards": .array(try parts.plain(ForwardStatus.self))], required: ["forwards"])
+        case "vm_egress":
+            root = .object(
+                ["egress": try parts.agents(EgressStatus.self, marking: GuestFields.egress)], required: ["egress"])
         case "vm_create":
             root = try parts.handle(.machine)
         case "vm_import":
@@ -471,6 +474,7 @@ public enum ToolOutputs {
             let readiness = agentTypes.document(try agents(GuestReadiness.self, marking: GuestFields.readiness))
             return try process()
                 .adding("clone", .string, required: true)
+                .adding("machine", .string(format: "uuid"), required: true)
                 .adding("copied_out", .array(try plain(TransferResult.self)), required: true)
                 .adding("network", readiness.properties?["network"] ?? .object(), required: false)
                 .adding("clock", readiness.properties?["clock"] ?? .object(), required: false)

@@ -54,7 +54,7 @@ import Testing
         try state.write(to: files.machineState)
 
         let read = ReadMark()
-        let reason = await reason { _ = try await machine.restore(from: files) { read.mark() } }
+        let reason = await reason { _ = try await machine.restore(from: files, detached: false) { read.mark() } }
 
         #expect(reason?.contains("vCPUs") == true, "\(reason ?? "")")
         #expect(!read.isMarked, "a suspension's folder stays for a later start or a discard")
@@ -70,7 +70,7 @@ import Testing
         try state.write(to: files.machineState)
 
         let read = ReadMark()
-        let reason = await reason { _ = try await machine.restore(from: files) { read.mark() } }
+        let reason = await reason { _ = try await machine.restore(from: files, detached: false) { read.mark() } }
 
         #expect(reason?.contains("engine revision r1") == true && reason?.contains("engine revision r2") == true)
         #expect(!read.isMarked)
@@ -80,7 +80,9 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let machine = try machine(cpuCount: 1)
 
-        #expect(await reason { _ = try await machine.restore(from: SavedStateFiles(url: folder)) {} } != nil)
+        #expect(
+            await reason { _ = try await machine.restore(from: SavedStateFiles(url: folder), detached: false) {} }
+                != nil)
     }
 
     // Behind the supervisor's check, before any vCPU: a restore fails as a start does, not as notRestored (ADR-0096).
@@ -100,7 +102,7 @@ import Testing
         let read = ReadMark()
 
         await #expect(throws: VirtualMachineSpecError.noProcessor) {
-            _ = try await machine.restore(from: files) { read.mark() }
+            _ = try await machine.restore(from: files, detached: false) { read.mark() }
         }
         #expect(!read.isMarked)
     }

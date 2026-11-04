@@ -21,8 +21,9 @@ public protocol MachineControl: Sendable {
     // What the window shows of the lease; nil once nobody drives the machine.
     func showControl(_ state: ControlState?) async throws
     func resizeDisplay(_ display: DisplaySpec) async throws -> DisplayResizeResult
-    // False when the snapshot has no memory and the guest's cached data was not written to its disks first.
-    func snapshot(into directory: URL, includingMemory: Bool) async throws -> Bool
+    // Not whole when the snapshot has no memory and the guest's cached data was not written to its disks first; with
+    // memory, the path it was saved on.
+    func snapshot(into directory: URL, includingMemory: Bool) async throws -> SnapshotTaken
     // Waits for the guest agent while the guest boots; a request that can be sent again waits only for an agent that
     // answers (ADR-0071).
     func guest(_ request: GuestRequest) async throws -> GuestReply
@@ -34,6 +35,13 @@ public protocol MachineControl: Sendable {
     func workerLog() async throws -> String
     // A setting that changes while the machine runs, before osmatesd records it.
     func apply(_ change: MachineSettingChange) async throws
+    // The machine's whole policy, as its run's path takes it: in the filter, or its network taken off or put back on
+    // (ADR-0086 decision 4).
+    func applyEgress(_ policy: EgressPolicy, over revision: Int) async throws -> EgressApplied
+    // Under a new revision, so that no change sent before applies after it (ADR-0086 decision 13).
+    func settleEgress() async throws -> AppliedEgress
+    // The run's policy, path and what its filter counted.
+    func egressStatus() async throws -> EgressStatus
     func clipboardStatus() async throws -> ClipboardStatus
     // The machine's sound with its counters; nil on an engine without sound (ADR-0099).
     func soundStatus() async throws -> SoundStatus?

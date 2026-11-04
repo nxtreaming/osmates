@@ -12,6 +12,7 @@ extension VirtualMachineRunnerTests {
     @Test func stopsWithoutBootingWhenSavedMemoryDoesNotLoad() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         engine.restoreFailure = MachineRestoreFailure.notRestored("the configuration differs")
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)
@@ -28,6 +29,7 @@ extension VirtualMachineRunnerTests {
     @Test func failsWhenResumeFailsAfterARestore() async throws {
         var spec = spec
         spec.savedState = .snapshot(URL(filePath: "/tmp/snapshot", directoryHint: .isDirectory))
+        spec.savedNetworkPath = .direct
         engine.restoreFailure = TestFailure()
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(coordinator)

@@ -30,8 +30,13 @@ final class VirtualizationMachine: NSObject, RunningMachine {
 
     private let virtualMachine: VZVirtualMachine
     private let eventContinuation: AsyncStream<MachineEvent>.Continuation
-    private var networkBinding: VirtualizationEngine.NetworkBinding?
+    // Whether the machine has a network, and for the framework's NAT why it may not have started; what keeps an
+    // attachment working is the link's alone.
+    private let hasNetwork: Bool
+    private var diagnoseNetwork: (@Sendable () async -> HostNetworkProblem?)?
     private let rebindNetwork: Rebind?
+    // The one owner of the device's attachment (ADR-0086 decision 2).
+    private var link: NetworkLink<VZNetworkDeviceAttachment>?
     // What the display shows: the spec's until the end of a reconfiguration says otherwise (ADR-0048).
     private var display: DisplaySpec?
     private let name: String
@@ -133,8 +138,14 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             files: configuration.storageDevices.compactMap { device in
                 (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
             })
-        networkBinding = network?.binding
+        hasNetwork = network != nil
+        diagnoseNetwork = network?.binding.diagnose
         rebindNetwork = network?.rebind
+        if let binding = network?.binding, let device = virtualMachine.networkDevices.first {
+            link = NetworkLink(
+                binding: Self.linkBinding(binding), retained: binding.retainedObject,
+                assign: { device.attachment = $0 })
+        }
         self.display = display
         if display != nil {
             let view = VZVirtualMachineView()
@@ -448,9 +459,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // and does not resume is stopped (ADR-0079). The shares go on the device between the restore and the resume, so
     // the guest finds the current ones (ADR-0082). The framework leaves a restored machine paused; it runs unless a hold
     // keeps it (ADR-0073).
-    func restore(from savedState: SavedStateFiles, onceRead: @escaping @Sendable () throws -> Void) async throws
-        -> RestoredMemory
-    {
+    // `detached`: the device has no attachment when the guest runs, and the link is not cycled (ADR-0086 decision 3).
+    func restore(
+        from savedState: SavedStateFiles, detached: Bool, onceRead: @escaping @Sendable () throws -> Void
+    ) async throws -> RestoredMemory {
         let values = try? savedState.virtualizationState.resourceValues(forKeys: [
             .fileSizeKey, .contentModificationDateKey,
         ])
@@ -487,6 +499,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
         }
+        // Nothing of the guest leaves before it runs on a detached link (probe P1 (c)).
+        if detached {
+            link?.detach()
+        }
         // The restored machine is paused until the holds let it run.
         do {
             try onceRead()
@@ -508,7 +524,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         Self.logger.notice(
             "The framework restored \(self.name, privacy: .public) from \(size >> 20) MiB in \((clock.now - started) / .milliseconds(1), format: .fixed(precision: 0), privacy: .public) ms"
         )
-        cycleLink()
+        link?.cycle(after: Self.linkDownInterval)
         watchMicrophoneAccess()
         return RestoredMemory(savedAt: savedAt)
     }
@@ -616,22 +632,27 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The framework starts the machine's network as it starts the machine, so a machine with one names the host's
     // problem; the framework's NAT asks the sharing service once more, through vmnet, which says more.
     private func notStarted(within limit: Duration) async -> any Error {
-        guard let networkBinding else { return VirtualizationError.startTimedOut(after: limit) }
-        if let diagnose = networkBinding.diagnose, let problem = await diagnose() {
+        guard hasNetwork else { return VirtualizationError.startTimedOut(after: limit) }
+        if let diagnoseNetwork, let problem = await diagnoseNetwork() {
             return NetworkSetupError(problem)
         }
         return NetworkSetupError(
             HostNetworkProblem(step: .startMachine, cause: .noAnswer(afterMilliseconds: Int(limit / .milliseconds(1)))))
     }
 
-    // The restored guest still has the saved run's address, on a network of its own that has ended.
-    private func cycleLink() {
-        guard let reattach = networkBinding?.reattach, let device = virtualMachine.networkDevices.first else { return }
-        device.attachment = nil
-        Task {
-            try? await Task.sleep(for: Self.linkDownInterval)
-            device.attachment = reattach()
-        }
+    static func linkBinding(_ binding: VirtualizationEngine.NetworkBinding)
+        -> NetworkLink<VZNetworkDeviceAttachment>
+        .Binding
+    {
+        NetworkLink.Binding(make: binding.reattach, cyclesOnRestore: binding.cyclesOnRestore)
+    }
+
+    func detachNetwork() async {
+        link?.detach()
+    }
+
+    func attachNetwork() async {
+        await link?.attach()
     }
 
     // A machine another hold keeps paused stays paused. The framework's calls stay on the main actor; the flushes and
@@ -745,6 +766,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private func end(with event: MachineEvent) {
         guard !hasEnded else { return }
         hasEnded = true
+        link?.end()
         monitor?.stop()
         liftEnd?.cancel()
         microphoneWatch?.cancel()
@@ -994,12 +1016,12 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
-        guard let rebindNetwork, let device = virtualMachine.networkDevices.first else { return }
+        guard let rebindNetwork, let link, !hasEnded else { return }
         let binding = try await rebindNetwork(sharedNetwork)
-        device.attachment = nil
-        try? await Task.sleep(for: Self.linkDownInterval)
-        device.attachment = binding.attachment
-        networkBinding = binding
+        diagnoseNetwork = binding.diagnose
+        await link.rejoin(
+            Self.linkBinding(binding), attachment: (binding.attachment, binding.retainedObject),
+            after: Self.linkDownInterval)
     }
 }
 
@@ -1040,6 +1062,13 @@ extension VirtualizationMachine: @MainActor VZVirtualMachineDelegate {
         attachmentWasDisconnectedWithError error: any Error
     ) {
         let error = error as NSError
+        // An attachment taken off on purpose is no lost network (ADR-0086).
+        guard link?.losesNetworkOnDisconnect ?? true else {
+            Self.logger.notice(
+                "\(self.name, privacy: .public)'s detached network reported \(error.domain, privacy: .public) \(error.code)"
+            )
+            return
+        }
         eventContinuation.yield(.networkLost("\(error.localizedDescription) (\(error.domain) \(error.code))"))
     }
 }

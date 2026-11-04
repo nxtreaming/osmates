@@ -507,7 +507,11 @@ import Testing
         (.failed, .process(GuestProcessState(isRunning: false, exitCode: 1, timedOut: true)), "timed out"),
         (.cancelled, .process(GuestProcessState(isRunning: false, exitCode: 0)), "cancelled"),
         (
-            .failed, .run(RunResult(clone: "c", exit: GuestProcessState(isRunning: false, exitCode: 2), copiedOut: [])),
+            .failed,
+            .run(
+                RunResult(
+                    clone: "c", machine: VirtualMachineID(), exit: GuestProcessState(isRunning: false, exitCode: 2),
+                    copiedOut: [])),
             "exit 2"
         ),
         (.failed, nil, "failed"),

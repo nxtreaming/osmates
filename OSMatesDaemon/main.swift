@@ -160,6 +160,8 @@ let store = FileMachineStore(
     windowsDrivers: windowsDrivers)
 // A handed machine folder takes up to 1,024 descriptors, which its import child inherits (ADR-0117).
 HandedFiles.raiseOpenFileLimit()
+// Each machine's egress log, by its identifier, which outlives the machine until a purge (ADR-0086).
+let egressFolder = URL.applicationSupportDirectory.appending(path: "OSMates/Egress", directoryHint: .isDirectory)
 let library = MachineLibrary(
     store: store,
     images: ImageCache(unpacker: ImageUnpacker(executable: executable, allow: { try await gate.allowLaunch() })),
@@ -186,7 +188,8 @@ let library = MachineLibrary(
         URL.cachesDirectory.appending(path: "OSMates", directoryHint: .isDirectory),
     ],
     roomToRun: roomToRun,
-    log: { logger.notice("\($0, privacy: .public)") }
+    log: { logger.notice("\($0, privacy: .public)") },
+    egressFolder: egressFolder
 )
 let processes = SystemProcessMonitor()
 let hostFiles = HostFiles()
@@ -265,6 +268,7 @@ if installed.own != .replaced {
         await supervisor.notify(with: notices)
         await notices.run()
     }
+    Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
 }
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. The backup
 // setting and what an earlier osmatesd left to delete go first (ADR-0053, ADR-0124). Then the machines an update marked

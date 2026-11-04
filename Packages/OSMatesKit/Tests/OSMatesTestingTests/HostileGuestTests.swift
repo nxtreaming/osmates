@@ -43,7 +43,7 @@ import Testing
         let info = MachineInfo(
             status: VirtualMachineStatus(id: machine.id, name: "vm", state: .running), configuration: machine,
             agent: state.agentStatus, snapshots: [HostileGuest.snapshot(of: machine)], clipboard: state.clipboardStatus,
-            shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta)
+            shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta, egress: HostileGuest.egress)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let json = try JSONSerialization.jsonObject(with: encoder.encode(info))

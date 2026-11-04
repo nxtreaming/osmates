@@ -10,28 +10,33 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "virtualization")
     public struct NetworkBinding {
         public var attachment: VZNetworkDeviceAttachment
+        // What keeps the attachment working: a vmnet network, or the filter's socket pair and port.
         public var retainedObject: AnyObject?
-        // Another attachment to the same vmnet network, which a restore cycles the link to (ADR-0078).
-        public var reattach: (@MainActor () -> VZNetworkDeviceAttachment)?
+        // Another attachment of the binding's kind on its network, with what keeps it working: after a detach, and
+        // where `cyclesOnRestore`, after a restore (ADR-0078, ADR-0086).
+        public var reattach: @MainActor () async -> (VZNetworkDeviceAttachment, AnyObject?)?
+        public var cyclesOnRestore: Bool
         // For the framework's NAT: why the network sharing service did not start the machine, if it says (ADR-0078).
         public var diagnose: (@Sendable () async -> HostNetworkProblem?)?
 
         public init(
             attachment: VZNetworkDeviceAttachment, retainedObject: AnyObject? = nil,
-            reattach: (@MainActor () -> VZNetworkDeviceAttachment)? = nil,
+            reattach: @escaping @MainActor () async -> (VZNetworkDeviceAttachment, AnyObject?)?, cyclesOnRestore: Bool,
             diagnose: (@Sendable () async -> HostNetworkProblem?)? = nil
         ) {
             self.attachment = attachment
             self.retainedObject = retainedObject
             self.reattach = reattach
+            self.cyclesOnRestore = cyclesOnRestore
             self.diagnose = diagnose
         }
     }
 
     // Supplied by the composition root: the network can come from vmnet or from the daemon, and a machine on NAT
-    // takes the framework's or its own by its guest (ADR-0078). A network that does not start throws NetworkSetupError.
+    // takes the framework's or its own by its guest (ADR-0078); a filtered run's attachment is a file handle through
+    // the worker's filter (ADR-0086). A network that does not start throws NetworkSetupError.
     public typealias NetworkBinder =
-        @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?) async throws -> NetworkBinding
+        @MainActor (NetworkAttachment, NetworkLease?, GuestOperatingSystem?, EgressPath) async throws -> NetworkBinding
 
     // Supplied by the composition root, because windows belong to the app; with the person's way to the guest.
     public typealias DisplayPresenter = @MainActor (NSView, VirtualMachineSpec, PersonInput) -> Void
@@ -125,16 +130,16 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.diskCaching = diskCaching
     }
 
-    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?) async throws
-        -> any RunningMachine
+    public func makeMachine(for spec: VirtualMachineSpec, sharedNetwork: NetworkLease?, networkPath: EgressPath)
+        async throws -> any RunningMachine
     {
         await diskImages.separateDisks(of: spec)
         var networkBinding: (binding: NetworkBinding, rebind: VirtualizationMachine.Rebind)?
         if let network = spec.network {
             let (bindNetwork, system) = (bindNetwork, spec.system)
             networkBinding = (
-                try await bindNetwork(network, sharedNetwork, system),
-                rebind: { lease in try await bindNetwork(network, lease, system) }
+                try await bindNetwork(network, sharedNetwork, system, networkPath),
+                rebind: { lease in try await bindNetwork(network, lease, system, networkPath) }
             )
         }
         let console = spec.serialConsoleLog.map { (log: $0, pipe: Pipe()) }

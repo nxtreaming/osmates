@@ -7,6 +7,13 @@ import vmnet
 // Checksum offload has vmnet verify the checksums of what it delivers and compute those of what it is given; TCP
 // segmentation offload lets it coalesce what the host sends into frames of up to 64 KiB.
 public final class VmnetInterface: @unchecked Sendable {
+    // The engine's device takes checksum offload and TSO; the file handle's relay takes none, so frames are at most
+    // 1514 bytes (ADR-0086).
+    public enum Offloads: Sendable {
+        case checksumAndSegmentation
+        case none
+    }
+
     // `reference` is set once in `init` and released once, in `stop`; `inFlight` and `stopped`, under `condition`,
     // keep `stop` from releasing it while a read or a write uses it.
     public let maximumFrameSize: Int
@@ -36,14 +43,14 @@ public final class VmnetInterface: @unchecked Sendable {
     // Through `VmnetCalls`, which bounds the wait for the start block. The block can run before the start returns the
     // handle, so whichever comes second answers.
     static func start(
-        on network: VmnetNetwork, calls: VmnetCalls,
+        on network: VmnetNetwork, offloads: Offloads, calls: VmnetCalls,
         answer: @escaping @Sendable (Result<VmnetInterface, VmnetError>) -> Void
     ) {
         let queue = DispatchQueue(label: "com.osmates.vmnet.interface", qos: .userInitiated)
         let description = xpc_dictionary_create(nil, nil, 0)
         xpc_dictionary_set_bool(description, vmnet_allocate_mac_address_key, false)
-        xpc_dictionary_set_bool(description, vmnet_enable_checksum_offload_key, true)
-        xpc_dictionary_set_bool(description, vmnet_enable_tso_key, true)
+        xpc_dictionary_set_bool(description, vmnet_enable_checksum_offload_key, offloads == .checksumAndSegmentation)
+        xpc_dictionary_set_bool(description, vmnet_enable_tso_key, offloads == .checksumAndSegmentation)
         let pending = Pending()
         let finish = { @Sendable (change: (inout PendingStart) -> Void) in
             let ready = pending.state.withLock { pending -> (InterfaceReference, Started)? in

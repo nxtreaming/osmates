@@ -29,12 +29,15 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     // What the run its memory was saved from on Virtualization.framework played and recorded, which its restore has too
     // (ADR-0144 point 8).
     public var frameworkSound: FrameworkSound?
+    // The path its memory was saved on, which its restore keeps (ADR-0086 decision 3). Every save with memory records
+    // it, and a record with memory does not decode without it; nil without memory.
+    public var networkPath: SavedNetworkPath?
 
     public init(
         id: UUID = UUID(), name: String, createdAt: Date = .now, includesMemory: Bool, hostBuild: String? = nil,
         isCrashConsistent: Bool = false, origin: SnapshotOrigin = .manual, hardware: MachineHardware,
         isKept: Bool = false, withoutNetwork: Bool = false, partitionGrowth: PartitionGrowth? = nil,
-        windowsDrivers: WindowsDriverRecord? = nil
+        windowsDrivers: WindowsDriverRecord? = nil, networkPath: SavedNetworkPath? = nil
     ) {
         self.id = id
         self.name = name
@@ -49,6 +52,7 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         self.withoutNetwork = withoutNetwork
         self.partitionGrowth = partitionGrowth
         self.windowsDrivers = windowsDrivers
+        self.networkPath = networkPath
     }
 
     // Taken as an agent's session began on the machine, which Undo Agent Session returns to (ADR-0077 point 10).
@@ -126,7 +130,14 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     public static func decode(_ data: Data) throws -> SnapshotRecord {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(SnapshotRecord.self, from: data)
+        let record = try decoder.decode(SnapshotRecord.self, from: data)
+        guard !record.includesMemory || record.networkPath != nil else {
+            throw DecodingError.keyNotFound(
+                CodingKeys.networkPath,
+                DecodingError.Context(
+                    codingPath: [], debugDescription: "A snapshot with memory names its network path."))
+        }
+        return record
     }
 }
 
@@ -303,6 +314,18 @@ public struct SnapshotFiles: Hashable, Sendable {
     public func dataDisk(_ number: Int) -> URL { url.appending(path: MachineBundle.dataDiskName(number)) }
     // The display when it was taken, in the host's encoding (ADR-0079).
     public var screen: URL { url.appending(path: "screen.png") }
+}
+
+// What a running machine's snapshot took: whether its disks are whole, and the path its memory was saved on, which
+// the worker knows at the save and every snapshot with memory records (ADR-0086 decision 3).
+public struct SnapshotTaken: Codable, Hashable, Sendable {
+    public var isWhole: Bool
+    public var networkPath: SavedNetworkPath?
+
+    public init(isWhole: Bool, networkPath: SavedNetworkPath? = nil) {
+        self.isWhole = isWhole
+        self.networkPath = networkPath
+    }
 }
 
 // A running machine's saved state, in a snapshot's folder: each engine's own files (ADR-0013, ADR-0064).

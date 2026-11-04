@@ -238,7 +238,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await runningMachine(answerWait: .milliseconds(200))
         try await agentAnswers(runner)
         machine.holdSnapshots()
-        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false) }
+        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole }
         try await eventually { machine.snapshots.count == 1 }
 
         let held = try await runner.waitForAgent(upTo: .milliseconds(300))
@@ -263,7 +263,7 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await machinePausedForRoom()
 
         await #expect(throws: ServiceError.machinePaused(spec.id, Self.volumeLow.description, reason: Self.volumeLow)) {
-            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false)
+            try await runner.snapshot(into: URL(filePath: "/tmp/snapshot"), includingMemory: false).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         machine.finish(with: .stopped)

@@ -6,7 +6,7 @@ import Testing
 @Suite struct SuspensionTests {
     let suspension = Suspension(
         savedAt: Date(timeIntervalSince1970: 1_790_000_100.7), hostBuild: "26A434", bytes: 5_200_000_000,
-        flushed: true, withoutNetwork: true)
+        flushed: true, withoutNetwork: true, networkPath: .direct)
 
     @Test func roundTripsAsJSONInWholeSeconds() throws {
         let decoded = try Suspension.decode(suspension.encoded())

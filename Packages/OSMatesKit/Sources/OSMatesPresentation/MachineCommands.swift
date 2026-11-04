@@ -98,6 +98,8 @@ public struct MachineCommands: Hashable, Sendable {
     public var primary: Primary
     public var canDoPrimary: Bool
     public var canShutDown: Bool
+    // osmatesd stops and starts a library machine again, which applies an allowlist chosen while it ran (ADR-0086).
+    public var canRestart: Bool
     // A running machine with a place for its memory, on an engine that saves it; one the person paused too (ADR-0064).
     public var canSuspend: Bool
     public var canForceStop: Bool
@@ -129,6 +131,7 @@ public struct MachineCommands: Hashable, Sendable {
         }
         canShutDown =
             report.state == .running || (report.state == .paused && report.pauseReason?.letsTheGuestShutDown == true)
+        canRestart = traits.isLibraryMachine && (report.state == .running || report.state == .paused)
         canSuspend = report.canSuspend && !report.isTakingSnapshot && (report.state == .running || personPaused)
         canForceStop = isAlive
         canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)

@@ -28,6 +28,16 @@ enum MachineText {
 
     static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")
 
+    static let networkAccess = String(localized: "Network Access")
+
+    static func mode(_ mode: EgressMode) -> String {
+        switch mode {
+        case .open: String(localized: "Open")
+        case .allowlist: String(localized: "Allowed Destinations Only")
+        case .blocked: String(localized: "Blocked")
+        }
+    }
+
     // Under the window's title: nothing while the machine simply runs with its network. A machine whose osmatesd is of
     // another build says how to finish the update (ADR-0093 point 14).
     static func subtitle(_ report: MachineReport, network: MachineWindowModel.NetworkNotice? = nil) -> String? {
@@ -51,6 +61,8 @@ enum MachineText {
                 switch network {
                 case .noInternet?: String(localized: "No Internet Connection")
                 case .off?: String(localized: "No Network")
+                case .offUntilRestart?: String(localized: "Network off until you choose Machine > Restart")
+                case .blocked?: String(localized: "Network Blocked")
                 case nil: nil
                 }
             }

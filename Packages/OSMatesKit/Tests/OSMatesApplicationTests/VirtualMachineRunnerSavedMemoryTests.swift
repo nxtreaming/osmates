@@ -19,12 +19,12 @@ extension VirtualMachineRunnerTests {
             throws: ServiceError.memoryNotSaved(
                 spec.name, reason: "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0b.0"]))")
         ) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         #expect(!machine.guest.answered.contains("disk/flush"), "nothing was held or flushed")
 
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole)
         #expect(machine.snapshots.map(\.includingMemory) == [false])
         machine.finish(with: .stopped)
         await run.value
@@ -38,7 +38,7 @@ extension VirtualMachineRunnerTests {
         try await eventually { await runner.usbControllers == [Self.undriven] }
 
         machine.guest.usbControllersAnswer = [GuestUSBController(address: "0000:00:0b.0", driver: "xhci_hcd")]
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole)
 
         #expect(machine.snapshots.map(\.includingMemory) == [true])
         let answered = machine.guest.answered
@@ -58,14 +58,14 @@ extension VirtualMachineRunnerTests {
         await #expect(
             throws: ServiceError.memoryNotSaved(spec.name, reason: "\(SavedMemoryRefusal.notToldByAgent)")
         ) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         machine.guest.usbControllersFailure = nil
         machine.guest.usbControllersAnswer = []
         await #expect(
             throws: ServiceError.memoryNotSaved(spec.name, reason: "\(SavedMemoryRefusal.noControllerSeen)")
         ) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         machine.finish(with: .stopped)
@@ -81,7 +81,7 @@ extension VirtualMachineRunnerTests {
         try await runner.pause()
         let asked = machine.guest.answered.filter { $0 == "usb/controllers" }.count
 
-        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true))
+        #expect(try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole)
 
         #expect(machine.snapshots.map(\.includingMemory) == [true])
         #expect(machine.guest.answered.filter { $0 == "usb/controllers" }.count == asked)
@@ -102,7 +102,7 @@ extension VirtualMachineRunnerTests {
             throws: ServiceError.memoryNotSaved(
                 spec.name, reason: "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0b.0"]))")
         ) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         #expect(machine.guest.answered.filter { $0 == "usb/controllers" }.count == asked)
@@ -123,7 +123,7 @@ extension VirtualMachineRunnerTests {
         await #expect(
             throws: ServiceError.memoryNotSaved(spec.name, reason: "\(SavedMemoryRefusal.notToldByAgent)")
         ) {
-            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true)
+            try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole
         }
         #expect(machine.snapshots.isEmpty)
         #expect(machine.guest.answered.filter { $0 == "usb/controllers" }.count == asked)
@@ -140,7 +140,7 @@ extension VirtualMachineRunnerTests {
         machine.guest.powerOffOutcome = .ignored
         machine.guest.holdsUSBControllers = true
         let asked = machine.guest.answered.filter { $0 == "usb/controllers" }.count
-        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true) }
+        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: true).isWhole }
         try await eventually { machine.guest.answered.filter { $0 == "usb/controllers" }.count > asked }
 
         let shutDown = Task { await runner.shutDown(timeout: .milliseconds(500)) }

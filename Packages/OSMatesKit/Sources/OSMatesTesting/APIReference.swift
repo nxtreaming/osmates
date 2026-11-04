@@ -154,6 +154,14 @@ public struct APIReference: Sendable {
                 collect(schema: schema, key: "mcp resource \(uri) schema", direction: .output)
             }
         }
+        for file in api["files"] as? [[String: Any]] ?? [] {
+            guard let name = file["name"] as? String else { continue }
+            facts["file \(name) path"] = .value(file["path"] as? String ?? "")
+            facts["file \(name) form"] = .value(file["form"] as? String ?? "")
+            if let path = file["schema"] as? String, let schema = schemas[path] {
+                collect(schema: schema, key: "file \(name) schema", direction: .output)
+            }
+        }
         for code in api["errorCodes"] as? [String] ?? [] {
             facts["error code \(code)"] = .present
         }

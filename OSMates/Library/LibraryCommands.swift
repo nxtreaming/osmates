@@ -56,6 +56,8 @@ struct LibraryCommands: Commands {
             Button("Shut Down") { act { await $0.shutDown($1) } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(selected?.canShutDown != true)
+            Button("Restart") { act { await $0.restart($1) } }
+                .disabled(selected?.canRestart != true)
             Button("Show Window") {
                 if let library, let selected { Task { await library.model.showWindow(of: selected) } }
             }
