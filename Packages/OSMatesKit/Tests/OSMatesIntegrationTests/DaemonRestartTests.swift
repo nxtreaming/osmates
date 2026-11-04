@@ -116,6 +116,28 @@ extension IntegrationTests {
                     == "Joined a new shared network after osmatesd restarted.")
         }
 
+        // A filtered run on a shared network takes the network osmatesd makes again through a new port of its filter,
+        // and keeps its policy: the Mac still connects, nothing else changes (ADR-0086 decision 2).
+        @Test(.timeLimit(.minutes(10)))
+        func aFilteredRunOnASharedNetworkRejoinsWithItsPolicy() async throws {
+            let environment = try #require(environment)
+            var machine = try sharedNetworkMachine(named: "s3b-egress", on: "integration-egress", in: environment)
+            machine.spec.egress = .blocked
+            try JSONEncoder().encode(machine.spec).write(to: machine.url)
+            defer { environment.stop(machine.spec) }
+            try environment.start(machine)
+            let before = try #require(try await environment.guestAddress(of: machine.spec))
+
+            try environment.killDaemon()
+
+            let renewed = try #require(try await environment.renewedAddress(of: machine.spec), "no new address")
+            print("SF-05 filtered rejoin: \(subnet(of: before)).0/24 then \(subnet(of: renewed)).0/24")
+            #expect(await environment.httpReply(from: renewed) == "osmates-test-guest \(renewed)", "the Mac connects")
+            let output = try IntegrationEnvironment.run(environment.cli, ["vm", "egress", machine.spec.name, "--json"])
+            let status = try JSONDecoder().decode(EgressStatus.self, from: Data(output.utf8))
+            #expect(status.run == .filtered && status.policy.mode == .blocked, "\(status)")
+        }
+
         @Test(
             .timeLimit(.minutes(10)),
             .requiresTwoGuests("Its check is that both machines come back on one network"))

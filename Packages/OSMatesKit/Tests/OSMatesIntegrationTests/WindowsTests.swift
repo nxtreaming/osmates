@@ -1266,6 +1266,7 @@ extension IntegrationTests {
                 },
                 "ssh": { try checksSSH($0) },
                 "forwards": { try await checksForwards($0) },
+                "egress": { try await checksTheEgress($0) },
                 "smbios": { try checksTheSMBIOS($0) },
                 "processors": { try describesItsProcessors($0) },
                 "clock": { try await checksTheRealTimeClock($0) },

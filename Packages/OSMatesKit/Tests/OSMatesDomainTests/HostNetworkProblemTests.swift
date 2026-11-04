@@ -121,6 +121,20 @@ import Testing
         #expect(!disconnected.isUnanswered)
     }
 
+    // A socket of the worker's own is not vmnet's refusal: it names the socket pair and errno (ADR-0086).
+    @Test func namesAFailedSocketPairAsTheWorkersOwn() {
+        let problem = HostNetworkProblem(
+            step: .startInterface, cause: .socket(code: 55, meaning: "No buffer space available"))
+        let explanation = problem.explanation(machine: "dev")
+        #expect(
+            explanation.problem.description
+                == "The network could not start: macOS refused the socket pair that carries the machine's frames to "
+                + "OSMates: No buffer space available (errno 55).")
+        #expect(!explanation.problem.description.contains("vmnet"))
+        #expect(explanation.suggestion == "Quit apps to free memory, then start the machine again.")
+        #expect(!problem.isUnanswered)
+    }
+
     @Test func namesTheChangeOfMacOSSinceAMachineLastHadItsNetwork() {
         var problem = HostNetworkProblem(step: .createNetwork, cause: .noAnswer(afterMilliseconds: 8000))
         #expect(!problem.description.contains("macOS changed"))

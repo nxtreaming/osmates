@@ -1,0 +1,190 @@
+import Foundation
+import OSMatesDomain
+import Testing
+
+@testable import OSMatesEgress
+
+@Suite struct LinkGuardTests {
+    static func rig(_ mode: EgressMode, _ rules: String...) -> FilterRig {
+        let rig = FilterRig(policy: EgressPolicy(mode: mode, rules: rules.map { try! EgressRule($0) }))
+        rig.lease()
+        return rig
+    }
+
+    @Test(arguments: EgressMode.allCases) func framesFromAnotherSourceMACOrAddressAreDroppedInEveryMode(
+        mode: EgressMode
+    ) {
+        let rig = Self.rig(mode, "0.0.0.0/0")
+        let anotherMAC = TestFrames.tcp(
+            to: EgressFilterTests.remote4, TestFrames.TCP(), sourceMAC: MAC(value: 0x0200_0000_0077))
+        let anotherAddress = TestFrames.tcp(
+            from: TestFrames.address("192.168.65.3"), to: EgressFilterTests.remote4, TestFrames.TCP())
+        #expect(rig.send([anotherMAC, anotherAddress]).isEmpty)
+    }
+
+    @Test(arguments: [EgressMode.allowlist, .blocked]) func unicastToANeighborsMACIsDroppedInAllowlistAndBlocked(
+        mode: EgressMode
+    ) {
+        let rig = Self.rig(mode, "0.0.0.0/0")
+        let toNeighbor = TestFrames.tcp(
+            to: EgressFilterTests.remote4, TestFrames.TCP(), destinationMAC: TestFrames.peerMAC)
+        #expect(rig.send(toNeighbor).isEmpty)
+    }
+
+    @Test func anOpenRunPassesUnicastToNeighbors() {
+        let rig = Self.rig(.open)
+        let toNeighbor = TestFrames.tcp(to: TestFrames.peer4, TestFrames.TCP(), destinationMAC: TestFrames.peerMAC)
+        #expect(rig.send(toNeighbor).count == 1)
+    }
+
+    @Test func unicastToARuleAllowedPeerGoesToTheMACItAnswered() {
+        let rig = Self.rig(.allowlist, "192.168.65.9/32")
+        let reply = TestFrames.arp(
+            operation: 2, senderMAC: TestFrames.peerMAC, sender: 0xC0A8_4109, target: 0xC0A8_4102,
+            sourceMAC: TestFrames.peerMAC, destinationMAC: TestFrames.guestMAC, targetMAC: TestFrames.guestMAC)
+        #expect(rig.fromNetwork([reply]).count == 1)
+        let toPeer = TestFrames.tcp(to: TestFrames.peer4, TestFrames.TCP(), destinationMAC: TestFrames.peerMAC)
+        #expect(rig.send(toPeer).count == 1)
+        let toPeerByAnotherMAC = TestFrames.tcp(
+            to: TestFrames.peer4, TestFrames.TCP(sourcePort: 40001), destinationMAC: MAC(value: 0x0200_0000_0042))
+        #expect(rig.send(toPeerByAnotherMAC).isEmpty)
+    }
+
+    @Test func broadcastAndMulticastCarryOnlyARPDHCPNDAndMLD() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        let broadcastUDP = TestFrames.udp(
+            to: .v4(0xFFFF_FFFF), destinationPort: 9, payload: [0], destinationMAC: .broadcast)
+        #expect(rig.send(broadcastUDP).isEmpty)
+        #expect(rig.send(TestFrames.arp(sender: 0xC0A8_4102, target: 0xC0A8_4101)).count == 1)
+    }
+
+    @Test func arpWithAnotherSenderIsDropped() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        #expect(rig.send(TestFrames.arp(sender: 0xC0A8_4101, target: 0xC0A8_4109)).isEmpty)
+        #expect(
+            rig.send(TestFrames.arp(senderMAC: TestFrames.peerMAC, sender: 0xC0A8_4102, target: 0xC0A8_4101)).isEmpty)
+    }
+
+    @Test func neighborMessagesWithAnotherTargetOrLinkLayerOptionAreDropped() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        let own = TestFrames.icmpv6(
+            type: 136, from: TestFrames.linkLocal6, to: TestFrames.address("ff02::1"),
+            body: [0x20, 0, 0, 0] + TestFrames.bytes(TestFrames.linkLocal6) + [2, 1]
+                + TestFrames.macBytes(TestFrames.guestMAC),
+            destinationMAC: MAC(value: 0x3333_0000_0001))
+        #expect(rig.send(own).count == 1)
+        let lying = TestFrames.icmpv6(
+            type: 136, to: TestFrames.address("ff02::1"),
+            body: [0x20, 0, 0, 0] + TestFrames.bytes(TestFrames.gateway6) + [2, 1]
+                + TestFrames.macBytes(TestFrames.guestMAC),
+            destinationMAC: MAC(value: 0x3333_0000_0001))
+        let wrongOption = TestFrames.icmpv6(
+            type: 135, to: TestFrames.address("ff02::1:ff00:1"),
+            body: [0, 0, 0, 0] + TestFrames.bytes(TestFrames.gateway6) + [1, 1]
+                + TestFrames.macBytes(TestFrames.peerMAC),
+            destinationMAC: MAC(value: 0x3333_FF00_0001))
+        #expect(rig.send([lying, wrongOption]).isEmpty)
+    }
+
+    @Test func guestRouterAdvertisementsRedirectsAndDHCPServerRepliesAreDropped() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        let advertisement = TestFrames.icmpv6(
+            type: 134, to: TestFrames.address("ff02::1"), body: [64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            destinationMAC: MAC(value: 0x3333_0000_0001))
+        let serverReply = TestFrames.udp(
+            to: .v4(0xFFFF_FFFF), sourcePort: 67, destinationPort: 68, payload: [UInt8](repeating: 0, count: 240),
+            destinationMAC: .broadcast)
+        #expect(rig.send([advertisement, serverReply]).isEmpty)
+    }
+
+    @Test func offLinkSourcesFromAnotherMACAreDropped() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        let forged = TestFrames.tcp(
+            from: EgressFilterTests.remote4, to: TestFrames.guest4,
+            TestFrames.TCP(sourcePort: 443, destinationPort: 40000),
+            sourceMAC: TestFrames.peerMAC, destinationMAC: TestFrames.guestMAC)
+        #expect(rig.fromNetwork([forged]).isEmpty)
+    }
+
+    @Test func theMacsMACIsPinnedFromTheFirstDHCPReply() {
+        let rig = FilterRig(policy: EgressPolicy(mode: .allowlist, rules: [try! EgressRule("0.0.0.0/0")]))
+        // A neighbor's DHCP reply after the Mac's does not move the pin.
+        rig.lease()
+        _ = rig.fromNetwork([TestFrames.dhcp(type: 2, address: 0xC0A8_4102, sourceMAC: TestFrames.peerMAC)])
+        let toMac = TestFrames.tcp(to: EgressFilterTests.remote4, TestFrames.TCP())
+        let toNeighbor = TestFrames.tcp(
+            to: EgressFilterTests.remote4, TestFrames.TCP(sourcePort: 40002), destinationMAC: TestFrames.peerMAC)
+        #expect(rig.send(toMac).count == 1)
+        #expect(rig.send(toNeighbor).isEmpty)
+    }
+
+    // A rebind's new port learns the Mac's MAC again, from the first reply on its own network.
+    @Test func aRebindClearsThePin() {
+        let rig = FilterRig(policy: EgressPolicy(mode: .allowlist, rules: [try! EgressRule("0.0.0.0/0")]))
+        rig.lease()
+        let second = FakeLink()
+        let made = rig.filter.port(network: TestFrames.network, upstream: second.link)
+        made.activate()
+        #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == nil)
+        second.queue(TestFrames.dhcp(type: 5, address: 0xC0A8_4102, sourceMAC: TestFrames.peerMAC))
+        let buffers = [UnsafeMutableRawBufferPointer.allocate(byteCount: 2048, alignment: 1)]
+        defer { for buffer in buffers { buffer.deallocate() } }
+        _ = made.link.read(buffers)
+        #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == TestFrames.peerMAC)
+    }
+
+    // On a shared network a Windows guest's ACK comes broadcast to every machine: only the guest's own gives a lease.
+    @Test func anotherClientsBroadcastACKLeavesTheLease() {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        _ = rig.fromNetwork([
+            TestFrames.dhcp(type: 5, address: 0xC0A8_4177, client: TestFrames.peerMAC)
+        ])
+        #expect(rig.filter.state.withLock { $0.guardian?.lease } == 0xC0A8_4102)
+        #expect(rig.send(TestFrames.tcp(to: EgressFilterTests.remote4, TestFrames.TCP())).count == 1)
+    }
+
+    // DHCP passes without a flow only on the link: to the server or the broadcast address, and back from the server.
+    @Test func dhcpOffTheLinkIsAFlowLikeAnyOther() {
+        let rig = Self.rig(.blocked)
+        let offLink = TestFrames.address("203.0.113.9")
+        #expect(rig.send(TestFrames.dhcpRequest(to: offLink)).isEmpty)
+        #expect(rig.send(TestFrames.dhcpRequest(to: TestFrames.gateway4)).count == 1, "a renewal to the server")
+        let reply = TestFrames.dhcp(type: 5, address: 0xC0A8_4155, from: offLink, to: TestFrames.guest4)
+        let delivered = rig.fromNetwork([reply]).compactMap(TestFrames.parsed)
+        #expect(!delivered.contains { $0.udp?.sourcePort == 67 }, "the filter's own refusals only")
+        #expect(rig.filter.state.withLock { $0.guardian?.lease } == 0xC0A8_4102, "the lease stays")
+        let allowlist = Self.rig(.allowlist, "example.com")
+        #expect(allowlist.send(TestFrames.dhcpRequest(to: offLink)).isEmpty)
+    }
+
+    // Neighbor and router messages stay on the link: off-link destinations and other hop limits are flows.
+    @Test func neighborDiscoveryOffTheLinkIsRefused() {
+        let rig = Self.rig(.blocked)
+        let body =
+            [0, 0, 0, 0] + TestFrames.bytes(TestFrames.gateway6) + [1, 1] + TestFrames.macBytes(TestFrames.guestMAC)
+        let toRouter = TestFrames.icmpv6(
+            type: 135, to: TestFrames.gateway6, body: body, destinationMAC: TestFrames.macMAC)
+        #expect(rig.send(toRouter).count == 1, "unicast to an on-link address")
+        let offLink = TestFrames.icmpv6(
+            type: 135, to: TestFrames.address("2001:db8::5"), body: body, destinationMAC: TestFrames.macMAC)
+        let lowHopLimit = TestFrames.icmpv6(
+            type: 135, to: TestFrames.gateway6, body: body, destinationMAC: TestFrames.macMAC, hopLimit: 64)
+        #expect(rig.send([offLink, lowHopLimit]).isEmpty)
+    }
+
+    @Test func droppedFramesAreLoggedAsLinkAndRateLimited() async {
+        let rig = Self.rig(.allowlist, "0.0.0.0/0")
+        let toNeighbor = TestFrames.tcp(
+            to: EgressFilterTests.remote4, TestFrames.TCP(), destinationMAC: TestFrames.peerMAC)
+        for _ in 0..<20 { rig.send(toNeighbor) }
+        rig.clock.advance(seconds: 1.5)
+        var records: [EgressRecord] = []
+        for await batch in rig.filter.records {
+            records += batch
+            if records.contains(where: { $0.reason == .link }) { break }
+        }
+        let link = records.filter { $0.reason == .link }
+        #expect(link.count == 1)
+        #expect(link.first?.count == 20)
+    }
+}

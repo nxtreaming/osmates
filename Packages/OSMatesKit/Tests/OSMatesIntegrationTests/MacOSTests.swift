@@ -469,6 +469,7 @@ extension IntegrationTests {
             try await checksReadinessAndARevert(of: name, in: environment)
             try await checksASuspend(of: name, in: environment)
             try await checksSound(of: machine, in: environment)
+            try await checksTheEgress(of: name, in: environment)
             try await checksGuestRequests(of: name, user: user, in: environment)
             // What the clone below is compared with, while the source runs (ADR-0132).
             let identity = try MacIdentity.read(name, in: environment)

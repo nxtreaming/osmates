@@ -100,10 +100,13 @@ import Testing
     static let builtWithoutInput = FrameworkSound(plays: true, records: true, source: false)
 
     // The framework restores no other sink or source, so the resume takes the set the run was built with, its source
-    // included: a run that records on a Mac without an input has none, and osmatesd hears so (ADR-0144 point 8).
+    // included: a run that records on a Mac without an input has none, and osmatesd hears so (ADR-0144 point 8). It
+    // takes the run's network path too, which a blocked policy made the filter's (ADR-0086 decision 3).
     @Test func recordsTheRunsFrameworkSoundAsBuilt() async throws {
         engine.macHasInput = false
-        let (runner, _, run, coordinator) = try await running(recordingMac)
+        var spec = recordingMac
+        spec.egress = .blocked
+        let (runner, _, run, coordinator) = try await running(spec)
         try await eventually { await runner.agentStatus().guest != nil }
 
         let suspension = try await runner.suspend(keepingWindow: false)
@@ -111,6 +114,7 @@ import Testing
 
         #expect(suspension.frameworkSound == Self.builtWithoutInput)
         #expect(suspensions.suspensions[place.url]?.frameworkSound == Self.builtWithoutInput)
+        #expect(suspensions.suspensions[place.url]?.networkPath == .filtered)
         #expect(coordinator.workerReports.first?.frameworkSound == Self.builtWithoutInput)
     }
 
@@ -353,6 +357,34 @@ import Testing
         machine.finish(with: .stopped)
         await run.value
         _ = runner
+    }
+
+    // A spec file's suspension resumes on the path its record names, whatever the spec says: memory is never restored
+    // across paths (ADR-0086 decision 3).
+    @Test func resumesASuspensionOnThePathItsRecordNames() async throws {
+        var spec = spec
+        spec.savedState = .suspension
+        suspensions.place(
+            place, holds: Suspension(savedAt: .now, hostBuild: nil, bytes: 1, flushed: true, networkPath: .filtered))
+        let (_, machine, run, _) = try await running(spec)
+        #expect(machine.networkPath == .filtered)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Memory whose path is not known is not restored: the machine stays suspended (ADR-0086 decision 3).
+    @Test func keepsASuspensionWhoseRecordCannotBeRead() async throws {
+        var spec = spec
+        spec.savedState = .suspension
+        suspensions.place(place, holdsUnreadable: "suspension.json has no key networkPath")
+        let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+
+        await makeRunner(coordinator, spec: spec).run(MachineAssignment(spec: spec))
+
+        #expect(engine.machines.isEmpty)
+        #expect(coordinator.reportedStates == [.suspended])
+        #expect(coordinator.workerReports.last?.restoreFailure?.contains("has no key networkPath") == true)
+        #expect(suspensions.discards.isEmpty)
     }
 
     @Test func doesNotRunAMachineWhoseSuspensionCannotBeDeleted() async throws {

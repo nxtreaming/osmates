@@ -3,15 +3,16 @@ import OSMatesDomain
 import Testing
 
 @Suite struct VirtualMachineEventTests {
-    // Lifecycle, leases, workspaces and the guest's network reach the audit trail; the screen, the agent's chatter and
-    // the disks' housekeeping do not (ADR-0098 point 2).
+    // Lifecycle, leases, workspaces and the guest's network, its egress included, reach the audit trail; the screen,
+    // the agent's chatter and the disks' housekeeping do not (ADR-0098 point 2, ADR-0086 decision 16).
     @Test func auditsLifecycleLeasesWorkspacesAndNetworkOnly() {
         let audited: [VirtualMachineEvent.Kind] = [
             .state(.running, detail: nil), .created, .deleted, .creationStarted, .restarted(inARow: 2),
             .suspensionDiscarded, .controlStarted(holder: "claude"), .controlEnded(holder: "claude", reason: .released),
             .personTookControl, .keptCloneUnseen, .workspacePushed(folder: "/Users/dat/p", guestPath: "/home/p"),
             .workspaceKept(reason: "stopped"), .workspaceForgotten(reason: "deleted"), .networkChanged(.connected),
-            .notStartedAtLogin(Explanation(problem: "p")),
+            .notStartedAtLogin(Explanation(problem: "p")), .egressBlocked(Self.refused),
+            .egressChanged(EgressChange(mode: .blocked)),
         ]
         for kind in audited {
             #expect(kind.audited != nil, "\(kind)")
@@ -33,7 +34,19 @@ import Testing
         #expect(VirtualMachineEvent.Kind.controlEnded(holder: "c", reason: .released).audited?.op == "controlEnded")
         let network = VirtualMachineEvent.Kind.networkChanged(.isolated(reason: "no route")).audited
         #expect(network?.op == "networkChanged" && network?.detail["network"] == "no internet: no route")
+        let refused: [String: AuditValue] = [
+            "destination": "example.org", "reason": "no_rule", "count": 3, "port": 443,
+        ]
+        let blocked = VirtualMachineEvent.Kind.egressBlocked(Self.refused).audited
+        #expect(blocked?.op == "egressBlocked" && blocked?.detail == refused)
+        let change: [String: AuditValue] = ["mode": "allowlist", "restartNeeded": true, "path": "direct"]
+        let changed = VirtualMachineEvent.Kind.egressChanged(
+            EgressChange(mode: .allowlist, path: .direct, restartNeeded: true)
+        ).audited
+        #expect(changed?.op == "egressChanged" && changed?.detail == change)
     }
+
+    static let refused = EgressBlock(destination: "example.org", port: 443, reason: .noRule, count: 3)
 
     static let overMemory = MachineMemory(
         footprint: 600 << 20, peak: 600 << 20, budget: MachineMemoryTests.virtualization, isOverBudget: true)

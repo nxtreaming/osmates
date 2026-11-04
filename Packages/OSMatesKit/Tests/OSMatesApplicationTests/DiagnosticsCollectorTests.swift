@@ -149,6 +149,19 @@ import Testing
         #expect(first.result.fileName == "OSMates-Diagnostics-2026-10-28-140312.zip")
     }
 
+    // ADR-0100 point 9: a refused destination stays out of events.log; the refusal's reason and count go in.
+    @Test func leavesRefusedDestinationsOutOfTheEvents() async throws {
+        let (dev, _) = try await world()
+        await supervisor.recordGuestEvent(
+            .egressBlocked(
+                EgressBlock(destination: "secret-host.example", port: 8443, transport: .tcp, reason: .noRule, count: 3)),
+            for: dev.id, name: dev.name)
+        let (zip, _) = try await collect(try request())
+        let events = try #require(zip.text("events.log"))
+        #expect(events.contains("refused: no rule allows it (3 times)"), "\(events)")
+        #expect(!events.contains("secret-host") && !events.contains("8443"), "\(events)")
+    }
+
     @Test func writesItsEntriesInOrder() async throws {
         let (dev, idle) = try await world()
         let (zip, manifest) = try await collect(try request())

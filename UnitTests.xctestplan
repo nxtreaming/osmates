@@ -176,6 +176,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesEgressTests",
+        "name" : "OSMatesEgressTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesXPCTests",
         "name" : "OSMatesXPCTests"
       }

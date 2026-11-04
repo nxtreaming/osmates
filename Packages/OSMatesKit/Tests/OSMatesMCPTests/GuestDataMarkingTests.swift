@@ -93,6 +93,7 @@ import Testing
         ("element_action", ["vm": "alpine", "ref": "e1", "action": "invoke"]),
         ("vm_resize", ["vm": "alpine", "width": 1280, "height": 800]), ("vm_snapshots", ["vm": "alpine"]),
         ("vm_write_clipboard", ["vm": "alpine", "text": "x"]), ("vm_sign_in", ["vm": "alpine"]),
+        ("vm_egress", ["vm": "alpine", "mode": "blocked"]),
         ("screen_capture", ["vm": "alpine"]), ("screen_wait", ["vm": "alpine", "timeout_seconds": 1]),
         ("input_actions", ["vm": "alpine", "actions": [["action": "key", "text": "a"]]]),
         ("type_text", ["vm": "alpine", "text": "a"]),

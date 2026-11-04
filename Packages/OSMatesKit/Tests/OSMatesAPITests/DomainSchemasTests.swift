@@ -48,6 +48,71 @@ import Testing
         try Self.check([ForwardTarget.localhost, try #require(ForwardTarget("127.0.0.53"))])
     }
 
+    @Test func egressRules() throws {
+        try Self.check([try EgressRule("tcp host:8080"), try EgressRule("[2001:db8::/32]:443")])
+    }
+
+    static let machine = VirtualMachineID()
+
+    static var egressRecords: [EgressRecord] {
+        let machine = Self.machine
+        var connection = EgressRecord.connection(
+            transport: "tcp", source: "192.168.64.2:51000", address: "93.184.215.14", port: 443,
+            name: HostileGuest.hostile, nameSource: .serverName, decision: .refused, reason: .nameMismatch,
+            machine: machine)
+        connection.count = 3
+        var end = EgressRecord(time: .now, machine: machine, seq: 9, type: .end)
+        end.transport = "tcp"
+        end.address = "93.184.215.14"
+        end.port = 443
+        end.bytesOut = 512
+        end.bytesIn = 1 << 20
+        end.durationMilliseconds = 840
+        var suppressed = EgressRecord(time: .now, machine: machine, type: .suppressed)
+        suppressed.suppressed = 120
+        return [
+            .dns(
+                "example.com", type: "A", decision: .allowed, reason: .rule, answers: ["93.184.215.14"], ttl: 300,
+                rule: "example.com", machine: machine),
+            .dns("10.0.0.1.nip.io", type: "A", decision: .refused, reason: .rebinding, machine: machine),
+            connection, end,
+            .policy(
+                EgressPolicy(mode: .allowlist, rules: [try! EgressRule("example.com")]), path: .filtered,
+                machine: machine),
+            .policy(.blocked, path: nil, machine: machine), suppressed,
+        ]
+    }
+
+    // The egress log's lines as the filter writes them meet the schema the reference publishes for the file.
+    @Test func egressRecords() throws {
+        try Self.check(Self.egressRecords)
+        let validator = try SchemaValidator(try APIDocument.File.egressLog().schema)
+        for record in Self.egressRecords {
+            let violations = try validator.violations(of: try record.line(), mode: .strict)
+            #expect(violations.isEmpty, "\(record.type): \(violations)")
+        }
+    }
+
+    @Test func egressStatus() throws {
+        let samples = [
+            EgressStatus(policy: .open, path: .direct, run: .direct, pathFollowsPolicy: true, sharedNetwork: "lab"),
+            EgressStatus(
+                policy: EgressPolicy(mode: .allowlist, rules: [try EgressRule("tcp host:8080")]), path: .filtered,
+                run: .filtered, restartNeeded: false, pathFollowsPolicy: true, allowed: 4, refused: 2,
+                lastRefusal: EgressBlock(
+                    destination: HostileGuest.hostile, port: 443, transport: .tcp, reason: .noRule),
+                applied: .live),
+            EgressStatus(policy: .blocked, path: .direct, run: .detached, applied: .detached),
+        ]
+        for context in [SchemaContext.commandLine, .agents] {
+            let validator = try SchemaValidator(try TypeSchema.document(for: EgressStatus.self, context: context))
+            for sample in samples {
+                let violations = try validator.violations(of: Self.encoder(context).encode(sample), mode: .strict)
+                #expect(violations.isEmpty, "\(context): \(violations)")
+            }
+        }
+    }
+
     @Test func auditValues() throws {
         try Self.check([
             AuditValue.object(["n": .integer(3), "flag": .bool(true), "list": .array([.string("x")])])

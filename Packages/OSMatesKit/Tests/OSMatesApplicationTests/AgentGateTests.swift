@@ -127,6 +127,10 @@ import Testing
         Call(name: "list forwards", asked: .grant(.observe), leases: false) { gate, machine in
             _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [])
         },
+        // An agent narrows a machine's network access with scope network and the lease (ADR-0086).
+        Call(name: "narrow egress", asked: .grant(.network), leases: true) { gate, machine in
+            _ = try await gate.change(.egress(.mode(.blocked)), of: machine.name)
+        },
         Call(name: "remove a forward", asked: .grant(.network), leases: true) { gate, machine in
             _ = try await gate.changeForwards(of: machine.name, adding: [], removing: [PortForward.Key(hostPort: 8080)])
         },
@@ -663,6 +667,70 @@ import Testing
             #expect(denial.reason == .personOnly)
         }
         #expect(try await world.library.machine(named: machine.name).rosetta == nil)
+    }
+
+    // Widening is the person's, whatever the session holds (ADR-0086 decision 13).
+    @Test func aWideningIsPersonOnly() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.network], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        _ = try await gate.change(.egress(.mode(.blocked)), of: machine.name)
+        for edit in [EgressEdit.mode(.open), .allow([try EgressRule("example.com")])] {
+            await #expect {
+                _ = try await gate.change(.egress(edit), of: machine.name)
+            } throws: { error in
+                guard case ServiceError.notPermitted(let denial) = error else { return false }
+                return denial.reason == .personOnly
+            }
+        }
+        #expect(try await world.library.machine(named: machine.name).egress == .blocked)
+    }
+
+    @Test func noOtherSettingReachesAnAgent() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.network, .lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        await #expect(throws: ServiceError.self) { _ = try await gate.change(.clipboard(.both), of: machine.name) }
+    }
+
+    @Test func restartIsPersonOnly() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        let gate = world.gate(try await world.session())
+        await #expect {
+            _ = try await gate.restartMachine(named: machine.name)
+        } throws: { error in
+            guard case ServiceError.notPermitted(let denial) = error else { return false }
+            return denial.reason == .personOnly
+        }
+    }
+
+    // As a job and at once, as vm_clone asks: a blocked source with rules gives no open clone, nor an allowlist one
+    // that would let its rules out; a clone as narrow passes.
+    @Test func aCloneIsNeverWiderThanItsSource() async throws {
+        let machine = try await world.machine()
+        let rules = [try EgressRule("example.com")]
+        _ = try await world.supervisor.change(
+            .egress(.replace(EgressPolicy(mode: .blocked, rules: rules))), of: machine.name)
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        try await world.grant([.lifecycle], on: .newMachines, for: .always)
+        let gate = world.gate(try await world.session())
+        let personOnly: @Sendable (any Error) -> Bool = { error in
+            guard case ServiceError.notPermitted(let denial) = error else { return false }
+            return denial.reason == .personOnly
+        }
+        await #expect {
+            _ = try await gate.startJob(
+                .cloneMachine(CloneRequest(source: machine.name, name: "wide", egress: .open)), media: nil)
+        } throws: { personOnly($0) }
+        for wider in [EgressPolicy.open, EgressPolicy(mode: .allowlist, rules: rules)] {
+            await #expect {
+                _ = try await gate.cloneMachine(CloneRequest(source: machine.name, name: "wide", egress: wider))
+            } throws: { personOnly($0) }
+        }
+        let narrow = try await gate.cloneMachine(
+            CloneRequest(source: machine.name, name: "narrow", egress: EgressPolicy(mode: .blocked, rules: rules)))
+        #expect(narrow.egressPolicy.mode == .blocked)
     }
 
     // A forward puts code the guest controls on a localhost port of the Mac: the person answers each request that adds

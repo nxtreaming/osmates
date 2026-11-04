@@ -119,6 +119,9 @@ let package = Package(
             name: "OSMatesVirtualizationTests",
             dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
+        .testTarget(
+            name: "OSMatesEgressTests",
+            dependencies: ["OSMatesEgress", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),

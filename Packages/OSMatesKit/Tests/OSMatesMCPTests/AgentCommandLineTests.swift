@@ -287,6 +287,7 @@ import Testing
         // Only an agent's session holds a lease.
         Call(tool: "control_acquire", arguments: ["vm": "alpine"], succeeds: false),
         Call(tool: "control_release", arguments: ["vm": "alpine"], succeeds: false),
+        Call(tool: "vm_egress", arguments: ["vm": "alpine", "mode": "blocked"], succeeds: true),
         Call(tool: "vm_stop", arguments: ["vm": "alpine", "force": true], succeeds: true),
     ]
 
