@@ -46,7 +46,8 @@ import Testing
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
                 sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                recordRetention: recordRetention, agentHintDelay: agentHintDelay),
+                recordRetention: recordRetention, signInFocus: .milliseconds(500),
+                signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay),
             suspensions: suspensions)
     }
 
@@ -1264,6 +1265,11 @@ extension VirtualMachineSupervisorTests {
         return try await creation.value
     }
 
+    static let windowsSignIn: [InputAction] = [
+        .press(Keystroke(.control)), .press(Keystroke(.a, modifiers: [.control])), .type("secret"),
+        .press(Keystroke(.return)),
+    ]
+
     @Test func signsInWithThePasswordFromTheKeychain() async throws {
         let supervisor = makeSupervisor()
         let machine = try await windowsMachine(supervisor)
@@ -1274,19 +1280,195 @@ extension VirtualMachineSupervisorTests {
             try? await Task.sleep(for: .milliseconds(50))
             control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
         }
-
         let waits = control.displayWaits.count
-        let frame = try await control.displayState().frame
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .verified)
+        #expect(Array(control.performed.dropFirst(before)) == Self.windowsSignIn)
+        #expect(Set(control.performers) == [.osmatesd])
+        #expect(!verification.evidence.contains("secret"))
+        // The agent says where the keys go, so no frame is waited for.
+        #expect(control.guest.loginFocusWaits == [.milliseconds(20)])
+        #expect(control.displayWaits.count == waits)
+    }
+
+    // Control lifts the curtain, and one sent to the black screen is lost, so each round presses it again.
+    @Test func pressesControlUntilThePasswordBoxHasTheKeyboard() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing, .nothing, .passwordBox])
+        let before = control.performed.count
+        let signingIn = Task {
+            for _ in 0..<300 where !control.performed.contains(.type("secret")) {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        }
+        defer { signingIn.cancel() }
 
         let verification = try await supervisor.signIn("win", assumingLocked: false)
 
         #expect(verification.status == .verified)
         #expect(
             Array(control.performed.dropFirst(before))
+                == [.press(Keystroke(.control)), .press(Keystroke(.control))] + Self.windowsSignIn)
+        #expect(control.guest.loginFocusWaits.count == 3)
+    }
+
+    @Test func typesNothingWhileThePasswordBoxNeverHasTheKeyboard() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing])
+        let before = control.performed.count
+
+        let started = ContinuousClock.now
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .unverified)
+        #expect(
+            verification.evidence
+                == "Nothing was typed: Windows' login screen did not give its password box the keyboard within 1 "
+                + "second; try again.")
+        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+        #expect(ContinuousClock.now - started < .seconds(3), "the bound of 500 ms and a round")
+        #expect(control.guest.loginFocusWaits.allSatisfy { $0 <= .milliseconds(20) })
+    }
+
+    @Test func aGuestThatAnswersEarlyDoesNotSetThePace() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing], atOnce: true)
+        let before = control.performed.count
+
+        let started = ContinuousClock.now
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .unverified)
+        #expect(ContinuousClock.now - started >= .milliseconds(500))
+        let presses = control.performed.dropFirst(before)
+        #expect(Set(presses) == [.press(Keystroke(.control))])
+        #expect(presses.count <= 500 / 20 + 1, "a press each round of 20 ms within 500 ms, not \(presses.count)")
+    }
+
+    // After a refused password LogonUI's OK has the keyboard, and a Return on a guess would dismiss what it says.
+    @Test func typesNothingWhileAnotherControlKeepsTheKeyboard() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.otherControl])
+        let before = control.performed.count
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .unverified)
+        #expect(verification.evidence.hasPrefix("Nothing was typed: another control of Windows' login screen kept"))
+        #expect(verification.evidence.hasSuffix("dismiss it, then sign in again."))
+        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+    }
+
+    @Test func stopsWaitingOnceSomeoneSignsIn() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing])
+        let before = control.performed.count
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        }
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification == Verification(.verified, "dat is already signed in."))
+        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+    }
+
+    @Test func stopsWaitingOnceTheLoginScreenGoes() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.nothing])
+        let before = control.performed.count
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true)
+        }
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(
+            verification
+                == Verification(.unverified, "Nothing was typed: the guest shows no login screen yet; try again soon."))
+        #expect(Set(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+    }
+
+    @Test func aFailedFocusReadTypesNothing() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let failure = ServiceError.guestAgentUnavailable("The connection is closed.")
+        control.guest.setLoginFocus([], failure: failure)
+        let before = control.performed.count
+
+        await #expect(throws: failure) { try await supervisor.signIn("win", assumingLocked: false) }
+        #expect(Array(control.performed.dropFirst(before)) == [.press(Keystroke(.control))])
+    }
+
+    // Another read of the login screen runs in the guest, as one an agent's session asked for.
+    @Test func aBusyAgentTypesNothing() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let failure = ServiceError.guestAgentBusy("another read of the login screen is running")
+        control.guest.setLoginFocus([], failure: failure)
+        let before = control.performed.count
+
+        await #expect(throws: failure) { try await supervisor.signIn("win", assumingLocked: false) }
+        #expect(!control.performed.dropFirst(before).contains(.type("secret")))
+    }
+
+    func macOSMachine() async throws -> MachineConfiguration {
+        let machine = MachineConfiguration(
+            name: "mac", operatingSystem: .macOS, cpuCount: 2, memorySize: 4 << 30, diskSize: 64 << 30,
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1920, height: 1200, scale: 2), account: GuestAccount(user: "dat"))
+        try await store.update(machine)
+        try secrets.store("secret", for: machine.id.description)
+        return machine
+    }
+
+    // macOS has no LogonUI to ask, so the screen's frames set the pace.
+    @Test func signsInToMacOSAfterTheScreenStandsStill() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await macOSMachine()
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        let before = control.performed.count
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
+        }
+        let waits = control.displayWaits.count
+        let frame = try await control.displayState().frame
+
+        let verification = try await supervisor.signIn("mac", assumingLocked: false)
+
+        #expect(verification.status == .verified)
+        #expect(
+            Array(control.performed.dropFirst(before))
                 == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
-        #expect(Set(control.performers) == [.osmatesd])
-        #expect(!verification.evidence.contains("secret"))
-        // The screen stands still before Control, and changes and stands still again before the password.
         let still = DisplayCondition.stable(quiet: .milliseconds(1))
         let expected: [FakeMachineControl.DisplayWaitRecord] = [
             .init(condition: still, afterActions: before),
@@ -1294,6 +1476,28 @@ extension VirtualMachineSupervisorTests {
             .init(condition: still, afterActions: before + 1),
         ]
         #expect(Array(control.displayWaits.dropFirst(waits)) == expected)
+        #expect(control.guest.loginFocusWaits.isEmpty)
+    }
+
+    // An imported machine before its agent is installed: typed after the frames, without the guest's word (ADR-0117).
+    @Test func aWindowsGuestWithoutAnAgentKeepsTheFrameWaits() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.guest.disconnect()
+        let before = control.performed.count
+        let waits = control.displayWaits.count
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(
+            verification
+                == Verification(.unverified, "The password was typed; the guest agent cannot tell who is signed in."))
+        #expect(
+            Array(control.performed.dropFirst(before))
+                == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
+        #expect(control.displayWaits.count == waits + 3)
+        #expect(control.guest.loginFocusWaits.isEmpty)
     }
 
     @Test func reportsAFailedSignIn() async throws {
@@ -1321,11 +1525,11 @@ extension VirtualMachineSupervisorTests {
 
         let asked = try await supervisor.signIn("win", assumingLocked: true)
         #expect(asked.status == .unverified && asked.evidence.hasPrefix("The password was typed"))
-        #expect(control.performed.count == before + 3)
+        #expect(control.performed.count == before + 4)
 
         control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)
         #expect(try await supervisor.signIn("win", assumingLocked: true).evidence == "dat is already signed in.")
-        #expect(control.performed.count == before + 3)
+        #expect(control.performed.count == before + 4)
     }
 
     // Windows draws no login screen while it sets up new devices, so keys typed then reach nothing.

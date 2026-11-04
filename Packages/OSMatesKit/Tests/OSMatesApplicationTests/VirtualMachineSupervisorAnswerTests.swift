@@ -19,7 +19,8 @@ extension VirtualMachineSupervisorTests {
                 rejoinGrace: .milliseconds(50), thumbnailReuse: thumbnailReuse, screenshotAnswer: .milliseconds(300),
                 quickAnswer: .milliseconds(100), logAnswer: .seconds(1), answerScale: answerScale,
                 signInUndrawnBefore: .milliseconds(100),
-                signInUndrawnAfter: .milliseconds(300)))
+                signInUndrawnAfter: .milliseconds(300), signInFocus: .milliseconds(500),
+                signInFocusRound: .milliseconds(20)))
     }
 
     func isNotAnswering(_ error: any Error, call: String, isInput: Bool = false) -> Bool {
@@ -263,9 +264,9 @@ extension VirtualMachineSupervisorTests {
     // Nothing of the screen can be seen, so fixed waits stand in for its frames; the agent still verifies.
     @Test func signsInWithFixedWaitsWhileUndrawn() async throws {
         let supervisor = answeringSupervisor()
-        let machine = try await windowsMachine(supervisor)
+        let machine = try await macOSMachine()
         try await run(machine, in: supervisor, worker: 11)
-        control.undrawn = "macOS drew no frame of win's window for 9 s: the Mac's displays are asleep."
+        control.undrawn = "macOS drew no frame of mac's window for 9 s: the Mac's displays are asleep."
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         let before = control.performed.count
         let waits = control.displayWaits.count
@@ -278,13 +279,32 @@ extension VirtualMachineSupervisorTests {
         defer { signingIn.cancel() }
 
         let started = ContinuousClock.now
-        let verification = try await supervisor.signIn("win", assumingLocked: false)
+        let verification = try await supervisor.signIn("mac", assumingLocked: false)
 
         #expect(verification.status == .verified)
         #expect(ContinuousClock.now - started >= .milliseconds(400))
         #expect(
             Array(control.performed.dropFirst(before))
                 == [.press(Keystroke(.control)), .type("secret"), .press(Keystroke(.return))])
+        #expect(control.displayWaits.count == waits)
+    }
+
+    // Windows' agent says where its keys go, so an undrawn window takes no fixed waits and gets no note.
+    @Test func aWindowsSignInReadsTheFocusWhileUndrawn() async throws {
+        let supervisor = answeringSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        try await run(machine, in: supervisor, worker: 11)
+        control.undrawn = "macOS drew no frame of win's window for 9 s: the Mac's displays are asleep."
+        control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
+        control.guest.setLoginFocus([.passwordBox])
+        let before = control.performed.count
+        let waits = control.displayWaits.count
+
+        let verification = try await supervisor.signIn("win", assumingLocked: false)
+
+        #expect(verification.status == .failed)
+        #expect(!verification.evidence.contains("could not see the screen"))
+        #expect(Array(control.performed.dropFirst(before)) == Self.windowsSignIn)
         #expect(control.displayWaits.count == waits)
     }
 

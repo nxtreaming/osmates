@@ -34,6 +34,7 @@ import Testing
             (.fileDigest(path: "/etc/hosts"), .readFiles, [.guestFiles], false),
             (.info, .observe, [.observe], false),
             (.sessionState, .observe, [.observe], false),
+            (.loginFocus(wait: .seconds(3)), .observe, [.observe], false),
             (.clipboardState, .observe, [.observe], false),
             (.readClipboard(part: .text, sequence: 1, offset: 0, length: 10), .observe, [.observe], false),
             (.accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)), .observe, [.observe], false),

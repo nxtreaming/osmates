@@ -86,7 +86,7 @@ import Testing
         .waitForProcess(process: "ab", wait: .zero), .signalProcess(process: "ab", signal: .terminate),
         .releaseProcess(process: "ab"), .readFile(path: "/x", offset: 0, length: 1),
         .writeFile(GuestFileWrite(path: "/x", offset: 0, data: Data(), truncates: true)), .fileStatus(path: "/x"),
-        .fileDigest(path: "/x"), .info, .sessionState, .clipboardState,
+        .fileDigest(path: "/x"), .info, .sessionState, .loginFocus(wait: .seconds(3)), .clipboardState,
         .readClipboard(part: .text, sequence: 1, offset: 0, length: 1),
         .stageClipboard(stage: 1, offset: 0, total: 1, data: Data("c".utf8)), .setClipboard(ClipboardSet()),
         .accessibilityTree(.tree(AccessibilityTreeRequest(), mode: .full)),
@@ -108,8 +108,8 @@ import Testing
         case .guest(let guest, _):
             switch guest {
             case .startProcess, .signalProcess, .writeFile, .stageClipboard, .setClipboard, .elementAction: .change
-            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .clipboardState, .readClipboard,
-                .accessibilityTree:
+            case .readFile, .fileStatus, .fileDigest, .info, .sessionState, .loginFocus, .clipboardState,
+                .readClipboard, .accessibilityTree:
                 .read
             case .writeInput, .readOutput, .waitForProcess, .releaseProcess: .none
             }
@@ -132,7 +132,7 @@ import Testing
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
         #expect(names.count == Self.samples.count && Self.samples.count == 81, "every request but guest, once")
-        #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 18)
+        #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
     @Test func recordsChangesForEveryoneAndReadsForAgentsOnly() {
@@ -221,6 +221,16 @@ import Testing
         let tree = AccessibilityTree(displayWidth: 1, displayHeight: 1, scope: .focused, elements: [], walked: 0)
         let reply = DaemonReply.guest(.accessibilityTree(AccessibilityRead(id: "0a1b2c3d", mode: .full, tree: tree)))
         #expect(reply.auditOutcome(keepingText: false).1 == ["read": "0a1b2c3d"])
+    }
+
+    // A read of the login screen keeps its wait and what had the keyboard, for an agent's session (ADR-0145).
+    @Test func aLoginFocusReadRecordsItsWaitAndTheFocus() throws {
+        let read = DaemonRequest.guest(.loginFocus(wait: .seconds(3)), machine: Self.id)
+        let call = try #require(read.auditCall(by: .agent))
+        #expect(call.detail == ["waitMs": 3000] && call.keepsErrorText)
+        #expect(read.auditCall(by: .person) == nil)
+        let reply = DaemonReply.guest(.loginFocus(.otherControl))
+        #expect(reply.auditOutcome(keepingText: true).1 == ["focus": "otherControl"])
     }
 
     // A perform that names a frame keeps it, as the screenshot it came from keeps its own (ADR-0108).
