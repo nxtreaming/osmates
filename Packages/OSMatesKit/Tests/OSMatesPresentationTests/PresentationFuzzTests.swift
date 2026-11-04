@@ -63,8 +63,9 @@ enum PresentationFuzzTargets {
     }
 }
 
-// An `osmates://` link as LibraryView.open takes it: a question's, the update's, then a machine window's. At most one
-// takes a link, and what one takes is the link it would make itself (ADR-0077, ADR-0079, ADR-0111).
+// An `osmates://` link as LibraryView.open takes it: a question's, a paired Mac's question's, the update's, then a
+// machine window's. At most one takes a link, and what one takes is the link it would make itself (ADR-0077,
+// ADR-0079, ADR-0111, ADR-0151).
 enum AppLinksFuzz {
     static let machine = VirtualMachineID(UUID(uuid: (0x6F, 0x1C, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
 
@@ -72,15 +73,17 @@ enum AppLinksFuzz {
         name: "app-links", maximumSize: 1024,
         tokens: [
             "osmates://", "OSMATES://", "approval/", "apr-", "update", "machine/", "/snapshots", "/settings",
-            "/activity", "/recordings", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description,
+            "/activity", "/recordings", "?pane=", "#", "@", ":80", "%2F", "%00", machine.description, "mac/",
+            "mac-0123456789ab", "/approval/",
         ].map { Array($0.utf8) },
         seeds: seeds
     ) { bytes in
         guard let url = URL(string: String(decoding: bytes, as: UTF8.self)) else { return }
         let approval = ApprovalID(url: url)
+        let remote = RemoteApprovalLink(url: url)
         let update = UpdateModel.isLink(url)
         let link = AppLink(url)
-        guard [approval != nil, update, link != nil].count(where: \.self) <= 1 else {
+        guard [approval != nil, remote != nil, update, link != nil].count(where: \.self) <= 1 else {
             fatalError("app-links: more than one reader takes \(url.absoluteString)")
         }
         if let approval {
@@ -89,6 +92,9 @@ enum AppLinksFuzz {
                 digits.allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) })
             else { fatalError("app-links: a question's id that is not apr- and 12 hex digits") }
             guard ApprovalID(url: approval.url) == approval else { fatalError("app-links: a question's link changed") }
+        }
+        if let remote, RemoteApprovalLink(url: remote.url) != remote {
+            fatalError("app-links: a paired Mac's question's link that reads back otherwise")
         }
         if let link, AppLink(link.url) != link {
             fatalError("app-links: a machine's link that reads back otherwise")
@@ -104,6 +110,7 @@ enum AppLinksFuzz {
             ("activity", AppLink(machine: machine, destination: .activity).url.absoluteString),
             ("recordings", AppLink(machine: machine, destination: .recordings).url.absoluteString),
             ("approval", "osmates://approval/apr-0123456789ab"),
+            ("remote-approval", "osmates://mac/mac-0123456789ab/approval/apr-0123456789ab"),
             ("update", UpdateModel.link.absoluteString),
             ("uppercase-scheme", "OSMATES://machine/\(machine)/snapshots"),
             ("port", "osmates://machine:80/\(machine)/activity"),

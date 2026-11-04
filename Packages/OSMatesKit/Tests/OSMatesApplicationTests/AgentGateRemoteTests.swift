@@ -19,7 +19,8 @@ import Testing
 
     func session(_ token: RemoteTokenCreated, era: RemoteEra = .modern) async throws -> AgentSession {
         try await remote.open(
-            RemoteAgentHello(token: RemoteTokenDigest(of: token.secret), era: era, address: "127.0.0.1:52144")
+            RemoteAgentHello(
+                credential: .token(RemoteTokenDigest(of: token.secret)), era: era, address: "127.0.0.1:52144")
         ).0
     }
 

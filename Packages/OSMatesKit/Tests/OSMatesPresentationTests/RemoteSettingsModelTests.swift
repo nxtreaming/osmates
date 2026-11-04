@@ -10,7 +10,7 @@ import Testing
     let service = FakeRemoteService()
 
     @Test func localIsOffUntilThePersonTurnsItOn() async {
-        let model = RemoteSettingsModel(service: service)
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await model.reload()
         #expect(!model.isLocalOn && model.url == "http://127.0.0.1:7330/mcp" && model.tokens.isEmpty)
 
@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func theOpenPaneFollowsOsmatesd() async throws {
-        let model = RemoteSettingsModel(service: service)
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         let following = Task { await model.follow(every: .milliseconds(20)) }
         defer { following.cancel() }
         await model.setLocal(true)
@@ -35,7 +35,7 @@ import Testing
         let made = try await service.createRemoteToken(RemoteTokenRequest(name: "cli"))
         await service.connect(
             RemoteConnection(
-                session: "remote:" + RemoteSessionID().rawValue, token: made.token.id, tokenName: "cli", era: .modern,
+                session: "remote:" + RemoteSessionID().rawValue, client: "cli", token: made.token.id, era: .modern,
                 address: "127.0.0.1:52144", reportedName: nil, startedAt: .now, attached: true))
         try await eventually { model.tokens.map(\.name) == ["cli"] && model.connections(of: made.token).count == 1 }
         _ = try await service.setRemoteSettings(RemoteSettings(local: false))
@@ -51,7 +51,7 @@ import Testing
     }
 
     @Test func aTokensSecretIsShownOnceThenForgotten() async throws {
-        let model = RemoteSettingsModel(service: service)
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         #expect(await model.createToken(named: " ci ", profile: .readOnly, days: nil))
         let created = try #require(model.created)
         #expect(created.token.name == "ci" && created.token.profile == .readOnly)
@@ -66,12 +66,12 @@ import Testing
     }
 
     @Test func revokingATokenEndsItsSessions() async throws {
-        let model = RemoteSettingsModel(service: service)
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await model.createToken(named: "ci", profile: .operator, days: 7)
         let token = try #require(model.tokens.first)
         await service.connect(
             RemoteConnection(
-                session: "remote:" + RemoteSessionID().rawValue, token: token.id, tokenName: "ci", era: .modern,
+                session: "remote:" + RemoteSessionID().rawValue, client: "ci", token: token.id, era: .modern,
                 address: "127.0.0.1:52144", reportedName: "Claude Code", startedAt: .now, attached: true))
         await model.reload()
         #expect(model.connections(of: token).count == 1)
@@ -82,10 +82,87 @@ import Testing
 
     @Test func aFailedLoadSaysWhyAndAFailedChangeAlerts() async {
         await service.failing(.remoteUnavailable("this osmatesd serves no Remote"))
-        let model = RemoteSettingsModel(service: service)
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         await model.reload()
         #expect(model.problem != nil)
         await model.setLocal(true)
         #expect(model.failure?.action == .local)
+    }
+
+    // This Network's switch, what osmates-remoted reports of it, and the paired Macs with Unpair (ADR-0151).
+    @Test func turningOnEachPartShowsItsState() async throws {
+        let laptop = PairedMac(
+            name: "Laptop", fingerprint: DeviceFingerprint(spki: Data("laptop".utf8)), pairedAt: .now)
+        let devices = FakeRemoteDeviceService(devices: RemoteDevices(thisMac: nil, paired: [laptop], reached: []))
+        let model = RemoteSettingsModel(service: service, devices: devices)
+        await model.reload()
+        #expect(!model.isNetworkOn && model.devices.paired == [laptop])
+
+        await model.setNetwork(true)
+        #expect(model.isNetworkOn && model.isHelperMissing && !model.isNetworkListening)
+        let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
+        await service.helperStarted()
+        await service.report(fingerprint: fingerprint)
+        await model.reload()
+        #expect(model.isNetworkListening && model.fingerprint == fingerprint && !model.isLocalOn)
+
+        await service.report(fingerprint: fingerprint, problem: "port 7331 is held")
+        await model.reload()
+        #expect(model.networkProblem == "port 7331 is held")
+
+        await model.unpair(laptop.id)
+        #expect(model.devices.paired.isEmpty && model.failure == nil)
+        #expect(await devices.unpaired == [laptop.id.rawValue])
+        await model.unpair(laptop.id)
+        #expect(model.failure?.action == .unpair)
+        await model.setNetwork(false)
+        #expect(!model.isNetworkOn && !model.isNetworkListening)
+    }
+
+    // After an update the key needs the person: Allow… is offered, and New Device Key… too once the keychain was told
+    // no; a new key unpairs every Mac (FX-128).
+    @Test func aKeyThatNeedsThePersonOffersAllowThenANewKey() async throws {
+        let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
+        let laptop = PairedMac(
+            name: "Laptop", fingerprint: DeviceFingerprint(spki: Data("laptop".utf8)), pairedAt: .now)
+        _ = try await service.setRemoteSettings(RemoteSettings(network: true))
+        await service.helperStarted()
+        await service.report(fingerprint: fingerprint, key: .needsPermission)
+        let devices = FakeRemoteDeviceService(
+            devices: RemoteDevices(thisMac: fingerprint, paired: [laptop], reached: []))
+        let model = RemoteSettingsModel(service: service, devices: devices)
+        await model.reload()
+        #expect(model.keyProblem == .needsPermission && model.offersAllow && !model.offersNewKey)
+
+        await model.allowKey()
+        #expect(await devices.keyAsks == [.allow] && !model.isAskingForKey && model.failure == nil)
+        #expect(model.devices.paired == [laptop], "the key and its pairings stay")
+
+        await service.report(fingerprint: fingerprint, key: .denied)
+        await model.reload()
+        #expect(model.offersAllow && model.offersNewKey)
+        await model.newKey()
+        #expect(await devices.keyAsks == [.allow, .renew] && model.devices.paired.isEmpty)
+
+        await devices.setKeyOutcome(.refused(.unreadable))
+        await model.newKey()
+        #expect(model.failure?.action == .newKey)
+    }
+
+    // This Network off, on a Mac that only connects out: the key's problem a dial found still offers Allow… (FX-128).
+    @Test func aKeyThatNeedsThePersonIsOfferedWithThisNetworkOff() async throws {
+        let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
+        let studio = RemoteMac(
+            name: "Studio", fingerprint: DeviceFingerprint(spki: Data("studio".utf8)), address: "studio.local",
+            pairedAt: .now)
+        await service.report(fingerprint: fingerprint, key: .needsPermission)
+        let devices = FakeRemoteDeviceService(
+            devices: RemoteDevices(thisMac: fingerprint, paired: [], reached: [studio]))
+        let model = RemoteSettingsModel(service: service, devices: devices)
+        await model.reload()
+        #expect(!model.isNetworkOn && model.keyProblem == .needsPermission && model.offersAllow)
+        await model.allowKey()
+        #expect(await devices.keyAsks == [.allow] && model.failure == nil)
+        #expect(model.devices.reached == [studio], "the key and the Mac it reaches stay")
     }
 }

@@ -1,15 +1,17 @@
 import XCTest
 
-// Runs only while Local is off, and puts back only what it changed (ADR-0150).
+// Runs only while Local and This Network are off, and puts back only what it changed (ADR-0150, ADR-0151).
 final class RemoteSettingsUITests: XCTestCase {
     private var app: XCUIApplication?
     private var tokenID: String?
     private var turnedLocalOn = false
+    private var turnedNetworkOn = false
 
     override func setUp() async throws {
         continueAfterFailure = false
         let status = try UITestSupport.osmates("remote", "status")
         try XCTSkipIf(status.hasPrefix("Local is on"), "Local is on")
+        try XCTSkipIf(status.contains("This Network is on"), "This Network is on")
     }
 
     override func tearDown() async throws {
@@ -18,6 +20,9 @@ final class RemoteSettingsUITests: XCTestCase {
         }
         if turnedLocalOn {
             _ = try? UITestSupport.osmates("remote", "set", "local", "off")
+        }
+        if turnedNetworkOn {
+            _ = try? UITestSupport.osmates("remote", "set", "network", "off")
         }
         await app?.terminate()
     }
@@ -76,5 +81,38 @@ final class RemoteSettingsUITests: XCTestCase {
                 !((try? UITestSupport.osmates("remote", "tokens"))?.contains(name) ?? true)
             })
         tokenID = nil
+    }
+
+    // This Network shows that it listens on port 7331 and this Mac's key once osmates-remoted reports it.
+    @MainActor
+    func testTurningOnEachPartShowsItsState() throws {
+        let app = UITestSupport.launch()
+        self.app = app
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.toolbars.buttons["Remote"].waitForExistence(timeout: 10))
+        app.toolbars.buttons["Remote"].click()
+        let toggle = app.descendants(matching: .any)["settings.remote.network"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? Int, 0, "off by default")
+        let settings = app.windows.containing(.any, identifier: "settings.remote.network").firstMatch
+        XCTAssertFalse(app.buttons["settings.remote.pair"].firstMatch.isEnabled, "Pair a Mac… waits for This Network")
+
+        UITestSupport.reveal(toggle, in: settings)
+        turnedNetworkOn = true
+        toggle.click()
+        let state = app.descendants(matching: .any)["settings.remote.networkState"].firstMatch
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { UITestSupport.text(of: state).hasPrefix("Listening on port 7331") })
+        let fingerprint = app.descendants(matching: .any)["settings.remote.fingerprint"].firstMatch
+        XCTAssertTrue(fingerprint.waitForExistence(timeout: 10))
+        XCTAssertEqual(UITestSupport.text(of: fingerprint).count, 19, "four groups of four")
+        XCTAssertTrue(app.buttons["settings.remote.pair"].firstMatch.isEnabled)
+
+        toggle.click()
+        turnedNetworkOn = false
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 20) {
+                (try? UITestSupport.osmates("remote", "status"))?.contains("This Network is off") ?? false
+            })
     }
 }

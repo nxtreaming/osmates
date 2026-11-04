@@ -117,11 +117,16 @@ import Testing
         #expect(daemon.closed == daemon.opened.map(\.session.id) && daemon.ended.isEmpty, "osmatesd keeps them")
     }
 
-    // launchd's SIGTERM at a logout, an unregister or an update.
+    // launchd's SIGTERM at a logout, an unregister or an update, also while the listener opens.
     @Test func drainAtSIGTERM() async throws {
         let endpoint = endpoint()
-        let helper = helper(endpoint) { self.listener }
+        let listens = Locked(0)
+        let helper = helper(endpoint) {
+            listens.withLock { $0 += 1 }
+            return self.listener
+        }
         let running = Task { await helper.run() }
+        try await eventually { listens.value == 1 }
         try await modernRequest(endpoint)
         await helper.drain()
         #expect(await running.value == .drained)
@@ -131,7 +136,8 @@ import Testing
 
     // The process exits when `run` returns: it returns only once the hand-over that SIGTERM began is done.
     @Test func runReturnsOnlyAfterTheHandOver() async throws {
-        let kept = RemoteDetachedSession(id: RemoteSessionID(), token: RemoteTokenID(), era: .modern, address: "")
+        let kept = RemoteDetachedSession(
+            id: RemoteSessionID(), credential: .token(RemoteTokenID()), era: .modern, address: "")
         let endpoint = FakeRemoteEndpoint(sessions: [kept])
         let listens = Locked(0)
         let helper = helper(endpoint) {

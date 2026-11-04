@@ -66,7 +66,7 @@ import Testing
         _ secret: String, era: RemoteEra = .modern, resuming: RemoteSessionID? = nil
     ) -> RemoteAgentHello {
         RemoteAgentHello(
-            token: RemoteTokenDigest(of: secret), era: era, resuming: resuming, address: "127.0.0.1:52144",
+            credential: .token(RemoteTokenDigest(of: secret)), era: era, resuming: resuming, address: "127.0.0.1:52144",
             reportedName: "Claude Code")
     }
 
@@ -112,7 +112,7 @@ import Testing
         #expect(first.transport == .http && first.client.kind == .remote && first.profile == .operator)
         #expect(first.client.key == "remote:" + made.token.id.rawValue && first.client.reportedName == "Claude Code")
         #expect(first.remote == RemoteOrigin(listener: .local, address: "127.0.0.1:52144", era: .modern))
-        #expect(info.token == made.token.id && info.era == .modern)
+        #expect(info.credential == .token(made.token.id) && info.era == .modern)
 
         let (older, olderInfo, _) = try await remote.open(hello(made.secret, era: .legacy))
         let (another, _, _) = try await remote.open(hello(made.secret, era: .legacy))
@@ -198,10 +198,11 @@ import Testing
         let handoff = Data(#"{"answered":[],"lines":[],"unread":""}"#.utf8)
         try await after.handOff([
             RemoteDetachedSession(
-                id: info.id, token: made.token.id, era: .legacy, address: "127.0.0.1:52200", mcpSession: "abc",
+                id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52200",
+                mcpSession: "abc",
                 handoff: handoff)
         ])
-        let state = try await after.helperHello()
+        let state = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(state.open == [info.id])
         #expect(state.detached.map(\.mcpSession) == ["abc"] && state.detached.first?.handoff == handoff)
         let handed = RemoteOrigin(listener: .local, address: "127.0.0.1:52200", era: .legacy)
@@ -213,7 +214,7 @@ import Testing
         #expect(back.id == session.id && backInfo.profile == made.token.profile && backInfo.era == .legacy)
         #expect(back.remote == handed, "the audit's opening reads it")
         #expect(try await world.supervisor.info(of: "dev").control?.holder.session == session.id)
-        #expect(try await after.helperHello().detached.isEmpty, "taken back")
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).detached.isEmpty, "taken back")
     }
 
     // A helper that outlived osmatesd takes its older client's session back without a hand-over.
@@ -226,7 +227,7 @@ import Testing
         _ = try await world.supervisor.takeControl(of: machine.id, for: LeaseHolder(session), takingSnapshot: false)
 
         let (after, access) = await restarted(info.id, of: session)
-        let state = try await after.helperHello()
+        let state = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(state.open == [info.id] && state.detached.isEmpty)
         #expect(try await after.remoteConnections().isEmpty, "listed once its era and address are known")
         #expect(await access.session(session.id) == nil)
@@ -270,12 +271,14 @@ import Testing
         }
         let (_, theirs, _) = try await after.open(hello(other.secret))
         #expect(theirs.id != info.id)
-        try await after.handOff([RemoteDetachedSession(id: info.id, token: other.token.id, era: .modern, address: "")])
-        #expect(try await after.helperHello().open == [info.id, theirs.id])
+        try await after.handOff([
+            RemoteDetachedSession(id: info.id, credential: .token(other.token.id), era: .modern, address: "")
+        ])
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id, theirs.id])
         #expect(try await world.supervisor.info(of: "dev").control?.holder.session == session.id)
 
         try await eventually { try await world.supervisor.info(of: "dev").control == nil }
-        #expect(try await after.helperHello().open == [theirs.id])
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [theirs.id])
         #expect(ended.value.contains(session.id))
     }
 
@@ -297,7 +300,7 @@ import Testing
         let remote = remote(store: FakeRemoteStore())
         await remote.start()
         #expect(launcher.wakes == 0, "nothing is on")
-        let state = try await remote.helperHello()
+        let state = try await remote.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(!state.settings.local)
 
         let waiting = Task { try await remote.helperState(after: state.sequence, waiting: .seconds(20)) }
@@ -323,11 +326,11 @@ import Testing
         let (older, olderInfo, _) = try await remote.open(hello(made.secret, era: .legacy))
         #expect(info.expiresAt == made.token.expiresAt && olderInfo.expiresAt == made.token.expiresAt)
         _ = try await world.supervisor.takeControl(of: machine.id, for: LeaseHolder(session), takingSnapshot: false)
-        let state = try await remote.helperHello()
+        let state = try await remote.helperHello(RemoteHelperHello(fingerprint: nil))
 
         world.clock.advance(minutes: 24 * 60)
         #expect(try await remote.helperState(after: state.sequence, waiting: .seconds(5)).sequence > state.sequence)
-        try await eventually { try await remote.helperHello().open.isEmpty }
+        try await eventually { try await remote.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty }
         #expect(await world.access.session(session.id) == nil)
         #expect(await world.access.session(older.id) == nil)
         #expect(try await world.supervisor.info(of: "dev").control == nil)
@@ -355,7 +358,7 @@ import Testing
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
             try await check(expiring.secret)
         }
-        #expect(try await remote.helperHello().open.isEmpty, "a check opens nothing")
+        #expect(try await remote.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty, "a check opens nothing")
     }
 
     @Test func aRevocationOrLocalOffWhileASessionOpensEndsIt() async throws {
@@ -379,7 +382,7 @@ import Testing
         }
 
         #expect(try await remote.remoteConnections().isEmpty)
-        #expect(try await remote.helperHello().open.isEmpty)
+        #expect(try await remote.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty)
         #expect(ended.value.count == 2)
         for id in ended.value {
             #expect(await world.access.session(id) == nil)
@@ -398,14 +401,15 @@ import Testing
         let handing = Task {
             try await after.handOff([
                 RemoteDetachedSession(
-                    id: info.id, token: made.token.id, era: .legacy, address: "127.0.0.1:52144", mcpSession: "abc")
+                    id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52144",
+                    mcpSession: "abc")
             ])
         }
         try await eventually { world.permissions.savesWaiting == 1 }
         try await after.revokeRemoteToken("ci")
         world.permissions.releaseSaves()
         try await handing.value
-        #expect(try await after.helperHello().open.isEmpty)
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty)
         #expect(await world.access.session(.remote(info.id)) == nil)
     }
 
@@ -417,9 +421,9 @@ import Testing
         world.permissions.holdSaves()
         let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
         await world.permissions.untilASaveWaits()
-        let before = try await after.helperHello()
+        let before = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         await after.keep(info.id, clientKey: session.client.key)
-        let found = try await after.helperHello()
+        let found = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(found.open == [info.id] && found.sequence == before.sequence, "nothing added")
         world.permissions.releaseSaves()
         let (resumed, _, _) = try await back.value
@@ -451,7 +455,7 @@ import Testing
         #expect(await access.session(session.id) != nil)
         #expect(try await world.supervisor.info(of: "dev").control?.holder.session == session.id)
         #expect(try await after.remoteConnections().map(\.attached) == [true])
-        #expect(try await after.helperHello().open == [info.id])
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id])
     }
 
     @Test func aRevocationWhileAHelloTakesAHolderBackEndsItOnce() async throws {
@@ -461,16 +465,18 @@ import Testing
         world.permissions.holdSaves()
         let back = Task { try await after.open(hello(made.secret, era: .legacy, resuming: info.id)) }
         await world.permissions.untilASaveWaits()
-        #expect(try await after.helperHello().open == [info.id], "the helper keeps it meanwhile")
+        #expect(
+            try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id],
+            "the helper keeps it meanwhile")
         try await after.revokeRemoteToken("ci")
-        #expect(try await after.helperHello().open.isEmpty)
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty)
         await after.keep(info.id, clientKey: session.client.key)
         world.permissions.releaseSaves()
         await #expect(throws: ServiceError.remoteTokenRefused) { try await back.value }
 
         #expect(ended.value == [session.id])
         #expect(try await after.remoteConnections().isEmpty)
-        #expect(try await after.helperHello().open.isEmpty)
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty)
         #expect(await access.session(session.id) == nil)
         #expect(try await world.supervisor.info(of: "dev").control == nil)
     }
@@ -488,7 +494,7 @@ import Testing
 
         try await after.endRemoteSession(info.id)
         #expect(try await after.remoteConnections().isEmpty)
-        #expect(try await after.helperHello().open.isEmpty)
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open.isEmpty)
         #expect(await access.session(session.id) == nil)
         #expect(try await world.supervisor.info(of: "dev").control == nil)
         try await after.endRemoteSession(info.id)
@@ -506,14 +512,15 @@ import Testing
         let handoff = Data(#"{"answered":[],"lines":[],"unread":""}"#.utf8)
         try await after.handOff([
             RemoteDetachedSession(
-                id: info.id, token: made.token.id, era: .legacy, address: "127.0.0.1:52200", mcpSession: "abc",
+                id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52200",
+                mcpSession: "abc",
                 handoff: handoff)
         ])
         world.permissions.releaseSaves()
         let (_, _, attachment) = try await back.value
         await after.attachmentEnded(attachment)
 
-        let state = try await after.helperHello()
+        let state = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(state.open == [info.id])
         #expect(state.detached.map(\.mcpSession) == ["abc"] && state.detached.first?.handoff == handoff)
         let (resumed, _, _) = try await after.open(hello(made.secret, era: .legacy, resuming: info.id))
@@ -531,7 +538,8 @@ import Testing
         await world.permissions.untilASaveWaits()
         try await after.handOff([
             RemoteDetachedSession(
-                id: info.id, token: made.token.id, era: .legacy, address: "127.0.0.1:52200", mcpSession: "abc",
+                id: info.id, credential: .token(made.token.id), era: .legacy, address: "127.0.0.1:52200",
+                mcpSession: "abc",
                 handoff: Data("{}".utf8))
         ])
         _ = try await after.setRemoteSettings(RemoteSettings(local: false))
@@ -544,7 +552,7 @@ import Testing
         await after.keep(info.id, clientKey: session.client.key)
         let (_, _, attachment) = try await after.open(hello(made.secret, era: .legacy, resuming: info.id))
         await after.attachmentEnded(attachment)
-        let state = try await after.helperHello()
+        let state = try await after.helperHello(RemoteHelperHello(fingerprint: nil))
         #expect(state.detached.map(\.id) == [info.id], "a later session of the id")
         #expect(state.detached.first?.mcpSession == nil && state.detached.first?.handoff == nil)
     }
@@ -566,7 +574,8 @@ import Testing
     func handOver(_ info: RemoteAgentSession, to after: RemoteSessions) -> Task<Void, any Error> {
         Task {
             try await after.handOff([
-                RemoteDetachedSession(id: info.id, token: info.token, era: .modern, address: "127.0.0.1:52200")
+                RemoteDetachedSession(
+                    id: info.id, credential: info.credential, era: .modern, address: "127.0.0.1:52200")
             ])
         }
     }
@@ -586,7 +595,7 @@ import Testing
 
         #expect(resumed.id == session.id && resumedInfo.id == info.id)
         #expect(try await after.remoteConnections().map(\.attached) == [true])
-        #expect(try await after.helperHello().open == [info.id])
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [info.id])
         #expect(clock.sleepers == 0, "an attached session waits for no helper")
         clock.advance(by: .seconds(120))
         #expect(await access.session(session.id) != nil)
@@ -607,10 +616,10 @@ import Testing
         try await handing.value
         let (own, ownInfo, _) = try await back.value
 
-        #expect(own.id != session.id && ownInfo.token == made.token.id && ownInfo.era == .modern)
+        #expect(own.id != session.id && ownInfo.credential == .token(made.token.id) && ownInfo.era == .modern)
         #expect(ended.value == [session.id])
         #expect(try await world.supervisor.info(of: "dev").control == nil)
-        #expect(try await after.helperHello().open == [ownInfo.id])
+        #expect(try await after.helperHello(RemoteHelperHello(fingerprint: nil)).open == [ownInfo.id])
         #expect(try await after.remoteConnections().count == 1)
     }
 }

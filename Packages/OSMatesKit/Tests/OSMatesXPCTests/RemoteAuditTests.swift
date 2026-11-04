@@ -44,7 +44,10 @@ import Testing
             networkObject: { _ in nil }, build: MessageEnvelope.testBuild, host: FakeUpdateHost(),
             restart: Restart(exit: {}), audit: recorder,
             remote: DaemonListener.Remote(
-                service: remote, helper: remote,
+                service: remote, helper: remote, devices: remote, deviceHelper: remote,
+                pairedReference: { try await remote.pairedReference($0) },
+                connect: { request, client in try await remote.connect(request, client: client) },
+                clientAbove: { _ in nil },
                 open: { hello in
                     let (session, info, attachment) = try await remote.open(hello)
                     let gate = AgentGate(
@@ -111,7 +114,7 @@ import Testing
         let created = try await create("ci", router: router)
         let helper = Peer(role: .remote, sessions: supervisor)
         let hello = RemoteAgentHello(
-            token: RemoteTokenDigest(of: created.secret), era: .modern, address: "127.0.0.1:52144",
+            credential: .token(RemoteTokenDigest(of: created.secret)), era: .modern, address: "127.0.0.1:52144",
             reportedName: "Claude Code")
         let opened = await send(.openRemoteAgentSession(hello), from: helper, router: router)
         guard case .remoteAgentSession(let info) = opened else {
@@ -153,10 +156,12 @@ import Testing
         await remote.keep(id, clientKey: created.token.client.key)
         try await remote.handOff([
             RemoteDetachedSession(
-                id: id, token: created.token.id, era: .legacy, address: "127.0.0.1:52200", mcpSession: "abc")
+                id: id, credential: .token(created.token.id), era: .legacy, address: "127.0.0.1:52200",
+                mcpSession: "abc")
         ])
         let hello = RemoteAgentHello(
-            token: RemoteTokenDigest(of: created.secret), era: .legacy, resuming: id, address: "127.0.0.1:52144")
+            credential: .token(RemoteTokenDigest(of: created.secret)), era: .legacy, resuming: id,
+            address: "127.0.0.1:52144")
         let opened = await send(
             .openRemoteAgentSession(hello), from: Peer(role: .remote, sessions: supervisor), router: router)
         guard case .remoteAgentSession(let info) = opened, info.id == id else {

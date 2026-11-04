@@ -704,6 +704,53 @@ import Testing
         #expect(try registrar.plan(uninstallingFrom: client("gemini")).isEmpty)
     }
 
+    // Two Macs whose names give one entry name: the second is refused rather than taking the first's entry, by install
+    // and uninstall alike, and goes beside it by its id, and the local server stays throughout (ADR-0151 point 6).
+    @Test func aMacsEntryNeverTakesAnotherMacsOrTheLocalServers() async throws {
+        func servers() throws -> [String: [String]] {
+            let written = try JSONSerialization.jsonObject(with: Data(contentsOf: file(".cursor/mcp.json")))
+            let entries = (written as? [String: Any])?["mcpServers"] as? [String: [String: Any]] ?? [:]
+            return entries.mapValues { $0["args"] as? [String] ?? [] }
+        }
+        #expect(ServerCommand.entryName(mac: "Mac A") == ServerCommand.entryName(mac: "Mac-A"))
+        #expect(ServerCommand.entryName(mac: "工作室") == ServerCommand.entryName(mac: "Mac"))
+        try await install("cursor")
+        try await install("cursor", .osmates(path: Self.path, profile: .full, mac: "Mac A"))
+        let registrar = registrar()
+        let cursor = try client("cursor", registrar)
+        let refusal = ClientError.otherMacsEntry(file(".cursor/mcp.json"), name: "osmates-mac-a", mac: "Mac A")
+        #expect(throws: refusal) {
+            try registrar.plan(installing: .osmates(path: Self.path, profile: .full, mac: "Mac-A"), in: cursor)
+        }
+        #expect(throws: refusal) { try registrar.plan(uninstallingFrom: cursor, mac: "Mac-A") }
+
+        try await install("cursor", .osmates(path: Self.path, profile: .full, mac: "mac-0123456789ab"))
+        try await install("cursor", .osmates(path: Self.path, profile: .operator, mac: "Mac A"))
+        #expect(
+            try servers() == [
+                "osmates": ["mcp"], "osmates-mac-a": ["mcp", "--mac", "Mac A", "--profile", "operator"],
+                "osmates-mac-0123456789ab": ["mcp", "--mac", "mac-0123456789ab"],
+            ])
+
+        try await registrar.apply(registrar.plan(uninstallingFrom: cursor, mac: "Mac A"))
+        #expect(
+            try servers() == ["osmates": ["mcp"], "osmates-mac-0123456789ab": ["mcp", "--mac", "mac-0123456789ab"]])
+        #expect(try registrar.status(of: cursor).registrations.first?.command == osmates)
+    }
+
+    // A server of that name that OSMates didn't register for a Mac stays the person's.
+    @Test func aMacsEntryNeverTakesAServerOSMatesDidNotRegister() throws {
+        let original = #"{"mcpServers": {"osmates-studio": {"command": "npx", "args": ["studio-server"]}}}"#
+        try write(original, to: ".cursor/mcp.json")
+        let refusal = ClientError.otherMacsEntry(file(".cursor/mcp.json"), name: "osmates-studio", mac: nil)
+        #expect(throws: refusal) {
+            try registrar().plan(
+                installing: .osmates(path: Self.path, profile: .full, mac: "Studio"), in: client("cursor"))
+        }
+        #expect(throws: refusal) { try registrar().plan(uninstallingFrom: client("cursor"), mac: "Studio") }
+        #expect(try read(".cursor/mcp.json") == original)
+    }
+
     @Test func reportsWhetherAClientLooksInstalled() throws {
         #expect(try registrar().status(of: client("cursor")).isInstalled == false)
         try FileManager.default.createDirectory(at: file(".cursor"), withIntermediateDirectories: true)
@@ -726,6 +773,7 @@ import Testing
             try write("[]", to: ".gemini/\(cache)/mcp/osmates/tools.json")
         }
         try write("[]", to: ".gemini/antigravity/mcp/linear/tools.json")
+        try write("[]", to: ".gemini/antigravity/mcp/osmates-studio/tools.json")
         let registrar = registrar()
 
         let plan = try registrar.plan(uninstallingFrom: client("antigravity"))
@@ -737,6 +785,13 @@ import Testing
 
         #expect(!FileManager.default.fileExists(atPath: file(".gemini/antigravity/mcp/osmates").path))
         #expect(!FileManager.default.fileExists(atPath: file(".gemini/antigravity-ide/mcp/osmates").path))
+        #expect(FileManager.default.fileExists(atPath: file(".gemini/antigravity/mcp/linear/tools.json").path))
+
+        // A Mac's entry has its own folder, which goes with that entry alone.
+        let studio = try registrar.plan(uninstallingFrom: client("antigravity"), mac: "Studio")
+        #expect(studio.removedDirectories.map(\.path) == [file(".gemini/antigravity/mcp/osmates-studio").path])
+        try await registrar.apply(studio)
+        #expect(!FileManager.default.fileExists(atPath: file(".gemini/antigravity/mcp/osmates-studio").path))
         #expect(FileManager.default.fileExists(atPath: file(".gemini/antigravity/mcp/linear/tools.json").path))
     }
 }

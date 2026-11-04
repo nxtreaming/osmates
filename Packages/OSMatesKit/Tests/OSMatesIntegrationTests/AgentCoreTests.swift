@@ -262,15 +262,16 @@ final class MCPSession: @unchecked Sendable {
     private var nextID = 1
 
     // Allows the test runner on `machine` first, as the person would, unless a test leaves that to the sheet
-    // (ADR-0077).
-    init(environment: IntegrationEnvironment, machine: String, allowing: Bool = true, profile: AgentProfile = .full)
-        throws
-    {
+    // (ADR-0077). With `mac`, the session is on that paired Mac (ADR-0151 point 6).
+    init(
+        environment: IntegrationEnvironment, machine: String, allowing: Bool = true, profile: AgentProfile = .full,
+        mac: String? = nil
+    ) throws {
         if allowing {
             try environment.allowAgents(on: machine)
         }
         process.executableURL = environment.cli
-        process.arguments = ["mcp", "--profile", profile.rawValue]
+        process.arguments = ["mcp", "--profile", profile.rawValue] + (mac.map { ["--mac", $0] } ?? [])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

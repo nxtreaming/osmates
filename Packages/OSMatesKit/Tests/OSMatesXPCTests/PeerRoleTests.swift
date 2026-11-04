@@ -100,8 +100,9 @@ import Testing
     }
 
     @Test func onlyTheAppListsAndAnswers() async throws {
-        #expect(DaemonRequest.approvals(after: nil, wait: .zero).allowedCallers == [.app])
-        #expect(DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers == [.app])
+        // A paired Mac lists and answers them too, through the helper's asDevice (ADR-0151 point 7).
+        #expect(DaemonRequest.approvals(after: nil, wait: .zero).allowedCallers == [.app, .device])
+        #expect(DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers == [.app, .device])
 
         let fromApp = await send(.approvals(after: nil, wait: .zero), from: peer(.app))
         guard case .approvals = fromApp else {
@@ -360,10 +361,22 @@ import Testing
         #expect(PeerRole.remote.machServiceName == "com.osmates.OSMates.Daemon.remote")
         #expect(PeerRole.remote.signingIdentifier == "com.osmates.OSMates.Remote")
         #expect(DaemonCaller(.remote) == .remote && peer(.remote).caller == .remote)
+        let fingerprint = DeviceFingerprint(spki: Data("laptop".utf8))
         let helpers: [DaemonRequest] = [
-            .remoteHello, .remoteHelperState(after: nil, wait: .zero), .endRemoteSession(RemoteSessionID()),
-            .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
-            .openRemoteAgentSession(RemoteAgentHello(token: RemoteTokenDigest(of: "osm_x"), era: .modern, address: "")),
+            .remoteHello(RemoteHelperHello(fingerprint: nil)), .remoteHelperState(after: nil, wait: .zero),
+            .endRemoteSession(RemoteSessionID()), .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
+            .openRemoteAgentSession(
+                RemoteAgentHello(credential: .token(RemoteTokenDigest(of: "osm_x")), era: .modern, address: "")),
+            // This Network's, and a paired Mac's requests the helper carries (ADR-0151).
+            .reportRemoteNetwork(.listening),
+            .askPairing(PairingAsk(name: "Laptop", fingerprint: fingerprint, code: "042917")),
+            .pairingAskEnded(fingerprint), .forgetPairedMac(fingerprint),
+            .rememberRemoteMac(
+                RemoteMac(name: "Studio", fingerprint: fingerprint, address: "studio.local", pairedAt: .now)),
+            .remoteDialed(RemoteDialID(), .connected(session: nil)),
+            .deviceConnection(RemoteDeviceID(), route: .events, address: "192.168.1.20:52160", opened: true),
+            .asDevice(RemoteDeviceID(), .library(includingSpace: false)),
+            .deviceKeyDone(DeviceKeyRequest(number: 1, action: .allow), .refused(.denied)),
         ]
         for request in helpers {
             #expect(request.allowedCallers == [.remote], "\(request)")
@@ -375,6 +388,9 @@ import Testing
         let persons: [DaemonRequest] = [
             .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
             .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
+            .remoteDevices, .unpairDevice("Laptop"), .openPairingWindow, .pairingStatus(after: nil, wait: .zero),
+            .typePairingCode("042917"), .closePairingWindow,
+            .connectRemoteMac(RemoteMacRequest(mac: "Studio", route: .events)), .allowDeviceKey, .renewDeviceKey,
         ]
         for request in persons {
             #expect(request.allowedCallers == [.app, .person], "\(request)")
@@ -398,7 +414,9 @@ import Testing
         #expect(try await supervisor.library(includingSpace: false).machines.isEmpty)
 
         // An osmatesd composed without Remote says so to the helper.
-        let hello = await router.respond(to: .success((.remoteHello, nil)), from: peer(.remote), isFirst: true).0
+        let hello = await router.respond(
+            to: .success((.remoteHello(RemoteHelperHello(fingerprint: nil)), nil)), from: peer(.remote), isFirst: true
+        ).0
         #expect(Self.refusal(hello) == .remoteUnavailable("this osmatesd serves no Remote"))
     }
 

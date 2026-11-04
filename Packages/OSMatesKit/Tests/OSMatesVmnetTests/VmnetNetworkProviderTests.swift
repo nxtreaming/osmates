@@ -183,4 +183,59 @@ import Testing
         Self.expectNoAnswer(await second.value)
         #expect(creates.count.withLock { $0 } == 2)
     }
+
+    // Each request for a network waits until This Network's listener has closed it out, the ones that came while it ran
+    // as well as the one that made it; a close-out that fails fails them all, and the next request tries again.
+    @Test func everyRequestWaitsForTheCloseOutAndOneThatFailedRunsAgain() async throws {
+        struct NotClosedOut: Error {}
+        let runs = Mutex(0)
+        let gate = Mutex<[CheckedContinuation<Void, Never>]>([])
+        let fails = Mutex(true)
+        let admissions = NetworkAdmissions()
+        admissions.admit {
+            runs.withLock { $0 += 1 }
+            await withCheckedContinuation { continuation in gate.withLock { $0.append(continuation) } }
+            if fails.withLock({ $0 }) { throw NotClosedOut() }
+        }
+        func release() {
+            for continuation in gate.withLock({ gate in
+                defer { gate = [] }
+                return gate
+            }) {
+                continuation.resume()
+            }
+        }
+        let done = Mutex(0)
+        let first = Task { () -> Result<Void, any Error> in
+            defer { done.withLock { $0 += 1 } }
+            return await Result { try await admissions.admitted("shared") }
+        }
+        let second = Task { () -> Result<Void, any Error> in
+            defer { done.withLock { $0 += 1 } }
+            return await Result { try await admissions.admitted("shared") }
+        }
+        try await until { gate.withLock { $0.count } == 1 }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(done.withLock { $0 } == 0, "no request has its lease before the close-out")
+        release()
+        for result in [await first.value, await second.value] {
+            #expect(throws: NotClosedOut.self) { try result.get() }
+        }
+        #expect(runs.withLock { $0 } == 1)
+
+        fails.withLock { $0 = false }
+        let third = Task { await Result { try await admissions.admitted("shared") } }
+        try await until { gate.withLock { $0.count } == 1 }
+        release()
+        try await third.value.get()
+        try await admissions.admitted("shared")
+        #expect(runs.withLock { $0 } == 2, "once closed out, a network needs it no more")
+
+        admissions.forget("shared")
+        let fourth = Task { await Result { try await admissions.admitted("shared") } }
+        try await until { gate.withLock { $0.count } == 1 }
+        release()
+        try await fourth.value.get()
+        #expect(runs.withLock { $0 } == 3, "a network made again under its name is closed out again")
+    }
 }

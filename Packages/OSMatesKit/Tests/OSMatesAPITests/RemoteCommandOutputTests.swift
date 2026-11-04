@@ -47,10 +47,11 @@ import Testing
 
         _ = try await remote.open(
             RemoteAgentHello(
-                token: RemoteTokenDigest(of: ci.secret), era: .modern, address: "127.0.0.1:52144",
+                credential: .token(RemoteTokenDigest(of: ci.secret)), era: .modern, address: "127.0.0.1:52144",
                 reportedName: HostileGuest.hostile))
         _ = try await remote.open(
-            RemoteAgentHello(token: RemoteTokenDigest(of: mine.secret), era: .legacy, address: "127.0.0.1:52145"))
+            RemoteAgentHello(
+                credential: .token(RemoteTokenDigest(of: mine.secret)), era: .legacy, address: "127.0.0.1:52145"))
         let connections = try await remote.remoteConnections()
         #expect(connections.map(\.era) == [.modern, .legacy] && connections.first?.reportedName != nil)
         try Self.check(connections, "connections")
@@ -59,5 +60,60 @@ import Testing
         try Self.check(tokens, "tokens")
         try Self.check(try await remote.remoteStatus(), "status")
         try Self.check(try await remote.setRemoteSettings(RemoteSettings(local: false)), "set")
+    }
+
+    // A paired Mac's session and the Macs either side keeps (ADR-0151).
+    @Test func pairedMacsOutputsMeetTheirSchemas() async throws {
+        let laptop = PairedMac(
+            name: "Laptop “test” ✓", fingerprint: DeviceFingerprint(spki: Data("laptop".utf8)), pairedAt: .now,
+            lastSeenAt: .now)
+        let studio = RemoteMac(
+            name: "Studio", fingerprint: DeviceFingerprint(spki: Data("studio".utf8)), address: "[fd7a::2]:7400",
+            pairedAt: .now)
+        let store = FakeRemoteStore(
+            settings: RemoteSettings(network: true),
+            devices: RemoteDeviceBook(
+                thisMac: DeviceFingerprint(spki: Data("this".utf8)), paired: [laptop], reached: [studio]))
+        let remote = RemoteSessions(store: store, access: Self.access(), launcher: FakeRemoteHelperLauncher())
+        try Self.check(try await remote.remoteDevices(), "devices")
+        try Self.check(RemoteDevices(thisMac: nil, paired: [], reached: []), "devices")
+        _ = try await remote.open(
+            RemoteAgentHello(
+                credential: .device(
+                    laptop.id,
+                    DeviceMCPHello(
+                        client: AgentClient(key: "cdhash:ab", kind: .adHoc, name: HostileGuest.hostile),
+                        profile: .readOnly)),
+                era: .stdio, address: "192.168.1.20:52160"))
+        let connections = try await remote.remoteConnections()
+        #expect(connections.map(\.device) == [laptop.id] && connections.map(\.era) == [.stdio])
+        try Self.check(connections, "connections")
+        try Self.check(try await remote.remoteStatus(), "status")
+
+        // The key needs the person, then a new one unpairs both Macs (FX-128).
+        try await remote.reportNetwork(.keyRefused(.needsPermission))
+        let refused = try await remote.remoteStatus()
+        #expect(refused.deviceKey == .needsPermission)
+        try Self.check(refused, "status")
+        let renewing = Task { try await remote.renewDeviceKey() }
+        var request: DeviceKeyRequest?
+        while request == nil {
+            request = try await remote.helperState(after: nil, waiting: .zero).keyRequest
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try await remote.deviceKeyDone(try #require(request), .ready(DeviceFingerprint(spki: Data("new".utf8))))
+        let renewal = try await renewing.value
+        #expect(renewal.dropped.count == 2)
+        try Self.check(renewal, "key/new")
+        try Self.check(renewal.status, "key/allow")
+        try Self.check(try await remote.setRemoteSettings(RemoteSettings(network: false)), "set")
+    }
+
+    static func access() -> AgentAccess {
+        AgentAccess(
+            store: FakePermissionStore(), identities: FakeCodeIdentity(), processes: FakeProcessMonitor(),
+            presenter: FakeApprovalPresenter(), files: FakeHostFileSystem(),
+            library: MachineLibrary.fake(store: FakeMachineStore()),
+            commandLineIdentifier: FakeCodeIdentity.commandLineIdentifier)
     }
 }

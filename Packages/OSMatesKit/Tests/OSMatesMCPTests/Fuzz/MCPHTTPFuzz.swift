@@ -104,6 +104,8 @@ enum MCPHTTPFuzz {
             guard post.session == nil, post.kind != .response else {
                 fatalError("mcp-http: a 2026-07-28 POST with a session or a response")
             }
+        case .stdio:
+            fatalError("mcp-http: HTTP read as a paired Mac's lines")
         case .legacy:
             guard StreamableHTTPExchange.httpLegacyVersions.contains(post.version) else {
                 fatalError("mcp-http: an older POST of version \(post.version)")
