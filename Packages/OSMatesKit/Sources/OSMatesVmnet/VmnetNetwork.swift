@@ -8,11 +8,12 @@ import vmnet
 // S3). Requires the `com.apple.security.virtualization` entitlement.
 public final class VmnetNetwork: @unchecked Sendable {
     // Sendable because a vmnet network object is immutable after creation. This class only reads it
-    // (subnet, serialisation) and releases it exactly once, in deinit.
+    // (subnet, serialisation) and releases it exactly once, on `releaseQueue`.
     public let reference: vmnet_network_ref
+    private let releaseQueue: DispatchQueue
 
     // From a valid `spec`, on the calling thread, which waits for vmnet.
-    init(spec: NetworkSpec) throws(VmnetError) {
+    convenience init(spec: NetworkSpec, releasingOn releaseQueue: DispatchQueue) throws(VmnetError) {
         var status = vmnet_return_t.VMNET_SUCCESS
         guard let configuration = vmnet_network_configuration_create(spec.mode.vmnetMode, &status) else {
             throw VmnetError(operation: .createConfiguration, status: status)
@@ -24,8 +25,10 @@ public final class VmnetNetwork: @unchecked Sendable {
                 .setExternalInterface,
                 vmnet_network_configuration_set_external_interface(configuration, externalInterface))
         }
+        // vmnet takes a subnet by the Mac's address on it, as it reports one it chose; by the network's address no
+        // interface starts (probe NW-02 P1, roadmap FX-129).
         if let subnet = spec.subnet {
-            var address = in_addr(subnet.address)
+            var address = in_addr(subnet.hostAddress)
             var mask = in_addr(subnet.mask)
             try check(.setSubnet, vmnet_network_configuration_set_ipv4_subnet(configuration, &address, &mask))
         }
@@ -41,19 +44,27 @@ public final class VmnetNetwork: @unchecked Sendable {
         guard let network = vmnet_network_create(configuration, &status) else {
             throw VmnetError(operation: .createNetwork, status: status)
         }
-        reference = network
+        self.init(retained: network, releasingOn: releaseQueue)
     }
 
-    init(serialization: xpc_object_t) throws(VmnetError) {
+    convenience init(serialization: xpc_object_t, releasingOn releaseQueue: DispatchQueue) throws(VmnetError) {
         var status = vmnet_return_t.VMNET_SUCCESS
         guard let network = vmnet_network_create_with_serialization(serialization, &status) else {
             throw VmnetError(operation: .deserialize, status: status)
         }
-        reference = network
+        self.init(retained: network, releasingOn: releaseQueue)
     }
 
+    // Takes over one retain of `reference`.
+    init(retained reference: vmnet_network_ref, releasingOn releaseQueue: DispatchQueue) {
+        self.reference = reference
+        self.releaseQueue = releaseQueue
+    }
+
+    // vmnet's release may wait for its service, and the last reference may go on a Swift concurrency thread (ADR-0148).
     deinit {
-        Self.release(reference)
+        let released = Released(reference: reference)
+        releaseQueue.async { Self.release(released.reference) }
     }
 
     // What another process rebuilds the network from.
@@ -70,10 +81,12 @@ public final class VmnetNetwork: @unchecked Sendable {
         var address = in_addr()
         var mask = in_addr()
         vmnet_network_get_ipv4_subnet(reference, &address, &mask)
-        return IPv4Subnet(
-            address: IPv4Address(UInt32(bigEndian: address.s_addr)),
-            prefixLength: UInt32(bigEndian: mask.s_addr).nonzeroBitCount
-        )
+        return Self.subnet(reported: UInt32(bigEndian: address.s_addr), mask: UInt32(bigEndian: mask.s_addr))
+    }
+
+    // vmnet reports a subnet by the Mac's address on it, as 192.168.64.1 (probe NW-02 P1, roadmap FX-129).
+    static func subnet(reported address: UInt32, mask: UInt32) -> IPv4Subnet {
+        IPv4Subnet(address: IPv4Address(address & mask), prefixLength: mask.nonzeroBitCount)
     }
 
     // The ULA prefix vmnet gave the network; nil without one.
@@ -108,6 +121,11 @@ public final class VmnetNetwork: @unchecked Sendable {
     private static func release(_ object: OpaquePointer) {
         Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(object)).release()
     }
+}
+
+// Only the release queue uses it, once.
+private struct Released: @unchecked Sendable {
+    let reference: vmnet_network_ref
 }
 
 private func check(_ operation: VmnetError.Operation, _ status: vmnet_return_t) throws(VmnetError) {
