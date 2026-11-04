@@ -79,7 +79,7 @@ import Testing
         let egress = try await harness.callTool("vm_egress", ["vm": "alpine"])
 
         for result in [info, egress] {
-            #expect(text(result).contains("Network access: Open, outside OSMates' filter, on the shared network lab."))
+            #expect(text(result).contains("Network access: Open, outside OSMates' filter, on the network lab."))
             #expect(text(result).contains("it reaches the other machines on lab directly"), "\(text(result))")
             #expect(!text(result).contains("NAT"), "\(text(result))")
         }

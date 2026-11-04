@@ -175,7 +175,7 @@
         "processIdentifier": {
           "type": "integer"
         },
-        "sharedNetworks": {
+        "runningNetworks": {
           "items": {
             "$ref": "#/$defs/NetworkSpec"
           },
@@ -193,7 +193,7 @@
         "backsUpMachines",
         "host",
         "processIdentifier",
-        "sharedNetworks",
+        "runningNetworks",
         "startedAt",
         "version"
       ],

@@ -1295,6 +1295,25 @@
             "detached"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "hostOnly": {
+              "properties": {
+                "network": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "network"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hostOnly"
+          ],
+          "type": "object"
         }
       ]
     },

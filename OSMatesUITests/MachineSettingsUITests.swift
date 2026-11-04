@@ -90,6 +90,23 @@ final class MachineSettingsUITests: XCTestCase {
                 .waitForExistence(timeout: 10))
     }
 
+    // ADR-0148: a host-only network says what it does not reach, and the restart note shows for it too.
+    @MainActor
+    func testHostOnlySaysItHasNoInternet() throws {
+        let (_, window) = try settingsWindow()
+        window.outlines.cells["Network"].click()
+        let hostOnly = window.radioButtons["Host-only"]
+        XCTAssertTrue(hostOnly.waitForExistence(timeout: 5))
+        UITestSupport.reveal(hostOnly, in: window)
+        hostOnly.click()
+
+        XCTAssertTrue(
+            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "not the internet")).firstMatch
+                .waitForExistence(timeout: 10))
+        XCTAssertTrue(window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch.exists)
+        XCTAssertTrue(window.popUpButtons["Host-Only Network"].exists)
+    }
+
     @MainActor
     func testClosingAndReopeningRestoresTheLastPane() throws {
         let (name, window) = try settingsWindow()

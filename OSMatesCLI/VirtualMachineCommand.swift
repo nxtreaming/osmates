@@ -147,7 +147,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             abstract: "List virtual machines, and the machines being created with their progress or why they stopped.",
             discussion: """
                 A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and \
-                its snapshots' part of that.
+                its snapshots' part of that. The last line names the library's shared and host-only networks, the \
+                machines on each and whether it runs.
                 """)
 
         @OptionGroup var output: OutputOptions<LibraryListing>
@@ -184,6 +185,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 case .interrupted(let interruption):
                     print("\(creation.id)  interrupted  \(creation.name): \(interruption)")
                 }
+            }
+            if !listing.networks.isEmpty {
+                print("Networks: " + listing.networks.map(\.description).joined(separator: ", "))
             }
         }
 

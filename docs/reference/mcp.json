@@ -1576,6 +1576,25 @@
                   "detached"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "hostOnly": {
+                    "properties": {
+                      "network": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "network"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hostOnly"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -9598,6 +9617,25 @@
                   "detached"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "hostOnly": {
+                    "properties": {
+                      "network": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "network"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hostOnly"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -14749,6 +14787,25 @@
                 },
                 "required": [
                   "detached"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "hostOnly": {
+                    "properties": {
+                      "network": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "network"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hostOnly"
                 ],
                 "type": "object"
               }
@@ -22513,6 +22570,25 @@
                   "detached"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "hostOnly": {
+                    "properties": {
+                      "network": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "network"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hostOnly"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -24559,6 +24635,25 @@
                 },
                 "required": [
                   "detached"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "hostOnly": {
+                    "properties": {
+                      "network": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "network"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "hostOnly"
                 ],
                 "type": "object"
               }

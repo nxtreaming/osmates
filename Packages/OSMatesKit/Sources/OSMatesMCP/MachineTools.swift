@@ -781,7 +781,7 @@ extension VirtualMachineToolbox {
         switch status.run {
         case .direct?:
             ", outside OSMates' filter, on "
-                + (status.sharedNetwork.map { "the shared network \($0)" } ?? "Virtualization.framework's NAT")
+                + (status.sharedNetwork.map { "the network \($0)" } ?? "Virtualization.framework's NAT")
         case .filtered?: ", through OSMates' filter"
         case .detached?: ", its network off"
         case nil: ""
