@@ -35,6 +35,11 @@
   - [ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md)'s
     context: a worker holds its machine's filter, within the same budgets (2026-11-04).
 
+  Decisions 1, 2 and 14 are amended by
+  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): the network a direct or
+  filtered run is on by name is shared or host-only, and `NetworkBinder` resolves it before the attachment; a run whose
+  link is detached keeps its network's lease; `restricted` comes before `hostOnly`.
+
   [ADR-0015](0015-linux-machines-from-cloud-images.md) point 9 stays: an open Linux machine on Virtualization.framework
   keeps the host's name servers in its seed.
 - Date: 2026-11-01; probes 2026-11-03; implemented 2026-11-03.

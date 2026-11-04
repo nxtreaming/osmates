@@ -67,13 +67,13 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M3 | 0 | 12 | 2 | 2 | 0 | 16 |
 | M4 | 0 | 10 | 3 | 4 | 0 | 17 |
 | M5 | 0 | 6 | 0 | 10 | 0 | 16 |
-| M6 | 1 | 16 | 4 | 18 | 0 | 39 |
+| M6 | 1 | 17 | 3 | 19 | 0 | 40 |
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 1 | 8 | 3 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 31 | 24 | 2 | 10 | 3 | 70 |
+| Lỗi và nợ kỹ thuật | 31 | 25 | 2 | 10 | 3 | 71 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 68 | 98 | 22 | 77 | 3 | 268 |
+| Tổng | 68 | 100 | 21 | 78 | 3 | 270 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -1713,11 +1713,12 @@ Chung:
   - Helper chạy root, đăng ký bằng `SMAppService.daemon`, mở vmnet ở chế độ bridged và chuyển frame cho worker qua file handle (`VZFileHandleNetworkDeviceAttachment` cho máy VZ, thẳng vào engine).
   - Người dùng chỉ duyệt helper trong System Settings.
   - Xong khi: báo cáo spike nêu API và trạng thái tài liệu của nó trên macOS 27, bước người dùng phải duyệt, throughput so với NAT, và quyết định làm hay bỏ bridged; nếu bỏ thì RL-12 nêu cách thay (host-only của NW-02 cộng port forward DV-01).
-- [ ] **NW-02** (P1, M, một phần) Mạng host-only và VM với VM, IP tĩnh qua DHCP reservation.
-  - Do app tự lưu, vì vmnet không lưu.
-  - Kiểm lại lỗi subnet tùy chỉnh của spike S3 trên 27.x.
-  - Đã có cho mạng của spec file: `NetworkSpec.Mode.hostOnly` (`VMNET_HOST_MODE`) và `dhcpReservations`.
-  - Còn lại: host-only và VM với VM cho máy của thư viện, trong app và `vm set`; lưu cấu hình; kiểm lại lỗi subnet của S3.
+- [ ] **NW-02** (P1, M, chờ kiểm) Mạng host-only và VM với VM cho máy của thư viện.
+  - Xong khi: P1 và P2 ghi bảng vào [ADR-0148](adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md) (host mode có DHCP mà không cần entitlement mới, hai interface cùng mạng thấy nhau, hai mạng khác nhau có thấy nhau không, địa chỉ tự đặt, kết quả subnet); máy Debian 13 của thư viện trên `host-only:<tên>` có địa chỉ, `vm info` báo host-only, Mac mở được cổng 22 của guest, guest không mở được kết nối tới 1.1.1.1:443; sau khi máy dừng, mạng vẫn có trong `vm list` mà không còn trong `osmates status`; clone của base Windows hiện tại trên cùng mạng có địa chỉ trong 20 giây và báo host-only; chọn `shared:<tên>` khi máy khác đang dùng tên đó cho host-only thì bị từ chối với `networkNameTaken`.
+  - Đã làm ([ADR-0148](adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md)): `vm set --network host-only:<tên>` và lựa chọn Host-only trong pane Network, cả hai engine vào chung một mạng `VMNET_HOST_MODE` do `osmatesd` giữ; mạng nằm trong `config.json` của từng máy, `LibraryListing.networks` và dòng `Networks:` của `vm list` liệt kê mạng của thư viện kể cả khi không máy nào chạy; một tên một loại (`networkNameTaken`); `osmatesd` thả lease khi máy dừng, lỗi hay suspend và thả mạng khi không còn lease hay request đang chờ (`NetworkLeaseBook`), vmnet nhả mạng trên queue của `VmnetCalls` từ deinit; lease tới muộn của một run đã kết thúc không đụng tới record của run sau; chọn loại trong pane lấy tên chưa máy khác hay mạng đang chạy nào giữ; `osmates status` và Settings nêu mạng đang chạy (`runningNetworks`); readiness `hostOnly` không cảnh báo; canary subnet chuyển sang DHCP, thêm bản host-only.
+  - Kết quả (2026-11-04, probe `docs/spikes/probes/nw02` trên 27.0.1, chỉ `com.apple.security.virtualization`): host mode có DHCP ngay, router là chính client, không có name server, cổng 53 của Mac trên mạng từ chối ngay cả khi không tắt DNS proxy; client với client và với Mac 3/3; hai mạng bất kỳ không thấy nhau; vmnet không bỏ gói từ địa chỉ tự đặt; test guest VZ trên mạng host-only tới client kiểu engine, tới Mac và không ra 1.1.1.1. Lỗi subnet của S3 là cách gọi: vmnet nhận và trả subnet bằng địa chỉ của Mac (.1), đặt bằng địa chỉ mạng (.0) thì interface không start; đặt bằng .1 thì cả 12 tổ hợp (hai mode, ba dải, có và không reservation) có lease và traffic (FX-129).
+  - Ngoài phạm vi: IP tĩnh cho máy thư viện qua DHCP reservation là NW-09 (ADR-0148 điểm 8); spec file đã dùng được subnet và reservation.
+  - Còn lại: lượt chạy nhóm trên main chạy `IntegrationTests.MachineSettings.aHostOnlyNetworkReachesTheMacAndNotTheInternet` (Debian 13), `IntegrationTests/NetworkHandoff` (bản host-only một guest và hai canary subnet), clone base Windows trên `host-only:` (P3) và hồi quy (`aSharedNetworkGivesTheGuestAnAddress`, `DaemonRestart`, `Snapshots.revertsARunningMachineToItsMemoryAndToItsDisk`) và `make uitest` cho `MachineSettingsUITests.testHostOnlySaysItHasNoInternet`; chủ dự án chạy `OSMATES_TWO_GUESTS=1` cho hai guest trên một mạng host-only.
 - [ ] **NW-04** (P1, S, chờ kiểm) Test cùng Tailscale, WireGuard và VPN công ty; ghi lại route.
   - Xong khi: với VPN full-tunnel trên Mac, guest VZ và guest engine ra internet, MTU đúng, DNS theo VPN; nếu NAT của macOS không NAT sang `utun` thì ghi known issue (RL-12) và mở item cho cách sửa không cần root.
   - Đã làm ([ADR-0078](adr/0078-network-start-and-readiness.md)): readiness nêu `isolated` hay `tunnelUnchecked` kèm `utun`; `NetworkSpec.externalInterface` (spec file) đặt interface ra ngoài của mạng chung; bed WireGuard (split, split DNS, full) và hàng `vpn` trong `scripts/network-matrix.sh`, ghi route của Mac; README ghi known issue; NW-08 mở cho cách sửa không cần root. PR #60.
@@ -1737,6 +1738,9 @@ Chung:
   - Không có API để app xin thiết bị: cửa sổ máy và `vm usb` chỉ tới chỗ chọn trong menu Virtual Machine Accessories của macOS.
   - Thiết bị cùng loại hiện kèm serial.
   - Xong khi: một ổ USB và một khóa bảo mật USB gắn vào guest Linux và macOS qua CLI rồi tháo ra; webcam bị cảnh báo là isochronous trước khi gắn; một lần gắn bị framework từ chối hiện tên thiết bị và lý do; khi chưa có thiết bị nào được cấp, cửa sổ máy và `vm usb` nêu menu Virtual Machine Accessories; hai thiết bị cùng vendor và product hiện serial khác nhau.
+- [ ] **NW-09** (P2, S) IP tĩnh cho máy của thư viện qua DHCP reservation của vmnet, theo probe P1 của NW-02 (đặt subnet bằng .1 thì reservation có lease và traffic ở cả hai mode).
+  - Cần bản ghi của mạng có tên (subnet, reservation theo MAC của máy) ngoài `config.json` của từng máy, và làm lại mạng khi reservation đổi, vì vmnet chỉ nhận reservation lúc tạo mạng ([ADR-0148](adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md) điểm 8).
+  - Xong khi: `vm set --network host-only:<tên>` với địa chỉ cố định cho máy Debian 13 của thư viện thì guest nhận đúng địa chỉ đó sau mỗi lần start, cả trên engine và Virtualization.framework; đổi địa chỉ khi máy khác còn chạy trên mạng thì bị từ chối kèm lý do; hai máy không giữ cùng một địa chỉ.
 
 ### M7. Beta riêng
 
@@ -2500,6 +2504,10 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
 - [ ] **FX-127** (P2, S) Process con của `ImageChild` (`--unpack-image`, `--read-windows-media`, `--import-machine`) thừa hưởng SIGTERM bị ignore của `osmatesd` (`TerminationSignal`) và signal mask của thread spawn nó, vì `ImageChild` không đặt `POSIX_SPAWN_SETSIGDEF` và `POSIX_SPAWN_SETSIGMASK`. `--read-windows-media` không cài nguồn SIGTERM riêng, nên hủy đọc ISO Windows trong `osmatesd` có lẽ chờ hết 5 giây rồi process con mới chết bởi SIGKILL (suy ra; test không thấy, vì process test không ignore SIGTERM).
   - Thấy khi thiết kế QA-10. `TarProcess` đã đặt cả hai cờ; `swift-subprocess` cũng đặt, nhưng lần thử đã bỏ ở bước 1.
   - Xong khi: `ImageChild` đặt `POSIX_SPAWN_SETSIGDEF` cho mọi signal và `POSIX_SPAWN_SETSIGMASK` với mask rỗng; một test chạy `ImageChild` từ process ignore SIGTERM và chặn nó trong mask, process con không có handler dừng ngay khi bị hủy, không chờ SIGKILL sau 5 giây; dòng sửa đổi ghi ở ADR-0117 điểm 5.
+- [ ] **FX-129** (P1, S, chờ kiểm) `VmnetNetwork` đặt subnet của spec bằng địa chỉ mạng (.0), trong khi vmnet nhận và trả subnet bằng địa chỉ của Mac trên mạng (.1): interface trên mạng có subnet không start (`VMNET_FAILURE`), là "lỗi subnet" của S3, của canary và của S9; còn subnet vmnet tự chọn (192.168.64.1) bị đọc thành mạng .1 nên `hostAddresses` nêu .2 là địa chỉ của Mac, và bộ lọc egress của SF-05 lấy .2 làm gateway.
+  - Thấy ở probe P1 của NW-02 (2026-11-04): đặt .1 thì cả 12 tổ hợp có lease, reservation và traffic; đặt .0 thì cả 12 không start ([ADR-0148](adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md) điểm 8).
+  - Đã làm: `VmnetNetwork` đặt subnet bằng `hostAddress` và đọc subnet đã che mask (`VmnetNetworkSubnetTests`); hai canary subnet mong có traffic.
+  - Còn lại: lượt chạy nhóm trên main chạy `IntegrationTests/NetworkHandoff` (`explicitSubnetCarriesTraffic`, `explicitSubnetCarriesTrafficOnAHostOnlyNetwork`) và một máy chạy có lọc (Windows hay allowlist) phân giải tên qua gateway .1.
 - [ ] **FX-124** (P1, S) Chữ gõ vào ô mật khẩu của Windows sau khoảng 35 giây không có phím nào bị mất cả (`vm type abc` hai lần, ô vẫn trống); một phím Control ngay trước đó thì ba chữ tới (probe P2 của FX-80, 2026-11-03, clone của `winbase-d692b89`, orchestration `trials/fx80-logonui-focus/p2-ctrla`). `vm sign-in` nhấn Control mỗi vòng ngay trước khi gõ nên không gặp. Có trong known issues.
   - Xong khi: đo được chữ đầu tiên sau bao lâu không có phím thì mất, ở màn hình đăng nhập và ở desktop, trên engine và Virtualization.framework; tìm nguyên nhân (USB selective suspend của bàn phím, ADR-0059?) rồi sửa, hay ghi known issue nếu là của Windows; test tích hợp gõ sau 60 giây không phím.
 

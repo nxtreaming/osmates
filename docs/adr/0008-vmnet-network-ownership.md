@@ -5,6 +5,9 @@
   Virtualization.framework machines on NAT. Point 3 and its consequence are amended by
   [ADR-0084](0084-port-forwards-through-the-guest-agent.md): no vmnet port forwarding rule, `NetworkSpec` has none,
   and a forward goes through the guest agent from sockets of the worker on the Mac's loopback.
+  Decisions 2 and 3 are amended by
+  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): library machines also join
+  host-only networks, and decision 3 was rechecked on macOS 27.0.1 with the result ADR-0148 records.
 - Date: 2026-10-06
 - Evidence: [spike S3](../spikes/2026-10-06-s3-network-handoff.md), `IntegrationTests.NetworkHandoff`
   in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests`

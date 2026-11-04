@@ -147,7 +147,7 @@ Tests run one guest at a time ([ADR-0055](docs/adr/0055-windows-suite-on-a-base-
 machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
 test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
 `OSMATES_TWO_GUESTS=1`, on a Mac with room for both; otherwise it is skipped with that reason. These are
-`NetworkHandoff.workersShareANetworkOwnedByTheDaemon`,
+`NetworkHandoff.workersShareANetworkOwnedByTheDaemon` and `.machinesOnAHostOnlyNetworkReachEachOther`,
 `DaemonRestart.machinesOnASharedNetworkReconnectAfterTheDaemonRestarts`,
 `MultiInstanceWorker.eachMachineRunsInAWorkerOfItsOwn` and `.killingOneWorkerLeavesTheOtherMachineRunning`, and
 `NetworkStart.aVirtualizationMachineOnNATHasANetworkOfItsOwn`. What one guest shows of them runs without the setting:

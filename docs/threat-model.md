@@ -181,7 +181,9 @@ document against the fuzz corpus.
 - Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see. Port forwards
   listen on loopback, where any local process can connect
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). A name an allowlist allows can resolve to any
-  public address, and a connection by SNI or Host can reach whatever answers there.
+  public address, and a connection by SNI or Host can reach whatever answers there. Machines on one shared or
+  host-only network reach each other and can send any frame to their neighbors; SF-05's link checks cover only
+  filtered runs ([ADR-0148](adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md)).
 
 ### Downloaded images and signatures
 

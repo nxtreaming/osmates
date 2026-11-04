@@ -18,6 +18,8 @@
   build instead of a contract version.
   Point 3's move and a join after the Mac woke share one task
   ([ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
+  Point 4 covers host-only networks too
+  ([ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md)).
 - Date: 2026-10-07
 - Evidence: [spike S3b](../spikes/2026-10-07-s3b-daemon-restart.md), `IntegrationTests.DaemonRestart`
 
