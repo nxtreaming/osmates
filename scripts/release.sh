@@ -195,6 +195,21 @@ check_reports_reach() {
     done
 }
 
+# The NIO markers are the modules' mangled-name prefixes; the helper must carry them for their absence to mean anything.
+check_remote_reach() {
+    local app="$1" helper="$1/Contents/Helpers/osmates-remoted" file
+    grep -q 7NIOCore "$helper" || die "osmates-remoted does not carry NIOCore, so its absence elsewhere proves nothing"
+    for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
+        if grep -q -e 7NIOCore -e 8NIOHTTP1 -e 20NIOTransportServices "$file"; then
+            die "$file links SwiftNIO: only osmates-remoted does (ADR-0150)"
+        fi
+    done
+    if grep -q OSMatesLicensing "$helper"; then
+        die "osmates-remoted carries OSMatesLicensing: the helper never reads a licence (ADR-0150)"
+    fi
+}
+
 # The LaunchAgents of the update's bootstrap as update-bootstrap.json has them, each program signed with the identifier
 # osmatesd requires of it, which every later release keeps (ADR-0093 point 4).
 check_bootstrap() {
@@ -235,6 +250,7 @@ verify_app() {
     check_channel "$app"
     check_minimum_macos "$app"
     check_reports_reach "$app"
+    check_remote_reach "$app"
     check_bootstrap "$app"
 
     local package="$resources/MacGuestTools/OSMates Agent.pkg" expanded="$OUT/agent-package"

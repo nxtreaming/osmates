@@ -1,0 +1,17 @@
+{
+  "name": "SwiftNIO Transport Services",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-nio-transport-services"},
+  "homepage": "https://github.com/apple/swift-nio-transport-services",
+  "source": {
+    "url": "https://github.com/apple/swift-nio-transport-services"
+  },
+  "files": {
+    "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-nio-transport-services",
+  "license": "Apache-2.0",
+  "copyright": "Copyright (c) 2017-2021 Apple Inc. and the SwiftNIO project authors",
+  "notices": ["LICENSE.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

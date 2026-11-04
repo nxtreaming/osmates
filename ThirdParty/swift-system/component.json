@@ -1,0 +1,17 @@
+{
+  "name": "Swift System",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-system"},
+  "homepage": "https://github.com/apple/swift-system",
+  "source": {
+    "url": "https://github.com/apple/swift-system"
+  },
+  "files": {
+    "LICENSE.txt": "2245a990b635558be210fb3eb4f8a6f7a49aebc0fefbf5859146a65ddc7ddcf3"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-system",
+  "license": "Apache-2.0 WITH Swift-exception",
+  "copyright": "Copyright (c) 2020 Apple Inc. and the Swift System project authors",
+  "notices": ["LICENSE.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

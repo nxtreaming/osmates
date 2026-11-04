@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1B0000000000000000000061 /* OSMatesRemote in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000061 /* OSMatesRemote */; };
+		1B0000000000000000000062 /* OSMatesXPC in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000062 /* OSMatesXPC */; };
+		1B0000000000000000000063 /* OSMatesMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000063 /* OSMatesMCP */; };
+		1B0000000000000000000064 /* OSMatesVision in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000064 /* OSMatesVision */; };
+		1B0000000000000000000065 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000065 /* OSMatesPlatform */; };
+		1B0000000000000000000066 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000066 /* OSMatesApplication */; };
+		1B0000000000000000000067 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000067 /* OSMatesDomain */; };
+		1B0000000000000000000068 /* OSMatesContracts in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000068 /* OSMatesContracts */; };
 		1B0000000000000000000001 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000001 /* OSMatesApplication */; };
 		1B0000000000000000000002 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000002 /* OSMatesDomain */; };
 		1B0000000000000000000003 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000003 /* OSMatesPlatform */; };
@@ -346,6 +354,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1B0000000000000000000061 /* OSMatesRemote in Frameworks */,
+				1B0000000000000000000062 /* OSMatesXPC in Frameworks */,
+				1B0000000000000000000063 /* OSMatesMCP in Frameworks */,
+				1B0000000000000000000064 /* OSMatesVision in Frameworks */,
+				1B0000000000000000000065 /* OSMatesPlatform in Frameworks */,
+				1B0000000000000000000066 /* OSMatesApplication in Frameworks */,
+				1B0000000000000000000067 /* OSMatesDomain in Frameworks */,
+				1B0000000000000000000068 /* OSMatesContracts in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -616,6 +632,16 @@
 				0B0000000000000000000008 /* OSMatesRemoteHelper */,
 			);
 			name = OSMatesRemoteHelper;
+			packageProductDependencies = (
+				1A0000000000000000000061 /* OSMatesRemote */,
+				1A0000000000000000000062 /* OSMatesXPC */,
+				1A0000000000000000000063 /* OSMatesMCP */,
+				1A0000000000000000000064 /* OSMatesVision */,
+				1A0000000000000000000065 /* OSMatesPlatform */,
+				1A0000000000000000000066 /* OSMatesApplication */,
+				1A0000000000000000000067 /* OSMatesDomain */,
+				1A0000000000000000000068 /* OSMatesContracts */,
+			);
 			productName = "osmates-remoted";
 			productReference = 120000000000000000000031 /* osmates-remoted */;
 			productType = "com.apple.product-type.tool";
@@ -1281,6 +1307,38 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		1A0000000000000000000061 /* OSMatesRemote */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesRemote;
+		};
+		1A0000000000000000000062 /* OSMatesXPC */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesXPC;
+		};
+		1A0000000000000000000063 /* OSMatesMCP */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesMCP;
+		};
+		1A0000000000000000000064 /* OSMatesVision */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVision;
+		};
+		1A0000000000000000000065 /* OSMatesPlatform */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesPlatform;
+		};
+		1A0000000000000000000066 /* OSMatesApplication */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesApplication;
+		};
+		1A0000000000000000000067 /* OSMatesDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesDomain;
+		};
+		1A0000000000000000000068 /* OSMatesContracts */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesContracts;
+		};
 		1A0000000000000000000001 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesApplication;

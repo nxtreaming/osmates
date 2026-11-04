@@ -37,6 +37,12 @@ let package = Package(
         .library(name: "OSMatesThirdParty", targets: ["OSMatesThirdParty"]),
         // The fakes, and what the integration and UI tests read of the system's logs.
         .library(name: "OSMatesTesting", targets: ["OSMatesTesting"]),
+        // For osmates-remoted only: no other program links SwiftNIO (ADR-0150).
+        .library(name: "OSMatesRemote", targets: ["OSMatesRemote"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-nio.git", exact: "2.104.0"),
+        .package(url: "https://github.com/apple/swift-nio-transport-services.git", exact: "1.28.0"),
     ],
     targets: [
         .target(name: "OSMatesDomain"),
@@ -70,6 +76,15 @@ let package = Package(
         // A recording's video, which the worker hands both engines (ADR-0101 point 13).
         .target(name: "OSMatesVideo", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesReports", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // SwiftNIO on Network.framework, for osmates-remoted only (ADR-0150).
+        .target(
+            name: "OSMatesRemote",
+            dependencies: [
+                "OSMatesApplication", "OSMatesDomain",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOTransportServices", package: "swift-nio-transport-services"),
+            ]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
@@ -136,7 +151,8 @@ let package = Package(
             dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTestingTests", dependencies: ["OSMatesTesting"]),
         .testTarget(
-            name: "OSMatesAPITests", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesTesting"],
+            name: "OSMatesAPITests",
+            dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesClients", "OSMatesTesting"],
             resources: [.copy("Fixtures")]),
         .testTarget(
             name: "OSMatesAudioTests", dependencies: ["OSMatesAudio", "OSMatesAudioRealtime", "OSMatesDomain"]),

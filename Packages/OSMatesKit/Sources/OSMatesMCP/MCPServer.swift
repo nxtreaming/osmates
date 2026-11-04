@@ -282,6 +282,12 @@ public struct MCPResourceNotFound: Error, Sendable {
     }
 }
 
+// HTTP answers a request's messages on its response and the session's on an older client's GET (ADR-0150 point 5).
+public enum MCPRoute: Hashable, Sendable {
+    case request(JSONValue)
+    case session
+}
+
 // The phases of an agent's input, which Instruments and `log stream --signpost` read (ADR-0074 point 16).
 let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
 
@@ -312,11 +318,11 @@ public protocol MCPToolbox: Sendable {
 public actor MCPServer {
     public static let modernVersions = ["2026-07-28"]
     public static let legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-    static let protocolVersionKey = "io.modelcontextprotocol/protocolVersion"
+    public static let protocolVersionKey = "io.modelcontextprotocol/protocolVersion"
     static let clientCapabilitiesKey = "io.modelcontextprotocol/clientCapabilities"
     static let serverInfoKey = "io.modelcontextprotocol/serverInfo"
     static let clientInfoKey = "io.modelcontextprotocol/clientInfo"
-    static let subscriptionKey = "io.modelcontextprotocol/subscriptionId"
+    public static let subscriptionKey = "io.modelcontextprotocol/subscriptionId"
     static let relatedTaskKey = "io.modelcontextprotocol/related-task"
     static let tasksExtension = "io.modelcontextprotocol/tasks"
     // The first legacy version with tasks.
@@ -329,7 +335,7 @@ public actor MCPServer {
     private let toolbox: any MCPToolbox
     private let serverInfo: JSONValue
     private let instructions: String
-    private let send: @Sendable (JSONValue) async -> Void
+    private let send: @Sendable (JSONValue, MCPRoute) async -> Void
     private let reportClient: @Sendable (String) -> Void
     // The version an `initialize` handshake chose for legacy requests on this connection, and what the client
     // declared.
@@ -360,6 +366,20 @@ public actor MCPServer {
         clientName: @escaping @Sendable (String) -> Void = { _ in },
         send: @escaping @Sendable (JSONValue) async -> Void
     ) {
+        self.init(
+            toolbox: toolbox, name: name, version: version, instructions: instructions, clientName: clientName,
+            routing: { message, _ in await send(message) })
+    }
+
+    // `routing` also says which exchange each message belongs to.
+    public init(
+        toolbox: any MCPToolbox,
+        name: String,
+        version: String,
+        instructions: String,
+        clientName: @escaping @Sendable (String) -> Void = { _ in },
+        routing send: @escaping @Sendable (JSONValue, MCPRoute) async -> Void
+    ) {
         self.toolbox = toolbox
         serverInfo = ["name": .string(name), "version": .string(version)]
         self.instructions = instructions
@@ -378,7 +398,7 @@ public actor MCPServer {
         do {
             message = try JSONRPCMessage(parsing: data)
         } catch {
-            await send(JSONRPCMessage.error(error, id: nil))
+            await send(JSONRPCMessage.error(error, id: nil), .session)
             return
         }
         guard let method = message.method else { return }  // Clients do not answer requests; ignore responses.
@@ -393,7 +413,7 @@ public actor MCPServer {
                     JSONRPCError(
                         code: JSONRPCError.invalidRequest,
                         message: "Request \(shown) is still running; each request needs an id of its own."),
-                    id: id))
+                    id: id), .request(id))
             return
         }
         keep(data, method: method, id: message.id, params: message.params)
@@ -426,7 +446,7 @@ public actor MCPServer {
             }
             // A cancelled request gets no response, nor one the process before a handoff gave.
             if let response, !Task.isCancelled, self.answeredBefore.remove(id) == nil {
-                await self.send(response)
+                await self.send(response, .request(id))
             }
             self.finished(id)
         }
@@ -503,6 +523,12 @@ public actor MCPServer {
         }
     }
 
+    // Its lines without calls, for the next helper to replay (ADR-0150 point 9).
+    public func sessionHandoff() -> MCPHandoff {
+        let (lines, answered) = session.lines(agreed: legacyVersion)
+        return MCPHandoff(lines: lines.map { String(decoding: $0, as: UTF8.self) }, answered: answered, unread: Data())
+    }
+
     // What the next process replays, with the lines received since the handoff began.
     public func takeHandoff() -> MCPHandoff {
         let (lines, answered) = session.lines(agreed: legacyVersion)
@@ -523,7 +549,7 @@ public actor MCPServer {
         for (_, id) in refused {
             await send(
                 JSONRPCMessage.error(
-                    JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id))
+                    JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id), .request(id))
         }
         for line in after {
             await receive(line)
@@ -548,7 +574,7 @@ public actor MCPServer {
                         JSONRPCError(
                             code: JSONRPCError.internalError,
                             message: "OSMates was updated, and its new MCP server does not speak \(agreed)."),
-                        id: id))
+                        id: id), .request(id))
                 continue
             }
             await receive(line)
@@ -675,7 +701,8 @@ public actor MCPServer {
         case "tools/list":
             result = ["tools": .array(toolbox.tools.map { $0.json(listingTasks: legacyTasks) })]
         case "tools/call":
-            return try await callTool(params, request: request, legacyTasks: legacyTasks, modernTasks: modernTasks)
+            return try await callTool(
+                params, id: id, request: request, legacyTasks: legacyTasks, modernTasks: modernTasks)
         case "tasks/get", "tasks/cancel", "tasks/update", "tasks/result", "tasks/list":
             return try await task(method, params: params, isModern: isModern, enabled: modernTasks || legacyTasks)
         case "resources/list":
@@ -719,9 +746,9 @@ public actor MCPServer {
         return result.merging(members)
     }
 
-    private func callTool(_ params: JSONValue?, request: Request, legacyTasks: Bool, modernTasks: Bool) async throws
-        -> JSONValue
-    {
+    private func callTool(
+        _ params: JSONValue?, id: JSONValue, request: Request, legacyTasks: Bool, modernTasks: Bool
+    ) async throws -> JSONValue {
         guard let name = params?["name"]?.stringValue, let tool = toolbox.tools.first(where: { $0.name == name }) else {
             throw JSONRPCError(
                 code: JSONRPCError.invalidParams,
@@ -736,7 +763,8 @@ public actor MCPServer {
         var reporter: ProgressReporter?
         var progress: MCPCallContext.Progress?
         if let token = params?["_meta"]?["progressToken"] {
-            let created = ProgressReporter(token: token, send: send)
+            let send = send
+            let created = ProgressReporter(token: token) { await send($0, .request(id)) }
             reporter = created
             progress = { value, total, message in await created.report(value, total: total, message: message) }
         }
@@ -771,10 +799,11 @@ public actor MCPServer {
                 Task {
                     await elicitation.completion()
                     guard !Task.isCancelled else { return }
-                    await send([
-                        "jsonrpc": "2.0", "method": "notifications/elicitation/complete",
-                        "params": ["elicitationId": .string(elicitation.id)],
-                    ])
+                    await send(
+                        [
+                            "jsonrpc": "2.0", "method": "notifications/elicitation/complete",
+                            "params": ["elicitationId": .string(elicitation.id)],
+                        ], .session)
                 })
             throw JSONRPCError(
                 code: JSONRPCError.urlElicitationRequired, message: "This request waits for the person on the Mac.",
@@ -842,19 +871,21 @@ public actor MCPServer {
     private func listen(_ params: JSONValue?, id: JSONValue) async {
         let uris = params?["notifications"]?["resourceSubscriptions"]?.arrayValue?.compactMap(\.stringValue) ?? []
         listening.insert(id)
-        await send([
-            "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
-            "params": [
-                "_meta": [Self.subscriptionKey: id],
-                "notifications": ["resourceSubscriptions": .array(uris.map(JSONValue.string))],
-            ],
-        ])
+        await send(
+            [
+                "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
+                "params": [
+                    "_meta": [Self.subscriptionKey: id],
+                    "notifications": ["resourceSubscriptions": .array(uris.map(JSONValue.string))],
+                ],
+            ], .request(id))
         for await uri in toolbox.changes(of: uris) {
             guard !Task.isCancelled else { return }
-            await send([
-                "jsonrpc": "2.0", "method": "notifications/resources/updated",
-                "params": ["_meta": [Self.subscriptionKey: id], "uri": .string(uri)],
-            ])
+            await send(
+                [
+                    "jsonrpc": "2.0", "method": "notifications/resources/updated",
+                    "params": ["_meta": [Self.subscriptionKey: id], "uri": .string(uri)],
+                ], .request(id))
         }
     }
 
@@ -870,9 +901,9 @@ public actor MCPServer {
         subscriptionStream = Task {
             for await uri in toolbox.changes(of: uris) {
                 guard !Task.isCancelled else { return }
-                await send([
-                    "jsonrpc": "2.0", "method": "notifications/resources/updated", "params": ["uri": .string(uri)],
-                ])
+                await send(
+                    ["jsonrpc": "2.0", "method": "notifications/resources/updated", "params": ["uri": .string(uri)]],
+                    .session)
             }
         }
     }
