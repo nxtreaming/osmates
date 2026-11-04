@@ -3,7 +3,15 @@ import OSMatesApplication
 import OSMatesDomain
 import os
 
-// Exits when nothing is on, osmatesd is silent 10 seconds or of another build (ADR-0150 point 3).
+// A listener the helper keeps in step with osmatesd's state: This Network's (ADR-0151 point 2).
+public protocol DeviceListening: RemoteListener {
+    func update(_ state: RemoteHelperState) async
+}
+
+extension DeviceListener: DeviceListening {}
+
+// Exits when nothing is on and no dial runs, osmatesd is silent 10 seconds or of another build (ADR-0150 point 3,
+// ADR-0151 point 5).
 public actor RemoteHelper {
     public struct Timing: Sendable {
         // osmatesd answers within this, past a wait it was asked for.
@@ -40,39 +48,99 @@ public actor RemoteHelper {
         }
     }
 
+    public typealias Dial =
+        @Sendable (
+            RemoteDial, _ thisMac: DeviceFingerprint?, _ answering: @escaping @Sendable () async -> Void
+        ) async -> Void
+
+    public struct Network: Sendable {
+        public var service: any RemoteDeviceHelperService
+        // Closes out `state`'s machine networks before it takes a connection; throws a DeviceKeyFailure when the key
+        // needs the person.
+        public var listen: @Sendable (RemoteHelperState) async throws -> any DeviceListening
+        // Returns once the connection the dial made ends; `thisMac` is the key the paired Macs know. It calls
+        // `answering` before it hands osmatesd its socket, and ends soon after a cancel.
+        public var dial: Dial
+        // May wait on the keychain's dialog for as long as the person takes.
+        public var key: @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome
+        public var sessions: any DeviceSessionEndpoint
+
+        public init(
+            service: any RemoteDeviceHelperService,
+            listen: @escaping @Sendable (RemoteHelperState) async throws -> any DeviceListening,
+            dial: @escaping Dial,
+            key: @escaping @Sendable (DeviceKeyRequest, _ thisMac: DeviceFingerprint?) async -> DeviceKeyOutcome = {
+                _, _ in .refused(.unreadable)
+            },
+            sessions: any DeviceSessionEndpoint
+        ) {
+            self.service = service
+            self.listen = listen
+            self.dial = dial
+            self.key = key
+            self.sessions = sessions
+        }
+    }
+
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "remote")
 
     private let daemon: any RemoteHelperService
+    private let hello: RemoteHelperHello
     private let endpoint: any RemoteEndpoint
     private let listen: @Sendable () async throws -> any RemoteListener
+    private let network: Network?
     private let timing: Timing
     private var listener: (any RemoteListener)?
+    private var networkListener: (any DeviceListening)?
+    private var reported: RemoteNetworkState?
+    private var dialing: [RemoteDialID: Task<Void, Never>] = [:]
+    // The dials that began to hand osmatesd their socket, which its state then drops; a dial it drops otherwise, it
+    // stopped waiting for, and the dial is cancelled.
+    private var answering: Set<RemoteDialID> = []
+    // The person's ask of the device key under way, off the path that follows osmatesd's state, and the last one taken.
+    private var keying: Task<Void, Never>?
+    private var keyAsked: UInt64 = 0
     // SIGTERM's drain, which `run` waits for before it returns, so that the process exits after the handover.
     private var draining: Task<Void, Never>?
 
     public init(
-        daemon: any RemoteHelperService, endpoint: any RemoteEndpoint,
-        listen: @escaping @Sendable () async throws -> any RemoteListener, timing: Timing = Timing()
+        daemon: any RemoteHelperService, hello: RemoteHelperHello = RemoteHelperHello(fingerprint: nil),
+        endpoint: any RemoteEndpoint, listen: @escaping @Sendable () async throws -> any RemoteListener,
+        network: Network? = nil, timing: Timing = Timing()
     ) {
         self.daemon = daemon
+        self.hello = hello
         self.endpoint = endpoint
         self.listen = listen
+        self.network = network
         self.timing = timing
+    }
+
+    private var holders: [any RemoteSessionHolder] {
+        [endpoint] + (network.map { [$0.sessions] } ?? [])
+    }
+
+    // Something is on, osmatesd waits for a dial or the device key, or a dial's connection or a key's ask still runs.
+    private func isNeeded(_ state: RemoteHelperState) -> Bool {
+        state.needsHelper || !dialing.isEmpty || keying != nil
     }
 
     public func run() async -> Exit {
         let state: RemoteHelperState
         do {
-            state = try await withLimit(timing.silence) { try await self.daemon.helperHello() }
+            let hello = hello
+            state = try await withLimit(timing.silence) { try await self.daemon.helperHello(hello) }
         } catch {
             return await end(Self.exit(for: error))
         }
-        guard state.settings.servesAnything else { return await end(.nothingOn) }
+        guard isNeeded(state) else { return await end(.nothingOn) }
         if let failure = await follow(state) { return await end(failure) }
-        let sweeping = Task { [endpoint, timing] in
+        let sweeping = Task { [holders, timing] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: timing.sweep)
-                await endpoint.sweep()
+                for holder in holders {
+                    await holder.sweep()
+                }
             }
         }
         defer { sweeping.cancel() }
@@ -86,7 +154,7 @@ public actor RemoteHelper {
                 }
                 silentSince = nil
                 sequence = next.sequence
-                guard next.settings.servesAnything else { return await end(.nothingOn) }
+                guard isNeeded(next) else { return await end(.nothingOn) }
                 if let failure = await follow(next) { return await end(failure) }
             } catch is Silent {
                 return await end(.osmatesdSilent)
@@ -102,15 +170,30 @@ public actor RemoteHelper {
         return await end(.drained)
     }
 
-    // Listens while Local is on, and keeps only the sessions osmatesd still has.
     private func follow(_ state: RemoteHelperState) async -> Exit? {
         guard draining == nil else { return nil }
-        await endpoint.keep(open: state.open, detached: state.detached, sequence: state.sequence)
+        for holder in holders {
+            await holder.keep(open: state.open, detached: state.detached, sequence: state.sequence)
+        }
+        if let network {
+            await followNetwork(state, network)
+        }
+        guard draining == nil else { return nil }
+        if !state.settings.local, let open = listener {
+            listener = nil
+            await open.close()
+        }
         guard state.settings.local, listener == nil else { return nil }
         let deadline = ContinuousClock.now + timing.bind
         while true {
             do {
-                listener = try await listen()
+                let opened = try await listen()
+                // A drain that began meanwhile has closed the listeners already.
+                guard draining == nil else {
+                    await opened.close()
+                    return nil
+                }
+                listener = opened
                 Self.logger.notice("osmates-remoted listens on \(LocalListener.url, privacy: .public)")
                 return nil
             } catch {
@@ -123,6 +206,89 @@ public actor RemoteHelper {
         }
     }
 
+    // A port 7331 another program holds fails This Network alone, which osmatesd shows; Local goes on. The listener has
+    // the state's machine networks before osmatesd hears it listens, and each state's before the next state is asked
+    // for, which is how osmatesd knows a new network is closed out (ADR-0151 point 2).
+    private func followNetwork(_ state: RemoteHelperState, _ network: Network) async {
+        if state.settings.network, networkListener == nil {
+            let deadline = ContinuousClock.now + timing.bind
+            while networkListener == nil {
+                do {
+                    let opened = try await network.listen(state)
+                    guard draining == nil else {
+                        await opened.close()
+                        return
+                    }
+                    networkListener = opened
+                    Self.logger.notice("osmates-remoted listens on port \(DeviceProtocol.port, privacy: .public)")
+                    await report(.listening, to: network)
+                } catch let failure as DeviceKeyFailure {
+                    // Asking again won't change it: the person allows the key or makes a new one (FX-128).
+                    Self.logger.error("This Network waits for its key: \(failure.problem.rawValue, privacy: .public)")
+                    await report(.keyRefused(failure.problem), to: network)
+                    break
+                } catch {
+                    guard ContinuousClock.now < deadline else {
+                        Self.logger.error(
+                            "This Network cannot listen: \(String(describing: error), privacy: .public)")
+                        await report(.failed(String(describing: error)), to: network)
+                        break
+                    }
+                    try? await Task.sleep(for: timing.bindRetry)
+                }
+            }
+        } else if !state.settings.network, let open = networkListener {
+            networkListener = nil
+            await open.close()
+            await network.sessions.closeAll()
+            await report(.off, to: network)
+        }
+        await networkListener?.update(state)
+        guard draining == nil else { return }
+        let asked = Set(state.dials.map(\.id))
+        for (id, task) in dialing where !asked.contains(id) && !answering.contains(id) {
+            task.cancel()
+        }
+        for dial in state.dials where dialing[dial.id] == nil {
+            dialing[dial.id] = Task {
+                await network.dial(dial, state.thisMac) { await self.answers(dial.id) }
+                self.dialEnded(dial.id)
+            }
+        }
+        if let request = state.keyRequest, request.number > keyAsked, keying == nil {
+            keyAsked = request.number
+            keying = Task {
+                let outcome = await network.key(request, state.thisMac)
+                await self.keyDone(renewed: request.action == .renew && outcome.isReady)
+                try? await network.service.deviceKeyDone(request, outcome)
+            }
+        }
+    }
+
+    // A new key serves from a new listener, which the state after osmatesd hears of it brings.
+    private func keyDone(renewed: Bool) async {
+        keying = nil
+        guard renewed, let open = networkListener else { return }
+        networkListener = nil
+        reported = nil
+        await open.close()
+    }
+
+    private func answers(_ id: RemoteDialID) {
+        answering.insert(id)
+    }
+
+    private func dialEnded(_ id: RemoteDialID) {
+        dialing[id] = nil
+        answering.remove(id)
+    }
+
+    private func report(_ state: RemoteNetworkState, to network: Network) async {
+        guard reported != state else { return }
+        reported = state
+        try? await network.service.reportNetwork(state)
+    }
+
     // SIGTERM, from launchd at a logout, an unregister or an update: osmatesd keeps the sessions for the next helper.
     public func drain() async {
         let task = draining ?? Task { await self.closeAndHandOff() }
@@ -131,14 +297,28 @@ public actor RemoteHelper {
     }
 
     private func closeAndHandOff() async {
+        await closeListeners()
+        await handOff()
+    }
+
+    private func closeListeners() async {
         await listener?.close()
         listener = nil
-        await handOff()
+        await networkListener?.close()
+        networkListener = nil
+        for task in dialing.values {
+            task.cancel()
+        }
+        keying?.cancel()
     }
 
     // An osmatesd that cannot be reached ends the sessions in 2 minutes by itself.
     private func handOff() async {
-        let sessions = await endpoint.drain()
+        var drained: [RemoteDetachedSession] = []
+        for holder in holders {
+            drained += await holder.drain()
+        }
+        let sessions = drained
         guard !sessions.isEmpty else { return }
         do {
             try await withLimit(timing.silence) { try await self.daemon.handOff(sessions) }
@@ -154,11 +334,13 @@ public actor RemoteHelper {
             Self.logger.notice("osmates-remoted ends: drained")
             return .drained
         }
-        await listener?.close()
-        listener = nil
+        await closeListeners()
         switch exit {
         case .otherBuild, .osmatesdSilent: await handOff()
-        default: await endpoint.closeAll()
+        default:
+            for holder in holders {
+                await holder.closeAll()
+            }
         }
         Self.logger.notice("osmates-remoted ends: \(String(describing: exit), privacy: .public)")
         return exit

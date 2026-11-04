@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// ADR-0150.
+// ADR-0150, ADR-0151.
 @Suite(.timeLimit(.minutes(1))) struct ReleaseRemoteTests {
     static let helper = "OSMates.app/Contents/Helpers/osmates-remoted"
     static let others = [
@@ -18,7 +18,9 @@ import Testing
             try FileManager.default.createDirectory(
                 at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             let text =
-                (nio.contains(program) ? "$s7NIOCore10ByteBufferVMn $s8NIOHTTP1" : "$s13OSMatesDomain")
+                (nio.contains(program)
+                    ? "$s7NIOCore10ByteBufferVMn $s8NIOHTTP1 $s12NIOWebSocket $s4X509 CCryptoBoringSSL_SHA256"
+                    : "$s13OSMatesDomain")
                 + (extra[program] ?? "")
             try Data(text.utf8).write(to: file)
         }
@@ -57,5 +59,21 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
         let outcome = try Self.check(folder)
         #expect(outcome.status == 1 && outcome.error.contains("carries OSMatesLicensing"), "\(outcome.error)")
+    }
+
+    @Test(arguments: [" $s4X509", " $s9SwiftASN1", " CCryptoBoringSSL_SHA256"])
+    func refusesAnotherProgramWithTheDeviceCertificatesLibraries(_ marker: String) throws {
+        let folder = try Self.app(nio: [Self.helper], extra: [Self.others[0]: marker])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let outcome = try Self.check(folder)
+        #expect(outcome.status == 1 && outcome.error.contains("swift-certificates or BoringSSL"), "\(outcome.error)")
+    }
+
+    @Test(arguments: [helper, others[0]])
+    func refusesTheDebugTestDefaultsInARelease(_ program: String) throws {
+        let folder = try Self.app(nio: [Self.helper], extra: [program: " OSMATES_REMOTE_TEST_OUTGOING_IDENTITY"])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let outcome = try Self.check(folder)
+        #expect(outcome.status == 1 && outcome.error.contains("OSMATES_REMOTE_TEST_"), "\(outcome.error)")
     }
 }

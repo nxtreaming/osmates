@@ -62,11 +62,14 @@ public struct ClientRegistrar: Sendable {
     }
 
     public func plan(installing command: ServerCommand, in client: MCPClient) throws -> ClientPlan {
-        try plan(for: client, command: command)
+        try plan(for: client, command: command, named: command.name, mac: command.mac)
     }
 
-    public func plan(uninstallingFrom client: MCPClient) throws -> ClientPlan {
-        try plan(for: client, command: nil)
+    // The local server's entry, or the `osmates mcp --mac` entry of `mac`.
+    public func plan(uninstallingFrom client: MCPClient, mac: String? = nil) throws -> ClientPlan {
+        try plan(
+            for: client, command: nil, named: mac.map(ServerCommand.entryName(mac:)) ?? ServerCommand.entryName,
+            mac: mac)
     }
 
     // A file changed since the plan is not written; a command runs with its own folder first on the PATH and the home
@@ -216,23 +219,33 @@ public struct ClientRegistrar: Sendable {
         }
     }
 
-    private func plan(for client: MCPClient, command: ServerCommand?) throws -> ClientPlan {
+    private func plan(for client: MCPClient, command: ServerCommand?, named name: String, mac: String?) throws
+        -> ClientPlan
+    {
         guard client.registersThroughClaude else {
-            let changes = try client.files.compactMap { try change(to: command.map($0.shape.entry(for:)), in: $0) }
-            let caches = command == nil ? client.caches.filter { FileManager.default.fileExists(atPath: $0.path) } : []
+            let changes = try client.files.compactMap {
+                try change(to: command.map($0.shape.entry(for:)), in: $0, at: $0.path(named: name), mac: mac)
+            }
+            // A client keeps a server's tools in a folder named as the server.
+            let caches =
+                command == nil
+                ? client.caches.map { $0.deletingLastPathComponent().appending(path: name) }
+                    .filter { FileManager.default.fileExists(atPath: $0.path) } : []
             return ClientPlan(client: client, changes: changes, removedDirectories: caches)
         }
-        guard let file = client.files.first, let change = try change(to: command.map(file.shape.entry(for:)), in: file)
+        guard let file = client.files.first,
+            let change = try change(
+                to: command.map(file.shape.entry(for:)), in: file, at: file.path(named: name), mac: mac)
         else { return ClientPlan(client: client) }
         // Running sessions rewrite ~/.claude.json, so Claude Code's own command edits it.
         guard let claude = executable(named: "claude") else { throw ClientError.commandNotFound("claude") }
         var commands: [[String]] = []
         if change.before != nil {
-            commands.append(["mcp", "remove", "-s", "user", "osmates"])
+            commands.append(["mcp", "remove", "-s", "user", name])
         }
         if let command {
             commands.append([
-                "mcp", "add-json", "-s", "user", "osmates", file.shape.entry(for: command).json(indentedBy: nil),
+                "mcp", "add-json", "-s", "user", name, file.shape.entry(for: command).json(indentedBy: nil),
             ])
         }
         let shown = ConfigurationChange(
@@ -240,34 +253,42 @@ public struct ClientRegistrar: Sendable {
         return ClientPlan(client: client, changes: [shown], commands: commands.map { (claude, $0) })
     }
 
-    private func change(to entry: ConfigValue?, in file: ConfigurationFile) throws -> ConfigurationChange? {
+    private func change(to entry: ConfigValue?, in file: ConfigurationFile, at path: [String], mac: String?) throws
+        -> ConfigurationChange?
+    {
         if entry != nil, let profile = file.missingProfile {
             throw ClientError.missingProfile(profile)
         }
         let original = try contents(of: file.url)
         var document = file.document(try text(of: original, in: file.url))
         return try parsing(file.url) {
-            let before = try document.entryText(at: file.path)
+            let before = try document.entryText(at: path)
+            if let mac, before != nil {
+                let registered = try document.entry(at: path).flatMap(file.shape.command(in:))?.mac
+                guard registered == mac else {
+                    throw ClientError.otherMacsEntry(file.url, name: path.last ?? "", mac: registered)
+                }
+            }
             if let entry {
-                let current = try document.entry(at: file.path)
+                let current = try document.entry(at: path)
                 if file.shape.keepsOtherMembers, case .object = current {
                     let differing = entry.leaves.filter { leaf in
                         leaf.path.reduce(current) { $0?[$1] } != leaf.value
                     }
                     guard !differing.isEmpty else { return nil }
                     for leaf in differing {
-                        try document.setEntry(leaf.value, at: file.path + leaf.path)
+                        try document.setEntry(leaf.value, at: path + leaf.path)
                     }
                 } else {
                     guard current != entry else { return nil }
-                    try document.setEntry(entry, at: file.path)
+                    try document.setEntry(entry, at: path)
                 }
             } else {
                 guard before != nil else { return nil }
-                try document.removeEntry(at: file.path)
+                try document.removeEntry(at: path)
             }
             return ConfigurationChange(
-                file: file.url, before: before, after: try document.entryText(at: file.path),
+                file: file.url, before: before, after: try document.entryText(at: path),
                 backup: original.map { _ in URL(filePath: file.url.path + ".osmates-backup") }, original: original,
                 updated: Data(document.text.utf8), directoryMode: file.directoryMode)
         }

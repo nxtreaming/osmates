@@ -215,7 +215,26 @@ enum BootstrapMessages {
         for detached in sessions {
             var entry = XPCDictionary()
             entry[Key.session] = detached.id.rawValue
-            entry[Key.token] = detached.token.rawValue
+            switch detached.credential {
+            case .token(let token):
+                entry[Key.token] = token.rawValue
+            case .device(let device, let client):
+                entry[Key.device] = device.rawValue
+                entry[Key.client] = client
+                if let found = detached.client, found.key == client {
+                    entry[Key.clientKind] = found.kind.rawValue
+                    entry[Key.clientName] = found.name
+                    for (key, value) in [
+                        (Key.clientOrganization, found.organization), (Key.clientSigner, found.signer),
+                        (Key.clientReportedName, found.reportedName),
+                    ] {
+                        if let value { entry[key] = value }
+                    }
+                }
+            }
+            if let profile = detached.profile {
+                entry[Key.profile] = profile.rawValue
+            }
             entry[Key.era] = detached.era.rawValue
             entry[Key.address] = detached.address
             if let mcpSession = detached.mcpSession {
@@ -233,14 +252,32 @@ enum BootstrapMessages {
     // An era another build added reads as 2026-07-28's, whose clients come back by their token alone.
     static func remoteHandoff(from message: XPCDictionary) -> [RemoteDetachedSession] {
         elements(of: message[Key.sessions]).compactMap { entry in
-            guard let session = (entry[Key.session] as String?).flatMap(RemoteSessionID.init),
-                let token = (entry[Key.token] as String?).flatMap(RemoteTokenID.init)
-            else { return nil }
+            guard let session = (entry[Key.session] as String?).flatMap(RemoteSessionID.init) else { return nil }
+            let credential: RemoteCredentialID
+            var client: AgentClient?
+            if let token = (entry[Key.token] as String?).flatMap(RemoteTokenID.init) {
+                credential = .token(token)
+            } else if let device = (entry[Key.device] as String?).flatMap(RemoteDeviceID.init),
+                let key: String = entry[Key.client], !key.isEmpty
+            {
+                credential = .device(device, client: key)
+                // Without its kind and name the session can't open as its client: the next osmatesd ends it.
+                if let kind = (entry[Key.clientKind] as String?).flatMap(AgentClient.Kind.init(rawValue:)),
+                    let name: String = entry[Key.clientName]
+                {
+                    client = AgentClient(
+                        key: key, kind: kind, name: name, organization: entry[Key.clientOrganization],
+                        signer: entry[Key.clientSigner], reportedName: entry[Key.clientReportedName])
+                }
+            } else {
+                return nil
+            }
             let era = (entry[Key.era] as String?).flatMap(RemoteEra.init(rawValue:)) ?? .modern
             let handoff: String? = entry[Key.handoff]
             return RemoteDetachedSession(
-                id: session, token: token, era: era, address: entry[Key.address] ?? "",
-                mcpSession: entry[Key.mcpSession], handoff: handoff.map { Data($0.utf8) })
+                id: session, credential: credential, era: era, address: entry[Key.address] ?? "",
+                mcpSession: entry[Key.mcpSession], handoff: handoff.map { Data($0.utf8) },
+                profile: (entry[Key.profile] as String?).flatMap(AgentProfile.init(rawValue:)), client: client)
         }
     }
 

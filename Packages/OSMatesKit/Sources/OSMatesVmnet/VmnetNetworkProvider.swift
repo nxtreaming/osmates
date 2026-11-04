@@ -24,6 +24,7 @@ public final class VmnetNetworkProvider: NetworkProvider {
 
     private let state = Mutex(State())
     private let create: Create
+    private let admissions = NetworkAdmissions()
 
     public convenience init() {
         self.init { spec in try await VmnetCalls.process.network(spec) }
@@ -53,7 +54,7 @@ public final class VmnetNetworkProvider: NetworkProvider {
             state.book.wait(for: spec.name)
             return task
         }
-        guard let task else { return lease }
+        guard let task else { return try await admitted(lease) }
         let result = await task.result
         state.withLock { state in
             if state.creating[spec.name]?.task == task {
@@ -67,20 +68,32 @@ public final class VmnetNetworkProvider: NetworkProvider {
             }
             if let name = state.book.endWait(for: spec.name) {
                 state.networks[name] = nil
+                admissions.forget(name)
             }
         }
         if case .failure(let error) = result {
             throw (error as? VmnetError).map { NetworkSetupError($0.problem(at: .sharedNetwork)) } ?? error
         }
-        return lease
+        return try await admitted(lease)
     }
 
     public func release(_ lease: NetworkLease) async {
         state.withLock { state in
             if let name = state.book.release(lease.id) {
                 state.networks[name] = nil
+                admissions.forget(name)
             }
         }
+    }
+
+    private func admitted(_ lease: NetworkLease) async throws -> NetworkLease {
+        do {
+            try await admissions.admitted(lease.networkName)
+        } catch {
+            await release(lease)
+            throw error
+        }
+        return lease
     }
 
     // How many requests wait for the create of `name` under way; 0 when none runs.
@@ -92,9 +105,76 @@ public final class VmnetNetworkProvider: NetworkProvider {
         state.withLock { $0.networks.values.map(\.spec).sorted { $0.name < $1.name } }
     }
 
+    // Runs after a network is made and before any machine gets a lease of it; each request waits for it, and one that
+    // fails fails the requests that waited and runs again for the next.
+    public func whenCreated(_ body: @escaping @Sendable () async throws -> Void) {
+        admissions.admit(with: body)
+    }
+
+    // Each network's subnet and IPv6 prefix, which This Network's listener closes out (ADR-0151 point 2).
+    public func ranges() -> [IPRange] {
+        state.withLock { state in
+            state.networks.values.flatMap { entry in
+                [IPRange(address: .ipv4(entry.network.subnet.address), prefixLength: entry.network.subnet.prefixLength)]
+                    .compactMap(\.self) + [entry.network.ipv6Prefix].compactMap(\.self)
+            }
+        }
+    }
+
     // The serialised network behind `lease`, for the worker that holds it.
     public func serialization(for lease: NetworkLease) -> xpc_object_t? {
         let network = state.withLock { state in state.book.name(of: lease.id).flatMap { state.networks[$0]?.network } }
         return try? network?.serialization()
+    }
+}
+
+// Each network's leases wait until This Network's listener has closed it out (ADR-0151 point 2): every request for it,
+// not only the one that made it, and a request after a failure tries again. A network made again under its name is
+// closed out again.
+final class NetworkAdmissions: Sendable {
+    private enum Phase {
+        case admitting(Task<Void, any Error>)
+        case admitted
+    }
+
+    private let phases = Mutex<[String: Phase]>([:])
+    private let body = Mutex<(@Sendable () async throws -> Void)?>(nil)
+
+    func admit(with body: @escaping @Sendable () async throws -> Void) {
+        self.body.withLock { $0 = body }
+    }
+
+    func forget(_ name: String) {
+        phases.withLock { phases in
+            if case .admitted? = phases[name] { phases[name] = nil }
+        }
+    }
+
+    func admitted(_ name: String) async throws {
+        let body = body.withLock { $0 }
+        let task = phases.withLock { phases -> Task<Void, any Error>? in
+            switch phases[name] {
+            case .admitted?: return nil
+            case .admitting(let task)?: return task
+            case nil:
+                let task = Task<Void, any Error> {
+                    if let body { try await body() }
+                }
+                phases[name] = .admitting(task)
+                return task
+            }
+        }
+        guard let task else { return }
+        let result = await task.result
+        try phases.withLock { phases in
+            if case .admitting(let running)? = phases[name], running == task {
+                if case .success = result {
+                    phases[name] = .admitted
+                } else {
+                    phases[name] = nil
+                }
+            }
+            try result.get()
+        }
     }
 }

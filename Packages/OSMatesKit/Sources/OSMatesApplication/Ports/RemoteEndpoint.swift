@@ -100,18 +100,22 @@ public enum HTTPReply: Sendable {
     case stream(HTTPReplyStream)
 }
 
-// The listener reads nothing of a body that `screen` refuses (ADR-0150 points 4 and 9).
-public protocol RemoteEndpoint: Sendable {
-    func screen(_ head: HTTPHead) -> HTTPAnswer?
-    func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply
+// What holds the helper's agent sessions: the HTTP endpoint's and the paired Macs' (ADR-0150 point 9, ADR-0151).
+public protocol RemoteSessionHolder: Sendable {
     // osmatesd's sessions as of its state's sequence: one it ended goes here too, without telling it again.
     func keep(open: Set<RemoteSessionID>, detached: [RemoteDetachedSession], sequence: UInt64) async
     // Sessions without a request for the idle limit, or whose token expired, end, and osmatesd ends them.
     func sweep() async
     // Nothing more is taken, every answer ends, and the sessions are what the helper hands osmatesd.
     func drain() async -> [RemoteDetachedSession]
-    // Local went off: every session ends, which osmatesd already did.
+    // Local or This Network went off: every session ends, which osmatesd already did.
     func closeAll() async
+}
+
+// The listener reads nothing of a body that `screen` refuses (ADR-0150 points 4 and 9).
+public protocol RemoteEndpoint: RemoteSessionHolder {
+    func screen(_ head: HTTPHead) -> HTTPAnswer?
+    func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply
 }
 
 // A listener the helper started, which it closes when Local goes off or it drains.
@@ -137,4 +141,44 @@ public protocol RemoteSessionOpener: Sendable {
     func open(_ hello: RemoteAgentHello) async throws -> any RemoteSessionLink
     // The same refusals, without a session.
     func check(_ token: RemoteTokenDigest) async throws
+}
+
+// Writes one MCP line to a paired Mac; `end` closes its connection, with why when it was refused.
+public struct DeviceSessionPeer: Sendable {
+    public var send: @Sendable (Data) async -> Void
+    public var end: @Sendable (DeviceRefusal?) async -> Void
+
+    public init(
+        send: @escaping @Sendable (Data) async -> Void, end: @escaping @Sendable (DeviceRefusal?) async -> Void
+    ) {
+        self.send = send
+        self.end = end
+    }
+}
+
+// One connection's hold on a paired Mac's session: a later connection that takes the session back has a later number,
+// and what an earlier one does after that changes nothing.
+public struct DeviceAttachment: Hashable, Sendable {
+    public let session: RemoteSessionID
+    public let number: UInt64
+
+    public init(session: RemoteSessionID, number: UInt64) {
+        self.session = session
+        self.number = number
+    }
+}
+
+// The agent sessions of paired Macs' `osmates mcp --mac`, one a command, without sockets (ADR-0151 point 6).
+public protocol DeviceSessionEndpoint: RemoteSessionHolder {
+    // A new session, or the one the command takes back; nothing goes to the Mac until `attach`.
+    func open(_ hello: DeviceMCPHello, device: RemoteDeviceID, address: String) async throws -> DeviceAttachment
+    // The server's lines go to `peer`, those answered while the connection was cut first.
+    func attach(_ attachment: DeviceAttachment, peer: DeviceSessionPeer) async
+    func receive(_ line: Data, on attachment: DeviceAttachment) async
+    // The command's input ended: its running calls answer, then the session ends.
+    func finish(_ attachment: DeviceAttachment) async
+    // The connection was cut: the session waits 2 minutes for the command.
+    func cut(_ attachment: DeviceAttachment) async
+    // An unpaired Mac's sessions end.
+    func endSessions(of device: RemoteDeviceID) async
 }

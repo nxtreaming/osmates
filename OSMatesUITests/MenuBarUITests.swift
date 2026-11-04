@@ -270,6 +270,18 @@ final class MenuBarUITests: XCTestCase {
         app.buttons["approval.deny"].click()
     }
 
+    // A paired Mac's question's notification opens its link, which brings the library back as a question's own link
+    // does; the question comes forward when that Mac has it open (ADR-0151 point 7, RemoteMacsModelTests).
+    @MainActor
+    func testAPairedMacsQuestionsLinkWithTheLibraryClosedOpensTheLibrary() throws {
+        launch()
+        closeLibrary()
+
+        app.open(RemoteApprovalLink(mac: RemoteDeviceID(), question: ApprovalID()).url)
+
+        XCTAssertTrue(app.descendants(matching: .any)["library.sidebar"].waitForExistence(timeout: 5))
+    }
+
     // ADR-0093 point 17, through the Debug build's TestUpdatePlan, as UpdateSheetUITests serve it.
     @MainActor
     func testFinishUpdatingWithTheLibraryClosed() throws {

@@ -78,12 +78,27 @@ import Testing
         .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
         .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
         .setMachineBackups(included: true), .startAtLogin,
-        .remoteHello, .remoteHelperState(after: nil, wait: .zero),
+        .remoteHello(RemoteHelperHello(fingerprint: nil)), .remoteHelperState(after: nil, wait: .zero),
         .endRemoteSession(RemoteSessionID()), .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
-        .openRemoteAgentSession(RemoteAgentHello(token: RemoteTokenDigest(of: "osm_x"), era: .modern, address: "")),
+        .openRemoteAgentSession(
+            RemoteAgentHello(credential: .token(RemoteTokenDigest(of: "osm_x")), era: .modern, address: "")),
         .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
         .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
+        .reportRemoteNetwork(.listening),
+        .askPairing(PairingAsk(name: "Laptop", fingerprint: fingerprint, code: "042917")),
+        .pairingAskEnded(fingerprint), .forgetPairedMac(fingerprint),
+        .rememberRemoteMac(
+            RemoteMac(name: "Studio", fingerprint: fingerprint, address: "studio.local", pairedAt: .now)),
+        .remoteDialed(RemoteDialID(), .connected(session: nil)),
+        .deviceConnection(RemoteDeviceID(), route: .events, address: "192.168.1.20:52160", opened: true),
+        .asDevice(RemoteDeviceID(), .library(includingSpace: false)), .remoteDevices, .unpairDevice("Laptop"),
+        .openPairingWindow, .pairingStatus(after: nil, wait: .zero), .typePairingCode("042917"), .closePairingWindow,
+        .connectRemoteMac(RemoteMacRequest(mac: "Studio", route: .events)),
+        .deviceKeyDone(DeviceKeyRequest(number: 1, action: .allow), .refused(.denied)), .allowDeviceKey,
+        .renewDeviceKey,
     ]
+
+    static let fingerprint = DeviceFingerprint(spki: Data("laptop".utf8))
 
     static let guests: [GuestRequest] = [
         .startProcess(process, id: "ab", again: false),
@@ -108,7 +123,9 @@ import Testing
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
             .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
-            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken:
+            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
+            .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
+            .allowDeviceKey, .renewDeviceKey:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -129,7 +146,8 @@ import Testing
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
-            .remoteConnections:
+            .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice:
             .none
         }
     }
@@ -140,7 +158,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 93, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 111, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

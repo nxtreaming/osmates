@@ -71,9 +71,9 @@ Số task theo mốc và trạng thái (quy ước ở mục 0):
 | M7 | 1 | 9 | 1 | 4 | 0 | 15 |
 | M8 | 1 | 1 | 8 | 3 | 0 | 13 |
 | M9 | 0 | 0 | 0 | 4 | 0 | 4 |
-| Lỗi và nợ kỹ thuật | 31 | 25 | 2 | 10 | 3 | 71 |
+| Lỗi và nợ kỹ thuật | 31 | 25 | 2 | 11 | 3 | 72 |
 | Chân trời | 0 | 0 | 0 | 16 | 0 | 16 |
-| Tổng | 68 | 100 | 21 | 78 | 3 | 270 |
+| Tổng | 68 | 100 | 21 | 79 | 3 | 271 |
 
 - Task tạm dừng tính vào "Chưa làm".
 
@@ -2069,7 +2069,8 @@ Chung:
   - Xong khi (trực tiếp): agent trên Mac này gọi tool qua HTTP với token, Host hay Origin sai bị từ chối; Mac thứ hai pair, xem và điều khiển một máy Windows qua LAN và qua địa chỉ VPN gõ tay, click của người dừng agent đang lái; agent trên Mac thứ hai lái máy Linux của Mac kia qua `osmates mcp --mac` và audit của Mac kia ghi phiên; iPhone trong tailnet nhận Web Push của một câu hỏi, duyệt nó và xem máy trong Safari. Xong khi (relay): như thiết kế; không có gói Remote thì relay từ chối, Local và mạng trực tiếp vẫn chạy.
   - Đã làm (phần 0, giữ chỗ trước DMG đầu, 2026-11-03, [ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) điểm 4): `osmatesd` có Mach service `com.osmates.OSMates.Daemon.remote`, chỉ nhận chữ ký `com.osmates.OSMates.Remote` và trả `remoteUnavailable` cho mọi request; `update-bootstrap.json` ghi service, định danh ký và LaunchAgent `com.osmates.OSMates.Remote` (`Contents/Helpers/osmates-remoted`); app đăng ký LaunchAgent đó sau `osmatesd` và login job, gỡ cùng chúng, và helper chỉ thoát 0; mỗi request bị từ chối được ghi vào audit trail với `by` `remote`; `scripts/release.sh` kiểm ba LaunchAgent của bootstrap và định danh ký của chương trình mỗi cái.
   - Đã làm (phần 1, Local, 2026-11-04, [ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)): `osmates-remoted` chạy thật, nối `.remote` của `osmatesd` và nghe `127.0.0.1:7330` bằng SwiftNIO trên Network.framework khi người dùng bật Local (mặc định tắt), thoát 0 khi không còn gì bật, khi `osmatesd` im 10 giây hay khác build; MCP qua Streamable HTTP cả hai thời kỳ, Host khác `127.0.0.1:7330` và `localhost:7330` bị 421, Origin khác bị 403, mỗi request cần token `osm_` người dùng tạo (lưu SHA-256, thu hồi được, không có thì 401); mỗi phiên là phiên agent `remote:<id>` trong `osmatesd` với profile của token, câu hỏi duyệt, lease và audit như `osmates mcp`; phiên đợi helper kế 2 phút, drain lúc cập nhật trao phiên qua `remoteHandoff` của bootstrap; `osmates remote status|set|tokens|token create|token revoke|connections` và Settings > Remote > On This Mac; helper chạy hardened runtime, không App Sandbox (probe `docs/spikes/probes/rl18-local`); chỉ helper link SwiftNIO, `make release` kiểm. Kiểm trong guest (helper do LaunchAgent chạy, guest Linux không tới được cổng, drain giữ lease) ở lượt chạy nhóm kế.
-  - Còn lại: phần 3 (pair, xem, điều khiển và duyệt trên Mac khác, `osmates mcp --mac`); trình duyệt, passkey và Web Push trên tên tailnet; relay (phần 2, đường relay của phần 3, trình duyệt từ bất cứ đâu) tạm dừng.
+  - Đã làm (phần 3, pair, câu hỏi duyệt và `osmates mcp --mac`, 2026-11-04, [ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)): khi người dùng bật This Network (mặc định tắt), `osmates-remoted` nghe cổng 7331 bằng mTLS với khóa P-256 tự ký trong login keychain và quảng bá `_osmates._tcp` qua Bonjour; kết nối từ dải mạng của máy, từ interface hay địa chỉ link-local của chúng bị đóng trước TLS; hai Mac pair bằng mã 6 số tính từ hai khóa và hai nonce đã commit, gõ trên Mac có máy, 5 lần thử trong 5 phút, Mac kia xác nhận; Unpair từ bên nào cũng được và cắt kết nối, phiên, grant của Mac đó; Mac đã pair thấy máy của Mac kia trong Remote Macs (chỉ đọc), nhận câu hỏi duyệt của nó trong sheet mang tên Mac kèm thông báo, và trả lời với `by` `device`; `osmates mcp --mac <Mac>` là phiên agent trên Mac có máy, client tên `<client> on <Mac>`, profile không vượt profile của Mac đó, đứt kết nối thì phiên đợi 2 phút và CLI nối lại; `osmates remote set network`, `devices`, `pair`, `pair --to`, `unpair`, `osmates mcp install <agent> --mac`, Settings > Remote > This Network và Paired Macs. Helper đọc khóa với hộp thoại keychain tắt: khi keychain đòi quyền (bản build khác chữ ký, như build từ mã nguồn) thì This Network dừng, Settings > Remote và `osmates remote status` nói khóa cần quyền; Allow… (`osmates remote key allow`) đọc khóa một lần có hộp thoại và giữ mọi pair; New Device Key… (`osmates remote key new`) tạo khóa mới và bỏ mọi pair. Kiểm trong guest (hai probe, tự pair, 5 mã sai, unpair, `--mac` với lease và câu hỏi, guest không tới được cổng 7331) ở lượt chạy nhóm kế.
+  - Còn lại: phần 3 xem và điều khiển máy của Mac khác; trình duyệt, passkey và Web Push trên tên tailnet; relay (phần 2, đường relay của phần 3, trình duyệt từ bất cứ đâu) tạm dừng.
 
 ### M9. GPU
 
@@ -2511,6 +2512,7 @@ FX-47 tới FX-61 được giữ chỗ cho các lượt implement và không dù
 - [ ] **FX-124** (P1, S) Chữ gõ vào ô mật khẩu của Windows sau khoảng 35 giây không có phím nào bị mất cả (`vm type abc` hai lần, ô vẫn trống); một phím Control ngay trước đó thì ba chữ tới (probe P2 của FX-80, 2026-11-03, clone của `winbase-d692b89`, orchestration `trials/fx80-logonui-focus/p2-ctrla`). `vm sign-in` nhấn Control mỗi vòng ngay trước khi gõ nên không gặp. Có trong known issues.
   - Xong khi: đo được chữ đầu tiên sau bao lâu không có phím thì mất, ở màn hình đăng nhập và ở desktop, trên engine và Virtualization.framework; tìm nguyên nhân (USB selective suspend của bàn phím, ADR-0059?) rồi sửa, hay ghi known issue nếu là của Windows; test tích hợp gõ sau 60 giây không phím.
 
+- [ ] **FX-128** (P1, S) Còn chờ H5 của chủ dự án: trên build Developer ID (`make release`), P1 rồi bản cập nhật của P11 giữ designated requirement, và `osmates-remoted` dùng lại khóa thiết bị trong login keychain không có hộp thoại. Đóng khi H5 qua.
 ## 5. Chân trời
 
 Sau 1.0, theo thứ tự giá trị ước lượng. HZ-03 và HZ-15 là ngoại lệ: chúng thuộc RL-18 và làm trước 1.0; phần trực tiếp là Free, phần qua relay là gói Remote.
@@ -2524,6 +2526,7 @@ Sau 1.0, theo thứ tự giá trị ước lượng. HZ-03 và HZ-15 là ngoại
   - Free, đang làm: loopback `127.0.0.1:7330` với token người dùng tạo, kiểm Host và Origin.
   - Đã làm (phần loopback, 2026-11-04, [ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)): `osmates-remoted` phục vụ MCP qua Streamable HTTP trên `127.0.0.1:7330` khi bật Local, cả 2026-07-28 lẫn 2025-03-26 tới 2025-11-25, với token `osm_` và kiểm Host, Origin; còn kiểm trong guest ở lượt chạy nhóm kế.
   - Free: agent trên Mac đã pair qua `osmates mcp --mac`, đi trên kết nối thiết bị của HZ-15.
+  - Đã làm (`--mac`, 2026-11-04, [ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)): `osmates mcp --mac <Mac>` nói MCP stdio với Mac đã pair qua kết nối thiết bị, mỗi lần chạy là một phiên agent trên Mac kia, đứt kết nối thì phiên đợi 2 phút; `osmates mcp install <agent> --mac <Mac>` đăng ký một server riêng tên theo Mac; còn kiểm trong guest ở lượt chạy nhóm kế.
   - Remote, tạm dừng: qua relay với OAuth 2.1, PRM và CIMD, cho client trên máy khác và harness đám mây.
 - [ ] **HZ-04** Remote target:
   - Máy x64 trên đám mây chạy cùng agent, dùng chung `exec`, `files`, `screenshot`.
@@ -2552,6 +2555,7 @@ Sau 1.0, theo thứ tự giá trị ước lượng. HZ-03 và HZ-15 là ngoại
     - Chỉ phần CPU, RAM, interrupt và flash gọi Hypervisor.framework: `HypervisorMachine`, `VirtualCPU`, `InterruptController`, `Flash`, `GuestRAM`, `ProcessorIdentity`, `ProcessorCache`, `ActivityMeter`, `HypervisorLimits`.
 - [ ] **HZ-15** Xem và điều khiển máy từ Mac khác, iPhone, iPad hay trình duyệt khác cho người, cùng luồng màn hình và input với cửa sổ máy, thuộc RL-18, làm trước 1.0:
   - Free, đang làm: Mac khác có OSMates trong cùng mạng hay qua VPN riêng (Bonjour hay địa chỉ gõ tay, mTLS với khóa đã ghim).
+  - Đã làm (Mac khác, phần pair và câu hỏi, 2026-11-04, [ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)): hai Mac pair bằng mã gõ tay, nối nhau qua Bonjour hay địa chỉ gõ tay bằng mTLS với khóa đã ghim; Mac đã pair thấy máy và câu hỏi duyệt của Mac kia và trả lời; còn xem và điều khiển màn hình, và kiểm trong guest ở lượt chạy nhóm kế.
   - Free: trình duyệt trong tailnet của người dùng tới tên tailnet của Mac (TLS kết thúc trên Mac qua `tailscale serve` hay `tailscale cert`; Funnel public không dùng), passkey gắn với tên đó; Web Push từ Mac (VAPID) cho web app ở Home Screen.
   - Remote, tạm dừng: Mac khác và trình duyệt từ bất cứ đâu qua relay.
   - App iPhone và iPad native sau 1.0: chỉ LAN và VPN riêng, không bán gì trong app, không nhúng VPN hay tunnel.

@@ -148,19 +148,44 @@ public actor AgentAccess {
         return (session, true)
     }
 
-    // Ends when RemoteSessions says (ADR-0150 point 9).
+    // Ends when RemoteSessions says (ADR-0150 point 9): a token's client over HTTP, or a paired Mac's client from its
+    // `osmates mcp --mac` (ADR-0151 point 6).
     public func openRemoteSession(
-        _ id: RemoteSessionID, token: RemoteToken, origin: RemoteOrigin, reportedName: String?
+        _ id: RemoteSessionID, client: AgentClient, profile: AgentProfile, transport: AgentSession.Transport,
+        origin: RemoteOrigin, reportedName: String?
     ) throws -> AgentSession {
         if let open = sessions[.remote(id)] { return open }
-        var client = token.client
-        client.reportedName = reportedName.map(GuestText.printable)
+        var client = client
+        if let reportedName {
+            client.reportedName = GuestText.printable(reportedName)
+        }
         let session = AgentSession(
-            id: .remote(id), client: client, profile: token.profile, transport: .http, startedAt: now(),
-            remote: origin)
+            id: .remote(id), client: client, profile: profile, transport: transport, startedAt: now(), remote: origin)
         try change { $0.saw(client, at: now()) }
         sessions[session.id] = session
         return session
+    }
+
+    // An unpaired Mac's clients lose what the person granted them, their refusals and their profiles here.
+    public func forgetClients(withKeyPrefix prefix: String) async {
+        guard prefix.hasPrefix(AgentClient.remoteKeyPrefix), prefix.count > AgentClient.remoteKeyPrefix.count else {
+            return
+        }
+        sessionGrants.removeAll { $0.clientKey.hasPrefix(prefix) }
+        refusals = refusals.filter { !$0.key.client.hasPrefix(prefix) }
+        try? change { book in
+            book.grants.removeAll { $0.clientKey.hasPrefix(prefix) }
+            book.clients.removeAll { $0.client.key.hasPrefix(prefix) }
+        }
+    }
+
+    // The program above `osmates mcp --mac`, found as for `osmates mcp`, which a paired Mac's session names; nil
+    // unless the process runs and is OSMates' command-line tool (ADR-0151 point 6).
+    public nonisolated func clientAbove(_ processIdentifier: Int32) -> AgentClient? {
+        guard let process = processes.owner(processIdentifier),
+            identities.signature(of: process)?.identifier == commandLineIdentifier
+        else { return nil }
+        return locator.locate(from: process, reportedName: nil).client
     }
 
     public func session(_ id: AgentSessionID) -> AgentSession? {

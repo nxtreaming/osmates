@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "DeviceFingerprint": {
+      "type": "string"
+    },
+    "DeviceKeyProblem": {
+      "enum": [
+        "needsPermission",
+        "denied",
+        "missing",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "RemoteSettings": {
+      "properties": {
+        "local": {
+          "type": "boolean"
+        },
+        "network": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "local",
+        "network"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/key/allow.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "connections": {
+      "type": "integer"
+    },
+    "deviceKey": {
+      "$ref": "#/$defs/DeviceKeyProblem"
+    },
+    "fingerprint": {
+      "$ref": "#/$defs/DeviceFingerprint"
+    },
+    "helperRunning": {
+      "type": "boolean"
+    },
+    "networkListening": {
+      "type": "boolean"
+    },
+    "networkProblem": {
+      "type": "string"
+    },
+    "pairedMacs": {
+      "type": "integer"
+    },
+    "reachedMacs": {
+      "type": "integer"
+    },
+    "settings": {
+      "$ref": "#/$defs/RemoteSettings"
+    },
+    "tokens": {
+      "type": "integer"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "connections",
+    "helperRunning",
+    "networkListening",
+    "pairedMacs",
+    "reachedMacs",
+    "settings",
+    "tokens",
+    "url"
+  ],
+  "type": "object"
+}

@@ -88,7 +88,8 @@ import Testing
                     "SPDXRef-Component-cldr", "SPDXRef-Component-swift-nio",
                     "SPDXRef-Component-swift-nio-transport-services",
                     "SPDXRef-Component-swift-atomics", "SPDXRef-Component-swift-collections",
-                    "SPDXRef-Component-swift-system",
+                    "SPDXRef-Component-swift-system", "SPDXRef-Component-swift-certificates",
+                    "SPDXRef-Component-swift-asn1", "SPDXRef-Component-swift-crypto", "SPDXRef-Component-boringssl",
                 ])
         #expect(Self.related(document, OSMatesElement.app, .dynamicLink) == ["SPDXRef-Component-sparkle"])
         #expect(

@@ -8,6 +8,9 @@
         "clientKind": {
           "type": "string"
         },
+        "fingerprint": {
+          "type": "string"
+        },
         "kind": {
           "$ref": "#/$defs/AuditActor.Kind"
         },
@@ -31,7 +34,8 @@
         "osmatesd",
         "agent",
         "guest",
-        "remote"
+        "remote",
+        "device"
       ],
       "type": "string"
     },

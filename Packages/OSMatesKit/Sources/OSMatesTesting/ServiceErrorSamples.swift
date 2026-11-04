@@ -266,6 +266,8 @@ public enum ServiceErrorSamples {
         case .auditUnavailable: [.auditUnavailable("the volume is full")]
         case .remoteUnavailable: [.remoteUnavailable("Local is off on this Mac")]
         case .remoteTokenRefused: [.remoteTokenRefused]
+        case .deviceNotAllowed: [.deviceNotAllowed("this Mac isn't paired with it")]
+        case .deviceProtocolMismatch: [.deviceProtocolMismatch(update: "Studio")]
         case .macOSMachineLimit:
             [
                 .macOSMachineLimit(machine: machine, running: ["mac1", "mac2"], othersHoldSlots: false, canWait: true),

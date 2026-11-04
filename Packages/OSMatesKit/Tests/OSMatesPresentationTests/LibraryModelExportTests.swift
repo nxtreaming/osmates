@@ -18,7 +18,7 @@ extension LibraryModelTests {
 
     @Test func exportsTheDiskIntoTheFile() async throws {
         _ = try await machine("dev")
-        let model = makeModel()
+        let model = makeModel(jobs: LosingJobs(jobs))
         let running = try await run(model)
         let (file, url) = try exportFile()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -34,7 +34,7 @@ extension LibraryModelTests {
 
     @Test func showsTheExportsProgressAndCancelsIt() async throws {
         _ = try await machine("dev")
-        let model = makeModel()
+        let model = makeModel(jobs: LosingJobs(jobs))
         let running = try await run(model)
         exporter.hold(true)
         let (file, url) = try exportFile()
@@ -56,7 +56,7 @@ extension LibraryModelTests {
 
     @Test func aFailedExportIsReportedAndTheFileDoesNotHoldTheDisk() async throws {
         _ = try await machine("dev")
-        let model = makeModel()
+        let model = makeModel(jobs: LosingJobs(jobs))
         let running = try await run(model)
         exporter.fillVolume(true)
         let (file, url) = try exportFile()
@@ -72,7 +72,7 @@ extension LibraryModelTests {
     // A refused export never starts writing: the file keeps its bytes, which a replaced file of the person's keeps.
     @Test func aRefusedExportIsReported() async throws {
         let desk = try await machine("desk")
-        let model = makeModel()
+        let model = makeModel(jobs: LosingJobs(jobs))
         let running = try await run(model)
         try await runMachine(desk)
         try await until { item(model, "desk")?.state == .running }
@@ -135,7 +135,8 @@ extension LibraryModelTests {
     }
 }
 
-// The library's jobs, until osmatesd refuses new ones or forgets those it has.
+// The library's jobs with descriptors of their own, as osmatesd gets them over XPC, until osmatesd refuses new ones or
+// forgets those it has. The model closes its file once the job started.
 private final class LosingJobs: JobService {
     private let queue: any JobService
     private let lost = Atomic(false)
@@ -158,7 +159,14 @@ private final class LosingJobs: JobService {
             media?.closeAll()
             throw ServiceError.serviceUnreachable("osmatesd is not running")
         }
-        return try await queue.startJob(request, media: media)
+        var handed = media
+        handed?.files =
+            try media?.files.map { file in
+                let copy = dup(file.handle.fileDescriptor)
+                guard copy >= 0 else { throw POSIXError(.EBADF) }
+                return HandedFile(handle: FileHandle(fileDescriptor: copy, closeOnDealloc: true), name: file.name)
+            } ?? []
+        return try await queue.startJob(request, media: handed)
     }
 
     func job(_ id: JobID, waiting wait: Duration) async throws -> JobStatus {

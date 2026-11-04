@@ -199,15 +199,25 @@ check_reports_reach() {
 check_remote_reach() {
     local app="$1" helper="$1/Contents/Helpers/osmates-remoted" file
     grep -q 7NIOCore "$helper" || die "osmates-remoted does not carry NIOCore, so its absence elsewhere proves nothing"
+    grep -q 4X509 "$helper" || die "osmates-remoted does not carry X509, so its absence elsewhere proves nothing"
     for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates" \
         "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
-        if grep -q -e 7NIOCore -e 8NIOHTTP1 -e 20NIOTransportServices "$file"; then
+        if grep -q -e 7NIOCore -e 8NIOHTTP1 -e 12NIOWebSocket -e 20NIOTransportServices "$file"; then
             die "$file links SwiftNIO: only osmates-remoted does (ADR-0150)"
+        fi
+        if grep -q -e 4X509 -e 9SwiftASN1 -e CCryptoBoringSSL_ "$file"; then
+            die "$file links swift-certificates or BoringSSL: only osmates-remoted does (ADR-0151)"
         fi
     done
     if grep -q OSMatesLicensing "$helper"; then
         die "osmates-remoted carries OSMatesLicensing: the helper never reads a licence (ADR-0150)"
     fi
+    # Debug builds alone read the test defaults that give the helper's dials a second identity (ADR-0151).
+    for file in "$helper" "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmatesd" "$app/Contents/Helpers/osmates"; do
+        if grep -q OSMATES_REMOTE_TEST_ "$file"; then
+            die "$file carries OSMATES_REMOTE_TEST_ defaults, which only a Debug build reads (ADR-0151)"
+        fi
+    done
 }
 
 # The LaunchAgents of the update's bootstrap as update-bootstrap.json has them, each program signed with the identifier

@@ -41,6 +41,21 @@ osmates remote token create my-client
 
 The token's profile picks its tools, and OSMates asks you before the client uses a machine, as for any agent. [Remote](remote.md) covers tokens, clients and what can reach the address.
 
+## Drive another Mac's machines
+
+An agent on this Mac drives the machines of another of your Macs once the two are paired ([Remote](remote.md#pair-your-macs)). Register `osmates mcp --mac` with it:
+
+```sh
+osmates mcp install claude-code --mac studio
+osmates mcp install codex --mac studio --profile operator
+```
+
+Each registers a server named `osmates-studio` beside `osmates`, so the agent has both. Each run of the command is an agent session on the other Mac, as a run of `osmates mcp` is one here: the other Mac asks you before the agent uses one of its machines, its grants and its profiles apply, and its Window > Agents shows the session as the agent's name on this Mac. Its questions come to this Mac too, while OSMates is open here.
+
+Two Macs whose names differ only in case, spaces, punctuation or letters outside a to z would share a server name. OSMates doesn't let the second take the first's server: register it by its id from `osmates remote devices`, as in `--mac mac-3fa29c01b2d4`, and it gets a server name of its own.
+
+Over another Mac, as over HTTP, OSMates doesn't open that Mac's files for the agent: make a machine there from installation media, or import one, on that Mac. `osmates mcp uninstall claude-code --mac studio` removes the server again.
+
 ## Pick a profile
 
 `--profile` picks the tools an agent gets:

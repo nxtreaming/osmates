@@ -55,7 +55,10 @@ import Testing
             networkObject: { _ in nil }, build: MessageEnvelope.testBuild, host: FakeUpdateHost(),
             restart: Restart(exit: {}), audit: HeldOpenings(holding: stage == .recording ? hold : nil),
             remote: DaemonListener.Remote(
-                service: remote, helper: remote,
+                service: remote, helper: remote, devices: remote, deviceHelper: remote,
+                pairedReference: { try await remote.pairedReference($0) },
+                connect: { request, client in try await remote.connect(request, client: client) },
+                clientAbove: { _ in nil },
                 open: { hello in
                     let (session, info, attachment) = try await remote.open(hello)
                     if stage == .opening {
@@ -100,7 +103,7 @@ import Testing
         let router = router(holding: stage)
         let created = try await remote.createRemoteToken(RemoteTokenRequest(name: "ci"))
         let hello = RemoteAgentHello(
-            token: RemoteTokenDigest(of: created.secret), era: .modern, address: "127.0.0.1:52144")
+            credential: .token(RemoteTokenDigest(of: created.secret)), era: .modern, address: "127.0.0.1:52144")
         let peer = Peer(role: .remote, sessions: supervisor)
         hold.hold()
         let opened = Task {
@@ -121,7 +124,9 @@ import Testing
         #expect(await access.session(.remote(info.id)) == nil)
     }
 
-    @Test(arguments: [DaemonRequest.remoteHello, .remoteHelperState(after: nil, wait: .zero)])
+    @Test(arguments: [
+        DaemonRequest.remoteHello(RemoteHelperHello(fingerprint: nil)), .remoteHelperState(after: nil, wait: .zero),
+    ])
     func aHelperWhoseXPCSessionEndsWhileItConnectsIsNotRunning(_ request: DaemonRequest) async throws {
         let router = router(helperConnects: true)
         let peer = Peer(role: .remote, sessions: supervisor)

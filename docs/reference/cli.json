@@ -5319,6 +5319,25 @@
                 },
                 "shouldDisplay": true,
                 "valueName": "profile"
+              },
+              {
+                "abstract": "A Mac paired with this one, by name or id: the agent drives its machines as an agent session there, asked about and held to what you allow on that Mac.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mac"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mac"
+                },
+                "shouldDisplay": true,
+                "valueName": "mac"
               }
             ],
             "commandName": "serve",
@@ -5366,6 +5385,25 @@
                 "valueName": "profile"
               },
               {
+                "abstract": "A Mac paired with this one, by name or id: registers `osmates mcp --mac` beside the local server, named osmates- and the name or id. A name another Mac's entry has stays that Mac's; give this one's id.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mac"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mac"
+                },
+                "shouldDisplay": true,
+                "valueName": "mac"
+              },
+              {
                 "abstract": "Show the change without making it.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -5404,6 +5442,25 @@
                 "parsingStrategy": "default",
                 "shouldDisplay": true,
                 "valueName": "client"
+              },
+              {
+                "abstract": "The paired Mac whose `osmates mcp --mac` entry goes, rather than the local server's.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "mac"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "mac"
+                },
+                "shouldDisplay": true,
+                "valueName": "mac"
               },
               {
                 "abstract": "Show the change without making it.",
@@ -8776,15 +8833,15 @@
         ]
       },
       {
-        "abstract": "Serve OSMates' MCP tools over HTTP on this Mac, with tokens you make for its clients.",
+        "abstract": "Serve OSMates' MCP tools over HTTP on this Mac, and pair it with your other Macs.",
         "arguments": [],
         "commandName": "remote",
         "defaultSubcommand": "status",
-        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. Local is off until you turn it on.",
+        "discussion": "While Local is on, OSMates serves MCP over Streamable HTTP at http://127.0.0.1:7330/mcp, on this Mac's loopback only. Every request needs a token you made, as `Authorization: Bearer <token>`; a session opened with it is an agent's session like one of `osmates mcp`, held to the token's profile and to what you allow its client. While This Network is on, your other Macs pair with this one on port 7331 of its network or your own VPN, see its machines and answer its questions, and an agent there drives its machines with `osmates mcp --mac`. Both are off until you turn them on.",
         "shouldDisplay": true,
         "subcommands": [
           {
-            "abstract": "Say whether Local is on, where clients connect and how many use it.",
+            "abstract": "Say whether Local and This Network are on, where clients connect, the paired Macs and this Mac's key.",
             "arguments": [
               {
                 "abstract": "Print machine-readable JSON.",
@@ -8814,17 +8871,19 @@
             ]
           },
           {
-            "abstract": "Turn MCP over HTTP on this Mac on or off.",
+            "abstract": "Turn MCP over HTTP on this Mac, or This Network, on or off.",
             "arguments": [
               {
-                "abstract": "What to turn on or off: local.",
+                "abstract": "What to turn on or off: local or network.",
                 "allValues": [
-                  "local"
+                  "local",
+                  "network"
                 ],
                 "completionKind": {
                   "list": {
                     "values": [
-                      "local"
+                      "local",
+                      "network"
                     ]
                   }
                 },
@@ -8877,7 +8936,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases.",
+            "discussion": "`set local on` listens on 127.0.0.1:7330 and nowhere else, so machines and other computers can't reach it. `set local off` closes it and ends its clients' sessions, with their leases. `set network on` listens on port 7331 of every interface for your paired Macs alone, and announces this Mac as _osmates._tcp; your machines are shut out before any TLS. `set network off` closes it and ends the paired Macs' sessions.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -9033,7 +9092,7 @@
             ]
           },
           {
-            "abstract": "List the sessions of MCP clients over HTTP.",
+            "abstract": "List the sessions of MCP clients over HTTP and of agents on paired Macs.",
             "arguments": [
               {
                 "abstract": "Print machine-readable JSON.",
@@ -9057,6 +9116,183 @@
             ],
             "commandName": "connections",
             "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "List the Macs that may connect to this one and those this Mac reaches, with their keys.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "devices",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "Pair this Mac with another of yours.",
+            "arguments": [
+              {
+                "abstract": "The other Mac: a name or an address on your network or VPN, with :port when not 7331.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "to"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "to"
+                },
+                "shouldDisplay": true,
+                "valueName": "to"
+              }
+            ],
+            "commandName": "pair",
+            "discussion": "Without --to, this Mac is the host: a pairing window opens for 5 minutes, and once the other Mac connects you type the 6 digits it shows here. With --to, this Mac connects to that one, which must have its window open: it shows the code to type there, then asks you to confirm that the other Mac said it paired with this one. Each Mac then keeps the other's key, and the code is never kept.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "Unpair a Mac, by its name or id as `osmates remote devices` lists it.",
+            "arguments": [
+              {
+                "abstract": "The Mac's name or id.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "mac"
+              }
+            ],
+            "commandName": "unpair",
+            "discussion": "A Mac that may connect here loses its connections and its agents' sessions here at once, with their hold on machines, and what you allowed its agents. A Mac this one reaches goes from Remote Macs.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "remote"
+            ]
+          },
+          {
+            "abstract": "Allow this Mac's device key again, or make a new one.",
+            "arguments": [],
+            "commandName": "key",
+            "discussion": "After an update or a build from source, the login keychain may ask before OSMates uses this Mac's device key, and This Network stops and connections to your paired Macs fail until you answer. `key allow` shows the keychain's dialog on this Mac's screen: choose Always Allow, and the key and every pairing stay as they are. `key new` makes a new key when the old one is gone or refused: every paired Mac then pairs again.",
+            "shouldDisplay": true,
+            "subcommands": [
+              {
+                "abstract": "Show the keychain's dialog for this Mac's device key, and listen again once you allow it.",
+                "arguments": [
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "allow",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "key"
+                ]
+              },
+              {
+                "abstract": "Make a new device key for this Mac; every paired Mac pairs again.",
+                "arguments": [
+                  {
+                    "abstract": "Do not ask first.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "yes"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "yes"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "yes"
+                  },
+                  {
+                    "abstract": "Print machine-readable JSON.",
+                    "isOptional": true,
+                    "isRepeating": false,
+                    "kind": "flag",
+                    "names": [
+                      {
+                        "kind": "long",
+                        "name": "json"
+                      }
+                    ],
+                    "parsingStrategy": "default",
+                    "preferredName": {
+                      "kind": "long",
+                      "name": "json"
+                    },
+                    "shouldDisplay": true,
+                    "valueName": "json"
+                  }
+                ],
+                "commandName": "new",
+                "discussion": "The Macs that may connect here and those this Mac reaches pin the old key, so each pairing goes with it, and their sessions here end with their hold on machines. Without --yes, it asks first.",
+                "shouldDisplay": true,
+                "superCommands": [
+                  "osmates",
+                  "remote",
+                  "key"
+                ]
+              }
+            ],
             "superCommands": [
               "osmates",
               "remote"

@@ -1,7 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// Remote as the app and the command line reach it (ADR-0150).
+// Remote as the app and the command line reach it (ADR-0150, ADR-0151).
 public protocol RemoteService: Sendable {
     func remoteStatus() async throws -> RemoteStatus
     func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus
@@ -13,21 +13,76 @@ public protocol RemoteService: Sendable {
     func remoteConnections() async throws -> [RemoteConnection]
 }
 
+// The person's paired Macs: pairing on this Mac as the host, and the Macs either side keeps (ADR-0151).
+public protocol RemoteDeviceService: Sendable {
+    func remoteDevices() async throws -> RemoteDevices
+    // Unpairing a Mac that connects here also ends its sessions, leases and its clients' grants.
+    func unpairDevice(_ name: String) async throws -> DeviceReference
+    // 5 minutes, one Mac at a time; opening it again while it is open keeps it.
+    func openPairingWindow() async throws -> PairingStatus
+    // Once its sequence is past `after`, waiting up to `wait`.
+    func pairingStatus(after sequence: UInt64?, waiting wait: Duration) async throws -> PairingStatus
+    // The code the other Mac shows.
+    func typePairingCode(_ code: String) async throws -> PairingTyped
+    func closePairingWindow() async throws
+    // The helper reads this Mac's device key once with the keychain's dialog, in the person's session, and This
+    // Network listens again with the same key and pairings when the person allows it.
+    func allowDeviceKey() async throws -> RemoteStatus
+    // A new key in place of one that is gone or refused: every paired Mac pairs again.
+    func renewDeviceKey() async throws -> DeviceKeyRenewal
+}
+
+// A socket to a paired Mac through this Mac's osmates-remoted, for the app and the command line (ADR-0151 point 5).
+public protocol RemoteMacConnector: Sendable {
+    func connectRemoteMac(_ request: RemoteMacRequest) async throws -> (
+        connection: RemoteMacConnection, socket: FileHandle
+    )
+}
+
 // What osmates-remoted asks of osmatesd on its own session, besides the agent sessions it opens (ADR-0150 point 3).
 public protocol RemoteHelperService: Sendable {
     // At the helper's start: the settings and the sessions it may take back.
-    func helperHello() async throws -> RemoteHelperState
+    func helperHello(_ hello: RemoteHelperHello) async throws -> RemoteHelperState
     // The state once its sequence is past `after`, waiting up to `wait`.
     func helperState(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteHelperState
     // Goes through the update's bootstrap, which an osmatesd of any build reads (ADR-0093 point 15).
     func handOff(_ sessions: [RemoteDetachedSession]) async throws
-    // An older client's DELETE, or a session idle 30 minutes.
+    // An older client's DELETE, a session idle 30 minutes, or a paired Mac's `osmates mcp --mac` that ended.
     func endRemoteSession(_ id: RemoteSessionID) async throws
     // Refuses a token as opening a session would, for a request whose session is gone.
     func checkRemoteToken(_ token: RemoteTokenDigest) async throws
 }
 
-// Where osmatesd keeps Remote's settings and the digests of the person's tokens.
+// osmates-remoted's side of This Network: what it reports, the pairings it carries and the dials it answers.
+public protocol RemoteDeviceHelperService: Sendable {
+    func reportNetwork(_ state: RemoteNetworkState) async throws
+    // Waits for the person to type the code here, or for the window's end.
+    func askPairing(_ ask: PairingAsk) async throws -> PairingAnswer
+    // The Mac that asked went before its code was typed.
+    func pairingAskEnded(_ fingerprint: DeviceFingerprint) async throws
+    // The other Mac's person did not confirm: its key goes from the Macs that may connect here.
+    func forgetPairedMac(_ fingerprint: DeviceFingerprint) async throws
+    // The person confirmed here that the host said it paired with this Mac.
+    func rememberRemoteMac(_ mac: RemoteMac) async throws -> RemoteMac
+    // The socket goes to the app or the command line that asked; a failure ends their wait with why. Throws once
+    // osmatesd stopped waiting for the dial.
+    func dialed(_ dial: RemoteDialID, _ outcome: RemoteDialOutcome, socket: FileHandle?) async throws
+    // Each connection of a paired Mac, at its start and its end, for the trail.
+    func deviceConnection(_ device: RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool)
+        async throws -> DeviceReference
+    // What came of the person's ask of the device key that the state carried.
+    func deviceKeyDone(_ request: DeviceKeyRequest, _ outcome: DeviceKeyOutcome) async throws
+}
+
+// A paired Mac's requests through the helper (ADR-0151 point 7).
+public protocol RemoteDeviceRequests: Sendable {
+    func machines(as device: RemoteDeviceID) async throws -> [RemoteMachine]
+    func questions(as device: RemoteDeviceID, after sequence: UInt64?, waiting wait: Duration) async throws
+        -> [ApprovalRequest]
+    func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws
+}
+
+// Where osmatesd keeps Remote's settings, the digests of the person's tokens and the paired Macs.
 public protocol RemoteStore: Sendable {
     // Off when nothing was stored yet.
     func loadSettings() throws -> RemoteSettings
@@ -35,9 +90,31 @@ public protocol RemoteStore: Sendable {
     // Empty when nothing was stored yet.
     func loadTokens() throws -> RemoteTokenBook
     func saveTokens(_ book: RemoteTokenBook) throws
+    func loadDevices() throws -> RemoteDeviceBook
+    func saveDevices(_ book: RemoteDeviceBook) throws
 }
 
 // osmates-remoted exits when nothing is on, and launchd starts it again for a message on its own Mach service.
 public protocol RemoteHelperLauncher: Sendable {
     func wake() async
+}
+
+// The lines of a socket osmates-remoted handed over through osmatesd: what it parsed and wrote again (ADR-0151 point 5).
+public protocol LineChannel: AnyObject, Sendable {
+    // Ends when the helper closes its end.
+    var lines: AsyncStream<Data> { get }
+    // False once the helper's end went.
+    @discardableResult
+    func send(_ line: Data) async -> Bool
+    // The helper reads what was sent, then the end of it.
+    func finishWriting()
+    func close()
+}
+
+// A paired Mac's events or a pairing, through this Mac's helper.
+public typealias RemoteMacLines = @Sendable (RemoteMacRequest) async throws -> any LineChannel
+
+// Bonjour's `_osmates._tcp` instances; browsing ends with the stream's consumer (ADR-0151 point 10).
+public protocol NearbyMacs: Sendable {
+    func names() -> AsyncStream<[String]>
 }

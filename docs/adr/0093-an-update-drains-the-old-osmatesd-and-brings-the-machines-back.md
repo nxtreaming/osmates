@@ -72,6 +72,10 @@
   bootstrap gains `remoteHandoff`, which `osmates-remoted` sends whatever `osmatesd`'s build when it drains, with each
   session, its token, era and address, and an older client's `Mcp-Session-Id` and MCP handoff; a restarted `osmatesd`
   keeps a remote holder's lease 2 minutes for the next helper.
+  Points 4 and 15 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: `remoteHandoff` carries a paired Mac's session by its Mac,
+  its client (key, kind, name, organization, signer and reported name) and its profile instead of a token, and the
+  next `osmatesd` ends one whose client it can't name rather than open it as another; its MCP handoff adds `replies`, the answers the command has not
+  had yet, and its `unread` holds the lines that came while the session settled.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and
@@ -222,7 +226,7 @@ engine machine whose engine stays the same.
      the build that wrote it, `window`, whether the machine's window was open, and `withoutNetwork`, whether its run
      left out the network device its configuration has.
    - `OSMATES_MCP_HANDOFF`, an environment variable naming a JSON file with `lines` (strings), `answered` (JSON-RPC
-     ids) and `unread` (base64).
+     ids), `unread` (base64) and `replies` (strings, empty for `osmates mcp`).
 5. **An outdated osmatesd.** `osmatesd` is outdated once it is replaced (point 2). It checks before any operation
    that launches a process or takes a file from the bundle: a start or resume, a revert that boots, a throwaway run,
    a creation, its installation and its seed or answer disc, a disk image's unpacking and inspection, the newest

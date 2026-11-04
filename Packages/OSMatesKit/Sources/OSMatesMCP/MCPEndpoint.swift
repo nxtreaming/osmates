@@ -147,7 +147,8 @@ public actor MCPEndpoint: RemoteEndpoint {
             case (.legacy, .request(let id, "initialize")):
                 let mcpSession = StreamableHTTPExchange.newSessionID()
                 let link = try await open(
-                    RemoteAgentHello(token: token, era: .legacy, address: peer, reportedName: reportedName))
+                    RemoteAgentHello(credential: .token(token), era: .legacy, address: peer, reportedName: reportedName)
+                )
                 guard !draining else {
                     await link.close()
                     return .answer(HTTPAnswer(status: 503))
@@ -169,6 +170,9 @@ public actor MCPEndpoint: RemoteEndpoint {
                 case .response: break
                 }
                 return .answer(.accepted)
+            case (.stdio, _):
+                // Only a paired Mac's command speaks lines; HTTP's exchange never names it.
+                return .answer(HTTPAnswer(status: 400))
             }
         } catch {
             return .answer(Self.answer(for: error, id: post.requestID))
@@ -182,7 +186,7 @@ public actor MCPEndpoint: RemoteEndpoint {
         if let pending = opening[token] { return try await live(pending.value) }
         let task = Task {
             let link = try await self.open(
-                RemoteAgentHello(token: token, era: .modern, address: peer, reportedName: reportedName))
+                RemoteAgentHello(credential: .token(token), era: .modern, address: peer, reportedName: reportedName))
             return try await self.adopt(
                 RemoteMCPSession(
                     link: link, era: .modern, token: token, mcpSession: nil, address: peer, prefix: prefix,
@@ -233,7 +237,8 @@ public actor MCPEndpoint: RemoteEndpoint {
         defer { restoring[id] = nil }
         let link: any RemoteSessionLink
         do {
-            link = try await open(RemoteAgentHello(token: token, era: .legacy, resuming: kept.id, address: peer))
+            link = try await open(
+                RemoteAgentHello(credential: .token(token), era: .legacy, resuming: kept.id, address: peer))
         } catch ServiceError.remoteUnavailable {
             // Ended, Local off, or another token's: osmatesd's next state drops it only if it ended.
             throw UnknownSession()

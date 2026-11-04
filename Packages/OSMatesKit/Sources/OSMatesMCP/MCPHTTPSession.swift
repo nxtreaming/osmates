@@ -279,8 +279,8 @@ actor RemoteMCPSession {
         await server.finish()
         await link.close()
         return RemoteDetachedSession(
-            id: link.session.id, token: link.session.token, era: era, address: address, mcpSession: mcpSession,
-            handoff: handoff)
+            id: link.session.id, credential: link.session.credential, era: era, address: address,
+            mcpSession: mcpSession, handoff: handoff, profile: link.session.profile)
     }
 
     static func encoded(_ message: JSONValue) -> Data {

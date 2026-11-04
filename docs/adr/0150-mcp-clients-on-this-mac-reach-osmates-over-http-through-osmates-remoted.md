@@ -28,6 +28,12 @@
     swift-nio, swift-nio-transport-services, swift-atomics, swift-collections and swift-system join the package and
     the SBOM, linked only into `osmates-remoted`;
   - [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): the fuzz target `mcp-http`.
+  Points 1, 3, 6, 8, 9, 11 and 12 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: This Network is the next part, with its
+  Device listener on port 7331; the helper's state also carries the paired Macs, the pairing window, the machine
+  networks it closes out and the dials it makes, and the helper stays up while a dial's connection runs;
+  `Remote/devices.json` sits beside the settings and the tokens; a session's credential is a token or a paired Mac,
+  and the 2-minute keep, the drain and the resume hold for both; NIOWebSocket, swift-certificates, swift-asn1,
+  swift-crypto and BoringSSL join the helper alone; and the threat model gains other computers on the network.
 - Date: 2026-11-04
 - Evidence: `RemoteTests` (`secretsAreOsmAnd52Base32CharactersOf256Bits`,
   `onlyTheDigestIsKeptAndItMatchesItsSecretAlone`, `aTokensClientIsThePersonsNameNeverTheClients`,

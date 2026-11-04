@@ -4801,6 +4801,8 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             lease = try await networks.acquire(network)
         } catch let error as NetworkSetupError {
             throw error
+        } catch let error as ServiceError {
+            throw error
         } catch let taken as NetworkNameTaken {
             throw ServiceError.networkNameTaken(taken.running, machines: [])
         } catch {

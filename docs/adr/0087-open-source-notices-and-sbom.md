@@ -22,6 +22,8 @@
   Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
   swift-nio (with llhttp, MIT), swift-nio-transport-services, swift-atomics, swift-collections and swift-system are
   components, linked only into `osmates-remoted`, which `make release` checks.
+  Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: swift-certificates, swift-asn1, swift-crypto and the BoringSSL it vendors are
+  components, linked into `osmates-remoted` alone.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,

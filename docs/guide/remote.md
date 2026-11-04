@@ -1,13 +1,13 @@
 # Remote
 
-Remote serves OSMates' MCP tools over HTTP. Today that's on this Mac: an MCP client that speaks HTTP, such as an SDK in a script, a test harness or an agent you'd rather not start `osmates mcp` for, connects to `http://127.0.0.1:7330/mcp` with a token you make. It's free, and it's off until you turn it on.
+Remote serves OSMates' MCP tools over HTTP on this Mac, and lets your Macs reach each other's machines. An MCP client that speaks HTTP, such as an SDK in a script, a test harness or an agent you'd rather not start `osmates mcp` for, connects to `http://127.0.0.1:7330/mcp` with a token you make. Macs you pair on the same network, or through a VPN you run yourself, see each other's machines and answer each other's questions, and an agent on one drives the other's machines. All of it is free, and off until you turn it on.
 
 ## What's free, and what comes later
 
-- Free, on this Mac: MCP over HTTP with a token you make. Nothing listens on another address, so your machines and other computers can't reach it.
-- Free, later: pairing your own Macs on the same network, so one views and drives the other's machines and answers its questions, and an agent on one Mac drives the other's machines.
-- Free, later: approving, viewing and driving from your iPhone's or iPad's browser over a VPN you run yourself, signed in with a passkey, with notifications.
-- Remote, later, a subscription: an address that reaches your Mac from anywhere, through OSMates' relay, which can't read what passes. Cloud agents and other networks connect there with OAuth.
+- On this Mac: MCP over HTTP with a token you make. Nothing listens on another address, so your machines and other computers can't reach it.
+- This Network: your own Macs, paired on the same network or through your own VPN. One lists the other's machines and answers its questions, and an agent on one Mac drives the other's machines with `osmates mcp --mac`.
+- Later: viewing and driving a paired Mac's machines in a window of their own; approving, viewing and driving from your iPhone's or iPad's browser over a VPN you run yourself, signed in with a passkey, with notifications.
+- Later: an address that reaches your Mac from anywhere, through OSMates' relay, which can't read what passes. Cloud agents and other networks connect there with OAuth.
 
 ## Turn it on
 
@@ -83,3 +83,69 @@ A client over HTTP gets the tools `osmates mcp` serves, with the token's profile
 Only programs on this Mac, at `127.0.0.1` or `localhost`. A web page in your browser can't use it: OSMates refuses any other host name and any other page's origin. A program that runs as you could connect, as it could run `osmates mcp`; without a token it gets nothing.
 
 While a client sends requests, your Mac on power doesn't go to sleep on its own; it can once they stop. To keep an idle Mac awake for a client that hasn't come yet, let a running machine keep it awake ([When the Mac sleeps](app.md#when-the-mac-sleeps)).
+
+## Pair your Macs
+
+Pairing lets two of your Macs reach each other. The Mac with the machines is the host; the other one connects to it.
+
+1. On the host, choose OSMates > Settings, then Remote. Under This Network, turn on Let your other Macs connect, then click Pair a Mac…. The host waits 5 minutes for a Mac.
+2. On the other Mac, choose File > Connect to Mac…. Pick the host from the list, or type its name or address: a name such as `studio.local`, an address on your network, or one your VPN gives it, such as `100.64.0.2` or `[fd7a:115c:a1e0::2]`. Click Connect.
+3. The other Mac shows six digits. Type them on the host, in the sheet Pair a Mac… opened. A wrong code gives you 5 tries.
+4. The host says it paired with the other Mac by its name. On the other Mac, click It Did if it said so.
+
+Each Mac now keeps the other's key: they connect again without a code, and a Mac with another key can't take their place. Both Macs show the first digits of each key, in Settings > Remote and beside the code, if you want to compare them.
+
+From Terminal, which a Mac without a screen needs:
+
+```sh
+osmates remote set network on
+osmates remote pair
+```
+
+on the host, which waits for the other Mac and asks you for its code, and on the other Mac:
+
+```sh
+osmates remote pair --to studio.local
+```
+
+which shows the code to type on the host, then asks you to confirm that the host said it paired. `osmates remote devices` lists the Macs that may connect to this one and those this one reaches, with their keys.
+
+The first time a Mac looks for others or connects to one on your network, macOS asks whether OSMates may find and connect to devices on your local network. Allow it on both Macs. Without it, Connect to Mac… lists nothing, and only an address your VPN routes still connects.
+
+## Use a paired Mac
+
+On the other Mac, the library's sidebar lists Remote Macs: each host, whether it can be reached now, and its machines with their state and the agent that drives one. They're read only here; open and drive them on the host.
+
+When an agent on the host asks you something, the question comes to every paired Mac that has OSMates open, as the same sheet titled with the host's name, and as a notification. Click the notification to bring up its sheet, even with the library closed, or choose Don't Allow there. Answer it on whichever Mac you're at; the host records the answer by that Mac. This is how a host without a screen gets its answers. A question the host no longer has, as after a long time apart or the host's restart, leaves the sheet once the two Macs connect again.
+
+## Drive another Mac's machines from an agent
+
+An agent on one Mac drives a paired Mac's machines with `osmates mcp --mac`, as it drives this Mac's with `osmates mcp`:
+
+```sh
+osmates mcp install claude-code --mac studio
+```
+
+registers `osmates mcp --mac studio` beside the local server, under the name `osmates-studio`. Each time the agent starts it, the command is an agent session on the host: the host asks you before the agent uses a machine, holds the machine while it drives, and lists the session in Window > Agents and its activity as the agent's name on this Mac. `--profile` picks the tools as it does for `osmates mcp`, and the host's profile for that agent bounds it. [AI agents](agents.md#drive-another-macs-machines) has more.
+
+If the connection drops, the session waits 2 minutes on the host and the command takes it back, with the machine it held. When the agent quits, its session ends.
+
+## Unpair a Mac
+
+In Settings > Remote, under Paired Macs, click Unpair… beside the Mac, or:
+
+```sh
+osmates remote unpair studio
+```
+
+Unpairing a Mac on the host ends its connections and its agents' sessions there at once, with the machines they held, and takes back what you allowed its agents. Unpairing on the other Mac takes the host out of Remote Macs. Pair again to connect.
+
+## What can reach This Network
+
+While This Network is on, OSMates listens on port 7331 of every network your Mac is on, and announces itself on your local network as `_osmates._tcp`, under the name your Mac already shows there. Only Macs you paired get past the encrypted handshake, and only while Pair a Mac… is open does a new Mac get as far as showing a code.
+
+Your machines can't reach it: OSMates closes a connection from a machine's network before anything is sent back, whatever address the machine tries. A VPN you run yourself still reaches it, so a paired Mac away from home connects through it.
+
+The host has to be on, awake and logged in, with OSMates' background service running: a Mac that's asleep, at the login window after a restart, or that you logged out of can't be reached. To keep it from sleeping while nobody uses it, let a running machine keep it awake ([When the Mac sleeps](app.md#when-the-mac-sleeps)). The key each Mac uses is in your login keychain; a login keychain that locks stops This Network until you unlock it.
+
+OSMates never waits on a keychain question in the background. When the keychain wants your permission before OSMates uses this Mac's key, as after a build from source, This Network stops listening, this Mac's connections to the Macs it reaches fail, and Settings > Remote says so, with This Network on or off: click Allow…, then Always Allow in the keychain's dialog, and the same key serves again, so your other Macs stay paired. `osmates remote key allow` does the same from Terminal. If the key is gone, or you clicked Deny, New Device Key… makes a new key (`osmates remote key new`); every paired Mac then pairs again, since each knows this Mac by its key.

@@ -90,6 +90,8 @@
   Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
   the fuzz target `mcp-http`, requests to `osmates-remoted`'s MCP endpoint through the screen, the bearer and the checks
   of a POST, a GET and a DELETE. A request's Content-Length and an Accept quality take no sign, as point 9 says.
+  Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: the fuzz targets `pairing-message` and `device-message` for the device
+  protocol's frames.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

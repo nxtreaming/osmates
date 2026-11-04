@@ -11,6 +11,8 @@
   Point 3 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
   2026-11-04: MCP also runs over Streamable HTTP on 127.0.0.1:7330, served by `osmates-remoted` with the same
   `MCPServer`, whose sink names the request each message belongs to.
+  Point 3 is amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: MCP also runs as lines between two Macs' helpers, for
+  `osmates mcp --mac`, served on the paired Mac by the same `MCPServer` in stdio's mode.
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 

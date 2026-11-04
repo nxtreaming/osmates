@@ -1,0 +1,18 @@
+{
+  "name": "swift-certificates",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-certificates"},
+  "homepage": "https://github.com/apple/swift-certificates",
+  "source": {
+    "url": "https://github.com/apple/swift-certificates"
+  },
+  "files": {
+    "LICENSE.txt": "8c6db340475136df3c1201d458fa5755698eace76e510471ecc9d857d6083dac",
+    "NOTICE.txt": "57d7797703d906b63c2be50d891cf70bdec307ae6f77a881638c33343f3dd195"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-certificates",
+  "license": "Apache-2.0",
+  "copyright": "Copyright 2022 The SwiftCertificates Project",
+  "notices": ["LICENSE.txt", "NOTICE.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

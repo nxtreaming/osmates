@@ -21,6 +21,13 @@ extension MCPCommand {
         @Option(help: "The tools the agent may use.")
         var profile = ProfileArgument(.full)
 
+        @Option(
+            help: """
+                A Mac paired with this one, by name or id: registers `osmates mcp --mac` beside the local server, \
+                named osmates- and the name or id. A name another Mac's entry has stays that Mac's; give this one's id.
+                """)
+        var mac: String?
+
         @Flag(help: "Show the change without making it.")
         var dryRun = false
 
@@ -31,14 +38,23 @@ extension MCPCommand {
         func run() async throws {
             let registrar = makeRegistrar()
             let client = try findClient(client, in: registrar)
-            let plan = try registrar.plan(
-                installing: .osmates(path: executablePath(), profile: profile.profile), in: client)
+            let command: ServerCommand =
+                if let mac {
+                    .osmates(path: try executablePath(), profile: profile.profile, mac: mac)
+                } else {
+                    .osmates(path: try executablePath(), profile: profile.profile)
+                }
+            let plan = try registrar.plan(installing: command, in: client)
             guard !plan.isEmpty else {
-                print("osmates is already registered with \(client.name).")
+                print("\(command.name) is already registered with \(client.name).")
                 return
             }
             if try await perform(plan, dryRun: dryRun, with: registrar) {
-                print("Registered osmates with \(client.name). \(nextStep(client))")
+                print("Registered \(command.name) with \(client.name). \(nextStep(client))")
+                if let mac {
+                    print("The first time it uses a machine, OSMates asks you on \(mac).")
+                    return
+                }
                 print(
                     "The first time it uses a machine, OSMates asks you on this Mac. To allow it ahead, run "
                         + "`osmates agents allow <path of its program> --vm <machine> --scope observe,input --for 24h`."
@@ -53,6 +69,9 @@ extension MCPCommand {
         @Argument(help: "The agent; `osmates mcp clients` lists them.")
         var client: String
 
+        @Option(help: "The paired Mac whose `osmates mcp --mac` entry goes, rather than the local server's.")
+        var mac: String?
+
         @Flag(help: "Show the change without making it.")
         var dryRun = false
 
@@ -63,13 +82,14 @@ extension MCPCommand {
         func run() async throws {
             let registrar = makeRegistrar()
             let client = try findClient(client, in: registrar)
-            let plan = try registrar.plan(uninstallingFrom: client)
+            let name = mac.map(ServerCommand.entryName(mac:)) ?? ServerCommand.entryName
+            let plan = try registrar.plan(uninstallingFrom: client, mac: mac)
             guard !plan.isEmpty else {
-                print("osmates is not registered with \(client.name).")
+                print("\(name) is not registered with \(client.name).")
                 return
             }
             if try await perform(plan, dryRun: dryRun, with: registrar) {
-                print("Removed osmates from \(client.name). \(nextStep(client))")
+                print("Removed \(name) from \(client.name). \(nextStep(client))")
             }
         }
     }

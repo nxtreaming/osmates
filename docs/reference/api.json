@@ -204,6 +204,24 @@
         "output": "schemas/0/cli/remote/connections.json"
       },
       {
+        "command": "remote devices",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/devices.json"
+      },
+      {
+        "command": "remote key allow",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/key/allow.json"
+      },
+      {
+        "command": "remote key new",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/key/new.json"
+      },
+      {
         "command": "remote set",
         "exitStatuses": [],
         "form": "value",
@@ -529,6 +547,8 @@
     "controlPausedByPerson",
     "controlRefusedForMicrophone",
     "creationExists",
+    "deviceNotAllowed",
+    "deviceProtocolMismatch",
     "diskBeingCompacted",
     "diskBeingGrown",
     "diskGrowsWhileStopped",

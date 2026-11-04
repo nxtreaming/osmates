@@ -24,6 +24,8 @@ public enum ClientError: Error, Equatable, Sendable {
     case missingProfile(URL)
     // A file, or a link to another program, where OSMates would put its own link.
     case notOurs(URL)
+    // The name of a Mac's `osmates mcp --mac` entry holds another Mac's, or a server OSMates didn't register.
+    case otherMacsEntry(URL, name: String, mac: String?)
 }
 
 // One wording for the app and the command line, which names no OSMates command (ADR-0104).
@@ -54,6 +56,10 @@ extension ClientError: HostTextConvertible, CustomStringConvertible {
             "Hermes Agent has no profile at \(host: folder.path), so nothing was written. Make it with: hermes profile create \(host: folder.lastPathComponent)"
         case .notOurs(let path):
             "\(host: path.path) is not a link OSMates made, so OSMates leaves it alone."
+        case .otherMacsEntry(let file, let name, let mac?):
+            "\(host: file.path) has \(host: name) for the Mac “\(host: mac)”, so it was left unchanged. A Mac given by its id gets a name of its own."
+        case .otherMacsEntry(let file, let name, nil):
+            "\(host: file.path) has a server named \(host: name) that OSMates didn't register for a Mac, so it was left unchanged."
         }
     }
 

@@ -69,7 +69,8 @@
       "enum": [
         "mcp",
         "command",
-        "http"
+        "http",
+        "device"
       ],
       "type": "string"
     },

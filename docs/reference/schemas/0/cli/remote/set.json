@@ -1,13 +1,29 @@
 {
   "$defs": {
+    "DeviceFingerprint": {
+      "type": "string"
+    },
+    "DeviceKeyProblem": {
+      "enum": [
+        "needsPermission",
+        "denied",
+        "missing",
+        "unreadable"
+      ],
+      "type": "string"
+    },
     "RemoteSettings": {
       "properties": {
         "local": {
           "type": "boolean"
+        },
+        "network": {
+          "type": "boolean"
         }
       },
       "required": [
-        "local"
+        "local",
+        "network"
       ],
       "type": "object"
     }
@@ -18,8 +34,26 @@
     "connections": {
       "type": "integer"
     },
+    "deviceKey": {
+      "$ref": "#/$defs/DeviceKeyProblem"
+    },
+    "fingerprint": {
+      "$ref": "#/$defs/DeviceFingerprint"
+    },
     "helperRunning": {
       "type": "boolean"
+    },
+    "networkListening": {
+      "type": "boolean"
+    },
+    "networkProblem": {
+      "type": "string"
+    },
+    "pairedMacs": {
+      "type": "integer"
+    },
+    "reachedMacs": {
+      "type": "integer"
     },
     "settings": {
       "$ref": "#/$defs/RemoteSettings"
@@ -34,6 +68,9 @@
   "required": [
     "connections",
     "helperRunning",
+    "networkListening",
+    "pairedMacs",
+    "reachedMacs",
     "settings",
     "tokens",
     "url"

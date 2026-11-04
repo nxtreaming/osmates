@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "DeviceFingerprint": {
+      "type": "string"
+    },
+    "DeviceKeyProblem": {
+      "enum": [
+        "needsPermission",
+        "denied",
+        "missing",
+        "unreadable"
+      ],
+      "type": "string"
+    },
+    "DeviceReference": {
+      "properties": {
+        "fingerprint": {
+          "$ref": "#/$defs/DeviceFingerprint"
+        },
+        "id": {
+          "$ref": "#/$defs/RemoteDeviceID"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RemoteDeviceID": {
+      "type": "string"
+    },
+    "RemoteSettings": {
+      "properties": {
+        "local": {
+          "type": "boolean"
+        },
+        "network": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "local",
+        "network"
+      ],
+      "type": "object"
+    },
+    "RemoteStatus": {
+      "properties": {
+        "connections": {
+          "type": "integer"
+        },
+        "deviceKey": {
+          "$ref": "#/$defs/DeviceKeyProblem"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/DeviceFingerprint"
+        },
+        "helperRunning": {
+          "type": "boolean"
+        },
+        "networkListening": {
+          "type": "boolean"
+        },
+        "networkProblem": {
+          "type": "string"
+        },
+        "pairedMacs": {
+          "type": "integer"
+        },
+        "reachedMacs": {
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/RemoteSettings"
+        },
+        "tokens": {
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connections",
+        "helperRunning",
+        "networkListening",
+        "pairedMacs",
+        "reachedMacs",
+        "settings",
+        "tokens",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/key/new.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "dropped": {
+      "items": {
+        "$ref": "#/$defs/DeviceReference"
+      },
+      "type": "array"
+    },
+    "status": {
+      "$ref": "#/$defs/RemoteStatus"
+    }
+  },
+  "required": [
+    "dropped",
+    "status"
+  ],
+  "type": "object"
+}

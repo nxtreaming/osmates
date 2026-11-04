@@ -2,7 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 
-// osmatesd alone writes these: 0600, written whole (ADR-0150 point 6).
+// osmatesd alone writes these: 0600, written whole (ADR-0150 point 6, ADR-0151 point 4).
 public struct FileRemoteStore: RemoteStore {
     public let folder: URL
 
@@ -16,6 +16,8 @@ public struct FileRemoteStore: RemoteStore {
 
     var settingsFile: URL { folder.appending(path: "settings.json") }
     var tokensFile: URL { folder.appending(path: "tokens.json") }
+    // The Macs that may connect here and those this Mac reaches (ADR-0151 point 4).
+    var devicesFile: URL { folder.appending(path: "devices.json") }
 
     public func loadSettings() throws -> RemoteSettings {
         try read(settingsFile) ?? RemoteSettings()
@@ -31,6 +33,14 @@ public struct FileRemoteStore: RemoteStore {
 
     public func saveTokens(_ book: RemoteTokenBook) throws {
         try write(book, to: tokensFile)
+    }
+
+    public func loadDevices() throws -> RemoteDeviceBook {
+        try read(devicesFile) ?? RemoteDeviceBook()
+    }
+
+    public func saveDevices(_ book: RemoteDeviceBook) throws {
+        try write(book, to: devicesFile)
     }
 
     private func read<Value: Decodable>(_ file: URL) throws -> Value? {

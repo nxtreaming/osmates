@@ -38,6 +38,8 @@
   Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
   the package's first dependencies, swift-nio and swift-nio-transport-services at exact versions with what they take in;
   the target `OSMatesRemote`, linked only by `OSMatesRemoteHelper`, which becomes a composition root.
+  Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: swift-certificates, swift-asn1 and swift-crypto join the package, linked into
+  `osmates-remoted` alone with NIOWebSocket.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

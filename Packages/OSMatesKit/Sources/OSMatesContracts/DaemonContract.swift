@@ -55,6 +55,8 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
     case login
     // Remote's helper, which no request takes until it serves something.
     case remote
+    // A paired Mac's request that the helper carries, served as the person within limits (ADR-0151 point 7).
+    case device
 
     public init(_ role: PeerRole) {
         switch role {
@@ -68,7 +70,7 @@ public enum DaemonCaller: String, Hashable, Sendable, CaseIterable {
 }
 
 // The first group serves VirtualMachineService, the second JobService, the third WorkerCoordinator.
-public enum DaemonRequest: Codable, Sendable {
+public indirect enum DaemonRequest: Codable, Sendable {
     case status
     case start(VirtualMachineSpec)
     // An ephemeral machine with a workspace takes its diff first unless `workspace` says otherwise (ADR-0082). A
@@ -187,13 +189,25 @@ public enum DaemonRequest: Codable, Sendable {
     case startAtLogin
 
     // osmates-remoted's own session: its start, the state it follows, and the sessions it ends (ADR-0150 point 3).
-    case remoteHello
+    case remoteHello(RemoteHelperHello)
     case remoteHelperState(after: UInt64?, wait: Duration)
     case endRemoteSession(RemoteSessionID)
     // Whether osmatesd still takes a token whose session is gone (ADR-0150 point 7).
     case checkRemoteToken(RemoteTokenDigest)
     // The first message of each session osmates-remoted opens for an agent's session (ADR-0150 point 8).
     case openRemoteAgentSession(RemoteAgentHello)
+    // From osmates-remoted; a dialed socket rides as the attachment (ADR-0151).
+    case reportRemoteNetwork(RemoteNetworkState)
+    case askPairing(PairingAsk)
+    case pairingAskEnded(DeviceFingerprint)
+    case forgetPairedMac(DeviceFingerprint)
+    case rememberRemoteMac(RemoteMac)
+    case remoteDialed(RemoteDialID, RemoteDialOutcome)
+    case deviceConnection(RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool)
+    // What came of the person's ask of the device key, which the helper's state carried (FX-128).
+    case deviceKeyDone(DeviceKeyRequest, DeviceKeyOutcome)
+    // A paired Mac's request as the person within limits: the library, the questions and their answers.
+    case asDevice(RemoteDeviceID, DaemonRequest)
 
     // Remote for the person: settings, tokens and the sessions of remote clients (ADR-0150).
     case remoteStatus
@@ -203,6 +217,17 @@ public enum DaemonRequest: Codable, Sendable {
     // By id or name.
     case revokeRemoteToken(String)
     case remoteConnections
+    // Paired Macs, the pairing window, and a dialed socket as the reply's attachment (ADR-0151).
+    case remoteDevices
+    case unpairDevice(String)
+    case openPairingWindow
+    case pairingStatus(after: UInt64?, wait: Duration)
+    case typePairingCode(String)
+    case closePairingWindow
+    case connectRemoteMac(RemoteMacRequest)
+    // This Mac's device key: read once with the keychain's dialog, or a new one that every paired Mac pairs with again.
+    case allowDeviceKey
+    case renewDeviceKey
 
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
@@ -212,7 +237,7 @@ public enum DaemonRequest: Codable, Sendable {
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
-            .remoteStatus, .remoteTokens, .remoteConnections:
+            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus:
             true
         default:
             false
@@ -224,14 +249,20 @@ public enum DaemonRequest: Codable, Sendable {
         switch self {
         case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks:
             [.worker]
-        case .approvals, .answerApproval, .notices, .handleNotice:
+        case .notices, .handleNotice:
             [.app]
+        // A paired Mac answers the person's questions too, through the helper (ADR-0151 point 7).
+        case .approvals, .answerApproval:
+            [.app, .device]
         case .startAtLogin:
             [.login]
-        case .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession:
+        case .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession,
+            .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
+            .deviceConnection, .deviceKeyDone, .asDevice:
             [.remote]
         case .remoteStatus, .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
-            .remoteConnections:
+            .remoteConnections, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus, .typePairingCode,
+            .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey:
             [.app, .person]
         case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
             .bringBackStatus,
@@ -250,9 +281,11 @@ public enum DaemonRequest: Codable, Sendable {
             [.app, .worker]
         case .machineAccess, .acquireControl, .releaseControl, .waitForApproval:
             [.agent]
+        case .library:
+            [.app, .person, .worker, .agent, .device]
         case .status, .stop, .suspendMachine, .listVirtualMachines, .info, .screenshot, .displayState, .waitForDisplay,
             .perform, .resizeDisplay, .guest, .waitForGuestAgent, .signIn, .listTemplates, .latestRestoreImage,
-            .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
+            .thumbnail, .inspectInstallationFile, .inspectDiskImage, .offeredChecksum, .storageEstimate,
             .cloneMachine, .startMachine,
             .deleteMachine, .createSnapshot, .listSnapshots, .revertSnapshot, .deleteSnapshot, .snapshotScreen,
             .resourceLimits, .log, .events, .changeForwards, .startJob, .job, .jobOutput, .cancelJob, .listJobs,
@@ -327,6 +360,15 @@ public enum DaemonReply: Codable, Sendable {
     case remoteTokens([RemoteToken])
     case remoteTokenCreated(RemoteTokenCreated)
     case remoteConnections([RemoteConnection])
+    case remoteDevices(RemoteDevices)
+    case pairingStatus(PairingStatus)
+    case pairingTyped(PairingTyped)
+    case pairingAnswer(PairingAnswer)
+    case remoteMac(RemoteMac)
+    case deviceReference(DeviceReference)
+    // The socket travels as the reply's attachment.
+    case remoteMacConnection(RemoteMacConnection)
+    case deviceKeyRenewed(DeviceKeyRenewal)
     case done
     case failure(ServiceError)
     case rejected(String)

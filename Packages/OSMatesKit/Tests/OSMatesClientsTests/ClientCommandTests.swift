@@ -61,6 +61,27 @@ import Testing
         #expect(throws: ClientError.commandNotFound("claude")) { try plan(registrar) }
     }
 
+    // Claude Code's file is read before its command runs: another Mac's entry of that name stays (ADR-0151 point 6).
+    @Test func anotherMacsEntryIsLeftToIt() throws {
+        try claude(in: ".local/bin")
+        let file = home.appending(path: ".claude.json")
+        try Data(
+            #"{"mcpServers": {"osmates-mac-a": {"type": "stdio", "command": "/bin/osmates", "args": ["mcp", "--mac", "Mac A"], "env": {}}}}"#
+                .utf8
+        ).write(to: file)
+        let registrar = registrar()
+        let client = try #require(registrar.client(withID: "claude-code"))
+        #expect(throws: ClientError.otherMacsEntry(file, name: "osmates-mac-a", mac: "Mac A")) {
+            try registrar.plan(installing: .osmates(path: "/bin/osmates", profile: .full, mac: "Mac-A"), in: client)
+        }
+        let same = try registrar.plan(
+            installing: .osmates(path: "/bin/osmates", profile: .operator, mac: "Mac A"), in: client)
+        #expect(
+            same.commands.map { Array($0.arguments.prefix(5)) } == [
+                ["mcp", "remove", "-s", "user", "osmates-mac-a"], ["mcp", "add-json", "-s", "user", "osmates-mac-a"],
+            ])
+    }
+
     @Test func saysClaudeIsMissing() throws {
         let registrar = registrar(searchFolders: [home.appending(path: ".local/bin")])
         #expect(throws: ClientError.commandNotFound("claude")) { try plan(registrar) }
@@ -158,6 +179,8 @@ import Testing
             .readOnly(file, .remove("Include ~/.osmates/ssh/config")),
             .addedByThePerson(file, line: "Include ~/.osmates/ssh/config"),
             .missingProfile(URL(filePath: "/Users/dat/.hermes/profiles/typo")),
+            .otherMacsEntry(file, name: "osmates-mac-a", mac: "Mac A"),
+            .otherMacsEntry(file, name: "osmates-mac-a", mac: nil),
         ]
         for error in errors {
             #expect(vocabulary.ownWords(in: error.text.description).isEmpty, "\(error.text)")

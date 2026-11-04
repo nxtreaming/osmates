@@ -233,7 +233,7 @@ import Testing
 
         let opened = daemon.opened
         #expect(opened.count == 2 && opened.allSatisfy { $0.hello.era == .modern })
-        #expect(Set(opened.map(\.session.token)).count == 2 && Set(opened.map(\.session.id)).count == 2)
+        #expect(Set(opened.map(\.session.credential)).count == 2 && Set(opened.map(\.session.id)).count == 2)
         #expect(await endpoint.sessionCount == 2)
     }
 

@@ -2,17 +2,52 @@ import Foundation
 import OSMatesDomain
 
 public struct ServerCommand: Hashable, Sendable {
+    public static let entryName = "osmates"
+
     public var path: String
     public var arguments: [String]
+    // The server's name in the client's configuration.
+    public var name: String
 
-    public init(path: String, arguments: [String]) {
+    public init(path: String, arguments: [String], name: String = ServerCommand.entryName) {
         self.path = path
         self.arguments = arguments
+        self.name = name
     }
 
     // The entry the command line and the app write: `osmates mcp`, with the profile unless it is Full.
     public static func osmates(path: String, profile: AgentProfile) -> ServerCommand {
         ServerCommand(path: path, arguments: profile == .full ? ["mcp"] : ["mcp", "--profile", profile.rawValue])
+    }
+
+    // `osmates mcp --mac <Mac>` beside the local server, under a name of its own (ADR-0036 point 11, ADR-0151).
+    public static func osmates(path: String, profile: AgentProfile, mac: String) -> ServerCommand {
+        ServerCommand(
+            path: path,
+            arguments: ["mcp", "--mac", mac] + (profile == .full ? [] : ["--profile", profile.rawValue]),
+            name: entryName(mac: mac))
+    }
+
+    // `osmates-` and the Mac's name or id in lowercase ASCII letters, digits and hyphens. Names can meet here; ids
+    // can't, so a name another Mac's entry has goes to the Mac given by its id.
+    public static func entryName(mac: String) -> String {
+        var slug = ""
+        for scalar in mac.lowercased().unicodeScalars {
+            if scalar.isASCII, scalar.properties.isAlphabetic || ("0"..."9").contains(scalar) {
+                slug.unicodeScalars.append(scalar)
+            } else if !slug.hasSuffix("-") {
+                slug += "-"
+            }
+        }
+        let trimmed = slug.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return entryName + "-" + (trimmed.isEmpty ? "mac" : String(trimmed.prefix(40)))
+    }
+
+    // The Mac of an `osmates mcp --mac` entry.
+    public var mac: String? {
+        guard arguments.first == "mcp", let flag = arguments.firstIndex(of: "--mac"), flag + 1 < arguments.count
+        else { return nil }
+        return arguments[flag + 1]
     }
 
     public var profile: AgentProfile? {
@@ -83,6 +118,11 @@ struct ConfigurationFile: Hashable, Sendable {
     let directoryMode: Int?
     // The folder of the Hermes profile the file is in, when Hermes would refuse to start in it.
     let missingProfile: URL?
+
+    // The entry of a server named otherwise than `osmates`, in the same place.
+    func path(named name: String) -> [String] {
+        Array(path.dropLast()) + [name]
+    }
 
     static func json(_ url: URL, at parent: String..., shape: EntryShape = .plain) -> ConfigurationFile {
         ConfigurationFile(

@@ -64,6 +64,9 @@
   [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04: `session`
   is `<pid>@<start>` or `remote:<id>`; a remote session's `session` records carry transport `http`, listener, address
   and era; `remote` sends its own requests, and a token's creation and revocation are recorded without its secret.
+  Points 2 and 3 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: the actor `device` names a paired Mac by its id, name and
+  fingerprint; a pairing, an unpairing and each paired Mac's connection are recorded so, never with a code or a
+  nonce; and a device session's `session` record names the Mac.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

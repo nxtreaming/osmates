@@ -105,11 +105,20 @@
           {
             "session": "0123456789abcdef0123456789abcdef", "token": "tok-0123456789ab", "era": "legacy",
             "address": "127.0.0.1:52144", "mcpSession": "fedcba9876543210fedcba9876543210",
-            "handoff": "{\"answered\":[],\"lines\":[],\"unread\":\"\"}"
+            "handoff": "{\"answered\":[],\"lines\":[],\"replies\":[],\"unread\":\"\"}"
           },
           {
             "session": "00112233445566778899aabbccddeeff", "token": "tok-0123456789ab", "era": "modern",
             "address": "127.0.0.1:52150"
+          },
+          {
+            "session": "ffeeddccbbaa99887766554433221100", "device": "mac-0123456789ab",
+            "client": "identifier \"com.anthropic.claude-code\"", "clientKind": "team", "clientName": "claude",
+            "clientOrganization": "Anthropic PBC",
+            "clientSigner": "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+            "clientReportedName": "Claude Code", "profile": "operator", "era": "stdio",
+            "address": "192.168.1.20:52160",
+            "handoff": "{\"answered\":[],\"lines\":[],\"replies\":[],\"unread\":\"\"}"
           }
         ]
       }
@@ -134,6 +143,6 @@
   },
   "mcpHandoff": {
     "variable": "OSMATES_MCP_HANDOFF",
-    "keys": ["answered", "lines", "unread"]
+    "keys": ["answered", "lines", "replies", "unread"]
   }
 }

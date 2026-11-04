@@ -468,7 +468,10 @@ import Testing
 
         let (listed, _) = try await response(try await post(next, Self.message(3, "tools/list"), fields: fields))
         #expect(listed["result"]?["tools"] != nil)
-        #expect(daemon.opened.filter { $0.hello.resuming == kept.id }.map(\.hello.token) == [daemon.secret.digest])
+        #expect(
+            daemon.opened.filter { $0.hello.resuming == kept.id }.map(\.hello.credential) == [
+                .token(daemon.secret.digest)
+            ])
     }
 
     // ADR-0150 point 7: a request that waited for another's failed restoration has its own token checked.

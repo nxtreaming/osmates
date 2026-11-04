@@ -40,7 +40,7 @@ document against the fuzz corpus.
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local is on | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` (`docs/spikes/probes/rl18-local`) | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account and the requests of every token's sessions |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local or This Network is on, or with both off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` (`docs/spikes/probes/rl18-local`) | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account, the helper's keychain items (this Mac's device key and certificate), and the requests of every token's and paired Mac's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -270,6 +270,51 @@ document against the fuzz corpus.
   client, with a session for each command
   ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 
+### Other computers to `osmates-remoted` on This Network
+
+- What crosses: while the person has This Network on, TCP to port 7331 of every interface; for a peer the filter
+  admits, a TLS 1.3 handshake with a client certificate; then an HTTP/1.1 upgrade and WebSocket frames: pairing
+  messages from a Mac in the pairing window, and from a paired Mac its answers to the person's questions and, for its
+  `osmates mcp --mac`, an opening and MCP lines of up to 16 MiB. On the other side, a paired host's frames reach the
+  helper that dialed it ([ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)).
+- Entry points: `OSMatesRemote/DeviceListener.swift` (Network.framework's TLS, NIOHTTP1's decoder, NIOWebSocket's frame
+  decoder and aggregator), `DeviceIdentity.swift` (the verify block, swift-certificates' parser for a self-signed
+  check), `DeviceSocket.swift`, `DeviceHost.swift`, `DeviceClient.swift`, `OSMatesDomain/DeviceMessage.swift`, then
+  `OSMatesMCP/DeviceMCPSessions.swift` and `MCPServer` as for stdio.
+- Process: `osmates-remoted`, then `osmatesd` over its own session for pairings and `asDevice`, and one XPC session per
+  agent session.
+- A crash costs the paired Macs' connections and the sessions they carry; `osmatesd` keeps those 2 minutes.
+- Code execution runs as the person, outside App Sandbox, with the requests of every paired Mac's sessions and the
+  keychain items the helper owns, its device key among them.
+- Controls: off until the person turns it on. Before TLS, a peer in a machine network's ranges, on a machine
+  network's interface, from a link-local address scoped to one, or reaching a loopback address from elsewhere is
+  closed, so a guest gets no byte of the handshake. TLS requires a client certificate that signs itself, and takes it
+  only from a paired Mac's key or, while the 5-minute pairing window is open, any; a route checks the key again.
+  Pairing needs the code both Macs compute from their keys and committed nonces typed on the host, 5 tries, one Mac
+  at a time, and the other Mac's person's confirmation. A paired Mac's requests reach `osmatesd` as `device` for the
+  library, the questions and their answers alone; its MCP sessions are agent sessions held to the host's profiles,
+  grants, questions and leases, and open no file of the host. 64 connections, 10 seconds to the upgrade, 1 MiB a
+  frame but an MCP line's 16 MiB. Unpairing ends its connections, sessions and grants. Every frame is parsed strictly
+  within its bounds; an MCP line passes on only as one line of UTF-8 JSON. The helper uses its key with the keychain's
+  dialogs off, but for the read the person asks for with Allow…, and never makes a new key in place of one the paired
+  Macs pin.
+- Left: a paired Mac, or a program of the person's account that asks the keychain for the device key, is the person
+  within those limits; a Mac on the network can reach the TLS handshake and, while the window is open, show a code
+  nobody types. The key is not bound to the hardware.
+
+### `osmates-remoted` to the app and the command line
+
+- What crosses: lines on a socket the helper hands through `osmatesd`: pairing progress, a paired Mac's events and
+  answers, re-encoded by the helper after it parsed them, and MCP lines it passed unread past its check
+  ([ADR-0151](adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)).
+- Entry points: `OSMatesPresentation/PairingModel.swift`, `RemoteMacsModel.swift`, `OSMatesClients/RemoteMCPRelay.swift`
+  and `OSMatesPlatform/LineSocket.swift`, with `DeviceFrames`' strict decoders.
+- Process: the app, `osmates remote pair --to` and `osmates mcp --mac`.
+- A crash costs that window or command.
+- Controls: the socket comes only from `osmatesd`, which takes it only from the helper's own session and only as a
+  socket; the app links neither SwiftNIO nor swift-certificates; a line past its limit ends the reading.
+- Left: the helper is trusted as `osmatesd` trusts it.
+
 ### Local programs to `osmates-remoted` over HTTP
 
 - What crosses: HTTP/1.1 requests to 127.0.0.1:7330 while the person has Local on: a request line, header fields and a
@@ -471,6 +516,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | User-data, gzip among it | `OSMatesDomain/GuestUserData.swift` | the person, an MCP client | `osmates`, `osmates mcp` | the command, or the session | `user-data` |
 | An MCP client's lines: JSON-RPC requests and notifications, their ids and cancellations, tool calls and their arguments | `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`, `GuestTools.swift`, `ScreenTools.swift`, `ElementTools.swift`, `AccessTools.swift` | an MCP client | `osmates mcp` | that agent's session; a line is read whole, at the client's own cost | `mcp-messages` |
 | An MCP request over HTTP: Host, Origin, the bearer token, MCP's mirrored headers and their `=?base64?` names, the Mcp-Session-Id and the body against them, after NIOHTTP1's decoder | `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` | a program of the person's user on loopback | `osmates-remoted` | the helper's sessions, which `osmatesd` keeps 2 minutes | `mcp-http` |
+| A device connection's pairing frames: hello, commitment, nonce, reveal, the host's answer and the other Mac's confirmation, and the progress lines the helper hands the app | `OSMatesDomain/DeviceMessage.swift`, `Pairing.swift`, through `OSMatesRemote/DeviceHost.swift` and `DeviceClient.swift` | another computer on the network or the person's VPN | `osmates-remoted`, the app, `osmates` | that pairing | `pairing-message` |
+| A paired Mac's events and answers, and its MCP opening and lines | `OSMatesDomain/DeviceMessage.swift`, `RemoteDevice.swift`, through `OSMatesRemote/DeviceHost.swift`, `DeviceClient.swift` and `OSMatesPresentation/RemoteMacsModel.swift` | a paired Mac, a paired host | `osmates-remoted`, the app | that connection | `device-message` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |

@@ -78,7 +78,8 @@ public struct AgentClient: Codable, Hashable, Sendable {
         // The programs in one machine, which only the person allows, with `snapshots` on that machine alone
         // (ADR-0131).
         case guest
-        // A client of osmates-remoted, keyed by the token the person made for it (ADR-0150 point 8).
+        // A client of osmates-remoted, keyed by the token the person made for it (ADR-0150 point 8). A paired Mac's
+        // client keeps the kind that Mac found, keyed under the Mac (ADR-0151 point 6).
         case remote
 
         public var durations: [GrantDuration] {
@@ -128,8 +129,16 @@ public struct AgentClient: Codable, Hashable, Sendable {
 
     // Keys that start so are the guests', which no program's signature makes.
     public static let guestKeyPrefix = "guest:"
-    // And so a token's.
+    // And so a token's, and a paired Mac's client's.
     public static let remoteKeyPrefix = "remote:"
+
+    // `<client> on <Mac>`, with no longer durations than its kind has on the other Mac (ADR-0151 point 6).
+    public static func onMac(_ client: AgentClient, mac: PairedMac) -> AgentClient {
+        AgentClient(
+            key: RemoteCredentialID.device(mac.id, client: client.key).clientKey, kind: client.kind,
+            name: GuestText.printable("\(client.name) on \(mac.name)"), organization: client.organization,
+            signer: client.signer, reportedName: client.reportedName)
+    }
 
     public static func guest(of machine: VirtualMachineID, named name: String) -> AgentClient {
         AgentClient(key: guestKeyPrefix + machine.description, kind: .guest, name: "Programs in \(name)")
@@ -269,16 +278,19 @@ public struct AgentSession: Codable, Hashable, Sendable {
         case command
         // MCP over HTTP through osmates-remoted.
         case http
+        // MCP from a paired Mac's `osmates mcp --mac`, through both Macs' osmates-remoted (ADR-0151 point 6).
+        case device
     }
 
     // `osmates mcp`, the client process above `osmates agent`, or a session of osmates-remoted.
     public var id: AgentSessionID
     public var client: AgentClient
-    // Its own: the hello's for MCP, full for commands, the token's over HTTP. The client's profile bounds it too.
+    // Its own: the hello's for MCP, full for commands, the token's over HTTP, the other Mac's `--profile` from a paired
+    // Mac. The client's profile bounds it too.
     public var profile: AgentProfile
     public var transport: Transport
     public var startedAt: Date
-    // Over HTTP: where the client connected from and which era it speaks, which the trail records.
+    // Over HTTP or from a paired Mac: where the client connected from and which era it speaks, which the trail records.
     public var remote: RemoteOrigin?
 
     public init(
@@ -294,20 +306,24 @@ public struct AgentSession: Codable, Hashable, Sendable {
     }
 }
 
-// A remote session's connection: the listener, the client's address and its MCP era.
+// A remote session's connection: the listener, the client's address, its MCP era and the paired Mac it came from.
 public struct RemoteOrigin: Codable, Hashable, Sendable {
     public enum Listener: String, Codable, Hashable, Sendable, CaseIterable {
         case local
+        // This Network's, on port 7331 (ADR-0151).
+        case device
     }
 
     public var listener: Listener
     public var address: String
     public var era: RemoteEra
+    public var device: DeviceReference?
 
-    public init(listener: Listener = .local, address: String, era: RemoteEra) {
+    public init(listener: Listener = .local, address: String, era: RemoteEra, device: DeviceReference? = nil) {
         self.listener = listener
         self.address = address
         self.era = era
+        self.device = device
     }
 }
 

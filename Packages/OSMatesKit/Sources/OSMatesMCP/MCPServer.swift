@@ -606,6 +606,59 @@ public actor MCPServer {
         }
     }
 
+    // The session is over: every request is cancelled and nothing more answers, without waiting for any of them, which
+    // may be what called this.
+    public func stop() {
+        subscriptionStream?.cancel()
+        for completion in completions {
+            completion.cancel()
+        }
+        for (id, task) in running {
+            task.cancel()
+            cancelled.insert(id)
+        }
+    }
+
+    // The session goes to the next process: lines from now on wait for it, the calls running get `limit` to answer, and
+    // those still running then are cancelled and answered with `reason`. A listen goes on in the next process.
+    public func settle(within limit: Duration, because reason: String) async {
+        if handoff == nil {
+            handoff = ([], [])
+        }
+        let calls = running.filter { session.listens[$0.key] == nil }
+        let settled = Settled()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            Task {
+                for task in calls.values {
+                    await task.value
+                }
+                if settled.claim() { continuation.resume() }
+            }
+            Task {
+                try? await Task.sleep(for: limit)
+                if settled.claim() { continuation.resume() }
+            }
+        }
+        for (id, task) in running where session.listens[id] == nil {
+            task.cancel()
+            cancelled.insert(id)
+            await send(
+                JSONRPCMessage.error(JSONRPCError(code: JSONRPCError.internalError, message: reason), id: id),
+                .request(id))
+        }
+    }
+
+    private final class Settled: Sendable {
+        private let done = Mutex(false)
+
+        func claim() -> Bool {
+            done.withLock { done in
+                defer { done = true }
+                return !done
+            }
+        }
+    }
+
     private var listening: Set<JSONValue> = []
 
     private func notify(_ method: String, params: JSONValue?) {

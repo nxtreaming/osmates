@@ -8,11 +8,15 @@ public struct MCPHandoff: Codable, Hashable, Sendable {
     public var answered: [JSONValue]
     // JSONEncoder writes it in base64.
     public var unread: Data
+    // Answers the client has not had yet, which go to it first: a paired Mac's command whose connection was cut
+    // (ADR-0151 point 6).
+    public var replies: [String]
 
-    public init(lines: [String], answered: [JSONValue], unread: Data) {
+    public init(lines: [String], answered: [JSONValue], unread: Data, replies: [String] = []) {
         self.lines = lines
         self.answered = answered
         self.unread = unread
+        self.replies = replies
     }
 
     public func encoded() throws -> Data {
@@ -38,7 +42,7 @@ struct MCPSessionLines {
     func lines(agreed version: String?) -> (lines: [Data], answered: [JSONValue]) {
         var lines: [Data] = []
         var answered: [JSONValue] = []
-        if let initialize, let data = try? JSONEncoder().encode(Self.asking(version, in: initialize.line)) {
+        if let initialize, let data = try? Self.encoder.encode(Self.asking(version, in: initialize.line)) {
             lines.append(data)
             answered.append(initialize.id)
         }
@@ -56,6 +60,13 @@ struct MCPSessionLines {
         lines += listens.values
         return (lines, answered)
     }
+
+    // Its keys in order, so the same session gives the same lines each time.
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
 
     private static func asking(_ version: String?, in line: JSONValue) -> JSONValue {
         guard let version, case .object(var members) = line, case .object(var params)? = members["params"] else {

@@ -8,6 +8,12 @@
         "attached": {
           "type": "boolean"
         },
+        "client": {
+          "type": "string"
+        },
+        "device": {
+          "$ref": "#/$defs/RemoteDeviceID"
+        },
         "era": {
           "$ref": "#/$defs/RemoteEra"
         },
@@ -23,26 +29,26 @@
         },
         "token": {
           "$ref": "#/$defs/RemoteTokenID"
-        },
-        "tokenName": {
-          "type": "string"
         }
       },
       "required": [
         "address",
         "attached",
+        "client",
         "era",
         "session",
-        "startedAt",
-        "token",
-        "tokenName"
+        "startedAt"
       ],
       "type": "object"
+    },
+    "RemoteDeviceID": {
+      "type": "string"
     },
     "RemoteEra": {
       "enum": [
         "modern",
-        "legacy"
+        "legacy",
+        "stdio"
       ],
       "type": "string"
     },

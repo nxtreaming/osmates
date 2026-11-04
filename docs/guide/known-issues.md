@@ -161,3 +161,23 @@ Workaround: in Thunar, View > Detailed List lists the files. In Settings Manager
 OSMates listens on `127.0.0.1:7330` and not yet on IPv6's `::1`, which a machine whose network access is Open can still reach. A client that resolves `localhost` to `::1` and doesn't try `127.0.0.1` after it gets no connection.
 
 Workaround: give the client `http://127.0.0.1:7330/mcp` ([Remote](remote.md)).
+
+## A paired Mac isn't listed in Connect to Mac…
+
+Connect to Mac… lists the Macs that announce OSMates on your local network, which needs macOS to let OSMates use the local network on both Macs, This Network on the other Mac, and both on the same network. A VPN doesn't carry these announcements.
+
+Workaround: type the other Mac's name or address, such as the one your VPN gives it, in Connect to Mac… or `osmates remote pair --to`. If macOS asked and you didn't allow it, turn OSMates on in System Settings > Privacy & Security > Local Network.
+
+## A paired Mac can't reach a host that sleeps or isn't logged in
+
+The host serves its paired Macs from your login session, and doesn't keep the Mac awake for a connection that hasn't come yet.
+
+Workaround: stay logged in on the host, and let one of its running machines keep it awake ([When the Mac sleeps](app.md#when-the-mac-sleeps)).
+
+## This Network waits for your permission to use this Mac's key
+
+The key a Mac pairs with is in your login keychain, which lets the build of OSMates that made it use it without asking. A build of OSMates you build from source, or a Debug build, is signed differently each time you build it, so the keychain asks once after each rebuild. OSMates doesn't wait on that question in the background: This Network stops listening, connections to the Macs this one reaches fail, and Settings > Remote and `osmates remote status` say the key needs your permission, with This Network on or off. Your pairings stay.
+
+An official build updated in place is expected to keep using the key without asking; this is still being checked.
+
+Workaround: in Settings > Remote, click Allow…, then Always Allow in the keychain's dialog, or run `osmates remote key allow`. If the key is gone or you clicked Deny, New Device Key… (`osmates remote key new`) makes a new one, and every paired Mac pairs again.

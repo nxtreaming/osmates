@@ -186,12 +186,24 @@ import XPC
     // A drain of osmates-remoted, which an osmatesd of any build reads (ADR-0150 point 9).
     static let handed = [
         RemoteDetachedSession(
-            id: RemoteSessionID("0123456789abcdef0123456789abcdef")!, token: RemoteTokenID("tok-0123456789ab")!,
-            era: .legacy, address: "127.0.0.1:52144", mcpSession: "fedcba9876543210fedcba9876543210",
-            handoff: Data(#"{"answered":[],"lines":[],"unread":""}"#.utf8)),
+            id: RemoteSessionID("0123456789abcdef0123456789abcdef")!,
+            credential: .token(RemoteTokenID("tok-0123456789ab")!), era: .legacy, address: "127.0.0.1:52144",
+            mcpSession: "fedcba9876543210fedcba9876543210",
+            handoff: Data(#"{"answered":[],"lines":[],"replies":[],"unread":""}"#.utf8)),
         RemoteDetachedSession(
-            id: RemoteSessionID("00112233445566778899aabbccddeeff")!, token: RemoteTokenID("tok-0123456789ab")!,
-            era: .modern, address: "127.0.0.1:52150"),
+            id: RemoteSessionID("00112233445566778899aabbccddeeff")!,
+            credential: .token(RemoteTokenID("tok-0123456789ab")!), era: .modern, address: "127.0.0.1:52150"),
+        // A paired Mac's `osmates mcp --mac` session (ADR-0151 point 6).
+        RemoteDetachedSession(
+            id: RemoteSessionID("ffeeddccbbaa99887766554433221100")!,
+            credential: .device(
+                RemoteDeviceID("mac-0123456789ab")!, client: #"identifier "com.anthropic.claude-code""#),
+            era: .stdio, address: "192.168.1.20:52160",
+            handoff: Data(#"{"answered":[],"lines":[],"replies":[],"unread":""}"#.utf8), profile: .operator,
+            client: AgentClient(
+                key: #"identifier "com.anthropic.claude-code""#, kind: .team, name: "claude",
+                organization: "Anthropic PBC", signer: "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
+                reportedName: "Claude Code")),
     ]
 
     @Test func theValuesMatchTheFixture() {
