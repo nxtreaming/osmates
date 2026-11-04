@@ -14,6 +14,9 @@ struct SettingsView: View {
             Tab("Privacy", systemImage: "hand.raised", value: .privacy) {
                 PrivacySettingsView()
             }
+            Tab("Remote", systemImage: "network", value: .remote) {
+                RemoteSettingsView()
+            }
         }
         .frame(width: 480)
     }

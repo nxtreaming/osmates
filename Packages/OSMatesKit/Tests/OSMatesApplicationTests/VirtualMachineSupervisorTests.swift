@@ -352,7 +352,8 @@ import Testing
     @Test func anAgentsSessionEndLetsGoWhatItHeld() async throws {
         let supervisor = makeSupervisor()
         let spec = try await runningMachineWithDisplay(supervisor)
-        let agent = InputCaller.agent(MachineOwner(processIdentifier: 300, startedAt: Date(timeIntervalSince1970: 300)))
+        let agent = InputCaller.agent(
+            .process(MachineOwner(processIdentifier: 300, startedAt: Date(timeIntervalSince1970: 300))))
 
         try await supervisor.perform([.keyDown(.shift)], on: spec.id, by: agent, origin: .agent, frame: nil)
         await supervisor.sessionEnded(agent)

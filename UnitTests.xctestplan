@@ -99,6 +99,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesRemoteTests",
+        "name" : "OSMatesRemoteTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesReportsTests",
         "name" : "OSMatesReportsTests"
       }

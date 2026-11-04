@@ -452,3 +452,63 @@ extension XPCVirtualMachineService: NoticeService {
         try await perform(.handleNotice(id, sequence: sequence), "handleNotice")
     }
 }
+
+extension XPCVirtualMachineService: RemoteService {
+    public func remoteStatus() async throws -> RemoteStatus {
+        try await send(.remoteStatus, "remoteStatus") { if case .remoteStatus(let status) = $0 { status } else { nil } }
+    }
+
+    public func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus {
+        try await send(.setRemoteSettings(settings), "setRemoteSettings") {
+            if case .remoteStatus(let status) = $0 { status } else { nil }
+        }
+    }
+
+    public func remoteTokens() async throws -> [RemoteToken] {
+        try await send(.remoteTokens, "remoteTokens") { if case .remoteTokens(let tokens) = $0 { tokens } else { nil } }
+    }
+
+    public func createRemoteToken(_ request: RemoteTokenRequest) async throws -> RemoteTokenCreated {
+        try await send(.createRemoteToken(request), "createRemoteToken") {
+            if case .remoteTokenCreated(let created) = $0 { created } else { nil }
+        }
+    }
+
+    public func revokeRemoteToken(_ name: String) async throws {
+        try await perform(.revokeRemoteToken(name), "revokeRemoteToken")
+    }
+
+    public func remoteConnections() async throws -> [RemoteConnection] {
+        try await send(.remoteConnections, "remoteConnections") {
+            if case .remoteConnections(let connections) = $0 { connections } else { nil }
+        }
+    }
+}
+
+// osmates-remoted's requests on its own session (ADR-0150 point 3).
+extension XPCVirtualMachineService: RemoteHelperService {
+    public func helperHello() async throws -> RemoteHelperState {
+        try await send(.remoteHello, "remoteHello") { if case .remoteHelper(let state) = $0 { state } else { nil } }
+    }
+
+    public func helperState(after sequence: UInt64?, waiting wait: Duration) async throws -> RemoteHelperState {
+        try await send(.remoteHelperState(after: sequence, wait: wait), "remoteHelperState") {
+            if case .remoteHelper(let state) = $0 { state } else { nil }
+        }
+    }
+
+    public func handOff(_ sessions: [RemoteDetachedSession]) async throws {
+        let build = connection.build
+        _ = try await connection.sendBootstrap(
+            { XPCDictionaryBox(dictionary: BootstrapMessages.remoteHandoff(sessions, build: build)) },
+            BootstrapMessages.identityReply)
+    }
+
+    public func endRemoteSession(_ id: RemoteSessionID) async throws {
+        try await perform(.endRemoteSession(id), "endRemoteSession")
+    }
+
+    public func checkRemoteToken(_ token: RemoteTokenDigest) async throws {
+        try await perform(.checkRemoteToken(token), "checkRemoteToken")
+    }
+}

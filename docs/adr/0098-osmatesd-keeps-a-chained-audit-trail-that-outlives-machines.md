@@ -60,6 +60,10 @@
   Point 2 is amended by
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   (2026-11-04): `egressBlocked`, coalesced as its event is, and `egressChanged` are recorded events.
+  Points 2 and 3 are amended by
+  [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04: `session`
+  is `<pid>@<start>` or `remote:<id>`; a remote session's `session` records carry transport `http`, listener, address
+  and era; `remote` sends its own requests, and a token's creation and revocation are recorded without its secret.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

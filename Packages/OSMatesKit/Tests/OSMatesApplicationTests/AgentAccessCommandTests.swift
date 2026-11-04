@@ -24,7 +24,7 @@ extension AgentAccessTests {
 
         let claude = try #require(world.processes.owner(300))
         #expect(first.isNew && !second.isNew)
-        #expect(first.session.process == claude && second.session == first.session)
+        #expect(first.session.id == .process(claude) && second.session == first.session)
         #expect(first.session.transport == .command && first.session.profile == .full)
         #expect(first.session.client.name == "claude-code" && first.session.client.reportedName == nil)
         #expect(world.processes.watches(of: 300) == 1, "the client is watched once")
@@ -66,7 +66,7 @@ extension AgentAccessTests {
         let session = try await access.openSession(
             AgentSessionHello(processIdentifier: 600, kind: .mcp(profile: .full, reportedName: nil))
         ).session
-        #expect(session.client.kind == .unidentified && session.process.processIdentifier == 600)
+        #expect(session.client.kind == .unidentified && session.id.process?.processIdentifier == 600)
     }
 
     @Test func aHelloFromAnotherProgramIsRefused() async throws {

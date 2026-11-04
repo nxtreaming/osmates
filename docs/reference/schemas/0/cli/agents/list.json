@@ -38,7 +38,8 @@
         "ad-hoc",
         "unsigned",
         "unidentified",
-        "guest"
+        "guest",
+        "remote"
       ],
       "type": "string"
     },
@@ -67,8 +68,12 @@
     "AgentSession.Transport": {
       "enum": [
         "mcp",
-        "command"
+        "command",
+        "http"
       ],
+      "type": "string"
+    },
+    "AgentSessionID": {
       "type": "string"
     },
     "ApprovalID": {
@@ -95,7 +100,7 @@
           "type": "integer"
         },
         "session": {
-          "$ref": "#/$defs/MachineOwner"
+          "$ref": "#/$defs/AgentSessionID"
         },
         "state": {
           "$ref": "#/$defs/ApprovalState"
@@ -437,22 +442,6 @@
       ],
       "type": "object"
     },
-    "MachineOwner": {
-      "properties": {
-        "processIdentifier": {
-          "type": "integer"
-        },
-        "startedAt": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "processIdentifier",
-        "startedAt"
-      ],
-      "type": "object"
-    },
     "PermissionGrant": {
       "properties": {
         "clientKey": {
@@ -487,7 +476,7 @@
           "uniqueItems": true
         },
         "session": {
-          "$ref": "#/$defs/MachineOwner"
+          "$ref": "#/$defs/AgentSessionID"
         },
         "target": {
           "$ref": "#/$defs/PermissionTarget"

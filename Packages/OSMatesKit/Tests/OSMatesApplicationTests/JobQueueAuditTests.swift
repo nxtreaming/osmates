@@ -73,7 +73,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)
         let mark = AgentSessionMark(
             clientKey: "k", clientName: "claude-code",
-            session: MachineOwner(processIdentifier: 4242, startedAt: .now), startedAt: .now)
+            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
         _ = try await supervisor.takeSnapshot(of: machine, origin: .agentSession(mark), includingMemory: false)
         try await supervisor.deleteMachine(named: "dev-run-1")
 

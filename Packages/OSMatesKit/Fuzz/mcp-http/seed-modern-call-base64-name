@@ -1,0 +1,8 @@
+POST /mcp
+Host: localhost:7330
+Content-Type: application/json
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: =?base64?dm1fbGlzdA==?=
+
+{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"vm_list","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}

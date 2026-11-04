@@ -98,6 +98,22 @@
         "engine": true, "memory": 8589934592, "refusal": "it is still starting"
       }
     },
+    "remoteHandoff": {
+      "request": {
+        "bootstrap": "remoteHandoff", "build": "aaaa1111",
+        "sessions": [
+          {
+            "session": "0123456789abcdef0123456789abcdef", "token": "tok-0123456789ab", "era": "legacy",
+            "address": "127.0.0.1:52144", "mcpSession": "fedcba9876543210fedcba9876543210",
+            "handoff": "{\"answered\":[],\"lines\":[],\"unread\":\"\"}"
+          },
+          {
+            "session": "00112233445566778899aabbccddeeff", "token": "tok-0123456789ab", "era": "modern",
+            "address": "127.0.0.1:52150"
+          }
+        ]
+      }
+    },
     "end": {
       "request": {"bootstrap": "end", "build": "aaaa1111", "way": "shutDown"},
       "ending": {"bootstrap": "ending", "build": "cccc3333"},

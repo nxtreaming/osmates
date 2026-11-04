@@ -59,7 +59,7 @@ import Testing
     // An agent's session: the client process above `osmates agent`, whose connections share one caller (ADR-0143).
     static let client = MachineOwner(processIdentifier: 300, startedAt: Date(timeIntervalSince1970: 300))
     static let session = AgentSession(
-        process: client,
+        id: .process(client),
         client: AgentClient(
             signature: FakeCodeIdentity.team(
                 "/usr/local/bin/claude", identifier: "claude", team: "T", organization: "O")),
@@ -83,7 +83,7 @@ import Testing
 
         #expect(sessions.endedSessions.isEmpty, "the key_down stays down for the next command")
         #expect(second.input === first.input)
-        #expect(second.input.caller == .agent(Self.client))
+        #expect(second.input.caller == .agent(.process(Self.client)))
     }
 
     @Test func heldInputGoesUpWhenTheSessionEnds() async throws {
@@ -96,7 +96,7 @@ import Testing
 
         await inputs.end(Self.session)?.ended()
 
-        #expect(sessions.endedSessions == [.agent(Self.client)])
+        #expect(sessions.endedSessions == [.agent(.process(Self.client))])
         #expect(
             await inputs.join(Self.session, sessions: sessions, record: {}) == nil, "a command on its way gets none")
         inputs.helloAnswered()
@@ -159,7 +159,7 @@ import Testing
 
         #expect(order.value == ["opened", "ended"])
         #expect(ended === input)
-        #expect(sessions.endedSessions == [.agent(Self.client)])
+        #expect(sessions.endedSessions == [.agent(.process(Self.client))])
         #expect(inputs.isEmpty)
     }
 
@@ -185,11 +185,11 @@ import Testing
         let inputs = AgentInputs()
         let orphan = try await connection(of: inputs)
         await inputs.end(Self.session)?.ended()
-        #expect(sessions.endedSessions == [.agent(Self.client)])
+        #expect(sessions.endedSessions == [.agent(.process(Self.client))])
 
         orphan.input.began()
         await orphan.input.replied()
 
-        #expect(sessions.endedSessions == [.agent(Self.client), .agent(Self.client)])
+        #expect(sessions.endedSessions == [.agent(.process(Self.client)), .agent(.process(Self.client))])
     }
 }

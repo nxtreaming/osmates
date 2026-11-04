@@ -24,7 +24,7 @@ extension VirtualMachineRunnerTests {
             spec, capacity: capacity, videoRoomCheck: videoRoomCheck, videoEndLimit: videoEndLimit)
     }
 
-    var session: MachineOwner { Self.lease.holder.session }
+    var session: AgentSessionID { Self.lease.holder.session }
 
     @Test(.timeLimit(.minutes(1))) func appendsOnlyWhileTheSessionsLeaseIsActive() async throws {
         let (runner, machine, run, _) = try await shownMachine()
@@ -71,7 +71,8 @@ extension VirtualMachineRunnerTests {
         let video = try #require(machine.videos.first)
         #expect(video.holds == [true], "no lease")
         var other = Self.lease
-        other.holder.session = MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 100))
+        other.holder.session = .process(
+            MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 100)))
         _ = try await runner.beginControl(ControlState(other))
         #expect(video.isHeld, "another session's lease")
         var paused = Self.lease
@@ -111,7 +112,8 @@ extension VirtualMachineRunnerTests {
         let (runner, machine, run, _) = try await shownMachine()
         try await runner.startVideo(into: Self.videoFile, session: session, limits: Self.videoLimits)
         let video = try #require(machine.videos.first)
-        let other = MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 100))
+        let other = AgentSessionID.process(
+            MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 100)))
         #expect(try await runner.stopVideo(session: other) == nil)
         #expect(try await runner.stopVideo(session: session)?.end == .closed)
         #expect(video.ends == [.closed])

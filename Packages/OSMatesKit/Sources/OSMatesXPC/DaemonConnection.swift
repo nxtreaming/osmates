@@ -39,6 +39,8 @@ public actor DaemonConnection {
 
     private let machServiceName: String
     private let opening: (@Sendable () -> DaemonRequest)?
+    // Each opening's reply, such as the remote session osmatesd opened or gave back (ADR-0150).
+    private let openingReply: (@Sendable (DaemonReply) -> Void)?
     private let retriesLookup: Bool
     private let lookupRetry: (every: Duration, within: Duration)
     private let interruptionContinuation: AsyncStream<Void>.Continuation
@@ -62,11 +64,13 @@ public actor DaemonConnection {
 
     init(
         machServiceName: String, build: String, opening: (@Sendable () -> DaemonRequest)? = nil,
-        retryingLookup: Bool = false, lookupRetry: (every: Duration, within: Duration) = DaemonConnection.lookupRetry
+        opened: (@Sendable (DaemonReply) -> Void)? = nil, retryingLookup: Bool = false,
+        lookupRetry: (every: Duration, within: Duration) = DaemonConnection.lookupRetry
     ) {
         self.machServiceName = machServiceName
         self.build = build
         self.opening = opening
+        openingReply = opened
         retriesLookup = retryingLookup
         self.lookupRetry = lookupRetry
         (interruptions, interruptionContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -102,6 +106,24 @@ public actor DaemonConnection {
         -> DaemonConnection
     {
         DaemonConnection(role: .commandLine, build: build) { .openAgentSession(hello()) }
+    }
+
+    // osmates-remoted's own: its settings, and the sessions it hands back (ADR-0150 point 3).
+    public static func remoteHelper(build: String) -> DaemonConnection {
+        DaemonConnection(role: .remote, build: build)
+    }
+
+    // Every new XPC session opens it again, taking back the session `hello` names.
+    public static func remoteAgentSession(
+        build: String, _ hello: @escaping @Sendable () -> RemoteAgentHello,
+        opened: @escaping @Sendable (RemoteAgentSession) -> Void
+    ) -> DaemonConnection {
+        DaemonConnection(
+            machServiceName: PeerRole.remote.machServiceName, build: build,
+            opening: { .openRemoteAgentSession(hello()) },
+            opened: { reply in
+                if case .remoteAgentSession(let session) = reply { opened(session) }
+            })
     }
 
     deinit {
@@ -148,6 +170,7 @@ public actor DaemonConnection {
             throw XPCTransportError.connectionFailed(String(describing: error))
         }
         current = session
+        let handler = openingReply
         opened = opening.map { make in
             let opening = make()
             return Task {
@@ -155,7 +178,7 @@ public actor DaemonConnection {
                 switch reply {
                 case .failure(let error): throw error
                 case .rejected(let reason): throw XPCTransportError.rejected(reason)
-                default: break
+                default: handler?(reply)
                 }
             }
         }
@@ -227,6 +250,18 @@ public actor DaemonConnection {
         default:
             return Response(reply: reply, attachment: attachment)
         }
+    }
+
+    // Opens the session now, for its opening's reply.
+    public func open() async throws {
+        try await retrying(repeatable: true) { _ in }
+    }
+
+    // Ends the session now; a later message opens a new one.
+    public func close() {
+        current?.cancel(reason: "The connection was closed.")
+        current = nil
+        opened = nil
     }
 
     // A request of the bootstrap, which any build of osmatesd reads.

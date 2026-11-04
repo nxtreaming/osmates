@@ -115,6 +115,24 @@ extension EgressRecord: SchemaDescribed {
     }
 }
 
+// `<pid>@<start>` or `remote:<id>` (ADR-0150).
+extension AgentSessionID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: AgentSessionID {
+        .process(MachineOwner(processIdentifier: 1, startedAt: Date(timeIntervalSince1970: 0)))
+    }
+}
+
+extension RemoteSessionID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: RemoteSessionID { known(RemoteSessionID(String(repeating: "0", count: 32))) }
+}
+
+extension RemoteTokenID: SchemaDescribed {
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: RemoteTokenID { known(RemoteTokenID("tok-000000000000")) }
+}
+
 // `localhost` or an address.
 extension ForwardTarget: SchemaDescribed {
     public static func schema(in types: TypeSchema) -> JSONSchema { .string }

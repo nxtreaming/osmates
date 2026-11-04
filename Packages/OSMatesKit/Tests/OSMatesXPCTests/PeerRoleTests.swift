@@ -272,7 +272,8 @@ import Testing
         #expect(control.performers == [agent.input.caller, person.input.caller])
         #expect(control.inputOrigins == [.agent, .person])
         #expect(control.performedFrames == [frame, frame])
-        #expect(try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500))
+        #expect(
+            try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500).map { .process($0) })
 
         await agent.input.ended()
         #expect(control.endedCallers == [agent.input.caller])
@@ -354,16 +355,29 @@ import Testing
         #expect(asked.withLock { $0 } == 1)
     }
 
-    // ADR-0093 point 4: Remote's service is there before its helper serves anything, takes only the helper's signature
-    // and answers every request of this build with remoteUnavailable; the trail records each as a request its caller
-    // may not send, by `remote` (ADR-0098 point 2).
-    @Test func remoteRefusesEverythingUntilTheHelperShips() async throws {
+    // ADR-0150 point 3, ADR-0098 point 2.
+    @Test func remoteTakesOnlyTheHelpersOwnRequests() async throws {
         #expect(PeerRole.remote.machServiceName == "com.osmates.OSMates.Daemon.remote")
         #expect(PeerRole.remote.signingIdentifier == "com.osmates.OSMates.Remote")
         #expect(DaemonCaller(.remote) == .remote && peer(.remote).caller == .remote)
-        let everything = DaemonRequestAuditTests.everything + [.startAtLogin]
-        for request in everything {
-            #expect(!request.allowedCallers.contains(.remote), "\(request)")
+        let helpers: [DaemonRequest] = [
+            .remoteHello, .remoteHelperState(after: nil, wait: .zero), .endRemoteSession(RemoteSessionID()),
+            .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
+            .openRemoteAgentSession(RemoteAgentHello(token: RemoteTokenDigest(of: "osm_x"), era: .modern, address: "")),
+        ]
+        for request in helpers {
+            #expect(request.allowedCallers == [.remote], "\(request)")
+        }
+        let everything = (DaemonRequestAuditTests.everything + [.startAtLogin]).filter {
+            !$0.allowedCallers.contains(.remote)
+        }
+        #expect(everything.count == DaemonRequestAuditTests.everything.count + 1 - helpers.count)
+        let persons: [DaemonRequest] = [
+            .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
+            .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
+        ]
+        for request in persons {
+            #expect(request.allowedCallers == [.app, .person], "\(request)")
         }
 
         let recorder = FakeAuditRecorder()
@@ -371,32 +385,21 @@ import Testing
         router.audit = recorder
         router.startAtLogin = { Issue.record("Remote's service started the login round.") }
         let remote = peer(.remote)
-        let refusal = ServiceError.remoteUnavailable("this build of OSMates does not run Remote's helper")
         for request in everything {
             let reply = await router.respond(to: .success((request, nil)), from: remote, isFirst: remote.receive()).0
-            #expect(Self.refusal(reply) == refusal, "\(request)")
+            #expect(
+                Self.refusal(reply) == .invalidInput("osmatesd does not take \(request.caseName) from the remote."),
+                "\(request)")
         }
         #expect(recorder.calls.map(\.call.op) == everything.map(\.auditSummary.op))
         #expect(recorder.calls.allSatisfy { $0.by == AuditActor(kind: .remote) && $0.tool == nil })
-        #expect(recorder.results.count == everything.count)
-        #expect(recorder.results.allSatisfy { $0.result == .failed && $0.error == "remoteUnavailable" })
-
-        let recorded = recorder.entries.count
-        let undecodable = await router.respond(
-            to: .failure(XPCTransportError.malformedMessage("not JSON")), from: remote, isFirst: false
-        ).0
-        #expect(Self.refusal(undecodable) == refusal)
-        #expect(recorder.entries.count == recorded, "nothing to record of what does not decode")
+        #expect(recorder.results.allSatisfy { $0.result == .failed && $0.error == "invalidInput" })
         #expect(remote.caller == .remote, "no agent's session opened")
         #expect(try await supervisor.library(includingSpace: false).machines.isEmpty)
 
-        router.audit = nil
-        let unrecorded = await router.respond(to: .success((.status, nil)), from: remote, isFirst: false).0
-        #expect(Self.refusal(unrecorded) == refusal, "the same answer from an osmatesd without a trail")
-        #expect(refusal.explanation.kind == .failed)
-        #expect(
-            refusal.explanation.problem.description
-                == "Remote is unavailable: this build of OSMates does not run Remote's helper.")
+        // An osmatesd composed without Remote says so to the helper.
+        let hello = await router.respond(to: .success((.remoteHello, nil)), from: peer(.remote), isFirst: true).0
+        #expect(Self.refusal(hello) == .remoteUnavailable("this osmatesd serves no Remote"))
     }
 
     // A job definition registered before the login job's or Remote's service lacks it, and osmatesd serves the other

@@ -1,0 +1,42 @@
+{
+  "$defs": {
+    "RemoteSettings": {
+      "properties": {
+        "local": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "local"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/status.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "connections": {
+      "type": "integer"
+    },
+    "helperRunning": {
+      "type": "boolean"
+    },
+    "settings": {
+      "$ref": "#/$defs/RemoteSettings"
+    },
+    "tokens": {
+      "type": "integer"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "connections",
+    "helperRunning",
+    "settings",
+    "tokens",
+    "url"
+  ],
+  "type": "object"
+}

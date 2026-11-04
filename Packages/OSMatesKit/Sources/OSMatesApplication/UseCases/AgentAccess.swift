@@ -24,7 +24,7 @@ public actor AgentAccess {
 
     // A question answered for one operation, which the session's next try of it uses up.
     private struct OneTime: Hashable {
-        var session: MachineOwner
+        var session: AgentSessionID
         var subject: ApprovalSubject
     }
 
@@ -48,8 +48,8 @@ public actor AgentAccess {
     private let timing: Timing
     private let now: @Sendable () -> Date
     private var loaded: PermissionBook?
-    private var sessions: [MachineOwner: AgentSession] = [:]
-    private var work: [MachineOwner: SessionWork] = [:]
+    private var sessions: [AgentSessionID: AgentSession] = [:]
+    private var work: [AgentSessionID: SessionWork] = [:]
     private let ended = Mutex<@Sendable (AgentSession) async -> Void>({ _ in })
     private var sessionGrants: [PermissionGrant] = []
     private var questions: [ApprovalID: ApprovalRequest] = [:]
@@ -124,25 +124,47 @@ public actor AgentAccess {
         let session: AgentSession
         switch hello.kind {
         case .mcp(let profile, let reportedName):
-            if let open = sessions[caller] { return (open, false) }
+            if let open = sessions[.process(caller)] { return (open, false) }
             let client = locator.locate(from: caller, reportedName: reportedName).client
-            session = AgentSession(process: caller, client: client, profile: profile, transport: .mcp, startedAt: now())
+            session = AgentSession(
+                id: .process(caller), client: client, profile: profile, transport: .mcp, startedAt: now())
         case .command:
             let (client, found) = locator.locate(from: caller)
-            guard let process = found, sessions[process].map({ $0.transport == .command }) ?? true else {
+            guard let process = found, sessions[.process(process)].map({ $0.transport == .command }) ?? true else {
                 throw ServiceError.notPermitted(
                     PermissionDenial(operation: "an agent's session", reason: .unidentifiedClient))
             }
-            if let open = sessions[process] { return (open, false) }
+            if let open = sessions[.process(process)] { return (open, false) }
             session = AgentSession(
-                process: process, client: client, profile: .full, transport: .command, startedAt: now())
+                id: .process(process), client: client, profile: .full, transport: .command, startedAt: now())
         }
         try change { $0.saw(session.client, at: now()) }
-        sessions[session.process] = session
-        processes.watch(session.process) { [weak self] in
-            Task { await self?.sessionEnded(session.process) }
+        sessions[session.id] = session
+        if let process = session.id.process {
+            processes.watch(process) { [weak self] in
+                Task { await self?.endSession(session.id) }
+            }
         }
         return (session, true)
+    }
+
+    // Ends when RemoteSessions says (ADR-0150 point 9).
+    public func openRemoteSession(
+        _ id: RemoteSessionID, token: RemoteToken, origin: RemoteOrigin, reportedName: String?
+    ) throws -> AgentSession {
+        if let open = sessions[.remote(id)] { return open }
+        var client = token.client
+        client.reportedName = reportedName.map(GuestText.printable)
+        let session = AgentSession(
+            id: .remote(id), client: client, profile: token.profile, transport: .http, startedAt: now(),
+            remote: origin)
+        try change { $0.saw(client, at: now()) }
+        sessions[session.id] = session
+        return session
+    }
+
+    public func session(_ id: AgentSessionID) -> AgentSession? {
+        sessions[id]
     }
 
     // The program above a command, found as for `osmates mcp` but for the audit trail only: nothing is saved and no
@@ -156,13 +178,14 @@ public actor AgentAccess {
         return (process, locator.client(of: process, reportedName: nil))
     }
 
-    private func sessionEnded(_ process: MachineOwner) async {
-        guard let session = sessions.removeValue(forKey: process) else { return }
-        work[process] = nil
-        sessionGrants.removeAll { $0.session == process }
-        oneTime = oneTime.filter { $0.session != process }
-        for (id, question) in questions where question.session == process && question.state == .pending {
-            answered(id, .expired)
+    // A process session ends with its process; a remote one when RemoteSessions ends it.
+    public func endSession(_ id: AgentSessionID) async {
+        guard let session = sessions.removeValue(forKey: id) else { return }
+        work[id] = nil
+        sessionGrants.removeAll { $0.session == id }
+        oneTime = oneTime.filter { $0.session != id }
+        for (question, asked) in questions where asked.session == id && asked.state == .pending {
+            answered(question, .expired)
         }
         let ended = ended.withLock { $0 }
         await ended(session)
@@ -172,32 +195,32 @@ public actor AgentAccess {
 
     // What a session that ended meanwhile started stays nobody's.
     public func started(_ process: String, on machine: VirtualMachineID, by session: AgentSession) {
-        guard sessions[session.process] != nil else { return }
-        work[session.process, default: SessionWork()].processes.insert("\(machine)/\(process)")
+        guard sessions[session.id] != nil else { return }
+        work[session.id, default: SessionWork()].processes.insert("\(machine)/\(process)")
     }
 
     public func owns(_ process: String, on machine: VirtualMachineID, by session: AgentSession) -> Bool {
-        work[session.process]?.processes.contains("\(machine)/\(process)") ?? false
+        work[session.id]?.processes.contains("\(machine)/\(process)") ?? false
     }
 
     public func started(_ job: JobID, by session: AgentSession) {
-        guard sessions[session.process] != nil else { return }
-        work[session.process, default: SessionWork()].jobs.insert(job)
+        guard sessions[session.id] != nil else { return }
+        work[session.id, default: SessionWork()].jobs.insert(job)
     }
 
     public func owns(_ job: JobID, by session: AgentSession) -> Bool {
-        work[session.process]?.jobs.contains(job) ?? false
+        work[session.id]?.jobs.contains(job) ?? false
     }
 
     public func received(read: String, on machine: VirtualMachineID, by session: AgentSession) {
-        guard sessions[session.process] != nil else { return }
-        var reads = work[session.process]?.reads[machine] ?? []
+        guard sessions[session.id] != nil else { return }
+        var reads = work[session.id]?.reads[machine] ?? []
         reads.append(read)
-        work[session.process, default: SessionWork()].reads[machine] = Array(reads.suffix(AccessibilityReadLimits.kept))
+        work[session.id, default: SessionWork()].reads[machine] = Array(reads.suffix(AccessibilityReadLimits.kept))
     }
 
     public func got(read: String, on machine: VirtualMachineID, by session: AgentSession) -> Bool {
-        work[session.process]?.reads[machine]?.contains(read) ?? false
+        work[session.id]?.reads[machine]?.contains(read) ?? false
     }
 
     // The narrower of the session's own profile and the one the person set for its client, read at each call
@@ -212,7 +235,7 @@ public actor AgentAccess {
     public func authorize(
         _ operation: AgentOperation, for session: AgentSession, on facts: MachineFacts?
     ) async throws {
-        guard sessions[session.process] != nil else {
+        guard sessions[session.id] != nil else {
             throw ServiceError.notPermitted(
                 PermissionDenial(operation: Self.describe(operation, facts), reason: .sessionEnded))
         }
@@ -308,7 +331,7 @@ public actor AgentAccess {
             copy.folder = folder(for: resolved, direction: copy.direction)
             subject = .copy(copy)
         }
-        let key = OneTime(session: session.process, subject: subject)
+        let key = OneTime(session: session.id, subject: subject)
         if oneTime.contains(key) {
             oneTime.remove(key)
             return nil
@@ -354,7 +377,7 @@ public actor AgentAccess {
         var isCreator = false
     }
 
-    private func grants(of client: String, session: MachineOwner?) throws -> [PermissionGrant] {
+    private func grants(of client: String, session: AgentSessionID?) throws -> [PermissionGrant] {
         try book().grants.filter { $0.clientKey == client }
             + sessionGrants.filter { $0.clientKey == client && (session == nil || $0.session == session) }
     }
@@ -367,12 +390,12 @@ public actor AgentAccess {
     private func heldScopes(
         of session: AgentSession, on target: PermissionTarget, facts: MachineFacts?
     ) async throws -> Held {
-        try await held(client: session.client.key, session: session.process, on: target, facts: facts, depth: 0)
+        try await held(client: session.client.key, session: session.id, on: target, facts: facts, depth: 0)
     }
 
     // `session` nil counts the grants of every session of the client.
     private func held(
-        client: String, session: MachineOwner?, on target: PermissionTarget, facts: MachineFacts?, depth: Int
+        client: String, session: AgentSessionID?, on target: PermissionTarget, facts: MachineFacts?, depth: Int
     ) async throws -> Held {
         let at = now()
         var held = Held()
@@ -400,7 +423,7 @@ public actor AgentAccess {
 
     // What making a machine gives its creator: on a clone what it holds on the origin, on an original every scope but
     // copies with the Mac and the network while it may create machines. Nil for another client.
-    private func implied(client: String, session: MachineOwner?, on facts: MachineFacts, depth: Int) async throws
+    private func implied(client: String, session: AgentSessionID?, on facts: MachineFacts, depth: Int) async throws
         -> (scopes: Set<AgentScope>, folders: [FolderAllowance])?
     {
         guard facts.creator == client else { return nil }
@@ -435,7 +458,7 @@ public actor AgentAccess {
     // Whether the session's client has the scope on the target now, without asking anyone; a session that ended has
     // nothing.
     public func holds(_ scope: AgentScope, on target: PermissionTarget, for session: AgentSession) async -> Bool {
-        guard sessions[session.process] != nil else { return false }
+        guard sessions[session.id] != nil else { return false }
         if case .machine(let id) = target, (try? waitsForConfirmation(client: session.client.key, machine: id)) == true
         {
             return false
@@ -450,7 +473,7 @@ public actor AgentAccess {
     private func ask(_ subject: ApprovalSubject, for session: AgentSession) async throws -> ApprovalTicket {
         expireQuestions()
         let at = now()
-        if let open = questions.values.first(where: { $0.session == session.process && Self.same($0.subject, subject) }
+        if let open = questions.values.first(where: { $0.session == session.id && Self.same($0.subject, subject) }
         ) {
             switch open.state {
             case .pending:
@@ -476,7 +499,7 @@ public actor AgentAccess {
         }
         lastSequence += 1
         let question = ApprovalRequest(
-            sequence: lastSequence, client: session.client, session: session.process, transport: session.transport,
+            sequence: lastSequence, client: session.client, session: session.id, transport: session.transport,
             subject: subject, createdAt: at)
         questions[question.id] = question
         if !isAppWaiting {
@@ -629,7 +652,7 @@ public actor AgentAccess {
         -> ApprovalOutcome
     {
         guard let first = questions[id] else { throw ServiceError.invalidInput("There is no question \(id).") }
-        guard first.session == session.process else {
+        guard first.session == session.id else {
             throw ServiceError.invalidInput("Question \(id) is another session's.")
         }
         let deadline = ContinuousClock.now + min(wait, .seconds(30))
@@ -885,7 +908,7 @@ public actor AgentAccess {
 
     // End Session and Undo: the holder's grants for this session go, and every client asks the person again before it
     // uses the machine, the creator too (ADR-0077 point 9).
-    public func sessionEnded(on machine: VirtualMachineID, holder: MachineOwner?, creator: String?) throws {
+    public func sessionEnded(on machine: VirtualMachineID, holder: AgentSessionID?, creator: String?) throws {
         sessionGrants.removeAll { $0.session == holder && $0.target == .machine(machine) }
         for index in sessionGrants.indices where sessionGrants[index].target == .machine(machine) {
             sessionGrants[index].needsConfirmation = true

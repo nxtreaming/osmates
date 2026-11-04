@@ -78,7 +78,7 @@ public struct AuditActor: Codable, Hashable, Sendable {
 
     public init(agent: AgentSession) {
         self.init(
-            kind: .agent, session: Self.session(agent.process), client: agent.client.name,
+            kind: .agent, session: agent.id.description, client: agent.client.name,
             clientKind: agent.client.kind.rawValue, organization: agent.client.organization)
     }
 
@@ -96,7 +96,7 @@ public struct AuditActor: Codable, Hashable, Sendable {
     }
 
     public static func session(_ process: MachineOwner) -> String {
-        "\(process.processIdentifier)@\(Int(process.startedAt.timeIntervalSince1970))"
+        AgentSessionID.process(process).description
     }
 
     // When a session's process started, from its name.

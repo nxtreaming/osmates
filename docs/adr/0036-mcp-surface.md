@@ -77,6 +77,9 @@
   on 2026-11-03: `vm_egress` narrows a machine's network access, in the operator and full profiles, for 41 tools;
   `vm_info` says the policy and path, `vm_logs` reads `egress` by name or id, `vm_create` takes `egress` and
   `vm_clone` a narrower `egress_mode`.
+  Point 8 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
+  2026-11-04: a session over HTTP has its token's profile; the tools, their text and outputs are the stdio server's, and
+  over HTTP `vm_create` from a file and `vm_import` are refused.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

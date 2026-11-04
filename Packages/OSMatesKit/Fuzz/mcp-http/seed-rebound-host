@@ -1,0 +1,5 @@
+POST /mcp
+Host: attacker.example:7330
+Origin: https://attacker.example
+
+{}

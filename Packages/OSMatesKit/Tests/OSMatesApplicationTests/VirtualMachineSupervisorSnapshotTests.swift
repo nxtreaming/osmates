@@ -443,7 +443,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await createMachine(in: supervisor)
         let mark = AgentSessionMark(
             clientKey: "k", clientName: "claude-code",
-            session: MachineOwner(processIdentifier: 4242, startedAt: .now), startedAt: .now)
+            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
         let session = try await supervisor.takeSnapshot(
             of: machine, origin: .agentSession(mark), includingMemory: false)
 
@@ -559,7 +559,8 @@ extension VirtualMachineSupervisorTests {
             let start = Date(timeIntervalSince1970: TimeInterval(1_000 + minute * 60))
             let mark = AgentSessionMark(
                 clientKey: "k", clientName: "claude-code",
-                session: MachineOwner(processIdentifier: Int32(100 + minute), startedAt: start), startedAt: start,
+                session: .process(MachineOwner(processIdentifier: Int32(100 + minute), startedAt: start)),
+                startedAt: start,
                 endedAt: start + 30)
             try await store.commitSnapshot(
                 SnapshotRecord(

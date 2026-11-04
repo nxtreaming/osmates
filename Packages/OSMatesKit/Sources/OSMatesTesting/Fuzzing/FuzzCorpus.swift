@@ -41,7 +41,7 @@ public enum FuzzCorpus {
             "efi-boot-check", "image-checksums", "user-data", "cast-writer", "diagnostics-text",
             "desktop-setup-console",
         ],
-        "MCPFuzzTests": ["guest-data", "mcp-messages"],
+        "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
         "EgressFuzzTests": ["egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests"],
         "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],
         "PresentationFuzzTests": ["app-links"],

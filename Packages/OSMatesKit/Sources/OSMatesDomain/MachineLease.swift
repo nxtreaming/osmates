@@ -1,15 +1,15 @@
 import Foundation
 
-// The agent session that drives a machine: one `osmates mcp` process of one client.
+// The agent session that drives a machine: one session of one client.
 public struct LeaseHolder: Codable, Hashable, Sendable {
-    public var session: MachineOwner
+    public var session: AgentSessionID
     public var clientKey: String
     // The client's names from its signature: claude-code, and “claude-code” by Anthropic PBC as the person sees it
     // everywhere.
     public var name: String
     public var displayName: String
 
-    public init(session: MachineOwner, clientKey: String, name: String, displayName: String) {
+    public init(session: AgentSessionID, clientKey: String, name: String, displayName: String) {
         self.session = session
         self.clientKey = clientKey
         self.name = name
@@ -18,7 +18,7 @@ public struct LeaseHolder: Codable, Hashable, Sendable {
 
     public init(_ session: AgentSession) {
         self.init(
-            session: session.process, clientKey: session.client.key, name: session.client.name,
+            session: session.id, clientKey: session.client.key, name: session.client.name,
             displayName: session.client.displayName)
     }
 }
@@ -203,7 +203,7 @@ public struct LeaseBook: Hashable, Sendable {
     }
 
     // The holder's own calls keep it alive; a paused lease waits for the person.
-    public mutating func renew(_ machine: VirtualMachineID, by session: MachineOwner, at now: Date) {
+    public mutating func renew(_ machine: VirtualMachineID, by session: AgentSessionID, at now: Date) {
         guard var lease = leases[machine], lease.holder.session == session, !lease.hasExpired(at: now),
             !lease.isPaused
         else { return }
@@ -211,7 +211,7 @@ public struct LeaseBook: Hashable, Sendable {
         leases[machine] = lease
     }
 
-    public mutating func release(_ machine: VirtualMachineID, by session: MachineOwner) throws(LeaseError)
+    public mutating func release(_ machine: VirtualMachineID, by session: AgentSessionID) throws(LeaseError)
         -> MachineLease
     {
         guard leases[machine]?.holder.session == session, let lease = remove(machine, because: .released) else {
@@ -250,7 +250,7 @@ public struct LeaseBook: Hashable, Sendable {
         return expired
     }
 
-    public mutating func sessionEnded(_ session: MachineOwner) -> [MachineLease] {
+    public mutating func sessionEnded(_ session: AgentSessionID) -> [MachineLease] {
         let ended = leases.values.filter { $0.holder.session == session }
         for lease in ended {
             _ = remove(lease.machine, because: .sessionEnded)

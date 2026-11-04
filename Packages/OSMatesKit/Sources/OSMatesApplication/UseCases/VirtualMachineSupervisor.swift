@@ -276,7 +276,9 @@ public actor VirtualMachineSupervisor {
     private var leases = LeaseBook()
     private var leaseWatch: Task<Void, Never>?
     // The sessions whose process is watched, with the machines they took a snapshot of.
-    private var sessionMachines: [MachineOwner: Set<VirtualMachineID>] = [:]
+    private var sessionMachines: [AgentSessionID: Set<VirtualMachineID>] = [:]
+    private var keepRemote: (@Sendable (RemoteSessionID, String) async -> Void)?
+    private var foundRemote: [(RemoteSessionID, String)] = []
     // A lease whose session snapshot is being taken, which the session's other calls wait for.
     private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
     // The last lease message queued for each machine's worker, which the next one waits for (ADR-0074 point 15).
@@ -5258,12 +5260,12 @@ extension VirtualMachineSupervisor {
         return true
     }
 
-    public func renewControl(of id: VirtualMachineID, by session: MachineOwner) {
+    public func renewControl(of id: VirtualMachineID, by session: AgentSessionID) {
         expireLeases()
         leases.renew(id, by: session, at: .now)
     }
 
-    public func releaseControl(of id: VirtualMachineID, by session: MachineOwner) async throws {
+    public func releaseControl(of id: VirtualMachineID, by session: AgentSessionID) async throws {
         expireLeases()
         let lease: MachineLease
         do {
@@ -5398,15 +5400,24 @@ extension VirtualMachineSupervisor {
 
     // MARK: Sessions
 
-    private func watchSession(_ session: MachineOwner) {
+    // A process's session ends with it; a remote one when osmatesd ends it (ADR-0150 point 9).
+    private func watchSession(_ session: AgentSessionID) {
         guard sessionMachines[session] == nil else { return }
         sessionMachines[session] = []
-        processes.watch(session) { [weak self] in
+        guard let process = session.process else { return }
+        processes.watch(process) { [weak self] in
             Task { await self?.sessionExited(session) }
         }
     }
 
-    private func sessionExited(_ session: MachineOwner) async {
+    // An agent's session that ended without a process exiting: its leases end with it.
+    public func agentSessionEnded(_ session: AgentSessionID) async {
+        guard sessionMachines[session] != nil || leases.leases.values.contains(where: { $0.holder.session == session })
+        else { return }
+        await sessionExited(session)
+    }
+
+    private func sessionExited(_ session: AgentSessionID) async {
         for lease in leases.sessionEnded(session) {
             append(
                 .controlEnded(holder: lease.holder.displayName, reason: .sessionEnded), for: lease.machine,
@@ -5416,7 +5427,7 @@ extension VirtualMachineSupervisor {
         await markSessionEnded(session, on: sessionMachines.removeValue(forKey: session) ?? [])
     }
 
-    private func markSessionEnded(_ session: MachineOwner, on machines: Set<VirtualMachineID>) async {
+    private func markSessionEnded(_ session: AgentSessionID, on machines: Set<VirtualMachineID>) async {
         let now = Date.now
         for machine in (try? await library.machines()) ?? [] where machines.contains(machine.id) {
             let turn = Turn(machine: machine.id, kind: .manifests)
@@ -5436,12 +5447,37 @@ extension VirtualMachineSupervisor {
         }
     }
 
+    // A remote holder from the osmatesd before waits 2 minutes for the next helper (ADR-0150 point 9).
+    private func isAlive(_ session: AgentSessionID, clientKey: String) -> Bool {
+        switch session {
+        case .process(let process):
+            return processes.owner(process.processIdentifier) == process
+        case .remote(let id):
+            if let keepRemote {
+                Task { await keepRemote(id, clientKey) }
+            } else {
+                foundRemote.append((id, clientKey))
+            }
+            return true
+        }
+    }
+
+    // Remote's sessions, which learn of the remote holders a restarted osmatesd found, those found before it came too.
+    public func keepRemoteSessions(with keep: @escaping @Sendable (RemoteSessionID, String) async -> Void) async {
+        keepRemote = keep
+        let found = foundRemote
+        foundRemote = []
+        for (id, clientKey) in found {
+            await keep(id, clientKey)
+        }
+    }
+
     // A restarted osmatesd ends the sessions whose process is gone, and watches the others (ADR-0010).
     private func endSessionsWithoutProcess(in machines: [MachineConfiguration]) async {
         for machine in machines {
             for snapshot in (try? await library.snapshots(of: machine)) ?? [] {
                 guard let mark = snapshot.session, mark.isLive else { continue }
-                if processes.owner(mark.session.processIdentifier) == mark.session {
+                if isAlive(mark.session, clientKey: mark.clientKey) {
                     watchSession(mark.session)
                     sessionMachines[mark.session, default: []].insert(machine.id)
                 } else {
@@ -5458,8 +5494,8 @@ extension VirtualMachineSupervisor {
             keptForThePerson.insert(assignment.spec.id)
         }
         guard let lease = assignment.control else { return }
-        let alive = processes.owner(lease.holder.session.processIdentifier) == lease.holder.session
-        guard leases.adopt(lease, holderAlive: alive) else { return }
+        guard leases.adopt(lease, holderAlive: isAlive(lease.holder.session, clientKey: lease.holder.clientKey))
+        else { return }
         watchSession(lease.holder.session)
         startLeaseWatch()
     }

@@ -143,7 +143,7 @@ extension VirtualMachineSupervisorWorkspaceTests {
         let machine = try await sandbox(display: DisplaySpec(width: 1024, height: 768))
         processes.run(500)
         let holder = LeaseHolder(
-            session: MachineOwner(processIdentifier: 500, startedAt: FakeProcessMonitor.defaultStart),
+            session: .process(MachineOwner(processIdentifier: 500, startedAt: FakeProcessMonitor.defaultStart)),
             clientKey: "claude", name: "claude", displayName: "“claude”")
         _ = try await supervisor.takeControl(of: machine.id, for: holder, takingSnapshot: false)
         try await supervisor.record(.personTookControl, for: machine.id)

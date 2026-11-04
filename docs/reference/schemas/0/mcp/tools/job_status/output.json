@@ -1,5 +1,8 @@
 {
   "$defs": {
+    "AgentSessionID": {
+      "type": "string"
+    },
     "AgentSessionMark": {
       "properties": {
         "clientKey": {
@@ -13,7 +16,7 @@
           "type": "string"
         },
         "session": {
-          "$ref": "#/$defs/MachineOwner"
+          "$ref": "#/$defs/AgentSessionID"
         },
         "startedAt": {
           "format": "date-time",

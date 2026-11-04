@@ -24,7 +24,8 @@ extension ServiceError: EncodedCases {
         case notPermitted, approvalPending, approvalRefused, approvalExpired, controlHeld, controlPausedByPerson
         case controlEnded, notThisSessionsProcess, notThisSessionsJob, invalidForward, forwardUnavailable
         case guestConnectFailed, noSuchGuestTunnel, workspaceRefused, noWorkspace, gitUnavailable, updatePending
-        case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, remoteUnavailable, macOSMachineLimit
+        case otherBuild, serviceUnreachable, machineInUse, auditUnavailable, remoteUnavailable, remoteTokenRefused
+        case macOSMachineLimit
         case installationMediaRefused
         case notTypeable, restoreImageRefused, volumeFilled, suspensionNotRestored, hardwareModelUnsupported
         case rosettaNotOnThisMachine, rosettaNeededBySavedMemory, importRefused, machineRequestRefused
@@ -143,6 +144,7 @@ extension ServiceError: EncodedCases {
         case .machineInUse: .machineInUse
         case .auditUnavailable: .auditUnavailable
         case .remoteUnavailable: .remoteUnavailable
+        case .remoteTokenRefused: .remoteTokenRefused
         case .macOSMachineLimit: .macOSMachineLimit
         case .installationMediaRefused: .installationMediaRefused
         case .notTypeable: .notTypeable

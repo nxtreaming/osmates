@@ -33,6 +33,9 @@
   Point 7 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
   what `osmatesd` holds for a session includes the ids of the element reads it got, in `AgentAccess` beside its
   processes and jobs, so every command of the session may compare with them.
+  Point 7 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
+  2026-11-04: what `osmatesd` holds of a session is keyed by its `AgentSessionID`, and a session of `osmates-remoted`
+  has transport `http`.
 - Date: 2026-11-02
 - Evidence: `AgentAccessTests` (`aCommandSessionIsTheClientsProcess`, `aCommandSessionEndsWithItsClient`,
   `anUnidentifiedCommandIsRefused`, `aHelloFromAnotherProgramIsRefused`, `anEndedSessionActsOnNothing`,

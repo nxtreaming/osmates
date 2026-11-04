@@ -67,6 +67,11 @@
   helper's signing identifier and the helper's LaunchAgent from the first release on, before the helper serves
   anything, so that Remote comes later without a change to it. With it, points 8 and 9: each registration of
   `osmatesd`'s LaunchAgent registers the helper's after the login job's, and the check registers it when it is missing.
+  Points 4 and 15 are amended by
+  [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04: the
+  bootstrap gains `remoteHandoff`, which `osmates-remoted` sends whatever `osmatesd`'s build when it drains, with each
+  session, its token, era and address, and an older client's `Mcp-Session-Id` and MCP handoff; a restarted `osmatesd`
+  keeps a remote holder's lease 2 minutes for the next helper.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and
@@ -102,6 +107,12 @@
   the `.remote` endpoint, a process signed as the helper gets `remoteUnavailable` there and one signed otherwise is
   refused, the app's and the command line's sessions go on, and the helper's LaunchAgent, registered with them, runs
   once, exits 0 and is not started again.
+  Points 4 and 15's amendment by ADR-0150 of 2026-11-04: `UpdateBootstrapTests.everyMessageMatchesTheFixture` with
+  `remoteHandoff`, and `PeerRoleTests.remoteTakesOnlyTheHelpersOwnRequests`, which replaces
+  `remoteRefusesEverythingUntilTheHelperShips`. The `.remote` endpoint now serves the helper's requests, so ADR-0150's
+  checks in its group run supersede the two above for the helper of part 0, `remoteUnavailable` there and a helper that
+  runs once: with Local off the helper started by its LaunchAgent exits 0 and is not started again, and with Local on
+  it stays running and serves an MCP client on 127.0.0.1:7330.
 
 ## Context
 

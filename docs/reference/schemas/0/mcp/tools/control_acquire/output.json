@@ -1,5 +1,8 @@
 {
   "$defs": {
+    "AgentSessionID": {
+      "type": "string"
+    },
     "LeaseHolder": {
       "properties": {
         "clientKey": {
@@ -12,7 +15,7 @@
           "type": "string"
         },
         "session": {
-          "$ref": "#/$defs/MachineOwner"
+          "$ref": "#/$defs/AgentSessionID"
         }
       },
       "required": [
@@ -20,22 +23,6 @@
         "displayName",
         "name",
         "session"
-      ],
-      "type": "object"
-    },
-    "MachineOwner": {
-      "properties": {
-        "processIdentifier": {
-          "type": "integer"
-        },
-        "startedAt": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "processIdentifier",
-        "startedAt"
       ],
       "type": "object"
     },

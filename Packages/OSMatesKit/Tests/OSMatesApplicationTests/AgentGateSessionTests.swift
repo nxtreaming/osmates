@@ -62,7 +62,7 @@ extension AgentGateTests {
         let clone = try await world.gate(session).cloneMachine(
             CloneRequest(source: "dev", name: "copy", isEphemeral: true, boundToSession: true))
 
-        #expect(clone.owner == session.process, "the client's process, not the command's")
+        #expect(clone.owner == session.id.process, "the client's process, not the command's")
         #expect(clone.isEphemeral)
     }
 

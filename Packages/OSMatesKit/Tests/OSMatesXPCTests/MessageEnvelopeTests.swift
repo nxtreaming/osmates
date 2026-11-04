@@ -251,7 +251,8 @@ import XPC
     @Test func roundTripsARecordingsVideo() throws {
         let file = URL(
             filePath: "/Users/dat/Library/Application Support/OSMates/Recordings/m/rec-0123456789ab/video-1.mp4")
-        let session = MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100))
+        let session = AgentSessionID.process(
+            MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100)))
         let limits = VideoLimits(maxBytes: 1 << 30)
         let start = try MessageEnvelope.decode(
             WorkerRequest.self,

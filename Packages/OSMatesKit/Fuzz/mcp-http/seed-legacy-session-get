@@ -1,0 +1,5 @@
+GET /mcp
+Host: 127.0.0.1:7330
+Accept: text/event-stream
+Mcp-Session-Id: 0123456789abcdef0123456789abcdef
+MCP-Protocol-Version: 2025-06-18

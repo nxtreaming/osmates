@@ -47,6 +47,7 @@ struct OSMatesApp: App {
     @AppStorage(MenuBarPreference.key) private var showsMenuBarExtra = false
     @State private var commandLine: CommandLineModel
     @State private var reports: ReportsModel
+    @State private var remote: RemoteSettingsModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -123,6 +124,7 @@ struct OSMatesApp: App {
         let switches = Self.reportSwitches()
         let reporter = Self.reporter(switches: switches, service: service)
         _reports = State(initialValue: ReportsModel(switches: switches, reporter: reporter))
+        _remote = State(initialValue: RemoteSettingsModel(service: service))
         // Its first round a minute after a launch with windows, then a round a day (ADR-0126 point 10).
         if !Self.runsCommand, let reporter {
             Task { await reporter.run() }
@@ -381,6 +383,7 @@ struct OSMatesApp: App {
                 .environment(Self.updater)
                 .environment(commandLine)
                 .environment(reports)
+                .environment(remote)
         }
     }
 }

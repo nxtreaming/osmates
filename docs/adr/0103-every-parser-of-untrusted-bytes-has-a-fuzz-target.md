@@ -87,6 +87,9 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: `egress-frames`, `egress-dns`, `egress-tls-hello` and `egress-http-requests`, in `EgressFuzzTests`,
   read what the worker's egress filter reads from the guest and the network.
+  Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
+  the fuzz target `mcp-http`, requests to `osmates-remoted`'s MCP endpoint through the screen, the bearer and the checks
+  of a POST, a GET and a DELETE. A request's Content-Length and an Accept quality take no sign, as point 9 says.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

@@ -11,7 +11,7 @@ extension VirtualMachineSupervisor: RecordingSource {
         currentLease(of: machine)
     }
 
-    public func startVideo(of id: VirtualMachineID, into file: URL, session: MachineOwner, limits: VideoLimits)
+    public func startVideo(of id: VirtualMachineID, into file: URL, session: AgentSessionID, limits: VideoLimits)
         async throws -> Bool
     {
         guard let control = videoWorker(of: id, running: true) else { return false }
@@ -21,7 +21,7 @@ extension VirtualMachineSupervisor: RecordingSource {
         return true
     }
 
-    public func stopVideo(of id: VirtualMachineID, session: MachineOwner) async -> VideoSummary? {
+    public func stopVideo(of id: VirtualMachineID, session: AgentSessionID) async -> VideoSummary? {
         guard let control = videoWorker(of: id, running: false) else { return nil }
         return try? await answeredVideo(by: id, call: "the end of the recording's video") {
             try await control.stopVideo(session: session)

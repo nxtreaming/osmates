@@ -41,6 +41,8 @@
   Point 6 is amended by [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md):
   a recording keeps the tree of a read in its mode, and none for a read with `since`, whose agent received changes, not
   a tree.
+  Point 1 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
+  2026-11-04: a recording belongs to an agent session, a process's or one of `osmates-remoted`'s.
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

@@ -211,7 +211,7 @@ extension IntegrationTests {
             #expect(try agent("click", name, "10", "10").worked)
             let held = try environment.info(of: name).control?.holder
             #expect(
-                held?.session.processIdentifier == getpid(),
+                held?.session.process?.processIdentifier == getpid(),
                 "the runner's session holds the lease: \(String(describing: held))")
             let waiting = try session.call("control_acquire", ["vm": name, "wait_seconds": 5])
             #expect((waiting["structuredContent"] as? [String: Any])?["error"] != nil, "\(waiting)")

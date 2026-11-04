@@ -46,7 +46,7 @@ public struct AgentGate: Sendable {
         if operation.needsControl {
             _ = try await supervisor.takeControl(of: id, for: holder, takingSnapshot: operation.kind != .delete)
         } else {
-            await supervisor.renewControl(of: id, by: session.process)
+            await supervisor.renewControl(of: id, by: session.id)
         }
     }
 
@@ -360,7 +360,12 @@ extension AgentGate: VirtualMachineService {
         }
         var request = request
         if request.boundToSession {
-            request.ownerProcess = session.process.processIdentifier
+            // A remote session has no process for the clone to end with.
+            guard let process = session.id.process else {
+                throw ServiceError.invalidInput(
+                    "A clone can't be bound to a session over HTTP yet; delete it when you're done with it.")
+            }
+            request.ownerProcess = process.processIdentifier
             request.boundToSession = false
         }
         request.creator = session.client.key
@@ -482,7 +487,7 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func releaseControl(of machine: String) async throws {
-        try await supervisor.releaseControl(of: try await lookUp(machine).id, by: session.process)
+        try await supervisor.releaseControl(of: try await lookUp(machine).id, by: session.id)
     }
 
     public func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {

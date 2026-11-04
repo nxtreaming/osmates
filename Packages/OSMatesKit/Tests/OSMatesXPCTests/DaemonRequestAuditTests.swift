@@ -78,6 +78,11 @@ import Testing
         .daemonLog(since: Date(timeIntervalSince1970: 0), limit: 1024),
         .notices(after: nil, wait: .zero, delivering: true), .handleNotice(.room, sequence: 1),
         .setMachineBackups(included: true), .startAtLogin,
+        .remoteHello, .remoteHelperState(after: nil, wait: .zero),
+        .endRemoteSession(RemoteSessionID()), .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
+        .openRemoteAgentSession(RemoteAgentHello(token: RemoteTokenDigest(of: "osm_x"), era: .modern, address: "")),
+        .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
+        .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
     ]
 
     static let guests: [GuestRequest] = [
@@ -102,7 +107,8 @@ import Testing
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
             .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
+            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
+            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -121,7 +127,9 @@ import Testing
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
             .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex, .daemonLog, .notices, .handleNotice:
+            .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
+            .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
+            .remoteConnections:
             .none
         }
     }
@@ -132,7 +140,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 82, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 93, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 

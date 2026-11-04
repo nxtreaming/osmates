@@ -172,6 +172,9 @@ import XPC
         let worker = try #require(Self.message("foreignWorker", "request"))
         #expect(BootstrapMessages.foreignWorker(from: worker) == Self.worker)
         #expect(BootstrapMessages.way(from: try #require(Self.message("end", "request"))) == .shutDown)
+        expect(BootstrapMessages.remoteHandoff(Self.handed, build: "aaaa1111"), is: "remoteHandoff", "request")
+        let handed = try #require(Self.message("remoteHandoff", "request"))
+        #expect(BootstrapMessages.remoteHandoff(from: handed) == Self.handed)
         let other = try #require(Self.message("otherBuild", "reply"))
         guard case ServiceError.otherBuild(let refusing) = BootstrapMessages.failure(of: other) else {
             Issue.record("otherBuild reads as \(BootstrapMessages.failure(of: other))")
@@ -179,6 +182,17 @@ import XPC
         }
         #expect(refusing == restarting)
     }
+
+    // A drain of osmates-remoted, which an osmatesd of any build reads (ADR-0150 point 9).
+    static let handed = [
+        RemoteDetachedSession(
+            id: RemoteSessionID("0123456789abcdef0123456789abcdef")!, token: RemoteTokenID("tok-0123456789ab")!,
+            era: .legacy, address: "127.0.0.1:52144", mcpSession: "fedcba9876543210fedcba9876543210",
+            handoff: Data(#"{"answered":[],"lines":[],"unread":""}"#.utf8)),
+        RemoteDetachedSession(
+            id: RemoteSessionID("00112233445566778899aabbccddeeff")!, token: RemoteTokenID("tok-0123456789ab")!,
+            era: .modern, address: "127.0.0.1:52150"),
+    ]
 
     @Test func theValuesMatchTheFixture() {
         let values = Self.section("values")

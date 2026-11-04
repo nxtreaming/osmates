@@ -1,5 +1,8 @@
 {
   "$defs": {
+    "AgentSessionID": {
+      "type": "string"
+    },
     "AgentSessionMark": {
       "properties": {
         "clientKey": {
@@ -13,7 +16,7 @@
           "type": "string"
         },
         "session": {
-          "$ref": "#/$defs/MachineOwner"
+          "$ref": "#/$defs/AgentSessionID"
         },
         "startedAt": {
           "format": "date-time",
@@ -192,22 +195,6 @@
         "cpuCount",
         "diskSize",
         "memorySize"
-      ],
-      "type": "object"
-    },
-    "MachineOwner": {
-      "properties": {
-        "processIdentifier": {
-          "type": "integer"
-        },
-        "startedAt": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "processIdentifier",
-        "startedAt"
       ],
       "type": "object"
     },

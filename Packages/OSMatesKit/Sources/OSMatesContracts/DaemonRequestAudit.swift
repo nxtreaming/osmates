@@ -21,7 +21,8 @@ extension DaemonRequest {
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
             .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
+            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
+            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -41,7 +42,9 @@ extension DaemonRequest {
             .approvals,
             .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
-            .daemonLog, .notices, .handleNotice:
+            .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
+            .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
+            .remoteConnections:
             .none
         }
     }
@@ -111,7 +114,9 @@ extension DaemonRequest {
             .jobOutput, .cancelJob, .listJobs,
             .openAgentSession, .machineAccess, .approvals, .answerApproval, .waitForApproval, .permissions,
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
-            .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile:
+            .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile, .remoteHello,
+            .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus,
+            .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections:
             nil
         }
     }
@@ -171,6 +176,13 @@ extension DaemonRequest {
             ]
         case .setClientProfile(let request):
             ["client": AuditValue(request.client), "profile": AuditValue(request.profile.rawValue)]
+        case .setRemoteSettings(let settings): ["local": AuditValue(settings.local)]
+        // Never the secret, which only the reply carries (ADR-0150 point 7).
+        case .createRemoteToken(let request):
+            ["name": AuditValue(request.name), "profile": AuditValue(request.profile.rawValue)].merging(
+                request.days.map { ["days": AuditValue($0)] } ?? [:]
+            ) { first, _ in first }
+        case .revokeRemoteToken(let name): ["token": AuditValue(name)]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -182,7 +194,8 @@ extension DaemonRequest {
             .machineAccess, .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
-            .handleNotice, .startAtLogin:
+            .handleNotice, .startAtLogin, .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken,
+            .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections:
             [:]
         }
     }
@@ -243,6 +256,7 @@ extension DaemonReply {
         case .verification(let verification): (.ok, ["verification": AuditValue(verification.status.rawValue)])
         case .lease(let lease): (.ok, lease.map { ["holder": AuditValue($0.holder.name)] } ?? [:])
         case .grant(let grant): (.ok, ["grant": AuditValue(grant.id.uuidString)])
+        case .remoteTokenCreated(let created): (.ok, ["token": AuditValue(created.token.id.rawValue)])
         case .count(let count): (.ok, ["count": AuditValue(count)])
         case .log(let text): (.ok, ["bytes": AuditValue(text.utf8.count)])
         case .stopped(let diff): (.ok, diff.map { ["workspaceDiff": AuditValue($0)] } ?? [:])

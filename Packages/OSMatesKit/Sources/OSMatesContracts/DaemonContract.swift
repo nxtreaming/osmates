@@ -186,6 +186,24 @@ public enum DaemonRequest: Codable, Sendable {
     // The login job's one request, answered once osmatesd took it (ADR-0123 point 6).
     case startAtLogin
 
+    // osmates-remoted's own session: its start, the state it follows, and the sessions it ends (ADR-0150 point 3).
+    case remoteHello
+    case remoteHelperState(after: UInt64?, wait: Duration)
+    case endRemoteSession(RemoteSessionID)
+    // Whether osmatesd still takes a token whose session is gone (ADR-0150 point 7).
+    case checkRemoteToken(RemoteTokenDigest)
+    // The first message of each session osmates-remoted opens for an agent's session (ADR-0150 point 8).
+    case openRemoteAgentSession(RemoteAgentHello)
+
+    // Remote for the person: settings, tokens and the sessions of remote clients (ADR-0150).
+    case remoteStatus
+    case setRemoteSettings(RemoteSettings)
+    case remoteTokens
+    case createRemoteToken(RemoteTokenRequest)
+    // By id or name.
+    case revokeRemoteToken(String)
+    case remoteConnections
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -193,7 +211,8 @@ public enum DaemonRequest: Codable, Sendable {
             .latestRestoreImage, .library, .thumbnail, .offeredChecksum, .storageEstimate, .listSnapshots,
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex, .daemonLog, .notices, .handleNotice:
+            .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
+            .remoteStatus, .remoteTokens, .remoteConnections:
             true
         default:
             false
@@ -209,6 +228,11 @@ public enum DaemonRequest: Codable, Sendable {
             [.app]
         case .startAtLogin:
             [.login]
+        case .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession:
+            [.remote]
+        case .remoteStatus, .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
+            .remoteConnections:
+            [.app, .person]
         case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups:
@@ -297,6 +321,12 @@ public enum DaemonReply: Codable, Sendable {
     case recordings([RecordingSummary])
     case recordingIndex(RecordingIndexPage)
     case notices(NoticePage)
+    case remoteHelper(RemoteHelperState)
+    case remoteAgentSession(RemoteAgentSession)
+    case remoteStatus(RemoteStatus)
+    case remoteTokens([RemoteToken])
+    case remoteTokenCreated(RemoteTokenCreated)
+    case remoteConnections([RemoteConnection])
     case done
     case failure(ServiceError)
     case rejected(String)
@@ -328,8 +358,8 @@ public enum WorkerRequest: Codable, Sendable {
     case clipboardStatus
     case soundStatus
     // A recording's video, into the file osmatesd names (ADR-0101 point 13).
-    case startVideo(into: URL, session: MachineOwner, limits: VideoLimits)
-    case stopVideo(session: MachineOwner)
+    case startVideo(into: URL, session: AgentSessionID, limits: VideoLimits)
+    case stopVideo(session: AgentSessionID)
     case shares
     case activity
     case memory

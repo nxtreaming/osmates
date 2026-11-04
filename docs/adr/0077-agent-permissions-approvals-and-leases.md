@@ -108,6 +108,12 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: the operation kind `egress`, scope `network`, under the session's lease; an edit that widens a
   machine's network access, and a restart, are the person's.
+  Points 1, 2 and 9 and the amendment for RL-18's part 0 are amended by
+  [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04: the
+  `.remote` service serves `osmates-remoted`'s own requests and the agent sessions it opens; a session is an
+  `AgentSessionID`, a process or a remote session, whose client is the token it opened with, kind `remote`; its grants,
+  questions and leases end with it, after 30 minutes without a request, at its token's revocation or 2 minutes without a
+  helper.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

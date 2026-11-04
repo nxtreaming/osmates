@@ -238,9 +238,9 @@ public actor VirtualMachineRunner {
     // The microphone's state the events last recorded (ADR-0099).
     var lastMicrophone: MicrophoneState?
     // Recordings' videos by their session, and what each that ended before osmatesd asked left (ADR-0101 point 13).
-    var videos: [MachineOwner: RunnerVideo] = [:]
-    var endedVideos: [MachineOwner: Task<VideoSummary, Never>] = [:]
-    var videoStarts: [MachineOwner: Task<Void, any Error>] = [:]
+    var videos: [AgentSessionID: RunnerVideo] = [:]
+    var endedVideos: [AgentSessionID: Task<VideoSummary, Never>] = [:]
+    var videoStarts: [AgentSessionID: Task<Void, any Error>] = [:]
     var videoRoomWatch: Task<Void, Never>?
     // What the guest sees of the machine's shares (ADR-0043).
     var shareStatuses: [ShareStatus] = []

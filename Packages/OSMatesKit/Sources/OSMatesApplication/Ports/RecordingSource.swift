@@ -11,8 +11,8 @@ public protocol RecordingSource: Sendable {
     func waitForDisplay(of id: VirtualMachineID, until condition: DisplayCondition, timeout: Duration) async throws
         -> DisplayWait
     // False on a machine that does not run; throws when its worker cannot record it (ADR-0101 point 13).
-    func startVideo(of id: VirtualMachineID, into file: URL, session: MachineOwner, limits: VideoLimits) async throws
+    func startVideo(of id: VirtualMachineID, into file: URL, session: AgentSessionID, limits: VideoLimits) async throws
         -> Bool
     // Nil once the machine's worker is gone, or it has no video of the session.
-    func stopVideo(of id: VirtualMachineID, session: MachineOwner) async -> VideoSummary?
+    func stopVideo(of id: VirtualMachineID, session: AgentSessionID) async -> VideoSummary?
 }

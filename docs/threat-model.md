@@ -40,7 +40,7 @@ document against the fuzz corpus.
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, and at each login | hardened runtime; no App Sandbox yet | none: it exits as it starts until Remote serves something ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 4) | nothing | the person's account |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local is on | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` (`docs/spikes/probes/rl18-local`) | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account and the requests of every token's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -268,6 +268,36 @@ document against the fuzz corpus.
   client, with a session for each command
   ([ADR-0143](adr/0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md)).
 
+### Local programs to `osmates-remoted` over HTTP
+
+- What crosses: HTTP/1.1 requests to 127.0.0.1:7330 while the person has Local on: a request line, header fields and a
+  body of up to 16 MiB; MCP's `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` and `Mcp-Session-Id`; a bearer token;
+  JSON-RPC messages, which then cross as for `osmates mcp` ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)).
+- Entry points: `OSMatesRemote/RemoteHTTPServer.swift` over NIOHTTP1's decoder and llhttp,
+  `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` and `OSMatesMCP/MCPHTTPSession.swift`;
+  then `MCPServer` and the toolbox as for stdio.
+- Process: `osmates-remoted`, then `osmatesd` over one XPC session per agent session, whose hello carries the token's
+  SHA-256, never the token.
+- A crash costs the sessions of its clients; `osmatesd` keeps them 2 minutes and launchd starts the helper again.
+- Code execution runs as the person, outside App Sandbox, with the requests of every token's sessions until they end.
+- Controls: the listener binds 127.0.0.1 alone, so machines and other computers can't connect, and no Local Network
+  access is used; `[::1]` waits for SF-12, since the guest of a machine whose network access is open reaches it today.
+  Host must be `127.0.0.1:7330` or `localhost:7330`, else 421, which stops a page that rebound a name to 127.0.0.1; an Origin other than the two
+  loopback origins is 403. Every request carries a token: `osm_` and 256 random bits, shown once, kept by `osmatesd`
+  as SHA-256 in a 0600 file of its protected folder, compared in constant time, revocable and, if the person chose,
+  expiring; one `osmatesd` doesn't know gets 401, and tokens no session holds reach `osmatesd` at most 20 times a
+  second. At a token's revocation or expiry `osmatesd` ends its sessions with their grants and leases, also one it was
+  opening meanwhile, and the helper answers the next request 401. A token's sessions are agent sessions held to its
+  profile, the person's grants, questions and leases
+  ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) point 8). An older
+  client's `Mcp-Session-Id` is 128 random bits and found only with its token. A head is checked, Host, Origin and a
+  bearer token's form included, before any of its body is read, and a Content-Length or an Accept quality with a sign
+  is none; 256 connections, 16 MiB a body, the body within 30 seconds of its head and a connection waiting for a
+  request closed after 120 seconds, so a request that stalls holds no connection. The helper opens no file of the Mac
+  for a client.
+- Left: any process of the person's user can connect, as it can run `osmates mcp`; without a token it gets nothing,
+  and a token it read from the client's settings is the client. A fault in the helper gives what it holds unsandboxed.
+
 ### Other local users and processes
 
 - What crosses: `osmates://` links any app may open, files any app may hand the app, files dropped on it, connections
@@ -279,13 +309,11 @@ document against the fuzz corpus.
   input, `startAtLogin`, that only that service may send; each of them already runs as the person and could run the
   command line, so the service gives them nothing new
   ([ADR-0123](adr/0123-a-machine-can-start-when-the-person-logs-in.md) point 6). Remote's service,
-  `com.osmates.OSMates.Daemon.remote`, takes only `com.osmates.OSMates.Remote` and answers every request of its build
-  with `remoteUnavailable`, which the trail records. Until Remote serves something, a process signed as the helper
-  reaches only what the bootstrap gives any OSMates program: the `identity` and `plan` reads, and the `otherBuild`
-  answer to a message of another build
-  ([ADR-0093](adr/0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) points 3 and 4). The
-  helper's own Mach service, `com.osmates.OSMates.Remote`, is advertised in the person's session, and a lookup by any
-  process there only starts the helper, which exits 0 at once.
+  `com.osmates.OSMates.Daemon.remote`, takes only `com.osmates.OSMates.Remote`: the helper's own requests, the agent
+  sessions it opens with a token's digest, which `osmatesd` checks, and its drain through the bootstrap's
+  `remoteHandoff`; anything else is refused and recorded by `remote`. The helper's own Mach service,
+  `com.osmates.OSMates.Remote`, is advertised in the person's session; it takes only `osmatesd`'s signature, and a
+  lookup by another process only starts the helper, which exits 0 when nothing is on ([ADR-0150](adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)).
 - Entry points: `OSMatesContracts/AppLink.swift`, `OSMatesDomain/Approval.swift` (`ApprovalID.init?(url:)`),
   `OSMatesPresentation/UpdateModel.swift` (`UpdateModel.isLink`), `OSMatesPlatform/LoopbackListeners.swift`,
   `OSMatesDomain/CrashSummary.swift`, `OSMatesReports/FileReportOutbox.swift`; `LibraryView.open(_:)` and
@@ -440,6 +468,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | Checksum lists of downloads, and the digests the person or an MCP client gives | `OSMatesDomain/ImageChecksum.swift`, `GuestImage.swift` (`FileDigest.find`) | downloads, the person, an MCP client | `osmatesd`, `osmates`, `osmates mcp` | the download, or the command | `image-checksums` |
 | User-data, gzip among it | `OSMatesDomain/GuestUserData.swift` | the person, an MCP client | `osmates`, `osmates mcp` | the command, or the session | `user-data` |
 | An MCP client's lines: JSON-RPC requests and notifications, their ids and cancellations, tool calls and their arguments | `OSMatesMCP/StdioTransport.swift`, `JSONRPC.swift`, `MCPServer.swift`, `MachineTools.swift`, `GuestTools.swift`, `ScreenTools.swift`, `ElementTools.swift`, `AccessTools.swift` | an MCP client | `osmates mcp` | that agent's session; a line is read whole, at the client's own cost | `mcp-messages` |
+| An MCP request over HTTP: Host, Origin, the bearer token, MCP's mirrored headers and their `=?base64?` names, the Mcp-Session-Id and the body against them, after NIOHTTP1's decoder | `OSMatesMCP/StreamableHTTPExchange.swift`, `OSMatesMCP/MCPEndpoint.swift` | a program of the person's user on loopback | `osmates-remoted` | the helper's sessions, which `osmatesd` keeps 2 minutes | `mcp-http` |
 | `osmates://` links: a question's, the update's and a machine window's | `OSMatesDomain/Approval.swift`, `OSMatesPresentation/UpdateModel.swift`, `OSMatesContracts/AppLink.swift`, through `LibraryView.open(_:)` | any local app | `OSMates.app` | its windows | `app-links` |
 | The host's frames to the agent | `osmates-agent/src/protocol.rs` (`read_message`, `read_message_within`) | the host, or whatever holds the channel | the agent | its requests in flight | `agent_frame` |
 | The session helper's wire: frames, calls and their bytes, answers | `osmates-agent/src/helper_wire.rs` | the session helper, and the agent's answers to it | the agent, the helper | that session's requests | `agent_helper_wire` |

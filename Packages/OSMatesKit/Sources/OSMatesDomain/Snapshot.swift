@@ -281,11 +281,11 @@ extension Array where Element == SnapshotRecord {
 public struct AgentSessionMark: Codable, Hashable, Sendable {
     public var clientKey: String
     public var clientName: String
-    public var session: MachineOwner
+    public var session: AgentSessionID
     public var startedAt: Date
     public var endedAt: Date?
 
-    public init(clientKey: String, clientName: String, session: MachineOwner, startedAt: Date, endedAt: Date? = nil) {
+    public init(clientKey: String, clientName: String, session: AgentSessionID, startedAt: Date, endedAt: Date? = nil) {
         self.clientKey = clientKey
         self.clientName = clientName
         self.session = session

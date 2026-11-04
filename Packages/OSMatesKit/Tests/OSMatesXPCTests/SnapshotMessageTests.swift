@@ -67,7 +67,7 @@ import Testing
             origin: .agentSession(
                 AgentSessionMark(
                     clientKey: "k", clientName: "claude-code",
-                    session: MachineOwner(processIdentifier: 1, startedAt: .now), startedAt: .now)),
+                    session: .process(MachineOwner(processIdentifier: 1, startedAt: .now)), startedAt: .now)),
             hardware: Self.hardware)
         let details = [
             SnapshotDetails(record: record, reclaimableBytes: 1 << 20, savedStateBytes: nil, hasScreen: true)

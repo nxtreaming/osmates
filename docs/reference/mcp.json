@@ -123,6 +123,9 @@
       "name": "control_acquire",
       "outputSchema": {
         "$defs": {
+          "AgentSessionID": {
+            "type": "string"
+          },
           "LeaseHolder": {
             "properties": {
               "clientKey": {
@@ -135,7 +138,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               }
             },
             "required": [
@@ -143,22 +146,6 @@
               "displayName",
               "name",
               "session"
-            ],
-            "type": "object"
-          },
-          "MachineOwner": {
-            "properties": {
-              "processIdentifier": {
-                "type": "integer"
-              },
-              "startedAt": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "processIdentifier",
-              "startedAt"
             ],
             "type": "object"
           },
@@ -1132,6 +1119,9 @@
       "name": "job_status",
       "outputSchema": {
         "$defs": {
+          "AgentSessionID": {
+            "type": "string"
+          },
           "AgentSessionMark": {
             "properties": {
               "clientKey": {
@@ -1145,7 +1135,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               },
               "startedAt": {
                 "format": "date-time",
@@ -14019,6 +14009,9 @@
             ],
             "type": "string"
           },
+          "AgentSessionID": {
+            "type": "string"
+          },
           "AgentSessionMark": {
             "properties": {
               "clientKey": {
@@ -14032,7 +14025,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               },
               "startedAt": {
                 "format": "date-time",
@@ -14999,7 +14992,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               }
             },
             "required": [
@@ -21070,6 +21063,9 @@
       "name": "vm_revert",
       "outputSchema": {
         "$defs": {
+          "AgentSessionID": {
+            "type": "string"
+          },
           "AgentSessionMark": {
             "properties": {
               "clientKey": {
@@ -21083,7 +21079,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               },
               "startedAt": {
                 "format": "date-time",
@@ -21262,22 +21258,6 @@
               "cpuCount",
               "diskSize",
               "memorySize"
-            ],
-            "type": "object"
-          },
-          "MachineOwner": {
-            "properties": {
-              "processIdentifier": {
-                "type": "integer"
-              },
-              "startedAt": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "processIdentifier",
-              "startedAt"
             ],
             "type": "object"
           },
@@ -23149,6 +23129,9 @@
       "name": "vm_snapshot",
       "outputSchema": {
         "$defs": {
+          "AgentSessionID": {
+            "type": "string"
+          },
           "AgentSessionMark": {
             "properties": {
               "clientKey": {
@@ -23162,7 +23145,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               },
               "startedAt": {
                 "format": "date-time",
@@ -23259,22 +23242,6 @@
               "cpuCount",
               "diskSize",
               "memorySize"
-            ],
-            "type": "object"
-          },
-          "MachineOwner": {
-            "properties": {
-              "processIdentifier": {
-                "type": "integer"
-              },
-              "startedAt": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "processIdentifier",
-              "startedAt"
             ],
             "type": "object"
           },
@@ -23712,6 +23679,9 @@
       "name": "vm_snapshots",
       "outputSchema": {
         "$defs": {
+          "AgentSessionID": {
+            "type": "string"
+          },
           "AgentSessionMark": {
             "properties": {
               "clientKey": {
@@ -23725,7 +23695,7 @@
                 "type": "string"
               },
               "session": {
-                "$ref": "#/$defs/MachineOwner"
+                "$ref": "#/$defs/AgentSessionID"
               },
               "startedAt": {
                 "format": "date-time",
@@ -23822,22 +23792,6 @@
               "cpuCount",
               "diskSize",
               "memorySize"
-            ],
-            "type": "object"
-          },
-          "MachineOwner": {
-            "properties": {
-              "processIdentifier": {
-                "type": "integer"
-              },
-              "startedAt": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "processIdentifier",
-              "startedAt"
             ],
             "type": "object"
           },

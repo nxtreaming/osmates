@@ -1,0 +1,20 @@
+{
+  "name": "SwiftNIO",
+  "supplier": "Organization: Apple Inc.",
+  "version": {"packageResolved": "swift-nio"},
+  "homepage": "https://github.com/apple/swift-nio",
+  "source": {
+    "url": "https://github.com/apple/swift-nio"
+  },
+  "files": {
+    "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE.txt": "d25ed2452b3476c342082d11e4e8bf5459174d2836124f842b499850bcebc50e",
+    "LICENSE-llhttp.txt": "ebca854e0134cd256d673627c20499f42577eb74bacf08b9f25b626a73c91277"
+  },
+  "purl": "pkg:swift/github.com/apple/swift-nio",
+  "license": "Apache-2.0 AND MIT",
+  "licenseComments": "NIOHTTP1 links llhttp, under MIT; the rest of what osmates-remoted links is Apache-2.0.",
+  "copyright": "Copyright 2017, 2018 The SwiftNIO Project; llhttp Copyright Fedor Indutny, 2018",
+  "notices": ["LICENSE.txt", "NOTICE.txt", "LICENSE-llhttp.txt"],
+  "usage": ["linkedIntoOSMates"]
+}

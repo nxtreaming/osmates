@@ -47,6 +47,31 @@ public final class DaemonListener: Sendable {
     // Takes the login job's request and returns before the machines start (ADR-0123 point 6).
     public typealias LoginStart = @Sendable () async -> Void
 
+    // One XPC session per agent session; `detached` runs when it ends (ADR-0150).
+    public struct Remote: Sendable {
+        public typealias Opener =
+            @Sendable (RemoteAgentHello) async throws -> (
+                services: Services, session: RemoteAgentSession, detached: @Sendable () async -> Void
+            )
+
+        public var service: any RemoteService
+        public var helper: any RemoteHelperService
+        public var open: Opener
+        public var helperConnected: @Sendable () async -> Void
+        public var helperEnded: @Sendable () async -> Void
+
+        public init(
+            service: any RemoteService, helper: any RemoteHelperService, open: @escaping Opener,
+            helperConnected: @escaping @Sendable () async -> Void, helperEnded: @escaping @Sendable () async -> Void
+        ) {
+            self.service = service
+            self.helper = helper
+            self.open = open
+            self.helperConnected = helperConnected
+            self.helperEnded = helperEnded
+        }
+    }
+
     private let restart: Restart
     // Why a service is not served, when osmatesd runs under a job definition from before it (ADR-0123 point 6).
     public let unserved: [PeerRole: String]
@@ -68,6 +93,7 @@ public final class DaemonListener: Sendable {
         daemonLog: @escaping DaemonLogReader,
         commandLineClient: @escaping CommandLineClient,
         startAtLogin: LoginStart? = nil,
+        remote: Remote? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -76,7 +102,7 @@ public final class DaemonListener: Sendable {
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
-            daemonLog: daemonLog, startAtLogin: startAtLogin)
+            daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -92,7 +118,10 @@ public final class DaemonListener: Sendable {
                     },
                     cancellationHandler: { _ in
                         peer.end()
-                        Task { await peer.connectionEnded() }
+                        Task {
+                            await peer.connectionEnded()
+                            await peer.runEndings()
+                        }
                     }
                 )
                 peer.session.withLock { $0 = session }
@@ -177,6 +206,8 @@ final class Peer: Sendable {
     // found at its first recorded request (ADR-0098).
     private let calls = Mutex<(seen: Set<String>, order: [String])>(([], []))
     let commandLine = Mutex<AuditActor?>(nil)
+    // What runs once the XPC session ended: a remote session's detach, the helper's end (ADR-0150). Nil once they ran.
+    private let endings = Mutex<[@Sendable () async -> Void]?>([])
     static let keptCalls = 1024
 
     init(role: PeerRole, sessions: any ClientSessions) {
@@ -198,6 +229,16 @@ final class Peer: Sendable {
         await own.ended()
     }
 
+    // True the first time: the XPC session is osmates-remoted's own, not an agent session's.
+    private let helper = Mutex(false)
+
+    func becomeHelper() -> Bool {
+        helper.withLock { helper in
+            defer { helper = true }
+            return !helper && agent.withLock { $0 } == nil
+        }
+    }
+
     // True for the session's first message.
     func receive() -> Bool {
         received.withLock { received in
@@ -212,6 +253,26 @@ final class Peer: Sendable {
 
     func end() {
         ended.withLock { $0 = true }
+    }
+
+    // One registered after the endings ran, by a request that awaited while the session ended, runs at once.
+    func onEnd(_ ending: @escaping @Sendable () async -> Void) async {
+        let ended = endings.withLock { endings in
+            endings?.append(ending)
+            return endings == nil
+        }
+        if ended {
+            await ending()
+        }
+    }
+
+    func runEndings() async {
+        for ending in endings.withLock({ endings in
+            defer { endings = nil }
+            return endings ?? []
+        }) {
+            await ending()
+        }
     }
 
     var hasEnded: Bool { ended.withLock { $0 } }
@@ -243,10 +304,10 @@ final class AgentInputs: Sendable {
     }
 
     private struct State {
-        var open: [MachineOwner: Entry] = [:]
+        var open: [AgentSessionID: Entry] = [:]
         // Sessions that ended while a hello was answered, which that hello must not open again. None is kept once no
         // hello is: a later hello cannot find a session that ended.
-        var ended: Set<MachineOwner> = []
+        var ended: Set<AgentSessionID> = []
         var hellos = 0
     }
 
@@ -271,12 +332,12 @@ final class AgentInputs: Sendable {
         _ session: AgentSession, sessions: any ClientSessions, record: @escaping @Sendable () async -> Void
     ) async -> SessionInput? {
         let entry = state.withLock { state -> Entry? in
-            guard !state.ended.contains(session.process) else { return nil }
-            if let entry = state.open[session.process] { return entry }
+            guard !state.ended.contains(session.id) else { return nil }
+            if let entry = state.open[session.id] { return entry }
             let entry = Entry(
-                input: SessionInput(caller: .agent(session.process), sessions: sessions),
+                input: SessionInput(caller: .agent(session.id), sessions: sessions),
                 opened: Task { await record() })
-            state.open[session.process] = entry
+            state.open[session.id] = entry
             return entry
         }
         await entry?.opened.value
@@ -287,9 +348,9 @@ final class AgentInputs: Sendable {
     func end(_ session: AgentSession) async -> SessionInput? {
         let entry = state.withLock { state in
             if state.hellos > 0 {
-                state.ended.insert(session.process)
+                state.ended.insert(session.id)
             }
-            return state.open.removeValue(forKey: session.process)
+            return state.open.removeValue(forKey: session.id)
         }
         await entry?.opened.value
         return entry?.input
@@ -318,6 +379,7 @@ struct Router: Sendable {
     var notices: (any NoticeService)? = nil
     var daemonLog: DaemonListener.DaemonLogReader? = nil
     var startAtLogin: DaemonListener.LoginStart? = nil
+    var remote: DaemonListener.Remote? = nil
     let agentInputs = AgentInputs()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
@@ -397,10 +459,6 @@ struct Router: Sendable {
         to request: Result<(DaemonRequest, HandedSource?), any Error>,
         from peer: Peer, isFirst: Bool, tool: AuditToolCall? = nil, process: Int32? = nil
     ) async -> (DaemonReply, xpc_object_t?) {
-        // What Remote's helper sends and osmatesd cannot read gets the same answer as the rest (ADR-0093 point 4).
-        if peer.role == .remote, case .failure = request {
-            return (.failure(.remoteUnavailable(Self.remoteReserved)), nil)
-        }
         guard let audit, case .success((let body, _)) = request else {
             return await serve(request, from: peer, isFirst: isFirst)
         }
@@ -451,7 +509,7 @@ struct Router: Sendable {
         else { return nil }
         let pointer = request.recordedPointer
         return RecordedCall(
-            session: session.process, actor: AuditActor(agent: session), machine: machine, seq: seq, tool: tool,
+            session: session.id, actor: AuditActor(agent: session), machine: machine, seq: seq, tool: tool,
             op: call.op, changesScreen: request.changesScreen, startsJob: call.startsJob,
             program: request.recordedProgram, pointer: pointer.actions, morePointer: pointer.more)
     }
@@ -460,7 +518,7 @@ struct Router: Sendable {
     func agentSessionEnded(_ session: AgentSession) async {
         guard let input = await agentInputs.end(session) else { return }
         await input.ended()
-        await recording?.sessionEnded(session.process)
+        await recording?.sessionEnded(session.id)
         await audit?.session(AuditActor(agent: session), opened: false, detail: [:])
     }
 
@@ -496,10 +554,16 @@ struct Router: Sendable {
         let client = session.client
         var detail: [String: AuditValue] = [
             "key": AuditValue(client.key), "kind": AuditValue(client.kind.rawValue), "name": AuditValue(client.name),
-            "profile": AuditValue(session.profile.rawValue),
-            "process": AuditValue(session.process.processIdentifier),
-            "transport": AuditValue(session.transport.rawValue),
+            "profile": AuditValue(session.profile.rawValue), "transport": AuditValue(session.transport.rawValue),
         ]
+        if let process = session.id.process {
+            detail["process"] = AuditValue(process.processIdentifier)
+        }
+        if let remote = session.remote {
+            detail["listener"] = AuditValue(remote.listener.rawValue)
+            detail["address"] = AuditValue(remote.address)
+            detail["era"] = AuditValue(remote.era.rawValue)
+        }
         for (key, value) in [
             ("organization", client.organization), ("signer", client.signer), ("executable", client.executable),
             ("reportedName", client.reportedName),
@@ -541,6 +605,9 @@ struct Router: Sendable {
                 }
                 peer.agent.withLock { $0 = services }
                 return (.done, nil)
+            }
+            if case .openRemoteAgentSession(let hello) = request {
+                return (.remoteAgentSession(try await openRemote(hello, from: peer, isFirst: isFirst)), nil)
             }
             let services = peer.agent.withLock { $0 } ?? person
             let (service, jobs, access) = (services.service, services.jobs, services.access)
@@ -700,8 +767,43 @@ struct Router: Sendable {
                 return (.done, nil)
             case .guestAsks(let call, let worker, let id):
                 return (.guestAnswer(try await coordinator.guestAsks(call, worker: worker, for: id)), nil)
-            case .openAgentSession:
+            case .openAgentSession, .openRemoteAgentSession:
                 return (.done, nil)
+            case .remoteHello:
+                let remote = try remoted()
+                let state = try await remote.helper.helperHello()
+                if peer.becomeHelper() {
+                    await remote.helperConnected()
+                    await peer.onEnd(remote.helperEnded)
+                }
+                return (.remoteHelper(state), nil)
+            case .remoteHelperState(let sequence, let wait):
+                let remote = try remoted()
+                // A helper that met a restarted osmatesd goes on with its wait.
+                if peer.becomeHelper() {
+                    await remote.helperConnected()
+                    await peer.onEnd(remote.helperEnded)
+                }
+                return (.remoteHelper(try await remote.helper.helperState(after: sequence, waiting: wait)), nil)
+            case .endRemoteSession(let id):
+                try await remoted().helper.endRemoteSession(id)
+                return (.done, nil)
+            case .checkRemoteToken(let token):
+                try await remoted().helper.checkRemoteToken(token)
+                return (.done, nil)
+            case .remoteStatus:
+                return (.remoteStatus(try await remoted().service.remoteStatus()), nil)
+            case .setRemoteSettings(let settings):
+                return (.remoteStatus(try await remoted().service.setRemoteSettings(settings)), nil)
+            case .remoteTokens:
+                return (.remoteTokens(try await remoted().service.remoteTokens()), nil)
+            case .createRemoteToken(let request):
+                return (.remoteTokenCreated(try await remoted().service.createRemoteToken(request)), nil)
+            case .revokeRemoteToken(let name):
+                try await remoted().service.revokeRemoteToken(name)
+                return (.done, nil)
+            case .remoteConnections:
+                return (.remoteConnections(try await remoted().service.remoteConnections()), nil)
             case .machineAccess:
                 return (.access(try await access.machineAccess()), nil)
             case .acquireControl(let machine, let minutes, let wait):
@@ -771,17 +873,46 @@ struct Router: Sendable {
 
 extension Router {
     static let maximumDaemonLog = 1 << 20
-    static let remoteReserved = "this build of OSMates does not run Remote's helper"
 
-    // An agent's session is told what it may not do, and Remote's helper that Remote is not served yet (ADR-0093 point
-    // 4); anything else is a program that should not have asked.
+    // An agent's session is told what it may not do; anything else is a program that should not have asked.
     static func refusal(of request: DaemonRequest, by caller: DaemonCaller) -> ServiceError {
         let name = request.caseName
-        switch caller {
-        case .agent: return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
-        case .remote: return .remoteUnavailable(remoteReserved)
-        default: return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
+        guard caller == .agent else {
+            return .invalidInput("osmatesd does not take \(name) from the \(caller.rawValue).")
         }
+        return .notPermitted(PermissionDenial(operation: name, reason: .personOnly))
+    }
+
+    private func remoted() throws -> DaemonListener.Remote {
+        guard let remote else { throw ServiceError.remoteUnavailable("this osmatesd serves no Remote") }
+        return remote
+    }
+
+    // The caller is shared with every XPC session that takes the session back (ADR-0150 point 9).
+    private func openRemote(_ hello: RemoteAgentHello, from peer: Peer, isFirst: Bool) async throws
+        -> RemoteAgentSession
+    {
+        guard isFirst else {
+            throw ServiceError.invalidInput("An agent's session opens with the connection's first message.")
+        }
+        let remote = try remoted()
+        agentInputs.helloBegan()
+        defer { agentInputs.helloAnswered() }
+        let (services, info, detached) = try await remote.open(hello)
+        await peer.onEnd(detached)
+        if let session = services.session {
+            let audit = audit
+            let record: @Sendable () async -> Void = {
+                await audit?.session(AuditActor(agent: session), opened: true, detail: Self.detail(of: session))
+            }
+            guard let input = await agentInputs.join(session, sessions: services.sessions, record: record) else {
+                throw ServiceError.notPermitted(
+                    PermissionDenial(operation: "an agent's session", reason: .sessionEnded))
+            }
+            peer.share(input)
+        }
+        peer.agent.withLock { $0 = services }
+        return info
     }
 
     private func reading() throws -> any AuditService {
@@ -814,7 +945,7 @@ extension Router {
         }
     }
 
-    // A drain only from the app's service and an announcement only from the worker's (ADR-0093 points 7 and 14).
+    // Drains from the app, announcements from the worker, sessions from osmates-remoted (ADR-0093, ADR-0150).
     func reply(to request: BootstrapRequest, from peer: Peer) async -> XPCDictionary {
         let (host, build, role) = (host, build, peer.role)
         if role == .app {
@@ -841,6 +972,12 @@ extension Router {
                 await audit?.end(ticket, AuditOutcome(.failed, error: "drain", text: reason), detail: [:])
                 return BootstrapMessages.refused(reason, build: build)
             }
+        case .remoteHandoff where role == .remote:
+            guard let remote else {
+                return BootstrapMessages.refused("This osmatesd serves no Remote.", build: build)
+            }
+            try? await remote.helper.handOff(request.remoteSessions)
+            return BootstrapMessages.identity(await host.identity(), build: build)
         case .foreignWorker where role == .worker:
             guard let worker = request.worker, let session = peer.session.withLock({ $0 }) else {
                 return BootstrapMessages.refused("The announcement names no machine.", build: build)
@@ -860,12 +997,14 @@ struct BootstrapRequest: Sendable {
     let sender: String
     let drain: (choices: [String: UpdateChoice], application: String)?
     let worker: ForeignWorker?
+    let remoteSessions: [RemoteDetachedSession]
 
     init(name: String, message: XPCDictionary) {
         self.name = name
         sender = message[UpdateBootstrap.buildKey] ?? ""
         drain = BootstrapMessages.drainRequest(from: message)
         worker = BootstrapMessages.foreignWorker(from: message)
+        remoteSessions = BootstrapMessages.remoteHandoff(from: message)
     }
 }
 

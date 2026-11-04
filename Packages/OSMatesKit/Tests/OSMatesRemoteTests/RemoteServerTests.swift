@@ -1,0 +1,346 @@
+import Darwin
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesMCP
+import OSMatesRemote
+import OSMatesTesting
+import Testing
+
+// The end-to-end test: the helper's server on an ephemeral port with a fake osmatesd (ADR-0150 points 4, 5 and 8).
+@Suite(.timeLimit(.minutes(1))) struct RemoteServerTests {
+    let daemon = FakeRemoteSessionOpener()
+
+    // A port nothing holds now, which the server then binds.
+    static func freePort() throws -> Int {
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bound == 0 else { throw POSIXError(.EADDRINUSE) }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = getsockname(socket, $0, &length) }
+        }
+        return Int(UInt16(bigEndian: address.sin_port))
+    }
+
+    func server(_ daemon: FakeRemoteSessionOpener? = nil) async throws -> (RemoteHTTPServer, URL, MCPEndpoint) {
+        let port = try Self.freePort()
+        let rules = MCPEndpointRules(path: "/mcp", hosts: ["127.0.0.1:\(port)"], origins: ["http://127.0.0.1:\(port)"])
+        let endpoint = MCPEndpoint(
+            rules: rules, opener: daemon ?? self.daemon,
+            makeServer: MCPEndpoint.sessionServer(version: "1.0", recognizer: FakeTextRecognizer()))
+        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: port, endpoint: endpoint)
+        return (server, try #require(URL(string: "http://127.0.0.1:\(server.port)/mcp")), endpoint)
+    }
+
+    // The response's bytes as the server wrote them: a JSON body, or the last event's data.
+    func send(
+        _ url: URL, _ message: JSONValue, token: String?, fields: [String: String] = [:]
+    ) async throws -> (Data?, HTTPURLResponse) {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(message)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if let token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        for (name, value) in fields {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        guard !data.isEmpty else { return (nil, http) }
+        if http.value(forHTTPHeaderField: "Content-Type") == "text/event-stream" {
+            let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.hasPrefix("data: ") }
+            return (Data(try #require(lines.last).dropFirst("data: ".count).utf8), http)
+        }
+        return (data, http)
+    }
+
+    func post(
+        _ url: URL, _ message: JSONValue, token: String?, fields: [String: String] = [:]
+    ) async throws -> (JSONValue?, HTTPURLResponse) {
+        let (data, http) = try await send(url, message, token: token, fields: fields)
+        return (try data.map { try JSONDecoder().decode(JSONValue.self, from: $0) }, http)
+    }
+
+    // Headers a 2026-07-28 request carries beside its body.
+    static func modernFields(_ method: String, name: String? = nil) -> [String: String] {
+        var fields = ["MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method]
+        fields["Mcp-Name"] = name
+        return fields
+    }
+
+    static func modern(_ id: Int, _ method: String, _ params: [String: JSONValue] = [:]) -> JSONValue {
+        var params = params
+        params["_meta"] = [
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": [:],
+        ]
+        return ["jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": .object(params)]
+    }
+
+    @Test func aClientListsTheToolsAndCallsOneIn2026_07_28() async throws {
+        try await daemon.machine()
+        let (server, url, _) = try await server()
+        defer { Task { await server.close() } }
+        let version = ["MCP-Protocol-Version": "2026-07-28"]
+
+        let (listed, listing) = try await post(
+            url, Self.modern(1, "tools/list"), token: daemon.secret.text,
+            fields: version.merging(["Mcp-Method": "tools/list"]) { $1 })
+        #expect(listing.statusCode == 200 && listing.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        let tools = try #require(listed?["result"]?["tools"]?.arrayValue).compactMap { $0["name"]?.stringValue }
+        #expect(tools.contains("vm_list") && tools.contains("screen_capture") && !tools.contains("vm_create"))
+
+        let (called, calling) = try await post(
+            url, Self.modern(2, "tools/call", ["name": "vm_list", "arguments": ["include_stopped": true]]),
+            token: daemon.secret.text,
+            fields: version.merging(["Mcp-Method": "tools/call", "Mcp-Name": "vm_list"]) { $1 })
+        #expect(calling.statusCode == 200 && called?["id"] == 2)
+        let text = called?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+        #expect(text.contains("dev") && called?["result"]?["isError"] != true)
+        #expect(daemon.opened.count == 1)
+
+        let (_, refused) = try await post(
+            url, Self.modern(3, "tools/list"), token: nil, fields: version.merging(["Mcp-Method": "tools/list"]) { $1 })
+        #expect(refused.statusCode == 401 && refused.value(forHTTPHeaderField: "WWW-Authenticate") != nil)
+        let (_, crossSite) = try await post(
+            url, Self.modern(4, "tools/list"), token: daemon.secret.text,
+            fields: version.merging(["Mcp-Method": "tools/list", "Origin": "https://evil.example"]) { $1 })
+        #expect(crossSite.statusCode == 403)
+    }
+
+    @Test func anOlderClientInitializesAndGetsItsSession() async throws {
+        try await daemon.machine()
+        let (server, url, _) = try await server()
+        defer { Task { await server.close() } }
+        let initialize: JSONValue = [
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": [
+                "protocolVersion": "2025-03-26", "capabilities": [:], "clientInfo": ["name": "sdk", "version": "1"],
+            ],
+        ]
+        let (initialized, response) = try await post(url, initialize, token: daemon.secret.text)
+        #expect(initialized?["result"]?["protocolVersion"] == "2025-03-26")
+        let session = try #require(response.value(forHTTPHeaderField: "Mcp-Session-Id"))
+
+        let (accepted, _) = try await post(
+            url, ["jsonrpc": "2.0", "method": "notifications/initialized"], token: daemon.secret.text,
+            fields: ["Mcp-Session-Id": session])
+        #expect(accepted == nil)
+        let call: JSONValue = [
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": ["name": "vm_list", "arguments": ["include_stopped": true]],
+        ]
+        let (called, _) = try await post(url, call, token: daemon.secret.text, fields: ["Mcp-Session-Id": session])
+        #expect(called?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("dev") == true)
+        #expect(daemon.opened.map(\.hello.era) == [.legacy] && daemon.opened.first?.hello.reportedName == "sdk")
+    }
+
+    // ADR-0150 point 5: the same bytes `osmates mcp` writes.
+    @Test(arguments: AgentProfile.allCases)
+    func whatAClientListsIsTheStdioServersByteForByte(_ profile: AgentProfile) async throws {
+        let daemon = FakeRemoteSessionOpener(profile: profile)
+        let (server, url, _) = try await server(daemon)
+        defer { Task { await server.close() } }
+        let lines = Locked<[Data]>([])
+        let stdio = MCPServer(
+            toolbox: VirtualMachineToolbox(
+                service: daemon.supervisor, jobs: daemon.jobs, recognizer: FakeTextRecognizer(), profile: profile,
+                openFile: { _ in throw ServiceError.invalidInput("no files") },
+                openSource: { _ in throw ServiceError.invalidInput("no files") }),
+            name: "osmates", version: "1.0", instructions: VirtualMachineToolbox.instructions,
+            send: { message in lines.withLock { $0.append(StdioTransport.encoded(message) ?? Data()) } })
+        func written(_ message: JSONValue) async throws -> Data {
+            let before = lines.withLock { $0.count }
+            await stdio.receive(try JSONEncoder().encode(message))
+            let deadline = ContinuousClock.now + .seconds(10)
+            while lines.withLock({ $0.count }) == before, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return try #require(lines.withLock { $0.count > before ? $0[before] : nil })
+        }
+
+        for (id, method) in [(1, "tools/list"), (2, "server/discover"), (3, "resources/templates/list")] {
+            let request = Self.modern(id, method)
+            let (http, response) = try await send(
+                url, request, token: daemon.secret.text, fields: Self.modernFields(method))
+            #expect(response.statusCode == 200, "\(method)")
+            #expect(http == (try await written(request)), "\(profile.rawValue) \(method) in 2026-07-28")
+        }
+
+        let initialize: JSONValue = [
+            "jsonrpc": "2.0", "id": 4, "method": "initialize",
+            "params": [
+                "protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "sdk", "version": "1"],
+            ],
+        ]
+        let (initialized, response) = try await send(url, initialize, token: daemon.secret.text)
+        #expect(initialized == (try await written(initialize)), "\(profile.rawValue) initialize")
+        let session = try #require(response.value(forHTTPHeaderField: "Mcp-Session-Id"))
+        let legacy = ["Mcp-Session-Id": session, "MCP-Protocol-Version": "2025-06-18"]
+        let note: JSONValue = ["jsonrpc": "2.0", "method": "notifications/initialized"]
+        _ = try await send(url, note, token: daemon.secret.text, fields: legacy)
+        await stdio.receive(try JSONEncoder().encode(note))
+        let list: JSONValue = ["jsonrpc": "2.0", "id": 5, "method": "tools/list"]
+        let (listed, _) = try await send(url, list, token: daemon.secret.text, fields: legacy)
+        #expect(listed == (try await written(list)), "\(profile.rawValue) tools/list in 2025-06-18")
+    }
+
+    // ADR-0150 point 5: over HTTP the helper opens no file of this Mac for a client, whatever its profile allows.
+    @Test func aClientOverHTTPGetsNoFileOfTheMac() async throws {
+        let daemon = FakeRemoteSessionOpener(profile: .full)
+        let (server, url, _) = try await server(daemon)
+        defer { Task { await server.close() } }
+        let (called, _) = try await post(
+            url,
+            Self.modern(1, "tools/call", ["name": "vm_import", "arguments": ["path": "/Users/Shared/dev.vmwarevm"]]),
+            token: daemon.secret.text, fields: Self.modernFields("tools/call", name: "vm_import"))
+        #expect(called?["result"]?["isError"] == true)
+        let text = called?["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+        #expect(text.contains("doesn't open this Mac's files"), "\(text)")
+    }
+
+    // ADR-0150 point 8: a token is the connection, so pooled TCP connections keep one lease.
+    @Test func twoConnectionsOfOneTokenShareItsSessionAndAnotherTokenHasItsOwn() async throws {
+        let (server, _, endpoint) = try await server()
+        defer { Task { await server.close() } }
+        func request(_ id: Int, _ secret: RemoteTokenSecret) throws -> String {
+            let body = String(decoding: try JSONEncoder().encode(Self.modern(id, "tools/list")), as: UTF8.self)
+            return "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(server.port)\r\nContent-Type: application/json\r\n"
+                + "Accept: application/json, text/event-stream\r\nAuthorization: Bearer \(secret.text)\r\n"
+                + "MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/list\r\nConnection: close\r\n"
+                + "Content-Length: \(body.utf8.count)\r\n\r\n\(body)"
+        }
+        let connections = try (0..<3).map { _ in try RawConnection(port: server.port) }
+        for (index, (connection, secret)) in zip(connections, [daemon.secret, daemon.secret, daemon.otherSecret])
+            .enumerated()
+        {
+            try connection.send(try request(index + 1, secret))
+            let (answer, closed) = connection.readUntilClosed()
+            #expect(answer.hasPrefix("HTTP/1.1 200") && answer.contains("\"tools\"") && closed, "\(index)")
+        }
+
+        let opened = daemon.opened
+        #expect(opened.count == 2 && opened.allSatisfy { $0.hello.era == .modern })
+        #expect(Set(opened.map(\.session.token)).count == 2 && Set(opened.map(\.session.id)).count == 2)
+        #expect(await endpoint.sessionCount == 2)
+    }
+
+    @Test func stalledRequestsHoldNoConnection() async throws {
+        let port = try Self.freePort()
+        let endpoint = FakeRemoteEndpoint()
+        let server = try await RemoteHTTPServer(
+            host: "127.0.0.1", port: port, endpoint: endpoint,
+            limits: RemoteHTTPServer.Limits(connections: 3, idle: .milliseconds(400), request: .milliseconds(300)))
+        defer { Task { await server.close() } }
+        let head = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n"
+        let stalled = try (0..<2).map { _ in try RawConnection(port: port) }
+        for connection in stalled {
+            try connection.send(head)
+        }
+        let partial = try RawConnection(port: port)
+        try partial.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1")
+
+        for connection in stalled {
+            let (text, closed) = connection.readUntilClosed()
+            #expect(text.hasPrefix("HTTP/1.1 408") && closed)
+        }
+        let (nothing, gone) = partial.readUntilClosed()
+        #expect(nothing.isEmpty && gone)
+        #expect(endpoint.requests == 0)
+
+        let served = try RawConnection(port: port)
+        try served.send(head + "x")
+        let (answer, _) = served.readUntilClosed()
+        #expect(answer.hasPrefix("HTTP/1.1 200") && answer.hasSuffix("x"))
+        #expect(endpoint.requests == 1)
+    }
+
+    // Two requests sent at once on one connection are each read and answered in turn.
+    @Test func pipelinedRequestsAreAnsweredInTurn() async throws {
+        let port = try Self.freePort()
+        let endpoint = FakeRemoteEndpoint()
+        let server = try await RemoteHTTPServer(
+            host: "127.0.0.1", port: port, endpoint: endpoint, limits: RemoteHTTPServer.Limits(idle: .milliseconds(400))
+        )
+        defer { Task { await server.close() } }
+        let connection = try RawConnection(port: port)
+        let request = { (body: String) in
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n\(body)"
+        }
+        try connection.send(request("a") + request("b"))
+        let (text, closed) = connection.readUntilClosed()
+        #expect(text.components(separatedBy: "HTTP/1.1 200").count == 3 && text.hasSuffix("b") && closed)
+        #expect(endpoint.requests == 2)
+    }
+
+    // A head the endpoint refuses is answered before its body, which is never read, and the connection closes.
+    @Test func aRefusedHeadIsAnsweredBeforeItsBody() async throws {
+        let port = try Self.freePort()
+        let endpoint = FakeRemoteEndpoint(refusing: true)
+        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: port, endpoint: endpoint)
+        defer { Task { await server.close() } }
+        let connection = try RawConnection(port: port)
+        try connection.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1000000\r\n\r\n")
+        let (text, closed) = connection.readUntilClosed()
+        #expect(text.hasPrefix("HTTP/1.1 401") && closed)
+        #expect(endpoint.requests == 0)
+    }
+}
+
+// A client's TCP connection that sends what a test writes and reads until the server closes it, at most 5 seconds.
+final class RawConnection {
+    private let socket: Int32
+
+    init(port: Int) throws {
+        socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = UInt16(port).bigEndian
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        var limit = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        guard connected == 0 else {
+            close(socket)
+            throw POSIXError(.ECONNREFUSED)
+        }
+    }
+
+    deinit {
+        close(socket)
+    }
+
+    func send(_ text: String) throws {
+        let bytes = Array(text.utf8)
+        let sent = bytes.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
+        guard sent == bytes.count else { throw POSIXError(.EIO) }
+    }
+
+    // What came, and whether the server closed the connection before the 5 seconds passed.
+    func readUntilClosed() -> (String, Bool) {
+        var received: [UInt8] = []
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { recv(socket, $0.baseAddress, $0.count, 0) }
+            guard count > 0 else { return (String(decoding: received, as: UTF8.self), count == 0) }
+            received += buffer[..<count]
+        }
+    }
+}

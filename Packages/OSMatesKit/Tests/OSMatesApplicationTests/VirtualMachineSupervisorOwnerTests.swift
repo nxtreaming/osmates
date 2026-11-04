@@ -204,7 +204,7 @@ extension VirtualMachineSupervisorTests {
         try await run(clone, in: supervisor, worker: 8)
         let session = try #require(processes.owner(4242))
         _ = try await supervisor.takeControl(
-            of: clone.id, for: LeaseHolder(session: session, clientKey: "c", name: "c", displayName: "c"),
+            of: clone.id, for: LeaseHolder(session: .process(session), clientKey: "c", name: "c", displayName: "c"),
             takingSnapshot: false)
         try await supervisor.record(.personTookControl, for: clone.id)
         #expect(try await supervisor.info(of: "bound").control?.isPaused == true)
@@ -218,7 +218,8 @@ extension VirtualMachineSupervisorTests {
 
     static func pausedLease(of clone: MachineConfiguration) -> MachineLease {
         var lease = MachineLease(
-            machine: clone.id, holder: LeaseHolder(session: agent, clientKey: "c", name: "c", displayName: "c"),
+            machine: clone.id,
+            holder: LeaseHolder(session: .process(agent), clientKey: "c", name: "c", displayName: "c"),
             acquiredAt: .now)
         lease.pausedSince = .now
         return lease

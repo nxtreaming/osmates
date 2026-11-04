@@ -523,7 +523,7 @@ extension FileMachineStoreTests {
             origin: .agentSession(
                 AgentSessionMark(
                     clientKey: "c", clientName: "claude",
-                    session: MachineOwner(processIdentifier: 500, startedAt: started), startedAt: started)),
+                    session: .process(MachineOwner(processIdentifier: 500, startedAt: started)), startedAt: started)),
             hardware: .test)
         try await store.stageSnapshot(record.id, of: configuration.id, withSuspendedMemory: false)
         try await store.commitSnapshot(record, screen: nil, of: configuration.id)

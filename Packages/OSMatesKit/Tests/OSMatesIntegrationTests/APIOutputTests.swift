@@ -16,10 +16,26 @@ extension IntegrationTests {
             for command in [
                 ["status"], ["vm", "list"], ["vm", "images"], ["job", "list"], ["agents", "list"],
                 ["audit", "machines"], ["mcp", "clients"], ["recordings", "list"], ["diagnostics", "--list"],
+                ["remote", "status"], ["remote", "tokens"], ["remote", "connections"],
             ] {
                 let ended = try IntegrationEnvironment.finished(environment.cli, command + ["--json"])
                 #expect(ended.status == 0, "\(command): \(ended.errors)")
             }
+        }
+
+        // Remote's switch set as it was, and a token made and revoked at once (ADR-0150 point 6).
+        @Test(.timeLimit(.minutes(2))) func remotesOutputs() throws {
+            let environment = try #require(environment)
+            let status = try Self.object(try environment.run(environment.cli, "remote", "status", "--json"))
+            let local = (status["settings"] as? [String: Any])?["local"] as? Bool == true
+            try environment.run(environment.cli, "remote", "set", "local", local ? "on" : "off", "--json")
+            let name = "api-outputs-\(UUID().uuidString.prefix(6).lowercased())"
+            let created = try Self.object(
+                try environment.run(environment.cli, "remote", "token", "create", name, "--days", "1", "--json"))
+            defer { _ = try? IntegrationEnvironment.run(environment.cli, ["remote", "token", "revoke", name]) }
+            #expect((created["secret"] as? String)?.hasPrefix("osm_") == true)
+            let tokens = try IntegrationEnvironment.finished(environment.cli, ["remote", "tokens", "--json"])
+            #expect(tokens.status == 0 && !tokens.output.contains("osm_"))
         }
 
         @Test(.timeLimit(.minutes(20))) func aMachinesOutputs() throws {

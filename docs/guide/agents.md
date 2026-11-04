@@ -30,6 +30,17 @@ claude plugin marketplace add osmates/osmates
 claude plugin install osmates@osmates
 ```
 
+## Connect over HTTP
+
+A client that speaks MCP over HTTP can connect without `osmates mcp`. Turn on Remote's On This Mac part, make a token for the client, and give it `http://127.0.0.1:7330/mcp` with the header `Authorization: Bearer <token>`:
+
+```sh
+osmates remote set local on
+osmates remote token create my-client
+```
+
+The token's profile picks its tools, and OSMates asks you before the client uses a machine, as for any agent. [Remote](remote.md) covers tokens, clients and what can reach the address.
+
 ## Pick a profile
 
 `--profile` picks the tools an agent gets:

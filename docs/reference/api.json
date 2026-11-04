@@ -198,6 +198,36 @@
         "output": "schemas/0/cli/recordings/show.json"
       },
       {
+        "command": "remote connections",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/connections.json"
+      },
+      {
+        "command": "remote set",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/set.json"
+      },
+      {
+        "command": "remote status",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/status.json"
+      },
+      {
+        "command": "remote token create",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/token/create.json"
+      },
+      {
+        "command": "remote tokens",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/remote/tokens.json"
+      },
+      {
         "command": "run",
         "exitStatuses": [
           "program",
@@ -578,6 +608,7 @@
     "notTypeable",
     "otherBuild",
     "previousWorkerRunning",
+    "remoteTokenRefused",
     "remoteUnavailable",
     "restoreImageRefused",
     "rosettaNeededBySavedMemory",

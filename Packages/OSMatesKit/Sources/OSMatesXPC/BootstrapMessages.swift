@@ -207,6 +207,43 @@ enum BootstrapMessages {
         return way == UpdateBootstrap.EndWay.shutDown.rawValue ? .shutDown : .suspend
     }
 
+    // MARK: - osmates-remoted's drain (ADR-0150 point 9)
+
+    static func remoteHandoff(_ sessions: [RemoteDetachedSession], build: String) -> XPCDictionary {
+        var dictionary = message(.remoteHandoff, build: build)
+        let array = xpc_array_create_empty()
+        for detached in sessions {
+            var entry = XPCDictionary()
+            entry[Key.session] = detached.id.rawValue
+            entry[Key.token] = detached.token.rawValue
+            entry[Key.era] = detached.era.rawValue
+            entry[Key.address] = detached.address
+            if let mcpSession = detached.mcpSession {
+                entry[Key.mcpSession] = mcpSession
+            }
+            if let handoff = detached.handoff {
+                entry[Key.handoff] = String(decoding: handoff, as: UTF8.self)
+            }
+            entry.withUnsafeUnderlyingDictionary { xpc_array_append_value(array, $0) }
+        }
+        dictionary[Key.sessions] = array
+        return dictionary
+    }
+
+    // An era another build added reads as 2026-07-28's, whose clients come back by their token alone.
+    static func remoteHandoff(from message: XPCDictionary) -> [RemoteDetachedSession] {
+        elements(of: message[Key.sessions]).compactMap { entry in
+            guard let session = (entry[Key.session] as String?).flatMap(RemoteSessionID.init),
+                let token = (entry[Key.token] as String?).flatMap(RemoteTokenID.init)
+            else { return nil }
+            let era = (entry[Key.era] as String?).flatMap(RemoteEra.init(rawValue:)) ?? .modern
+            let handoff: String? = entry[Key.handoff]
+            return RemoteDetachedSession(
+                id: session, token: token, era: era, address: entry[Key.address] ?? "",
+                mcpSession: entry[Key.mcpSession], handoff: handoff.map { Data($0.utf8) })
+        }
+    }
+
     static func refused(_ reason: String, build: String) -> XPCDictionary {
         var dictionary = message(.refused, build: build)
         dictionary[Key.reason] = reason

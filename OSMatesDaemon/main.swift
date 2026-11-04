@@ -223,6 +223,10 @@ let supervisor = VirtualMachineSupervisor(
     rosettaAvailability: rosettaAvailability
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
+// Remote: settings, tokens and the agent sessions osmates-remoted opens with them (ADR-0150).
+let remote = RemoteSessions(
+    store: FileRemoteStore(), access: access, launcher: XPCRemoteHelperLauncher(),
+    sessionEnded: { await supervisor.agentSessionEnded($0) })
 // What the person is told: osmatesd decides, and only the app posts (ADR-0110).
 let noticeLogger = Logger(subsystem: "com.osmates.OSMates", category: "notices")
 let notices = Notices(
@@ -275,6 +279,8 @@ if installed.own != .replaced {
 // come back (ADR-0093).
 let startup = Task {
     guard installed.own != .replaced else { return }
+    // Before the machines come back, so that a remote session's lease waits for the next helper.
+    await supervisor.keepRemoteSessions { id, clientKey in await remote.keep(id, clientKey: clientKey) }
     do {
         try await library.applyBackupSettingAtStart()
     } catch {
@@ -289,6 +295,10 @@ let startup = Task {
 let loginStarts = LoginStarts(
     supervisor: supervisor, library: library, host: host, gate: gate, afterStartup: { await startup.value })
 Task { await automaticSnapshots.run() }
+// osmates-remoted comes back while something of Remote is on.
+if installed.own != .replaced {
+    Task { await remote.start() }
+}
 // ssh reads OSMates' file before its ProxyCommand asks osmatesd anything.
 Task {
     do {
@@ -307,7 +317,7 @@ do {
             let (session, isNew) = try await access.openSession(hello)
             if isNew {
                 logger.notice(
-                    "Agent session of \(session.client.displayName, privacy: .public) (\(session.transport.rawValue, privacy: .public)) in process \(session.process.processIdentifier)"
+                    "Agent session of \(session.client.displayName, privacy: .public) (\(session.transport.rawValue, privacy: .public)) \(session.id.description, privacy: .public)"
                 )
             }
             let gate = AgentGate(
@@ -332,6 +342,20 @@ do {
             logger.notice("The login job asked for the machines set to start at login")
             await loginStarts.request()
         },
+        remote: DaemonListener.Remote(
+            service: remote, helper: remote,
+            open: { hello in
+                let (session, info, attachment) = try await remote.open(hello)
+                let gate = AgentGate(
+                    session: session, supervisor: supervisor, queue: jobs, access: access, files: hostFiles,
+                    protectedFolders: library.protectedFolders)
+                return (
+                    DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate, session: session),
+                    info, { await remote.attachmentEnded(attachment) }
+                )
+            },
+            helperConnected: { await remote.helperConnected() },
+            helperEnded: { await remote.helperEnded() }),
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.

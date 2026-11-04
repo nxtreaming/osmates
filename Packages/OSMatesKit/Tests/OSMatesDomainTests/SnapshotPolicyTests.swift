@@ -18,7 +18,7 @@ import Testing
     static func session(ended: Bool) -> SnapshotOrigin {
         .agentSession(
             AgentSessionMark(
-                clientKey: "k", clientName: "claude-code", session: owner, startedAt: .distantPast,
+                clientKey: "k", clientName: "claude-code", session: .process(owner), startedAt: .distantPast,
                 endedAt: ended ? .distantPast : nil))
     }
 
@@ -181,7 +181,7 @@ import Testing
 @Suite struct SnapshotOriginTests {
     @Test func manifestRoundTripsOriginHardwareAndKept() throws {
         let mark = AgentSessionMark(
-            clientKey: "k", clientName: "claude-code", session: SnapshotPolicyTests.owner,
+            clientKey: "k", clientName: "claude-code", session: .process(SnapshotPolicyTests.owner),
             startedAt: Date(timeIntervalSince1970: 2000), endedAt: Date(timeIntervalSince1970: 3000))
         let hardware = MachineHardware(
             cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
@@ -205,7 +205,7 @@ import Testing
         #expect(SnapshotOrigin.schedule(.daily).automaticName == "Daily snapshot")
         #expect(SnapshotOrigin.manual.automaticName == nil)
         let mark = AgentSessionMark(
-            clientKey: "k", clientName: "claude-code", session: SnapshotPolicyTests.owner, startedAt: .now)
+            clientKey: "k", clientName: "claude-code", session: .process(SnapshotPolicyTests.owner), startedAt: .now)
         #expect(
             SnapshotOrigin.agentSession(mark).automaticName
                 == SnapshotRecord.sessionName(for: "claude-code", at: mark.startedAt))
@@ -277,7 +277,7 @@ import Testing
     // The session's mark lives in the origin, which main's `session` reads and writes.
     @Test func theSessionMarkIsTheOrigin() {
         let mark = AgentSessionMark(
-            clientKey: "k", clientName: "claude-code", session: SnapshotPolicyTests.owner, startedAt: .now)
+            clientKey: "k", clientName: "claude-code", session: .process(SnapshotPolicyTests.owner), startedAt: .now)
         var record = SnapshotRecord(name: "a", includesMemory: false, hardware: SnapshotPolicyTests.hardware)
         record.session = mark
         #expect(record.origin == .agentSession(mark) && record.origin.isAutomatic)
