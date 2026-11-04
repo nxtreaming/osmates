@@ -57,6 +57,9 @@
   `osmates remote status`, `set`, `tokens`, `token create` and `connections` print `RemoteStatus`, `[RemoteToken]`,
   `RemoteTokenCreated` and `[RemoteConnection]` with `--json`; the code `remoteTokenRefused` joins; an agent session is
   a string, `<pid>@<start>` or `remote:<id>`, wherever an output names one.
+  Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: `osmates remote devices` with `--json` and its schema, `remote set network`,
+  `remote pair`, `remote unpair`, `remote key allow` and `remote key new` (both with `--json`), `deviceKey` in
+  `remote status`, and the codes `deviceNotAllowed` and `deviceProtocolMismatch`.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40

@@ -24,6 +24,8 @@
     released at once read the end 200 times in 200, in each of two runs. The first close now records under the
     stream's lock whether to reset, and the cancel handler that closes the socket sets `SO_LINGER` 0 first. Point 6 is
     unchanged.
+  Point 10 is amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: a socket also goes from `osmates-remoted` through `osmatesd` to the
+  CLI or the app, for a paired Mac's events, a pairing or `osmates mcp --mac`, refused unless it is a socket.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `PortForwardTests`, `IPv6AddressTests`, `GuestTunnelFramesTests`, `GuestTextTests`,

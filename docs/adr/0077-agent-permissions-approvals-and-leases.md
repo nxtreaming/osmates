@@ -114,6 +114,11 @@
   `AgentSessionID`, a process or a remote session, whose client is the token it opened with, kind `remote`; its grants,
   questions and leases end with it, after 30 minutes without a request, at its token's revocation or 2 minutes without a
   helper.
+  Points 1, 2 and 7 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: a paired Mac's `osmates mcp --mac` opens an agent session
+  on the `.remote` service; its client is the program that Mac found above the command, keyed
+  `remote:<Mac id>:<client key>`, named `<client> on <Mac>`, with no longer durations than its kind; and a paired
+  Mac lists and answers the person's questions in a sheet titled with this Mac's name, with a notification whose click
+  opens `osmates://mac/<Mac id>/approval/<question id>` there, which only brings the question forward.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

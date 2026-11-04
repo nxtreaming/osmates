@@ -80,6 +80,9 @@
   Point 8 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
   2026-11-04: a session over HTTP has its token's profile; the tools, their text and outputs are the stdio server's, and
   over HTTP `vm_create` from a file and `vm_import` are refused.
+  Points 8 and 11 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: `osmates mcp --mac` keeps `--profile`, bounded on the other
+  Mac by its profile for that client, and `osmates mcp install --mac` registers a server named `osmates-<Mac>` beside
+  the local one, and leaves an entry of that name that is another Mac's or not OSMates'.
 - Date: 2026-10-08
 - Evidence: `ToolSchemaTests` (with `everyToolWithAnImageTakesItsSizeAndFormat`), `MCPServerTests`,
   `MCPApprovalTests` (`refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`),

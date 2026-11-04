@@ -208,6 +208,22 @@ osmates remote set local off
 
 `remote set local on` serves OSMates' MCP tools at `http://127.0.0.1:7330/mcp` for clients on this Mac; each needs a token you make, as `Authorization: Bearer <token>`. `token create` prints the token once. `remote status` says whether it's on and how many tokens and sessions there are. [Remote](remote.md) has the rest.
 
+## Pair your Macs
+
+```sh
+osmates remote set network on
+osmates remote pair
+osmates remote pair --to studio.local
+osmates remote devices --json
+osmates mcp --mac studio
+osmates mcp install claude-code --mac studio
+osmates remote unpair studio
+osmates remote key allow
+osmates remote key new
+```
+
+`remote set network on` lets your other Macs connect on port 7331 of your network or your own VPN. `remote pair`, on the Mac with the machines, waits 5 minutes for another Mac and asks you for the code it shows; `remote pair --to`, on the other Mac, connects, shows the code and asks you to confirm that the first Mac said it paired. Both need a terminal to ask in. `remote devices` lists the Macs that may connect to this one and those this one reaches, with their keys. `mcp --mac` serves a paired Mac's machines to an agent on standard input and output, as an agent session on that Mac. `remote status` also says whether This Network listens and this Mac's key, and `deviceKey` when the key needs you: after a build from source the keychain asks before OSMates uses it, and `remote key allow` shows its dialog on this Mac's screen, where Always Allow keeps the key and every pairing. `remote key new` makes a new key when the old one is gone or refused, after asking, unless you pass `--yes`; every paired Mac then pairs again. [Remote](remote.md#pair-your-macs) has the rest.
+
 ## Collect diagnostics
 
 ```sh
