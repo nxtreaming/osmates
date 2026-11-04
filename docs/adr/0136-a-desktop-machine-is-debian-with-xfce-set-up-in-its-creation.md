@@ -37,10 +37,12 @@
   `aLinuxDesktopNotSignedInYetWaits`, `theDisplayIsBetweenSizesUntilTheGuestAnswers`, `aFailedLinuxSetNamesLinux`,
   `aSignInRunsTheLinuxStepAgain`), `GuestAgentClientTests` (`aLinuxDisplayAnswerMayDifferFromTheRequest`,
   `aLinuxAnswerOutOfRangeClosesTheConnection`, `aWindowsAnswerStillMustMatch`), `JobQueueTests`
-  (`aLinuxCloneWaitsForItsAutologin`, `aLinuxLoginScreenIsRefused`), `DisplayStreamTests`
+  (`aLinuxCloneWaitsForItsAutologin`, `aLinuxLoginScreenIsRefused`, and since 2026-11-05
+  `aLinuxCloneWaitsThroughAnswersThatAreNotGraphicalYet`, `aLinuxCloneWithoutADisplayDoesNotWait`), `DisplayStreamTests`
   (`aGuestModeInsideTheSameSizeStartsAnEpoch`, `aGuestStepWithoutAnAnswerKeepsTheEpoch`), `MachineCreatorModelTests`
   (`theDesktopChoiceTakesItsDisplay`, `theDesktopDetailNamesThePackages`), the `desktop-setup-console` fuzz target,
-  and the agent's `desktop`, `display` and `session` tests (`cargo test`). Probes on library Debian 13 machines
+  and the agent's `desktop`, `display` and `session` tests (`cargo test`), `a_session_that_still_opens_names_no_user`
+  among them. Probes on library Debian 13 machines
   (2026-11-02, twice each) measured the set-up, the session, Lock Screen, Log Out and the display. To come:
   `IntegrationTests.LinuxDesktop` in the group run, one guest at a time, whose GNOME and KDE rows are their first
   measurement.
@@ -144,7 +146,12 @@ What the platform gives:
 10. **Session state.** The Linux agent reports a graphical guest also while `display-manager.service` is enabled, by the
     exit status of `systemctl is-enabled --quiet`, since the name is an alias, and a login screen until the autologin
     session is active and again after a Log Out. `osmates run --desktop` from a Linux source waits for that session
-    within its settle and refuses a login screen that stays: the account has no password to type.
+    within its settle and refuses a login screen that stays: the account has no password to type. Amended 2026-11-05
+    (FX-131): the state names a user once logind reports seat0's session `active` and local, as a program on the
+    desktop needs. logind makes the autologin's session seat0's active one while it still opens, before the user's
+    manager has started, and in group run 10 the state named the account then while `run --desktop` met nobody. A
+    source with a display waits for a session with a user, also through answers that are not graphical yet, and says
+    it has no desktop when none comes; one without a display answers at once, as before.
 11. **Display sizes.** A desktop template has no headless preset. The virtio GPU of Virtualization.framework gives
     the guest no EDID, so a Linux display there is 320 to 8192 pixels each way with its width a multiple of 8, and
     the guest's CVT mode is the size asked for; windows ask for sizes fitted to that, as engine windows do.

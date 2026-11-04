@@ -124,6 +124,22 @@ import Testing
         #expect(client.isConnected)
     }
 
+    // A machine without a display shows no size: a tree with a display of its own keeps it, and one without fails
+    // without closing the connection.
+    @Test func aMachineWithoutADisplayTakesOnlyATreeWithItsOwn() async throws {
+        let own = try await Self.answering(Self.tree([Self.element("kqzxw1", depth: 0)])).connect()
+        let tree = try await own.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: nil)
+        #expect(tree.displayWidth == 2880 && tree.displayHeight == 1800)
+
+        var answer = Self.tree([Self.element("kqzxw1", depth: 0, extra: ["box": NSNull()])])
+        answer["display"] = nil
+        let client = try await Self.answering(answer).connect()
+        await #expect(throws: ServiceError.elementsWithoutAScreen) {
+            try await client.accessibilityTree(AccessibilityTreeRequest(), epoch: 1, display: nil)
+        }
+        #expect(client.isConnected)
+    }
+
     @Test func aTreeWithoutADisplayMayNotHaveBoxes() async throws {
         var answer = Self.tree([Self.element("kqzxw1", depth: 0)])
         answer["display"] = nil

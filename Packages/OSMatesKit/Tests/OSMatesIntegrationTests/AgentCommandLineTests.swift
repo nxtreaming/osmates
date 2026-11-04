@@ -327,7 +327,9 @@ extension IntegrationTests {
             #expect(tools.isSuperset(of: ["screen_capture", "input_actions", "screen_text"]), "\(tools)")
             let sessions = Set(calls.compactMap(\.by?.session))
             #expect(sessions.count == 1 && sessions.first?.hasPrefix("\(getpid())@") == true, "\(sessions)")
-            let recording = try #require(try environment.recordings(of: name).last)
+            // A recording counts its calls once it closes, and this process's session stays open: the setting closes it.
+            try environment.run(environment.cli, "vm", "set", name, "--record", "off")
+            let recording = try #require(try await environment.recording(of: name) { $0.closed != nil })
             #expect(recording.session == sessions.first && (recording.calls ?? 0) >= 3, "\(recording)")
             let opened = try environment.auditRecords(session: try #require(sessions.first))
                 .filter { $0.type == .session }

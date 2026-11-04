@@ -492,7 +492,12 @@ extension IntegrationTests {
             print("The Windows clone's update took \(ContinuousClock.now - started).")
             print("The Windows clone's events:\n" + (try swap.current.events(of: name)).joined(separator: "\n"))
 
-            #expect(finished.worked && finished.output.contains("\(name): suspended"), "\(finished.output)")
+            // --finish-update prints the steps its polls see, once a second, which can miss the suspended one; the
+            // start that resumed the clone from memory says it was suspended.
+            let resumed = finished.output.split(separator: "\n").contains {
+                $0.hasPrefix("\(name): started") && $0.contains("Resumed from memory saved")
+            }
+            #expect(finished.worked && resumed, "\(finished.output)")
             let next = swap.current
             let later = try #require(Int64(try power("[Environment]::TickCount", in: next)))
             let since = Int64((ContinuousClock.now - suspending) / .milliseconds(1))

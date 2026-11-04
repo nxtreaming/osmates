@@ -3260,8 +3260,9 @@ extension VirtualMachineRunner: MachineControl {
 
     // The boxes are pixels of the display the guest shows, which a resize can change while the tree is read: it is
     // read once more in the time left. A tree without screen positions takes the size shown before it was asked for
-    // (ADR-0146). The pointer takes every element the guest listed, also by the earlier ref of each element a read of
-    // changes paired, which an agent may still act on.
+    // (ADR-0146). A machine without a display asks its agent all the same, whose answer says why there is no tree, or
+    // gives one at the size of the guest's own screen. The pointer takes every element the guest listed, also by the
+    // earlier ref of each element a read of changes paired, which an agent may still act on.
     private func readElements(_ read: AccessibilityReadRequest, with agent: any GuestAgent) async throws
         -> AccessibilityRead
     {
@@ -3273,17 +3274,18 @@ extension VirtualMachineRunner: MachineControl {
             case .tree(_, let mode): "mode \(mode.rawValue)"
             case .changes(let since, _): "since \(since)"
             }
+        let hasDisplay = assignment?.spec.display != nil
         for attempt in 1...2 {
-            let before = try await withRunningMachine { try await $0.displayState() }
+            let before = hasDisplay ? try await withRunningMachine { try await $0.displayState() } : nil
             let tree = try await agent.accessibilityTree(
-                request, epoch: accessibilityEpoch, display: (before.width, before.height))
-            let shown = try await withRunningMachine { try await $0.displayState() }
+                request, epoch: accessibilityEpoch, display: before.map { ($0.width, $0.height) })
+            let shown = hasDisplay ? try await withRunningMachine { try await $0.displayState() } : nil
             let took = ContinuousClock.now - started
             log(
                 "Accessibility tree, scope \(request.scope.rawValue), \(kind): \(tree.listed) listed of "
                     + "\(tree.walked) walked, truncated \(tree.truncation?.rawValue ?? "no"), in \(tree.elapsed) in the "
                     + "guest and \(took) in all.")
-            if tree.displayWidth == shown.width, tree.displayHeight == shown.height {
+            if shown.map({ tree.displayWidth == $0.width && tree.displayHeight == $0.height }) ?? true {
                 let finished = try elementReads.finish(pending, tree: tree, now: timing.programClock())
                 var boxes: [String: ElementBox] = [:]
                 for element in tree.elements {

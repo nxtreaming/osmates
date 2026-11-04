@@ -261,7 +261,8 @@ public struct MachineImportReader: MachineImporter {
             return .refused(problem)
         } catch ImageError.roomExceeded(let needed, let available) {
             return .roomExceeded(needed: needed, available: available)
-        } catch is VolumeFilled {
+        } catch let error where error is VolumeFilled || OutOfSpace.matches(error) {
+            // Foundation's writes of a Mac's platform files fill a volume as a Cocoa error.
             return .volumeFilled
         } catch ImageError.unsupportedImage(.tooLarge(let size)) {
             return .refused(.tooLarge(size))
@@ -299,7 +300,7 @@ public struct MachineImportReader: MachineImporter {
                 let size = try converted(target, at: index, of: &found)
                 if size < smallest {
                     guard truncate(target.path, off_t(smallest)) == 0 else {
-                        throw ImageError.writeFailed(target.path, String(cString: strerror(errno)))
+                        throw OutOfSpace.writeError(errno, path: target.path)
                     }
                 }
                 written += taken(target) ?? 0

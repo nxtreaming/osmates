@@ -5,6 +5,8 @@
 #[cfg(target_os = "macos")]
 pub mod macos;
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::RpcError;
@@ -12,6 +14,9 @@ use crate::protocol::RpcError;
 pub const MAX_LANGUAGES: usize = 16;
 pub const MAX_LAYOUTS: usize = 8;
 const LAYOUT_PREFIX: &str = "com.apple.keylayout.";
+// systemsetup can return before /etc/localtime is linked again, and without the link CoreFoundation reads GMT.
+const ZONE_WAIT: Duration = Duration::from_secs(10);
+const ZONE_POLL: Duration = Duration::from_millis(250);
 
 // What locale/get answers: the zone, and with a user signed in what the documented readers give in a new process.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -98,6 +103,9 @@ pub trait Guest {
     fn session(&self, set: Option<&SessionSet>) -> Result<Option<(String, Session)>, RpcError>;
     // The account at the screen; None at the login window.
     fn user(&self) -> Option<String>;
+    // The clock the zone's read-back waits on.
+    fn now(&self) -> Instant;
+    fn sleep(&self, duration: Duration);
 }
 
 #[cfg(target_os = "macos")]
@@ -151,7 +159,7 @@ pub fn set(guest: &impl Guest, params: SetParams) -> Result<Answer, RpcError> {
     let zones = guest.time_zones()?;
     if zones.contains(&params.time_zone) {
         guest.set_time_zone(&params.time_zone)?;
-        let read = guest.time_zone()?;
+        let read = read_back(guest, &params.time_zone)?;
         if read != params.time_zone {
             return Err(RpcError::new(
                 RpcError::SYSTEM_ERROR,
@@ -198,6 +206,18 @@ pub fn set(guest: &impl Guest, params: SetParams) -> Result<Answer, RpcError> {
         },
         not_set: Some(not_set),
     })
+}
+
+// The zone once it reads as set, or what it reads after ZONE_WAIT.
+fn read_back(guest: &impl Guest, zone: &str) -> Result<String, RpcError> {
+    let deadline = guest.now() + ZONE_WAIT;
+    loop {
+        let read = guest.time_zone()?;
+        if read == zone || guest.now() >= deadline {
+            return Ok(read);
+        }
+        guest.sleep(ZONE_POLL);
+    }
 }
 
 // Whether the system's first language is the one asked: a bare code matches any form of it, and a tag with a region
@@ -295,7 +315,8 @@ pub fn output(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::sync::OnceLock;
 
     #[derive(Default)]
     struct Fake {
@@ -307,6 +328,9 @@ mod tests {
         // What languagesetup leaves first when it exits 0 without taking the form asked.
         leaves_language: Option<String>,
         reads_back: Option<String>,
+        // What the zone reads, one each, before the zone set, as while /etc/localtime is missing.
+        reads_first: RefCell<Vec<String>>,
+        elapsed: Cell<Duration>,
         session_fails: bool,
         user: Option<String>,
         installed: Vec<String>,
@@ -346,6 +370,9 @@ mod tests {
 
     impl Guest for Fake {
         fn time_zone(&self) -> Result<String, RpcError> {
+            if !self.reads_first.borrow().is_empty() {
+                return Ok(self.reads_first.borrow_mut().remove(0));
+            }
             Ok(self
                 .reads_back
                 .clone()
@@ -414,6 +441,18 @@ mod tests {
 
         fn user(&self) -> Option<String> {
             self.user.clone()
+        }
+
+        fn now(&self) -> Instant {
+            static START: OnceLock<Instant> = OnceLock::new();
+            *START.get_or_init(Instant::now) + self.elapsed.get()
+        }
+
+        fn sleep(&self, duration: Duration) {
+            self.calls
+                .borrow_mut()
+                .push(format!("sleep {}", duration.as_millis()));
+            self.elapsed.set(self.elapsed.get() + duration);
         }
     }
 
@@ -581,6 +620,30 @@ mod tests {
         let error = set(&guest, params()).unwrap_err();
         assert_eq!(error.code, RpcError::SYSTEM_ERROR);
         assert!(error.message.contains("America/Los_Angeles"));
+        assert_eq!(
+            guest.elapsed.get(),
+            ZONE_WAIT,
+            "it read again for 10 s first"
+        );
+    }
+
+    #[test]
+    fn reads_the_zone_again_while_it_reads_gmt() {
+        let guest = mac();
+        *guest.reads_first.borrow_mut() = vec!["GMT".into(), "GMT".into()];
+        let answer = set(&guest, params()).unwrap();
+        assert_eq!(answer.state.time_zone, "Europe/London");
+        assert_eq!(
+            *guest.calls.borrow(),
+            [
+                "listtimezones",
+                "settimezone Europe/London",
+                "sleep 250",
+                "sleep 250",
+                "langspec en-GB",
+                "session set"
+            ]
+        );
     }
 
     #[test]

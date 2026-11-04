@@ -243,11 +243,11 @@ extension IntegrationTests {
             #expect(running?.state == .running, "a cold start after a run without the agent brings the disc back")
         }
 
-        // A config.plist bundle of a compressed qcow2 that QEMU ran first with -uuid and swtpm: Windows sees the same
+        // A config.plist bundle of a compressed qcow2 that QEMU ran first with -uuid and no TPM: Windows sees the same
         // UUID here as there, and the same license row.
         @Test(
             .timeLimit(.minutes(120)),
-            .enabled(if: WindowsImportSettings.runsQEMU, "Set OSMATES_IMPORT_QEMU=1 with Homebrew's QEMU and swtpm."))
+            .enabled(if: WindowsImportSettings.runsQEMU, "Set OSMATES_IMPORT_QEMU=1 with Homebrew's QEMU."))
         func importsAQEMURanMachine() async throws {
             let environment = try #require(environment)
             if let missing = QEMURun.missing {
@@ -291,6 +291,12 @@ extension IntegrationTests {
             #expect(after.uuid.uppercased() == uuid.uuidString)
             #expect(try environment.info(of: imported).configuration?.id.rawValue == uuid)
             #expect(after.identity == underQEMU.identity, "under QEMU \(underQEMU), after \(after)")
+            // The start the preparation suspended BitLocker for was QEMU's, without a TPM: C: keeps its TPM protector,
+            // and protection turned back on here seals it to this machine's TPM.
+            #expect(underQEMU.tpmReady != true && after.tpmProtector, "under QEMU \(underQEMU), after \(after)")
+            if after.bitLocker != 1 {
+                _ = try environment.guestOutput(imported, "manage-bde.exe", "-protectors", "-enable", "C:")
+            }
             try await run.bitLockerComesBack(on: imported)
         }
 
@@ -549,10 +555,23 @@ struct ImportCase {
     func installsTheAgentFromTheDisc(_ name: String) throws {
         try environment.run(environment.cli, "vm", "key", name, "cmd+r")
         try environment.run(environment.cli, "vm", "wait", name, "--until", "stable", "--timeout", "10")
+        screen(of: name, before: "1-type")
         try environment.run(
             environment.cli, "vm", "type", name,
             #"cmd /c for %d in (D E F G H I) do @if exist "%d:\Install OSMates.cmd" "%d:\Install OSMates.cmd""# + "\n")
         try environment.run(environment.cli, "vm", "wait", name, "--until", "stable", "--timeout", "20")
+        screen(of: name, before: "2-alt-y")
         try environment.run(environment.cli, "vm", "key", name, "alt+y")
+        screen(of: name, before: "3-after", settling: true)
+    }
+
+    // The screen before each key of the blind install, kept when OSMATES_IMPORT_SCREENS names a folder: the agent is
+    // not up yet, so a screenshot is all there is to read.
+    func screen(of name: String, before step: String, settling: Bool = false) {
+        guard let folder = ProcessInfo.processInfo.environment["OSMATES_IMPORT_SCREENS"] else { return }
+        if settling {
+            _ = try? environment.run(environment.cli, "vm", "wait", name, "--until", "stable", "--timeout", "20")
+        }
+        _ = try? environment.run(environment.cli, "vm", "screenshot", name, "--output", "\(folder)/\(name)-\(step).png")
     }
 }

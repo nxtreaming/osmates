@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesStorage
+import OSMatesTesting
 import Synchronization
 import Testing
 
@@ -17,7 +18,7 @@ extension FileMachineStoreTests {
         // ADR-0064: a memory snapshot's folder does not exist before its save.
         @Test func readsTheVolumeOfAFolderNotYetMade() throws {
             let attached = try AttachedVolume(in: fixture.root)
-            defer { attached.detach() }
+            defer { #expect(throws: Never.self) { try attached.detach() } }
             let folder = attached.mountPoint.appending(path: "a/b/c", directoryHint: .isDirectory)
 
             let volume = try FileMachineStore.volume(holding: folder)
@@ -40,7 +41,7 @@ extension FileMachineStoreTests {
         // osmatesd reads the library's volume through one URL and turns no run loop that would clear what a URL read.
         @Test func readsTheLibraryVolumesFreeSpaceAfresh() async throws {
             let volume = try AttachedVolume(in: fixture.root, size: "64m")
-            defer { volume.detach() }
+            defer { #expect(throws: Never.self) { try volume.detach() } }
             let store = libraryStore(on: volume)
 
             let before = try await store.libraryVolume()
@@ -56,7 +57,7 @@ extension FileMachineStoreTests {
 
         @Test func copiesFromTheStartWhateverTheOffset() async throws {
             let volume = try AttachedVolume(in: fixture.root)
-            defer { volume.detach() }
+            defer { #expect(throws: Never.self) { try volume.detach() } }
             let source = volume.mountPoint.appending(path: "Win11_Arm64.iso")
             try Data(contentsOf: fixture.baseImage).write(to: source)
             let file = try fixture.handed(source)
@@ -74,7 +75,7 @@ extension FileMachineStoreTests {
 
         @Test func copiesHandedMediaFromAnotherVolumeWithProgress() async throws {
             let volume = try AttachedVolume(in: fixture.root)
-            defer { volume.detach() }
+            defer { #expect(throws: Never.self) { try volume.detach() } }
             let source = volume.mountPoint.appending(path: "big.iso")
             var bytes = Data(repeating: 0x5A, count: 8 << 20)
             bytes.replaceSubrange(0..<4, with: Data("ISO!".utf8))
@@ -102,7 +103,7 @@ extension FileMachineStoreTests {
         // the volume filled and leaves nothing (ADR-0104 point 11).
         @Test func aHandedCopyOntoAFullVolumeStopsAndLeavesNothing() async throws {
             let volume = try AttachedVolume(in: fixture.root)
-            defer { volume.detach() }
+            defer { #expect(throws: Never.self) { try volume.detach() } }
             let store = libraryStore(on: volume)
             let source = fixture.root.appending(path: "big.iso")
             try Data(repeating: 0x42, count: 64 << 20).write(to: source)
@@ -119,7 +120,7 @@ extension FileMachineStoreTests {
         // The move is made in a clone, which a volume of another file system cannot make at once (ST-02).
         @Test func refusesAMacOSDiskOnAVolumeThatCannotClone() async throws {
             let volume = try AttachedVolume(in: fixture.root, size: "32m", fileSystem: "ExFAT")
-            defer { volume.detach() }
+            defer { #expect(throws: Never.self) { try volume.detach() } }
             let store = libraryStore(on: volume)
             let id = VirtualMachineID()
             let bundle = store.bundle(for: id)

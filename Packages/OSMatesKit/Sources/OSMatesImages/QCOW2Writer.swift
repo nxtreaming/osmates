@@ -109,7 +109,7 @@ final class QCOW2Writer {
         let (tableOffset, tableClusters) = try writeRefcounts()
         try put(header(refcountTable: tableOffset, clusters: tableClusters), at: 0)
         let length = next * UInt64(Self.clusterSize)
-        guard ftruncate(descriptor, off_t(length)) == 0 else { throw failure(errno) }
+        guard ftruncate(descriptor, off_t(length)) == 0 else { throw OutOfSpace.writeError(errno, path: path) }
         try SparseFileWriter.synchronize(descriptor, path: path, owned: false)
         return length
     }
@@ -186,15 +186,10 @@ final class QCOW2Writer {
             while done < bytes.count {
                 let result = pwrite(descriptor, base + done, bytes.count - done, off_t(offset) + off_t(done))
                 if result < 0, errno == EINTR { continue }
-                guard result > 0 else { throw failure(errno) }
+                guard result > 0 else { throw OutOfSpace.writeError(errno, path: path) }
                 done += result
             }
         }
-    }
-
-    private func failure(_ code: Int32) -> any Error {
-        if OutOfSpace.matches(code: code) { return OutOfSpace.filled(writing: URL(filePath: path)) }
-        return ImageError.writeFailed(path, String(cString: strerror(code)))
     }
 
     static func bigEndian(_ values: [UInt64]) -> Data {

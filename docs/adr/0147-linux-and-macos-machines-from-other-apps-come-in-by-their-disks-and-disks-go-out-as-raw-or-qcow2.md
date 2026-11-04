@@ -81,6 +81,11 @@
     SHA-256; each export took under a second.
   - Results after the merge: `IntegrationTests.LinuxImport`, `IntegrationTests.MacOSImport`,
     `IntegrationTests.DiskExport`.
+  - 2026-11-05 (FX-131): `ImageUnpackerTests.theWriterTellsAVolumeThatFillsAsItFinishes` on a 32 MB ExFAT image,
+    whose extending `ftruncate` fails with `ENOSPC`; it fails with the writer's old mapping.
+    `theWriterTellsAVolumeThatFillsAtAHoleOrAFlush`, `theWriterTellsOtherFailuresAtAHoleOrAFlush` and
+    `aHandedFileFallsBackToFsync` fail the punched hole, `F_FULLFSYNC` and the `fsync` fallback through
+    `SparseFileWriter.Calls` with `ENOSPC`, `EDQUOT` and `EIO`, which no real volume gives on demand.
 
 ## Context
 
@@ -228,6 +233,11 @@ built on it.
    `DiskExportProblem`: running, into the library, too large for its volume, or a disk the machine does not have. A
    suspended machine is `machineSuspended`, as for a disk's growth. `guestAgentNeverAnswered` says whether the machine was imported;
    `SpacePurpose` adds `export`.
+
+   Amended 2026-11-05 (FX-131): the import's and the export's writers take `ENOSPC` and `EDQUOT` as a full volume
+   wherever they meet them, as ADR-0104 says of every copy: the disk's open, each write, its size, a punched hole and
+   the flush, and the import child also Foundation's writes of a Mac's platform files. Only a write did before, and
+   group run 10's Windows import that filled the Mac said it could not read the files.
 10. **Never.** OSMates does not read another app's settings beyond point 4's keys and ADR-0117's, read a format with
     no public description, write into the guest's file systems, regenerate a guest's identity behind its back, or
     change the source files.

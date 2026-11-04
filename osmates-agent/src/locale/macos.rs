@@ -229,6 +229,14 @@ impl Guest for System {
     fn user(&self) -> Option<String> {
         crate::session::console_user().map(|(name, _)| name)
     }
+
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, duration: Duration) {
+        thread::sleep(duration);
+    }
 }
 
 // HIToolbox's Text Input Sources and keyboard type, loaded only in the child: no daemon-safe framework (TN2083).

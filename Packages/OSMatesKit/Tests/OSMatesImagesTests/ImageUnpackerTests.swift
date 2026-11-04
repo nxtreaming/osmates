@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesImages
@@ -298,6 +299,77 @@ import Testing
         }
         #expect(throws: ImageError.unsupportedImage(.tooLarge(SparseFileWriter.largestDisk + 512))) {
             try writer.finish(size: SparseFileWriter.largestDisk + 512)
+        }
+    }
+
+    // A volume that fills as the writer sets the disk's size, which ExFAT allocates, is a full volume as a full write
+    // is: group run 10's import that filled the Mac said it could not read the files (ADR-0104).
+    @Test func theWriterTellsAVolumeThatFillsAsItFinishes() throws {
+        let volume = try AttachedVolume(in: root, size: "32m", fileSystem: "ExFAT")
+        defer { #expect(throws: Never.self) { try volume.detach() } }
+        do {
+            let writer = try SparseFileWriter(creating: volume.mountPoint.appending(path: "disk.img"))
+            try writer.write(Data(repeating: 1, count: SparseFileWriter.blockSize), at: 0)
+            #expect(throws: VolumeFilled(volume: AttachedVolume.name)) { try writer.finish(size: 64 << 20) }
+        }
+    }
+
+    // No real volume fills on demand at a hole or a flush, so the calls fail here: for room, the writer's last holes
+    // and flush and those of an ASIF conversion's copy are a full volume too.
+    @Test(arguments: [ENOSPC, EDQUOT])
+    func theWriterTellsAVolumeThatFillsAtAHoleOrAFlush(code: Int32) throws {
+        var holes = SparseFileWriter.Calls.system
+        holes.punchHole = { _, _, _ in code }
+        var flushes = SparseFileWriter.Calls.system
+        flushes.fullSynchronize = { _ in code }
+        for calls in [holes, flushes] {
+            let url = root.appending(path: "disk-\(UUID().uuidString).img")
+            let writer = try SparseFileWriter(creating: url, calls: calls)
+            try writer.write(Data(repeating: 1, count: SparseFileWriter.blockSize), at: 0)
+            #expect(throws: OutOfSpace.filled(writing: url)) { try writer.finish(size: 1 << 20) }
+            let converted = try file(Data(count: SparseFileWriter.blockSize) + Data(repeating: 1, count: 4096))
+            #expect(throws: OutOfSpace.filled(writing: converted)) {
+                try SparseFileWriter.sparsify(converted, calls: calls)
+            }
+        }
+    }
+
+    @Test func theWriterTellsOtherFailuresAtAHoleOrAFlush() throws {
+        var holes = SparseFileWriter.Calls.system
+        holes.punchHole = { _, _, _ in EIO }
+        var flushes = SparseFileWriter.Calls.system
+        flushes.fullSynchronize = { _ in EIO }
+        for (calls, reason) in [(holes, "cannot punch a hole: Input/output error"), (flushes, "Input/output error")] {
+            let url = root.appending(path: "disk-\(UUID().uuidString).img")
+            let writer = try SparseFileWriter(creating: url, calls: calls)
+            try writer.write(Data(repeating: 1, count: SparseFileWriter.blockSize), at: 0)
+            #expect(throws: ImageError.writeFailed(url.path, reason)) { try writer.finish(size: 1 << 20) }
+        }
+    }
+
+    // A file a client handed over, on a volume that refuses F_FULLFSYNC, is flushed with fsync, whose failure is told
+    // as F_FULLFSYNC's would be; F_FULLFSYNC's other failures, and any on the library's own files, are not retried.
+    @Test(arguments: [ENOTSUP, EINVAL, ENOTTY])
+    func aHandedFileFallsBackToFsync(refusal: Int32) throws {
+        let url = try file(Data([1]))
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let descriptor = handle.fileDescriptor
+        func flush(owned: Bool = false, fullSynchronize: Int32? = nil, fsync: Int32) throws {
+            var calls = SparseFileWriter.Calls.system
+            calls.fullSynchronize = { _ in fullSynchronize ?? refusal }
+            calls.synchronize = { _ in fsync }
+            try SparseFileWriter.synchronize(descriptor, path: url.path, owned: owned, calls: calls)
+        }
+        try flush(fsync: 0)
+        #expect(throws: OutOfSpace.filled(writing: url)) { try flush(fsync: ENOSPC) }
+        #expect(throws: OutOfSpace.filled(writing: url)) { try flush(fsync: EDQUOT) }
+        #expect(throws: ImageError.writeFailed(url.path, "Input/output error")) { try flush(fsync: EIO) }
+        #expect(throws: ImageError.writeFailed(url.path, String(cString: strerror(refusal)))) {
+            try flush(owned: true, fsync: 0)
+        }
+        #expect(throws: ImageError.writeFailed(url.path, "Input/output error")) {
+            try flush(fullSynchronize: EIO, fsync: 0)
         }
     }
 

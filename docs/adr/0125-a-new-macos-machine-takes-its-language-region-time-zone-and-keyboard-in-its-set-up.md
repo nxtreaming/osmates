@@ -43,7 +43,7 @@
   `MacOSBaseManifestTests.fingerprintsTheLocale`, `MCPStaticSurfaceTests.toolsListFitsItsBudget`, whose largest
   lists are now 55,004 bytes of 64,000 for full, 44,558 for operator and 14,587 for read-only, `input_actions` 5,695 of
   8,000, the agent's `locale`, `server`, `helper` and `main` tests, the
-  `agent-replies` fuzz target's locale seed; in the group run, day 0's reads on a clone of the base, `make macos-base`
+  `agent-replies` fuzz target's locale seed, `locale::tests::reads_the_zone_again_while_it_reads_gmt` (2026-11-05); in the group run, day 0's reads on a clone of the base, `make macos-base`
   and `IntegrationTests.MacOS` on its clone. MG-08: six creations on 2026-10-27 made and signed in the account named
   after the Mac's user, on a 27.0.1 (26A434) host with 27.2 (26B123) guests.
 
@@ -124,7 +124,10 @@
 3. **In the guest.** One guest step of the set-up, "Setting the language, region, time zone and keyboard", sends
    `locale/set`:
    - root lists `systemsetup -listtimezones` and, when the zone is there, runs `systemsetup -settimezone` and reads
-     the zone back through `CFTimeZoneResetSystem` and `CFTimeZoneCopySystem`; another zone fails the step with it;
+     the zone back through `CFTimeZoneResetSystem` and `CFTimeZoneCopySystem`, every 250 ms for up to 10 seconds while
+     it reads another; another zone then fails the step with it. Amended 2026-11-05 (FX-131): on 27.2 systemsetup can
+     return before `/etc/localtime` is linked again, and without the link CoreFoundation reads GMT, so every fresh
+     creation of group run 10 failed this step with one read;
    - root runs `languagesetup -langspec` with the language macOS shows its menus in for the account's languages, as
      `Bundle.preferredLocalizations` resolves them over `Locale.Language.systemLanguages`: es-MX gives es-419. It
      reads the system's AppleLanguages back: a bare code takes any form of it, a tag with a region or script needs
@@ -135,7 +138,7 @@
      layouts and turns its run loop once.
 
    Every tool runs with argv, no shell, within a limit, and the worker waits 4 minutes for the answer, past the
-   agent's own 204 seconds. A value the guest lacks is left as provisioning set it and named in the answer; the
+   agent's own 214 seconds. A value the guest lacks is left as provisioning set it and named in the answer; the
    worker logs and hands to `osmatesd` (`reportSetUp`) only what equals a value it sent, and `osmatesd` writes that
    into the staged machine, so the machine says what its set-up did not set. A Resume sends the same values and
    converges. No HIToolbox preference is written by hand, and no /etc/localtime link is made by hand. The login

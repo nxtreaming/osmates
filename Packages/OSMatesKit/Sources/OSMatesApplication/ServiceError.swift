@@ -297,6 +297,10 @@ extension ServiceError {
     public static let displayChangedSize = ServiceError.controlFailed(
         "The display changed size while its elements were read; read them again.")
 
+    // A tree without screen positions takes the size the display shows, which a machine without one cannot give.
+    public static let elementsWithoutAScreen = ServiceError.controlFailed(
+        "The guest's desktop gives its elements no screen positions, and the machine has no display to place them on.")
+
     public static let egressChangedMeanwhile = ServiceError.controlFailed(
         "The machine's network access changed while the change was on its way; make the change again.")
 }
