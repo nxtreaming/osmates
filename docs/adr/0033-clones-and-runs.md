@@ -54,6 +54,8 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: a clone and a throwaway run keep their source's network access, and an agent's clone may only narrow
   it.
+  Point 6 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
+  2026-11-04: `bind_to_session` is refused to a session over HTTP, which has no process for its clone to end with.
 - Date: 2026-10-08
 - Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
   `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)

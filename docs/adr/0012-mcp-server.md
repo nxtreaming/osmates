@@ -8,6 +8,9 @@
   request's id stays taken until its call ends, and the next build does not run a cancelled call.
   Corrected for roadmap QA-11 (2026-11-03): the Context's sentence on the Swift MCP SDK's activity. The decision
   stands until a release of the SDK has 2026-07-28 and tasks.
+  Point 3 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
+  2026-11-04: MCP also runs over Streamable HTTP on 127.0.0.1:7330, served by `osmates-remoted` with the same
+  `MCPServer`, whose sink names the request each message belongs to.
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 

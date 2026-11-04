@@ -35,6 +35,9 @@
   [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) (roadmap RL-18, its part 0):
   the target `OSMatesRemoteHelper`, built as `osmates-remoted` into `Contents/Helpers`, with its LaunchAgent's property
   list.
+  Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
+  the package's first dependencies, swift-nio and swift-nio-transport-services at exact versions with what they take in;
+  the target `OSMatesRemote`, linked only by `OSMatesRemoteHelper`, which becomes a composition root.
 - Date: 2026-10-06
 - Evidence: a survey of the project structure and tooling of open-source macOS apps (2026-10-06)
 

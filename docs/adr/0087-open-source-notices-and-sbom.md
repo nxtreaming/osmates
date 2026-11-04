@@ -19,6 +19,9 @@
   it or brings it forward, and Help > Acknowledgments stays.
   `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that. Evidence: the U1 run of 2026-11-03
   listed the Window menu without it while it was open.
+  Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
+  swift-nio (with llhttp, MIT), swift-nio-transport-services, swift-atomics, swift-collections and swift-system are
+  components, linked only into `osmates-remoted`, which `make release` checks.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,

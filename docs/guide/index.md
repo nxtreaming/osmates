@@ -21,6 +21,7 @@ You make and run machines in the app, or script them with the `osmates` command.
 - [Files, the clipboard and shared folders](files.md)
 - [Network, forwarded ports and SSH](network.md)
 - [AI agents](agents.md)
+- [Remote](remote.md): MCP over HTTP on this Mac, with a token you make.
 - [The command line](cli.md)
 - [Scripts and agents](api.md): what a script or an agent can rely on from one release to the next.
 - [The Windows guest agent](windows-guest-agent.md): what Windows does with it, and how to allow it.

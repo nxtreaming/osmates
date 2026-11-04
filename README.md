@@ -94,7 +94,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 | `OSMatesWorker/` | the worker app; one instance runs one machine |
 | `OSMatesDaemon/` | `osmatesd`, the per-user LaunchAgent, and the login job's property list |
 | `OSMatesCLI/` | `osmates`, the command-line tool |
-| `OSMatesRemoteHelper/` | `osmates-remoted`, Remote's helper, which exits 0 until Remote serves something, and its LaunchAgent's property list |
+| `OSMatesRemoteHelper/` | `osmates-remoted`, Remote's helper, which serves MCP over HTTP on 127.0.0.1:7330 while Local is on, and its LaunchAgent's property list |
 | `OSMatesSBOMTool/` | `osmates-sbom`, the build tool that writes the SPDX document of the app and of a release |
 | `Packages/OSMatesKit/` | the shared modules (domain, use cases, adapters), their tests and the fuzz corpus |
 | `osmates-agent/` | the guest agent, in Rust |

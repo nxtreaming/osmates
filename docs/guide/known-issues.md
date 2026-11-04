@@ -155,3 +155,9 @@ Workaround: click the check box's label at the box `screen_text` gives.
 Xfce draws these views with exo, whose accessibility support doesn't load with GTK 3. Their items don't show in `screen_elements` or `osmates vm elements`, so they can't be selected or opened by ref.
 
 Workaround: in Thunar, View > Detailed List lists the files. In Settings Manager, set its search field with `set_value` until one item is left, then press Return with `input_actions`, or click the item's box from `screen_text`.
+
+## An MCP client set to localhost may not reach Remote on this Mac
+
+OSMates listens on `127.0.0.1:7330` and not yet on IPv6's `::1`, which a machine whose network access is Open can still reach. A client that resolves `localhost` to `::1` and doesn't try `127.0.0.1` after it gets no connection.
+
+Workaround: give the client `http://127.0.0.1:7330/mcp` ([Remote](remote.md)).

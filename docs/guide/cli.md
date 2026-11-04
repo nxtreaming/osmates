@@ -195,6 +195,19 @@ osmates recordings export rec-0123456789ab --to ./session
 
 `recordings list` prints each recording with its machine, agent, when it opened and closed, its calls and its size. `recordings show` prints a line for each step with its tool, how it ended and its screens, or the whole trajectory with `--json`; it never prints what a program printed. `recordings export` writes `trajectory.json` with `images/`, `trees/`, `casts/` and `video/` into a new or empty folder, and exits 1 naming each file that differs from the recording or is missing, a recording the audit trail doesn't match, or one that is still open. A call the audit trail has no result for, such as one cut by osmatesd's exit, is printed as a note. [AI agents](agents.md#record-what-agents-do) has what a recording keeps.
 
+## Serve MCP over HTTP
+
+```sh
+osmates remote set local on
+osmates remote token create my-client --profile operator
+osmates remote tokens --json
+osmates remote connections
+osmates remote token revoke my-client
+osmates remote set local off
+```
+
+`remote set local on` serves OSMates' MCP tools at `http://127.0.0.1:7330/mcp` for clients on this Mac; each needs a token you make, as `Authorization: Bearer <token>`. `token create` prints the token once. `remote status` says whether it's on and how many tokens and sessions there are. [Remote](remote.md) has the rest.
+
 ## Collect diagnostics
 
 ```sh

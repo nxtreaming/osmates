@@ -53,6 +53,10 @@
   on 2026-11-03: `api.json` gains `files`, each a file OSMates writes for people to read with its path, its form and
   its schema under `schemas/<major>/files/`, which `APIReference` compares as outputs; the egress log is the first.
   `vm_run`'s output schema gains a required `machine`, the clone's identifier.
+  Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
+  `osmates remote status`, `set`, `tokens`, `token create` and `connections` print `RemoteStatus`, `[RemoteToken]`,
+  `RemoteTokenCreated` and `[RemoteConnection]` with `--json`; the code `remoteTokenRefused` joins; an agent session is
+  a string, `<pid>@<start>` or `remote:<id>`, wherever an output names one.
 - Date: 2026-10-31; part 2 2026-11-01
 - Evidence, part 1: `CommandLineFailureTests` (every failure in text and JSON, its status, the error object as one line,
   a guest's U+2028, `namesEveryExitStatus`, `aProgramsEndFitsAnExitStatus` with 256, 381, a negative status, signal 40
