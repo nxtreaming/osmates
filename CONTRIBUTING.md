@@ -468,8 +468,11 @@ session helper, and start it with
 tests marked `#[ignore]` need the user's desktop, where Windows delivers a drop and a drag and
 `display::windows::set_mode_reads_back_the_source_mode` changes the display mode: run them with `--ignored` from
 `vm exec --desktop`. The accessibility tests among them open windows of their own, and two hang PowerShell forms for
-10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)). The library's tests, for
-`src/lib.rs`, read the fuzz corpus from the checkout and run on the Mac.
+10 and 20 seconds, then end them ([ADR-0058](docs/adr/0058-windows-accessibility-tree.md)).
+`logon::tests::reads_the_password_box_as_localsystem` is the exception: run it with nobody signed in, once a key has
+shown the login screen's password box, through `Invoke-CimMethod` as above, not `vm exec --desktop`
+([ADR-0145](docs/adr/0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)). The
+library's tests, for `src/lib.rs`, read the fuzz corpus from the checkout and run on the Mac.
 
 Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
 --for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also

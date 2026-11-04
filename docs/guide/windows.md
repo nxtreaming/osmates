@@ -119,7 +119,7 @@ Windows takes a new scale on your desktop, and draws at it from the next sign-in
 
 ## Sign in
 
-`osmates vm sign-in` types the account's password from your Keychain at the login or lock screen. It types nothing when the account is signed in already.
+`osmates vm sign-in` types the account's password from your Keychain at the login or lock screen. It types nothing when the account is signed in already. It types once the login screen's password box has the keyboard, which can take up to a minute after a slow start.
 
 ```sh
 osmates vm sign-in win

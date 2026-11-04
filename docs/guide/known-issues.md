@@ -96,11 +96,11 @@ Windows logs events 1040 and 1041 of TPM-WMI at every start, saying the TPM can'
 
 No workaround yet.
 
-## Signing in right after a slow start can lose the password
+## Typing at Windows' login screen after a pause can lose the letters
 
-`osmates vm sign-in` right as Windows shows its login screen, after a slow cold start, can lose the password it types.
+After about 35 seconds without a key, letters typed into the password box of Windows' login screen, as with `osmates vm type`, can all be lost. `osmates vm sign-in` presses a key that types nothing right before the password, so it isn't affected.
 
-Workaround: run `osmates vm sign-in` again.
+Workaround: press a key that types nothing first, such as `osmates vm key <name> control`, or use `osmates vm sign-in`.
 
 ## Pasting into a macOS machine can time out
 

@@ -79,6 +79,10 @@
   `Content-Range`, `vm_write_file`'s mode, the size of `osmates agent resize`, the time in a report outbox's file name
   and the reports endpoint's `Retry-After`. A YAML number keeps its one sign. `agent-replies`, `vmdk`,
   `expanding-disk`, `machine-bundle` and `tar` gain a seed with a sign.
+  Point 8 is amended by
+  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md): the library gains
+  `logon_wire`, the request and answer of the Windows login screen's helper, and `agent_helper_wire` reads every frame
+  through them, also past a frame that ends a resident helper's calls.
 - Date: 2026-10-28
 - Evidence:
   - Xcode 27.1 (27A9275): its toolchain's `usr/lib/clang/21.0.0/lib/darwin` has no `libclang_rt.fuzzer_osx.a`, and

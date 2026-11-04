@@ -12,6 +12,10 @@
   Point 3 is amended by
   [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): Linux's `session/state` is
   graphical while a display manager is enabled, and shows a login screen until a user's graphical session is active.
+  Point 2 is amended by
+  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
+  a Windows guest whose agent answers is typed to once its login screen's password box has the keyboard, after
+  Control+A, and nothing is typed when it does not get it within 60 seconds.
 - Date: 2026-10-08
 - Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
   `IntegrationTests.MacOS`

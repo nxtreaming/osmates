@@ -40,6 +40,8 @@
   and writes GNU's pax sparse 1.0 format, `GNU.sparse.*` records and the entry renamed `GNUSparseFile.0/<name>` with
   its map at the start of the data, which the Windows agent's `archive extract` does not read. Measured with bsdtar
   3.5.3 (libarchive 3.7.4) on macOS 27.0.1: a 1 MiB file of holes went as a 512-byte entry holding only the map.
+  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)
+  adds `login/focus`, which Linux and macOS answer with `-32007`, and which answers `-32003` while another runs.
 - Date: 2026-10-08
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
   `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`,
