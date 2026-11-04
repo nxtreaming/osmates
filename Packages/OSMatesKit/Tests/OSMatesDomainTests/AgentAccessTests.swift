@@ -31,7 +31,8 @@ import Testing
 
 @Suite struct PermissionGrantTests {
     let now = Date(timeIntervalSince1970: 2_000_000_000)
-    let session = MachineOwner(processIdentifier: 77, startedAt: Date(timeIntervalSince1970: 1_000))
+    let owner = MachineOwner(processIdentifier: 77, startedAt: Date(timeIntervalSince1970: 1_000))
+    var session: AgentSessionID { .process(owner) }
     let machine = PermissionTarget.machine(VirtualMachineID())
 
     func client(_ kind: AgentClient.Kind) -> AgentClient {
@@ -62,7 +63,7 @@ import Testing
     }
 
     @Test func unidentifiedClientsGetOnlyTheSession() throws {
-        let unidentified = AgentClient.unidentified(session: session, reportedName: "Claude Code")
+        let unidentified = AgentClient.unidentified(session: owner, reportedName: "Claude Code")
         #expect(unidentified.kind.durations == [.session])
         #expect(throws: AgentAccessError.self) {
             try PermissionGrant.granting(
@@ -189,7 +190,7 @@ import Testing
         let created = Date(timeIntervalSince1970: 2_000_000_000)
         let question = ApprovalRequest(
             sequence: 1, client: AgentClient(key: "k", kind: .team, name: "codex"),
-            session: MachineOwner(processIdentifier: 5, startedAt: created),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: created)),
             subject: .useAgain(machine: VirtualMachineID(), name: "dev"),
             createdAt: created)
         #expect(!question.hasExpired(at: created.addingTimeInterval(599)))

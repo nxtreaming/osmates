@@ -1,0 +1,406 @@
+import CryptoKit
+import Foundation
+
+// What Remote serves; everything is off until the person turns it on (ADR-0150).
+public struct RemoteSettings: Codable, Hashable, Sendable {
+    // MCP over HTTP on 127.0.0.1:7330.
+    public var local: Bool
+
+    public init(local: Bool = false) {
+        self.local = local
+    }
+
+    public var servesAnything: Bool { local }
+}
+
+// The Local listener: plain HTTP on loopback, IPv4 only until the egress work keeps guests off ::1 (ADR-0150 point 4).
+public enum LocalListener {
+    public static let host = "127.0.0.1"
+    public static let port: UInt16 = 7330
+    public static let path = "/mcp"
+    // The Host headers and Origins it takes; anything else could be a page that rebound a name to 127.0.0.1.
+    public static let hosts: Set<String> = ["127.0.0.1:7330", "localhost:7330"]
+    public static let origins: Set<String> = ["http://127.0.0.1:7330", "http://localhost:7330"]
+
+    public static var url: String { "http://\(host):\(port)\(path)" }
+}
+
+// A token the person made, by its id: `tok-` and 12 lowercase hexadecimal digits.
+public struct RemoteTokenID: Hashable, Sendable, Codable, LosslessStringConvertible, Comparable {
+    public let rawValue: String
+
+    public init() {
+        rawValue = "tok-" + UUID().uuidString.lowercased().filter(\.isHexDigit).prefix(12)
+    }
+
+    public init?(_ description: String) {
+        guard description.hasPrefix("tok-"), description.dropFirst(4).isASCIIHex(count: 12, allowingUppercase: false)
+        else { return nil }
+        rawValue = description
+    }
+
+    public var description: String { rawValue }
+
+    public static func < (lhs: RemoteTokenID, rhs: RemoteTokenID) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard let id = RemoteTokenID(text) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "\(text) is not a token id")
+        }
+        self = id
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+// `osm_` and 52 lowercase base32 characters, 256 random bits; osmatesd keeps only its SHA-256.
+public struct RemoteTokenSecret: Hashable, Sendable, CustomStringConvertible {
+    public static let prefix = "osm_"
+    static let alphabet = Array("abcdefghijklmnopqrstuvwxyz234567")
+    static let length = 52
+
+    public let text: String
+
+    public init?(_ text: String) {
+        let body = text.utf8.dropFirst(Self.prefix.utf8.count)
+        guard text.hasPrefix(Self.prefix), body.count == Self.length,
+            body.allSatisfy({ (0x61...0x7A).contains($0) || (0x32...0x37).contains($0) })
+        else { return nil }
+        self.text = text
+    }
+
+    public static func make() -> RemoteTokenSecret {
+        var generator = SystemRandomNumberGenerator()
+        return make(using: &generator)
+    }
+
+    // The bytes' bits five at a time; 256 bits fill 51 characters and a 52nd with one bit and zeros.
+    public static func make(using generator: inout some RandomNumberGenerator) -> RemoteTokenSecret {
+        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+        var characters: [Character] = []
+        var buffer = 0
+        var bits = 0
+        for byte in bytes {
+            buffer = (buffer << 8) | Int(byte)
+            bits += 8
+            while bits >= 5 {
+                characters.append(alphabet[(buffer >> (bits - 5)) & 31])
+                bits -= 5
+            }
+        }
+        if bits > 0 {
+            characters.append(alphabet[(buffer << (5 - bits)) & 31])
+        }
+        return RemoteTokenSecret(unchecked: prefix + String(characters))
+    }
+
+    private init(unchecked text: String) {
+        self.text = text
+    }
+
+    public var digest: RemoteTokenDigest { RemoteTokenDigest(of: text) }
+
+    // Never the secret itself, so that a log or a description cannot carry it.
+    public var description: String { Self.prefix + "…" }
+}
+
+// The SHA-256 of a token's secret, in lowercase hexadecimal: all osmatesd keeps of it.
+public struct RemoteTokenDigest: Hashable, Sendable, Codable {
+    public let hex: String
+
+    public init(of secret: String) {
+        hex = SHA256.hash(data: Data(secret.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public init?(hex: String) {
+        guard hex.isASCIIHex(count: 64, allowingUppercase: false) else { return nil }
+        self.hex = hex
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard let digest = RemoteTokenDigest(hex: text) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "not a SHA-256 in hexadecimal")
+        }
+        self = digest
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(hex)
+    }
+
+    // Both are digests of secrets, so a time that differs by where they differ tells nothing of a secret.
+    public func matches(_ other: RemoteTokenDigest) -> Bool {
+        let left = Array(hex.utf8)
+        let right = Array(other.hex.utf8)
+        guard left.count == right.count else { return false }
+        return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+}
+
+// A token as the person sees it; its secret is never listed.
+public struct RemoteToken: Codable, Hashable, Sendable, Identifiable {
+    public static let nameLength = 1...64
+    public static let days = 1...365
+
+    public var id: RemoteTokenID
+    public var name: String
+    // The tools its sessions list and what osmatesd holds them to, as `osmates mcp --profile`.
+    public var profile: AgentProfile
+    public var createdAt: Date
+    // Nil lasts until revoked.
+    public var expiresAt: Date?
+    public var lastUsedAt: Date?
+
+    public init(
+        id: RemoteTokenID = RemoteTokenID(), name: String, profile: AgentProfile, createdAt: Date,
+        expiresAt: Date? = nil, lastUsedAt: Date? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.profile = profile
+        self.createdAt = Date(timeIntervalSince1970: createdAt.timeIntervalSince1970.rounded(.down))
+        self.expiresAt = expiresAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) }
+        self.lastUsedAt = lastUsedAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) }
+    }
+
+    public func hasExpired(at now: Date) -> Bool {
+        expiresAt.map { now >= $0 } ?? false
+    }
+
+    // The person's name for the token, escaped, never what the client reports (ADR-0150 point 8).
+    public var client: AgentClient {
+        AgentClient(key: AgentClient.remoteKeyPrefix + id.rawValue, kind: .remote, name: GuestText.printable(name))
+    }
+}
+
+// What the person asks for; checked before anything is made.
+public struct RemoteTokenRequest: Codable, Hashable, Sendable {
+    public var name: String
+    public var profile: AgentProfile
+    public var days: Int?
+
+    public init(name: String, profile: AgentProfile = .operator, days: Int? = nil) {
+        self.name = name
+        self.profile = profile
+        self.days = days
+    }
+
+    public func check(against tokens: [RemoteToken]) throws(RemoteTokenProblem) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard RemoteToken.nameLength.contains(name.count), trimmed == name,
+            !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+        else { throw .badName }
+        guard !tokens.contains(where: { $0.name == name }) else { throw .nameTaken(name) }
+        if let days, !RemoteToken.days.contains(days) { throw .badDays(days) }
+    }
+}
+
+public enum RemoteTokenProblem: Error, Hashable, Sendable, CustomStringConvertible {
+    case badName
+    case nameTaken(String)
+    case badDays(Int)
+    case noSuchToken(String)
+
+    public var description: String {
+        switch self {
+        case .badName:
+            "A token's name is 1 to \(RemoteToken.nameLength.upperBound) characters, without control characters or "
+                + "spaces at either end."
+        case .nameTaken(let name): "There is already a token named \(GuestText.quoted(name))."
+        case .badDays(let days):
+            "A token lasts \(RemoteToken.days.lowerBound) to \(RemoteToken.days.upperBound) days, not \(days)."
+        case .noSuchToken(let name): "There is no token \(GuestText.quoted(name))."
+        }
+    }
+}
+
+// What osmatesd keeps of a token: the listing and the digest of its secret.
+public struct RemoteTokenRecord: Codable, Hashable, Sendable {
+    public var token: RemoteToken
+    public var digest: RemoteTokenDigest
+
+    public init(token: RemoteToken, digest: RemoteTokenDigest) {
+        self.token = token
+        self.digest = digest
+    }
+}
+
+// tokens.json under Application Support/OSMates/Remote, which osmatesd alone writes.
+public struct RemoteTokenBook: Codable, Hashable, Sendable {
+    public var tokens: [RemoteTokenRecord]
+
+    public init(tokens: [RemoteTokenRecord] = []) {
+        self.tokens = tokens
+    }
+
+    public func record(matching digest: RemoteTokenDigest) -> RemoteTokenRecord? {
+        tokens.first { $0.digest.matches(digest) }
+    }
+
+    // By id or by name.
+    public func index(of name: String) -> Int? {
+        tokens.firstIndex { $0.token.id.rawValue == name } ?? tokens.firstIndex { $0.token.name == name }
+    }
+}
+
+// The token, with its secret this once.
+public struct RemoteTokenCreated: Codable, Hashable, Sendable {
+    public var token: RemoteToken
+    public var secret: String
+
+    public init(token: RemoteToken, secret: String) {
+        self.token = token
+        self.secret = secret
+    }
+}
+
+// How a client speaks MCP over HTTP: 2026-07-28 without a protocol session, or 2025-03-26 to 2025-11-25 with one.
+public enum RemoteEra: String, Codable, Hashable, Sendable, CaseIterable {
+    case modern
+    case legacy
+}
+
+// Trusted as `osmates mcp`'s hello is: the `.remote` service takes only the helper's signature (ADR-0150 point 8).
+public struct RemoteAgentHello: Codable, Hashable, Sendable {
+    public var token: RemoteTokenDigest
+    public var era: RemoteEra
+    // A session osmatesd kept for this helper's predecessor, which this one takes back.
+    public var resuming: RemoteSessionID?
+    // The peer's address and port, such as 127.0.0.1:52144.
+    public var address: String
+    // What the client said in MCP, never its name or its key.
+    public var reportedName: String?
+
+    public init(
+        token: RemoteTokenDigest, era: RemoteEra, resuming: RemoteSessionID? = nil, address: String,
+        reportedName: String? = nil
+    ) {
+        self.token = token
+        self.era = era
+        self.resuming = resuming
+        self.address = address
+        self.reportedName = reportedName
+    }
+}
+
+// The session osmatesd opened or gave back.
+public struct RemoteAgentSession: Codable, Hashable, Sendable {
+    public var id: RemoteSessionID
+    public var token: RemoteTokenID
+    public var profile: AgentProfile
+    public var era: RemoteEra
+    // The sequence of osmatesd's state that first listed it: a state before it says nothing of it.
+    public var opened: UInt64
+    // Its token's: the session ends then, in osmatesd and at the helper's next request.
+    public var expiresAt: Date?
+
+    public init(
+        id: RemoteSessionID, token: RemoteTokenID, profile: AgentProfile, era: RemoteEra, opened: UInt64,
+        expiresAt: Date? = nil
+    ) {
+        self.id = id
+        self.token = token
+        self.profile = profile
+        self.era = era
+        self.opened = opened
+        self.expiresAt = expiresAt
+    }
+}
+
+// Kept by osmatesd up to 2 minutes while no helper has it (ADR-0150 point 9).
+public struct RemoteDetachedSession: Codable, Hashable, Sendable {
+    public var id: RemoteSessionID
+    public var token: RemoteTokenID
+    public var era: RemoteEra
+    // Where its client connected from last.
+    public var address: String
+    // The Mcp-Session-Id an older client sends.
+    public var mcpSession: String?
+    // The MCP handoff of ADR-0093 point 15, as the helper wrote it.
+    public var handoff: Data?
+
+    public init(
+        id: RemoteSessionID, token: RemoteTokenID, era: RemoteEra, address: String, mcpSession: String? = nil,
+        handoff: Data? = nil
+    ) {
+        self.id = id
+        self.token = token
+        self.era = era
+        self.address = address
+        self.mcpSession = mcpSession
+        self.handoff = handoff
+    }
+}
+
+// What osmates-remoted follows: the settings, the sessions osmatesd still has for it, and those it may take back.
+public struct RemoteHelperState: Codable, Hashable, Sendable {
+    public var sequence: UInt64
+    public var settings: RemoteSettings
+    public var open: Set<RemoteSessionID>
+    public var detached: [RemoteDetachedSession]
+
+    public init(
+        sequence: UInt64, settings: RemoteSettings, open: Set<RemoteSessionID> = [],
+        detached: [RemoteDetachedSession] = []
+    ) {
+        self.sequence = sequence
+        self.settings = settings
+        self.open = open
+        self.detached = detached
+    }
+}
+
+// A session of a remote client, as `osmates remote connections` lists it.
+public struct RemoteConnection: Codable, Hashable, Sendable {
+    public var session: String
+    public var token: RemoteTokenID
+    public var tokenName: String
+    public var era: RemoteEra
+    public var address: String
+    public var reportedName: String?
+    public var startedAt: Date
+    // False for a session osmatesd keeps while no helper has it.
+    public var attached: Bool
+
+    public init(
+        session: String, token: RemoteTokenID, tokenName: String, era: RemoteEra, address: String,
+        reportedName: String?, startedAt: Date, attached: Bool
+    ) {
+        self.session = session
+        self.token = token
+        self.tokenName = tokenName
+        self.era = era
+        self.address = address
+        self.reportedName = reportedName
+        self.startedAt = startedAt
+        self.attached = attached
+    }
+}
+
+// `osmates remote status`.
+public struct RemoteStatus: Codable, Hashable, Sendable {
+    public var settings: RemoteSettings
+    // Where an MCP client connects while Local is on.
+    public var url: String
+    public var tokens: Int
+    public var connections: Int
+    public var helperRunning: Bool
+
+    public init(
+        settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool
+    ) {
+        self.settings = settings
+        self.url = url
+        self.tokens = tokens
+        self.connections = connections
+        self.helperRunning = helperRunning
+    }
+}

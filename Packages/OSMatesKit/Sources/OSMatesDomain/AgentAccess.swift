@@ -78,10 +78,12 @@ public struct AgentClient: Codable, Hashable, Sendable {
         // The programs in one machine, which only the person allows, with `snapshots` on that machine alone
         // (ADR-0131).
         case guest
+        // A client of osmates-remoted, keyed by the token the person made for it (ADR-0150 point 8).
+        case remote
 
         public var durations: [GrantDuration] {
             switch self {
-            case .team, .apple: [.session, .day, .always]
+            case .team, .apple, .remote: [.session, .day, .always]
             case .adHoc, .unsigned: [.session, .day]
             case .unidentified: [.session]
             case .guest: [.day, .always]
@@ -91,7 +93,7 @@ public struct AgentClient: Codable, Hashable, Sendable {
         // Why a duration is missing, for the sheet and `osmates agents allow`.
         public var limit: String? {
             switch self {
-            case .team, .apple, .guest: nil
+            case .team, .apple, .guest, .remote: nil
             case .adHoc, .unsigned:
                 "Its signature does not name who made it, so it can be allowed for 24 hours at most."
             case .unidentified:
@@ -126,6 +128,8 @@ public struct AgentClient: Codable, Hashable, Sendable {
 
     // Keys that start so are the guests', which no program's signature makes.
     public static let guestKeyPrefix = "guest:"
+    // And so a token's.
+    public static let remoteKeyPrefix = "remote:"
 
     public static func guest(of machine: VirtualMachineID, named name: String) -> AgentClient {
         AgentClient(key: guestKeyPrefix + machine.description, kind: .guest, name: "Programs in \(name)")
@@ -149,6 +153,7 @@ public struct AgentClient: Codable, Hashable, Sendable {
         case .unidentified, .guest: name
         case .adHoc, .unsigned: "“\(name)” (unverified)"
         case .team, .apple: organization.map { "“\(name)” by \($0)" } ?? "“\(name)”"
+        case .remote: "token “\(name)”"
         }
     }
 
@@ -208,7 +213,7 @@ extension AgentClient {
         let reported = reportedName.map { GuestText.printable($0) }
         let verified = signature.isSigned && !signature.isAdHoc
         if verified, let requirement = signature.designatedRequirement,
-            !requirement.hasPrefix(Self.guestKeyPrefix),
+            !requirement.hasPrefix(Self.guestKeyPrefix), !requirement.hasPrefix(Self.remoteKeyPrefix),
             signature.teamIdentifier != nil || signature.isApple
         {
             let isTeam = signature.teamIdentifier != nil && !signature.isApple
@@ -258,29 +263,51 @@ public struct AgentSessionHello: Codable, Hashable, Sendable {
 }
 
 public struct AgentSession: Codable, Hashable, Sendable {
-    // How the agent reaches osmatesd, which the sheet and the trail say (ADR-0143).
+    // How the agent reaches osmatesd, which the sheet and the trail say (ADR-0143, ADR-0150).
     public enum Transport: String, Codable, Hashable, Sendable, CaseIterable {
         case mcp
         case command
+        // MCP over HTTP through osmates-remoted.
+        case http
     }
 
-    // `osmates mcp`, or the client process above `osmates agent`.
-    public var process: MachineOwner
+    // `osmates mcp`, the client process above `osmates agent`, or a session of osmates-remoted.
+    public var id: AgentSessionID
     public var client: AgentClient
-    // Its own: the hello's for MCP, full for commands. The client's profile bounds it too.
+    // Its own: the hello's for MCP, full for commands, the token's over HTTP. The client's profile bounds it too.
     public var profile: AgentProfile
     public var transport: Transport
     public var startedAt: Date
+    // Over HTTP: where the client connected from and which era it speaks, which the trail records.
+    public var remote: RemoteOrigin?
 
     public init(
-        process: MachineOwner, client: AgentClient, profile: AgentProfile, transport: Transport = .mcp,
-        startedAt: Date = .now
+        id: AgentSessionID, client: AgentClient, profile: AgentProfile, transport: Transport = .mcp,
+        startedAt: Date = .now, remote: RemoteOrigin? = nil
     ) {
-        self.process = process
+        self.id = id
         self.client = client
         self.profile = profile
         self.transport = transport
         self.startedAt = startedAt
+        self.remote = remote
+    }
+}
+
+// A remote session's connection: the listener, the client's address and its MCP era.
+public struct RemoteOrigin: Codable, Hashable, Sendable {
+    public enum Listener: String, Codable, Hashable, Sendable, CaseIterable {
+        case local
+    }
+
+    public var listener: Listener
+    public var address: String
+    public var era: RemoteEra
+
+    public init(listener: Listener = .local, address: String, era: RemoteEra) {
+        self.listener = listener
+        self.address = address
+        self.era = era
     }
 }
 
@@ -307,7 +334,7 @@ public struct FolderAllowance: Codable, Hashable, Sendable {
 }
 
 public enum GrantDuration: String, Codable, Hashable, Sendable, CaseIterable {
-    // Until the asking session's process exits; never stored.
+    // Until the asking session ends; never stored.
     case session
     case day = "24h"
     case always
@@ -335,16 +362,16 @@ public struct PermissionGrant: Codable, Hashable, Sendable, Identifiable {
     public var scopes: Set<AgentScope>
     public var folders: [FolderAllowance]
     public var grantedAt: Date
-    // Nil lasts until revoked, or, for a session's grant, until its process exits.
+    // Nil lasts until revoked, or, for a session's grant, until its session ends.
     public var expiresAt: Date?
     // A session's grant, kept in memory only.
-    public var session: MachineOwner?
+    public var session: AgentSessionID?
     // Set by End Session and Undo: nothing is given until the person allows the client again (ADR-0077 point 9).
     public var needsConfirmation: Bool
 
     public init(
         id: UUID = UUID(), clientKey: String, target: PermissionTarget, scopes: Set<AgentScope>,
-        folders: [FolderAllowance] = [], grantedAt: Date = .now, expiresAt: Date? = nil, session: MachineOwner? = nil,
+        folders: [FolderAllowance] = [], grantedAt: Date = .now, expiresAt: Date? = nil, session: AgentSessionID? = nil,
         needsConfirmation: Bool = false
     ) {
         self.id = id
@@ -361,7 +388,7 @@ public struct PermissionGrant: Codable, Hashable, Sendable, Identifiable {
     // `session` names the asking session, which a grant for the session needs and no other keeps.
     public static func granting(
         _ scopes: Set<AgentScope>, folders: [FolderAllowance] = [], to client: AgentClient, on target: PermissionTarget,
-        for duration: GrantDuration, session: MachineOwner? = nil, at now: Date
+        for duration: GrantDuration, session: AgentSessionID? = nil, at now: Date
     ) throws -> PermissionGrant {
         guard client.kind.durations.contains(duration) else {
             throw AgentAccessError.durationNotAllowed(duration, client.kind.limit ?? "")

@@ -204,7 +204,7 @@ import Testing
         try await allowing { try await call.body(gate, machine) }
         if let leases = call.leases {
             let holder = try await world.supervisor.info(of: machine.name).control?.holder.session
-            #expect((holder == session.process) == leases, "\(name)")
+            #expect((holder == session.id) == leases, "\(name)")
         }
     }
 
@@ -891,9 +891,9 @@ import Testing
         try await world.gate(session).perform([.press(Keystroke(.a))], on: machine.id)
 
         let info = try await world.supervisor.info(of: "dev")
-        #expect(info.control?.holder.session == session.process)
+        #expect(info.control?.holder.session == session.id)
         #expect(world.control.inputOrigins == [.agent])
-        #expect(world.control.begunControls.first?.lease.holder.session == session.process)
+        #expect(world.control.begunControls.first?.lease.holder.session == session.id)
     }
 
     @Test func aHeldMachineNamesItsHolder() async throws {

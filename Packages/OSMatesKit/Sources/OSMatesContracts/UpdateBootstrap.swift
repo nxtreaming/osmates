@@ -26,6 +26,8 @@ public enum UpdateBootstrap {
     public static let remoteAgentPlist = "com.osmates.OSMates.Remote.plist"
     public static let remoteLabel = "com.osmates.OSMates.Remote"
     public static let remoteBundleProgram = "Contents/Helpers/osmates-remoted"
+    // The helper's own Mach service, through which osmatesd has launchd start it (ADR-0150 point 3).
+    public static let remoteWakeService = "com.osmates.OSMates.Remote"
 
     // The envelope: every message carries `build`; one with `bootstrap` is read whatever its build.
     public static let buildKey = "build"
@@ -38,6 +40,8 @@ public enum UpdateBootstrap {
         case otherBuild
         case foreignWorker
         case end
+        // osmates-remoted's sessions, which it hands osmatesd whatever its build when it drains (ADR-0150 point 9).
+        case remoteHandoff
         // The replies to `end`, and the refusal of any request.
         case ending
         case refused
@@ -70,6 +74,13 @@ public enum UpdateBootstrap {
         public static let choice = "choice"
         public static let machine = "machine"
         public static let way = "way"
+        public static let sessions = "sessions"
+        public static let session = "session"
+        public static let token = "token"
+        public static let era = "era"
+        public static let address = "address"
+        public static let mcpSession = "mcpSession"
+        public static let handoff = "handoff"
     }
 
     public enum EndWay: String, CaseIterable, Sendable {

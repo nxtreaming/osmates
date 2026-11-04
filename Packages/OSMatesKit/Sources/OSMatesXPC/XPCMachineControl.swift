@@ -107,13 +107,13 @@ struct XPCMachineControl: MachineControl {
         try await send(.soundStatus) { if case .soundStatus(let status) = $0 { .some(status) } else { nil } }
     }
 
-    func startVideo(into file: URL, session: MachineOwner, limits: VideoLimits) async throws {
+    func startVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
         try await send(.startVideo(into: file, session: session, limits: limits)) {
             if case .done = $0 { () } else { nil }
         }
     }
 
-    func stopVideo(session: MachineOwner) async throws -> VideoSummary? {
+    func stopVideo(session: AgentSessionID) async throws -> VideoSummary? {
         try await send(.stopVideo(session: session)) { reply -> VideoSummary?? in
             if case .video(let summary) = reply { summary } else { nil }
         }

@@ -13,7 +13,7 @@ import Testing
     func holder(_ process: Int32 = 500, client: String = "claude") -> LeaseHolder {
         world.processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: 1)
         let session = world.processes.owner(process) ?? MachineOwner(processIdentifier: process, startedAt: .now)
-        return LeaseHolder(session: session, clientKey: client, name: client, displayName: "“\(client)”")
+        return LeaseHolder(session: .process(session), clientKey: client, name: client, displayName: "“\(client)”")
     }
 
     func sessionSnapshots(_ machine: MachineConfiguration) async throws -> [SnapshotRecord] {
@@ -190,7 +190,8 @@ import Testing
     @Test func aLeaseOfAnEndedSessionEndsOnRejoin() async throws {
         let machine = try await world.machine()
         let gone = LeaseHolder(
-            session: MachineOwner(processIdentifier: 999, startedAt: .now), clientKey: "c", name: "c", displayName: "c")
+            session: .process(MachineOwner(processIdentifier: 999, startedAt: .now)), clientKey: "c", name: "c",
+            displayName: "c")
         let spec = try await world.library.startSpec(for: machine)
 
         let assignment = try await supervisor.rejoin(

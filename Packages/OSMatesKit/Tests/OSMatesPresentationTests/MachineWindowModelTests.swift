@@ -153,7 +153,7 @@ import Testing
         let configuration = try #require(try await supervisor.info(of: "dev").configuration)
         let mark = AgentSessionMark(
             clientKey: "k", clientName: "claude-code",
-            session: MachineOwner(processIdentifier: 4242, startedAt: .now), startedAt: .now)
+            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
         let session = try await supervisor.takeSnapshot(
             of: configuration, origin: .agentSession(mark), includingMemory: false)
 
@@ -411,7 +411,7 @@ extension MachineWindowModelTests {
     static let lease = MachineLease(
         machine: VirtualMachineID(),
         holder: LeaseHolder(
-            session: MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100)),
+            session: .process(MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 100))),
             clientKey: "claude", name: "claude-code", displayName: "“claude-code” by Anthropic PBC"),
         acquiredAt: Date(timeIntervalSince1970: 2_000_000_000))
 

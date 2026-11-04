@@ -195,7 +195,7 @@ import Testing
         try await allow()
         world.processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 1)
         let holder = LeaseHolder(
-            session: world.processes.owner(500)!, clientKey: "k", name: "claude-code",
+            session: .process(world.processes.owner(500)!), clientKey: "k", name: "claude-code",
             displayName: "“claude-code” by Anthropic PBC")
         _ = try await supervisor.takeControl(of: machine.id, for: holder, takingSnapshot: false)
 

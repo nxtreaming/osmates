@@ -13,7 +13,7 @@ struct RunnerVideo: Sendable {
 // what one that ended without osmatesd left waits for its stopVideo.
 extension VirtualMachineRunner {
     // A stop of the session's video waits for its start, so a start past osmatesd's deadline leaves no video behind.
-    public func startVideo(into file: URL, session: MachineOwner, limits: VideoLimits) async throws {
+    public func startVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
         let start = Task { try await self.beginVideo(into: file, session: session, limits: limits) }
         videoStarts[session] = start
         defer {
@@ -24,7 +24,7 @@ extension VirtualMachineRunner {
         try await start.value
     }
 
-    private func beginVideo(into file: URL, session: MachineOwner, limits: VideoLimits) async throws {
+    private func beginVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
         guard let machine, !state.isFinal, await machine.isRunning else { throw ServiceError.workerNotReady(id) }
         // One a session: one an osmatesd before this one left ends first.
         if let left = videos.removeValue(forKey: session) {
@@ -47,7 +47,7 @@ extension VirtualMachineRunner {
         watchVideoRoom()
     }
 
-    public func stopVideo(session: MachineOwner) async throws -> VideoSummary? {
+    public func stopVideo(session: AgentSessionID) async throws -> VideoSummary? {
         _ = try? await videoStarts[session]?.value
         if let video = videos.removeValue(forKey: session) {
             return await video.recording.finish(.closed)
@@ -81,7 +81,7 @@ extension VirtualMachineRunner {
         }
     }
 
-    private func drives(_ session: MachineOwner) -> Bool {
+    private func drives(_ session: AgentSessionID) -> Bool {
         guard let control else { return false }
         return control.lease.holder.session == session && !control.isPaused
     }

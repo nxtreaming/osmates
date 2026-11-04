@@ -6,10 +6,12 @@ import Testing
     let machine = VirtualMachineID()
     let start = Date(timeIntervalSince1970: 2_000_000_000)
     let first = LeaseHolder(
-        session: MachineOwner(processIdentifier: 10, startedAt: Date(timeIntervalSince1970: 100)), clientKey: "claude",
+        session: .process(MachineOwner(processIdentifier: 10, startedAt: Date(timeIntervalSince1970: 100))),
+        clientKey: "claude",
         name: "claude-code", displayName: "“claude-code” by Anthropic PBC")
     let second = LeaseHolder(
-        session: MachineOwner(processIdentifier: 20, startedAt: Date(timeIntervalSince1970: 200)), clientKey: "codex",
+        session: .process(MachineOwner(processIdentifier: 20, startedAt: Date(timeIntervalSince1970: 200))),
+        clientKey: "codex",
         name: "codex", displayName: "“codex” by OpenAI OpCo, LLC")
 
     func minutes(_ count: Double) -> Date {
@@ -208,7 +210,7 @@ import Testing
     @Test func keepsTheSessionMark() throws {
         let mark = AgentSessionMark(
             clientKey: "k", clientName: "claude-code",
-            session: MachineOwner(processIdentifier: 9, startedAt: Date(timeIntervalSince1970: 50)),
+            session: .process(MachineOwner(processIdentifier: 9, startedAt: Date(timeIntervalSince1970: 50))),
             startedAt: Date(timeIntervalSince1970: 1_000.7), endedAt: Date(timeIntervalSince1970: 2_000.2))
         let record = SnapshotRecord(
             name: "Before claude-code", includesMemory: false, origin: .agentSession(mark),

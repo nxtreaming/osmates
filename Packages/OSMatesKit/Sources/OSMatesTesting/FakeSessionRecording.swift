@@ -12,7 +12,7 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
         case output(AuditTicket, JobID, GuestOutputStream, Data)
         case jobEnded(AuditTicket, JobStatus)
         case note(VirtualMachineEvent)
-        case sessionEnded(MachineOwner)
+        case sessionEnded(AgentSessionID)
         case closeAll(RecordingCloseReason)
     }
 
@@ -76,6 +76,6 @@ public final class FakeSessionRecording: SessionRecording, Sendable {
 
     public func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async { add(.jobEnded(ticket, status)) }
     public func note(_ event: VirtualMachineEvent) { add(.note(event)) }
-    public func sessionEnded(_ session: MachineOwner) async { add(.sessionEnded(session)) }
+    public func sessionEnded(_ session: AgentSessionID) async { add(.sessionEnded(session)) }
     public func closeAll(_ reason: RecordingCloseReason) async { add(.closeAll(reason)) }
 }

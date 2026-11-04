@@ -12,8 +12,10 @@ import Testing
     let audit = FakeAuditRecorder()
     let clock = TestClock()
 
-    static let session = MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1))
-    static let other = MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 1))
+    static let session = AgentSessionID.process(
+        MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1)))
+    static let other = AgentSessionID.process(
+        MachineOwner(processIdentifier: 600, startedAt: Date(timeIntervalSince1970: 1)))
     static let actor = AuditActor(kind: .agent, session: "500@1", client: "claude-code", clientKind: "team")
     static let machine = RecordedMachine(
         id: VirtualMachineID(), name: "dev", system: .linux, engine: .virtualization, width: 1280, height: 800,
@@ -37,7 +39,7 @@ import Testing
 
     func call(
         _ seq: UInt64, _ op: String, tool: String = "input_actions", id: String? = nil, changes: Bool = false,
-        startsJob: Bool = false, pointer: [RecordedPointer] = [], session: MachineOwner = session,
+        startsJob: Bool = false, pointer: [RecordedPointer] = [], session: AgentSessionID = session,
         machine: AuditMachine = AuditMachine(name: "dev")
     ) -> RecordedCall {
         RecordedCall(
@@ -47,7 +49,7 @@ import Testing
             morePointer: pointer.isEmpty ? 0 : 2)
     }
 
-    func lease(paused: Bool = false, session: MachineOwner = session) -> MachineLease {
+    func lease(paused: Bool = false, session: AgentSessionID = session) -> MachineLease {
         MachineLease(
             machine: Self.machine.id,
             holder: LeaseHolder(

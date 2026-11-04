@@ -15,7 +15,7 @@ import Testing
     func holder(_ process: Int32 = 500) -> LeaseHolder {
         world.processes.run(process, startedAt: Date(timeIntervalSince1970: Double(process)), parent: 1)
         let session = world.processes.owner(process) ?? MachineOwner(processIdentifier: process, startedAt: .now)
-        return LeaseHolder(session: session, clientKey: "claude", name: "claude", displayName: "“claude”")
+        return LeaseHolder(session: .process(session), clientKey: "claude", name: "claude", displayName: "“claude”")
     }
 
     func recorded(_ machine: MachineConfiguration) async throws -> MachineConfiguration {

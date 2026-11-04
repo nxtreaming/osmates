@@ -9,7 +9,8 @@ import Testing
 // reads only through RecordingFileReader (ADR-0107 points 10 to 12).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct RecordingModelTests {
-    static let session = MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1))
+    static let session = AgentSessionID.process(
+        MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1)))
     static let actor = AuditActor(kind: .agent, session: "500@1", client: "claude-code", clientKind: "team")
     static let machine = RecordedMachine(
         id: VirtualMachineID(), name: "dev", system: .linux, engine: .virtualization, width: 1280, height: 800,

@@ -130,8 +130,8 @@ extension [InputAction] {
 public enum InputCaller: Hashable, Codable, Sendable {
     // A connection of the person's app or command line.
     case client(UUID)
-    // An agent's session, by its process, across every connection it opens (ADR-0143).
-    case agent(MachineOwner)
+    // An agent's session, across every connection it opens (ADR-0143, ADR-0150).
+    case agent(AgentSessionID)
     // The machine's window: the person's keys on the engine and Send Keys.
     case window
     // OSMates' own presses: signing in and a macOS set-up's typing.

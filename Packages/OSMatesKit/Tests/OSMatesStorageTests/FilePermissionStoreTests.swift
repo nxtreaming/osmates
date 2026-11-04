@@ -25,7 +25,7 @@ import Testing
             book.grants.append(
                 PermissionGrant(
                     clientKey: client.key, target: .newMachines, scopes: [.lifecycle], grantedAt: now,
-                    session: MachineOwner(processIdentifier: 5, startedAt: now)))
+                    session: .process(MachineOwner(processIdentifier: 5, startedAt: now))))
         }
         return book
     }

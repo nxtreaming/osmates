@@ -36,8 +36,8 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         var stableWaits = 0
         var failure: String?
         var stopped: Set<VirtualMachineID> = []
-        var videoStarts: [(machine: VirtualMachineID, file: URL, session: MachineOwner, limits: VideoLimits)] = []
-        var videoStops: [(machine: VirtualMachineID, session: MachineOwner)] = []
+        var videoStarts: [(machine: VirtualMachineID, file: URL, session: AgentSessionID, limits: VideoLimits)] = []
+        var videoStops: [(machine: VirtualMachineID, session: AgentSessionID)] = []
         var videoFailure: ServiceError?
         // A failed start the worker went on with all the same.
         var startsAnyway = false
@@ -96,11 +96,11 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
 
     // MARK: - Videos (ADR-0101 point 13)
 
-    public var videoStarts: [(machine: VirtualMachineID, file: URL, session: MachineOwner, limits: VideoLimits)] {
+    public var videoStarts: [(machine: VirtualMachineID, file: URL, session: AgentSessionID, limits: VideoLimits)] {
         state.withLock { $0.videoStarts }
     }
 
-    public var videoStops: [(machine: VirtualMachineID, session: MachineOwner)] {
+    public var videoStops: [(machine: VirtualMachineID, session: AgentSessionID)] {
         state.withLock { $0.videoStops }
     }
 
@@ -145,7 +145,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         }
     }
 
-    public func startVideo(of id: VirtualMachineID, into file: URL, session: MachineOwner, limits: VideoLimits)
+    public func startVideo(of id: VirtualMachineID, into file: URL, session: AgentSessionID, limits: VideoLimits)
         async throws -> Bool
     {
         try state.withLock { state in
@@ -161,7 +161,7 @@ public final class FakeRecordingSource: RecordingSource, Sendable {
         }
     }
 
-    public func stopVideo(of id: VirtualMachineID, session: MachineOwner) async -> VideoSummary? {
+    public func stopVideo(of id: VirtualMachineID, session: AgentSessionID) async -> VideoSummary? {
         let delay = state.withLock { state in
             state.videoStops.append((id, session))
             return state.videoStopDelay

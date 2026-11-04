@@ -14,13 +14,13 @@ public protocol SessionRecording: Sendable {
     func output(_ ticket: AuditTicket, job: JobID, _ stream: GuestOutputStream, _ data: Data) async
     func jobEnded(_ ticket: AuditTicket, _ status: JobStatus) async
     nonisolated func note(_ event: VirtualMachineEvent)
-    func sessionEnded(_ session: MachineOwner) async
+    func sessionEnded(_ session: AgentSessionID) async
     func closeAll(_ reason: RecordingCloseReason) async
 }
 
 // An agent's request as the trail wrote its call.
 public struct RecordedCall: Hashable, Sendable {
-    public var session: MachineOwner
+    public var session: AgentSessionID
     public var actor: AuditActor
     public var machine: AuditMachine
     public var seq: UInt64
@@ -34,7 +34,7 @@ public struct RecordedCall: Hashable, Sendable {
     public var morePointer: Int
 
     public init(
-        session: MachineOwner, actor: AuditActor, machine: AuditMachine, seq: UInt64, tool: AuditToolCall?,
+        session: AgentSessionID, actor: AuditActor, machine: AuditMachine, seq: UInt64, tool: AuditToolCall?,
         op: String, changesScreen: Bool = false, startsJob: Bool = false, program: String? = nil,
         pointer: [RecordedPointer] = [], morePointer: Int = 0
     ) {

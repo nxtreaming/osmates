@@ -238,7 +238,8 @@ import Testing
 
     func sessionMark(_ client: String) -> AgentSessionMark {
         AgentSessionMark(
-            clientKey: client, clientName: client, session: MachineOwner(processIdentifier: 4242, startedAt: .now),
+            clientKey: client, clientName: client,
+            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)),
             startedAt: .now)
     }
 

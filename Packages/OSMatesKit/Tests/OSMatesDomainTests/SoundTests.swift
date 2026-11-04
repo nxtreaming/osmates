@@ -120,8 +120,8 @@ import Testing
     @Test func aPausedLeaseAlsoLeavesTheInputOut() throws {
         let machine = VirtualMachineID()
         let holder = LeaseHolder(
-            session: MachineOwner(processIdentifier: 7, startedAt: .now), clientKey: "claude", name: "claude-code",
-            displayName: "claude-code")
+            session: .process(MachineOwner(processIdentifier: 7, startedAt: .now)), clientKey: "claude",
+            name: "claude-code", displayName: "claude-code")
         var book = LeaseBook()
         _ = try book.acquire(machine, by: holder, minutes: nil, at: .now)
         #expect(book.pause(machine, at: .now)?.isPaused == true)

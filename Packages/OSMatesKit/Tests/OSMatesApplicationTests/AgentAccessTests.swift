@@ -335,7 +335,7 @@ import Testing
         let dev = try await world.facts(world.machine())
         try await world.grant([.observe, .input], on: .machine("dev"), for: .always)
 
-        try await access.sessionEnded(on: dev.id, holder: session.process, creator: nil)
+        try await access.sessionEnded(on: dev.id, holder: session.id, creator: nil)
 
         let ticket = try await world.ticket { try await access.authorize(.observe(dev), for: session, on: dev) }
         #expect(try await world.question(ticket).subject == .useAgain(machine: dev.id, name: "dev"))
@@ -353,7 +353,7 @@ import Testing
         #expect(try await access.waitForApproval(asked.id, for: session, waiting: .zero) == .allowed)
         #expect(try await access.permissions().questions.isEmpty)
 
-        try await access.sessionEnded(on: dev.id, holder: session.process, creator: nil)
+        try await access.sessionEnded(on: dev.id, holder: session.id, creator: nil)
         let again = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
         try await world.grant([.observe], on: .machine("dev"))
         #expect(try await access.waitForApproval(again.id, for: session, waiting: .zero) == .allowed)
@@ -463,7 +463,7 @@ import Testing
         let clone = try await world.facts(
             world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", creator: session.client.key)))
         let asked = try await world.ticket { try await access.authorize(.input(clone), for: session, on: clone) }
-        try await access.sessionEnded(on: clone.id, holder: session.process, creator: session.client.key)
+        try await access.sessionEnded(on: clone.id, holder: session.id, creator: session.client.key)
 
         try await world.grant([.input], on: .machine("dev"))
 
@@ -652,7 +652,7 @@ import Testing
         let session = try await world.session()
         let dev = try await world.facts(world.machine())
         try await world.grant([.observe, .input], on: .machine("dev"), for: .always)
-        try await access.sessionEnded(on: dev.id, holder: session.process, creator: nil)
+        try await access.sessionEnded(on: dev.id, holder: session.id, creator: nil)
 
         try await replace([.observe], on: .machine("dev"))
 

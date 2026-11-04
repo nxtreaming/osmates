@@ -852,17 +852,17 @@ public final class FakeMachineControl: MachineControl {
 
     private let videoCalls = Mutex<
         (
-            starts: [(file: URL, session: MachineOwner, limits: VideoLimits)], stops: [MachineOwner],
+            starts: [(file: URL, session: AgentSessionID, limits: VideoLimits)], stops: [AgentSessionID],
             refusal: ServiceError?
         )
     >(([], [], nil))
 
     // Each video osmatesd started and stopped, in order (ADR-0101 point 13).
-    public var videoStarts: [(file: URL, session: MachineOwner, limits: VideoLimits)] {
+    public var videoStarts: [(file: URL, session: AgentSessionID, limits: VideoLimits)] {
         videoCalls.withLock { $0.starts }
     }
 
-    public var videoStops: [MachineOwner] {
+    public var videoStops: [AgentSessionID] {
         videoCalls.withLock { $0.stops }
     }
 
@@ -871,14 +871,14 @@ public final class FakeMachineControl: MachineControl {
         videoCalls.withLock { $0.refusal = refusal }
     }
 
-    public func startVideo(into file: URL, session: MachineOwner, limits: VideoLimits) async throws {
+    public func startVideo(into file: URL, session: AgentSessionID, limits: VideoLimits) async throws {
         try videoCalls.withLock { calls in
             if let refusal = calls.refusal { throw refusal }
             calls.starts.append((file, session, limits))
         }
     }
 
-    public func stopVideo(session: MachineOwner) async throws -> VideoSummary? {
+    public func stopVideo(session: AgentSessionID) async throws -> VideoSummary? {
         videoCalls.withLock { calls in
             calls.stops.append(session)
             guard calls.starts.contains(where: { $0.session == session }) else { return nil }

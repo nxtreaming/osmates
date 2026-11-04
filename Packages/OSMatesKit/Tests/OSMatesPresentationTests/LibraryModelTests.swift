@@ -992,7 +992,7 @@ extension LibraryModelTests {
     func lease(on machine: MachineConfiguration) async throws -> MachineLease {
         processes.run(500)
         let holder = LeaseHolder(
-            session: MachineOwner(processIdentifier: 500, startedAt: FakeProcessMonitor.defaultStart),
+            session: .process(MachineOwner(processIdentifier: 500, startedAt: FakeProcessMonitor.defaultStart)),
             clientKey: "claude", name: "claude-code", displayName: "“claude-code” by Anthropic PBC")
         return try await supervisor.takeControl(of: machine.id, for: holder, takingSnapshot: false)
     }

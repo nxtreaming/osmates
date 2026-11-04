@@ -38,7 +38,7 @@ import Testing
     {
         ApprovalRequest(
             id: id, sequence: sequence, client: AgentClient(key: "k", kind: .team, name: "claude-code"),
-            session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1))),
             subject: .useAgain(machine: VirtualMachineID(), name: "dev"), createdAt: .now, state: state)
     }
 
@@ -119,7 +119,7 @@ import Testing
     @Test func allowAnswersWhatTheSheetOffers() {
         let copy = ApprovalRequest(
             sequence: 1, client: AgentClient(key: "k", kind: .team, name: "codex"),
-            session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1))),
             subject: .copy(
                 CopyQuestion(
                     direction: .toMac, machine: VirtualMachineID(), machineName: "dev", guestPath: "/a",
@@ -136,7 +136,7 @@ import Testing
     @Test func allowNeedsAScopeTicked() {
         let grant = ApprovalRequest(
             sequence: 1, client: AgentClient(key: "k", kind: .team, name: "codex"),
-            session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1))),
             subject: .grant(
                 GrantQuestion(
                     target: .machine(VirtualMachineID()), machineName: "dev", needed: [.execAdmin],
@@ -156,7 +156,7 @@ import Testing
             offered: Set(AgentScope.allCases))
         var question = ApprovalRequest(
             sequence: 1, client: AgentClient(key: "k", kind: .team, name: "codex"),
-            session: MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1)),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1))),
             subject: .grant(shown), createdAt: .now)
         var choices = ApprovalChoices(for: question)
         choices.scopes.remove(.input)

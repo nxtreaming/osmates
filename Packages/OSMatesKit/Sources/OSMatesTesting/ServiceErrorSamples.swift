@@ -258,7 +258,8 @@ public enum ServiceErrorSamples {
         case .serviceUnreachable: [.serviceUnreachable("Couldn’t communicate with a helper application.")]
         case .machineInUse: [.machineInUse(machine, holder: WorkerLock(pid: 4242, build: "1.0"))]
         case .auditUnavailable: [.auditUnavailable("the volume is full")]
-        case .remoteUnavailable: [.remoteUnavailable("this build of OSMates does not run Remote's helper")]
+        case .remoteUnavailable: [.remoteUnavailable("Local is off on this Mac")]
+        case .remoteTokenRefused: [.remoteTokenRefused]
         case .macOSMachineLimit:
             [
                 .macOSMachineLimit(machine: machine, running: ["mac1", "mac2"], othersHoldSlots: false, canWait: true),

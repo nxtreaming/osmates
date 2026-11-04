@@ -272,7 +272,8 @@ import Testing
         #expect(control.performers == [agent.input.caller, person.input.caller])
         #expect(control.inputOrigins == [.agent, .person])
         #expect(control.performedFrames == [frame, frame])
-        #expect(try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500))
+        #expect(
+            try await supervisor.info(of: "dev").control?.holder.session == processes.owner(500).map { .process($0) })
 
         await agent.input.ended()
         #expect(control.endedCallers == [agent.input.caller])

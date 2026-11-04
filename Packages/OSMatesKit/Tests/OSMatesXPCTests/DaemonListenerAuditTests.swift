@@ -223,7 +223,7 @@ import Testing
         #expect(sessionRecords.first?.actor.session == "300@300")
         #expect(sessionRecords.first?.detail["transport"] == "command")
         #expect(first.input === second.input)
-        #expect(first.input.caller == .agent(try #require(processes.owner(300))))
+        #expect(first.input.caller == .agent(.process(try #require(processes.owner(300)))))
     }
 
     // Two commands a client starts at once: the hello that finds the session open may get its caller before the one
@@ -249,7 +249,7 @@ import Testing
         #expect(replies.allSatisfy { if case .done = $0 { true } else { false } }, "\(replies)")
         #expect(sessionRecords.map(\.opened) == [true])
         #expect(first.input === second.input)
-        #expect(first.input.caller == .agent(try #require(processes.owner(300))))
+        #expect(first.input.caller == .agent(.process(try #require(processes.owner(300)))))
     }
 
     // The client exits while its first hello is answered: the trail opens the session before it closes it, or the
@@ -257,7 +257,7 @@ import Testing
     @Test func aClientGoneDuringItsHelloIsOpenedThenClosed() async throws {
         let processes = processes
         let ended = Locked<AgentSession?>(nil)
-        let router = router(opened: { session, _ in processes.exit(session.process.processIdentifier) })
+        let router = router(opened: { session, _ in processes.exit(session.id.process?.processIdentifier ?? 0) })
         access.whenSessionEnds { session in
             await router.agentSessionEnded(session)
             ended.withLock { $0 = session }
@@ -303,13 +303,13 @@ import Testing
 
         let session = try #require(peer.agent.withLock { $0 }?.session)
         await router.agentSessionEnded(session)
-        #expect(inputs.endedSessions == [.agent(try #require(processes.owner(300)))])
+        #expect(inputs.endedSessions == [.agent(.process(try #require(processes.owner(300))))])
         #expect(sessionRecords.map(\.opened) == [true, false])
         guard case .sessionEnded(let ended)? = recording.entries.last else {
             Issue.record("\(recording.entries)")
             return
         }
-        #expect(ended == session.process)
+        #expect(ended == session.id)
     }
 
     func eventually(_ condition: () -> Bool) async throws {

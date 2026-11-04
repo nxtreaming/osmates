@@ -190,9 +190,10 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineInUse(String, holder: WorkerLock)
     // An agent's request that the audit trail cannot record, and why (ADR-0098 point 7).
     case auditUnavailable(String)
-    // Remote's helper cannot serve, and why; until it ships, osmatesd's `.remote` service answers every request with it
-    // (ADR-0093 point 4).
+    // Remote's helper cannot serve, and why (ADR-0150).
     case remoteUnavailable(String)
+    // An unknown, revoked or expired token; the helper answers 401 (ADR-0150 point 7).
+    case remoteTokenRefused
     // Virtualization.framework runs at most two macOS machines; `running` are osmatesd's own (ADR-0104).
     case macOSMachineLimit(machine: String, running: [String], othersHoldSlots: Bool, canWait: Bool)
     // A handed file that cannot install its system, found after its copy, which the creation discards (ADR-0104), or
@@ -805,6 +806,10 @@ extension ServiceError: CustomStringConvertible {
                     + "can.")
         case .remoteUnavailable(let reason):
             Self.said("Remote is unavailable: \(reason).")
+        case .remoteTokenRefused:
+            Explanation(
+                problem: "The client's token isn't one made on this Mac, or it was revoked or has expired.",
+                suggestion: "Make a token in Settings > Remote and give it to the client.")
         case .macOSMachineLimit(let machine, let running, let othersHoldSlots, let canWait):
             Self.macOSLimit(machine, running: running, othersHoldSlots: othersHoldSlots, canWait: canWait)
         case .installationMediaRefused(let creation, let file, let problem):

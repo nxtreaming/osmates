@@ -139,7 +139,7 @@ extension ApprovalRequest {
     public var claim: ClientClaim? {
         switch transport {
         case .command: .commands
-        case .mcp: client.reportedName.map(ClientClaim.reported)
+        case .mcp, .http: client.reportedName.map(ClientClaim.reported)
         }
     }
 }

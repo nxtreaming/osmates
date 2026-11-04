@@ -42,7 +42,7 @@ import Testing
 
     func holder() -> LeaseHolder {
         let session = world.processes.owner(4242) ?? MachineOwner(processIdentifier: 4242, startedAt: .now)
-        return LeaseHolder(session: session, clientKey: "claude", name: "claude", displayName: "“claude”")
+        return LeaseHolder(session: .process(session), clientKey: "claude", name: "claude", displayName: "“claude”")
     }
 
     func memorySnapshot(
@@ -358,7 +358,8 @@ extension VirtualMachineSupervisorTests {
         suspensions.place(place, holds: suspension)
         try await supervisor.report(WorkerReport(.suspended, worker: 4242, suspension: suspension), for: spec.id)
         let session = try #require(processes.owner(4242))
-        let holder = LeaseHolder(session: session, clientKey: "claude", name: "claude", displayName: "“claude”")
+        let holder = LeaseHolder(
+            session: .process(session), clientKey: "claude", name: "claude", displayName: "“claude”")
 
         await #expect(throws: ServiceError.controlRefusedForMicrophone(machine: "file-mac")) {
             try await supervisor.takeControl(of: spec.id, for: holder, takingSnapshot: false)

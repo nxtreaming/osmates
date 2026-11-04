@@ -21,7 +21,7 @@ import Testing
 
     static func grant(
         _ client: AgentClient, _ target: PermissionTarget, _ scopes: Set<AgentScope>, expires: Date? = nil,
-        session: MachineOwner? = nil, needsConfirmation: Bool = false
+        session: AgentSessionID? = nil, needsConfirmation: Bool = false
     ) -> PermissionGrant {
         PermissionGrant(
             clientKey: client.key, target: target, scopes: scopes, grantedAt: now, expiresAt: expires,
@@ -37,7 +37,9 @@ import Testing
             grant(claude, .machine(dev), [.observe]),
             grant(claude, .machine(dev), [.input], expires: now.addingTimeInterval(3600)),
             grant(claude, .newMachines, [.lifecycle]),
-            grant(helper, .machine(other), [.observe], session: MachineOwner(processIdentifier: 9, startedAt: now)),
+            grant(
+                helper, .machine(other), [.observe],
+                session: .process(MachineOwner(processIdentifier: 9, startedAt: now))),
         ],
         machineNames: [dev: "dev", other: "other", made: "made"],
         creatorAccess: [

@@ -14,7 +14,8 @@ import Testing
     let trail: AuditTrail
     let recorder: SessionRecorder
 
-    static let session = MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1))
+    static let session = AgentSessionID.process(
+        MachineOwner(processIdentifier: 500, startedAt: Date(timeIntervalSince1970: 1)))
     static let actor = AuditActor(kind: .agent, session: "500@1", client: "claude-code", clientKind: "team")
     static let machine = RecordedMachine(
         id: VirtualMachineID(), name: "dev", system: .linux, engine: .virtualization, width: 1280, height: 800,
@@ -41,10 +42,10 @@ import Testing
     @discardableResult
     func request(
         _ tool: String, _ id: String, _ op: String, startsJob: Bool = false, pointer: [RecordedPointer] = [],
-        reply: RecordedReply = .ok, session: MachineOwner = session, machine: AuditMachine = AuditMachine(name: "dev")
+        reply: RecordedReply = .ok, session: AgentSessionID = session, machine: AuditMachine = AuditMachine(name: "dev")
     ) async throws -> AuditTicket {
         let actor = AuditActor(
-            kind: .agent, session: AuditActor.session(session), client: "claude-code", clientKind: "team")
+            kind: .agent, session: session.description, client: "claude-code", clientKind: "team")
         let ticket = try #require(
             try await trail.begin(
                 AuditCall(op: op, machine: machine, startsJob: startsJob), by: actor,
@@ -239,9 +240,9 @@ import Testing
         clock.advance(minutes: 24 * 60)
         try await person("info", on: "other")
         clock.advance(minutes: 2)
-        let session = MachineOwner(processIdentifier: 501, startedAt: clock.now)
+        let session = AgentSessionID.process(MachineOwner(processIdentifier: 501, startedAt: clock.now))
         await trail.session(
-            AuditActor(kind: .agent, session: AuditActor.session(session), client: "claude-code"), opened: true,
+            AuditActor(kind: .agent, session: session.description, client: "claude-code"), opened: true,
             detail: ["signer": "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)"])
         try await request("vm_info", "1", "info", session: session)
         try await request("screen_capture", "2", "screenshot", session: session)
@@ -279,9 +280,9 @@ import Testing
 
     @Test func findsTheSessionsOpenNewestFirst() async throws {
         await trail.open()
-        let session = MachineOwner(processIdentifier: 502, startedAt: clock.now)
+        let session = AgentSessionID.process(MachineOwner(processIdentifier: 502, startedAt: clock.now))
         await trail.session(
-            AuditActor(kind: .agent, session: AuditActor.session(session), client: "claude-code"), opened: true,
+            AuditActor(kind: .agent, session: session.description, client: "claude-code"), opened: true,
             detail: ["reportedName": "Claude Code"])
         for call in 0..<5 {
             try await person("info", on: "dev\(call)")
@@ -291,7 +292,7 @@ import Testing
         await recorder.sessionEnded(session)
         let export = try await trajectory.build(try id, paths: .relative)
         #expect(export.document.agent.extra?.osmates.reportedName == "Claude Code")
-        #expect(export.document.sessionID == AuditActor.session(session))
+        #expect(export.document.sessionID == session.description)
     }
 
     // A lease that starts with no call in flight opens a recording whose open line has no seq.

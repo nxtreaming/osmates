@@ -110,7 +110,7 @@ extension VirtualMachineSupervisorLeaseTests {
         let mac = try await mac(in: world)
         world.processes.run(500, startedAt: Date(timeIntervalSince1970: 500), parent: 1)
         let holder = LeaseHolder(
-            session: try #require(world.processes.owner(500)), clientKey: "claude", name: "claude",
+            session: .process(try #require(world.processes.owner(500))), clientKey: "claude", name: "claude",
             displayName: "“claude”")
         await hold.close(atCheck: 2)
         let start = Task { try await world.supervisor.startMachine(named: "mac") }

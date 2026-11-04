@@ -4,7 +4,7 @@ import OSMatesDomain
 // Nothing here reaches the caller: a recording that cannot be written says so in its index (ADR-0101 point 12).
 public actor SessionRecorder: SessionRecording {
     private struct Key: Hashable, Sendable {
-        var session: MachineOwner
+        var session: AgentSessionID
         var machine: VirtualMachineID
     }
 
@@ -81,9 +81,9 @@ public actor SessionRecorder: SessionRecording {
     private var readingEvents = false
     private var started = false
     private var machines: [VirtualMachineID: RecordedMachine] = [:]
-    private var actors: [MachineOwner: AuditActor] = [:]
+    private var actors: [AgentSessionID: AuditActor] = [:]
     // A session that ended opens nothing more: its jobs and late replies outlive it.
-    private var ended: Set<MachineOwner> = []
+    private var ended: Set<AgentSessionID> = []
     private var recordings: [Key: Recording] = [:]
     private var inFlight: [UInt64: (key: Key, call: RecordedCall)] = [:]
     // Calls that started a job, whose output comes with their ticket until the job ends.
@@ -260,7 +260,7 @@ public actor SessionRecorder: SessionRecording {
         eventInput.yield(event)
     }
 
-    public func sessionEnded(_ session: MachineOwner) async {
+    public func sessionEnded(_ session: AgentSessionID) async {
         ended.insert(session)
         inFlight = inFlight.filter { $0.value.key.session != session }
         jobCalls = jobCalls.filter { $0.value.session != session }
@@ -386,7 +386,7 @@ public actor SessionRecorder: SessionRecording {
         guard !ended.contains(key.session) else { return nil }
         let id = RecordingID()
         let opened = now()
-        let actor = actors[key.session] ?? AuditActor(kind: .agent, session: AuditActor.session(key.session))
+        let actor = actors[key.session] ?? AuditActor(kind: .agent, session: key.session.description)
         do {
             try store.create(id, machine: machine.id)
             let line = try RecordingIndexLine.open(at: opened, seq: seq, by: actor, machine: machine).line
@@ -398,7 +398,7 @@ public actor SessionRecorder: SessionRecording {
         }
         await audit.recording(
             .opened(
-                id, machine: machine.audited, session: actor.session ?? AuditActor.session(key.session),
+                id, machine: machine.audited, session: actor.session ?? key.session.description,
                 setting: machine.setting))
         startVideo(key)
         return id

@@ -102,7 +102,8 @@ import Testing
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
             .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
-            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin:
+            .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
+            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -121,7 +122,9 @@ import Testing
             .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
             .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
-            .recordingIndex, .daemonLog, .notices, .handleNotice:
+            .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
+            .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
+            .remoteConnections:
             .none
         }
     }

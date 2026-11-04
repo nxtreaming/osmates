@@ -45,7 +45,7 @@ extension DaemonListenerAuditTests {
         #expect(
             recorded.tool == tool && recorded.op == call.op && recorded.changesScreen
                 && recorded.machine == call.machine)
-        #expect(recorded.session.processIdentifier == 500 && recorded.actor.kind == .agent)
+        #expect(recorded.session.process?.processIdentifier == 500 && recorded.actor.kind == .agent)
         #expect(recorded.pointer == [RecordedPointer(action: .click, x: 1, y: 2, button: .left, count: 1)])
     }
 
@@ -98,6 +98,6 @@ extension DaemonListenerAuditTests {
             Issue.record("\(recording.entries)")
             return
         }
-        #expect(session.processIdentifier == 500)
+        #expect(session.process?.processIdentifier == 500)
     }
 }
