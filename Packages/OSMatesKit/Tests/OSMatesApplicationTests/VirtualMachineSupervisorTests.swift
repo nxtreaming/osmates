@@ -133,7 +133,7 @@ import Testing
 
         #expect(assignment.sharedNetwork?.networkName == "lab")
         #expect(networks.acquired.map(\.name) == ["lab"])
-        #expect(try await supervisor.status().sharedNetworks.map(\.name) == ["lab"])
+        #expect(try await supervisor.status().runningNetworks.map(\.name) == ["lab"])
     }
 
     // Before the worker ends, so that its exit does not take the reason's place (ADR-0078).

@@ -10,6 +10,14 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
         case shared
         // VMs reach each other and the host only.
         case hostOnly
+
+        // As `--network` and `vm list` print it.
+        public var label: String {
+            switch self {
+            case .shared: "shared"
+            case .hostOnly: "host-only"
+            }
+        }
     }
 
     public var name: String
@@ -33,6 +41,16 @@ public struct NetworkSpec: Codable, Hashable, Sendable {
         self.subnet = subnet
         self.dhcpReservations = dhcpReservations
         self.externalInterface = externalInterface
+    }
+
+    // "lab (host-only)", as `osmates status` and Settings list a running network.
+    public var listed: String {
+        "\(name) (\(mode.label))"
+    }
+
+    // Only a name and a kind, as a library machine's network has (ADR-0148).
+    public var isPlain: Bool {
+        subnet == nil && dhcpReservations.isEmpty && externalInterface == nil
     }
 
     public func validate() throws {

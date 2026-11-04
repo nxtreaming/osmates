@@ -40,6 +40,9 @@
   `VZFileHandleNetworkDeviceAttachment` on a vmnet network of its worker's own, or the shared network; a run whose
   network is off on purpose keeps its device without an attachment and is `detached`; a restricted run reports
   `restricted` or `detached` instead of running `network/check`; `NetworkLink` is the one owner of the attachment.
+  Decisions 8, 10 and 11 are amended by
+  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): a guest with an address
+  on a host-only network is `hostOnly`, which does not warn; osmatesd lets a network go once no machine holds it.
 - Date: 2026-10-24
 - Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
   (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,

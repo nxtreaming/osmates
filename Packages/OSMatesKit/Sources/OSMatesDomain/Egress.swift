@@ -504,7 +504,7 @@ public struct EgressStatus: Codable, Hashable, Sendable {
     public var lastRefusal: EgressBlock?
     // How the last change applied, in the answer to that change.
     public var applied: EgressApplied?
-    // The shared network a run is on; nil on NAT, which a direct run takes from Virtualization.framework.
+    // The shared or host-only network a run is on; nil on NAT, which a direct run takes from Virtualization.framework.
     public var sharedNetwork: String?
 
     public init(

@@ -126,6 +126,7 @@ import Testing
     @Test func recordsANetworkChange() {
         #expect(AuditDetail.settingChange(.network(.shared(name: "lab"))) == ["network": "shared:lab"])
         #expect(AuditDetail.settingChange(.network(.nat)) == ["network": "nat"])
+        #expect(AuditDetail.settingChange(.network(.hostOnly(name: "lab"))) == ["network": "host-only:lab"])
     }
 
     @Test func recordsAProcessorRename() {

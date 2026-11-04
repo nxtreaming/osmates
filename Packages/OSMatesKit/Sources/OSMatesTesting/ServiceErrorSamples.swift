@@ -182,6 +182,12 @@ public enum ServiceErrorSamples {
             [.invalidEgressRule(rule: "*.com", reason: EgressRuleError.wildcardTooWide("*.com").description)]
         case .noEgressLog: [.noEgressLog(machine: machine)]
         case .egressAllowlistNeedsSpec: [.egressAllowlistNeedsSpec(machine: machine)]
+        case .networkNameTaken:
+            [
+                .networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: [machine]),
+                .networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: []),
+                .networkNameTaken(NetworkSpec(name: "lab", externalInterface: "utun4"), machines: []),
+            ]
         case .diskBeingCompacted: [.diskBeingCompacted(machine, job: job)]
         case .machineBeingReverted: [.machineBeingReverted(machine)]
         case .machineBeingDeleted: [.machineBeingDeleted(machine)]

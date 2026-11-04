@@ -589,6 +589,7 @@
     "machineSuspended",
     "mediaUnreadable",
     "memoryNotSaved",
+    "networkNameTaken",
     "networkUnavailable",
     "noEgressLog",
     "noPassword",

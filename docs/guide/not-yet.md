@@ -9,7 +9,7 @@ What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it b
 - Linux machines on Virtualization.framework have no sound.
 - Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
 - Linux and macOS machines share no clipboard with your Mac.
-- Machines get NAT or a network they share. Bridged and host-only networks aren't there from the app or `vm set`, and neither is IPv6 on NAT.
+- Bridged networks, static addresses and IPv6 on NAT aren't there yet.
 - The library's only Linux desktop is Debian 13 with Xfce. Other desktops install through your user-data.
 - A Linux desktop draws at one pixel a point, so a Retina window shows it at twice the size.
 - A key or token a program in the guest uses has to be in the guest.

@@ -18,10 +18,10 @@ struct GeneralSettingsView: View {
                     LabeledContent("Version", value: status.version)
                     LabeledContent("Process", value: String(status.processIdentifier))
                     LabeledContent(
-                        "Shared Networks",
-                        value: status.sharedNetworks.isEmpty
+                        "Running Networks",
+                        value: status.runningNetworks.isEmpty
                             ? String(localized: "None")
-                            : status.sharedNetworks.map(\.name).formatted(.list(type: .and)))
+                            : status.runningNetworks.map(\.listed).formatted(.list(type: .and)))
                 }
                 HStack {
                     Spacer()

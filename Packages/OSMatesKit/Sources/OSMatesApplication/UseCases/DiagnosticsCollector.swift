@@ -936,7 +936,7 @@ public struct DiagnosticsCollector: Sendable {
         var startedAt: Date?
         var version: String?
         var build: String?
-        var sharedNetworks: [Network]
+        var runningNetworks: [Network]
         var jobs: [Job]
         var creations: [Creation]
     }
@@ -948,7 +948,7 @@ public struct DiagnosticsCollector: Sendable {
             answer: gathered.daemon.description, processIdentifier: gathered.status?.processIdentifier,
             startedAt: gathered.status?.startedAt, version: gathered.status?.version,
             build: gathered.status?.build?.signature,
-            sharedNetworks: (gathered.status?.sharedNetworks ?? []).map {
+            runningNetworks: (gathered.status?.runningNetworks ?? []).map {
                 DaemonDocument.Network(name: $0.name, mode: $0.mode.rawValue, subnet: $0.subnet?.description)
             },
             jobs: gathered.jobs.sorted { $0.createdAt < $1.createdAt }.map {

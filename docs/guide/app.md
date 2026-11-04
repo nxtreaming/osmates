@@ -168,7 +168,7 @@ Machine Settings… has these panes:
 - Display: its size, and Retina on Windows, unless the machine is suspended;
 - Sound: a Windows or macOS machine's mute and microphone, and where it plays, any time, on macOS from its next start;
 - Power: whether the machine keeps the Mac awake while it runs ([When the Mac sleeps](#when-the-mac-sleeps)), and whether it starts when you log in ([Start a machine when you log in](#start-a-machine-when-you-log-in)), any time;
-- Network: NAT or a shared network, while the machine is shut down, its MAC address, addresses and forwarded ports, and its network access, any time ([Limit what a machine reaches](network.md#limit-what-a-machine-reaches));
+- Network: NAT, a shared or a host-only network, while the machine is shut down, its MAC address, addresses and forwarded ports, and its network access, any time ([Limit what a machine reaches](network.md#limit-what-a-machine-reaches));
 - Sharing: shared folders, and a Windows machine's clipboard, any time;
 - Snapshots: automatic snapshots before a revert, hourly or daily ones, with memory or without, and how many of each to keep;
 - Agents: the agents that may use the machine, with Edit… and Revoke, what the agent that made it may do, Allow an Agent…, whether programs in the machine may snapshot, revert and restart it ([From inside the machine](snapshots.md#from-inside-the-machine)), and whether agents' sessions on it are recorded, with a video of the display or without, any time; Show Recordings opens them ([AI agents](agents.md#record-what-agents-do)).

@@ -85,6 +85,21 @@ import Testing
         #expect(!text.hasPrefix("Warning"))
     }
 
+    // A host-only guest with an address reaches what its network does, which is no failure (ADR-0148).
+    @Test func hostOnlyDoesNotWarn() async throws {
+        let hostOnly = GuestReadiness(network: .hostOnly(network: "lab"), clock: synced)
+        let result = try await run(hostOnly)
+        let text = result.content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined()
+        #expect(!text.contains("Warning:"), "\(text)")
+        #expect(result.structuredContent?["network"]?["hostOnly"]?["network"] == "lab")
+
+        let info = MachineInfo(
+            status: status, agent: GuestAgentStatus(guest: FakeGuestAgent.info, readiness: hostOnly))
+        #expect(
+            VirtualMachineToolbox.describe(info).description.contains(
+                "Network: host-only on lab: reaches this Mac and the machines on that network, not the internet."))
+    }
+
     // The warning first, then the workspace's report with its count outside marks, then the program, then the patch
     // (ADR-0102).
     @Test func aRunPutsTheWorkspaceReportBeforeTheOutput() async throws {

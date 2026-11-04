@@ -19,7 +19,7 @@ public struct HostRoute: Codable, Hashable, Sendable, CustomStringConvertible {
 // Why the host could not give a machine its network (ADR-0078).
 public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConvertible {
     public enum Step: String, Codable, Hashable, Sendable {
-        // osmatesd making a shared network that machines in several workers join.
+        // osmatesd making a shared or host-only network that machines in several workers join.
         case sharedNetwork
         case createNetwork
         // A worker making the network osmatesd shared from its serialisation.
@@ -139,9 +139,9 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
 
     private var stepText: String {
         switch step {
-        case .sharedNetwork: "osmatesd made the shared network"
+        case .sharedNetwork: "osmatesd made the network machines join"
         case .createNetwork: "making the machine's network"
-        case .rebuildNetwork: "joining the shared network"
+        case .rebuildNetwork: "joining the network osmatesd made"
         case .startInterface: "starting the machine's network interface"
         case .startMachine: "starting the machine"
         }
@@ -206,13 +206,16 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
     case restricted(mode: EgressMode)
     // A direct run whose attachment was taken off for an allowlist, until OSMates restarts it.
     case detached
+    // A guest with an address on a host-only network, which reaches the Mac and that network's machines only
+    // (ADR-0148).
+    case hostOnly(network: String)
 
     // Shown in the window, the library and the warnings of runs.
     public var warns: Bool {
         switch self {
         case .noAddress, .noDNS, .isolated, .tunnelUnchecked, .lost, .detached: true
         case .restricted(let mode): mode == .blocked
-        case .connected, .off, .unchecked: false
+        case .connected, .off, .unchecked, .hostOnly: false
         }
     }
 
@@ -231,6 +234,8 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
         case .restricted(.blocked): "blocked: its network access lets nothing out"
         case .restricted(let mode): "restricted: \(mode.rawValue)"
         case .detached: "off until OSMates restarts it, which applies its allowlist"
+        case .hostOnly(let network):
+            "host-only on \(network): reaches this Mac and the machines on that network, not the internet"
         }
     }
 }
@@ -374,6 +379,7 @@ extension GuestClock: EncodedCases {
 extension GuestNetwork: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case connected, noAddress, noDNS, isolated, tunnelUnchecked, lost, off, unchecked, restricted, detached
+        case hostOnly
     }
 
     public var encodedCase: EncodedCase {
@@ -388,6 +394,7 @@ extension GuestNetwork: EncodedCases {
         case .unchecked: .unchecked
         case .restricted: .restricted
         case .detached: .detached
+        case .hostOnly: .hostOnly
         }
     }
 }

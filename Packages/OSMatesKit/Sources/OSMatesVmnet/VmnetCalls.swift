@@ -54,8 +54,9 @@ public final class VmnetCalls: Sendable {
     public func network(_ spec: NetworkSpec, within limit: Duration = createLimit) async throws(VmnetError)
         -> VmnetNetwork
     {
-        try await call(.createNetwork, within: limit) { answer in
-            answer(Result { () throws(VmnetError) in try VmnetNetwork(spec: spec) })
+        let queue = queue
+        return try await call(.createNetwork, within: limit) { answer in
+            answer(Result { () throws(VmnetError) in try VmnetNetwork(spec: spec, releasingOn: queue) })
         }
     }
 
@@ -63,8 +64,12 @@ public final class VmnetCalls: Sendable {
         -> VmnetNetwork
     {
         let serialization = Serialization(object: serialization)
+        let queue = queue
         return try await call(.deserialize, within: limit) { answer in
-            answer(Result { () throws(VmnetError) in try VmnetNetwork(serialization: serialization.object) })
+            answer(
+                Result { () throws(VmnetError) in
+                    try VmnetNetwork(serialization: serialization.object, releasingOn: queue)
+                })
         }
     }
 

@@ -102,6 +102,10 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: saved memory records the network path it was saved on (`networkPath`: direct, detached or filtered)
   and resumes or reverts on it, under the policy of the moment.
+  Points 6, 8 and 9 are amended by
+  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): the network setting, the
+  Network pane and `vm set --network` gain host-only, and a name another library machine uses with the other kind is
+  refused (`networkNameTaken`).
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

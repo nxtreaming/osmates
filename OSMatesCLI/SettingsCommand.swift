@@ -52,18 +52,13 @@ struct ShortcutsArgument: ExpressibleByArgument {
     static var allValueStrings: [String] { ShortcutProfile.allCases.map(\.rawValue) }
 }
 
-// A network as --network takes it: nat, or shared: and a network's name.
+// A network as --network takes it: nat, shared:<name> or host-only:<name> (ADR-0148).
 struct NetworkArgument: ExpressibleByArgument {
     var choice: NetworkChoice
 
     init?(argument: String) {
-        if argument == "nat" {
-            choice = .nat
-        } else if argument.hasPrefix("shared:"), argument.count > "shared:".count {
-            choice = .shared(name: String(argument.dropFirst("shared:".count)))
-        } else {
-            return nil
-        }
+        guard let choice = NetworkChoice(argument) else { return nil }
+        self.choice = choice
     }
 }
 
@@ -142,9 +137,11 @@ extension VirtualMachineCommand {
 
                 --cpus, --memory, --processor-name, --network and --rosetta change only while the machine is shut \
                 down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
-                engine's limits and its system's minimums. --network is nat, or shared:<name>, a network machines \
-                share; the machine keeps its MAC address. Machines on a shared network lose their connection for a \
-                few seconds, and get new addresses, when osmatesd restarts.
+                engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
+                Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
+                each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
+                refused. The machine keeps its MAC address. Machines on either lose their connection for a few \
+                seconds, and get new addresses, when osmatesd restarts.
 
                 --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
                 its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 \
@@ -231,7 +228,7 @@ extension VirtualMachineCommand {
         @Option(help: "The memory, such as 8G or 6144M.")
         var memory: ByteCount?
 
-        @Option(help: ArgumentHelp("nat, or shared:<name>.", valueName: "network"))
+        @Option(help: ArgumentHelp("nat, shared:<name> or host-only:<name>.", valueName: "network"))
         var network: NetworkArgument?
 
         @Option(help: ArgumentHelp("The name of the processor the guest sees, from its next start.", valueName: "name"))

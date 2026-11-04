@@ -502,6 +502,12 @@
     "GitHub" : {
 
     },
+    "Host-only" : {
+
+    },
+    "Host-Only Network" : {
+
+    },
     "In Use" : {
 
     },
@@ -518,6 +524,15 @@
 
     },
     "Last sent" : {
+
+    },
+    "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
+
+    },
+    "Machines on it reach each other and this Mac, not the internet." : {
+
+    },
+    "Machines on it reach each other, this Mac and the internet." : {
 
     },
     "Model APIs" : {
@@ -608,6 +623,9 @@
 
     },
     "Restart “%@” to limit its network?" : {
+
+    },
+    "Running Networks" : {
 
     },
     "Send crash reports" : {
@@ -1976,9 +1994,6 @@
     "Machines and Jobs" : {
 
     },
-    "Machines on a shared network lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
-
-    },
     "Machines on “%@”" : {
 
     },
@@ -2066,7 +2081,7 @@
     "New Machine…" : {
 
     },
-    "New Shared Network…" : {
+    "New Network…" : {
 
     },
     "New Size" : {
@@ -2966,9 +2981,6 @@
 
     },
     "Shared Network" : {
-
-    },
-    "Shared Networks" : {
 
     },
     "Shared folders are available for machines in the library." : {

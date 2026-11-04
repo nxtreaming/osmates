@@ -180,7 +180,8 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
     public var processIdentifier: Int32
     public var startedAt: Date
     public var version: String
-    public var sharedNetworks: [NetworkSpec]
+    // Its shared and host-only networks that run now (ADR-0148).
+    public var runningNetworks: [NetworkSpec]
     public var host: HostCapacity
     // The build osmatesd runs; nil where nothing read it, as in tests (ADR-0093).
     public var build: AppBuild?
@@ -188,13 +189,13 @@ public struct ServiceStatus: Codable, Hashable, Sendable {
     public var backsUpMachines: Bool
 
     public init(
-        processIdentifier: Int32, startedAt: Date, version: String, sharedNetworks: [NetworkSpec], host: HostCapacity,
+        processIdentifier: Int32, startedAt: Date, version: String, runningNetworks: [NetworkSpec], host: HostCapacity,
         build: AppBuild? = nil, backsUpMachines: Bool = false
     ) {
         self.processIdentifier = processIdentifier
         self.startedAt = startedAt
         self.version = version
-        self.sharedNetworks = sharedNetworks
+        self.runningNetworks = runningNetworks
         self.host = host
         self.build = build
         self.backsUpMachines = backsUpMachines

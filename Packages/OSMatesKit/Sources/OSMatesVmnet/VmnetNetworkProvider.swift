@@ -4,23 +4,22 @@ import OSMatesDomain
 import Synchronization
 import XPC
 
-// `NetworkProvider` backed by vmnet. `osmatesd` uses it to own the shared networks that VMs in different workers join
-// (ADR-0008). A create runs through `VmnetCalls` outside the lock, and requests for one name while it runs share it
-// (ADR-0078).
+// `NetworkProvider` backed by vmnet. `osmatesd` uses it to own the shared and host-only networks that VMs in different
+// workers join (ADR-0008, ADR-0148). A create runs through `VmnetCalls` outside the lock, and requests for one name
+// while it runs share it (ADR-0078). A request takes its lease in the lock section that finds or stores the network,
+// and a network goes once no lease or waiting request holds it.
 public final class VmnetNetworkProvider: NetworkProvider {
     typealias Create = @Sendable (NetworkSpec) async throws -> VmnetNetwork
 
     private struct Creating {
         var spec: NetworkSpec
         var task: Task<VmnetNetwork, any Error>
-        // The requests that wait for it, its first included.
-        var requests = 1
     }
 
     private struct State {
         var networks: [String: (spec: NetworkSpec, network: VmnetNetwork)] = [:]
         var creating: [String: Creating] = [:]
-        var leases: [UUID: String] = [:]
+        var book = NetworkLeaseBook()
     }
 
     private let state = Mutex(State())
@@ -36,45 +35,57 @@ public final class VmnetNetworkProvider: NetworkProvider {
 
     public func acquire(_ spec: NetworkSpec) async throws -> NetworkLease {
         try spec.validate()
+        let lease = NetworkLease(networkName: spec.name)
         let task = try state.withLock { state -> Task<VmnetNetwork, any Error>? in
             if let existing = state.networks[spec.name] {
-                guard existing.spec == spec else { throw VmnetNetworkProviderError.conflictingSpecification(spec.name) }
+                guard existing.spec == spec else { throw NetworkNameTaken(running: existing.spec) }
+                state.book.lease(lease.id, name: spec.name)
                 return nil
             }
             if let creating = state.creating[spec.name] {
-                guard creating.spec == spec else { throw VmnetNetworkProviderError.conflictingSpecification(spec.name) }
-                state.creating[spec.name]?.requests += 1
+                guard creating.spec == spec else { throw NetworkNameTaken(running: creating.spec) }
+                state.book.wait(for: spec.name)
                 return creating.task
             }
             let create = create
             let task = Task { try await create(spec) }
             state.creating[spec.name] = Creating(spec: spec, task: task)
+            state.book.wait(for: spec.name)
             return task
         }
-        if let task {
-            let result = await task.result
-            try state.withLock { state in
-                if state.creating[spec.name]?.task == task {
-                    state.creating[spec.name] = nil
-                    if case .success(let network) = result {
-                        state.networks[spec.name] = (spec, network)
-                    }
-                }
-                if case .failure(let error) = result {
-                    throw (error as? VmnetError).map { NetworkSetupError($0.problem(at: .sharedNetwork)) } ?? error
+        guard let task else { return lease }
+        let result = await task.result
+        state.withLock { state in
+            if state.creating[spec.name]?.task == task {
+                state.creating[spec.name] = nil
+                if case .success(let network) = result {
+                    state.networks[spec.name] = (spec, network)
                 }
             }
+            if case .success = result {
+                state.book.lease(lease.id, name: spec.name)
+            }
+            if let name = state.book.endWait(for: spec.name) {
+                state.networks[name] = nil
+            }
         }
-        return state.withLock { state in
-            let lease = NetworkLease(networkName: spec.name)
-            state.leases[lease.id] = spec.name
-            return lease
+        if case .failure(let error) = result {
+            throw (error as? VmnetError).map { NetworkSetupError($0.problem(at: .sharedNetwork)) } ?? error
+        }
+        return lease
+    }
+
+    public func release(_ lease: NetworkLease) async {
+        state.withLock { state in
+            if let name = state.book.release(lease.id) {
+                state.networks[name] = nil
+            }
         }
     }
 
     // How many requests wait for the create of `name` under way; 0 when none runs.
     func requests(waitingFor name: String) -> Int {
-        state.withLock { $0.creating[name]?.requests ?? 0 }
+        state.withLock { $0.book.waiting(for: name) }
     }
 
     public func networks() async -> [NetworkSpec] {
@@ -83,19 +94,7 @@ public final class VmnetNetworkProvider: NetworkProvider {
 
     // The serialised network behind `lease`, for the worker that holds it.
     public func serialization(for lease: NetworkLease) -> xpc_object_t? {
-        let network = state.withLock { state in state.leases[lease.id].flatMap { state.networks[$0]?.network } }
+        let network = state.withLock { state in state.book.name(of: lease.id).flatMap { state.networks[$0]?.network } }
         return try? network?.serialization()
-    }
-}
-
-public enum VmnetNetworkProviderError: Error, Equatable, Sendable, CustomStringConvertible {
-    // A network with this name exists and was created from a different spec.
-    case conflictingSpecification(String)
-
-    public var description: String {
-        switch self {
-        case .conflictingSpecification(let name):
-            "A network named \"\(name)\" already exists with a different configuration."
-        }
     }
 }

@@ -65,7 +65,7 @@ import XPC
         }
         #expect(listedDetails == [details])
         let service = ServiceStatus(
-            processIdentifier: 1, startedAt: .now, version: "1", sharedNetworks: [],
+            processIdentifier: 1, startedAt: .now, version: "1", runningNetworks: [],
             host: HostCapacity(
                 processorCount: 8, memorySize: 16 << 30,
                 virtualization: EngineLimits(cpuCounts: 1...8, memorySizes: (1 << 30)...(16 << 30))),

@@ -1149,6 +1149,28 @@
     "JobID": {
       "type": "string"
     },
+    "KnownNetwork": {
+      "properties": {
+        "machines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "spec": {
+          "$ref": "#/$defs/NetworkSpec"
+        }
+      },
+      "required": [
+        "machines",
+        "running",
+        "spec"
+      ],
+      "type": "object"
+    },
     "LeftBehind": {
       "oneOf": [
         {
@@ -3085,11 +3107,18 @@
         "$ref": "#/$defs/ListedMachine"
       },
       "type": "array"
+    },
+    "networks": {
+      "items": {
+        "$ref": "#/$defs/KnownNetwork"
+      },
+      "type": "array"
     }
   },
   "required": [
     "creations",
-    "machines"
+    "machines",
+    "networks"
   ],
   "type": "object"
 }

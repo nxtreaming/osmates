@@ -204,37 +204,62 @@ extension MachineSettingChange: CustomStringConvertible {
     }
 }
 
-// A library machine's network: private NAT, or a shared network osmatesd keeps by name (ADR-0010, ADR-0079).
+// A library machine's network: private NAT, or a shared or host-only network osmatesd keeps by name (ADR-0079,
+// ADR-0148).
 public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible {
     case nat
     case shared(name: String)
+    case hostOnly(name: String)
 
     public init(_ attachment: NetworkAttachment?) {
         switch attachment {
-        case .vmnet(let network, _, _): self = .shared(name: network.name)
+        case .vmnet(let network, _, _):
+            self = network.mode == .hostOnly ? .hostOnly(name: network.name) : .shared(name: network.name)
         case .nat, nil: self = .nat
         }
     }
 
-    public func validate() throws {
-        if case .shared(let name) = self {
-            try NetworkSpec(name: name).validate()
+    // `nat`, `shared:<name>` or `host-only:<name>`, as `description` prints it.
+    public init?(_ text: some StringProtocol) {
+        if text == "nat" {
+            self = .nat
+            return
         }
+        for mode in NetworkSpec.Mode.allCases {
+            let prefix = "\(mode.label):"
+            if text.hasPrefix(prefix), text.count > prefix.count {
+                self = Self(mode, name: String(text.dropFirst(prefix.count)))
+                return
+            }
+        }
+        return nil
+    }
+
+    public init(_ mode: NetworkSpec.Mode, name: String) {
+        self = mode == .hostOnly ? .hostOnly(name: name) : .shared(name: name)
+    }
+
+    // Nil on NAT.
+    public var network: NetworkSpec? {
+        switch self {
+        case .nat: nil
+        case .shared(let name): NetworkSpec(name: name)
+        case .hostOnly(let name): NetworkSpec(name: name, mode: .hostOnly)
+        }
+    }
+
+    public func validate() throws {
+        try network?.validate()
     }
 
     // The machine keeps its MAC address, so its guest keeps its interface.
     public func attachment(keeping current: NetworkAttachment?) -> NetworkAttachment {
         let address = current?.macAddress ?? .randomLocallyAdministered()
-        return switch self {
-        case .nat: .nat(macAddress: address)
-        case .shared(let name): .vmnet(network: NetworkSpec(name: name), ownership: .daemon, macAddress: address)
-        }
+        guard let network else { return .nat(macAddress: address) }
+        return .vmnet(network: network, ownership: .daemon, macAddress: address)
     }
 
     public var description: String {
-        switch self {
-        case .nat: "nat"
-        case .shared(let name): "shared:\(name)"
-        }
+        network.map { "\($0.mode.label):\($0.name)" } ?? "nat"
     }
 }

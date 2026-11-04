@@ -619,7 +619,9 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine(in: supervisor)
         _ = try await networks.acquire(NetworkSpec(name: "lab", mode: .hostOnly))
 
-        await #expect(throws: ServiceError.self) {
+        await #expect(
+            throws: ServiceError.networkNameTaken(NetworkSpec(name: "lab", mode: .hostOnly), machines: [])
+        ) {
             _ = try await supervisor.change(.network(.shared(name: "lab")), of: "dev")
         }
         #expect(NetworkChoice(try await library.machine(named: "dev").network) == .nat)

@@ -40,6 +40,21 @@ import Testing
         }
     }
 
+    @Test func hostOnlyChangesWhileStopped() throws {
+        var machine = Self.machine(.linux)
+        machine.network = .nat(macAddress: .randomLocallyAdministered())
+        let address = machine.network?.macAddress
+        let change = MachineSettingChange.network(.hostOnly(name: "lab"))
+
+        try change.validate(for: Self.spec(of: machine))
+        change.apply(to: &machine)
+
+        #expect(change.timing == .whileStopped)
+        #expect(machine.network?.macAddress == address)
+        #expect(machine.daemonNetwork == NetworkSpec(name: "lab", mode: .hostOnly))
+        #expect(change.description == "network host-only:lab")
+    }
+
     @Test func addsReplacesAndRemovesShares() throws {
         var machine = Self.machine(.windows)
         let work = SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))

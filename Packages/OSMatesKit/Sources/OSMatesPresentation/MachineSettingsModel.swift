@@ -59,13 +59,14 @@ public final class MachineSettingsModel {
     // The Storage pane's disk growth (ADR-0088).
     public let storage: DiskGrowthModel
     public private(set) var limits: ResourceLimits?
-    // The shared networks osmatesd runs that the machine can join, and its own.
-    public var knownSharedNetworks: [String] {
-        var networks = Set(runningSharedNetworks)
-        if case .shared(let name) = network {
-            networks.insert(name)
+    // The library's networks of a kind the machine can join, and its own (ADR-0148). One a spec file's machine runs
+    // with settings of its own would refuse this machine at its start.
+    public func knownNetworks(_ mode: NetworkSpec.Mode) -> [String] {
+        var names = Set(libraryNetworks.filter { $0.spec.mode == mode && $0.spec.isPlain }.map(\.spec.name))
+        if let own = network.network, own.mode == mode {
+            names.insert(own.name)
         }
-        return networks.sorted()
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     public private(set) var snapshots: [SnapshotDetails] = []
     // Show Recordings is off until the machine has one (ADR-0107 point 6).
@@ -96,7 +97,7 @@ public final class MachineSettingsModel {
     private let timing: Timing
     private var lastSequence: UInt64?
     private var startedAt: Date?
-    private var runningSharedNetworks: [String] = []
+    private var libraryNetworks: [KnownNetwork] = []
 
     // A pane a link asks for wins over the one the person left the window on.
     public init(
@@ -180,9 +181,7 @@ public final class MachineSettingsModel {
         snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
         await refreshRecordings()
         await agents?.load()
-        // A network a spec file's machine made with its own settings would refuse this machine at its start.
-        runningSharedNetworks = try await service.status().sharedNetworks.filter { $0 == NetworkSpec(name: $0.name) }
-            .map(\.name)
+        libraryNetworks = try await service.library().networks
     }
 
     private func follow() async {
@@ -326,7 +325,7 @@ public final class MachineSettingsModel {
         }
     }
 
-    // MARK: - Network (ADR-0010)
+    // MARK: - Network (ADR-0010, ADR-0148)
 
     public var network: NetworkChoice {
         NetworkChoice(configuration?.network)
@@ -335,6 +334,24 @@ public final class MachineSettingsModel {
     public func setNetwork(_ choice: NetworkChoice) async {
         guard choice != network else { return }
         await change(.network(choice), field: .network)
+    }
+
+    // What picking a kind joins: the first of the library's networks of that kind, else one named after the kind that
+    // no other machine and no running network holds, so a name taken with the other kind never blocks the pick.
+    public func network(for mode: NetworkSpec.Mode) -> NetworkChoice {
+        if let known = knownNetworks(mode).first {
+            return NetworkChoice(mode, name: known)
+        }
+        let name = self.name
+        let held = Set(
+            libraryNetworks.filter { $0.running || $0.machines.contains { $0 != name } }.map(\.spec.name))
+        var candidate = mode.label
+        var number = 2
+        while held.contains(candidate) {
+            candidate = "\(mode.label)-\(number)"
+            number += 1
+        }
+        return NetworkChoice(mode, name: candidate)
     }
 
     // MARK: - Network access (ADR-0086)

@@ -11,6 +11,7 @@ final class UpdateWorld: Sendable {
     let images = FakeImageProvider()
     let restoreImages = FakeRestoreImageCatalog()
     let launcher = FakeWorkerLauncher()
+    let networks = FakeNetworkProvider()
     let bundleLock = FakeBundleLock()
     let processes = FakeProcessMonitor(running: [4242])
     let files = FakeHostFileSystem()
@@ -34,7 +35,7 @@ final class UpdateWorld: Sendable {
             appBuild: FakeInstalledApp.a,
             hostBuild: "27.0.1 (26A434)", gate: gate)
         supervisor = VirtualMachineSupervisor(
-            networks: FakeNetworkProvider(), launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
+            networks: networks, launcher: launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes, processIdentifier: 100, version: "0.2.0",
             timing: VirtualMachineSupervisor.Timing(rejoinGrace: .milliseconds(50), quickAnswer: .seconds(2)),
             build: FakeInstalledApp.a, gate: gate, rosettaAvailability: rosettaAvailability)

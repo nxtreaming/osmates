@@ -13,15 +13,34 @@ Once the guest agent answers, OSMates checks that the guest:
 
 `vm start --wait agent` and `vm info` print Network and Clock lines. When a check fails, the window says No Internet Connection. `osmates run` and `vm_run` add a line starting "Warning:", and run the command anyway.
 
-## Put machines on a shared network
+On a host-only network the check stops at the address: Network says `host-only on <name>`, which isn't a warning.
 
-A machine that's shut down can move to a network that other machines share:
+## Put machines on a shared or host-only network
+
+A machine that's shut down can move to a network that other machines join by name:
 
 ```sh
 osmates vm set dev --network shared:lab
+osmates vm set web --network host-only:private
 ```
 
-Machines on a shared network reach each other. When `osmatesd` restarts, they lose their connection for a few seconds and get new addresses. `--network nat` puts a machine back on its own NAT.
+- Machines on a shared network reach each other, your Mac and the internet.
+- Machines on a host-only network reach each other and your Mac, not the internet.
+- Machines on different networks don't reach each other.
+- Windows, Linux and macOS machines join the same network.
+- A name is one kind. A name another machine uses with the other kind is refused, and the refusal names those machines.
+- `vm list` ends with the library's networks, the machines on each and whether it runs. `osmates status` lists the networks that run.
+- When `osmatesd` restarts, machines on these networks lose their connection for a few seconds and get new addresses. A network whose machines all stopped starts again with the next one, maybe on other addresses.
+- `--network nat` puts a machine back on its own NAT.
+
+Settings > Network in the app does the same with Private (NAT), Shared with other machines and Host-only.
+
+On a host-only network:
+
+- Names don't resolve through your Mac: the network's DHCP gives no name server, and your Mac answers none there. Use addresses, or a name server of your own on the network.
+- Host-only isn't a firewall. With the route its DHCP lease gives, a guest sends nothing off the network. A guest set to route through your Mac's address on it can: when your Mac forwards IP, it passes those packets on without NAT, and a destination with a route back to the network can answer. To stop that, set the machine's network access to Blocked or Allowed Destinations Only.
+- Your Mac's services that listen on every address are reachable from the guest, at the Mac's address on that network.
+- Windows puts a network it hasn't seen before in the Public profile by default, and its firewall rules apply by profile. Check the guest's profile with `Get-NetConnectionProfile` and the rules for it, as for OpenSSH Server below. Windows Update and activation need the internet.
 
 ## Limit what a machine reaches
 

@@ -40,9 +40,10 @@ struct StatusCommand: AsyncParsableCommand, JSONCommand {
         }
         if let status {
             let networks =
-                status.sharedNetworks.isEmpty ? "none" : status.sharedNetworks.map(\.name).joined(separator: ", ")
+                status.runningNetworks.isEmpty
+                ? "none" : status.runningNetworks.map(\.listed).joined(separator: ", ")
             print("osmatesd \(identity.build), pid \(status.processIdentifier), since \(status.startedAt.formatted())")
-            print("Shared networks: \(networks)")
+            print("Running networks: \(networks)")
             print(
                 status.backsUpMachines
                     ? "Time Machine: machines are backed up." : "Time Machine: machines are left out.")

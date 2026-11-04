@@ -198,6 +198,9 @@ import Testing
         let network = try #require(
             DaemonRequest.changeSetting(.network(.shared(name: "lab")), machine: "dev").auditCall(by: .person))
         #expect(network.op == "changeSetting" && network.detail == ["network": "shared:lab"])
+        let hostOnly = try #require(
+            DaemonRequest.changeSetting(.network(.hostOnly(name: "lab")), machine: "dev").auditCall(by: .person))
+        #expect(hostOnly.detail == ["network": "host-only:lab"])
         #expect(DaemonRequest.verifyAudit.caseName == "verifyAudit" && DaemonRequest.status.caseName == "status")
     }
 

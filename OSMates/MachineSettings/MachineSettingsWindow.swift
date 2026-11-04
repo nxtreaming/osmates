@@ -336,7 +336,7 @@ struct DisplayPane: View {
     }
 }
 
-// Private NAT, or a network machines share by name; the MAC address stays (ADR-0010).
+// Private NAT, or a shared or host-only network machines join by name; the MAC address stays (ADR-0010, ADR-0148).
 struct NetworkPane: View {
     let model: MachineSettingsModel
     @State private var showsNewNetwork = false
@@ -348,32 +348,37 @@ struct NetworkPane: View {
                 Picker(
                     "Network",
                     selection: Binding(
-                        get: { isShared },
-                        set: { shared in
-                            let choice: NetworkChoice =
-                                shared ? .shared(name: model.knownSharedNetworks.first ?? "shared") : .nat
-                            Task { await model.setNetwork(choice) }
-                        })
+                        get: { model.network.network?.mode },
+                        set: { mode in Task { await model.setNetwork(mode.map(model.network(for:)) ?? .nat) } })
                 ) {
-                    Text("Private (NAT)").tag(false)
-                    Text("Shared with other machines").tag(true)
+                    Text("Private (NAT)").tag(NetworkSpec.Mode?.none)
+                    Text("Shared with other machines").tag(NetworkSpec.Mode?.some(.shared))
+                    Text("Host-only").tag(NetworkSpec.Mode?.some(.hostOnly))
                 }
                 .pickerStyle(.radioGroup)
                 .accessibilityIdentifier("settings.network")
-                if case .shared(let name) = model.network {
+                if let network = model.network.network {
                     Picker(
-                        "Shared Network",
+                        network.mode == .hostOnly ? "Host-Only Network" : "Shared Network",
                         selection: Binding(
-                            get: { name },
-                            set: { picked in Task { await model.setNetwork(.shared(name: picked)) } })
+                            get: { network.name },
+                            set: { picked in Task { await model.setNetwork(NetworkChoice(network.mode, name: picked)) }
+                            })
                     ) {
-                        ForEach(model.knownSharedNetworks, id: \.self) { network in
-                            Text(network).tag(network)
+                        ForEach(model.knownNetworks(network.mode), id: \.self) { name in
+                            Text(name).tag(name)
                         }
                     }
-                    Button("New Shared Network…") { showsNewNetwork = true }
+                    Button("New Network…") { showsNewNetwork = true }
                     Text(
-                        "Machines on a shared network lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts."
+                        network.mode == .hostOnly
+                            ? "Machines on it reach each other and this Mac, not the internet."
+                            : "Machines on it reach each other, this Mac and the internet."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Text(
+                        "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -449,16 +454,14 @@ struct NetworkPane: View {
                         showsNewNetwork = false
                         let name = newNetwork.trimmingCharacters(in: .whitespaces)
                         guard !name.isEmpty else { return }
-                        Task { await model.setNetwork(.shared(name: name)) }
+                        let mode = model.network.network?.mode ?? .shared
+                        Task { await model.setNetwork(NetworkChoice(mode, name: name)) }
                     }
                 }
             }
         }
     }
 
-    private var isShared: Bool {
-        if case .shared = model.network { true } else { false }
-    }
 }
 
 private struct ForwardState: View {

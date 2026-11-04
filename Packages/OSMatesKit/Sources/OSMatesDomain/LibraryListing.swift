@@ -26,13 +26,16 @@ public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
 }
 
 // Every machine osmatesd knows and every creation, as the app, `vm list` and `vm_list` show them. A worker that
-// installs a system shows as its creation, not as a machine (ADR-0047).
+// installs a system shows as its creation, not as a machine (ADR-0047). Its networks are the library's, also those no
+// machine runs (ADR-0148).
 public struct LibraryListing: Codable, Hashable, Sendable {
     public var machines: [ListedMachine]
     public var creations: [CreationStatus]
+    public var networks: [KnownNetwork]
 
-    public init(machines: [ListedMachine] = [], creations: [CreationStatus] = []) {
+    public init(machines: [ListedMachine] = [], creations: [CreationStatus] = [], networks: [KnownNetwork] = []) {
         self.machines = machines
         self.creations = creations
+        self.networks = networks
     }
 }

@@ -248,24 +248,41 @@ import Testing
         await run.value
     }
 
-    // Until roadmap NW-02, a host-only guest is not probed against the Mac's way to the internet, nor again.
-    @Test func aGuestOnAHostOnlyNetworkIsNotProbed() async throws {
-        let spec = Fixtures.spec(
-            network: .vmnet(
-                network: NetworkSpec(name: "lab", mode: .hostOnly), ownership: .worker,
-                macAddress: .randomLocallyAdministered()))
-        let (_, machine, run, coordinator) = try await running(spec, readinessRecheck: .milliseconds(30))
-        try await eventually { !networks(coordinator).isEmpty }
-        guard case .unchecked(let reason)? = networks(coordinator).first else {
-            Issue.record("\(networks(coordinator))")
-            return
+    static let hostOnlySpec = Fixtures.spec(
+        network: .vmnet(
+            network: NetworkSpec(name: "lab", mode: .hostOnly), ownership: .worker,
+            macAddress: .randomLocallyAdministered()))
+
+    // Its lease from the network's DHCP shows the link; the Mac's name servers are off its path, so it is not probed,
+    // nor again (ADR-0148).
+    @Test func aHostOnlyGuestWithAnAddressIsHostOnly() async throws {
+        let (runner, machine, run, coordinator) = try await running(
+            Self.hostOnlySpec, readinessRecheck: .milliseconds(30)
+        ) { guest in
+            guest.addresses = [GuestAddress(interface: "eth0", address: "192.168.66.3")]
         }
-        #expect(reason.contains("host-only"))
+        try await eventually { networks(coordinator) == [.hostOnly(network: "lab")] }
         let reads = machine.guest.infoRequests
         try await Task.sleep(for: .milliseconds(150))
         #expect(machine.guest.infoRequests == reads)
         #expect(machine.guest.networkChecks.isEmpty)
-        #expect(networks(coordinator).count == 1)
+        #expect(networks(coordinator) == [.hostOnly(network: "lab")])
+        let readiness = try #require(await runner.agentStatus().readiness)
+        #expect(readiness.network == .hostOnly(network: "lab") && !readiness.network.warns)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func aHostOnlyGuestWithoutAnAddressWarns() async throws {
+        let (_, machine, run, coordinator) = try await running(Self.hostOnlySpec, addressWithin: .milliseconds(100)) {
+            guest in
+            guest.addresses = []
+        }
+        try await eventually { networks(coordinator) == [.noAddress] }
+        #expect(GuestNetwork.noAddress.warns)
+        machine.guest.addresses = [GuestAddress(interface: "eth0", address: "192.168.66.3")]
+        try await eventually { networks(coordinator) == [.noAddress, .hostOnly(network: "lab")] }
+        #expect(machine.guest.networkChecks.isEmpty)
         machine.finish(with: .stopped)
         await run.value
     }

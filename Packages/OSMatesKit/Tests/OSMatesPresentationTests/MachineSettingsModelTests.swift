@@ -140,19 +140,60 @@ import Testing
         #expect(model.error(of: .processors) == nil)
     }
 
-    // Not one a spec file's machine made with other settings, which would refuse this machine at its start.
-    @Test func offersKnownSharedNetworks() async throws {
-        _ = try await networks.acquire(NetworkSpec(name: "build"))
-        _ = try await networks.acquire(NetworkSpec(name: "private", mode: .hostOnly))
+    // The library's networks of each kind, also one no machine runs, and not one a spec file's machine made with
+    // settings of its own, which would refuse this machine at its start (ADR-0148).
+    @Test func offersTheLibrarysNetworksOfEachKind() async throws {
+        let web = try await machine("web")
+        _ = try await supervisor.change(.network(.hostOnly(name: "lab")), of: web.name)
+        _ = try await networks.acquire(NetworkSpec(name: "ci"))
+        networks.run(NetworkSpec(name: "x", externalInterface: "utun4"))
         let model = try await model(try await machine())
-        #expect(model.network == .nat && model.knownSharedNetworks == ["build"])
 
+        #expect(model.network == .nat)
+        #expect(model.knownNetworks(.hostOnly) == ["lab"])
+        #expect(model.knownNetworks(.shared) == ["ci"])
+
+        await model.setNetwork(.shared(name: "build"))
+        #expect(model.knownNetworks(.shared) == ["build", "ci"])
         await model.setNetwork(.shared(name: "lab"))
+        #expect(model.error(of: .network) != nil && model.network == .shared(name: "build"))
+    }
 
-        #expect(model.network == .shared(name: "lab"))
-        #expect(model.knownSharedNetworks == ["build", "lab"])
-        await model.setNetwork(.shared(name: "private"))
-        #expect(model.error(of: .network) != nil && model.network == .shared(name: "lab"))
+    // A kind's default name is never one another machine or a running network holds with other settings (ADR-0148).
+    @Test func pickingAKindSkipsANameHeldOtherwise() async throws {
+        let web = try await machine("web")
+        _ = try await supervisor.change(.network(.shared(name: "host-only")), of: web.name)
+        networks.run(NetworkSpec(name: "shared", externalInterface: "utun4"))
+        let model = try await model(try await machine())
+
+        #expect(model.network(for: .hostOnly) == .hostOnly(name: "host-only-2"))
+        #expect(model.network(for: .shared) == .shared(name: "host-only"))
+        await model.setNetwork(model.network(for: .hostOnly))
+
+        #expect(model.error(of: .network) == nil)
+        #expect(model.network == .hostOnly(name: "host-only-2"))
+    }
+
+    @Test func pickingAKindKeepsTheMachinesOwnName() async throws {
+        let dev = try await machine()
+        _ = try await supervisor.change(.network(.shared(name: "host-only")), of: dev.name)
+        let model = try await model(dev)
+
+        #expect(model.network(for: .hostOnly) == .hostOnly(name: "host-only"))
+        await model.setNetwork(model.network(for: .hostOnly))
+        #expect(model.error(of: .network) == nil && model.network == .hostOnly(name: "host-only"))
+    }
+
+    @Test func setsAHostOnlyNetwork() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+
+        await model.setNetwork(.hostOnly(name: "lab"))
+
+        #expect(model.error(of: .network) == nil)
+        #expect(model.network == .hostOnly(name: "lab"))
+        #expect(NetworkChoice(try await library.machine(named: "dev").network) == .hostOnly(name: "lab"))
+        #expect(model.knownNetworks(.hostOnly) == ["lab"] && model.knownNetworks(.shared).isEmpty)
     }
 
     @Test func displayUsesResizeDisplay() async throws {
