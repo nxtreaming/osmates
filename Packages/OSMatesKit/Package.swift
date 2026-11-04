@@ -161,6 +161,9 @@ let package = Package(
         .testTarget(
             name: "OSMatesSBOMTests", dependencies: ["OSMatesSBOM", "OSMatesDomain"], resources: [.copy("Fixtures")]),
         .testTarget(
+            name: "OSMatesRemoteTests",
+            dependencies: ["OSMatesRemote", "OSMatesApplication", "OSMatesDomain", "OSMatesMCP", "OSMatesTesting"]),
+        .testTarget(
             name: "OSMatesReportsTests",
             dependencies: ["OSMatesReports", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
