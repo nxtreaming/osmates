@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
+import Observation
 import Synchronization
 import Testing
 
@@ -402,6 +403,134 @@ import Testing
         try await call("vm_info", "new", op: "info")
         try await waitUntil { model.rows.contains { $0.tool?.call == "new" } }
         tail.cancel()
+    }
+
+    // Each change of `rows`, as SwiftUI sees it.
+    final class Changes: Sendable {
+        private let changes = Mutex(0)
+
+        var count: Int { changes.withLock { $0 } }
+
+        @MainActor
+        func follow(_ model: ActivityModel) {
+            withObservationTracking {
+                _ = model.rows
+            } onChange: {
+                self.changes.withLock { $0 += 1 }
+                Task { @MainActor in self.follow(model) }
+            }
+        }
+    }
+
+    // A filter, a sort and a range make the table again; a page and the tail's rows add to the one shown.
+    @Test func rowsThatReplaceTheShownOnesMakeTheTableAgain() async throws {
+        try await calls(30)
+        let model = await model(paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4))
+        let first = model.listing
+        await model.loadMore()
+        #expect(model.listing == first && model.rows.count > 5)
+        model.filter.problemsOnly = true
+        model.filter.problemsOnly = true
+        #expect(model.listing == first + 1)
+        model.filter.problemsOnly = false
+        model.sortOrder = [KeyPathComparator(\ActivityRow.sortMachine)]
+        #expect(model.listing == first + 3)
+        model.sortOrder = ActivityModel.newestFirst
+        let tail = Task { await model.tail() }
+        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await call("input_actions", "live", op: "perform")
+        try await waitUntil { model.rows.first?.tool?.call == "live" }
+        tail.cancel()
+        #expect(model.listing == first + 4)
+        model.filter.range = .lastHour
+        await model.load()
+        #expect(model.listing == first + 6)
+    }
+
+    // A burst of calls changes the table once, `coalesce` after the change before it.
+    @Test func theTailChangesTheTableOncePerInterval() async throws {
+        try await calls(2)
+        let clock = clock
+        let model = ActivityModel(
+            audit: spy, machines: supervisor, recordings: RecordingReader(store: recordingStore),
+            timing: ActivityModel.Timing(tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(3)),
+            now: { clock.now })
+        model.filter.range = .all
+        await model.load()
+        let changes = Changes()
+        changes.follow(model)
+        let tail = Task { await model.tail() }
+        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await call("input_actions", "first", op: "perform")
+        try await waitUntil { model.rows.first?.tool?.call == "first" && model.rows.first?.outcome == .ok }
+        let before = changes.count
+        for index in 1...5 {
+            try await call("input_actions", "burst-\(index)", op: "perform")
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.rows.first?.tool?.call == "first", "the burst waits for the interval")
+        try await waitUntil { model.rows.first?.tool?.call == "burst-5" }
+        tail.cancel()
+        #expect(changes.count - before == 1, "\(changes.count - before) changes")
+        #expect(model.rows.prefix(5).compactMap(\.tool?.call) == (1...5).reversed().map { "burst-\($0)" })
+    }
+
+    // A page that loads while the tail waits out the interval stays when the tail's rows show.
+    @Test func aPageLoadedWhileTheTailWaitsStays() async throws {
+        try await calls(30)
+        let clock = clock
+        let model = ActivityModel(
+            audit: spy, machines: supervisor, recordings: RecordingReader(store: recordingStore),
+            timing: ActivityModel.Timing(tail: .milliseconds(200), retry: .milliseconds(20), coalesce: .seconds(2)),
+            paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4), now: { clock.now })
+        model.filter.range = .all
+        await model.load()
+        #expect(model.records == 10 && model.hasMore)
+        let tail = Task { await model.tail() }
+        try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
+        try await call("input_actions", "first", op: "perform")
+        try await waitUntil { model.rows.first?.tool?.call == "first" && model.rows.first?.outcome == .ok }
+        try await call("input_actions", "second", op: "perform")
+        try await Task.sleep(for: .milliseconds(300))
+        await model.loadMore()
+        #expect(model.records == 20 && model.rows.first?.tool?.call == "second")
+        // The tail asked for what came while it waited, showed its rows, and waits again.
+        try await waitUntil {
+            spy.queries.withLock { queries in
+                guard let drained = queries.lastIndex(where: { $0.after != nil && $0.wait == .zero }) else {
+                    return false
+                }
+                return queries[(drained + 1)...].contains { $0.wait > .zero }
+            }
+        }
+        tail.cancel()
+        #expect(model.records == 20 && model.rows.first?.tool?.call == "second")
+    }
+
+    // 10,000 rows filter, search and sort in the app well within a second each.
+    @Test func filtersTenThousandRowsWithinASecond() async throws {
+        await trail.open()
+        let machines = [AuditMachine(name: "dev"), AuditMachine(name: "other")]
+        for index in 0..<10_000 {
+            try await call(
+                "vm_info", "\(index)", op: "info", machine: machines[index % 2],
+                outcome: index % 10 == 0 ? AuditOutcome(.refused) : .ok)
+        }
+        let model = await model(paging: ActivityModel.Paging(wanted: 20_000))
+        #expect(model.rows.count > 10_000, "its calls and the file's first record")
+        let changes: [(String, @MainActor () -> Void)] = [
+            ("problems", { model.filter.problemsOnly = true }),
+            ("all", { model.filter.problemsOnly = false }),
+            ("machine", { model.show(machine: nil, names: ["other"]) }),
+            ("search", { model.filter.search = "99" }),
+            ("sort", { model.sortOrder = [KeyPathComparator(\ActivityRow.sortAction)] }),
+        ]
+        for (name, change) in changes {
+            let started = ContinuousClock.now
+            change()
+            let took = ContinuousClock.now - started
+            #expect(took < .seconds(1), "\(name) took \(took)")
+        }
     }
 
     @Test func findsTheRecordingThatCoversARow() async throws {

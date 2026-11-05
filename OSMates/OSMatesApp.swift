@@ -108,7 +108,12 @@ struct OSMatesApp: App {
                     osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
                     canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
         _permissions = State(initialValue: PermissionsModel(access: service))
-        _activity = State(initialValue: ActivityModel(audit: service, machines: service, recordings: service))
+        let activity = ActivityModel(
+            audit: Self.activityTrail(service: service), machines: service, recordings: service)
+        #if DEBUG
+            TestActivityJournal.shared?.watchFilter(of: activity)
+        #endif
+        _activity = State(initialValue: activity)
         _recordings = State(
             initialValue: RecordingsModel(
                 service: service, audit: service,
@@ -165,6 +170,15 @@ struct OSMatesApp: App {
                     showsMenuBarExtra = shown
                 }
             })
+    }
+
+    private static func activityTrail(service: XPCVirtualMachineService) -> any AuditService {
+        #if DEBUG
+            if let fixture = TestActivityTrail.load() {
+                return fixture
+            }
+        #endif
+        return service
     }
 
     // A notice is not posted while the person looks at what it says: OSMates in front for a creation, the machine the
