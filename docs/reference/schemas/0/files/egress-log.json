@@ -44,7 +44,9 @@
             "spoofed",
             "limit",
             "link",
-            "detached"
+            "detached",
+            "loopback",
+            "host"
           ],
           "type": "string"
         },
@@ -132,7 +134,9 @@
             "spoofed",
             "limit",
             "link",
-            "detached"
+            "detached",
+            "loopback",
+            "host"
           ],
           "type": "string"
         },

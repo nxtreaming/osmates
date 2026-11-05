@@ -279,3 +279,10 @@
   would be gone at the next, and after a helper's restart no socket is left for a client to resume by. A client that
   wants its own session uses its own token.
 - A `--anywhere` flag now: it has nothing to reach until the relay exists.
+
+## After SF-12 (2026-11-05)
+
+Point 4's `[::1]:7330` no longer waits for a filter: a filtered run never reaches `::1`
+([ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)). On a direct
+run, P1 on macOS 27.0.1 showed that a guest's SYN to `[::1]` sits in the listener's incomplete queue and never
+completes, while its datagrams land. Whether `[::1]:7330` joins is RL-18's change, on that figure.

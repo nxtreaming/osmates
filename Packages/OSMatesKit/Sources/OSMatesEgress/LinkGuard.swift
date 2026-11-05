@@ -23,6 +23,8 @@ struct LinkGuard: Sendable {
     private(set) var peers: [HostAddress: MAC] = [:]
     // The IPv6 addresses the guest sent from or checked for duplicates, which its advertisements may name.
     private(set) var ownIPv6: Set<IPv6Bits> = []
+    // Few, so a scan beats hashing on every frame (ADR-0153 point 18).
+    var broadcasts: [UInt32] = []
 
     init(
         guestMAC: MAC, gateway: UInt32? = nil, macMAC: MAC? = nil, subnet: AddressRange? = nil,
@@ -45,39 +47,56 @@ struct LinkGuard: Sendable {
         ownIPv6 = []
     }
 
-    // In every mode a frame from the guest carries its MAC and its own addresses; allowlist and blocked also hold
-    // where unicast goes and what multicast carries.
-    mutating func fromGuest(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, restricted: Bool) -> Verdict {
+    // Two halves, with the filter's every-mode stages between them (ADR-0153 point 3).
+    mutating func checkOrigin(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame) -> Verdict {
         guard parsed.source == guestMAC else { return .drop(.link) }
-        if restricted, parsed.isTagged { return .drop(.link) }
         switch parsed.content {
         case .arp(let arp):
             guard arp.senderMAC == guestMAC else { return .drop(.link) }
             guard arp.senderAddress == 0 || arp.senderAddress == lease else { return .drop(.spoofed) }
-            if restricted, !parsed.destination.isGroup, parsed.destination != macMAC,
+        case .ip(let ip):
+            if let verdict = checkSource(ip, frame) { return verdict }
+            learnOwn(frame, ip)
+        case .other:
+            break
+        }
+        return .pass
+    }
+
+    // Allowlist and blocked: no tags, unicast only to the Mac or a peer, group traffic only the link's own.
+    func checkDestination(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame) -> Verdict {
+        if parsed.isTagged { return .drop(.link) }
+        switch parsed.content {
+        case .arp(let arp):
+            if !parsed.destination.isGroup, parsed.destination != macMAC,
                 peers[.v4(arp.targetAddress)] != parsed.destination
             {
                 return .drop(.link)
             }
             return .pass
         case .ip(let ip):
-            if let verdict = checkSource(ip, frame) { return verdict }
-            learnOwn(frame, ip)
-            guard restricted else { return .pass }
             if isDHCPServerReply(ip) || isRouterMessage(ip) { return .drop(.link) }
             if ip.isICMPv6, case .icmp(let icmp) = ip.transport, icmp.type == 135 || icmp.type == 136 {
                 let neighbor = FrameParser.neighbor(frame, ip)
                 if let linkLayer = neighbor.linkLayer, linkLayer != guestMAC { return .drop(.link) }
                 if icmp.type == 136, let target = neighbor.target, !ownIPv6.contains(target) { return .drop(.link) }
             }
-            if parsed.destination.isGroup {
+            if parsed.destination.isGroup || isGroupAddress(ip.destination) {
                 return isLinkTraffic(ip) ? .pass : .drop(.link)
             }
             if parsed.destination == macMAC { return .pass }
             if let peer = peers[ip.destination], peer == parsed.destination { return .pass }
             return .drop(.link)
         case .other:
-            return restricted ? .drop(.link) : .pass
+            return .drop(.link)
+        }
+    }
+
+    // 255.255.255.255, IPv4 and IPv6 multicast, and the bridge's broadcasts.
+    func isGroupAddress(_ address: HostAddress) -> Bool {
+        switch address {
+        case .v4(let value): value == 0xFFFF_FFFF || value >> 28 == 0xE || broadcasts.contains(value)
+        case .v6(let bits): bits.isMulticast
         }
     }
 

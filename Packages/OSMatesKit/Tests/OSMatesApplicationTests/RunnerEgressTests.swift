@@ -423,4 +423,25 @@ import Testing
         let logged = activity.take([policy, Self.refusal("1.1.1.1")], at: .now, logsTraffic: false).logged
         #expect(logged.map(\.type) == [.policy])
     }
+
+    // Open keeps activity in memory, but the Mac's loopback refusals reach the log in every mode (ADR-0153 point 12).
+    @Test func logsLoopbackRefusalsInEveryMode() {
+        var activity = EgressActivity()
+        let machine = VirtualMachineID()
+        let records: [EgressRecord] = [
+            .connection(
+                transport: "udp", source: "192.168.64.2", address: "127.0.0.1", port: 53, decision: .refused,
+                reason: .loopback, machine: machine),
+            .connection(
+                transport: "tcp", source: "192.168.64.2", address: "93.184.215.14", port: 443, decision: .allowed,
+                reason: .open, machine: machine),
+            .connection(
+                transport: "udp", source: "192.168.64.2", address: "224.0.0.251", port: 5353, decision: .refused,
+                reason: .link, machine: machine),
+        ]
+        let (events, logged) = activity.take(records, at: .now, logsTraffic: false)
+        #expect(logged.map(\.address) == ["127.0.0.1"])
+        #expect(activity.recent.count == 3)
+        #expect(Set(events.map(\.reason)) == [.loopback, .link])
+    }
 }

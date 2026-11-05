@@ -487,6 +487,9 @@
     "Add Destination" : {
 
     },
+    "After a restart: %@" : {
+      "extractionState" : "manual"
+    },
     "Allowed Destinations Only" : {
 
     },
@@ -580,6 +583,15 @@
     "It passed its budget. Shut it down and start it again to give the memory back." : {
 
     },
+    "It reaches none of this Mac’s services." : {
+      "extractionState" : "manual"
+    },
+    "It reaches this Mac only through its host rules, never its loopback." : {
+      "extractionState" : "manual"
+    },
+    "It reaches this Mac’s services at every address but loopback." : {
+      "extractionState" : "manual"
+    },
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
@@ -600,6 +612,9 @@
     },
     "Machines on it reach each other, this Mac and the internet." : {
 
+    },
+    "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
+      "extractionState" : "manual"
     },
     "Model APIs" : {
 
@@ -777,6 +792,9 @@
     },
     "When an OSMates program crashes or the app stops responding." : {
 
+    },
+    "When it starts: %@" : {
+      "extractionState" : "manual"
     },
     "Your beta access ended." : {
 

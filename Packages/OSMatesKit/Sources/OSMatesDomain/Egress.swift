@@ -92,8 +92,7 @@ public struct PortRange: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-// A rule's destination: a name or the names under one, an address range, the Mac at its address on the machine's
-// network, or a preset that ships with the app.
+// A name or its subdomains, an address range, the Mac at any non-loopback address, or a preset.
 public enum EgressDestination: Hashable, Sendable {
     case name(DomainPattern)
     case addresses(IPRange)
@@ -126,6 +125,8 @@ public struct EgressRule: Hashable, Sendable, CustomStringConvertible {
             if transport == .udp, ports == nil {
                 throw .udpNameNeedsPorts(pattern.description)
             }
+        case .addresses(let range):
+            if let refusal = HostBoundary.ruleRefusal(range) { throw refusal }
         default:
             break
         }
@@ -268,6 +269,8 @@ public enum EgressRuleError: Error, Hashable, Sendable, CustomStringConvertible 
     case presetTakesNothing
     case locallyServed(String)
     case tooManyRules(Int)
+    case loopback(String)
+    case notADestination(String)
 
     public var description: String {
         switch self {
@@ -286,6 +289,10 @@ public enum EgressRuleError: Error, Hashable, Sendable, CustomStringConvertible 
         case .presetTakesNothing: "a preset takes no protocol or ports"
         case .locallyServed(let name): "\(name) is answered on the machine's network and is not a rule"
         case .tooManyRules(let count): "a policy has at most \(EgressPolicy.maximumRules) rules, not \(count)"
+        case .loopback(let text):
+            "\(text): a guest never reaches the Mac's loopback; have the service listen on another address and allow "
+                + "host:<port>"
+        case .notADestination(let text): "\(text) is not a destination"
         }
     }
 }
@@ -416,6 +423,8 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
     case limit
     case link
     case detached
+    case loopback
+    case host
 
     public var spoken: String {
         switch self {
@@ -435,6 +444,8 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
         case .limit: "a limit was reached"
         case .link: "the frame broke a link-layer check"
         case .detached: "the network is off"
+        case .loopback: "the Mac's loopback is never reached"
+        case .host: "the Mac is reached only through host rules"
         }
     }
 }
@@ -528,6 +539,57 @@ public struct EgressStatus: Codable, Hashable, Sendable {
     // start, which the Network pane offers.
     public var slowUntilRestart: Bool {
         pathFollowsPolicy && run == .filtered && policy.mode == .open
+    }
+
+    // By the run's path and mode now, or for the next start (ADR-0153 point 11).
+    public func macReach(atNextStart: Bool) -> MacReach {
+        if atNextStart || run == nil {
+            return pathFollowsPolicy && policy.mode == .open ? .kernel : MacReach(filtered: policy)
+        }
+        switch run {
+        case .direct?: return .kernel
+        case .detached?: return .none
+        default: return MacReach(filtered: policy)
+        }
+    }
+
+    // The run's sentence, then its next start's when that differs.
+    public var macReachLines: (now: MacReach?, atNextStart: MacReach?) {
+        let next = macReach(atNextStart: true)
+        guard run != nil else { return (nil, next) }
+        let now = macReach(atNextStart: false)
+        return (now, next != now ? next : nil)
+    }
+}
+
+// What a guest reaches of the Mac's services (ADR-0153 point 11).
+public enum MacReach: String, Codable, Hashable, Sendable, CaseIterable {
+    // A filtered run in Open.
+    case allButLoopback
+    // An allowlist with a `host` rule.
+    case onlyHostRules
+    // An allowlist without one, blocked, or a network that is off.
+    case none
+    // A direct run, which macOS's kernel alone keeps off loopback.
+    case kernel
+
+    init(filtered policy: EgressPolicy) {
+        switch policy.mode {
+        case .open: self = .allButLoopback
+        case .allowlist: self = policy.expandedRules.contains { $0.destination == .host } ? .onlyHostRules : .none
+        case .blocked: self = .none
+        }
+    }
+
+    public var sentence: String {
+        switch self {
+        case .allButLoopback: "It reaches this Mac's services at every address but loopback."
+        case .onlyHostRules: "It reaches this Mac only through its host rules, never its loopback."
+        case .none: "It reaches none of this Mac's services."
+        case .kernel:
+            "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on "
+                + "other loopback addresses its connections."
+        }
     }
 }
 

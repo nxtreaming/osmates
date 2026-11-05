@@ -113,4 +113,32 @@ import Testing
         #expect(VirtualMachineToolbox.allows(.full, "vm_egress"))
         #expect(!VirtualMachineToolbox.allows(.readOnly, "vm_egress"))
     }
+
+    // By the run's path and mode, or a stopped machine's next start (ADR-0153 point 11).
+    @Test func saysWhatTheGuestReachesOfTheMac() {
+        func lines(_ status: EgressStatus) -> [String] {
+            VirtualMachineToolbox.describe(status, machine: "dev", restart: .commandLine).map(\.description)
+        }
+        let host = EgressPolicy(mode: .allowlist, rules: [try! EgressRule("tcp host:5432")])
+        let names = EgressPolicy(mode: .allowlist, rules: [try! EgressRule("example.com")])
+        let filtered: [(EgressPolicy, String)] = [
+            (.open, MacReach.allButLoopback.sentence), (host, MacReach.onlyHostRules.sentence),
+            (names, MacReach.none.sentence), (.blocked, MacReach.none.sentence),
+        ]
+        for (policy, sentence) in filtered {
+            let status = EgressStatus(policy: policy, path: .filtered, run: .filtered)
+            #expect(lines(status).contains(sentence), "\(policy)")
+            #expect(!lines(status).contains { $0.hasPrefix("After a restart:") })
+        }
+        let direct = lines(EgressStatus(policy: .open, path: .direct, run: .direct, pathFollowsPolicy: true))
+        #expect(direct.contains(MacReach.kernel.sentence))
+        #expect(lines(EgressStatus(policy: .blocked, path: .direct, run: .detached)).contains(MacReach.none.sentence))
+        let setOpen = lines(EgressStatus(policy: .open, path: .filtered, run: .filtered, pathFollowsPolicy: true))
+        #expect(setOpen.contains(MacReach.allButLoopback.sentence))
+        #expect(setOpen.contains("After a restart: " + MacReach.kernel.sentence))
+        let stopped = lines(EgressStatus(policy: .open, pathFollowsPolicy: true))
+        #expect(stopped.contains("When it starts: " + MacReach.kernel.sentence))
+        let stoppedEngine = lines(EgressStatus(policy: .open, pathFollowsPolicy: false))
+        #expect(stoppedEngine.contains("When it starts: " + MacReach.allButLoopback.sentence))
+    }
 }

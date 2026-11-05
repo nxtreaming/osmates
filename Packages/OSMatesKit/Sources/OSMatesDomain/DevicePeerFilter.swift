@@ -8,27 +8,33 @@ public struct HostInterfaceRange: Hashable, Sendable {
     public var prefixLength: Int
     public var isLoopback: Bool
     public var isPointToPoint: Bool
+    // getifaddrs' broadcast, which root can set apart from the mask.
+    public var broadcast: IPv4Address?
 
     public init(
         interface: String, address: IPAddress, prefixLength: Int, isLoopback: Bool = false,
-        isPointToPoint: Bool = false
+        isPointToPoint: Bool = false, broadcast: IPv4Address? = nil
     ) {
         self.interface = interface
         self.address = address
         self.prefixLength = prefixLength
         self.isLoopback = isLoopback
         self.isPointToPoint = isPointToPoint
+        self.broadcast = broadcast
     }
 
     // `192.168.64.1/24`, as ifconfig shows it.
-    public init?(interface: String, _ text: String, isLoopback: Bool = false, isPointToPoint: Bool = false) {
+    public init?(
+        interface: String, _ text: String, isLoopback: Bool = false, isPointToPoint: Bool = false,
+        broadcast: IPv4Address? = nil
+    ) {
         let parts = text.split(separator: "/")
         guard parts.count == 2, let address = IPAddress(parts[0]), let length = Int(parts[1]),
             IPRange(address: address, prefixLength: length) != nil
         else { return nil }
         self.init(
             interface: interface, address: address, prefixLength: length, isLoopback: isLoopback,
-            isPointToPoint: isPointToPoint)
+            isPointToPoint: isPointToPoint, broadcast: broadcast)
     }
 
     public var range: IPRange? { IPRange(address: address, prefixLength: prefixLength) }
@@ -99,7 +105,7 @@ public struct DevicePeerFilter: Hashable, Sendable {
         let remote = peer.remote.embeddedIPv4.map(IPAddress.ipv4) ?? peer.remote
         let localAddress = local.embeddedIPv4.map(IPAddress.ipv4) ?? local
         guard !ranges.contains(where: { $0.contains(remote) || $0.contains(peer.remote) }) else { return false }
-        // Until SF-12, XNU takes a guest's IPv6 to ::1 from any interface: loopback serves loopback alone.
+        // On a direct run XNU still takes a guest's IPv6 to ::1 from any interface: loopback serves loopback alone.
         return localAddress.isLoopback == remote.isLoopback
     }
 }

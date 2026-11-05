@@ -475,7 +475,8 @@ struct EgressFilterTests {
             ]))
         func check(_ remote: String) async -> Bool {
             let entry = DivertEntry(
-                remote: TestFrames.address(remote), remotePort: 80, kind: .http, rule: "example.com", name: nil)
+                remote: TestFrames.address(remote), remotePort: 80, kind: .http, rule: "example.com", name: nil,
+                remoteIsMac: false)
             return await withCheckedContinuation { done in
                 rig.filter.checkRequest(origin: "example.com", entry: entry, guest: TestFrames.guest4, port: 40000) {
                     done.resume(returning: $0)
@@ -534,7 +535,8 @@ struct EgressFilterTests {
         func request(_ origin: String, to remote: String, from port: UInt16) -> Locked<Bool?> {
             let passes = Locked<Bool?>(nil)
             let entry = DivertEntry(
-                remote: TestFrames.address(remote), remotePort: 80, kind: .http, rule: nil, name: nil)
+                remote: TestFrames.address(remote), remotePort: 80, kind: .http, rule: nil, name: nil,
+                remoteIsMac: false)
             rig.filter.checkRequest(origin: origin, entry: entry, guest: TestFrames.guest4, port: port) {
                 passes.set($0)
             }

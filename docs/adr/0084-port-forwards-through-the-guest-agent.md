@@ -258,3 +258,9 @@ On the Mac:
   local network.
 - If Apple fixes FB24895264 and FB24895271, and a probe shows that a vmnet rule stays on loopback for both families,
   rules can come back as a faster path to the guest's own address, behind the same model.
+
+## After SF-12 (2026-11-05)
+
+The context's last point holds for direct runs only: a filtered run drops a guest's frames to `::1` in every mode
+([ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)). The peer
+check stays, for open Linux and macOS machines on Virtualization.framework's own path.

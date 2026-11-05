@@ -210,3 +210,10 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
   3 restores of 1 and 4 GiB on this Mac, or this ADR raises it.
 - `osmates run` and `vm_run` warn and go on; a command that needs the network fails on its own, under the warning.
 - The agent's protocol gains a method and a field; agents of another build are replaced first (ADR-0040).
+
+## The Mac's addresses before a filtered link (2026-11-05)
+
+[ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md) point 7: a
+filtered run's link waits for a read of the Mac's addresses, tried three times 100 ms apart. A read that keeps failing
+is the setup step `readHostAddresses` with getifaddrs' errno, and the start fails as a vmnet failure at that bind
+does.

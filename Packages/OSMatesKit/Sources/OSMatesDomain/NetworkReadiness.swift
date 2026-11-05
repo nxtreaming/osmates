@@ -27,6 +27,8 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case startInterface
         // Virtualization.framework starts the machine's network as it starts the machine.
         case startMachine
+        // The worker reads the Mac's addresses, which its filter keeps the guest from, before a filtered run's link.
+        case readHostAddresses
     }
 
     public enum Cause: Codable, Hashable, Sendable {
@@ -131,6 +133,9 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case .disconnected(let reason):
             "The network could not start: Virtualization.framework disconnected the machine's network as it started: "
                 + "\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason)."
+        case .socket(let code, let meaning) where step == .readHostAddresses:
+            "The network could not start: OSMates could not read this Mac's addresses, which its filter keeps the "
+                + "machine from: \(meaning) (errno \(code))."
         case .socket(let code, let meaning):
             "The network could not start: macOS refused the socket pair that carries the machine's frames to OSMates: "
                 + "\(meaning) (errno \(code))."
@@ -144,6 +149,7 @@ public struct HostNetworkProblem: Codable, Hashable, Sendable, CustomStringConve
         case .rebuildNetwork: "joining the network osmatesd made"
         case .startInterface: "starting the machine's network interface"
         case .startMachine: "starting the machine"
+        case .readHostAddresses: "reading this Mac's addresses"
         }
     }
 

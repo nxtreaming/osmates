@@ -425,3 +425,26 @@ budget.
     storms fill the flow table, reads the filtered worker's footprint and lifetime peak from `vm info --json` once
     the worker's next 30-second read has followed its second and its third storm, and prints the allowance
     ADR-0149 point 2's rule gives; a peak above 256 MiB raises the Virtualization.framework allowance.
+
+## With SF-12's host boundary (2026-11-05)
+
+[ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md) amends:
+
+- **Decision 8.** `host` is the Mac at any of its addresses but loopback, from a live list, decided before ranges
+  and names, so a range never reaches the Mac. A range inside `127.0.0.0/8`, `::1/128` or `::ffff:127.0.0.0/104`,
+  and one inside `0.0.0.0/8`, `::/128` or `::ffff:0.0.0.0/104`, is not a rule.
+- **Decision 9.** In every mode, before the policy: frames to the Mac's loopback and the unspecified addresses are
+  dropped as `loopback`, and ICMP errors from the guest pass only whole and only about a packet sent to the guest
+  from outside that set. The IPv6 walk goes on past a first fragment's header, and a first fragment's UDP length may
+  pass its end, so Open passes UDP in fragments. A flow's key holds whether an IPv6
+  link-local remote is the Mac, at every place a key is made, errors from the network and divert replies included.
+- **Decision 10.** The order of a guest's frame: its MAC and source in every mode, then the never stage, the drop of
+  UDP to IPv6 multicast and the ICMP error stage in every mode, then allowlist and blocked's tag and destination
+  checks; the first failing stage names the refusal. Broadcast and multicast carry only the link's own messages by
+  the IP destination too, the broadcasts of every address on the network's bridge among them. UDP to IPv6 multicast
+  outside interface-local scope is dropped in every mode without a record, DHCPv6 included.
+- **Decision 11.** The relay connects through `UpstreamConnector`, which never takes lo0.
+- **Decision 12.** A `host` rule keeps the Mac's address in an answer, as this decision said and the code did not;
+  a loopback answer is always stripped.
+- **Decision 16** and its consequence on direct runs: `loopback` refusals reach the log in every mode, Open included;
+  every other Open record stays in memory. A direct run keeps macOS's behaviour, which `vm info` states.

@@ -131,6 +131,38 @@ enum EgressFramesFuzz {
             FuzzSeed(
                 "dhcp-off-link",
                 program(2, guest: true, TestFrames.dhcpRequest(to: TestFrames.address("203.0.113.9")))),
+            FuzzSeed(
+                "guest-error-quote",
+                program(
+                    0, guest: true,
+                    TestFrames.guestError(
+                        quoting: TestFrames.quote(from: TestFrames.gateway4, to: TestFrames.guest4), ipv6: false))),
+            FuzzSeed(
+                "guest-error-loopback",
+                program(
+                    1, guest: true,
+                    TestFrames.guestError(
+                        quoting: TestFrames.quote(from: TestFrames.address("::1"), to: TestFrames.guest6), ipv6: true))),
+            FuzzSeed(
+                "atomic-fragment-error",
+                program(
+                    0, guest: true,
+                    TestFrames.fragmentedError(
+                        quoting: TestFrames.quote(from: TestFrames.gateway6, to: TestFrames.guest6)))),
+            FuzzSeed(
+                "first-fragment-error",
+                program(
+                    0, guest: true,
+                    TestFrames.fragmentedError(
+                        quoting: TestFrames.quote(from: TestFrames.gateway6, to: TestFrames.guest6), offsetField: 1))),
+            FuzzSeed(
+                "fragment-chain-cut",
+                program(
+                    0, guest: true,
+                    Array(
+                        TestFrames.fragmentedError(
+                            quoting: TestFrames.quote(from: TestFrames.gateway6, to: TestFrames.guest6)
+                        ).prefix(70)))),
         ]
     }
 }
@@ -156,7 +188,8 @@ enum EgressDNSFuzz {
         }
         let policy = CompiledPolicy(EgressPolicy(mode: .allowlist, rules: [try! EgressRule("*.example.com")]))
         if let name = parsed.questionName {
-            _ = DNSForwarder.bound(parsed, to: name, policy: policy)
+            _ = DNSForwarder.bound(
+                parsed, to: name, policy: policy, hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)))
             _ = DNSForwarder.local(parsed, name: name, policy: policy)
         }
     }

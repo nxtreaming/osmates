@@ -303,13 +303,17 @@ final class Loopback: @unchecked Sendable {
             "example.com", .records([ResolvedRecord(name: "example.com", type: 1, ttl: 60, data: [127, 0, 0, 1])]))
         let filter = EgressFilter(machine: VirtualMachineID(), resolver: resolver, listens: false)
         filter.apply(
-            EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com"), try EgressRule("127.0.0.1/32")]))
+            EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com"), try EgressRule("0.0.0.0/0")]))
+        // A lookup never binds loopback (ADR-0153), so the test binds the name it serves on loopback itself.
+        let name = try DomainName("example.com")
+        filter.state.withLock { $0.names.bind(name, to: [.v4(0x7F00_0001)], at: DispatchTime.now().uptimeNanoseconds) }
         let accepted = try await first(of: guest)
         let relay = HTTPRelay(
             connection: accepted,
             entry: DivertEntry(
-                remote: .v4(0x7F00_0001), remotePort: serverPort, kind: .http, rule: "example.com", name: nil),
-            guest: .v4(0x7F00_0001), guestPort: 40000, filter: filter, ended: ended)
+                remote: .v4(0x7F00_0001), remotePort: serverPort, kind: .http, rule: "example.com", name: nil,
+                remoteIsMac: false),
+            guest: .v4(0x7F00_0001), guestPort: 40000, filter: filter, connector: .admitting, ended: ended)
         relay.start(on: guest.queue)
         return (relay, filter)
     }
@@ -331,7 +335,7 @@ final class Loopback: @unchecked Sendable {
         filter.apply(EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com")]))
         let network = EgressFilter.Network(
             guestMAC: TestFrames.fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("127.0.0.1"),
-            subnet: IPv4Subnet("127.0.0.0/8"))
+            subnet: IPv4Subnet("127.0.0.0/8"), hostRead: HostAddressRead(sequence: 1, interfaces: []))
         let link = FakeLink()
         let made = filter.port(network: network, upstream: link.link)
         made.activate()
@@ -379,7 +383,7 @@ final class Loopback: @unchecked Sendable {
 
     static let loopback = EgressFilter.Network(
         guestMAC: TestFrames.fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("127.0.0.1"),
-        subnet: IPv4Subnet("127.0.0.0/8"))
+        subnet: IPv4Subnet("127.0.0.0/8"), hostRead: HostAddressRead(sequence: 1, interfaces: []))
 
     // Real listeners on loopback, each kept for the test; `making` runs as they are made.
     static func listening(making: @escaping @Sendable (EgressFilter) -> Void = { _ in })

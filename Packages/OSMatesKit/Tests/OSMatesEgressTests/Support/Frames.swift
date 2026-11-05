@@ -26,9 +26,35 @@ enum TestFrames {
         HostAddress(fixture(IPAddress(text)))
     }
 
+    // The Mac's addresses: lo0's with two aliases, the network's bridge, en0 on a LAN and a VPN's utun.
+    static let lo0 = [
+        interface("lo0", "127.0.0.1/8", loopback: true), interface("lo0", "::1/128", loopback: true),
+        interface("lo0", "fe80::1/64", loopback: true), interface("lo0", "10.254.254.254/32", loopback: true),
+        interface("lo0", "fd00::1/128", loopback: true),
+    ]
+    static let bridge = [
+        interface("bridge100", "192.168.65.1/24"), interface("bridge100", "fd00:0:0:1::1/64"),
+        interface("bridge100", "fe80::b/64"),
+    ]
+    static let others = [
+        interface("en0", "192.168.50.54/24"), interface("en0", "fe80::1234/64"),
+        interface("utun3", "10.8.0.2/32", pointToPoint: true),
+    ]
+    static let hostInterfaces = lo0 + bridge + others
+    static let macLAN = address("192.168.50.54")
+    static let macUtun = address("10.8.0.2")
+    static let bridgeLinkLocal = address("fe80::b")
+
+    static func interface(_ name: String, _ text: String, loopback: Bool = false, pointToPoint: Bool = false)
+        -> HostInterfaceRange
+    {
+        fixture(HostInterfaceRange(interface: name, text, isLoopback: loopback, isPointToPoint: pointToPoint))
+    }
+
     static let network = EgressFilter.Network(
         guestMAC: fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("192.168.65.1"),
-        subnet: IPv4Subnet("192.168.65.0/24"), gatewayIPv6: IPv6Address("fd00:0:0:1::1"), ipv6Prefix: prefix6)
+        subnet: IPv4Subnet("192.168.65.0/24"), gatewayIPv6: IPv6Address("fd00:0:0:1::1"), ipv6Prefix: prefix6,
+        hostRead: HostAddressRead(sequence: 1, interfaces: hostInterfaces))
 
     static func ethernet(source: MAC, destination: MAC, type: UInt16) -> [UInt8] {
         var bytes: [UInt8] = []
@@ -370,16 +396,19 @@ final class FilterRig: @unchecked Sendable {
     let filter: EgressFilter
     let port: FrameLink
 
-    // Without a policy the filter is as it starts: nothing allowed.
+    // Without a policy the filter is as it starts: nothing allowed. `monitorRead` reaches the filter before the port.
     init(
         policy: EgressPolicy?, network: EgressFilter.Network = TestFrames.network,
-        resolver: any NameResolving = FakeResolver()
+        resolver: any NameResolving = FakeResolver(), monitorRead: HostAddressRead? = nil
     ) {
         self.resolver = resolver as? FakeResolver ?? FakeResolver()
         filter = EgressFilter(
             machine: VirtualMachineID(), resolver: resolver, clock: { [clock] in clock.now }, listens: false)
         if let policy {
             filter.apply(policy)
+        }
+        if let monitorRead {
+            filter.updateHostAddresses(monitorRead)
         }
         let made = filter.port(network: network, upstream: link.link)
         made.activate()

@@ -225,7 +225,9 @@
         "spoofed",
         "limit",
         "link",
-        "detached"
+        "detached",
+        "loopback",
+        "host"
       ],
       "type": "string"
     },

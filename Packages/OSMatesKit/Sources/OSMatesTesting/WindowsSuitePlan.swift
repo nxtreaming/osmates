@@ -68,6 +68,8 @@ public enum WindowsSuitePlan {
         Step("forwards", needs: [.agent]),
         // SF-05: an allowlist, blocked and open on the running machine, all through the filter (ADR-0086).
         Step("egress", needs: [.agent]),
+        // SF-12: the Mac's .1 and LAN services in Open and through a host rule, never through a range (ADR-0153).
+        Step("host-loopback", needs: [.agent]),
         Step("smbios", needs: [.agent]),
         Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),
