@@ -6,6 +6,7 @@ import OSMatesImages
 import OSMatesPresentation
 import OSMatesTesting
 import XCTest
+import os
 
 // What the UI tests share. They run against the build beside them and the daemon `make uitest` registers from it,
 // with the person's own library, so every machine they make has a name of its own and goes when they end. A worker
@@ -35,11 +36,12 @@ enum UITestSupport {
     }
 
     // The app past its welcome, through the argument domain, which writes nothing to the person's defaults;
-    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106).
+    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106). Restored
+    // windows are off: after a quit with the library closed, the next launch showed none.
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-\(WelcomePreference.key)", "YES"]
+        app.launchArguments += ["-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES"]
         return app
     }
 
@@ -59,11 +61,17 @@ enum UITestSupport {
         return app
     }
 
+    // The app's only status item, whatever it reads as: its name is checked once, by MenuBarUITests' audit.
+    @MainActor
+    static func statusItem(of app: XCUIApplication) -> XCUIElement {
+        app.statusItems.firstMatch
+    }
+
     // The extra's menu, opened as a click on its status item does.
     @MainActor
     @discardableResult
     static func openMenuBarExtra(_ app: XCUIApplication) -> XCUIElement {
-        let item = app.statusItems["OSMates"].firstMatch
+        let item = statusItem(of: app)
         XCTAssertTrue(item.waitForExistence(timeout: 5), statusItemHidden)
         item.click()
         return item
@@ -71,6 +79,37 @@ enum UITestSupport {
 
     // System Settings > Menu Bar can hide the extra's status item (ADR-0111).
     static let statusItemHidden = "the status item did not show: is OSMates allowed in System Settings > Menu Bar?"
+
+    // XCUIApplication's open(_:) launches the app again; this hands the URL to the running copy, as Open With does.
+    @MainActor
+    static func open(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws {
+        let answered = XCTestExpectation(description: "macOS hands OSMates \(url)")
+        let failure = OSAllocatedUnfairLock<String?>(initialState: nil)
+        NSWorkspace.shared.open(
+            [url], withApplicationAt: products.appending(path: "OSMates.app"),
+            configuration: NSWorkspace.OpenConfiguration()
+        ) { _, error in
+            failure.withLock { $0 = error?.localizedDescription }
+            answered.fulfill()
+        }
+        try require(
+            XCTWaiter().wait(for: [answered], timeout: 30) == .completed,
+            "macOS did not hand OSMates \(url) within 30 seconds", file: file, line: line)
+        let error = failure.withLock { $0 }
+        try require(error == nil, "macOS did not hand OSMates \(url): \(error ?? "")", file: file, line: line)
+    }
+
+    // Throws on failure, since async code runs with continueAfterFailure on (UITestCase).
+    static func require(
+        _ condition: Bool, _ message: @autoclosure () -> String = "", file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        _ = try XCTUnwrap(condition ? () : nil, message(), file: file, line: line)
+    }
+
+    // Moving a window or posting events at the HID level needs the runner trusted for Accessibility.
+    static let notTrusted =
+        "The test runner needs Accessibility: allow OSMatesUITests-Runner in Privacy & Security > Accessibility."
 
     // MARK: - The app as macOS exposes it
 
@@ -90,6 +129,22 @@ enum UITestSupport {
     // An element that reads `name`, or begins with it as a row combined with its version reads "name, version".
     static func named(_ name: String) -> NSPredicate {
         NSCompoundPredicate(orPredicateWithSubpredicates: [texts("==", name), texts("BEGINSWITH", "\(name), ")])
+    }
+
+    // A window titled `name`: macOS 27 reads a window's title and subtitle as one, "name – No Network".
+    static func titled(_ name: String) -> NSPredicate {
+        NSPredicate(format: "title == %@ OR title BEGINSWITH %@", name, "\(name) – ")
+    }
+
+    @MainActor
+    static func machineWindow(_ name: String, of worker: XCUIApplication) -> XCUIElement {
+        worker.windows.matching(titled(name)).firstMatch
+    }
+
+    // A machine's Settings window, by the identifier its WindowGroup gives it, since its title follows the pane.
+    @MainActor
+    static func machineSettingsWindow(in app: XCUIApplication) -> XCUIElement {
+        app.windows.matching(NSPredicate(format: "identifier BEGINSWITH %@", "machine-settings")).firstMatch
     }
 
     // XCTest probes hundreds of points around a control out of view, a minute each (ADR-0047 point 16).
@@ -354,6 +409,20 @@ enum UITestSupport {
         }
     }
 
+    // The window list goes from front to back; a menu or a status item is on a layer above windows.
+    static func frontWindow(of process: pid_t) -> CGRect? {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return windows.lazy.compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? pid_t) == process,
+                (window[kCGWindowLayer as String] as? Int) == 0,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }.first
+    }
+
     // A click as a mouse sends it, at the HID level, on whatever window is at the point; the runner needs Accessibility
     // for it.
     static func click(at point: CGPoint) {
@@ -459,7 +528,7 @@ enum UITestSupport {
             "vm", "exec", "--detach", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-STA",
             "-ExecutionPolicy", "Bypass", "-File", WindowsInputRecorder.path, "-Log", WindowsInputRecorder.log)
         let job = try XCTUnwrap(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, started)
-        XCTAssertTrue(
+        try require(
             waitUntil(timeout: 60) {
                 (try? osmates(
                     "vm", "exec", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-Command",
@@ -577,15 +646,29 @@ enum UITestSupport {
         return icon
     }
 
+    // The Finder window that reveals the file can cover the app's: fail naming it instead of dropping on it.
     @MainActor
-    static func drag(_ file: URL, to target: XCUIElement) throws {
-        try finderIcon(of: file).press(forDuration: 0.5, thenDragTo: target)
+    static func drag(_ file: URL, to target: XCUIElement, inTheApp: Bool = true) throws {
+        let icon = try finderIcon(of: file)
+        if inTheApp {
+            expectTheAppOnTop(at: CGPoint(x: target.frame.midX, y: target.frame.midY))
+        }
+        icon.press(forDuration: 0.5, thenDragTo: target)
     }
 
     @MainActor
     static func drag(_ file: URL, to target: XCUICoordinate) throws {
-        try finderIcon(of: file).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: target)
+        let icon = try finderIcon(of: file)
+        expectTheAppOnTop(at: target.screenPoint)
+        icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.5, thenDragTo: target)
+    }
+
+    private static func expectTheAppOnTop(at point: CGPoint, file: StaticString = #filePath, line: UInt = #line) {
+        let top = process(atTopOf: point).flatMap { NSRunningApplication(processIdentifier: $0) }
+        XCTAssertEqual(
+            top?.bundleIdentifier, "com.osmates.OSMates",
+            "the window on top at \(point) is \(top?.localizedName ?? "none"), which would take the drop", file: file,
+            line: line)
     }
 
     // An ISO 9660 image with Joliet names and no UDF volume, as a Linux ISO is without Windows Setup.
@@ -640,5 +723,10 @@ extension XCUIElement {
     // The library's row of a machine or a creation.
     func row(_ name: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: "machine.\(name)").firstMatch
+    }
+
+    // A Settings sidebar's pane: macOS 27 puts its name in the cell's text, not on the cell.
+    func pane(_ name: String) -> XCUIElement {
+        outlines.cells.containing(UITestSupport.texts("==", name)).firstMatch
     }
 }

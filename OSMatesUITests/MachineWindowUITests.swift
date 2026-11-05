@@ -5,13 +5,14 @@ import OSMatesImages
 import OSMatesPresentation
 import XCTest
 
-// Every worker has one bundle identifier, so these run only while no other worker does (ADR-0048).
+// One worker bundle id, so these run alone (ADR-0048); an earlier test's machine ends first (ADR-0047 point 16).
 @MainActor
-class MachineWindowUITestCase: XCTestCase {
+class MachineWindowUITestCase: UITestCase {
     var machineName = ""
     var spec: VirtualMachineSpec!
     var work: URL!
     var worker: XCUIApplication!
+    private var workers: Set<pid_t> = []
 
     static let workerBundle = "com.osmates.OSMates.Worker"
     static var workerApp: URL {
@@ -19,7 +20,8 @@ class MachineWindowUITestCase: XCTestCase {
     }
 
     override func setUp() async throws {
-        continueAfterFailure = false
+        let left = Self.endMachinesEarlierTestsLeft()
+        try XCTSkipIf(!left.isEmpty, "An earlier UI test's worker \(left) still runs after Quit and Force Quit.")
         try XCTSkipIf(
             !NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty,
             "Another machine's worker runs; stop it so that the worker's proxy names this test's.")
@@ -28,21 +30,69 @@ class MachineWindowUITestCase: XCTestCase {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     }
 
-    // A suspended machine's stop discards its memory (ADR-0064 point 18).
+    // Turned off, not shut down: the firmware and the test guest ignore the power button for ADR-0049's 30 seconds.
     override func tearDown() async throws {
         if let spec {
-            if status?.state == .suspended {
-                _ = try? UITestSupport.osmates("vm", "stop", spec.id.description, "--discard")
-            } else {
-                _ = try? UITestSupport.osmates("vm", "stop", spec.id.description)
+            let status = self.status
+            if let pid = status?.workerProcessIdentifier {
+                workers.insert(pid)
             }
-            _ = UITestSupport.waitUntil(timeout: 60) {
-                NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty
+            let stopped = Self.stop(spec.id, in: status?.state)
+            let running = workers.filter { !Self.end(worker: $0, afterAStop: stopped) }.sorted()
+            if !running.isEmpty {
+                let folder = work?.path ?? "its folder"
+                XCTFail("\(spec.name)'s worker \(running) still runs after Quit and Force Quit; \(folder) stays.")
+                return
             }
         }
         if let work {
             try? FileManager.default.removeItem(at: work)
         }
+    }
+
+    // Only machines named as UITestSupport.uniqueName names them, never the person's.
+    static func endMachinesEarlierTestsLeft() -> [pid_t] {
+        let left = ((try? UITestSupport.listing())?.machines ?? []).filter { machine in
+            machine.configuration == nil && machine.status.name.wholeMatch(of: /ui[a-z-]*-[0-9a-f]{8}/) != nil
+        }
+        return left.compactMap { machine in
+            let stopped = stop(machine.id, in: machine.status.state)
+            guard let pid = machine.status.workerProcessIdentifier, !end(worker: pid, afterAStop: stopped) else {
+                return nil
+            }
+            return pid
+        }
+    }
+
+    // A suspended machine's stop discards its memory (ADR-0064 point 18).
+    private static func stop(_ machine: VirtualMachineID, in state: VirtualMachineState?) -> Bool {
+        switch state {
+        case .suspended?:
+            _ = try? UITestSupport.osmates("vm", "stop", machine.description, "--discard")
+            return false
+        case let state? where state.isFinal:
+            return false
+        default:
+            _ = try? UITestSupport.osmates("vm", "stop", machine.description, "--force")
+            return true
+        }
+    }
+
+    // A stop from the window keeps a spec file machine's worker open (ADR-0048 point 16), so it is asked to quit.
+    private static func end(worker pid: pid_t, afterAStop stopped: Bool) -> Bool {
+        let ended = { NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != workerBundle }
+        if stopped, UITestSupport.waitUntil(timeout: 30, ended) {
+            return true
+        }
+        guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier == workerBundle else {
+            return true
+        }
+        app.terminate()
+        if UITestSupport.waitUntil(timeout: 10, ended) {
+            return true
+        }
+        app.forceTerminate()
+        return UITestSupport.waitUntil(timeout: 10, ended)
     }
 
     // Starts the machine from a spec file and waits for its window, which the test then clicks to make it key; a
@@ -53,10 +103,14 @@ class MachineWindowUITestCase: XCTestCase {
         let url = work.appending(path: "spec.json")
         try JSONEncoder().encode(spec).write(to: url)
         try UITestSupport.osmates("vm", "start", url.path)
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.status?.state == .running })
+        try UITestSupport.require(
+            UITestSupport.waitUntil(timeout: 60) { self.status?.state == .running }, "\(spec.name) runs")
+        if let pid = status?.workerProcessIdentifier {
+            workers.insert(pid)
+        }
         worker = XCUIApplication(url: Self.workerApp)
         if waitsForWindow {
-            XCTAssertTrue(window.waitForExistence(timeout: 30))
+            try UITestSupport.require(window.waitForExistence(timeout: 30), "\(spec.name)'s window")
         }
     }
 
@@ -70,7 +124,7 @@ class MachineWindowUITestCase: XCTestCase {
     }
 
     var window: XCUIElement {
-        worker.windows[machineName]
+        UITestSupport.machineWindow(machineName, of: worker)
     }
 
     var display: XCUIElement {
@@ -134,7 +188,8 @@ class MachineWindowUITestCase: XCTestCase {
                 boot: .firmware(FirmwareBoot(code: firmware.code, variables: variables, processor: .standard)),
                 discDrives: discDrives, display: DisplaySpec(width: 1280, height: 800),
                 serialConsoleLog: work.appending(path: "console.log"), suspension: suspension))
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
+        try UITestSupport.require(
+            UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") }, "the firmware's shell")
     }
 }
 
@@ -158,7 +213,8 @@ class TestGuestWindowUITestCase: MachineWindowUITestCase {
                         commandLine: "console=hvc0")),
                 display: DisplaySpec(width: 1024, height: 768), serialConsoleLog: work.appending(path: "console.log"),
                 suspension: suspensionPlace))
-        XCTAssertTrue(consoleShows("OSMATES-TEST-GUEST input-device event1", within: 60))
+        try UITestSupport.require(
+            consoleShows("OSMATES-TEST-GUEST input-device event1", within: 60), "the test guest's evtest")
         // evtest prints a device's capabilities before it reports events.
         try await Task.sleep(for: .seconds(2))
     }
