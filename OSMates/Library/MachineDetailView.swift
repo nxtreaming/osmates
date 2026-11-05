@@ -459,6 +459,9 @@ private struct DiscSection: View {
             .help(block.map(DiscPanel.reason) ?? "")
         }
         .dropDestination(for: URL.self, isEnabled: block == nil) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "library.disc")
+            #endif
             guard let file = urls.first(where: { $0.isFileURL && DiscPanel.isDisc($0) }) else { return }
             Task { await model.insertDisc(file, into: item) }
         }

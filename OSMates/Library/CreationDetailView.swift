@@ -117,6 +117,9 @@ struct CreationDetailView: View {
         .formStyle(.grouped)
         // Takes the drop before the library's, which would open a creator (ADR-0122).
         .dropDestination(for: URL.self, isEnabled: item.needsInstallationFile) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "creation.interruption")
+            #endif
             guard let url = urls.first(where: \.isFileURL), let kind = item.neededFileKind else { return }
             let dropped = ChosenFiles.opened(url, as: [kind])
             Task { await model.resume(item, dropped: dropped) }

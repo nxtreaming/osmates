@@ -85,6 +85,9 @@ struct ImportFormView: View {
             }
             // Takes the drop before the library's, as the panel takes any folder or file (ADR-0117, ADR-0122).
             .dropDestination(for: URL.self) { urls, _ in
+                #if DEBUG
+                    DropLog.took(urls, at: "creator.import.source")
+                #endif
                 if let url = urls.first(where: \.isFileURL) {
                     open(url)
                 }

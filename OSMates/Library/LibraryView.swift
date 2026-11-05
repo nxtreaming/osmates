@@ -69,6 +69,9 @@ struct LibraryView: View {
         }
         // A file dropped anywhere on the window goes where an opened one goes (ADR-0122).
         .dropDestination(for: URL.self, isEnabled: model.status != nil) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "library")
+            #endif
             if let url = urls.first(where: \.isFileURL) {
                 open(url)
             }

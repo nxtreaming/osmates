@@ -54,6 +54,9 @@ struct SystemChoiceView: View {
             .disabled(creator.isCheckingOpenedFile)
         }
         .dropDestination(for: URL.self) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "creator.systems")
+            #endif
             guard let url = urls.first(where: \.isFileURL) else { return }
             let opened = ChosenFiles.opened(url)
             Task { await creator.open(opened) }

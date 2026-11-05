@@ -38,6 +38,9 @@ struct MachineFormView: View {
                             .foregroundStyle(creator.installationFile == nil ? .secondary : .primary)
                     }
                     .dropDestination(for: URL.self) { urls, _ in
+                        #if DEBUG
+                            DropLog.took(urls, at: "creator.fileRow")
+                        #endif
                         guard let url = urls.first(where: \.isFileURL) else { return }
                         // A machine's folder is no installation file, and is not walked to be refused.
                         let opened = ChosenFiles.opened(url, as: [.iso, .ipsw])
@@ -362,6 +365,9 @@ private struct DiskImageSection: View {
                         .foregroundStyle(creator.installationFile == nil ? .secondary : .primary)
                 }
                 .dropDestination(for: URL.self) { urls, _ in
+                    #if DEBUG
+                        DropLog.took(urls, at: "creator.image")
+                    #endif
                     guard let url = urls.first, url.isFileURL else { return false }
                     open(url)
                     return true
