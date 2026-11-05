@@ -449,12 +449,13 @@ struct Problems: View {
 
     var body: some View {
         ForEach(problems, id: \.self) { problem in
-            Label(
-                CreationText.problem(problem),
-                systemImage: problem.severity == .error ? "exclamationmark.circle" : "exclamationmark.triangle"
-            )
+            Label {
+                Text(CreationText.problem(problem))
+            } icon: {
+                Image(systemName: problem.severity == .error ? "exclamationmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(problem.severity == .error ? Color.red : Color.primary)
+            }
             .font(.callout)
-            .foregroundStyle(problem.severity == .error ? Color.red : Color.primary)
         }
     }
 }

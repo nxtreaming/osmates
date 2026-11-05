@@ -116,6 +116,8 @@ struct PermissionsView: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
+                        .accessibilityLabel(Text("Actions for \(AgentText.name(group.known.client))"))
+                        .accessibilityIdentifier("agents.permissions.actions")
                     }
                     // Named, so that VoiceOver says whose section the Actions menu is in.
                     .accessibilityElement(children: .contain)

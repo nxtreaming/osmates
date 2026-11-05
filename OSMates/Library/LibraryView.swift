@@ -217,9 +217,14 @@ struct LibraryView: View {
             }
         } else if model.isLoaded, model.items.isEmpty {
             ContentUnavailableView {
-                Label("No Machines", systemImage: "macwindow.on.rectangle")
+                Label {
+                    Text("No Machines").foregroundStyle(Color.primary)
+                } icon: {
+                    Image(systemName: "macwindow.on.rectangle")
+                }
             } description: {
                 Text("Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here.")
+                    .foregroundStyle(Color.primary)
             } actions: {
                 Button("New Machine…") { showsCreator = true }
                     .accessibilityIdentifier("library.emptyNewMachine")

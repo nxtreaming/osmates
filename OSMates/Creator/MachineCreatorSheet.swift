@@ -92,6 +92,7 @@ private struct CreatorSteps: View {
             HStack {
                 Button("Cancel", role: .cancel, action: cancel)
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("creator.cancel")
                 Spacer()
                 if creator.step == .configure {
                     Button("Previous") { creator.back() }

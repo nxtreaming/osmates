@@ -26,8 +26,8 @@ struct BetaConnectionView: View {
                         Self.text(of: failure)
                     } icon: {
                         Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
                     }
-                    .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(identifier).failure")
                 }
