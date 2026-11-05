@@ -14,7 +14,7 @@ final class InputCapture {
     private var router: KeyRouter<NSEvent>
     private var shared = SharedControl()
     private(set) var state: CaptureState
-    private var monitor: Any?
+    private var monitor: LocalEventMonitor?
     private var voiceOver: NSKeyValueObservation?
     // While captured: a modifier's release that went to another event loop shows in the Mac's state only.
     private var watch: Timer?
@@ -44,9 +44,7 @@ final class InputCapture {
         state = CaptureState(attended: attended)
         router = KeyRouter(
             style: style, system: system, watchesReleaseChord: !NSWorkspace.shared.isVoiceOverEnabled)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: Self.events) { [weak self] event in
-            self?.handle(event) ?? event
-        }
+        monitor = LocalEventMonitor(matching: Self.events, owner: self) { capture, event in capture.handle(event) }
         voiceOver = NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] workspace, _ in
             let enabled = workspace.isVoiceOverEnabled
             Task { @MainActor in self?.router.watchesReleaseChord = !enabled }
@@ -65,7 +63,7 @@ final class InputCapture {
     }
 
     func end() {
-        monitor.map(NSEvent.removeMonitor)
+        monitor?.remove()
         monitor = nil
         voiceOver = nil
         tracking.forEach(NotificationCenter.default.removeObserver)
@@ -446,20 +444,14 @@ final class InputCapture {
 final class StoppedWindowKeys {
     private weak var window: NSWindow?
     private(set) var state: CaptureState
-    private var monitor: Any?
+    private var monitor: LocalEventMonitor?
 
     init(window: NSWindow, state: CaptureState) {
         self.window = window
         self.state = state
-        monitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]
-        ) { [weak self] event in
-            self?.handle(event) ?? event
-        }
-    }
-
-    isolated deinit {
-        monitor.map(NSEvent.removeMonitor)
+        monitor = LocalEventMonitor(
+            matching: [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown], owner: self
+        ) { keys, event in keys.handle(event) }
     }
 
     // A click on the Dock icon, or osmatesd's showWindow.
