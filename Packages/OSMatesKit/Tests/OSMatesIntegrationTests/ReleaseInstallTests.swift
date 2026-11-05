@@ -236,6 +236,7 @@ extension IntegrationTests {
         func updatesThroughSparkle(_ guest: Guest) async throws -> (earlier: String, newer: String) {
             let earlier = try guest.version()
             let process = try guest.appProcess()
+            try await guest.connectsABeta()
             try await guest.includesBetaVersions()
             try await guest.screen.choosesFromAppMenu("Check for Updates", of: "OSMates")
             var offered: String?
@@ -837,8 +838,13 @@ extension IntegrationTests {
                 try screen.vm("click", "\(open.x + open.width / 2)", "\(open.y + open.height / 2)")
             }
 
-            // A switch in a grouped form shows no text, so the clicks walk left from the form's edge until it is on.
-            func includesBetaVersions() async throws {
+            func isABeta() throws -> Bool {
+                let channel = "defaults read \(ReleaseInstall.installed)/Contents/Info.plist OSMatesReleaseChannel"
+                return try asUser("\(channel) 2>/dev/null || true") == "beta"
+            }
+
+            // Settings > Updates' lines once `shown` holds for them.
+            func opensUpdates(until shown: ([ScreenText]) -> Bool) async throws -> [ScreenText] {
                 try await screen.key("cmd+comma", to: "OSMates")
                 #expect(
                     try await screen.shows(timeout: .seconds(30)) { $0.contains { $0.text == "Updates" } },
@@ -848,9 +854,42 @@ extension IntegrationTests {
                 #expect(
                     try await screen.shows(timeout: .seconds(30)) { lines in
                         form = lines
-                        return lines.contains { $0.text == "Include beta versions" }
-                            && lines.contains { $0.text == "Check Now" }
+                        return shown(lines)
                     }, "the Updates pane: \(screen.textOrError())")
+                return form
+            }
+
+            // A beta's gated feed answers only a Mac a tester connected (ADR-0154). With OSMATES_RELEASE_BETA_SIGN_IN
+            // set, Connect… opens the guest's browser at osmates.com and the person at this Mac signs in with Discord
+            // in the machine's window; no credential passes through the suite.
+            func connectsABeta() async throws {
+                guard try isABeta() else { return }
+                try #require(
+                    IntegrationEnvironment.setting("OSMATES_RELEASE_BETA_SIGN_IN") != nil,
+                    "a beta updates only once connected: set OSMATES_RELEASE_BETA_SIGN_IN=1, then sign in when asked")
+                let form = try await opensUpdates { $0.contains { $0.text.hasPrefix("Connect") } }
+                let connect = try #require(form.filter { $0.text.hasPrefix("Connect") }.max { $0.y < $1.y })
+                try screen.vm("click", "\(connect.x + connect.width / 2)", "\(connect.y + connect.height / 2)")
+                print(
+                    "Sign in as a beta tester in \(machine)'s browser: open its window from the library. The suite "
+                        + "waits 15 minutes.")
+                try #require(
+                    try await screen.shows(timeout: .seconds(900)) {
+                        $0.contains { $0.text.contains("Beta updates: connected as") }
+                    }, "the beta's connection: \(screen.textOrError())")
+                try asUser("open -a \(ReleaseInstall.installed)")
+                try await screen.key("cmd+w", to: "OSMates")
+            }
+
+            // A switch in a grouped form shows no text, so the clicks walk left from the form's edge until it is on. A
+            // beta takes betas with the switch on and disabled.
+            func includesBetaVersions() async throws {
+                if try isABeta() {
+                    return
+                }
+                let form = try await opensUpdates { lines in
+                    lines.contains { $0.text == "Include beta versions" } && lines.contains { $0.text == "Check Now" }
+                }
                 let label = try #require(form.first { $0.text == "Include beta versions" })
                 let first = try #require(form.first { $0.text == "Check for updates automatically" })
                 let last = try #require(form.first { $0.text == "Check Now" })

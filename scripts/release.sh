@@ -6,6 +6,8 @@ set -euo pipefail
 # release's SPDX document and the source archives beside the DMG in feed/ (ADR-0087). Sparkle shows the release's notes
 # in docs/releases, then the known issues in docs/guide, then the open-source links (ADR-0092), then the release before
 # on the channel (ADR-0094). A release on the default channel also gets its Homebrew cask, osmates.rb (ADR-0127).
+# OSMATES_FEED_URL is the app's SUFeedURL and OSMATES_DOWNLOADS the URL the appcast and the notes name the files under,
+# which `make release` sets; the R2_* values reach appcast.sh alone, which reads the published appcast (ADR-0154).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Beside this script, also when a test sources it with another ROOT.
@@ -17,7 +19,12 @@ SPARKLE_ACCOUNT=osmates
 # The public key of Sparkle's key under the account osmates. Only a release's build carries it, so no other build
 # checks for updates.
 SPARKLE_PUBLIC_ED_KEY=7aqOmDERrZqATEAhDdw0Y4jaxlfOCNY+agqU/E28h1E=
-DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+DOWNLOADS="${OSMATES_DOWNLOADS:-}"
+FEED_URL="${OSMATES_FEED_URL:-}"
+# The bucket's R2_* values, which main takes out of the environment for appcast.sh alone.
+R2_ENV=()
+# osmates.com's gated routes, which answer only the token of a beta's connected Mac (ADR-0154).
+GATED=https://osmates.com/beta/
 # Where the app sends the crash reports and usage statistics the person turns on; only a release's build has it
 # (ADR-0126).
 REPORTS_URL=https://osmates.com/api/reports/v1
@@ -55,7 +62,30 @@ notary_credentials() {
     fi
 }
 
+# The feed and the downloads are https. A build of the default channel has no Connect, so it never reads a gated feed,
+# and its Homebrew cask's livecheck reads the feed beside the disk images (ADR-0127).
+check_addresses() {
+    [[ "$FEED_URL" =~ ^https://[^/?#]+/[^?#]+$ ]] || die "set OSMATES_FEED_URL to the https URL of the appcast"
+    [[ "$DOWNLOADS" =~ ^https://[^/?#]+/([^?#]*/)?$ ]] ||
+        die "set OSMATES_DOWNLOADS to the https URL the appcast names its files under, ending in /"
+    if [[ -n "${CHANNEL:-}" ]]; then
+        return
+    fi
+    if [[ "$FEED_URL" == "$GATED"* || "$DOWNLOADS" == "$GATED"* ]]; then
+        die "osmates.com's gated feed and files take only a beta's connected Mac: release with CHANNEL=beta"
+    fi
+    [[ "$FEED_URL" == "${DOWNLOADS}appcast.xml" ]] ||
+        die "a release of the default channel reads its feed beside its files, as its Homebrew cask does:" \
+            "set OSMATES_FEED_URL to ${DOWNLOADS}appcast.xml"
+}
+
+# Bash 3.2 takes an empty array for an unset one.
+appcast() {
+    env ${R2_ENV[@]+"${R2_ENV[@]}"} "$APPCAST" "$@"
+}
+
 preflight() {
+    check_addresses
     # The notes say the Windows agent is the build's own, unsigned.
     [[ -z "${OSMATES_WINDOWS_AGENT:-}" ]] ||
         die "a release ships the Windows agent it builds; unset OSMATES_WINDOWS_AGENT"
@@ -76,6 +106,12 @@ preflight() {
         ! security find-generic-password -s https://sparkle-project.org -a "$SPARKLE_ACCOUNT" >/dev/null 2>&1; then
         missing+=("Sparkle's private key: SPARKLE_PRIVATE_KEY, or generate_keys --account $SPARKLE_ACCOUNT in the login keychain")
     fi
+    local entry
+    for entry in ${R2_ENV[@]+"${R2_ENV[@]}"}; do
+        [[ -n "${entry#*=}" ]] ||
+            missing+=("${entry%%=*} of the R2 API token for the bucket, which holds the published appcast")
+    done
+    command -v aws >/dev/null || missing+=("the AWS CLI, which reads the bucket: brew install awscli")
     notary_credentials
     if ! xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1; then
         if [[ -n "${NOTARY_API_KEY_ID:-}" ]]; then
@@ -88,7 +124,7 @@ preflight() {
         printf 'error: the release needs %s\n' "${missing[@]}" >&2
         exit 1
     fi
-    "$APPCAST" fetch "$OUT/feed" "$VERSION"
+    appcast fetch "$OUT/feed" "$VERSION"
     # The SBOM's tool, the source archives and the validator, before anything is notarized.
     "$ROOT/scripts/sbom.sh" prepare
 }
@@ -131,7 +167,7 @@ archive() {
         -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" -archivePath "$OUT/OSMates.xcarchive" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$APPLICATION" DEVELOPMENT_TEAM="$TEAM" \
         OSMATES_INSTALLER_IDENTITY="$INSTALLER" SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
-        OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_REPORTS_URL="$REPORTS_URL" -quiet
+        OSMATES_RELEASE_CHANNEL="$CHANNEL" OSMATES_REPORTS_URL="$REPORTS_URL" OSMATES_FEED_URL="$FEED_URL" -quiet
     xcodebuild -exportArchive -archivePath "$OUT/OSMates.xcarchive" \
         -exportOptionsPlist "$ROOT/Configs/ExportOptions.plist" -exportPath "$OUT/export" -quiet
     ditto -c -k --keepParent "$OUT/OSMates.xcarchive/dSYMs" "$OUT/OSMates-$VERSION-dSYMs.zip"
@@ -241,6 +277,15 @@ check_bootstrap() {
     done
 }
 
+# Sparkle's key and feed, which only a release's build carries, and its checks (ADR-0083, ADR-0154).
+check_sparkle() {
+    local info="$1/Contents/Info.plist"
+    plist_is "$info" SUPublicEDKey "$SPARKLE_PUBLIC_ED_KEY"
+    plist_is "$info" SUFeedURL "$FEED_URL"
+    plist_is "$info" SUVerifyUpdateBeforeExtraction true
+    plist_is "$info" SURequireSignedFeed true
+}
+
 verify_app() {
     local app="$1" info="$1/Contents/Info.plist" resources="$1/Contents/Resources" file
     codesign --verify --deep --strict --verbose=2 "$app"
@@ -252,10 +297,7 @@ verify_app() {
     for key in CFBundleShortVersionString CFBundleVersion; do
         plist_is "$info" "$key" "$VERSION"
     done
-    plist_is "$info" SUPublicEDKey "$SPARKLE_PUBLIC_ED_KEY"
-    plist_is "$info" SUFeedURL https://downloads.osmates.com/appcast.xml
-    plist_is "$info" SUVerifyUpdateBeforeExtraction true
-    plist_is "$info" SURequireSignedFeed true
+    check_sparkle "$app"
     plist_is "$info" OSMatesReportsURL "$REPORTS_URL"
     check_channel "$app"
     check_minimum_macos "$app"
@@ -337,7 +379,7 @@ write_cask() {
 # (ADR-0094).
 notes() {
     local notes="$OUT/feed/OSMates-$VERSION.md" archive earlier
-    earlier="$("$APPCAST" earlier "$OUT/feed" ${CHANNEL:+"$CHANNEL"})"
+    earlier="$(appcast earlier "$OUT/feed" ${CHANNEL:+"$CHANNEL"})"
     {
         cat "$ROOT/docs/releases/$VERSION.md"
         printf '\n## Known issues\n\n'
@@ -373,9 +415,16 @@ main() {
     VERSION="$1"
     CHANNEL="${2:-}"
     [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$VERSION is not three integers, such as 0.2.0"
-    # Only Sparkle's tools get the private key, not the build and the build scripts of the agent's dependencies.
+    # Only Sparkle's tools get the private key, and appcast.sh the bucket's, not the build and the build scripts of the
+    # agent's dependencies.
     SPARKLE_KEY="${SPARKLE_PRIVATE_KEY:-}"
     unset SPARKLE_PRIVATE_KEY
+    R2_ENV=()
+    local variable
+    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+        R2_ENV+=("$variable=${!variable:-}")
+        unset "$variable"
+    done
     OUT="$ROOT/.build/release/$VERSION"
     DMG="$OUT/OSMates-$VERSION.dmg"
     rm -rf "$OUT"
@@ -387,9 +436,10 @@ main() {
     notarize
     verify_dmg
     write_cask
-    "$ROOT/scripts/sbom.sh" write "$DMG" "$OUT/beside"
+    OSMATES_DOWNLOADS="$DOWNLOADS" "$ROOT/scripts/sbom.sh" write "$DMG" "$OUT/beside"
     notes
-    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" "$APPCAST" write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
+    SPARKLE_PRIVATE_KEY="$SPARKLE_KEY" OSMATES_DOWNLOADS="$DOWNLOADS" \
+        appcast write "$DMG" "$OUT/feed" ${CHANNEL:+"$CHANNEL"}
     # Only now: generate_appcast takes any .tar.gz in its folder for an update.
     cp "$OUT/beside"/* "$OUT/feed/"
     echo "OSMates $VERSION is in $OUT; make publish uploads feed/."

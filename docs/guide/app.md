@@ -4,7 +4,7 @@ The library lists your machines and creates new ones. Each running machine also 
 
 ## Get started
 
-The first time OSMates opens, a welcome sits on the library. It says what runs your machines, offers a first machine, shows how agents connect and what OSMates sends, with the switches for update checks, crash reports and usage statistics.
+The first time OSMates opens, a welcome sits on the library. It says what runs your machines, offers a first machine, shows how agents connect and what OSMates sends, with the switches for update checks, crash reports and usage statistics. A beta also connects this Mac to your tester account for its updates ([Beta updates](install.md#beta-updates)).
 
 - Create Debian Machine makes a Debian 13 machine with 4 CPUs, 4 GB of memory and a 32 GB disk, with an account named after you and the public keys in your `~/.ssh`. It's the default button while you have no machine. The sheet closes at once, the machine's row shows the download, and OSMates starts the machine once it's ready, while OSMates is open. If the Mac lacks room for it, the welcome says how much to free.
 - Choose Another System… opens New Machine… at its first step.
@@ -184,7 +184,7 @@ Machine Settings… has these panes:
 The app's own Settings has three tabs:
 
 - General: the background service, the [menu bar](#use-the-menu-bar), what quitting a machine does, [Time Machine backups](#back-up-machines-with-time-machine), ssh by name and the `osmates` command in Terminal ([Add the command line](install.md#add-the-command-line));
-- Updates: automatic checks and downloads, beta versions and Check Now ([Update OSMates](install.md#update-osmates));
+- Updates: automatic checks and downloads, beta versions and Check Now, and on a beta its connection to osmates.com ([Update OSMates](install.md#update-osmates));
 - Privacy: the crash reports and usage statistics you turn on ([Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics)).
 
 ## Agents

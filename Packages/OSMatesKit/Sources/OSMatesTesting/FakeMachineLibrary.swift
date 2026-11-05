@@ -1427,7 +1427,11 @@ public final class FakeRestoreImageCatalog: RestoreImageCatalog {
 }
 
 public final class FakeSecretStore: SecretStore {
+    // What a locked or refusing keychain throws.
+    public struct Refusal: Error, Hashable, Sendable {}
+
     private let secrets = Mutex<[String: String]>([:])
+    private let refusals = Mutex<(reads: Bool, removals: Bool)>((false, false))
 
     public init() {}
 
@@ -1435,15 +1439,27 @@ public final class FakeSecretStore: SecretStore {
         secrets.withLock { Set($0.keys) }
     }
 
+    public var refusesReads: Bool {
+        get { refusals.withLock { $0.reads } }
+        set { refusals.withLock { $0.reads = newValue } }
+    }
+
+    public var refusesRemovals: Bool {
+        get { refusals.withLock { $0.removals } }
+        set { refusals.withLock { $0.removals = newValue } }
+    }
+
     public func store(_ secret: String, for key: String) throws {
         secrets.withLock { $0[key] = secret }
     }
 
     public func secret(for key: String) throws -> String? {
-        secrets.withLock { $0[key] }
+        if refusesReads { throw Refusal() }
+        return secrets.withLock { $0[key] }
     }
 
     public func removeSecret(for key: String) throws {
+        if refusesRemovals { throw Refusal() }
         _ = secrets.withLock { $0.removeValue(forKey: key) }
     }
 }

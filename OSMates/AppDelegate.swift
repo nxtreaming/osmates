@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Here and not in the library window, so that OSMates follows osmatesd while no window shows (ADR-0111).
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !OSMatesApp.runsCommand {
-            OSMatesApp.updater.start()
+            OSMatesApp.updater.start(betaToken: OSMatesApp.beta?.token)
             AppLifetime.current?.start()
         }
     }

@@ -1,8 +1,9 @@
 name: Release
 
-# v<version> releases with `make release` and `make publish`; v<version>-beta.<n> goes to the beta channel (ADR-0083).
-# A tag of the version published last, as the first release is, made on a Mac with FIRST_RELEASE=1, skips to moving the
-# branch site, which osmates.com publishes the docs from (ADR-0092).
+# v<version> releases with `make release` and `make publish`, then `make announce` posts the notes to #releases in the
+# OSMates Discord; v<version>-beta.<n> goes to the beta channel (ADR-0083, ADR-0154).
+# A tag of the version published last, such as the first release, which is made, published and announced on a Mac,
+# skips to moving the branch site, which osmates.com publishes the docs from (ADR-0092).
 on:
   push:
     tags: ["v*"]
@@ -33,10 +34,15 @@ jobs:
       - name: Install xmllint
         run: sudo apt-get update -q && sudo apt-get install -y -q libxml2-utils
 
+      # The runner image has the AWS CLI, which appcast.sh reads the bucket with.
       - name: Read the tag
         id: tag
         env:
           TAG: ${{ github.ref_name }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
           if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[0-9]+)?$ ]]; then
             echo "::error::$TAG is not v<major>.<minor>.<patch>, with -beta.<n> for a beta."
@@ -157,12 +163,21 @@ jobs:
           echo -n "$NOTARY_API_KEY_P8" | base64 --decode -o "$RUNNER_TEMP/notary.p8"
           echo "NOTARY_API_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
 
-      # release.sh takes SPARKLE_PRIVATE_KEY out of the build's environment and hands it to Sparkle's tools alone.
+      # release.sh reads the published appcast with it, and make publish uploads with it.
+      - name: Install the AWS CLI
+        run: command -v aws >/dev/null || brew install awscli
+
+      # release.sh takes SPARKLE_PRIVATE_KEY out of the build's environment and hands it to Sparkle's tools alone, and
+      # the R2_* values to appcast.sh alone.
       - name: Release
         env:
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
           NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
           VERSION: ${{ needs.check.outputs.version }}
           CHANNEL: ${{ needs.check.outputs.channel }}
         run: make release VERSION="$VERSION" CHANNEL="$CHANNEL"
@@ -184,9 +199,16 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          command -v aws >/dev/null || brew install awscli
-          make publish VERSION="$VERSION"
+        run: make publish VERSION="$VERSION"
+
+      # announce.sh says it skips while the secret is unset. A post Discord refuses leaves the release published and site
+      # to move; make announce posts it again.
+      - name: Announce in Discord
+        continue-on-error: true
+        env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: make announce VERSION="$VERSION"
 
       # The dSYMs symbolicate crash reports of this build; the notary log, the appcast and the SBOM show what was
       # published. The tap job takes the Homebrew cask from here.

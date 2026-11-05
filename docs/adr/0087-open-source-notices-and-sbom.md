@@ -24,6 +24,8 @@
   components, linked only into `osmates-remoted`, which `make release` checks.
   Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: swift-certificates, swift-asn1, swift-crypto and the BoringSSL it vendors are
   components, linked into `osmates-remoted` alone.
+  Amended by [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md) on 2026-11-05: the first DMG outside goes to the private beta's
+  testers before the repository is public, and the SBOM's download locations are under `OSMATES_DOWNLOADS`.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,
@@ -205,7 +207,8 @@ Not chosen:
   WinFsp's source beside it for as long as it is offered, through the appcast too, and a Mac App Store edition (HZ-09)
   cannot carry it.
 - `OSMates Help` opens a page RL-04 has to make.
-- Until RL-14 makes the repository public, releases have their SBOM and source but no attestation, and the first
-  DMG for anyone outside waits for it (owner's order).
+- Until RL-14 makes the repository public, releases have their SBOM and source but no attestation. Amended by
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md) on 2026-11-05: the owner's private beta gives testers in the OSMates Discord
+  gated DMGs before the repository is public; anyone else still waits for it.
 - The window's words are in the app's String Catalog; notices are never translated. `AcknowledgmentsUITests` needs a
   signed app and Automation Mode, so it runs with `make uitest` on the owner's Mac.

@@ -28,6 +28,10 @@
   except for the first release.
   Point 8 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
   Collect Diagnostics… and a separator sit between Known Issues and Acknowledgments.
+  Point 6 is amended in place by
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)
+  (2026-11-05): `appcast.sh published` finds the disk image and the appcast in the bucket, through R2's S3 API, since
+  osmates.com's gated routes answer 401 to the workflow.
   Points 2 and 7 are amended by
   [ADR-0130](0130-the-api-is-versioned-with-osmates-and-its-json-schemas-are-published.md): `make docs-reference` also
   writes `docs/reference/api.json` and `docs/reference/schemas/<major>/` from a hidden `osmates api-reference`,
@@ -175,8 +179,8 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    link in `docs/releases` before the tag does.
 6. **The branch `site`.** A first job of the release workflow reads the tag, and stops unless its commit is on `main`
    with that `MARKETING_VERSION`. It skips the build only for the version published last, such as the first release
-   made on a Mac: `appcast.sh published` finds its disk image on `downloads.osmates.com` and the public appcast's
-   newest item is that version on the tag's channel, and no other tag of the version is on another commit. A disk
+   made on a Mac: `appcast.sh published` finds its disk image in the bucket and the published appcast's newest item is
+   that version on the tag's channel, and no other tag of the version is on another commit. A disk
    image the appcast doesn't list, a version on the other channel or an older one stops the job, as `appcast.sh fetch`
    stops a release of a version published already. Once the release is published or skipped, a `site` job, the only
    one with `contents: write`, moves `site` to the tag's commit through the REST refs API with `GITHUB_TOKEN`. When

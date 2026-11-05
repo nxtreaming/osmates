@@ -1,6 +1,6 @@
 # Report a problem
 
-When something goes wrong, attach a diagnostics archive to your issue on GitHub. It holds what we ask for first: OSMates' logs, crash and panic reports, and versions. It's one zip of text files, at most 20 MiB, so GitHub takes it as it is.
+During the private beta, report problems in the `#beta-feedback` forum of the OSMates Discord server. Every tester can read the forum, so don't attach a diagnostics archive there: keep it on your Mac until we ask for it in your post, and we'll say how to send it privately. The archive holds what we ask for first: OSMates' logs, crash and panic reports, and versions. It's one zip of text files, at most 20 MiB.
 
 ## Collect diagnostics in the app
 
@@ -44,7 +44,7 @@ No image of any kind: no screenshot, thumbnail or snapshot screen. No disk, memo
 
 Hide personal details replaces your home folder with `~`, your account's and your Mac's names, the names of machines and their guests, guest accounts, shared folders, the folders under your home, public IP addresses and hardware addresses. Secrets such as tokens and passwords go whether it's on or off.
 
-It can't hide what OSMates doesn't know: a name a guest wrote in its own log, or machine names while `osmatesd` doesn't answer, which the sheet says before you save. A name of one or two letters stays outside paths. Look through the archive before you attach it: it's text.
+It can't hide what OSMates doesn't know: a name a guest wrote in its own log, or machine names while `osmatesd` doesn't answer, which the sheet says before you save. A name of one or two letters stays outside paths. Look through the archive before you send it: it's text.
 
 ## On a standard account
 

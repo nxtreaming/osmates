@@ -46,6 +46,8 @@ SOAK_RUN_APP  := $(if $(SOAK_APP),$(SOAK_APP),$(SOAK_RELEASE))
 # What `make release` makes and `make publish` uploads: VERSION is MARKETING_VERSION, CHANNEL=beta for a beta.
 VERSION       ?=
 CHANNEL       ?=
+OSMATES_FEED_URL  ?= https://osmates.com/beta/appcast.xml
+OSMATES_DOWNLOADS ?= https://osmates.com/beta/files/
 
 # What `make fuzz` runs: seconds a target, a comma list of targets (every one when empty), and children at once
 # (ADR-0103).
@@ -78,7 +80,7 @@ SBOM_OUTPUT   ?= $(dir $(DMG))
 .PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
 	integration windows-base macos-base \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked soak-locked release publish sbom docs-reference api-baseline cask-check
+	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check
 
 all: build
 
@@ -146,6 +148,8 @@ test: $(LIBTPMS)
 	cd $(AGENT) && cargo test --locked
 	scripts/test-appcast.sh
 	scripts/test-cask.sh
+	scripts/test-release.sh
+	scripts/test-announce.sh
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
@@ -361,21 +365,27 @@ contract-locked: build
 ## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
 release: $(LIBTPMS)
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
-	scripts/release.sh $(VERSION) $(CHANNEL)
+	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" \
+		scripts/release.sh $(VERSION) $(CHANNEL)
 
 ## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
 sbom: $(LIBTPMS)
 	@test -n "$(DMG)" || { echo "Set DMG to a disk image with OSMates.app, such as make sbom DMG=OSMates-0.2.0.dmg." >&2; exit 64; }
-	scripts/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
 
 ## The Homebrew cask through brew style, brew audit and livecheck against a fixture appcast; needs Homebrew (ADR-0127).
 cask-check:
 	scripts/cask.sh check
 
-## Uploads a release to downloads.osmates.com with the R2_* credentials in the environment (ADR-0083).
+## Uploads a release to the bucket behind OSMATES_DOWNLOADS with the R2_* credentials in the environment (ADR-0154).
 publish:
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make publish VERSION=0.2.0." >&2; exit 64; }
-	scripts/publish.sh .build/release/$(VERSION)/feed
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/publish.sh .build/release/$(VERSION)/feed
+
+## Posts a published release's notes to the OSMates Discord's #releases through DISCORD_RELEASES_WEBHOOK (ADR-0154).
+announce:
+	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make announce VERSION=0.2.0." >&2; exit 64; }
+	scripts/announce.sh $(VERSION)
 
 # A checkout gives the inputs new mtimes, so the guest is rebuilt only when their hash differs from the one it recorded.
 TEST_GUEST_HASH := $(shell scripts/make-test-guest.sh --inputs-hash)

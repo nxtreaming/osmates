@@ -18,7 +18,8 @@ SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup instal
 
 ```sh
 make build          # build and sign OSMates.app
-make test           # unit tests, the fuzz corpus, the agent's cargo test, scripts/test-appcast.sh and test-cask.sh
+make test           # unit tests, the fuzz corpus, the agent's cargo test, and scripts/test-appcast.sh, test-cask.sh,
+                    # test-release.sh and test-announce.sh
 make lint           # swift-format lint, cargo fmt --check and clippy
 make format         # swift-format and cargo fmt in place
 make check          # make lint, then make test; run before every push
@@ -726,17 +727,27 @@ its SBOM and to WinFsp's source, which it puts beside the DMG
 appcast, and the guide's way back to it
 ([ADR-0094](docs/adr/0094-a-machines-first-start-on-another-version-saves-it-first.md)).
 After the merge, tag the merge commit `v<version>`, or `v<version>-beta.<n>` for Sparkle's beta channel, and push the
-tag: `.github/workflows/release.yml` checks that the commit is on `main` and has that `MARKETING_VERSION`, runs the two
-targets below on it, then moves the branch `site` to the tag through GitHub's refs API, which osmates.com publishes the
-docs from. GitHub refuses the workflow's token that move when it crosses a change to `.github/workflows`: then the job
+tag: `.github/workflows/release.yml` checks that the commit is on `main` and has that `MARKETING_VERSION`, runs the
+targets below on it, `make release`, `make publish` and `make announce`, then moves the branch `site` to the tag through
+GitHub's refs API, which osmates.com publishes the docs from. GitHub refuses the workflow's token that move when it crosses a change to `.github/workflows`: then the job
 fails and prints the `git push --force origin <tag>^{commit}:refs/heads/site` to run by hand. If a release stops
 before it publishes, delete its tag before you tag that version again. The same targets make a release on a Mac:
 
 ```sh
 make release VERSION=0.2.0 [CHANNEL=beta]   # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
-make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind downloads.osmates.com
+make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind OSMATES_DOWNLOADS
+make announce VERSION=0.2.0                 # posts docs/releases/0.2.0.md to #releases, or skips without the webhook
 make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
+
+While the beta is private, the Makefile sets `OSMATES_FEED_URL` to `https://osmates.com/beta/appcast.xml`, the app's
+`SUFeedURL`, and `OSMATES_DOWNLOADS` to `https://osmates.com/beta/files/`, the URL the appcast, the notes and the SBOM
+name the files under. osmates.com's Worker serves both from the private R2 bucket `osmates-beta` to a tester's Mac or
+browser alone, so `make release` without `CHANNEL=beta` stops: a build of the default channel can't connect to them.
+A release of the default channel needs both set to public addresses, with the feed at `<downloads>appcast.xml`, where
+its Homebrew cask's livecheck reads it. No other build has a feed: `Configs/Shared.xcconfig` leaves
+`OSMATES_FEED_URL` empty, and the updater starts only with a feed and a key
+([ADR-0154](docs/adr/0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)).
 
 A release on the default channel also gets its Homebrew cask, `.build/release/<version>/osmates.rb`, beside `feed/` and
 not in it, so `make publish` never uploads it: `scripts/cask.sh write` fills `scripts/homebrew/osmates.rb` with the
@@ -760,12 +771,13 @@ there, and names any that is not. Before anything is notarized it builds `osmate
 WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each pinned by SHA-256 in
 `scripts/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After
 stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `pyspdxtools` validates, and puts it and
-`winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads. While `downloads.osmates.com` has no
-appcast it stops, since a missing feed is also a domain or a bucket that is not set up: the first release is
+`winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads. While the bucket has no appcast it
+stops, since a missing feed is also a bucket that is not set up: the first release is
 `make release VERSION=0.1.0 CHANNEL=beta FIRST_RELEASE=1`, made on a Mac: `release.yml` never sets `FIRST_RELEASE`, so
-the first release cannot come from a tag. After its `make publish`, tag it `v0.1.0-beta.1` and push the tag: the
-workflow sees the disk image on `downloads.osmates.com`, skips the build and only moves `site`. It skips only the
-newest version of the public appcast, on the tag's channel, with no tag of that version on another commit. It stops at
+the first release cannot come from a tag. After its `make publish`, run `make announce VERSION=0.1.0` with
+`DISCORD_RELEASES_WEBHOOK` set to the webhook URL, then tag it `v0.1.0-beta.1` and push the tag: the workflow sees the
+disk image in the bucket, skips the build and the announcement, and only moves `site`. It skips only the newest version
+of the published appcast, on the tag's channel, with no tag of that version on another commit. It stops at
 a disk image the appcast doesn't list, which a publish cut off before its appcast leaves. On a Mac the credentials are:
 
 - the team's Developer ID Application and Developer ID Installer identities in the login keychain. Only the team's
@@ -779,14 +791,24 @@ a disk image the appcast doesn't list, which a publish cut off before its appcas
   prints the public key and `-x <file>` exports the private one. macOS may ask once whether `generate_appcast` and
   `sign_update` may use the key.
 
-`make publish` needs the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and `R2_ACCOUNT_ID`,
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`) in the environment, from an R2 API
-token with Object Read & Write on that bucket. It uploads what the bucket does not have, and stops at a file the bucket
+`make release` and `make publish` need the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and
+`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-beta` while the beta is private)
+in the environment, from an R2 API token with Object Read & Write on that bucket. The gated URLs answer 401 to anyone
+without a tester's token, so `scripts/appcast.sh` reads the published appcast with `get-object` and looks for a
+published disk image with `head-object`, through `scripts/r2.sh`, and `release.sh` hands the four values to it alone,
+never to the build. `make publish` uploads what the bucket does not have, and stops at a file the bucket
 has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
 release made again needs a new `MARKETING_VERSION`. The workflow takes the same credentials from repository secrets:
 `DEVELOPER_ID_P12` (one `.p12` with both identities, base64) and `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_API_KEY_P8` (the
 `.p8`, base64), `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID`, `SPARKLE_PRIVATE_KEY` (what
-`generate_keys --account osmates -x <file>` writes), and the four `R2_` values. A release builds with the network, for
+`generate_keys --account osmates -x <file>` writes), and the four `R2_` values, which the job that reads the tag gets
+too. `make announce` posts to `#releases` in the OSMates Discord through the secret `DISCORD_RELEASES_WEBHOOK`, the
+channel's webhook URL: a line naming the version, then one embed with `docs/releases/<version>.md`, cut before a
+heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to `https://osmates.com/beta`,
+with no mentions. Without the secret it says it skips. The URL reaches `curl` only through a config on a pipe, and a
+post Discord refuses fails the step without failing the release; run `make announce` again. `scripts/test-announce.sh`
+checks the message and the post against `scripts/fakes/curl`, and `scripts/test-release.sh` and
+`scripts/test-appcast.sh` check the addresses and the bucket's reads against `scripts/fakes/aws`, all in `make test`. A release builds with the network, for
 the timestamps and the notary service, and downloads the disk images of the appcast's items, which Sparkle makes its
 deltas from.
 
@@ -849,9 +871,13 @@ German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, a
 dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
 account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
 runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
-then updated through Sparkle from `downloads.osmates.com`, idle or with a creation's download going at 1 MB/s. With
-`OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it runs,
-and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
+then updated through Sparkle from its feed, idle or with a creation's download going at 1 MB/s. A beta's guest Mac
+reads the gated feed only once a tester connects it: with `OSMATES_RELEASE_BETA_SIGN_IN=1` the suite clicks Connect…
+in the guest's Settings > Updates and waits 15 minutes while you open the machine's window from the library and sign
+in with Discord in the guest's browser; without it the suite stops before Check for Updates…
+([ADR-0154](docs/adr/0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)).
+With `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it
+runs, and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
 `OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS
 base as its account, with its `~/.zprofile` and `~/.local` moved aside, turns on Settings > General > Command Line's two
 switches, runs `osmates` by name in a new Terminal window, moves the app to `~/Applications` and opens it again, then

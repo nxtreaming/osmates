@@ -481,16 +481,43 @@
     "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
 
     },
+    "Accept the rules in the OSMates Discord server to get beta updates." : {
+
+    },
     "Add Destination" : {
 
     },
     "Allowed Destinations Only" : {
 
     },
+    "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
+
+    },
+    "Beta Updates" : {
+
+    },
+    "Beta updates come to a Mac connected with your Discord account." : {
+
+    },
+    "Beta updates: connected" : {
+
+    },
+    "Beta updates: connected as %@" : {
+
+    },
     "Blocked" : {
 
     },
+    "Can't check your beta access right now." : {
+
+    },
+    "Can't reach osmates.com. Check your internet connection, then try again." : {
+
+    },
     "Change Anyway" : {
+
+    },
+    "Checking beta updates…" : {
 
     },
     "Choose an ISO or CDR image for the DVD drive of %@." : {
@@ -619,6 +646,12 @@
     "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
 
     },
+    "osmates.com can't reach Discord right now. Try again later." : {
+
+    },
+    "osmates.com's answer doesn't match this sign-in. Try again." : {
+
+    },
     "Package registries" : {
 
     },
@@ -691,10 +724,16 @@
     "The agent's profile did not change" : {
 
     },
+    "The browser couldn't sign in: %@" : {
+
+    },
     "The disc of %@ could not change" : {
 
     },
     "The guest's memory and what OSMates needs beside it, as Activity Monitor counts them." : {
+
+    },
+    "The keychain refused the connection: %@" : {
 
     },
     "The machine keeps the sound it started with until it shuts down." : {
@@ -703,13 +742,25 @@
     "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full." : {
 
     },
+    "The sign-in took too long. Try again." : {
+
+    },
+    "This beta gets the betas that come after it." : {
+
+    },
     "This build doesn't send reports." : {
+
+    },
+    "This Discord account isn't a beta tester, or hasn't accepted the server's rules yet." : {
 
     },
     "This Mac" : {
 
     },
     "This Run" : {
+
+    },
+    "Too many tries. Wait a minute, then try again." : {
 
     },
     "Unmuted, the Mac plays this machine on its default output from the machine’s next start; muted, it plays nothing. OSMates shows no levels for it. Machines that agents make or clone, and throwaway runs, start muted." : {
@@ -725,6 +776,9 @@
 
     },
     "When an OSMates program crashes or the app stops responding." : {
+
+    },
+    "Your beta access ended." : {
 
     },
     "Your organization turned reports off for this Mac." : {
@@ -3651,6 +3705,9 @@
 
     },
     "Updates" : {
+
+    },
+    "Updates could not start: %@" : {
 
     },
     "Updating to %@" : {

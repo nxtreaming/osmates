@@ -7,9 +7,11 @@ set -euo pipefail
 #        appcast.sh earlier <folder> [beta]
 # Fetches the published appcast, then adds a signed DMG and its deltas to it (ADR-0083). published prints whether a
 # release tag's version is out, for the release workflow (ADR-0092). earlier prints the release before on the channel,
-# from the fetched appcast, which the notes link (ADR-0094).
+# from the fetched appcast, which the notes link (ADR-0094). fetch, published and write read the bucket through R2's
+# S3 API, never the downloads' URLs, which answer 401 while the beta is private; write names the files under
+# OSMATES_DOWNLOADS (ADR-0154).
 
-DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 ACCOUNT=osmates
 NAMESPACE='local-name()'
 
@@ -17,6 +19,9 @@ die() {
     echo "error: $*" >&2
     exit 1
 }
+
+# shellcheck source=r2.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/r2.sh"
 
 usage() {
     echo "usage: $0 fetch <folder> <version> | write <dmg> <folder> [beta] | published <folder> <version> [beta] |" \
@@ -37,38 +42,25 @@ newest() {
     sort -t . -k 1,1n -k 2,2n -k 3,3n | tail -1
 }
 
-# Whether the downloads server has <name>, which `curl <options>` then writes where they say. A file URL has no HTTP
-# status, and curl's 37 is a file it could not read.
-served() {
-    local name="$1" status=0 http
-    shift
-    http="$(curl -sS --location -w '%{http_code}' "$@" "$DOWNLOADS$name")" || status=$?
-    if [[ $status -eq 0 && ($http == 200 || $http == 000) ]]; then
-        return 0
-    elif [[ $http == 404 || $status -eq 37 ]]; then
-        return 1
-    fi
-    die "could not reach $DOWNLOADS$name: curl exited $status with HTTP $http"
-}
-
 fetch() {
     local folder="$1" version="$2"
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$version is not three integers"
-    if served "OSMates-$version.dmg" --head -o /dev/null; then
-        die "${DOWNLOADS}OSMates-$version.dmg is published already: set a new MARKETING_VERSION"
+    r2_ready
+    if in_bucket "OSMates-$version.dmg"; then
+        die "$R2_BUCKET has OSMates-$version.dmg already: set a new MARKETING_VERSION"
     fi
     mkdir -p "$folder"
     rm -f "$folder/appcast.xml"
-    if ! served appcast.xml -o "$folder/appcast.download"; then
+    if ! in_bucket appcast.xml "$folder/appcast.download"; then
         rm -f "$folder/appcast.download"
-        # A missing feed is also a domain or a bucket that is not set up, whose release would replace the real one.
+        # A missing feed is also a bucket that is not set up, whose release would replace the real one.
         [[ "${FIRST_RELEASE:-}" == 1 ]] ||
-            die "${DOWNLOADS}appcast.xml is missing: set FIRST_RELEASE=1 if $version is the first release"
-        echo "No appcast at ${DOWNLOADS}appcast.xml: $version is the first release."
+            die "$R2_BUCKET has no appcast.xml: set FIRST_RELEASE=1 if $version is the first release"
+        echo "No appcast.xml in $R2_BUCKET: $version is the first release."
         return
     fi
     mv "$folder/appcast.download" "$folder/appcast.xml"
-    [[ "${FIRST_RELEASE:-}" != 1 ]] || die "FIRST_RELEASE is set, and ${DOWNLOADS}appcast.xml has releases"
+    [[ "${FIRST_RELEASE:-}" != 1 ]] || die "FIRST_RELEASE is set, and $R2_BUCKET's appcast.xml has releases"
     local published
     published="$(versions_in "$folder/appcast.xml" | newest)"
     if [[ -n "$published" && "$(printf '%s\n%s\n' "$published" "$version" | newest)" != "$version" ]] ||
@@ -77,22 +69,22 @@ fetch() {
     fi
 }
 
-# true when <version>'s DMG is on the downloads server and the appcast's newest item is <version> on <channel>, false
-# when the DMG isn't there. Anything else stops: a publish cut off before its appcast, a version published on the other
+# true when <version>'s DMG is in the bucket and the appcast's newest item is <version> on <channel>, false when the
+# DMG isn't there. Anything else stops: a publish cut off before its appcast, a version published on the other
 # channel, or an older release.
 published() {
     local folder="$1" version="$2" channel="$3"
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$version is not three integers"
-    if ! served "OSMates-$version.dmg" --head -o /dev/null; then
+    r2_ready
+    if ! in_bucket "OSMates-$version.dmg"; then
         echo false
         return
     fi
     mkdir -p "$folder"
     local feed="$folder/appcast.xml" item="//item[*[$NAMESPACE='version']='$version']" field newest
-    served appcast.xml -o "$feed" ||
-        die "${DOWNLOADS}OSMates-$version.dmg is published, and ${DOWNLOADS}appcast.xml is missing"
+    in_bucket appcast.xml "$feed" || die "$R2_BUCKET has OSMates-$version.dmg, and no appcast.xml"
     [[ "$(xpath "count($item)" "$feed")" == 1 ]] ||
-        die "${DOWNLOADS}OSMates-$version.dmg is published, and the appcast has no single item for $version:" \
+        die "$R2_BUCKET has OSMates-$version.dmg, and the appcast has no single item for $version:" \
             "a publish that stopped before its appcast spends the version, so set a new MARKETING_VERSION"
     field="$(xpath "string($item/*[$NAMESPACE='channel'])" "$feed")"
     [[ "$field" == "$channel" ]] ||
@@ -102,7 +94,7 @@ published() {
     echo true
 }
 
-# Sparkle makes deltas only from archives in the folder; the feed's enclosures are on the downloads server.
+# Sparkle makes deltas only from archives in the folder; the feed's enclosures name objects at the bucket's root.
 download_previous() {
     local folder="$1" url name signature
     while IFS= read -r url; do
@@ -110,13 +102,14 @@ download_previous() {
         [[ "$url" == "$DOWNLOADS"* && "$name" =~ ^OSMates-[0-9]+\.[0-9]+\.[0-9]+\.dmg$ ]] ||
             die "the appcast names $url, which is not a DMG of $DOWNLOADS"
         if [[ ! -f "$folder/$name" ]]; then
-            echo "Downloading $name for Sparkle's deltas."
-            curl -fsS --location -o "$folder/$name.download" "$url"
+            echo "Downloading $name from $R2_BUCKET for Sparkle's deltas."
+            r2_ready
+            in_bucket "$name" "$folder/$name.download" || die "the appcast names $name, which $R2_BUCKET does not have"
             mv "$folder/$name.download" "$folder/$name"
         fi
         signature="$(xpath "string(//item/enclosure[@url='$url']/@*[$NAMESPACE='edSignature'])" "$folder/appcast.xml")"
         with_key sign_update --verify "$folder/$name" "$signature" >/dev/null 2>&1 ||
-            die "$name from $DOWNLOADS does not match its EdDSA signature in the appcast"
+            die "$name from $R2_BUCKET does not match its EdDSA signature in the appcast"
     done < <(xpath "//item/enclosure/@url" "$folder/appcast.xml" | sed -n 's/^ *url="\(.*\)"$/\1/p')
 }
 
@@ -134,6 +127,7 @@ with_key() {
 write() {
     local dmg="$1" folder="$2" channel="${3:-}"
     [[ -z "$channel" || "$channel" == beta ]] || usage
+    [[ "$DOWNLOADS" == */ ]] || die "set OSMATES_DOWNLOADS to the URL the appcast names its files under, ending in /"
     [[ -x "${SPARKLE_BIN:-}/generate_appcast" ]] || die "SPARKLE_BIN names no folder with Sparkle's generate_appcast"
     local name version other_channel_newest="" feed="$folder/appcast.xml"
     name="$(basename "$dmg")"
@@ -142,7 +136,7 @@ write() {
     mkdir -p "$folder"
     if [[ -f "$feed" ]]; then
         with_key sign_update --verify "$feed" >/dev/null 2>&1 ||
-            die "$feed, from $DOWNLOADS, does not verify with Sparkle's key for the account $ACCOUNT"
+            die "$feed, from the bucket, does not verify with Sparkle's key for the account $ACCOUNT"
         download_previous "$folder"
         if [[ -n "$channel" ]]; then
             other_channel_newest="$(versions_in_channel "$feed" "" | newest)"

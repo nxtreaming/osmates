@@ -2,11 +2,10 @@
 set -euo pipefail
 
 # Checks cask.sh write without Homebrew: a render of a small fake disk image has its version and checksum and no
-# placeholder, Ruby takes it, its URLs are the appcast the app reads and the disk image release.sh publishes, and its
-# zap never names Application Support (ADR-0127 point 11).
+# placeholder, Ruby takes it, its URLs are the appcast and the disk image under the downloads release.sh passes, and
+# its zap never names Application Support (ADR-0127 point 11, ADR-0154).
 
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(dirname "$SCRIPTS")"
 CASK="$SCRIPTS/cask.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -34,11 +33,14 @@ if [[ -x /usr/bin/ruby ]]; then
     /usr/bin/ruby -c "$RENDERED" >/dev/null || fail "Ruby refuses the cask"
 fi
 
-# The app's feed, and the disk image's URL as release.sh publishes it.
-feed="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")"
-grep -qx "    url \"$feed\"" "$RENDERED" || fail "livecheck does not read $feed: $(grep -A1 'livecheck do' "$RENDERED")"
-downloads="$(sed -n 's/^DOWNLOADS="\${OSMATES_DOWNLOADS:-\(.*\)}"$/\1/p' "$SCRIPTS/release.sh")"
-[[ -n "$downloads" ]] || fail "release.sh has no DOWNLOADS default"
+# The disk image and the feed under the downloads release.sh passes. A release of the default channel has its feed,
+# the app's SUFeedURL, at <downloads>appcast.xml, which test-release.sh checks (ADR-0154).
+grep -qF 'OSMATES_DOWNLOADS="$DOWNLOADS" "$CASK" write' "$SCRIPTS/release.sh" ||
+    fail "release.sh does not write the cask with its downloads"
+downloads="$(sed -n 's/^DOWNLOADS="\${OSMATES_DOWNLOADS:-\(.*\)}"$/\1/p' "$CASK")"
+[[ -n "$downloads" ]] || fail "cask.sh has no DOWNLOADS default"
+grep -qx "    url \"${downloads}appcast.xml\"" "$RENDERED" ||
+    fail "livecheck does not read ${downloads}appcast.xml: $(grep -A1 'livecheck do' "$RENDERED")"
 grep -qxF "  url \"${downloads}OSMates-#{version}.dmg\"" "$RENDERED" ||
     fail "the disk image is not at ${downloads}OSMates-<version>.dmg: $(grep '^  url' "$RENDERED")"
 

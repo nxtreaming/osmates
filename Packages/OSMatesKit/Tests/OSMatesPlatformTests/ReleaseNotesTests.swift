@@ -7,6 +7,15 @@ import Testing
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let guide = "https://osmates.com/docs/windows-guest-agent"
+    // What `make release` passes, a release of the default channel's or a beta's (ADR-0154).
+    static let stable = [
+        "OSMATES_FEED_URL": "https://downloads.osmates.com/appcast.xml",
+        "OSMATES_DOWNLOADS": "https://downloads.osmates.com/",
+    ]
+    static let beta = [
+        "OSMATES_FEED_URL": "https://osmates.com/beta/appcast.xml",
+        "OSMATES_DOWNLOADS": "https://osmates.com/beta/files/",
+    ]
 
     struct Outcome {
         var status: Int32
@@ -57,7 +66,8 @@ import Testing
         }
 
         let outcome = try release(
-            "VERSION=9.8.7; CHANNEL=\(channel); notes", in: folder, root: root, environment: environment)
+            "VERSION=9.8.7; CHANNEL=\(channel); notes", in: folder, root: root,
+            environment: (channel.isEmpty ? stable : beta).merging(environment) { $1 })
         let notes = try? String(contentsOf: folder.appending(path: "feed/OSMates-9.8.7.md"), encoding: .utf8)
         return (outcome, notes)
     }
@@ -141,7 +151,7 @@ import Testing
         let notes = try #require(written, "\(outcome.error)")
 
         #expect(outcome.status == 0, "\(outcome.error)")
-        #expect(notes.contains("- [OSMates 0.3.0](https://downloads.osmates.com/OSMates-0.3.0.dmg)"), "\(notes)")
+        #expect(notes.contains("- [OSMates 0.3.0](https://osmates.com/beta/files/OSMates-0.3.0.dmg)"), "\(notes)")
     }
 
     @Test func aFirstReleaseLinksNoEarlierVersion() throws {
@@ -178,7 +188,7 @@ import Testing
             "\(outcome.error)")
     }
 
-    // A trial release's downloads, such as scripts/test-appcast.sh's, are file URLs.
+    // The notes name the files under whatever downloads they are given, a trial's file URLs too.
     @Test func notesTakeATrialFeedsLinks() throws {
         let (outcome, notes) = try Self.notes(
             knownIssues: Self.agentIssue, environment: ["OSMATES_DOWNLOADS": "file:///tmp/osmates-trial/"])
@@ -193,7 +203,8 @@ import Testing
 
         // Set empty, as preflight checks it first.
         let outcome = try Self.release(
-            "VERSION=9.8.7; preflight", in: folder, environment: ["OSMATES_WINDOWS_AGENT": ""])
+            "VERSION=9.8.7; preflight", in: folder,
+            environment: Self.stable.merging(["OSMATES_WINDOWS_AGENT": ""]) { $1 })
 
         #expect(outcome.status == 1 && outcome.error.contains("docs/releases/9.8.7.md is missing"), "\(outcome.error)")
     }
@@ -497,7 +508,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: folder) }
 
         let outcome = try Self.release(
-            "VERSION=9.8.7; preflight", in: folder, environment: ["OSMATES_WINDOWS_AGENT": "/tmp/agent.exe"])
+            "VERSION=9.8.7; preflight", in: folder,
+            environment: Self.stable.merging(["OSMATES_WINDOWS_AGENT": "/tmp/agent.exe"]) { $1 })
 
         #expect(outcome.status == 1 && outcome.error.contains("unset OSMATES_WINDOWS_AGENT"), "\(outcome.error)")
     }
