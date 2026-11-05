@@ -2,45 +2,49 @@ import CoreGraphics
 import XCTest
 
 // An audit fails once with every issue and the accessibility hierarchy, but for what a plain SwiftUI app shows too on
-// the same macOS build in the same window state (ADR-0047 point 16).
+// the same macOS build in the same window state (ADR-0047 point 16). A text shown in part is scrolled into view.
 extension UITestSupport {
-    // Without a handler the audit stops at its first issue.
+    // Without a handler the audit stops at its first issue; live queries of a long table take minutes, so snapshots.
     @MainActor
     static func audit(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
-        var screen = AuditScreen(
-            windows: app.windows.allElementsBoundByIndex.map(\.frame),
-            sheets: app.sheets.allElementsBoundByIndex.map(\.frame),
-            outlines: app.outlines.allElementsBoundByIndex.map(\.frame),
-            titles: app.windows.allElementsBoundByIndex.map { (frame: $0.frame, title: $0.title) },
-            detailTexts: app.splitGroups.allElementsBoundByIndex.flatMap { split in
-                split.children(matching: .group).allElementsBoundByIndex.compactMap { group in
-                    let children = group.children(matching: .any)
-                    guard children.count == 1, children.element(boundBy: 0).elementType == .staticText else {
-                        return nil
-                    }
-                    return children.element(boundBy: 0).frame
-                }
-            })
-        var issues: [AuditIssue] = []
-        try app.performAccessibilityAudit { issue in
-            issues.append(AuditIssue(issue))
-            return true
+        var findings = AuditFindings()
+        var columns: [CGRect] = []
+        for pass in 0..<AuditFindings.passes {
+            var screen = AuditScreen(AuditNode(try app.snapshot()))
+            var issues: [AuditIssue] = []
+            try app.performAccessibilityAudit(for: pass == 0 ? .all : .contrast) { issue in
+                issues.append(AuditIssue(issue))
+                return true
+            }
+            // A scroll moves no column, and only the first pass asks for descriptions.
+            if pass == 0 {
+                columns = issues.compactMap(\.element).filter { screen.isColumn($0) }.map(\.frame)
+            }
+            screen.columns = columns
+            findings.add(issues, on: screen)
+            guard pass + 1 < AuditFindings.passes, let scroll = findings.nextScroll(on: screen) else { break }
+            Self.scroll(app, scroll)
         }
-        let columns = issues.compactMap(\.element).filter { screen.isColumn($0) }.map(\.frame)
-        screen.columns = columns
-        let signatures = systemSignatures
-        let left = issues.filter { issue in
-            guard let element = issue.element else { return true }
-            return !signatures.contains { $0(issue, element, screen) }
-        }
-        if !left.isEmpty {
+        let failures = findings.failures
+        if !failures.isEmpty {
             XCTContext.runActivity(named: "Accessibility hierarchy") { activity in
                 let hierarchy = XCTAttachment(string: app.debugDescription)
                 hierarchy.lifetime = .keepAlways
                 activity.add(hierarchy)
             }
         }
-        XCTAssertTrue(left.isEmpty, left.map(screen.describe).joined(separator: "\n"), file: file, line: line)
+        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"), file: file, line: line)
+    }
+
+    // At a point of the scroll view, offset from a window, since an audited element is not looked up again.
+    @MainActor
+    private static func scroll(_ app: XCUIApplication, _ scroll: AuditScroll) {
+        let anchor = app.windows.firstMatch
+        guard anchor.exists else { return }
+        let origin = anchor.frame.origin
+        anchor.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: scroll.point.x - origin.x, dy: scroll.point.y - origin.y))
+            .scroll(byDeltaX: 0, deltaY: scroll.deltaY)
     }
 
     typealias AuditSignature = (AuditIssue, AuditedElement, AuditScreen) -> Bool
@@ -104,51 +108,245 @@ extension UITestSupport {
         var summary: String
         // Nil once the element is gone, and then never dropped.
         var element: AuditedElement?
-
-        @MainActor
-        init(_ issue: XCUIAccessibilityAuditIssue) {
-            type = issue.auditType
-            summary = issue.compactDescription
-            element = issue.element.flatMap { $0.exists ? AuditedElement($0) : nil }
-        }
     }
 
     struct AuditedElement {
         var type: XCUIElement.ElementType
-        var identifier: String
-        var label: String
-        var value: String
+        var identifier = ""
+        var label = ""
+        var value = ""
         var frame: CGRect
         var holdsOnlyAStaticText = false
         var holdsOnlyASearchField = false
 
         var isUnnamedGroup: Bool { type == .group && identifier.isEmpty && label.isEmpty }
 
-        @MainActor
-        init(_ element: XCUIElement) {
-            type = element.elementType
-            identifier = element.identifier
-            label = element.label
-            value = element.value as? String ?? ""
-            frame = element.frame
-            if isUnnamedGroup {
-                let children = element.children(matching: .any)
-                let only = children.count == 1 ? children.element(boundBy: 0).elementType : nil
-                holdsOnlyAStaticText = only == .staticText
-                holdsOnlyASearchField = only == .searchField
+        var key: ElementKey {
+            ElementKey(type: type, identifier: identifier, label: label, value: value, frame: frame)
+        }
+    }
+
+    // An element across an audit's passes: a scroll moves it up or down and changes nothing else of it.
+    struct ElementKey: Hashable {
+        var type: XCUIElement.ElementType
+        var identifier: String
+        var label: String
+        var value: String
+        var minX: CGFloat
+        var width: CGFloat
+        var height: CGFloat
+
+        init(type: XCUIElement.ElementType, identifier: String, label: String, value: String, frame: CGRect) {
+            self.type = type
+            self.identifier = identifier
+            self.label = label
+            self.value = value
+            minX = frame.minX
+            width = frame.width
+            height = frame.height
+        }
+    }
+
+    struct AuditNode {
+        var type: XCUIElement.ElementType
+        var identifier = ""
+        var label = ""
+        var value = ""
+        var title = ""
+        var frame: CGRect
+        var children: [AuditNode] = []
+
+        var key: ElementKey {
+            ElementKey(type: type, identifier: identifier, label: label, value: value, frame: frame)
+        }
+    }
+
+    struct AuditScroll {
+        var point: CGPoint
+        var deltaY: CGFloat
+    }
+
+    // What an audit's passes found: the issues to report, and the contrast of each text its window did not show whole.
+    struct AuditFindings {
+        static let passes = 8
+        private var reported: [String] = []
+        private var reportedIssues: Set<IssueKey> = []
+        private var hidden: [(key: ElementKey, description: String)] = []
+        // Every element a pass showed whole, whose contrast that pass measured.
+        private var shown: Set<ElementKey> = []
+        // A text that its scroll did not move, or that no scroll can show whole.
+        private var stuck: Set<ElementKey> = []
+        private var target: (key: ElementKey, minY: CGFloat)?
+
+        private struct IssueKey: Hashable {
+            var type: UInt64
+            var summary: String
+            var element: ElementKey?
+        }
+
+        var failures: [String] {
+            reported
+                + hidden.filter { !shown.contains($0.key) }.map { "\($0.description), and no scroll showed it whole" }
+        }
+
+        mutating func add(_ issues: [AuditIssue], on screen: AuditScreen) {
+            shown.formUnion(screen.shownElements)
+            let signatures = UITestSupport.systemSignatures
+            for issue in issues {
+                if let element = issue.element {
+                    if signatures.contains(where: { $0(issue, element, screen) }) {
+                        continue
+                    }
+                    if issue.type == .contrast, screen.isDimmed(element) {
+                        continue
+                    }
+                    if issue.type == .contrast, screen.isOutOfView(element) {
+                        if !hidden.contains(where: { $0.key == element.key }) {
+                            hidden.append((element.key, screen.describe(issue)))
+                        }
+                        continue
+                    }
+                }
+                let key = IssueKey(type: issue.type.rawValue, summary: issue.summary, element: issue.element?.key)
+                if reportedIssues.insert(key).inserted {
+                    reported.append(screen.describe(issue))
+                }
             }
+        }
+
+        mutating func nextScroll(on screen: AuditScreen) -> AuditScroll? {
+            for text in hidden where !shown.contains(text.key) && !stuck.contains(text.key) {
+                guard let next = screen.scroll(showing: text.key),
+                    text.key != target?.key || next.minY != target?.minY
+                else {
+                    stuck.insert(text.key)
+                    continue
+                }
+                target = (text.key, next.minY)
+                return next.scroll
+            }
+            return nil
         }
     }
 
     // The frames read before the audit, and the sidebar columns among its issues.
     struct AuditScreen {
-        var windows: [CGRect]
-        var sheets: [CGRect]
-        var outlines: [CGRect]
-        var titles: [(frame: CGRect, title: String)]
+        var windows: [CGRect] = []
+        var sheets: [CGRect] = []
+        var outlines: [CGRect] = []
+        var titles: [(frame: CGRect, title: String)] = []
         // The only text of a split view's detail column, as ContentUnavailableView with a title alone shows it.
-        var detailTexts: [CGRect]
+        var detailTexts: [CGRect] = []
         var columns: [CGRect] = []
+        private var placements: [Placement] = []
+
+        // Where an element is drawn: what clips it, and what draws over it.
+        private struct Placement {
+            var key: ElementKey
+            var frame: CGRect
+            var window: CGRect?
+            var clip: CGRect?
+            // The toolbar of its window, for content under it; nil for the toolbar's own items.
+            var toolbar: CGRect?
+            // In a window or a sheet that shows a sheet of its own, outside that sheet: the system dims it.
+            var isBehindASheet = false
+
+            // Its window, within its scroll view and below the toolbar.
+            var visible: CGRect? {
+                guard let window else { return nil }
+                var area = clip.map { $0.intersection(window) } ?? window
+                if let toolbar, toolbar.intersects(area) {
+                    let top = max(area.minY, toolbar.maxY)
+                    area = CGRect(x: area.minX, y: top, width: area.width, height: max(0, area.maxY - top))
+                }
+                return area
+            }
+
+            var isShown: Bool {
+                !isBehindASheet && visible.map { $0.contains(frame) } != false
+            }
+        }
+
+        init(_ app: AuditNode) {
+            visit(app, as: Placement(key: app.key, frame: app.frame))
+        }
+
+        private mutating func visit(_ node: AuditNode, as placement: Placement) {
+            var inner = placement
+            switch node.type {
+            case .window:
+                windows.append(node.frame)
+                titles.append((node.frame, node.title))
+                inner.window = node.frame
+                inner.toolbar = node.children.first { $0.type == .toolbar }?.frame
+                inner.clip = nil
+            // A sheet is drawn above its window's toolbar and content.
+            case .sheet:
+                sheets.append(node.frame)
+                inner.window = node.frame
+                inner.toolbar = nil
+                inner.clip = nil
+                inner.isBehindASheet = false
+            case .outline:
+                outlines.append(node.frame)
+            case .scrollView:
+                inner.clip = node.frame
+            case .splitGroup:
+                for group in node.children where group.type == .group && group.children.count == 1 {
+                    if group.children[0].type == .staticText {
+                        detailTexts.append(group.children[0].frame)
+                    }
+                }
+            default:
+                break
+            }
+            placements.append(placement)
+            let showsASheet = [.window, .sheet].contains(node.type) && node.children.contains { $0.type == .sheet }
+            for child in node.children {
+                var next = inner
+                next.key = child.key
+                next.frame = child.frame
+                if child.type == .toolbar {
+                    next.toolbar = nil
+                }
+                if showsASheet, child.type != .sheet {
+                    next.isBehindASheet = true
+                }
+                visit(child, as: next)
+            }
+        }
+
+        private func placement(of element: AuditedElement) -> Placement? {
+            placements.first { $0.key.type == element.type && $0.frame == element.frame }
+        }
+
+        // The system dims a window or a sheet under a sheet of its own.
+        func isDimmed(_ element: AuditedElement) -> Bool {
+            placement(of: element)?.isBehindASheet == true
+        }
+
+        // Out of view or under the toolbar's material: the audit measured what the system drew there.
+        func isOutOfView(_ element: AuditedElement) -> Bool {
+            guard let area = placement(of: element)?.visible else { return false }
+            return !area.contains(element.frame)
+        }
+
+        var shownElements: Set<ElementKey> {
+            Set(placements.filter(\.isShown).map(\.key))
+        }
+
+        // The scroll that brings a text to the middle of what its scroll view shows; nil when it cannot show it whole.
+        func scroll(showing key: ElementKey) -> (scroll: AuditScroll, minY: CGFloat)? {
+            guard let placement = placements.first(where: { $0.key == key && $0.clip != nil }),
+                !placement.isBehindASheet, let area = placement.visible, placement.frame.height < area.height - 16
+            else { return nil }
+            let frame = placement.frame
+            // Inside the area, next to the text, so that the event goes to the text's scroll view.
+            let point = CGPoint(
+                x: min(max(frame.midX, area.minX + 8), area.maxX - 8),
+                y: frame.midY > area.midY ? area.maxY - 8 : area.minY + 8)
+            return (AuditScroll(point: point, deltaY: area.midY - frame.midY), frame.minY)
+        }
 
         func isColumn(_ frame: CGRect, of window: CGRect) -> Bool {
             frame.minX == window.minX && frame.minY == window.minY && frame.height == window.height
@@ -179,5 +377,38 @@ extension UITestSupport {
                 + "'\(element.label)', frame \(frame)\(windows.contains(frame) ? " (its window)" : "")"
                 + (sheets.contains(frame) ? " (its sheet)" : "")
         }
+    }
+}
+
+extension UITestSupport.AuditIssue {
+    @MainActor
+    init(_ issue: XCUIAccessibilityAuditIssue) {
+        self.init(
+            type: issue.auditType, summary: issue.compactDescription,
+            element: issue.element.flatMap { try? $0.snapshot() }.map(UITestSupport.AuditedElement.init))
+    }
+}
+
+extension UITestSupport.AuditedElement {
+    @MainActor
+    init(_ element: any XCUIElementSnapshot) {
+        self.init(
+            type: element.elementType, identifier: element.identifier, label: element.label,
+            value: element.value as? String ?? "", frame: element.frame)
+        if isUnnamedGroup {
+            let only = element.children.count == 1 ? element.children[0].elementType : nil
+            holdsOnlyAStaticText = only == .staticText
+            holdsOnlyASearchField = only == .searchField
+        }
+    }
+}
+
+extension UITestSupport.AuditNode {
+    @MainActor
+    init(_ snapshot: any XCUIElementSnapshot) {
+        self.init(
+            type: snapshot.elementType, identifier: snapshot.identifier, label: snapshot.label,
+            value: snapshot.value as? String ?? "", title: snapshot.title, frame: snapshot.frame,
+            children: snapshot.children.map { Self($0) })
     }
 }
