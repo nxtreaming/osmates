@@ -85,7 +85,12 @@ at the machine's next start; the test fails while a machine with shares runs. `I
 with ssh: allow Local Network once for the app macOS names, the terminal that runs `make integration` or OSMates
 ([ADR-0056](docs/adr/0056-ssh.md)). They leave `~/.ssh` alone, and reach machines through a configuration of their own
 that includes OSMates'. `IntegrationTests.PortForwards` and the Windows suite's `forwards` step listen on the Mac's
-loopback at ports 18000 to 18010 and 15300 to 15302, and fail when another program holds them. `forwardsThroughMCP`
+loopback at ports 18000 to 18010 and 15300 to 15302, and fail when another program holds them.
+`IntegrationTests.HostLoopback` and the Windows suite's `host-loopback` step bind UDP and TCP on the Mac's loopback, the
+machine network's `.1`, its LAN address and the wildcard at 11 ports from a random base between 20000 and 40000. The
+Linux guest sends raw frames to them as root; the Windows step connects with `TcpClient`. Only the test process judges
+what arrived
+([ADR-0153](docs/adr/0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)). `forwardsThroughMCP`
 answers OSMates' question in the sheet when the terminal is trusted for Accessibility; otherwise it records a known
 issue, the person's check, and adds the forwards from the command line. `OSMATES_MACOS_MACHINE=<machine>` adds
 `IntegrationTests.MacOSForwards`, which forwards ports 12222 and 15310/udp to a macOS machine with Remote Login, and
