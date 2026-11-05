@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesPresentation
 import QuickLook
@@ -13,6 +14,7 @@ struct SnapshotsWindow: View {
     let machine: VirtualMachineID
     @Environment(\.daemon) private var daemon
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
     @State private var model: SnapshotsModel?
 
     var body: some View {
@@ -26,6 +28,13 @@ struct SnapshotsWindow: View {
             }
         }
         .frame(minWidth: 520, minHeight: 360)
+        // Otherwise SwiftUI hands its link to the library window, which comes forward instead.
+        .handlesExternalEvents(preferring: [link], allowing: [link])
+        .onOpenURL { url in
+            if AppLink(url) == AppLink(machine: machine, destination: .snapshots) {
+                openWindow(id: Self.id, value: machine)
+            }
+        }
         .task(id: machine) {
             guard let daemon else { return }
             let model = SnapshotsModel(machine: machine, service: daemon.service, jobs: daemon.jobs)
@@ -38,6 +47,10 @@ struct SnapshotsWindow: View {
                 }
             }
         }
+    }
+
+    private var link: String {
+        AppLink(machine: machine, destination: .snapshots).url.absoluteString
     }
 }
 

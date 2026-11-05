@@ -375,9 +375,10 @@ struct OSMatesApp: App {
                     }
                     // osmates://approval/<id> brings that question forward in this window, osmates://mac/<id>/
                     // approval/<id> a paired Mac's, osmates://update the update's sheet, osmates://machine/<id>/…
-                    // opens that machine's window and a file opens the creator; LibraryView takes them all.
+                    // opens that machine's window and a file opens the creator; LibraryView takes them all but the
+                    // link of a machine's window that is open, which that window prefers (ADR-0079 point 5).
                     .handlesExternalEvents(
-                        preferring: [AppLink.scheme, Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
+                        preferring: [Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
         }
         .defaultSize(width: 1040, height: 700)
