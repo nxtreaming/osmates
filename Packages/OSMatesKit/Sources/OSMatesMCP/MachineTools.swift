@@ -781,9 +781,15 @@ extension VirtualMachineToolbox {
         } else if status.run == .direct {
             let neighbors: HostText =
                 status.sharedNetwork.map { ", and it reaches the other machines on \(host: $0) directly" } ?? ""
-            lines.append(
-                "Outside the filter OSMates sees none of its traffic\(neighbors); macOS's kernel drops 127.0.0.0/8 "
-                    + "from it, but not ::1.")
+            lines.append("Outside the filter OSMates sees none of its traffic\(neighbors).")
+        }
+        // What it reaches of the Mac now, then after a restart when that differs (ADR-0153 point 11).
+        let reach = status.macReachLines
+        if let now = reach.now {
+            lines.append("\(host: now.sentence)")
+            if let next = reach.atNextStart { lines.append("After a restart: \(host: next.sentence)") }
+        } else if let next = reach.atNextStart {
+            lines.append("When it starts: \(host: next.sentence)")
         }
         return lines
     }

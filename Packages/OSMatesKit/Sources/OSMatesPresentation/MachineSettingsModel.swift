@@ -356,9 +356,12 @@ public final class MachineSettingsModel {
 
     // MARK: - Network access (ADR-0086)
 
-    // The running machine's from its worker, else the configuration's.
+    // The running machine's from its worker, else the configuration's, whose engine says the path its next start takes.
     public var egress: EgressStatus {
-        info?.egress ?? EgressStatus(policy: configuration?.egressPolicy ?? .open)
+        info?.egress
+            ?? EgressStatus(
+                policy: configuration?.egressPolicy ?? .open,
+                pathFollowsPolicy: configuration?.engine == .virtualization)
     }
 
     // A Virtualization.framework machine that runs on the direct path: an allowlist takes its network off until
@@ -388,7 +391,30 @@ public final class MachineSettingsModel {
                             "With Allowed Destinations Only, every packet of \(name) goes through OSMates. \(relayCost)"
                     ))
         }
+        // What it reaches of this Mac, by the run's path rather than the policy alone (ADR-0153 point 11).
+        let reach = egress.macReachLines
+        if isRunning, let now = reach.now {
+            lines.append(Self.sentence(now))
+            if let next = reach.atNextStart {
+                lines.append(String(localized: "After a restart: \(Self.sentence(next))"))
+            }
+        } else if !isRunning {
+            lines.append(String(localized: "When it starts: \(Self.sentence(egress.macReach(atNextStart: true)))"))
+        }
         return lines
+    }
+
+    static func sentence(_ reach: MacReach) -> String {
+        switch reach {
+        case .allButLoopback: String(localized: "It reaches this Mac’s services at every address but loopback.")
+        case .onlyHostRules: String(localized: "It reaches this Mac only through its host rules, never its loopback.")
+        case .none: String(localized: "It reaches none of this Mac’s services.")
+        case .kernel:
+            String(
+                localized:
+                    "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections."
+            )
+        }
     }
 
     // What the relay costs a Virtualization.framework machine, measured with the filter (ADR-0086 decision 6).

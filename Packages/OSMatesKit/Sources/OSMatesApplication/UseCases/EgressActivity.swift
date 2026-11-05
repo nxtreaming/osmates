@@ -22,7 +22,7 @@ public struct EgressActivity: Sendable {
     public init() {}
 
     // The records numbered in order, kept, and split: the refusals that become events now, and what the log takes.
-    // A run in allowlist or blocked on the filtered path logs every record; any other logs its policy records only.
+    // Loopback refusals are logged in every mode (ADR-0153 point 12).
     public mutating func take(_ records: [EgressRecord], at now: Date, logsTraffic: Bool)
         -> (events: [EgressBlock], logged: [EgressRecord])
     {
@@ -33,7 +33,7 @@ public struct EgressActivity: Sendable {
             seq += 1
             record.seq = seq
             recent.append(record)
-            if record.type == .policy || logsTraffic {
+            if record.type == .policy || logsTraffic || (record.decision == .refused && record.reason == .loopback) {
                 logged.append(record)
             }
             guard record.decision == .refused, let reason = record.reason else { continue }

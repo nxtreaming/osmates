@@ -350,4 +350,22 @@ import Testing
         #expect(control.appliedEgress == [.blocked])
         #expect(try await library.machine(named: "dev").egress == .blocked)
     }
+
+    // A stopped machine's status names the path its next start takes, which `vm info` and the pane read (ADR-0153).
+    @Test func aStoppedMachineSaysWhichPathItTakes() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await machine(supervisor)
+        let info = try await supervisor.info(of: "dev", includingSpace: false)
+        #expect(info.egress?.pathFollowsPolicy == true, "a Linux machine on Virtualization.framework")
+        #expect(info.egress?.macReach(atNextStart: true) == .kernel)
+        try await store.update(
+            MachineConfiguration(
+                name: "win", operatingSystem: .windows, cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+                network: .nat(macAddress: .randomLocallyAdministered()), display: DisplaySpec(width: 1600, height: 900),
+                account: GuestAccount(user: "dat")))
+        let engine = try await supervisor.info(of: "win", includingSpace: false)
+        #expect(engine.egress?.policy == .open)
+        #expect(engine.egress?.pathFollowsPolicy == false, "a Windows machine on OSMates' engine")
+        #expect(engine.egress?.macReach(atNextStart: true) == .allButLoopback, "filtered on every start")
+    }
 }
