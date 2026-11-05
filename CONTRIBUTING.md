@@ -427,6 +427,23 @@ async code on the main actor with it off hangs XCTest until the 20-minute allowa
 a precondition with `UITestSupport.require`, which throws, and an async test turns continueAfterFailure on first.
 `XCUIApplication.open(_:)` launches the app again, so a test hands a running app a file or a link with
 `UITestSupport.open(_:)`, which fails when macOS does not hand it over.
+A test that changes a default other tests or you read, such as `QuitChoice`, `WelcomeShown` or a Debug `osmatesd`'s
+`TestRoomToRun`, calls `restoresDefault(_:_:)` before it changes it, which registers a teardown block that writes the
+old value back, or deletes the key, after a failure too; never a `defer`, which a failure that stops the test passes
+over. Teardown blocks run last in, first out, before `tearDown`, so a clean-up that writes such a default, as
+registering `osmatesd` writes `RegisteredDaemonBuild`, is a block registered after the restore. Every test restores
+`SettingsPane`, which a click on a Settings pane saves. A Debug override an earlier test left (`TestRoomToRun`, the
+worker's `TestVolumeReserve` and `TestHostSleep`) is removed before the next test starts, which records whose it was. A
+native Open or Save panel goes through `UITestSupport.choose(_:in:)` or `save(as:in:)`: Go to Folder takes the path
+pasted, since an input method such as Telex turns a typed `/Us` into `/Ú`, and each step waits for the panel before the
+next. A menu item is found under the menu the test opened, never across the app, where the Machine menu, the status
+item's menu and a window's menus share titles. `UITestSupport.audit(_:window:)` with a window audits that window, its
+sheets and what no window holds; a window behind it is audited by its own test in front. `AgentActivityUITests` measures
+the Activity table over a Debug fixture trail of 10,000 calls in a folder of its own (`-TestActivityTrail`), never your
+trail, and times each change by the app's own journal (`-TestActivityJournal`), from the click or key to the main thread
+free after showing it. `LibraryUITests` audits the empty library with `-TestEmptyLibrary`, which lists none of your
+machines. A machine window test writes the worker's toolbar configurations back in `tearDown`, once the worker ended. A
+drag into the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
 Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
 the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
 it.

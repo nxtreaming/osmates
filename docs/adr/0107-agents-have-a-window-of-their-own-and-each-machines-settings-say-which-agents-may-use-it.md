@@ -31,6 +31,13 @@
   Settings has no License tab.
   Point 3 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): a
   client's inspector sets its profile.
+  Roadmap FX-133 amends point 7 in place (2026-11-05): rows that replace the shown ones, after a filter, a sort, a
+  range or a reload, make the table again instead of removing rows one by one, which held the main thread for minutes
+  with a few thousand rows; the tail changes the table at most every half second, with what came meanwhile, and rows
+  read before the ones shown are dropped. Evidence: `ActivityModelTests`
+  (`rowsThatReplaceTheShownOnesMakeTheTableAgain`, `theTailChangesTheTableOncePerInterval`,
+  `aPageLoadedWhileTheTailWaitsStays`, `filtersTenThousandRowsWithinASecond`) and
+  `AgentActivityUITests.testTenThousandRowsChangeWithoutHoldingTheApp`.
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,
@@ -173,7 +180,12 @@ What the trail and recordings cost:
      forward page after the trail's end waits up to 25 seconds for what comes. A hidden, minimized or wholly covered
      window stops it (`NSWindow.occlusionState`), and it reads on from the trail's end it reached when the window
      shows again. Its rows count apart from the range's; 100,000 of them load the range again. A page that fails
-     reloads, a reload that fails is tried again, and the footer says why meanwhile.
+     reloads, a reload that fails is tried again, and the footer says why meanwhile. Within half a second of the
+     tail's last change, what comes waits and shows with the next. Rows read before the ones shown, as the tail's
+     after a page loaded while it waited, are dropped.
+   - The table is made again for rows that replace the shown ones: a filter, a sort, a range or a reload. A page and
+     the tail add to the table shown. The columns keep the widths and order the person gave them; Time, whose rows
+     load the older pages as they show, cannot be hidden.
 
 8. **The trail's pages.** A cursor holds the byte its next read starts from, so a page seeks instead of reading its
    file again, and `osmatesd` lists the trail's files by name without opening them (`AuditStore.fileNames()`; its read

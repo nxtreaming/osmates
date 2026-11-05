@@ -82,11 +82,16 @@
   Roadmap FX-133 amends point 16 in place (2026-11-05, after the full run on main `f8bb158a`): continueAfterFailure
   is off only for a sync test's body, a machine window test first ends a spec file's machine and worker an earlier
   test left, and an audit scrolls a text the window does not show whole into view before it measures its contrast.
-  The app draws a form's values, descriptions and footers in the text color.
+  The app draws a form's values, descriptions and footers in the text color. After the re-run of the failed and
+  skipped classes (2026-11-05 18:12), a test restores a default it changes from a teardown block registered first,
+  the next test removes a Debug override one left, a file panel takes a pasted path, a menu item is found under the
+  menu opened, an audit given a window leaves the windows behind it, a machine window test writes the worker's toolbar
+  configurations back once the worker ended, and a drag into the app fails when no view of it took the file.
 - Date: 2026-10-12
 - Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
   skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the
-  re-run of the failed and skipped classes is FX-133's check, with `AccessibilityAuditTests`. `MachineTemplateTests`,
+  re-run of the failed and skipped classes on the branch (122 passed, 98 failed, 8 skipped, one leaked
+  `TestRoomToRun` behind 20 of the failures); the next re-run is FX-133's check, with `AccessibilityAuditTests`. `MachineTemplateTests`,
   `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
   `VirtualMachineRunnerTests`, `LibraryModelTests`, `MachineCreatorModelTests`, `CreationProgressTests`,
@@ -374,6 +379,26 @@ The Human Interface Guidelines ask for:
       running copy, as Open With does, and fails when macOS does not hand it over within 30 seconds. macOS 27 reads
       a window's title and subtitle as one, "name – No Network", and puts a Settings sidebar's pane name in its
       cell's text.
+    - A test that changes a default other tests or the person read, such as `QuitChoice` or a Debug `osmatesd`'s
+      `TestRoomToRun`, registers a teardown block that writes the old value back, or deletes the key, before it
+      changes it. A failure that stops a sync test passes over a `defer`. Teardown blocks run last in, first out and
+      before `tearDown`, so a clean-up that writes such a default is a block registered after the restore. Every test
+      restores the Settings pane a click saves. A Debug override an earlier test left goes before the next test
+      starts, which records an issue naming it, so one leak fails one test, not the 20 after it.
+    - A native Open or Save panel takes its path through Go to Folder, pasted: an input method such as Telex turns a
+      typed "/Us" into "/Ú". Each step waits for the panel, and the panel's default button ends it. A menu item is
+      found under the menu the test opened, since the Machine menu, the status item's menu and a window's menus
+      share titles.
+    - An audit given a window leaves the windows behind it, which their own tests audit in front, and keeps its
+      sheets and what no window holds, as menus. A window's title or subtitle read on its own is its title. A
+      contrast failure attaches what the screen showed at its frame.
+    - A machine window test saves the worker's toolbar configurations before its machine starts and writes them back
+      in `tearDown`, once the worker ended: a teardown block runs before `tearDown`, while the worker could still
+      save over them. A drag from Finder into the app fails at the drag when no view of the app took the file within
+      5 seconds, which a Debug app logs (`TestDropLog`).
+    - Debug fixtures stand in for what a test must not change of the person's: `TestEmptyLibrary` lists no machine in
+      the library window, and `TestActivityTrail` reads a trail of its own, whose journal times each Activity change
+      by the app's clock, from the click or key to the main thread free after showing it.
     - The plan turns test timeouts on, 20 minutes a test and 2 hours an install, and a command a test runs ends after
       10 minutes.
     - The unit plan stays the scheme's default. CI compiles the UI tests with `make build-tests` and does not run
