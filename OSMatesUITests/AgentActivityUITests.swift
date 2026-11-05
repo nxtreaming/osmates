@@ -3,12 +3,11 @@ import XCTest
 
 // Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, the trail
 // verified, and an idle open section that costs osmatesd nothing (ADR-0107 points 7 and 9).
-final class AgentActivityUITests: XCTestCase {
+final class AgentActivityUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -69,12 +68,13 @@ final class AgentActivityUITests: XCTestCase {
         XCTAssertTrue(otherRow.waitForNonExistence(timeout: 5), "the other machine's call goes")
         XCTAssertTrue(row.exists, "the machine's own call stays")
 
-        let person = table.cells.containing(UITestSupport.texts("==", "You, on the command line")).firstMatch
-        XCTAssertTrue(person.waitForExistence(timeout: 10), "vm start, which the person typed")
+        // The runner started the CLI, which names it; a person's own shell reads "You, on the command line".
+        let command = table.cells.containing(UITestSupport.texts("ENDSWITH", ", on the command line")).firstMatch
+        XCTAssertTrue(command.waitForExistence(timeout: 10), "vm start, from the command line")
         let from = window.menuButtons["agents.activity.from"]
         from.click()
         from.menuItems["Agents"].click()
-        XCTAssertTrue(person.waitForNonExistence(timeout: 5), "the person's call goes")
+        XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the command line's call goes")
         XCTAssertTrue(row.exists, "the agent's call stays")
         let search = window.searchFields.firstMatch
         search.click()

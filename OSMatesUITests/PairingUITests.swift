@@ -1,7 +1,7 @@
 import XCTest
 
 // A Debug helper dials with a second identity, so the app pairs this Mac with itself (ADR-0151 point 4).
-final class PairingUITests: XCTestCase {
+final class PairingUITests: UITestCase {
     private static let helperDomain = "com.osmates.OSMates.Remote"
     private static let testIdentity = "OSMates device (UI test)"
     private static let testName = "OSMates UI test"
@@ -9,7 +9,6 @@ final class PairingUITests: XCTestCase {
     private var turnedNetworkOn = false
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let status = try UITestSupport.osmates("remote", "status")
         try XCTSkipIf(status.contains("This Network is on"), "This Network is on")
         let listed = try UITestSupport.osmates("remote", "devices", "--json")

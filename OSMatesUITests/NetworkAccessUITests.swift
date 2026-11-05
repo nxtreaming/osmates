@@ -3,12 +3,11 @@ import XCTest
 
 // SF-05's Network Access section, alert and footers in a machine's Settings window, checked against `osmates vm egress
 // --json` (ADR-0086). Run by `make uitest`.
-final class NetworkAccessUITests: XCTestCase {
+final class NetworkAccessUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -32,9 +31,9 @@ final class NetworkAccessUITests: XCTestCase {
         row.click()
         app.menuBars.menuBarItems["Machine"].click()
         app.menuItems["Machine Settings…"].click()
-        let window = app.windows.containing(.any, identifier: "settings.processors").firstMatch
+        let window = UITestSupport.machineSettingsWindow(in: app)
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        window.outlines.cells["Network"].click()
+        window.pane("Network").click()
         XCTAssertTrue(window.radioButtons["Allowed Destinations Only"].waitForExistence(timeout: 10))
         return (name, window)
     }

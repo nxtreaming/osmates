@@ -6,7 +6,7 @@ import XCTest
 // Help > Collect Diagnostics… and `osmates diagnostics` make the same archive (ADR-0100 points 1 and 14). In Debug
 // builds both read their report folders from OSMATES_TEST_DIAGNOSTIC_REPORTS, here the anonymized reports of macOS
 // 27.0.1, the panic of 2026-10-26 among them.
-final class DiagnosticsUITests: XCTestCase {
+final class DiagnosticsUITests: UITestCase {
     static let variable = "OSMATES_TEST_DIAGNOSTIC_REPORTS"
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics")
@@ -17,7 +17,6 @@ final class DiagnosticsUITests: XCTestCase {
     private var reports: URL { folder.appending(path: "reports") }
 
     override func setUp() async throws {
-        continueAfterFailure = false
         folder = FileManager.default.temporaryDirectory.appending(path: "diagnostics-ui-\(UUID().uuidString)")
         try Self.copyFixtures(to: folder.appending(path: "reports"))
         let reports = reports.path
@@ -103,7 +102,8 @@ final class DiagnosticsUITests: XCTestCase {
         app.typeKey("a", modifierFlags: .command)
         app.typeText("diagnostics.zip\n")
         if replacing {
-            let replace = app.buttons["Replace"]
+            // The save panel's own sheet: an unscoped query also finds the Touch Bar's copy.
+            let replace = app.sheets.buttons["Replace"].firstMatch
             XCTAssertTrue(replace.waitForExistence(timeout: 5))
             replace.click()
         }
@@ -196,6 +196,8 @@ final class DiagnosticsUITests: XCTestCase {
     @MainActor
     func testSheetPassesTheAccessibilityAudit() throws {
         openSheet()
+        try UITestSupport.audit(app)
+        UITestSupport.reveal(element("diagnostics.never"), in: app.sheets.firstMatch)
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }

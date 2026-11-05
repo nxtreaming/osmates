@@ -5,12 +5,11 @@ import XCTest
 
 // Permissions: allowed ahead, edited and revoked with one editor and one request, what a creator may do shown, and a
 // question answered from its row (ADR-0107 points 3 to 5).
-final class AgentPermissionsUITests: XCTestCase {
+final class AgentPermissionsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -53,7 +52,8 @@ final class AgentPermissionsUITests: XCTestCase {
         window.buttons["agents.permissions.allow"].click()
         var sheet = editor()
         sheet.buttons["grant.chooseProgram"].click()
-        let panel = app.sheets.element(boundBy: 1)
+        // The editor runs the Open panel as its own window, not as a second sheet.
+        let panel = app.dialogs["open-panel"]
         XCTAssertTrue(panel.waitForExistence(timeout: 10))
         panel.typeKey("g", modifierFlags: [.command, .shift])
         panel.typeText(UITestSupport.runner + "\r")

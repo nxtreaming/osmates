@@ -5,7 +5,7 @@ import XCTest
 // holds the outbox and puts the switches in a defaults suite named for the folder, so no test touches the person's
 // Reports folder or switches (ADR-0126). The crash reports are planted.ips written at run time, one dated a day ago and one an
 // hour ahead, at the version of this test bundle, which shares MARKETING_VERSION with the app.
-final class ReportsUITests: XCTestCase {
+final class ReportsUITests: UITestCase {
     static let template = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Reports/planted.ips")
     static let domain = "com.osmates.OSMates"
@@ -22,7 +22,6 @@ final class ReportsUITests: XCTestCase {
     private var suite: String { "com.osmates.tests.\(folder.lastPathComponent)" }
 
     override func setUp() async throws {
-        continueAfterFailure = false
         try XCTSkipIf(
             CFPreferencesAppValueIsForced("AllowsReports" as CFString, Self.domain as CFString),
             "A configuration profile sets AllowsReports on this Mac.")
@@ -72,14 +71,12 @@ final class ReportsUITests: XCTestCase {
     private func launch(accepts: String = "crash,hang,usage") {
         app = UITestSupport.application()
         app.launchEnvironment["OSMATES_TEST_DIAGNOSTIC_REPORTS"] = folder.appending(path: "diagnostics").path
+        // The argument domain's pane wins over the one a click stores, so Settings opens at Privacy and stays there.
         app.launchArguments += [
-            "-TestReportsFolder", folder.path, "-TestReportsAccepts", accepts, "-SettingsPane", "general",
+            "-TestReportsFolder", folder.path, "-TestReportsAccepts", accepts, "-SettingsPane", "privacy",
         ]
         app.launch()
         app.typeKey(",", modifierFlags: .command)
-        let privacy = app.toolbars.buttons["Privacy"]
-        XCTAssertTrue(privacy.waitForExistence(timeout: 10))
-        privacy.click()
         XCTAssertTrue(element("settings.reports.crash").waitForExistence(timeout: 10))
     }
 

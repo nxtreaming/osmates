@@ -1,14 +1,13 @@
 import XCTest
 
 // Runs only while Local and This Network are off, and puts back only what it changed (ADR-0150, ADR-0151).
-final class RemoteSettingsUITests: XCTestCase {
+final class RemoteSettingsUITests: UITestCase {
     private var app: XCUIApplication?
     private var tokenID: String?
     private var turnedLocalOn = false
     private var turnedNetworkOn = false
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let status = try UITestSupport.osmates("remote", "status")
         try XCTSkipIf(status.hasPrefix("Local is on"), "Local is on")
         try XCTSkipIf(status.contains("This Network is on"), "This Network is on")
@@ -75,7 +74,10 @@ final class RemoteSettingsUITests: XCTestCase {
         XCTAssertTrue(revoke.waitForExistence(timeout: 5))
         UITestSupport.reveal(revoke, in: settings)
         revoke.click()
-        app.buttons["Revoke"].firstMatch.click()
+        // In the confirmation's sheet: an unscoped query also finds the Touch Bar's copy, which takes no click.
+        let confirm = app.sheets.buttons["Revoke"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
                 !((try? UITestSupport.osmates("remote", "tokens"))?.contains(name) ?? true)
@@ -102,7 +104,8 @@ final class RemoteSettingsUITests: XCTestCase {
         toggle.click()
         let state = app.descendants(matching: .any)["settings.remote.networkState"].firstMatch
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 30) { UITestSupport.text(of: state).hasPrefix("Listening on port 7331") })
+            UITestSupport.waitUntil(timeout: 30) { UITestSupport.text(of: state).hasPrefix("Listening on port 7331") },
+            UITestSupport.text(of: state))
         let fingerprint = app.descendants(matching: .any)["settings.remote.fingerprint"].firstMatch
         XCTAssertTrue(fingerprint.waitForExistence(timeout: 10))
         XCTAssertEqual(UITestSupport.text(of: fingerprint).count, 19, "four groups of four")

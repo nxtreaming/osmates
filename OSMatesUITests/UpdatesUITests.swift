@@ -2,13 +2,9 @@ import XCTest
 
 // The `make uitest` build has no Sparkle key, so it never checks for updates (ADR-0083). With TestBetaFolder its
 // osmates.com, token and browser are a folder, so nothing reaches the keychain or the network (ADR-0154).
-final class UpdatesUITests: XCTestCase {
+final class UpdatesUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL?
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
 
     override func tearDown() async throws {
         await app?.terminate()

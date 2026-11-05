@@ -5,13 +5,12 @@ import XCTest
 // 25 minutes and macOS about 10. `OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW` name the files. The app's and the
 // workers' Downloads decisions are reset first, and each install ends with the privacy log, which must show no
 // request from osmatesd or a worker (ADR-0047).
-final class InstallUITests: XCTestCase {
+final class InstallUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
     private var started = Date.now
 
     override func setUp() async throws {
-        continueAfterFailure = false
         try XCTSkipIf(
             Self.file("OSMATES_WINDOWS_ISO") == nil && Self.macOSIPSW == nil,
             "Installs run once per item, with OSMATES_WINDOWS_ISO or OSMATES_MACOS_IPSW set.")

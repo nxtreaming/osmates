@@ -416,12 +416,11 @@ final class HeadlessQuitUITests: MachineWindowUITestCase {
 }
 
 // Settings > General chooses what a machine's Quit does.
-final class QuitSettingsUITests: XCTestCase {
+final class QuitSettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var earlierChoice: String?
 
     override func setUp() async throws {
-        continueAfterFailure = false
         earlierChoice = QuitChoiceDefaults.read()
         QuitChoiceDefaults.set(nil)
         app = await UITestSupport.launch()

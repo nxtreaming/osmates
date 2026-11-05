@@ -6,7 +6,7 @@ import XCTest
 // A file dragged from Finder onto the library, the creator or the Dock, or opened with OSMates, opens the creator of
 // its kind with that file, and nothing is made before Create (ADR-0122). Run with no machine running: the Downloads
 // reset refuses while a machine serves shares, and the Dock test needs one OSMates tile.
-final class OpenedFileUITests: XCTestCase {
+final class OpenedFileUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL!
     private var made: [String] = []
@@ -15,7 +15,6 @@ final class OpenedFileUITests: XCTestCase {
     private var started = Date.now
 
     override func setUp() async throws {
-        continueAfterFailure = false
         folder = FileManager.default.temporaryDirectory.appending(path: "opened-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         started = Date.now
@@ -63,7 +62,8 @@ final class OpenedFileUITests: XCTestCase {
 
     @MainActor
     private func waitForTheLibrary() {
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.app.buttons["toolbar.newMachine"].isEnabled })
+        let newMachine = app.buttons["toolbar.newMachine"]
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { newMachine.exists && newMachine.isEnabled })
     }
 
     // The creator's form for macOS from an IPSW file, with the file on its row and its size.
@@ -143,7 +143,7 @@ final class OpenedFileUITests: XCTestCase {
         waitForTheLibrary()
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(element("library.sidebar").waitForNonExistence(timeout: 5))
-        app.open(ipsw)
+        try UITestSupport.open(ipsw)
         expectTheMacOSForm(with: ipsw.lastPathComponent)
         XCTAssertEqual(app.windows.matching(NSPredicate(format: "title == %@", "OSMates")).count, 1)
         cancelTheCreator()
@@ -155,11 +155,11 @@ final class OpenedFileUITests: XCTestCase {
         app.launch()
         let welcome = element("welcome.sheet")
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
-        app.open(ipsw)
+        try UITestSupport.open(ipsw)
         expectTheMacOSForm(with: ipsw.lastPathComponent, timeout: 30)
         XCTAssertFalse(welcome.exists)
         // A file the form does not take waits, and its creator opens once the form goes, before the welcome.
-        app.open(try notes())
+        try UITestSupport.open(notes())
         XCTAssertTrue(element("creator.nextFile").waitForExistence(timeout: 10))
         app.buttons["Cancel"].firstMatch.click()
         let line = element("creator.openedFile")
@@ -176,13 +176,11 @@ final class OpenedFileUITests: XCTestCase {
 
     // Launch Services may ask once before it hands a quarantined file to an app; the guide says what it asked.
     @MainActor
-    func testAQuarantinedIPSWOpens() async throws {
+    func testAQuarantinedIPSWOpens() throws {
         let ipsw = try fakeIPSW()
         try UITestSupport.quarantine(ipsw)
-        let bundle = UITestSupport.products.appending(path: "OSMates.app")
 
-        _ = try await NSWorkspace.shared.open(
-            [ipsw], withApplicationAt: bundle, configuration: NSWorkspace.OpenConfiguration())
+        try UITestSupport.open(ipsw)
 
         let agent = XCUIApplication(bundleIdentifier: "com.apple.coreservices.uiagent")
         let question = agent.dialogs.firstMatch
@@ -209,7 +207,7 @@ final class OpenedFileUITests: XCTestCase {
         let tile = try XCTUnwrap(tiles.first)
         try XCTSkipUnless(tile.isHittable, "The Dock's OSMates item is hidden.")
 
-        try UITestSupport.drag(ipsw, to: tile)
+        try UITestSupport.drag(ipsw, to: tile, inTheApp: false)
 
         expectTheMacOSForm(with: ipsw.lastPathComponent)
         cancelTheCreator()
@@ -285,7 +283,7 @@ final class OpenedFileUITests: XCTestCase {
         app.launch()
         waitForTheLibrary()
 
-        app.open(iso)
+        try UITestSupport.open(iso)
 
         let info = element("creator.fileInfo")
         XCTAssertTrue(info.waitForExistence(timeout: 3), "the reading within 3 seconds of the open")
@@ -318,7 +316,7 @@ final class OpenedFileUITests: XCTestCase {
         app.launch()
         waitForTheLibrary()
 
-        app.open(iso)
+        try UITestSupport.open(iso)
         let line = element("creator.openedFile")
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertTrue(
@@ -327,7 +325,7 @@ final class OpenedFileUITests: XCTestCase {
             }, UITestSupport.text(of: line))
         XCTAssertTrue(element("creator.choice.debian-13").exists, "the first step stays")
 
-        app.open(try notes())
+        try UITestSupport.open(notes())
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) {
                 UITestSupport.text(of: line).hasPrefix("notes.txt is neither an ISO image nor an IPSW file")
@@ -359,7 +357,7 @@ final class OpenedFileUITests: XCTestCase {
         name.typeKey("a", modifierFlags: .command)
         name.typeText("typed")
 
-        app.open(ipsw)
+        try UITestSupport.open(ipsw)
         XCTAssertTrue(element("creator.nextFile").waitForExistence(timeout: 10))
         XCTAssertEqual(name.value as? String, "typed")
 

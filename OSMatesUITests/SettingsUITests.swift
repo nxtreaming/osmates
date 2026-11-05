@@ -1,12 +1,8 @@
 import XCTest
 
 // The Settings window opens at the tab it kept; a kept tab it no longer has opens General (ADR-0141).
-final class SettingsUITests: XCTestCase {
+final class SettingsUITests: UITestCase {
     private var app: XCUIApplication!
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
 
     override func tearDown() async throws {
         await app?.terminate()

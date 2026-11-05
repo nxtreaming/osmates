@@ -17,7 +17,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
     }
 
     func testControlClickIsTheSecondaryClickInMacStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         capture()
         let mark = console.count
 
@@ -30,7 +30,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
     }
 
     func testControlClickStaysCtrlClickInPCStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         try UITestSupport.osmates("vm", "set", spec.id.description, "--shortcuts", "pc")
         capture()
         let mark = console.count
@@ -46,7 +46,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
 
     // Option sends the waiting Control first, and the chord still releases.
     func testControlOptionStillReleasesInMacStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         capture()
         let mark = console.count
 
@@ -77,12 +77,12 @@ final class EnginePointerUITests: MachineWindowUITestCase {
         try await super.setUp()
         let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_WINDOWS_MACHINE"] ?? ""
         try XCTSkipIf(source.isEmpty, "OSMATES_UITEST_WINDOWS_MACHINE names a stopped Windows machine to clone")
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         clone = UITestSupport.uniqueName("uiwin")
         machineName = clone
         recorder = try UITestSupport.windowsClone(of: source, named: clone)
         worker = XCUIApplication(url: Self.workerApp)
-        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        try UITestSupport.require(window.waitForExistence(timeout: 30), "\(clone)'s window")
     }
 
     override func tearDown() async throws {

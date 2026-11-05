@@ -3,12 +3,11 @@ import OSMatesTesting
 import XCTest
 
 // The creator sheet against the build's daemon (ADR-0047).
-final class CreatorUITests: XCTestCase {
+final class CreatorUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -353,6 +352,9 @@ final class CreatorUITests: XCTestCase {
     func testTheSystemChoicesPassTheAccessibilityAudit() throws {
         openCreator()
         try UITestSupport.audit(app)
+        let sheet = app.sheets.firstMatch
+        UITestSupport.reveal(sheet.descendants(matching: .any)["creator.choice.import"], in: sheet)
+        try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }
 
@@ -360,6 +362,11 @@ final class CreatorUITests: XCTestCase {
     func testTheWindowsFormPassesTheAccessibilityAudit() throws {
         openCreator()
         choose("windows")
+        try UITestSupport.audit(app)
+        let sheet = app.sheets.firstMatch
+        let note = sheet.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "OSMates keeps the password"))
+            .firstMatch
+        UITestSupport.reveal(note, in: sheet)
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }

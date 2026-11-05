@@ -6,7 +6,7 @@ import XCTest
 // The first launch: osmatesd registered without a click, one welcome sheet, a Debian machine in one click, and a copy
 // on a disk image that registers nothing (ADR-0106). Each test puts the person's WelcomeShown back, and the build
 // `make uitest` registered.
-final class OnboardingUITests: XCTestCase {
+final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!
     private var welcomeShown: String?
     private var registeredBuild: String?
@@ -17,7 +17,6 @@ final class OnboardingUITests: XCTestCase {
     private static let defaults = UITestSupport.defaults
 
     override func setUp() async throws {
-        continueAfterFailure = false
         welcomeShown = UITestSupport.forgetWelcome()
         registeredBuild = recordedBuild()
         app = await MainActor.run { XCUIApplication() }

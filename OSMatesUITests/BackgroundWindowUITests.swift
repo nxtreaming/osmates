@@ -14,10 +14,10 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
     static let b: CGKeyCode = 0x0B
 
     override func setUp() async throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The test runner posts clicks and keys at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         library = UITestSupport.launch()
         let search = library.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 30))
+        try UITestSupport.require(search.waitForExistence(timeout: 30), "the library's search field")
         search.click()
         try await super.setUp()
     }

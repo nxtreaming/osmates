@@ -463,7 +463,6 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
 // Opt in, on a signed-in Windows machine with Notepad in front: OSMATES_UITEST_AGENT_MACHINE names it.
 final class LibraryAgentControlUITests: MachineWindowUITestCase {
     override func setUp() async throws {
-        continueAfterFailure = false
         let name = ProcessInfo.processInfo.environment["OSMATES_UITEST_AGENT_MACHINE"] ?? ""
         try XCTSkipIf(name.isEmpty, "OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad")
         machineName = name

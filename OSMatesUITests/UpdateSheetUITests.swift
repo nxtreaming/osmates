@@ -3,7 +3,7 @@ import XCTest
 
 // ADR-0093 point 17: the sheet's rows and choices, Return and Escape, and the library's pending view, against the
 // Debug build's TestUpdatePlan, a plan file the app serves as an earlier osmatesd; a drain writes its choices beside it.
-final class UpdateSheetUITests: XCTestCase {
+final class UpdateSheetUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL!
     private var planFile: URL { folder.appending(path: "plan.json") }
@@ -26,7 +26,6 @@ final class UpdateSheetUITests: XCTestCase {
         """
 
     override func setUp() async throws {
-        continueAfterFailure = false
         folder = FileManager.default.temporaryDirectory.appending(path: "update-sheet-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(Self.plan.utf8).write(to: planFile)

@@ -2,12 +2,11 @@ import OSMatesDomain
 import XCTest
 
 // A machine's Snapshots window against the build's daemon (ADR-0079).
-final class SnapshotBrowserUITests: XCTestCase {
+final class SnapshotBrowserUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -42,6 +41,13 @@ final class SnapshotBrowserUITests: XCTestCase {
         window.outlines["snapshots.list"].cells.containing(UITestSupport.texts("BEGINSWITH", name)).firstMatch
     }
 
+    // The row's one element inside its cell, which reads the snapshot as VoiceOver does.
+    @MainActor
+    private func snapshotSummary(_ name: String, in window: XCUIElement) -> XCUIElement {
+        snapshotRow(name, in: window).descendants(matching: .any).matching(UITestSupport.texts("BEGINSWITH", name))
+            .firstMatch
+    }
+
     @MainActor
     private func snapshotNames(of machine: String) throws -> [String] {
         try UITestSupport.osmates("snapshot", "list", machine).split(separator: "\n").map { line in
@@ -53,7 +59,7 @@ final class SnapshotBrowserUITests: XCTestCase {
     @MainActor
     func testShowsRowsWithScreens() throws {
         let (_, window) = try snapshotsWindow()
-        let warm = snapshotRow("warm", in: window)
+        let warm = snapshotSummary("warm", in: window)
         XCTAssertTrue(warm.waitForExistence(timeout: 10))
         XCTAssertTrue(snapshotRow("clean", in: window).exists)
         XCTAssertTrue(UITestSupport.text(of: warm).contains("Disk"), UITestSupport.text(of: warm))
@@ -94,7 +100,8 @@ final class SnapshotBrowserUITests: XCTestCase {
     func testDeleteKeyAsksThenDeletes() throws {
         let (name, window) = try snapshotsWindow()
         snapshotRow("clean", in: window).click()
-        window.typeKey(.delete, modifierFlags: [])
+        // To the app, where the row's click put the focus; an element's typeKey may move it.
+        app.typeKey(.delete, modifierFlags: [])
 
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
@@ -107,7 +114,7 @@ final class SnapshotBrowserUITests: XCTestCase {
     func testSpaceShowsQuickLook() throws {
         let (_, window) = try snapshotsWindow()
         snapshotRow("warm", in: window).click()
-        window.typeKey(" ", modifierFlags: [])
+        app.typeKey(" ", modifierFlags: [])
 
         XCTAssertTrue(app.windows["warm.png"].waitForExistence(timeout: 10))
         app.typeKey(" ", modifierFlags: [])
@@ -117,7 +124,7 @@ final class SnapshotBrowserUITests: XCTestCase {
     func testReturnRenames() throws {
         let (name, window) = try snapshotsWindow()
         snapshotRow("clean", in: window).click()
-        window.typeKey(.return, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
         let field = window.textFields["snapshots.rename"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeKey("a", modifierFlags: .command)

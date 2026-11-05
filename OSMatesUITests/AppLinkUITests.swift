@@ -1,13 +1,13 @@
+import AppKit
 import OSMatesDomain
 import XCTest
 
 // The machine window's links open the app's windows for the machine, and nothing else (ADR-0079).
-final class AppLinkUITests: XCTestCase {
+final class AppLinkUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.application()
     }
 
@@ -38,15 +38,34 @@ final class AppLinkUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
     }
 
+    // AX and the window list read a window's frame in the same coordinates, the window list in whole points.
+    private func isInFront(_ frame: CGRect, of process: pid_t) -> Bool {
+        guard let front = UITestSupport.frontWindow(of: process) else { return false }
+        return abs(front.minX - frame.minX) <= 1 && abs(front.minY - frame.minY) <= 1
+            && abs(front.width - frame.width) <= 1 && abs(front.height - frame.height) <= 1
+    }
+
     @MainActor
     func testALinkForAnOpenWindowBringsItToTheFront() throws {
         let machine = try machine()
         app.open(try link(machine, "snapshots"))
-        XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
+        let snapshots = app.windows.containing(.any, identifier: "snapshots.list")
+        XCTAssertTrue(snapshots.firstMatch.waitForExistence(timeout: 30))
+        let frame = snapshots.firstMatch.frame
+        let process = try XCTUnwrap(
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
+                .processIdentifier)
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { !self.isInFront(frame, of: process) }, "Settings is in front")
 
-        app.open(try link(machine, "snapshots"))
+        try UITestSupport.open(link(machine, "snapshots"))
 
-        XCTAssertEqual(app.windows.containing(.any, identifier: "snapshots.list").count, 1)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { self.isInFront(frame, of: process) },
+            "the snapshots window comes in front")
+        XCTAssertEqual(snapshots.count, 1)
     }
 
     @MainActor
@@ -66,7 +85,9 @@ final class AppLinkUITests: XCTestCase {
 
         _ = UITestSupport.activityTable(of: app, timeout: 30)
         let name = try XCTUnwrap(made.last)
-        XCTAssertTrue(app.menuButtons["agents.activity.machine"].label.contains(name))
+        // A menu button reads its choice as its title.
+        let picker = app.menuButtons["agents.activity.machine"]
+        XCTAssertTrue(picker.title.contains(name) || picker.label.contains(name), "\(picker.title), \(picker.label)")
     }
 
     @MainActor
@@ -113,10 +134,14 @@ final class AppLinkUITests: XCTestCase {
         app.launch()
         let windows = app.windows.count
 
-        app.open(try link(machine, "revert"))
-        app.open(try XCTUnwrap(URL(string: "osmates://machine/not-a-machine/snapshots")))
+        try UITestSupport.open(link(machine, "revert"))
+        try UITestSupport.open(XCTUnwrap(URL(string: "osmates://machine/not-a-machine/snapshots")))
 
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(app.windows.count, windows)
+        // The app takes links in order: a good one after them opens its window, so they reached the app.
+        try UITestSupport.open(link(machine, "snapshots"))
+        XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
+        XCTAssertEqual(app.windows.count, windows + 1)
     }
 }
