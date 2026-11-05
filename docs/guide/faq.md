@@ -44,6 +44,6 @@ OSMates' own remote viewing is coming.
 
 Nothing unless you turn it on. Settings > Privacy has two switches, both off: Send crash reports and Send usage statistics. [Send crash reports and usage statistics](diagnostics.md#send-crash-reports-and-usage-statistics) says what each sends and what never goes.
 
-- It checks downloads.osmates.com for updates, which sees your IP address and the app's version.
+- It checks osmates.com for updates, which sees your IP address and the app's version. A beta's checks also carry its Mac's token, which tells osmates.com your Discord account.
 - It downloads Linux images straight from Debian, Ubuntu and Fedora, or from the URL you give it, and macOS from Apple.
 - The engine's firmware comes from Debian's archive, the first time a Windows machine needs it.

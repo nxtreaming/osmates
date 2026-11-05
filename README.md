@@ -62,9 +62,10 @@ make check          # lint, then test
 make docs-reference # docs/reference: the CLI and MCP reference, api.json and the schemas, from the build's osmates
 make api-baseline   # the last release's reference into .build/api-baseline, which APIBaselineTests compare with
 make cask-check     # the Homebrew cask through brew style, brew audit and livecheck; needs Homebrew
-make release VERSION=0.2.0   # a notarized release of this commit, with its appcast; CONTRIBUTING lists what it needs
-make sbom DMG=<image>        # a disk image's SPDX document, with WinFsp's source beside it
-make publish VERSION=0.2.0   # uploads that release to downloads.osmates.com
+make release VERSION=0.2.0 CHANNEL=beta  # a notarized beta of this commit, with its appcast; see CONTRIBUTING
+make sbom DMG=<image>                    # a disk image's SPDX document, with WinFsp's source beside it
+make publish VERSION=0.2.0               # uploads that release to the bucket behind OSMATES_DOWNLOADS
+make announce VERSION=0.2.0              # posts its notes to #releases in the OSMates Discord
 make clean          # removes .build, the package's build folder, libtpms and the agent's target folder
 ```
 
@@ -115,7 +116,7 @@ OSMates is released under the [MIT License](LICENSE), in source and in its offic
 
 Help > Acknowledgments in the app lists every component OSMates links, carries or downloads. Each entry has its
 license, where OSMates uses it and its notices, from the SPDX 2.3 document the build writes into the app. Each release
-puts its SBOM, `OSMates-<version>.spdx.json`, beside its disk image on `downloads.osmates.com`, and its notes link it
+puts its SBOM, `OSMates-<version>.spdx.json`, beside its disk image, and its notes link it
 ([ADR-0087](docs/adr/0087-open-source-notices-and-sbom.md)). The components' licenses and facts are in
 [`ThirdParty`](ThirdParty).
 

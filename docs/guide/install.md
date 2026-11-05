@@ -4,7 +4,7 @@ Download the disk image, drag OSMates to Applications and open it. Then add the 
 
 ## Download it
 
-Each release is a notarized disk image, `OSMates-<version>.dmg`, on downloads.osmates.com. During the private beta, builds go to people with an email invite.
+Each release is a notarized disk image, `OSMates-<version>.dmg`. During the private beta, testers download it from [osmates.com/beta](https://osmates.com/beta) after signing in with Discord. A tester is a member of the OSMates Discord server with the Beta role who has accepted its rules. Invites go out by email.
 
 ## Open it the first time
 
@@ -18,7 +18,8 @@ The first time it opens, OSMates registers `osmatesd`, the background service th
 - Your machines run in the background service, which keeps them running after you quit OSMates. Settings > General turns it off.
 - Create Debian Machine makes a Debian 13 machine without a desktop, reached from Terminal or by agents, and starts it once it's ready. Choose Another System… opens New Machine… instead. Nothing is downloaded before you choose.
 - Connect an Agent opens the [agents guide](agents.md).
-- OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, with the welcome's two switches or in Settings > Privacy; both start off. The welcome links the privacy policy and the terms of service.
+- On a beta, Beta Updates connects this Mac to your tester account, the same as in Settings > Updates (see [Beta updates](#beta-updates)).
+- OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, with the welcome's two switches or in Settings > Privacy; both start off. A beta asks testers to turn on Send crash reports. The welcome links the privacy policy and the terms of service.
 
 Not Now closes the welcome. Help > Welcome to OSMates opens it again.
 
@@ -63,6 +64,20 @@ OSMates updates itself with Sparkle while the app is open. Choose OSMates > Chec
 OSMates never asks whether to check: the welcome turns automatic checks on, with a switch to turn them off. Only official builds check. A build you make from source never does.
 
 A configuration profile can skip the welcome with the key `WelcomeShown` set to true in the preference domain `com.osmates.OSMates`. Set `SUEnableAutomaticChecks` to true in the same profile to keep automatic checks on.
+
+### Beta updates
+
+During the private beta, a beta gets its updates from osmates.com, which answers only a Mac connected to a tester's Discord account:
+
+1. In Settings > Updates, or in the welcome, choose Connect….
+2. Your browser opens osmates.com. Sign in with Discord if it asks.
+3. Settings > Updates says "Beta updates: connected as" your Discord name, with Disconnect.
+
+Until you connect, OSMates can't check for updates, and Check for Updates… shows an error.
+
+A beta gets the betas that come after it, so Include beta versions shows on. If your access changes, Settings > Updates says so: accept the rules in the OSMates Discord server, your beta access ended, or it can't check right now. Disconnect forgets this Mac on osmates.com and on your Mac. If osmates.com no longer knows this Mac, Connect… shows again.
+
+Report problems in the `#beta-feedback` forum of the OSMates Discord server. Each release's notes are posted in `#releases`.
 
 ### When machines run
 

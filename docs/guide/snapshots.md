@@ -62,7 +62,7 @@ The first time a new version of OSMates starts a machine, it saves the machine's
 
 1. Read the Changed section of the notes of the version you're leaving. It says when machines that version started no longer open in earlier versions.
 2. In Settings > Updates, turn off Download and install updates automatically. Otherwise the earlier version downloads the newer one again and installs it when it quits.
-3. Download the earlier version. Each release's notes link the one before it, and every release stays at `https://downloads.osmates.com/OSMates-<version>.dmg`.
+3. Download the earlier version. Each release's notes link the one before it, and every release stays at its link. During the private beta, the link opens once you're signed in at [osmates.com/beta](https://osmates.com/beta).
 4. Drag the earlier OSMates over the one in Applications, and open it. It finishes as an update does, also while machines run: see [When machines run](install.md#when-machines-run).
 5. Revert each machine to `Before OSMates <newer version>`, and start it.
 6. When OSMates offers the newer version again, choose Skip This Version.

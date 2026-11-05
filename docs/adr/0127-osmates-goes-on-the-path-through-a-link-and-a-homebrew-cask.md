@@ -10,6 +10,11 @@
   - point 8 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): `make release` also writes the Homebrew
     cask of a release on the default channel, beside `feed/` and not in it, and the release workflow commits it to the
     tap once the tap is set up.
+  Points 8, 9 and 11 are amended in place by
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)
+  (2026-11-05): `release.sh` has no downloads URL of its own and hands `cask.sh` its `OSMATES_DOWNLOADS`; a release of
+  the default channel has its feed at `<downloads>appcast.xml`, which the cask's livecheck reads, and never
+  osmates.com's gated routes.
 - Date: 2026-10-31
 - Evidence: `CommandLineStateTests`, `CommandLineLinkerTests` (with `aReplacedLinkIsNeverMissing`),
   `ShellPathEditorTests` (its `theLineAddsTheFolderOnceAtTheEnd` runs the line twice in `/bin/zsh -f` and
@@ -187,7 +192,9 @@
    end
    ```
 
-   - `@DOWNLOADS@` is `release.sh`'s `DOWNLOADS`, `https://downloads.osmates.com/` by default.
+   - `@DOWNLOADS@` is the `OSMATES_DOWNLOADS` `release.sh` passes; `cask.sh` alone defaults to
+     `https://downloads.osmates.com/`. A release of the default channel has its feed, the app's `SUFeedURL`, at
+     `@DOWNLOADS@appcast.xml`, which `release.sh` checks.
    - `auto_updates`: Sparkle updates the app, so `brew upgrade` leaves it unless `--greedy`.
    - The livecheck leaves out beta items, which Homebrew's Sparkle strategy would take.
    - No `uninstall` stanza: `quit:` and `launchctl:` would also end `osmatesd` under running machines at an upgrade,
@@ -207,11 +214,11 @@
     comes with the tap's first cask: the first releases are betas, which get none. No cask for the beta channel.
 11. **Checks.** `scripts/test-cask.sh`, in `make test` with no Homebrew
     ([ADR-0006](0006-project-structure-and-tooling.md)): the rendered file has the version and checksum and no
-    placeholder, `ruby -c` takes it, its livecheck URL is `SUFeedURL`, its disk image URL is the one `release.sh`
-    publishes, and no zap path names `Application Support`. `make cask-check`, in a workflow that runs when the cask's
-    files change: the cask in a throwaway tap, `brew style` and `brew audit --cask --strict`, then `brew livecheck`
-    against a fixture appcast with a stable 0.3.0 and a newer beta 0.4.0, served on 127.0.0.1, which must answer
-    0.3.0. A change in Homebrew fails that workflow or the tap job, never a disk image's release.
+    placeholder, `ruby -c` takes it, its livecheck and disk image URLs are under the downloads `release.sh` passes it,
+    and no zap path names `Application Support`. `make cask-check`, in a workflow that runs when the cask's files
+    change: the cask in a throwaway tap, `brew style` and `brew audit --cask --strict`, then `brew livecheck` against a
+    fixture appcast with a stable 0.3.0 and a newer beta 0.4.0, served on 127.0.0.1, which must answer 0.3.0. A change
+    in Homebrew fails that workflow or the tap job, never a disk image's release.
 12. **Layers.** Domain: `CommandLineEntry`, `CommandLineLink`, `CommandLineScan` and `CommandLineState`.
     `OSMatesClients`: `CommandLineLinker`, `ShellPathEditor` and `CommandLineCopy`. Presentation: `CommandLineModel`
     over `CommandLineSetup` and the update's situation, one write at a time, and only its latest read shown. The app

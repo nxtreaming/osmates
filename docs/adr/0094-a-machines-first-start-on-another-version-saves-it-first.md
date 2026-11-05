@@ -17,6 +17,10 @@
   [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a start that
   saves the machine for a new version takes no second snapshot for the app's Windows drivers, whose pass names that
   snapshot.
+  Point 8 is amended in place by
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)
+  (2026-11-05): the earlier version's link is under `OSMATES_DOWNLOADS`, which a tester opens signed in at osmates.com
+  while the beta is private.
 - Date: 2026-10-28
 - Evidence: `SnapshotOriginTests`, `SnapshotPolicyTests`, `MachineConfigurationTests` (`buildBefore`),
   `AppBuildTests` (`isIdentical`), `MachineLibraryTests` (the build a creation, a clone, a start and a revert record),
@@ -126,9 +130,9 @@
    - The appcast keeps Sparkle's 3 newest items of each branch. A release downloads every disk image the published
      feed names and checks its EdDSA signature before it adds its own item (ADR-0083 point 6), so it fails once one
      is no longer served.
-   - `make release` ends the notes with "Earlier version": the disk image of the release before it on its channel,
-     which `appcast.sh earlier` reads from the fetched feed (for the default channel its newest item without a
-     channel, for beta its newest item), and the guide's way back. The first release has none.
+   - `make release` ends the notes with "Earlier version": the disk image of the release before it on its channel, under
+     `OSMATES_DOWNLOADS`, which `appcast.sh earlier` reads from the fetched feed (for the default channel its newest
+     item without a channel, for beta its newest item), and the guide's way back. The first release has none.
    - The guide's way back: read the Changed section of the version you leave (point 9); turn off automatic downloads
      in Settings > Updates, or Sparkle installs the newer version again, without asking, when the earlier one quits;
      download the earlier disk image and drag its OSMates over the one in Applications, which finishes as an update
