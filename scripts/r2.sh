@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 # The gated downloads answer 401 without a tester's token, so a release reads the bucket itself (ADR-0154).
+# R2_FOLDER is the release's folder in the bucket, such as beta/, or empty for its root.
 
 r2_ready() {
     local missing=() variable
@@ -7,6 +8,8 @@ r2_ready() {
         [[ -n "${!variable:-}" ]] || missing+=("$variable")
     done
     [[ ${#missing[@]} -eq 0 ]] || die "set ${missing[*]}: the R2 API token's values for the bucket"
+    [[ -z "${R2_FOLDER:-}" || "$R2_FOLDER" =~ ^[a-z0-9-]+/$ ]] ||
+        die "R2_FOLDER is $R2_FOLDER: a folder name ending in /, such as beta/, or empty"
     command -v aws >/dev/null || die "the bucket needs the AWS CLI: brew install awscli"
 }
 
@@ -21,13 +24,13 @@ s3api() {
 in_bucket() {
     local key="$1" file="${2:-}" output status=0
     if [[ -n "$file" ]]; then
-        output="$(s3api get-object --key "$key" "$file" 2>&1 >/dev/null)" || status=$?
+        output="$(s3api get-object --key "${R2_FOLDER:-}$key" "$file" 2>&1 >/dev/null)" || status=$?
     else
-        output="$(s3api head-object --key "$key" 2>&1 >/dev/null)" || status=$?
+        output="$(s3api head-object --key "${R2_FOLDER:-}$key" 2>&1 >/dev/null)" || status=$?
     fi
     [[ $status -ne 0 ]] || return 0
     if grep -qE '\((404|NoSuchKey)\)' <<<"$output"; then
         return 1
     fi
-    die "could not read $key in $R2_BUCKET: $output"
+    die "could not read ${R2_FOLDER:-}$key in $R2_BUCKET: $output"
 }

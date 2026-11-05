@@ -62,12 +62,13 @@
 
 The owner decided on 2026-11-05 that the private beta is free for every tester, with no license or plan code. Testers
 are members of the OSMates Discord server with the `Beta` role who accepted its rules, and report in its
-`#beta-feedback` forum. The disk image has no public URL, Sparkle updates keep working for testers, and the source
+`#beta-feedback` forum. Testers download the disk image through the gate, Sparkle updates keep working for testers, and the source
 repository stays private through the beta. The app has no Report a Problem item and uploads no diagnostics: Help >
 Collect Diagnostics… stays as it is.
 
-osmates.com's Worker is the gate. The DMGs, deltas, SBOMs, source archives and the appcast sit in the private R2 bucket
-`osmates-beta`. The Worker serves `/beta/appcast.xml` byte for byte and `/beta/files/<name>` to a browser's session
+osmates.com's Worker is the gate. The DMGs, deltas, SBOMs, source archives and the appcast sit in the folder `beta/` of the R2
+bucket `osmates-downloads` (`R2_FOLDER`). That bucket is public at downloads.osmates.com, so a beta file is reachable
+there by its exact name: the gate guards the page, the feed and the notes, not the bytes (owner, 2026-11-05). The Worker serves `/beta/appcast.xml` byte for byte and `/beta/files/<name>` to a browser's session
 cookie or to a Mac's token in the header `OSMates-Beta-Token`. A token request answers 401 for no or an unknown token,
 403 for someone who isn't a tester now, and 503 with `Retry-After: 600` while Discord can't answer past its 72 hours of
 grace. A Mac gets its token once: `GET /beta/app/authorize` with `state` (16 to 128 of `A-Z a-z 0-9 . _ ~ -`), an S256
@@ -94,7 +95,7 @@ deleted every signing identity of the login keychain. `KeychainSecretStore` dele
 `allowedChannels(for:)` named `beta` only while Include beta versions is on, so a build of `make release CHANNEL=beta`
 got no beta until its tester turned the switch on.
 
-While the beta is private, `downloads.osmates.com` serves nothing: `curl` gets 401 from the gated routes, where
+While the beta is private, `curl` gets 401 from the gated routes, where
 `appcast.sh` read the published appcast and looked for a published disk image. A Discord webhook takes a message
 without a bot: `content` up to 2,000 characters, an embed's description up to 4,096, and `allowed_mentions`.
 
