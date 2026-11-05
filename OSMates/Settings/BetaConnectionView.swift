@@ -17,7 +17,7 @@ struct BetaConnectionView: View {
                     .accessibilityIdentifier("\(identifier).status")
                 if let note {
                     note
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("\(identifier).access")
                 }
