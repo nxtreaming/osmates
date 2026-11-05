@@ -21,25 +21,30 @@ struct SystemChoiceView: View {
                     .padding(.horizontal)
                     .accessibilityIdentifier("creator.openedFile")
             case .refused(let explanation):
-                Label(explanation.description, systemImage: "exclamationmark.circle")
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal)
-                    .accessibilityIdentifier("creator.openedFile")
+                Label {
+                    Text(explanation.description)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                }
+                .font(.callout)
+                .padding(.horizontal)
+                .accessibilityIdentifier("creator.openedFile")
             case nil:
                 EmptyView()
             }
             List(creator.choices, selection: $selection) { choice in
                 HStack(spacing: 12) {
+                    // The title names the system, so the row reads as its texts alone.
                     Image(systemName: CreationText.symbol(choice))
                         .font(.title2)
                         .frame(width: 32)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title(of: choice))
                         Text(detail(of: choice))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
@@ -55,6 +60,9 @@ struct SystemChoiceView: View {
             .disabled(creator.isCheckingOpenedFile)
         }
         .dropDestination(for: URL.self) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "creator.systems")
+            #endif
             guard let url = urls.first(where: \.isFileURL) else { return }
             let opened = ChosenFiles.opened(url)
             Task { await creator.open(opened) }

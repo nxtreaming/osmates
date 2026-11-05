@@ -5,7 +5,7 @@ import XCTest
 // osmatesd's notices as the app posts, skips and withdraws them, replayed from a fixture in place of osmatesd and read
 // from the app's notice log rather than from Notification Center (ADR-0110 point 17). Needs OSMates allowed to notify
 // and no Focus while it runs.
-final class NotificationsUITests: XCTestCase {
+final class NotificationsUITests: UITestCase {
     // As TestNoticeFixture reads it.
     struct Step: Encodable {
         var after: Double = 0.5
@@ -46,7 +46,6 @@ final class NotificationsUITests: XCTestCase {
     private var work: URL!
 
     override func setUp() async throws {
-        continueAfterFailure = false
         work = FileManager.default.temporaryDirectory.appending(
             path: "osmates-notifications-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -229,7 +228,10 @@ final class NotificationsUITests: XCTestCase {
         activateAsAClickDoes()
         try open("start")
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .running })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .running },
+            "\(name) is \(UITestSupport.status(of: name).map { "\($0.state) \($0.detail ?? "")" } ?? "gone"); the app "
+                + "says \(app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
         let worker = try XCTUnwrap(UITestSupport.status(of: name)?.workerProcessIdentifier)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { UITestSupport.frontmostProcess() == worker })
 
@@ -250,7 +252,9 @@ final class NotificationsUITests: XCTestCase {
         XCTAssertNotNil(line("post", hang))
         activateAsAClickDoes()
         try open("click")
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { UITestSupport.frontmostProcess() == worker })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { UITestSupport.frontmostProcess() == worker },
+            "in front: \(UITestSupport.frontmostProcess().map(String.init) ?? "none"), the worker: \(worker)")
     }
 
     // Notification Center's windows are no API: the banner is looked for, and the test skips when none shows.

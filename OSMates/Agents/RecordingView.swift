@@ -116,24 +116,24 @@ private struct RecordingHeader: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
             GridRow {
-                Text("Machine").foregroundStyle(.secondary)
+                Text("Machine")
                 Text(verbatim: model.machine.map { "\($0.name) (\($0.system.rawValue), \($0.engine.rawValue))" } ?? "")
             }
             GridRow {
-                Text("Agent").foregroundStyle(.secondary)
+                Text("Agent")
                 Text(verbatim: model.export.map { "“\($0.document.agent.name)”" } ?? "")
             }
             GridRow {
-                Text("Session").foregroundStyle(.secondary)
+                Text("Session")
                 Text(verbatim: model.export?.document.sessionID ?? "")
                     .textSelection(.enabled)
             }
             GridRow {
-                Text("Span").foregroundStyle(.secondary)
+                Text("Span")
                 span
             }
             GridRow {
-                Text("Ended").foregroundStyle(.secondary)
+                Text("Ended")
                 Text(RecordingText.reason(model.closed?.reason))
             }
         }

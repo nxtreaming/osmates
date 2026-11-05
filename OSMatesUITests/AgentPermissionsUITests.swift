@@ -5,12 +5,11 @@ import XCTest
 
 // Permissions: allowed ahead, edited and revoked with one editor and one request, what a creator may do shown, and a
 // question answered from its row (ADR-0107 points 3 to 5).
-final class AgentPermissionsUITests: XCTestCase {
+final class AgentPermissionsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -39,9 +38,10 @@ final class AgentPermissionsUITests: XCTestCase {
         return permissions.grants.filter { runner.contains($0.clientKey) && $0.target == id.map { .machine($0) } }
     }
 
+    // The grant editor, not the Open panel's window or another sheet.
     @MainActor
     private func editor() -> XCUIElement {
-        let sheet = app.sheets.firstMatch
+        let sheet = app.descendants(matching: .any)["grant.sheet"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         return sheet
     }
@@ -53,13 +53,12 @@ final class AgentPermissionsUITests: XCTestCase {
         window.buttons["agents.permissions.allow"].click()
         var sheet = editor()
         sheet.buttons["grant.chooseProgram"].click()
-        let panel = app.sheets.element(boundBy: 1)
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
-        panel.typeKey("g", modifierFlags: [.command, .shift])
-        panel.typeText(UITestSupport.runner + "\r")
-        panel.buttons["Open"].click()
-        sheet.popUpButtons["grant.target"].click()
-        app.menuItems[name].click()
+        // The editor runs the Open panel as its own window, not as a second sheet.
+        try UITestSupport.choose(URL(filePath: UITestSupport.runner), in: app)
+        let target = sheet.popUpButtons["grant.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        target.click()
+        target.menuItems[name].click()
         sheet.checkBoxes["scope.observe"].click()
         try UITestSupport.audit(app)
         sheet.buttons["grant.save"].click()

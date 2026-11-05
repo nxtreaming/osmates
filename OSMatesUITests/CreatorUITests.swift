@@ -3,12 +3,11 @@ import OSMatesTesting
 import XCTest
 
 // The creator sheet against the build's daemon (ADR-0047).
-final class CreatorUITests: XCTestCase {
+final class CreatorUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -152,10 +151,7 @@ final class CreatorUITests: XCTestCase {
 
         UITestSupport.reveal(app.buttons["creator.chooseUserData"], in: sheet)
         app.buttons["creator.chooseUserData"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(userData.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(userData, in: app)
         XCTAssertTrue(app.staticTexts["#cloud-config"].waitForExistence(timeout: 5))
 
         create(machine)
@@ -220,10 +216,7 @@ final class CreatorUITests: XCTestCase {
         let sheet = app.sheets.firstMatch
         UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(iso.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(iso, in: app)
         XCTAssertTrue(app.descendants(matching: .any)["creator.fileInfo"].waitForExistence(timeout: 30))
         for field in ["creator.password", "creator.confirmation"] {
             UITestSupport.reveal(app.secureTextFields[field], in: sheet)
@@ -277,10 +270,7 @@ final class CreatorUITests: XCTestCase {
         app.buttons["creator.continue"].click()
         XCTAssertTrue(app.buttons["creator.import.saveDisc"].waitForExistence(timeout: 5))
         app.buttons["creator.import.choose"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(folder, in: app)
 
         let survey = app.descendants(matching: .any)["creator.import.survey"]
         XCTAssertTrue(survey.waitForExistence(timeout: 30))
@@ -322,10 +312,7 @@ final class CreatorUITests: XCTestCase {
         app.buttons["creator.continue"].click()
         XCTAssertTrue(app.buttons["creator.import.choose"].waitForExistence(timeout: 5))
         app.buttons["creator.import.choose"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(folder, in: app)
 
         let survey = app.descendants(matching: .any)["creator.import.survey"]
         XCTAssertTrue(survey.waitForExistence(timeout: 30))
@@ -353,6 +340,9 @@ final class CreatorUITests: XCTestCase {
     func testTheSystemChoicesPassTheAccessibilityAudit() throws {
         openCreator()
         try UITestSupport.audit(app)
+        let sheet = app.sheets.firstMatch
+        UITestSupport.reveal(sheet.descendants(matching: .any)["creator.choice.import"], in: sheet)
+        try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }
 
@@ -360,6 +350,11 @@ final class CreatorUITests: XCTestCase {
     func testTheWindowsFormPassesTheAccessibilityAudit() throws {
         openCreator()
         choose("windows")
+        try UITestSupport.audit(app)
+        let sheet = app.sheets.firstMatch
+        let note = sheet.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "OSMates keeps the password"))
+            .firstMatch
+        UITestSupport.reveal(note, in: sheet)
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }

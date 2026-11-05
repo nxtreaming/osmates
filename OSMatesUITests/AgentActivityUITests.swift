@@ -3,12 +3,11 @@ import XCTest
 
 // Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, the trail
 // verified, and an idle open section that costs osmatesd nothing (ADR-0107 points 7 and 9).
-final class AgentActivityUITests: XCTestCase {
+final class AgentActivityUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -64,17 +63,20 @@ final class AgentActivityUITests: XCTestCase {
 
         let otherRow = table.cells.containing(UITestSupport.texts("==", other)).firstMatch
         XCTAssertTrue(otherRow.waitForExistence(timeout: 10))
-        window.menuButtons["agents.activity.machine"].click()
-        app.menuItems[name].click()
+        // The menu button's own item: the status item's menu lists the machine too.
+        let machines = window.menuButtons["agents.activity.machine"]
+        machines.click()
+        machines.menuItems[name].click()
         XCTAssertTrue(otherRow.waitForNonExistence(timeout: 5), "the other machine's call goes")
         XCTAssertTrue(row.exists, "the machine's own call stays")
 
-        let person = table.cells.containing(UITestSupport.texts("==", "You, on the command line")).firstMatch
-        XCTAssertTrue(person.waitForExistence(timeout: 10), "vm start, which the person typed")
+        // The runner started the CLI, which names it; a person's own shell reads "You, on the command line".
+        let command = table.cells.containing(UITestSupport.texts("ENDSWITH", ", on the command line")).firstMatch
+        XCTAssertTrue(command.waitForExistence(timeout: 10), "vm start, from the command line")
         let from = window.menuButtons["agents.activity.from"]
         from.click()
         from.menuItems["Agents"].click()
-        XCTAssertTrue(person.waitForNonExistence(timeout: 5), "the person's call goes")
+        XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the command line's call goes")
         XCTAssertTrue(row.exists, "the agent's call stays")
         let search = window.searchFields.firstMatch
         search.click()
@@ -94,9 +96,10 @@ final class AgentActivityUITests: XCTestCase {
         made.removeAll { $0 == name }
         let window = UITestSupport.openAgents(app, section: "activity")
         _ = table()
-        window.menuButtons["agents.activity.machine"].click()
-        XCTAssertTrue(app.menuItems["\(name) (deleted)"].waitForExistence(timeout: 10))
-        app.menuItems["Other Machine…"].click()
+        let machines = window.menuButtons["agents.activity.machine"]
+        machines.click()
+        XCTAssertTrue(machines.menuItems["\(name) (deleted)"].waitForExistence(timeout: 10))
+        machines.menuItems["Other Machine…"].click()
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         XCTAssertTrue(sheet.staticTexts[name].waitForExistence(timeout: 20))
@@ -111,6 +114,260 @@ final class AgentActivityUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 120))
         try UITestSupport.audit(app)
         app.sheets.firstMatch.buttons["Done"].click()
+    }
+
+    // TestActivityJournal's lines, by the app's clock in seconds since 1970.
+    private struct Journal {
+        struct Probe {
+            var asked: Double
+            var answered: Double
+        }
+
+        struct Action {
+            var time: Double
+            // The click or key the app was handling, 0 when none.
+            var event: Double
+            var listing: Int
+        }
+
+        struct Shown {
+            var time: Double
+            var listing: Int
+            var rows: Int
+            // n of the newest row's call "tail-<n>".
+            var tail: Int?
+            var isLoading: Bool
+            // 0 for none, 1 checking, 2 done, 3 failed.
+            var verification: Int
+        }
+
+        var probes: [Probe] = []
+        var wrote: [(time: Double, call: Int)] = []
+        var pages: [Double] = []
+        var actions: [Action] = []
+        var shown: [Shown] = []
+
+        init(_ file: URL) {
+            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            for line in text.split(separator: "\n") {
+                let fields = line.split(separator: " ").map(String.init)
+                let number = { (index: Int) in fields.indices.contains(index) ? Double(fields[index]) : nil }
+                switch (fields.first, fields.count) {
+                case ("probe", 3):
+                    if let asked = number(1), let answered = number(2) {
+                        probes.append(Probe(asked: asked, answered: answered))
+                    }
+                case ("wrote", 3):
+                    if let time = number(1), let call = number(2) {
+                        wrote.append((time, Int(call)))
+                    }
+                case ("page", 2):
+                    pages += number(1).map { [$0] } ?? []
+                case ("action", 4):
+                    if let time = number(1), let event = number(2), let listing = number(3) {
+                        actions.append(Action(time: time, event: event, listing: Int(listing)))
+                    }
+                case ("shown", 7):
+                    if let time = number(1), let listing = number(2), let rows = number(3) {
+                        shown.append(
+                            Shown(
+                                time: time, listing: Int(listing), rows: Int(rows),
+                                tail: fields[4].hasPrefix("tail-") ? Int(fields[4].dropFirst(5)) : nil,
+                                isLoading: fields[5] == "1", verification: Int(fields[6]) ?? 0))
+                    }
+                default:
+                    break
+                }
+            }
+        }
+
+        // The longest the main thread took to answer from `start` to `end`; nil when no probe was asked then.
+        func held(from start: Double, to end: Double) -> Double? {
+            probes.filter { $0.answered >= start && $0.asked <= end }.map { $0.answered - $0.asked }.max()
+        }
+    }
+
+    // Timed by the app's journal, from the click or key to the main thread free, without the runner's own queries.
+    @MainActor
+    func testTenThousandRowsChangeWithoutHoldingTheApp() throws {
+        let bound = 1.0
+        let folder = FileManager.default.temporaryDirectory.appending(path: "activity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "journal.txt")
+        app.terminate()
+        app = UITestSupport.application()
+        app.launchArguments += [
+            "-TestActivityTrail", folder.appending(path: "trail").path, "-TestActivityRows", "10000",
+            "-TestActivityTail", "5", "-TestActivityJournal", file.path,
+        ]
+        app.launch()
+        let launched = Date.now.timeIntervalSince1970
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { Journal(file).probes.contains { $0.asked > launched } },
+            "no probe in \(file.path)")
+        let window = UITestSupport.openAgents(app, section: "activity")
+        let table = table()
+        let rows = { (text: String) in table.cells.containing(UITestSupport.texts("==", text)).firstMatch }
+        let calls = table.cells.containing(UITestSupport.texts("==", "input_actions"))
+        // The needle is the oldest call: finding it reads every page, so the table holds every row once it clears.
+        let search = window.searchFields.firstMatch
+        search.click()
+        UITestSupport.paste("vm_needle", into: search)
+        XCTAssertTrue(rows("vm_needle").waitForExistence(timeout: 120), "every page read")
+
+        func attach(_ text: String, to activity: XCTActivity) {
+            let attachment = XCTAttachment(string: text)
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+        }
+
+        // `done` tells the journal's line that shows the change; `shows` what the runner then finds in the table.
+        func measure(
+            _ step: String, change: () -> Void,
+            done: @escaping (Journal.Shown, Journal.Action, Journal) -> Bool = { shown, action, _ in
+                shown.listing > action.listing
+            },
+            shows: @escaping () -> Bool
+        ) {
+            XCTContext.runActivity(named: step) { activity in
+                let started = Date.now.timeIntervalSince1970
+                change()
+                var found: (start: Double, shown: Journal.Shown)?
+                _ = UITestSupport.waitUntil(timeout: 30) {
+                    let journal = Journal(file)
+                    guard let action = journal.actions.first(where: { $0.time >= started }) else { return false }
+                    let start = action.event >= started ? action.event : action.time
+                    found = journal.shown.first { $0.time >= action.time && done($0, action, journal) }.map {
+                        (start, $0)
+                    }
+                    return found != nil
+                }
+                guard let found else {
+                    attach(String((try? String(contentsOf: file, encoding: .utf8))?.suffix(4000) ?? ""), to: activity)
+                    XCTFail("\(step): the journal shows no change after the action; its end is attached")
+                    return
+                }
+                let settled = found.shown.time + bound
+                let answered = UITestSupport.waitUntil(timeout: 30) {
+                    Journal(file).probes.contains { $0.asked > settled }
+                }
+                let held = Journal(file).held(from: found.start, to: settled)
+                let took = found.shown.time - found.start
+                attach(
+                    "shown after \(Int(took * 1000)) ms with \(found.shown.rows) rows; the main thread answered "
+                        + "within " + (held.map { "\(Int($0 * 1000)) ms" } ?? "no probe"), to: activity)
+                XCTAssertLessThan(took, bound, "\(step) took \(took) s")
+                XCTAssertTrue(answered, "\(step): the main thread had not answered 30 s after")
+                XCTAssertLessThan(held ?? .infinity, bound, "\(step) held the main thread \(held ?? .infinity) s")
+                XCTAssertTrue(UITestSupport.waitUntil(timeout: 10, shows), "\(step): the table does not show it")
+            }
+        }
+        measure(
+            "search cleared, 1 to 10,000 rows", change: { UITestSupport.paste("", into: search) },
+            done: { shown, action, _ in shown.listing > action.listing && shown.rows >= 10_000 },
+            shows: { calls.element(boundBy: 1).exists })
+        let problems = window.checkBoxes["agents.activity.problems"]
+        measure(
+            "Problems Only on", change: { problems.click() }, shows: { rows("Refused").exists && !rows("OK").exists })
+        measure("Problems Only off", change: { problems.click() }, shows: { rows("OK").exists })
+        let machines = window.menuButtons["agents.activity.machine"]
+        machines.click()
+        measure(
+            "one machine", change: { machines.menuItems["fixture-a (deleted)"].click() },
+            shows: { rows("fixture-a").exists && !rows("fixture-b").exists })
+        machines.click()
+        measure(
+            "all machines", change: { machines.menuItems["All Machines"].click() },
+            shows: { rows("fixture-b").exists })
+        let from = window.menuButtons["agents.activity.from"]
+        from.click()
+        measure(
+            "one client", change: { from.menuItems["“codex”"].click() },
+            shows: { rows("“codex”, on the command line").exists && !rows("“claude-code”").exists })
+        from.click()
+        measure("everyone", change: { from.menuItems["Everyone"].click() }, shows: { rows("“claude-code”").exists })
+
+        // Each call the tail writes, from its line in the trail to the main thread free after showing it on top.
+        var last: Int?
+        XCTContext.runActivity(named: "the tail, 5 calls a second") { activity in
+            let start = Date.now.timeIntervalSince1970
+            Thread.sleep(forTimeInterval: 3)
+            let end = Date.now.timeIntervalSince1970
+            _ = UITestSupport.waitUntil(timeout: 30) { Journal(file).probes.contains { $0.asked > end + bound } }
+            let journal = Journal(file)
+            let written = journal.wrote.filter { $0.time >= start && $0.time <= end }
+            let delays = written.map { call in
+                journal.shown.first { $0.time >= call.time && ($0.tail ?? -1) >= call.call }.map { $0.time - call.time }
+                    ?? .infinity
+            }
+            let held = journal.held(from: start, to: end + bound)
+            last = written.last?.call
+            // A call never shown is infinite, which Int() would trap on.
+            let ms = { (seconds: Double) in seconds.isFinite ? "\(Int(seconds * 1000)) ms" : "never" }
+            attach(
+                "\(written.count) calls, the slowest shown after \(delays.max().map(ms) ?? "-"); "
+                    + "the main thread answered within " + (held.map(ms) ?? "no probe"),
+                to: activity)
+            XCTAssertGreaterThanOrEqual(written.count, 10, "the tail wrote \(written.count) calls in 3 s")
+            XCTAssertLessThan(delays.max() ?? .infinity, bound, "a call of the tail showed after \(delays) s")
+            XCTAssertLessThan(held ?? .infinity, bound, "the tail held the main thread \(held ?? .infinity) s")
+        }
+        let tail = try XCTUnwrap(last.map { "tail-\($0)" })
+        UITestSupport.paste(tail, into: search)
+        XCTAssertTrue(calls.firstMatch.waitForExistence(timeout: 10), "\(tail) in the table")
+        UITestSupport.paste("", into: search)
+        XCTAssertTrue(calls.element(boundBy: 1).waitForExistence(timeout: 10))
+
+        // Queried only once the check ended: the runner's queries would take the main thread themselves.
+        let verifying = Date.now.timeIntervalSince1970
+        measure(
+            "Verify Trail opens", change: { window.buttons["agents.activity.verify"].click() },
+            done: { shown, _, _ in shown.verification != 0 }, shows: { true })
+        XCTContext.runActivity(named: "the trail verified") { activity in
+            var ended: Journal.Shown?
+            _ = UITestSupport.waitUntil(timeout: 120) {
+                ended = Journal(file).shown.first { $0.time >= verifying && $0.verification >= 2 }
+                return ended != nil
+            }
+            let journal = Journal(file)
+            let start = journal.shown.first { $0.time >= verifying && $0.verification != 0 }?.time ?? verifying
+            let end = (ended?.time ?? Date.now.timeIntervalSince1970) + bound
+            _ = UITestSupport.waitUntil(timeout: 30) { Journal(file).probes.contains { $0.asked > end } }
+            let held = Journal(file).held(from: start, to: end)
+            attach(
+                "the main thread answered within " + (held.map { "\(Int($0 * 1000)) ms" } ?? "no probe"), to: activity)
+            XCTAssertEqual(ended?.verification, 2, "the trail verified within 120 s")
+            XCTAssertLessThan(held ?? .infinity, bound, "verifying held the main thread \(held ?? .infinity) s")
+            XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 10))
+        }
+        app.sheets.firstMatch.buttons["Done"].click()
+        let verification = app.descendants(matching: .any)["agents.verify"].firstMatch
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !verification.exists })
+
+        machines.click()
+        machines.menuItems["Other Machine…"].click()
+        let sheet = app.sheets.firstMatch
+        let other = sheet.staticTexts["fixture-b"]
+        XCTAssertTrue(other.waitForExistence(timeout: 20))
+        other.click()
+        measure(
+            "another machine's records", change: { sheet.buttons["Show"].click() },
+            shows: { rows("fixture-b").exists && !rows("fixture-a").exists })
+        // The range's load reads its first page again; the change is shown once that page is and the load ended.
+        let range = window.popUpButtons["agents.activity.range"]
+        let reading = window.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Reading the trail")).firstMatch
+        range.click()
+        measure(
+            "a new range", change: { range.menuItems["Last Hour"].click() },
+            done: { shown, action, journal in
+                !shown.isLoading && shown.listing > action.listing
+                    && journal.pages.contains { $0 > action.time && $0 <= shown.time }
+            },
+            shows: {
+                range.value as? String == "Last Hour" && !reading.exists && rows("fixture-b").exists
+                    && !rows("fixture-a").exists
+            })
     }
 
     // Open and idle for a minute, the tail's waiting pages cost osmatesd under 1% of a core.

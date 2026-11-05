@@ -2,12 +2,11 @@ import OSMatesDomain
 import XCTest
 
 // A machine's Settings window against the build's daemon (ADR-0079).
-final class MachineSettingsUITests: XCTestCase {
+final class MachineSettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -33,7 +32,7 @@ final class MachineSettingsUITests: XCTestCase {
         row.click()
         app.menuBars.menuBarItems["Machine"].click()
         app.menuItems["Machine Settings…"].click()
-        let window = app.windows.containing(.any, identifier: "settings.processors").firstMatch
+        let window = UITestSupport.machineSettingsWindow(in: app)
         XCTAssertTrue(window.waitForExistence(timeout: 10))
         return (name, window)
     }
@@ -79,7 +78,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testSharedNetworkShowsTheRestartNote() throws {
         let (_, window) = try settingsWindow()
-        window.outlines.cells["Network"].click()
+        window.pane("Network").click()
         let shared = window.radioButtons["Shared with other machines"]
         XCTAssertTrue(shared.waitForExistence(timeout: 5))
         UITestSupport.reveal(shared, in: window)
@@ -94,7 +93,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testHostOnlySaysItHasNoInternet() throws {
         let (_, window) = try settingsWindow()
-        window.outlines.cells["Network"].click()
+        window.pane("Network").click()
         let hostOnly = window.radioButtons["Host-only"]
         XCTAssertTrue(hostOnly.waitForExistence(timeout: 5))
         UITestSupport.reveal(hostOnly, in: window)
@@ -104,13 +103,14 @@ final class MachineSettingsUITests: XCTestCase {
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "not the internet")).firstMatch
                 .waitForExistence(timeout: 10))
         XCTAssertTrue(window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch.exists)
-        XCTAssertTrue(window.popUpButtons["Host-Only Network"].exists)
+        let network = window.popUpButtons["settings.network.name"]
+        XCTAssertTrue(network.waitForExistence(timeout: 5), "the network's picker")
     }
 
     @MainActor
     func testClosingAndReopeningRestoresTheLastPane() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Network"].click()
+        window.pane("Network").click()
         window.typeKey("w", modifierFlags: .command)
 
         let (_, reopened) = try settingsWindow(of: name)
@@ -121,14 +121,14 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testLinuxMachineHasNoSoundPane() throws {
         let (_, window) = try settingsWindow()
-        XCTAssertTrue(window.outlines.cells["Display"].waitForExistence(timeout: 5))
-        XCTAssertFalse(window.outlines.cells["Sound"].exists)
+        XCTAssertTrue(window.pane("Display").waitForExistence(timeout: 5))
+        XCTAssertFalse(window.pane("Sound").exists)
     }
 
     @MainActor
     func testSharingPaneNamesItsFolderList() throws {
         let (_, window) = try settingsWindow()
-        window.outlines.cells["Sharing"].click()
+        window.pane("Sharing").click()
         XCTAssertTrue(window.buttons["Add Shared Folder"].waitForExistence(timeout: 5))
         XCTAssertTrue(window.outlines.matching(NSPredicate(format: "label == %@", "Shared Folders")).firstMatch.exists)
     }
@@ -138,7 +138,7 @@ final class MachineSettingsUITests: XCTestCase {
         let (_, window) = try settingsWindow()
         window.outlines.firstMatch.click()
         for _ in 0..<6 {
-            window.typeKey(.downArrow, modifierFlags: [])
+            app.typeKey(.downArrow, modifierFlags: [])
         }
         XCTAssertTrue(window.steppers["settings.keep"].waitForExistence(timeout: 5))
     }
@@ -152,7 +152,7 @@ final class MachineSettingsUITests: XCTestCase {
         try UITestSupport.createMachine(name)
         try UITestSupport.osmates("vm", "start", name)
         let (_, window) = try settingsWindow(of: name)
-        window.outlines.cells["Storage"].click()
+        window.pane("Storage").click()
 
         XCTAssertTrue(window.buttons["settings.growDisk"].waitForExistence(timeout: 5))
         XCTAssertFalse(window.buttons["settings.growDisk"].isEnabled)
@@ -163,7 +163,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testGrowsAStoppedMachinesDisk() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Storage"].click()
+        window.pane("Storage").click()
         let field = window.textFields["settings.diskSize"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "9")
@@ -189,7 +189,7 @@ final class MachineSettingsUITests: XCTestCase {
         let (name, window) = try settingsWindow()
         window.outlines.firstMatch.click()
         for _ in 0..<7 {
-            window.typeKey(.downArrow, modifierFlags: [])
+            app.typeKey(.downArrow, modifierFlags: [])
         }
         XCTAssertTrue(window.buttons["settings.agents.allow"].waitForExistence(timeout: 5))
         XCTAssertTrue(
@@ -217,10 +217,10 @@ final class MachineSettingsUITests: XCTestCase {
             "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
         defer { _ = try? UITestSupport.osmates("agents", "revoke", UITestSupport.runner) }
         window.outlines.firstMatch.click()
-        window.typeKey(.upArrow, modifierFlags: [])
-        window.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.upArrow, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
     }
 
     // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
@@ -228,7 +228,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testProgramsInThisMachine() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Agents"].click()
+        window.pane("Agents").click()
         let toggle = window.descendants(matching: .any)["settings.agents.guest"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(
@@ -252,7 +252,7 @@ final class MachineSettingsUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (try? UITestSupport.osmates("vm", "info", name))?.contains("may not ask") == true
             })
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
     }
 
     // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
@@ -260,7 +260,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testPowerPaneSaysTheLidStillSleepsTheMac() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Power"].click()
+        window.pane("Power").click()
         let toggle = window.descendants(matching: .any)["settings.keepAwake"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let footer = window.staticTexts["settings.keepAwakeFooter"]
@@ -283,7 +283,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testPowerPaneStartsAtLogin() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Power"].click()
+        window.pane("Power").click()
         let toggle = window.descendants(matching: .any)["settings.startAtLogin"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         let footer = window.staticTexts["settings.startAtLoginFooter"]
@@ -310,10 +310,11 @@ final class MachineSettingsUITests: XCTestCase {
         let (name, window) = try settingsWindow()
         let toggle = window.descendants(matching: .any)["settings.rosetta"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        // An identifier query takes at most 128 characters.
         let caption =
             "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their "
             + "x86_64 libraries in the guest."
-        XCTAssertTrue(window.staticTexts[caption].exists)
+        XCTAssertTrue(window.staticTexts.matching(UITestSupport.texts("==", caption)).firstMatch.exists)
 
         UITestSupport.reveal(toggle, in: window)
         toggle.click()
@@ -328,7 +329,7 @@ final class MachineSettingsUITests: XCTestCase {
     @MainActor
     func testASmallerSizeIsNotOffered() throws {
         let (name, window) = try settingsWindow()
-        window.outlines.cells["Storage"].click()
+        window.pane("Storage").click()
         let field = window.textFields["settings.diskSize"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         let stepper = window.steppers["settings.diskSizeStepper"]

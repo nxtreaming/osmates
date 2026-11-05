@@ -3,12 +3,11 @@ import XCTest
 
 // Apps: Connect, Change and Disconnect write only OSMates' entry, in a home of the test's own, which `-TestClientHome`
 // gives a Debug app; `claude` is looked for only in its .local/bin (ADR-0107 point 2).
-final class AgentAppsUITests: XCTestCase {
+final class AgentAppsUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL!
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let home = FileManager.default.temporaryDirectory.appending(
             path: "osmates-agent-apps-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: home.appending(path: ".cursor"), withIntermediateDirectories: true)
@@ -56,7 +55,7 @@ final class AgentAppsUITests: XCTestCase {
         XCTAssertTrue(
             connect.staticTexts.containing(UITestSupport.texts("CONTAINS", helper)).firstMatch.exists,
             "the + lines name this build's osmates")
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.cursorEntry()) != nil })
         XCTAssertEqual(try cursorEntry()?["command"] as? String, helper)
@@ -119,10 +118,13 @@ final class AgentAppsUITests: XCTestCase {
         XCTAssertTrue(logged.contains(helper), logged)
     }
 
+    // The list is audited before the sheet, which dims it.
     @MainActor
     func testSaysWhereClaudeIsMissing() throws {
         app.launch()
         let window = UITestSupport.openAgents(app, section: "apps")
+        XCTAssertTrue(window.buttons["agents.apps.claude-code.connect"].waitForExistence(timeout: 10))
+        try UITestSupport.audit(app, window: window)
         window.buttons["agents.apps.claude-code.connect"].click()
         let connect = sheet()
         let command = connect.staticTexts["agents.connect.terminal"]
@@ -130,7 +132,7 @@ final class AgentAppsUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.text(of: command).hasSuffix("mcp install claude-code"))
         XCTAssertTrue(connect.buttons["agents.connect.copy"].exists)
         XCTAssertFalse(connect.buttons["agents.connect.apply"].isEnabled)
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
         connect.buttons["Cancel"].click()
     }
 }

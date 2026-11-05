@@ -6,6 +6,7 @@ import OSMatesImages
 import OSMatesPresentation
 import OSMatesTesting
 import XCTest
+import os
 
 // What the UI tests share. They run against the build beside them and the daemon `make uitest` registers from it,
 // with the person's own library, so every machine they make has a name of its own and goes when they end. A worker
@@ -35,13 +36,20 @@ enum UITestSupport {
     }
 
     // The app past its welcome, through the argument domain, which writes nothing to the person's defaults;
-    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106).
+    // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106). Restored
+    // windows are off: after a quit with the library closed, the next launch showed none.
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-\(WelcomePreference.key)", "YES"]
+        app.launchArguments += [
+            "-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES", "-TestDropLog", dropLog.path,
+        ]
         return app
     }
+
+    // Where the Debug apps this runner launches log each drop their views take.
+    static let dropLog = FileManager.default.temporaryDirectory.appending(
+        path: "osmates-drops-\(ProcessInfo.processInfo.processIdentifier).jsonl")
 
     @MainActor
     static func launch() -> XCUIApplication {
@@ -59,11 +67,17 @@ enum UITestSupport {
         return app
     }
 
+    // The app's only status item, whatever it reads as: its name is checked once, by MenuBarUITests' audit.
+    @MainActor
+    static func statusItem(of app: XCUIApplication) -> XCUIElement {
+        app.statusItems.firstMatch
+    }
+
     // The extra's menu, opened as a click on its status item does.
     @MainActor
     @discardableResult
     static func openMenuBarExtra(_ app: XCUIApplication) -> XCUIElement {
-        let item = app.statusItems["OSMates"].firstMatch
+        let item = statusItem(of: app)
         XCTAssertTrue(item.waitForExistence(timeout: 5), statusItemHidden)
         item.click()
         return item
@@ -71,6 +85,37 @@ enum UITestSupport {
 
     // System Settings > Menu Bar can hide the extra's status item (ADR-0111).
     static let statusItemHidden = "the status item did not show: is OSMates allowed in System Settings > Menu Bar?"
+
+    // XCUIApplication's open(_:) launches the app again; this hands the URL to the running copy, as Open With does.
+    @MainActor
+    static func open(_ url: URL, file: StaticString = #filePath, line: UInt = #line) throws {
+        let answered = XCTestExpectation(description: "macOS hands OSMates \(url)")
+        let failure = OSAllocatedUnfairLock<String?>(initialState: nil)
+        NSWorkspace.shared.open(
+            [url], withApplicationAt: products.appending(path: "OSMates.app"),
+            configuration: NSWorkspace.OpenConfiguration()
+        ) { _, error in
+            failure.withLock { $0 = error?.localizedDescription }
+            answered.fulfill()
+        }
+        try require(
+            XCTWaiter().wait(for: [answered], timeout: 30) == .completed,
+            "macOS did not hand OSMates \(url) within 30 seconds", file: file, line: line)
+        let error = failure.withLock { $0 }
+        try require(error == nil, "macOS did not hand OSMates \(url): \(error ?? "")", file: file, line: line)
+    }
+
+    // Throws on failure, since async code runs with continueAfterFailure on (UITestCase).
+    static func require(
+        _ condition: Bool, _ message: @autoclosure () -> String = "", file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        _ = try XCTUnwrap(condition ? () : nil, message(), file: file, line: line)
+    }
+
+    // Moving a window or posting events at the HID level needs the runner trusted for Accessibility.
+    static let notTrusted =
+        "The test runner needs Accessibility: allow OSMatesUITests-Runner in Privacy & Security > Accessibility."
 
     // MARK: - The app as macOS exposes it
 
@@ -90,6 +135,22 @@ enum UITestSupport {
     // An element that reads `name`, or begins with it as a row combined with its version reads "name, version".
     static func named(_ name: String) -> NSPredicate {
         NSCompoundPredicate(orPredicateWithSubpredicates: [texts("==", name), texts("BEGINSWITH", "\(name), ")])
+    }
+
+    // A window titled `name`: macOS 27 reads a window's title and subtitle as one, "name – No Network".
+    static func titled(_ name: String) -> NSPredicate {
+        NSPredicate(format: "title == %@ OR title BEGINSWITH %@", name, "\(name) – ")
+    }
+
+    @MainActor
+    static func machineWindow(_ name: String, of worker: XCUIApplication) -> XCUIElement {
+        worker.windows.matching(titled(name)).firstMatch
+    }
+
+    // A machine's Settings window, by the identifier its WindowGroup gives it, since its title follows the pane.
+    @MainActor
+    static func machineSettingsWindow(in app: XCUIApplication) -> XCUIElement {
+        app.windows.matching(NSPredicate(format: "identifier BEGINSWITH %@", "machine-settings")).firstMatch
     }
 
     // XCTest probes hundreds of points around a control out of view, a minute each (ADR-0047 point 16).
@@ -134,46 +195,43 @@ enum UITestSupport {
 
     static let defaults = URL(filePath: "/usr/bin/defaults")
 
-    // The person's ShowsMenuBarExtra, which the Settings test changes and puts back: nil when there was none.
-    static func readMenuBarExtra() -> String? {
-        (try? run(defaults, ["read", "com.osmates.OSMates", MenuBarPreference.key]))?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    // CFPreferences keeps a saved toolbar configuration's numbers, which `defaults write` turns into strings.
+    struct SavedDefault: Sendable {
+        let domain: String
+        let key: String
+        private let saved: Data?
 
-    static func restoreMenuBarExtra(_ value: String?) {
-        if let value {
-            _ = try? run(
-                defaults,
-                ["write", "com.osmates.OSMates", MenuBarPreference.key, "-bool", value == "1" ? "YES" : "NO"])
-        } else {
-            _ = try? run(defaults, ["delete", "com.osmates.OSMates", MenuBarPreference.key])
+        init(domain: String, key: String) {
+            self.domain = domain
+            self.key = key
+            CFPreferencesAppSynchronize(domain as CFString)
+            saved = CFPreferencesCopyAppValue(key as CFString, domain as CFString).flatMap {
+                try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0)
+            }
+        }
+
+        var exists: Bool { saved != nil }
+
+        func restore() {
+            let value = saved.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) }
+            CFPreferencesSetAppValue(key as CFString, value.map { $0 as AnyObject }, domain as CFString)
+            CFPreferencesAppSynchronize(domain as CFString)
+        }
+
+        static func remove(domain: String, key: String) {
+            CFPreferencesSetAppValue(key as CFString, nil, domain as CFString)
+            CFPreferencesAppSynchronize(domain as CFString)
         }
     }
 
     // A Debug osmatesd's own defaults, which it reads at each start, clone and snapshot (ADR-0104 point 11).
+    static let daemonDomain = "com.osmates.OSMates.Daemon"
+
     static func setDaemonDefault(_ key: String, _ value: Int) throws {
-        try run(defaults, ["write", "com.osmates.OSMates.Daemon", key, "-int", String(value)])
+        try run(defaults, ["write", daemonDomain, key, "-int", String(value)])
     }
 
-    static func removeDaemonDefault(_ key: String) {
-        _ = try? run(defaults, ["delete", "com.osmates.OSMates.Daemon", key])
-    }
-
-    // The person's WelcomeShown, which OnboardingUITests deletes and puts back: nil when there was none.
-    static func forgetWelcome() -> String? {
-        let value = try? run(defaults, ["read", "com.osmates.OSMates", WelcomePreference.key])
-        _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
-        return value?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func restoreWelcome(_ value: String?) {
-        if let value {
-            _ = try? run(
-                defaults, ["write", "com.osmates.OSMates", WelcomePreference.key, "-bool", value == "1" ? "YES" : "NO"])
-        } else {
-            _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
-        }
-    }
+    static let appDomain = "com.osmates.OSMates"
 
     // A 4 KiB-plus ISO 9660 image with that volume label, made by hdiutil (ADR-0152).
     static func discImage(labelled label: String, in folder: URL) throws -> URL {
@@ -253,15 +311,17 @@ enum UITestSupport {
         var description: String { "\(command) \(reason)" }
     }
 
-    // A command the test looks at while it runs, and ends if it is still running.
-    static func start(_ arguments: [String]) throws -> Process {
+    // A command the test looks at while it runs, and ends if it still runs; `errors` holds its stderr.
+    static func start(_ arguments: [String]) throws -> (process: Process, errors: URL) {
+        let errors = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).stderr")
+        FileManager.default.createFile(atPath: errors.path, contents: nil)
         let process = Process()
         process.executableURL = cli
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardError = try FileHandle(forWritingTo: errors)
         try process.run()
-        return process
+        return (process, errors)
     }
 
     // The image's cache entries and partial downloads go, so that a creation downloads it again.
@@ -352,6 +412,34 @@ enum UITestSupport {
             else { return nil }
             return CGRect(dictionaryRepresentation: bounds)
         }
+    }
+
+    // The apps of the windows on screen, front to back, with their frames, for a failure that names what was in front.
+    static func windowOrder() -> [String] {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return windows.compactMap { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 0,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                let frame = CGRect(dictionaryRepresentation: bounds)
+            else { return nil }
+            return "\(window[kCGWindowOwnerName as String] as? String ?? "?") \(frame)"
+        }
+    }
+
+    // The window list goes from front to back; a menu or a status item is on a layer above windows.
+    static func frontWindow(of process: pid_t) -> CGRect? {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return windows.lazy.compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? pid_t) == process,
+                (window[kCGWindowLayer as String] as? Int) == 0,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }.first
     }
 
     // A click as a mouse sends it, at the HID level, on whatever window is at the point; the runner needs Accessibility
@@ -459,7 +547,7 @@ enum UITestSupport {
             "vm", "exec", "--detach", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-STA",
             "-ExecutionPolicy", "Bypass", "-File", WindowsInputRecorder.path, "-Log", WindowsInputRecorder.log)
         let job = try XCTUnwrap(started.firstMatch(of: /job-[0-9a-f]+/).map { String($0.output) }, started)
-        XCTAssertTrue(
+        try require(
             waitUntil(timeout: 60) {
                 (try? osmates(
                     "vm", "exec", name, "--desktop", "--", "powershell.exe", "-NoProfile", "-Command",
@@ -577,15 +665,81 @@ enum UITestSupport {
         return icon
     }
 
+    // A window over the icon or the drop point fails the test by name instead of taking the drag.
     @MainActor
-    static func drag(_ file: URL, to target: XCUIElement) throws {
-        try finderIcon(of: file).press(forDuration: 0.5, thenDragTo: target)
+    static func drag(_ file: URL, to target: XCUIElement, inTheApp: Bool = true) throws {
+        let icon = try finderIcon(of: file)
+        let end = CGPoint(x: target.frame.midX, y: target.frame.midY)
+        expectOnTop("com.apple.finder", at: CGPoint(x: icon.frame.midX, y: icon.frame.midY))
+        if inTheApp {
+            expectOnTop("com.osmates.OSMates", at: end)
+        }
+        dragging(file, from: icon.frame, to: end, inTheApp: inTheApp) {
+            icon.press(forDuration: 0.5, thenDragTo: target)
+        }
     }
 
     @MainActor
     static func drag(_ file: URL, to target: XCUICoordinate) throws {
-        try finderIcon(of: file).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.5, thenDragTo: target)
+        let icon = try finderIcon(of: file)
+        expectOnTop("com.apple.finder", at: CGPoint(x: icon.frame.midX, y: icon.frame.midY))
+        expectOnTop("com.osmates.OSMates", at: target.screenPoint)
+        dragging(file, from: icon.frame, to: target.screenPoint, inTheApp: true) {
+            icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                forDuration: 0.5, thenDragTo: target)
+        }
+    }
+
+    private static func expectOnTop(
+        _ bundle: String, at point: CGPoint, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let top = process(atTopOf: point).flatMap { NSRunningApplication(processIdentifier: $0) }
+        XCTAssertEqual(
+            top?.bundleIdentifier, bundle,
+            "the window on top at \(point) is \(top?.localizedName ?? "none"); the windows, front to back: "
+                + "\(windowOrder())", file: file, line: line)
+    }
+
+    // A drag into the app that no view took (DropLog) fails here, not at what the drop was to open.
+    @MainActor
+    private static func dragging(_ file: URL, from icon: CGRect, to end: CGPoint, inTheApp: Bool, _ drag: () -> Void) {
+        XCTContext.runActivity(named: "Drag \(file.lastPathComponent)") { activity in
+            let ends = XCTAttachment(
+                string: "from \(icon) to \(end)\nwindows, front to back:\n"
+                    + windowOrder().joined(separator: "\n"))
+            ends.lifetime = .keepAlways
+            activity.add(ends)
+            let before = drops().count
+            drag()
+            guard inTheApp else { return }
+            var taken: [Drop] = []
+            _ = waitUntil(timeout: 5) {
+                taken = Array(drops().dropFirst(before))
+                return !taken.isEmpty
+            }
+            let log = XCTAttachment(
+                string: taken.isEmpty
+                    ? "no view of OSMates took a drop"
+                    : taken.map { "\($0.target): \($0.files)" }.joined(separator: "\n"))
+            log.name = "drops OSMates took"
+            log.lifetime = .keepAlways
+            activity.add(log)
+            let dragged = file.resolvingSymlinksInPath()
+            XCTAssertTrue(
+                taken.contains { $0.files.contains { URL(filePath: $0).resolvingSymlinksInPath() == dragged } },
+                "no view of OSMates took \(file.lastPathComponent) within 5 s of the drag; it took "
+                    + (taken.isEmpty ? "nothing" : taken.map { "\($0.files) at \($0.target)" }.joined(separator: ", ")))
+        }
+    }
+
+    private struct Drop: Decodable {
+        var target: String
+        var files: [String]
+    }
+
+    private static func drops() -> [Drop] {
+        let text = (try? String(contentsOf: dropLog, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Drop.self, from: Data($0.utf8)) }
     }
 
     // An ISO 9660 image with Joliet names and no UDF volume, as a Linux ISO is without Windows Setup.
@@ -640,5 +794,10 @@ extension XCUIElement {
     // The library's row of a machine or a creation.
     func row(_ name: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: "machine.\(name)").firstMatch
+    }
+
+    // A Settings sidebar's pane: macOS 27 puts its name in the cell's text, not on the cell.
+    func pane(_ name: String) -> XCUIElement {
+        outlines.cells.containing(UITestSupport.texts("==", name)).firstMatch
     }
 }

@@ -18,6 +18,7 @@ struct PrivacySettingsView: View {
                 ) {
                     Text("Send crash reports")
                     Text("When an OSMates program crashes or the app stops responding.")
+                        .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("settings.reports.crash")
                 Toggle(
@@ -27,14 +28,16 @@ struct PrivacySettingsView: View {
                 ) {
                     Text("Send usage statistics")
                     Text(
-                        "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes.")
+                        "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes."
+                    )
+                    .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("settings.reports.usage")
             } footer: {
                 Text(
                     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn't sent."
                 )
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
             }
             .disabled(!reports.canChange)
             Section {
@@ -47,7 +50,6 @@ struct PrivacySettingsView: View {
                 }
                 if let waiting = reports.waiting {
                     reason(waiting)
-                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.reports.waiting")
                 }
                 HStack {
@@ -61,13 +63,11 @@ struct PrivacySettingsView: View {
             if !reports.isAvailable {
                 Section {
                     Text("This build doesn't send reports.")
-                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.reports.unavailable")
                 }
             } else if reports.isManagedOff {
                 Section {
                     Text("Your organization turned reports off for this Mac.")
-                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.reports.managed")
                 }
             }

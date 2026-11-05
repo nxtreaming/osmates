@@ -27,7 +27,6 @@ struct OtherMachineSheet: View {
                     .accessibilityIdentifier("agents.activity.otherMachines")
                 } else if let problem {
                     Text(Explanation(problem).description)
-                        .foregroundStyle(.secondary)
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

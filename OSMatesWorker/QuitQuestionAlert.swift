@@ -21,6 +21,8 @@ final class QuitQuestionAlert {
             alert.addButton(withTitle: String(localized: "Suspend"))
             ways = [.suspend, .shutDown, nil]
             alert.showsSuppressionButton = true
+            // AppKit's title follows the Mac's language and its identifier is its own.
+            alert.suppressionButton?.setAccessibilityIdentifier("quit.doNotAskAgain")
         case .shutDown(_, let cutsPower):
             // Only the critical style looks different from the others: a caution badge, for a loss the person did not
             // ask for.

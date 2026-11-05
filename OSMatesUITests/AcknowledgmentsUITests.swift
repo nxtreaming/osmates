@@ -3,11 +3,10 @@ import XCTest
 
 // Help > Acknowledgments and the About panel's credits, from the build's SPDX document (ADR-0087); Help > Known
 // Issues and the About panel's version (ADR-0092).
-final class AcknowledgmentsUITests: XCTestCase {
+final class AcknowledgmentsUITests: UITestCase {
     private var app: XCUIApplication!
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 

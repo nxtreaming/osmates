@@ -84,7 +84,6 @@ private struct CreatorSteps: View {
             if creator.step == .configure, let waiting = requests.creationFile {
                 Text("\(waiting.name) opens once you go back or close this form.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .bottom])
                     .accessibilityIdentifier("creator.nextFile")
@@ -93,6 +92,7 @@ private struct CreatorSteps: View {
             HStack {
                 Button("Cancel", role: .cancel, action: cancel)
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("creator.cancel")
                 Spacer()
                 if creator.step == .configure {
                     Button("Previous") { creator.back() }

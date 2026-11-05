@@ -13,13 +13,13 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section("Background Service") {
-                LabeledContent("osmatesd", value: state)
+                LabeledContent("osmatesd", readable: state)
                 if let status = library.status, registration.isEnabled {
-                    LabeledContent("Version", value: status.version)
-                    LabeledContent("Process", value: String(status.processIdentifier))
+                    LabeledContent("Version", readable: status.version)
+                    LabeledContent("Process", readable: String(status.processIdentifier))
                     LabeledContent(
                         "Running Networks",
-                        value: status.runningNetworks.isEmpty
+                        readable: status.runningNetworks.isEmpty
                             ? String(localized: "None")
                             : status.runningNetworks.map(\.listed).formatted(.list(type: .and)))
                 }
@@ -33,7 +33,7 @@ struct GeneralSettingsView: View {
                 }
                 if let problem = registration.problem {
                     Label(problem.explanation.description, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(registration.isEnabled ? Color.secondary : Color.red)
+                        .foregroundStyle(registration.isEnabled ? Color.primary : Color.red)
                 } else if let failure = registration.unregisterFailure {
                     Label(failure, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
@@ -69,6 +69,7 @@ private struct MenuBarSettingsSection: View {
                 Text(
                     "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open."
                 )
+                .foregroundStyle(.primary)
             }
             .accessibilityIdentifier("settings.menuBarExtra")
         }
@@ -91,7 +92,6 @@ private struct QuitSettingsSection: View {
                 "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down."
             )
             .font(.callout)
-            .foregroundStyle(.secondary)
         }
     }
 
@@ -118,6 +118,7 @@ private struct BackupsSettingsSection: View {
                 Text(
                     "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine."
                 )
+                .foregroundStyle(.primary)
             }
             .disabled(library.status == nil)
             .accessibilityIdentifier("settings.backUpMachines")
@@ -145,10 +146,12 @@ private struct SSHSettingsSection: View {
                     Text(
                         "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file."
                     )
+                    .foregroundStyle(.primary)
                 } else {
                     Text(
                         "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to \(library.sshBackup). Turning this off removes exactly those lines."
                     )
+                    .foregroundStyle(.primary)
                 }
             }
             .disabled(isUnreadable || library.sshIncludeStatus == .installedByHand)
@@ -156,20 +159,19 @@ private struct SSHSettingsSection: View {
             if library.sshIncludeStatus == .installedByHand {
                 Text("You added the Include to ~/.ssh/config yourself, so remove it there to turn this off.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             if !qualifiedOnly.isEmpty {
                 LabeledContent("Reached with .osmates") {
                     VStack(alignment: .trailing) {
                         ForEach(qualifiedOnly, id: \.name) { machine in
                             Text(verbatim: "\(machine.name).osmates")
+                                .foregroundStyle(.primary)
                                 .help(machine.reason)
                         }
                     }
                 }
                 Text("Your ssh configuration or this Mac already uses these machines' names.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             if case .unreadable(let reason) = library.sshIncludeStatus {
                 Label(reason, systemImage: "exclamationmark.triangle")
@@ -210,15 +212,13 @@ private struct CommandLineSettingsSection: View {
         Section("Command Line") {
             switch model.shape {
             case .homebrew(let link):
-                LabeledContent("osmates", value: link.path)
+                LabeledContent("osmates", readable: link.path)
                 Text("From Homebrew. brew uninstall --cask osmates removes it with OSMates.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             case .byHand(let link):
-                LabeledContent("osmates", value: link.path)
+                LabeledContent("osmates", readable: link.path)
                 Text("You made this link. Remove it with sudo rm \(link.path).")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             case .switches:
                 linkSwitch
@@ -230,7 +230,6 @@ private struct CommandLineSettingsSection: View {
                     "Your login shell, \(shell), is not one OSMates edits. Add \(model.folder) to its PATH yourself."
                 )
                 .font(.callout)
-                .foregroundStyle(.secondary)
                 .textSelection(.enabled)
             }
             if let unreadable = model.shell.unreadable {
@@ -252,13 +251,13 @@ private struct CommandLineSettingsSection: View {
             Toggle(isOn: Binding(get: { model.isLinked }, set: { on in Task { await model.setLinked(on) } })) {
                 Text("osmates in Terminal")
                 Text(linkWords)
+                    .foregroundStyle(.primary)
             }
             .disabled(!model.canChangeLink)
             .accessibilityIdentifier("settings.commandLine")
             if model.asksForThePath {
                 Text("Turn on Add \(model.folder) to the PATH too, unless your shell already looks there.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -267,6 +266,7 @@ private struct CommandLineSettingsSection: View {
         Toggle(isOn: Binding(get: { model.isPathOn }, set: { on in Task { await model.setPathOn(on) } })) {
             Text("Add \(model.folder) to the PATH")
             Text(pathWords)
+                .foregroundStyle(.primary)
         }
         .disabled(!model.canChangePath)
         .accessibilityIdentifier("settings.commandLinePath")

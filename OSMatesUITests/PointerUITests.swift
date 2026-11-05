@@ -17,7 +17,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
     }
 
     func testControlClickIsTheSecondaryClickInMacStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         capture()
         let mark = console.count
 
@@ -30,7 +30,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
     }
 
     func testControlClickStaysCtrlClickInPCStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         try UITestSupport.osmates("vm", "set", spec.id.description, "--shortcuts", "pc")
         capture()
         let mark = console.count
@@ -46,7 +46,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
 
     // Option sends the waiting Control first, and the chord still releases.
     func testControlOptionStillReleasesInMacStyle() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         capture()
         let mark = console.count
 
@@ -55,7 +55,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
         UITestSupport.postModifier(0x3B, isDown: false, flags: .maskAlternate)
         UITestSupport.postModifier(0x3A, isDown: false, flags: [])
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased("the guest saw \(events(since: mark).filter { $0.hasPrefix("KEY_") })")
         let keys = Set(events(since: mark).filter { $0.hasPrefix("KEY_") })
         XCTAssertEqual(keys, ["KEY_LEFTCTRL 1", "KEY_LEFTCTRL 0", "KEY_LEFTALT 1", "KEY_LEFTALT 0"])
     }
@@ -77,12 +77,12 @@ final class EnginePointerUITests: MachineWindowUITestCase {
         try await super.setUp()
         let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_WINDOWS_MACHINE"] ?? ""
         try XCTSkipIf(source.isEmpty, "OSMATES_UITEST_WINDOWS_MACHINE names a stopped Windows machine to clone")
-        try XCTSkipUnless(AXIsProcessTrusted(), "The runner posts events at the HID level.")
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         clone = UITestSupport.uniqueName("uiwin")
         machineName = clone
         recorder = try UITestSupport.windowsClone(of: source, named: clone)
         worker = XCUIApplication(url: Self.workerApp)
-        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        try UITestSupport.require(window.waitForExistence(timeout: 30), "\(clone)'s window")
     }
 
     override func tearDown() async throws {
@@ -223,7 +223,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
         chord()
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased()
         capture()
         let mark = lines.count
         UITestSupport.postMove(deltaX: 5, deltaY: 5, at: CGPoint(x: centre.x + 40, y: centre.y + 20))
@@ -244,7 +244,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
         chord()
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased()
         let frame = display.frame
         let aspect = Double(cursor.width) / Double(cursor.height)
         let image =

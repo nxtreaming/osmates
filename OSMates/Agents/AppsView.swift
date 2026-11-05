@@ -13,7 +13,6 @@ struct AppsView: View {
                     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected.",
                     systemImage: "exclamationmark.triangle"
                 )
-                .foregroundStyle(.secondary)
             }
             Section("On This Mac") {
                 ForEach(model.onMac) { app in
@@ -53,11 +52,9 @@ private struct AppRow: View {
                 Text(app.name)
                 Text(AgentText.state(app.state))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                 if case .unreadable(let reason) = app.state {
                     Text(reason)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

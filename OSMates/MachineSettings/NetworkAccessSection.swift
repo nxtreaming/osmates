@@ -76,7 +76,7 @@ struct NetworkAccessSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.egressFooter, id: \.self) { line in
-                    Text(line).foregroundStyle(.secondary)
+                    Text(line).foregroundStyle(.primary)
                 }
                 if model.offersRestart {
                     Button("Restart \(model.name)") { Task { await model.restart() } }

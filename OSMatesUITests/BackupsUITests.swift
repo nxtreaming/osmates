@@ -3,13 +3,12 @@ import XCTest
 // Settings > General > Backups: machine bundles stay out of Time Machine until the person turns backups on, which
 // includes every bundle (ADR-0124). It runs only while backups are off, since switching them would clear an exclusion
 // the person set on one bundle, and turns them off again.
-final class BackupsUITests: XCTestCase {
+final class BackupsUITests: UITestCase {
     private var app: XCUIApplication?
     private var machine: String?
     private var switchesBack = false
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let status = try UITestSupport.osmates("status")
         try XCTSkipIf(status.contains("Time Machine: machines are backed up."), "backups are on")
         switchesBack = true

@@ -6,7 +6,7 @@ import XCTest
 // Help > Collect Diagnostics… and `osmates diagnostics` make the same archive (ADR-0100 points 1 and 14). In Debug
 // builds both read their report folders from OSMATES_TEST_DIAGNOSTIC_REPORTS, here the anonymized reports of macOS
 // 27.0.1, the panic of 2026-10-26 among them.
-final class DiagnosticsUITests: XCTestCase {
+final class DiagnosticsUITests: UITestCase {
     static let variable = "OSMATES_TEST_DIAGNOSTIC_REPORTS"
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics")
@@ -17,7 +17,6 @@ final class DiagnosticsUITests: XCTestCase {
     private var reports: URL { folder.appending(path: "reports") }
 
     override func setUp() async throws {
-        continueAfterFailure = false
         folder = FileManager.default.temporaryDirectory.appending(path: "diagnostics-ui-\(UUID().uuidString)")
         try Self.copyFixtures(to: folder.appending(path: "reports"))
         let reports = reports.path
@@ -95,18 +94,9 @@ final class DiagnosticsUITests: XCTestCase {
     }
 
     @MainActor
-    private func save(into folder: URL, replacing: Bool = false) {
+    private func save(into folder: URL, replacing: Bool = false) throws {
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("diagnostics.zip\n")
-        if replacing {
-            let replace = app.buttons["Replace"]
-            XCTAssertTrue(replace.waitForExistence(timeout: 5))
-            replace.click()
-        }
+        try UITestSupport.save(as: folder.appending(path: "diagnostics.zip"), in: app, replacing: replacing)
         XCTAssertTrue(element("diagnostics.saved").waitForExistence(timeout: 240))
     }
 
@@ -115,7 +105,7 @@ final class DiagnosticsUITests: XCTestCase {
         let target = folder.appending(path: "saved")
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         openSheet()
-        save(into: target)
+        try save(into: target)
         let file = target.appending(path: "diagnostics.zip")
         let first = try Data(contentsOf: file)
         XCTAssertFalse(try ZipReader(first).entries.isEmpty)
@@ -125,7 +115,7 @@ final class DiagnosticsUITests: XCTestCase {
         XCTAssertTrue(element("diagnostics.sheet").waitForNonExistence(timeout: 5))
 
         openSheet()
-        save(into: target, replacing: true)
+        try save(into: target, replacing: true)
         let second = try Data(contentsOf: file)
         XCTAssertNotEqual(first, second, "the new archive, of a later time")
         XCTAssertNotNil(try ZipReader(second).text("manifest.json"))
@@ -138,7 +128,7 @@ final class DiagnosticsUITests: XCTestCase {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         openSheet()
         chooseNoMachine()
-        save(into: target)
+        try save(into: target)
         element("diagnostics.done").click()
         let fromApp = try ZipReader(try Data(contentsOf: target.appending(path: "diagnostics.zip")))
 
@@ -196,6 +186,8 @@ final class DiagnosticsUITests: XCTestCase {
     @MainActor
     func testSheetPassesTheAccessibilityAudit() throws {
         openSheet()
+        try UITestSupport.audit(app)
+        UITestSupport.reveal(element("diagnostics.never"), in: app.sheets.firstMatch)
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
     }

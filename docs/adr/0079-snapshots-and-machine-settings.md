@@ -113,6 +113,10 @@
   snapshot's manifest names its disc (`disc`) and whether its run had that controller (`discController`), and its
   revert puts both back. Points 6 and 8: `MachineSettingChange` gains `disc`, live while the machine runs and recorded
   while it is shut down; the library's machine pane gains a Disc row.
+  Point 5 is amended on 2026-11-05 (roadmap FX-133), after a link for an open snapshots window left Settings in
+  front of it: an open machine's window prefers its own links, so SwiftUI hands them to it and not to the library
+  window, and it comes forward, a settings link's pane selected. Evidence: `AppLinkUITests`
+  (`testALinkForAnOpenWindowBringsItToTheFront`, `testAPaneLinkForAnOpenSettingsWindowSelectsThePaneInFront`).
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -284,8 +288,9 @@ What existed:
 5. **Links between the machine window and the app.** Show Snapshots and Machine Settings… in the machine window open
    `osmates://machine/<identifier>/snapshots` or `/settings?pane=<pane>` with `NSWorkspace` in the OSMates.app the
    worker sits in. They share ADR-0077's scheme under a host of their own, so the app registers one scheme. The library
-   window takes every link: a question's goes to ADR-0077's sheet, a machine's (`AppLink`, parsed strictly) opens or
-   brings forward that machine's window. The link and the window name panes with one domain enum,
+   window takes every link but one for a machine's window that is open, which that window prefers and takes itself,
+   coming forward: a question's goes to ADR-0077's sheet, a machine's (`AppLink`, parsed strictly) opens that
+   machine's window. The link and the window name panes with one domain enum,
    `MachineSettingsPane`. The machines' windows match no event and have no File > New Window. A link never changes a
    machine.
 6. **One path for settings.** `MachineSettingChange` (ADR-0045) gains CPUs, memory, network (private NAT or a shared

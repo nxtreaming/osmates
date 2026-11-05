@@ -2,12 +2,11 @@ import Foundation
 import XCTest
 
 // In a home of the test's own, so that the person's ~/.local/bin and ~/.zprofile are never read (ADR-0127 point 4).
-final class CommandLineUITests: XCTestCase {
+final class CommandLineUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL!
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let home = FileManager.default.temporaryDirectory.appending(
             path: "osmates-command-line-\(UUID().uuidString)", directoryHint: .isDirectory
         ).resolvingSymlinksInPath()
@@ -124,6 +123,7 @@ final class CommandLineUITests: XCTestCase {
         openGeneral()
         toggle("settings.commandLine")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.linkTarget != nil })
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(
+            app, window: app.windows.containing(.any, identifier: "settings.commandLine").firstMatch)
     }
 }

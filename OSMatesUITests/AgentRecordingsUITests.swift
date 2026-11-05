@@ -3,13 +3,12 @@ import XCTest
 
 // Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, and an
 // export as the command line writes it (ADR-0107 points 10 to 12).
-final class AgentRecordingsUITests: XCTestCase {
+final class AgentRecordingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
     private var exports: [URL] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -32,7 +31,7 @@ final class AgentRecordingsUITests: XCTestCase {
         try UITestSupport.osmates("vm", "start", name)
         let session = try UITestSupport.mcpSession(on: name)
         try session.call("screen_capture", ["vm": name])
-        try session.call("input_actions", ["vm": name, "actions": [["action": "key", "key": "a"]]])
+        try session.call("input_actions", ["vm": name, "actions": [["action": "key", "text": "a"]]])
         try session.call(
             "vm_exec", ["vm": name, "argv": ["/bin/sh", "-c", #"printf 'hello \033[31mred\033[0m\n'"#]])
         session.end()
@@ -40,14 +39,16 @@ final class AgentRecordingsUITests: XCTestCase {
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.click()
-        app.menuBars.menuBarItems["Machine"].click()
-        app.menuItems["Show Recordings"].click()
-        let recordings = app.tables["agents.recordings.table"]
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        menu.menuItems["Show Recordings"].click()
+        // macOS 27 shows a SwiftUI Table as an outline.
+        let recordings = app.outlines["agents.recordings.table"]
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
         try UITestSupport.audit(app)
-        recordings.tableRows.firstMatch.doubleClick()
+        recordings.outlineRows.firstMatch.doubleClick()
 
-        let steps = app.tables["agents.recording.steps"]
+        let steps = app.outlines["agents.recording.steps"]
         XCTAssertTrue(steps.waitForExistence(timeout: 20))
         let shown = try UITestSupport.osmates("recordings", "show", recordingID(name))
         for tool in ["screen_capture", "input_actions", "vm_exec"] {
@@ -76,11 +77,7 @@ final class AgentRecordingsUITests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString)")
         exports.append(folder)
         app.buttons["agents.recording.export"].click()
-        let panel = app.sheets.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
-        panel.typeKey("g", modifierFlags: [.command, .shift])
-        panel.typeText(folder.path(percentEncoded: false) + "\r")
-        panel.buttons["Save"].click()
+        try UITestSupport.save(as: folder, in: app)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 30) {
                 FileManager.default.fileExists(atPath: folder.appending(path: "trajectory.json").path)

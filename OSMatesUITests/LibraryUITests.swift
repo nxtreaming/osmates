@@ -1,14 +1,14 @@
+import ApplicationServices
 import OSMatesDomain
 import OSMatesPresentation
 import XCTest
 
 // The library window against the build's daemon (ADR-0047).
-final class LibraryUITests: XCTestCase {
+final class LibraryUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -30,7 +30,8 @@ final class LibraryUITests: XCTestCase {
     // osmatesd answered, so that what the CLI does next is what the app has to show.
     @MainActor
     private func waitForTheLibrary() {
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.app.buttons["toolbar.newMachine"].isEnabled })
+        let newMachine = app.buttons["toolbar.newMachine"]
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { newMachine.exists && newMachine.isEnabled })
     }
 
     // What remains of a second since `start`.
@@ -83,7 +84,10 @@ final class LibraryUITests: XCTestCase {
 
         let started = Date.now
         let creation = try UITestSupport.start(["vm", "create", name, "--image", "fedora-44", "--memory", "1G"])
-        defer { creation.terminate() }
+        defer {
+            creation.process.terminate()
+            try? FileManager.default.removeItem(at: creation.errors)
+        }
 
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: rest(ofASecondSince: started)))
@@ -126,7 +130,8 @@ final class LibraryUITests: XCTestCase {
         let name = try machine()
         defer { _ = try? UITestSupport.osmates("vm", "set", name, "--no-start-at-login") }
         select(name)
-        let row = app.buttons["library.startAtLogin"]
+        // A link-styled button, which macOS gives the link role.
+        let row = app.links["library.startAtLogin"]
         UITestSupport.reveal(row, in: app.windows["library"])
         XCTAssertEqual(row.label, "Off")
 
@@ -174,6 +179,8 @@ final class LibraryUITests: XCTestCase {
     // An engine machine that runs shows how busy it is, with the rest of its detail (ADR-0076).
     @MainActor
     func testShowsTheActivityOfARunningEngineMachine() async throws {
+        // Async code on the main actor, where a failure must not stop the test (UITestCase).
+        continueAfterFailure = true
         let work = FileManager.default.temporaryDirectory.appending(
             path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -184,11 +191,13 @@ final class LibraryUITests: XCTestCase {
             _ = try? UITestSupport.osmates("vm", "stop", "--force", spec.id.description)
             _ = UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state.isFinal ?? true }
         }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state == .running })
+        try UITestSupport.require(
+            UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state == .running },
+            "\(spec.name) runs")
 
         select(spec.name)
 
-        XCTAssertTrue(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15))
+        try UITestSupport.require(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15), "the activity")
         XCTAssertTrue(app.staticTexts["Mac CPU"].exists)
         // The worker holds the guest's memory, which its figure counts (ADR-0149).
         XCTAssertTrue(app.staticTexts.matching(UITestSupport.named("In Use")).firstMatch.waitForExistence(timeout: 15))
@@ -196,13 +205,14 @@ final class LibraryUITests: XCTestCase {
 
     @MainActor
     func testShowWindowBringsTheWorkersWindowForward() throws {
+        try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
         let name = try machine(display: true)
         try UITestSupport.osmates("vm", "start", name)
         let worker = try XCTUnwrap(
             UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.workerProcessIdentifier != nil }
                 ? UITestSupport.status(of: name)?.workerProcessIdentifier : nil)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !UITestSupport.windowsOnScreen(of: worker).isEmpty })
-        XCTAssertEqual(UITestSupport.closeWindows(of: worker), .success, "the test runner needs Accessibility")
+        XCTAssertEqual(UITestSupport.closeWindows(of: worker), .success, UITestSupport.notTrusted)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.windowsOnScreen(of: worker).isEmpty })
         app.activate()
         select(name)
@@ -212,7 +222,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == worker })
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !UITestSupport.windowsOnScreen(of: worker).isEmpty })
         // ADR-0074: osmatesd had the window take the person's keys before the library yielded to it, no click needed.
-        let display = XCUIApplication(url: MachineWindowUITestCase.workerApp).windows[name]
+        let display = UITestSupport.machineWindow(name, of: XCUIApplication(url: MachineWindowUITestCase.workerApp))
             .descendants(matching: .any)["machine-display"]
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (display.value as? String)?.hasPrefix("Keyboard captured") == true },
@@ -228,7 +238,9 @@ final class LibraryUITests: XCTestCase {
         try UITestSupport.osmates("vm", "start", name)
         select(name)
 
-        XCTAssertTrue(app.row(name).label.contains("headless"))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.text(of: self.app.row(name)).contains("headless") },
+            UITestSupport.text(of: app.row(name)))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
         XCTAssertTrue(app.buttons["toolbar.shutDown"].waitForExistence(timeout: 10))
         let openTerminal = app.buttons["toolbar.openTerminal"]
@@ -351,20 +363,22 @@ final class LibraryUITests: XCTestCase {
         menu.click()
         XCTAssertTrue(menu.menuItems["Export Disk…"].isEnabled)
         menu.menuItems["Export Disk…"].click()
-        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
         let format = app.popUpButtons["library.export.format"]
-        XCTAssertTrue(format.exists)
+        XCTAssertTrue(format.waitForExistence(timeout: 5))
         format.click()
-        app.menuItems["qcow2"].click()
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(file.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        format.menuItems["qcow2"].click()
+        try UITestSupport.save(as: file, in: app)
 
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 120) {
-                (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
-            })
+        let exported = UITestSupport.waitUntil(timeout: 120) {
+            (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
+        }
+        if !exported {
+            let header = (try? Data(contentsOf: file).prefix(16)).map { $0.map { String(format: "%02x", $0) } }
+            let problem = app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:))
+            XCTFail(
+                "no qcow2 at \(file.path): its first bytes \(header?.joined(separator: " ") ?? "none"), the app says \(problem)"
+            )
+        }
         XCTAssertFalse(app.descendants(matching: .any)["library.export.progress"].exists)
     }
 
@@ -390,18 +404,17 @@ final class LibraryUITests: XCTestCase {
         let insert = app.buttons["library.disc.insert"]
         XCTAssertTrue(insert.waitForExistence(timeout: 5))
         insert.click()
-        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(image.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(image, in: app)
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc()?.lastPathComponent == image.lastPathComponent })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { disc()?.lastPathComponent == image.lastPathComponent },
+            "vm info's disc is \(disc()?.path ?? "none"), the app says "
+                + "\(app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
         let discName = app.staticTexts["library.disc.name"]
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) {
                 UITestSupport.text(of: discName).contains(image.lastPathComponent)
-            })
+            }, "the row reads \(UITestSupport.text(of: discName))")
         app.buttons["library.disc.eject"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc() == nil })
     }
@@ -457,5 +470,20 @@ final class LibraryUITests: XCTestCase {
         select(name)
 
         try UITestSupport.audit(app)
+        UITestSupport.reveal(app.links["library.startAtLogin"], in: app.windows["library"])
+        try UITestSupport.audit(app)
+    }
+
+    @MainActor
+    func testTheEmptyLibraryPassesTheAccessibilityAudit() throws {
+        app.terminate()
+        app = UITestSupport.application()
+        app.launchArguments += ["-TestEmptyLibrary", "YES"]
+        app.launch()
+        let window = app.windows["library"]
+        XCTAssertTrue(window.buttons["library.emptyNewMachine"].waitForExistence(timeout: 30), "the empty library")
+        XCTAssertTrue(window.staticTexts["No Machines"].exists)
+
+        try UITestSupport.audit(app, window: window)
     }
 }

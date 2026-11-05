@@ -3,12 +3,11 @@ import XCTest
 
 // SF-05's Network Access section, alert and footers in a machine's Settings window, checked against `osmates vm egress
 // --json` (ADR-0086). Run by `make uitest`.
-final class NetworkAccessUITests: XCTestCase {
+final class NetworkAccessUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
 
     override func setUp() async throws {
-        continueAfterFailure = false
         app = await UITestSupport.launch()
     }
 
@@ -32,9 +31,9 @@ final class NetworkAccessUITests: XCTestCase {
         row.click()
         app.menuBars.menuBarItems["Machine"].click()
         app.menuItems["Machine Settings…"].click()
-        let window = app.windows.containing(.any, identifier: "settings.processors").firstMatch
+        let window = UITestSupport.machineSettingsWindow(in: app)
         XCTAssertTrue(window.waitForExistence(timeout: 10))
-        window.outlines.cells["Network"].click()
+        window.pane("Network").click()
         XCTAssertTrue(window.radioButtons["Allowed Destinations Only"].waitForExistence(timeout: 10))
         return (name, window)
     }
@@ -67,7 +66,12 @@ final class NetworkAccessUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (try? self.egress(of: name))?.policy.rules.map(\.description) == ["example.com"]
             })
-        click(window.tables["settings.egress.rules"].cells.firstMatch, in: window)
+        // macOS 27 shows the rules' List as an outline.
+        let rule = window.outlines["settings.egress.rules"].outlineRows.containing(
+            UITestSupport.texts("==", "example.com")
+        ).firstMatch
+        XCTAssertTrue(rule.waitForExistence(timeout: 5), "example.com's row")
+        click(rule, in: window)
         click(window.buttons["Remove Destination"], in: window)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.egress(of: name))?.policy.rules.isEmpty == true })

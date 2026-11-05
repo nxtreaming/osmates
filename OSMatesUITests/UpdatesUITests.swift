@@ -2,13 +2,9 @@ import XCTest
 
 // The `make uitest` build has no Sparkle key, so it never checks for updates (ADR-0083). With TestBetaFolder its
 // osmates.com, token and browser are a folder, so nothing reaches the keychain or the network (ADR-0154).
-final class UpdatesUITests: XCTestCase {
+final class UpdatesUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL?
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
 
     override func tearDown() async throws {
         await app?.terminate()
@@ -47,7 +43,8 @@ final class UpdatesUITests: XCTestCase {
         XCTAssertEqual(
             UITestSupport.text(of: element("settings.updates.beta.access")),
             "Accept the rules in the OSMates Discord server to get beta updates.")
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(
+            app, window: app.windows.containing(.any, identifier: "settings.updates.beta").firstMatch)
 
         for (access, line) in [
             ("ended", "Your beta access ended."), ("unavailable", "Can't check your beta access right now."),
@@ -93,10 +90,10 @@ final class UpdatesUITests: XCTestCase {
         connect.click()
         let failure = element("settings.updates.beta.failure")
         XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        // The Label is one element whose own text is its title.
         XCTAssertTrue(
-            failure.staticTexts.matching(
-                UITestSupport.texts("BEGINSWITH", "This Discord account isn't a beta tester")
-            ).firstMatch.exists)
+            UITestSupport.text(of: failure).hasPrefix("This Discord account isn't a beta tester"),
+            UITestSupport.text(of: failure))
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "token").path))
         app.terminate()
 

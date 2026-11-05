@@ -29,7 +29,6 @@ struct ConnectSheet: View {
                     .accessibilityIdentifier("agents.connect.tools")
                     Text(AgentText.profileDetail(sheet.profile))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
@@ -40,7 +39,6 @@ struct ConnectSheet: View {
                 .frame(minHeight: 160, maxHeight: 360)
                 if let failure = sheet.failure {
                     Label(Explanation(failure).description, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("agents.connect.failure")
                 }
@@ -95,7 +93,6 @@ struct ConnectSheet: View {
                 "A file changed meanwhile, so nothing was written to it. This is the change now.",
                 systemImage: "arrow.clockwise"
             )
-            .foregroundStyle(.secondary)
         }
         if let plan = sheet.plan {
             if let missing = plan.missing {
@@ -109,7 +106,6 @@ struct ConnectSheet: View {
                     sheet.action == .disconnect
                         ? "\(sheet.app.name) has no entry for OSMates." : "\(sheet.app.name) already uses these tools."
                 )
-                .foregroundStyle(.secondary)
             }
             ForEach(plan.changes, id: \.self) { change in
                 FileChange(change: change)
@@ -139,7 +135,6 @@ struct ConnectSheet: View {
             if !plan.isEmpty, plan.missing == nil {
                 Text(AgentText.nextStep(sheet.app.nextStep, app: sheet.app.name))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -181,7 +176,6 @@ private struct FileChange: View {
             if let backup = change.backup {
                 Text("The file is copied to \(backup) first.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
     }

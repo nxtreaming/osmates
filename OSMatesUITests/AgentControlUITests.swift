@@ -385,7 +385,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
 
         display.click()
         display.typeText("\necho ui13-person\n")
-        XCTAssertTrue(consoleShows("\nui13-person"))
+        expectConsole("\nui13-person")
         window.descendants(matching: .any)["control.resume"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -393,7 +393,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
                     "type_text", ["vm": self.spec.id.description, "text": "echo ui13-agent\n", "method": "keys"]))?
                     .isError == false
             })
-        XCTAssertTrue(consoleShows("\nui13-agent"))
+        expectConsole("\nui13-agent")
     }
 
     func testHoverDoesNotMoveTheGuestPointer() throws {
@@ -420,7 +420,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
 
         XCTAssertFalse(try agent.reply(to: first, of: "input_actions").isError)
         XCTAssertFalse(try agent.reply(to: second, of: "type_text").isError)
-        XCTAssertTrue(consoleShows("\nui13-parallel"))
+        expectConsole("\nui13-parallel")
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 
@@ -441,7 +441,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
             XCTAssertEqual(typed?.isError, false, typed?.text ?? "")
         }
 
-        XCTAssertTrue(consoleShows("\nui13-held"))
+        expectConsole("\nui13-held")
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 
@@ -463,7 +463,6 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
 // Opt in, on a signed-in Windows machine with Notepad in front: OSMATES_UITEST_AGENT_MACHINE names it.
 final class LibraryAgentControlUITests: MachineWindowUITestCase {
     override func setUp() async throws {
-        continueAfterFailure = false
         let name = ProcessInfo.processInfo.environment["OSMATES_UITEST_AGENT_MACHINE"] ?? ""
         try XCTSkipIf(name.isEmpty, "OSMATES_UITEST_AGENT_MACHINE names a running Windows machine with Notepad")
         machineName = name

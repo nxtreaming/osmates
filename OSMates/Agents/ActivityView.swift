@@ -11,6 +11,8 @@ struct ActivityView: View {
     @State private var showsInspector = true
     @State private var showsOtherMachine = false
     @State private var showsVerify = false
+    // The widths and order the person gave the columns, which a table made again keeps.
+    @SceneStorage("agents.activity.columns") private var columns = TableColumnCustomization<ActivityRow>()
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -37,6 +39,9 @@ struct ActivityView: View {
             VerifyTrailSheet()
         }
         .background(WindowVisibility(isVisible: $isWindowVisible))
+        #if DEBUG
+            .modifier(TestActivityJournal.Probe(model: model, verifyAsked: showsVerify))
+        #endif
         .task(id: model.filter.range) { await model.load() }
         // The tail runs while the section shows and some of its window is on screen, also with another app in front.
         .task(id: isWindowVisible) {
@@ -49,30 +54,39 @@ struct ActivityView: View {
 
     private var table: some View {
         @Bindable var model = model
-        return Table(model.rows, selection: $selection, sortOrder: $model.sortOrder) {
+        return Table(model.rows, selection: $selection, sortOrder: $model.sortOrder, columnCustomization: $columns) {
             TableColumn("Time", value: \.sortTime) { row in
                 Text(ActivityText.time(row.time))
                     .onAppear { Task { await model.rowAppeared(row) } }
             }
             .width(min: 140, ideal: 170)
+            .customizationID("time")
+            // Its cells load the older pages as they show.
+            .disabledCustomizationBehavior(.visibility)
             TableColumn("Machine", value: \.sortMachine) { row in
                 Text(ActivityText.machine(row.machine))
             }
             .width(min: 80, ideal: 120)
+            .customizationID("machine")
             TableColumn("From", value: \.sortFrom) { row in
                 Text(ActivityText.from(row.actor))
             }
             .width(min: 100, ideal: 180)
+            .customizationID("from")
             TableColumn("Action", value: \.sortAction) { row in
                 Text(ActivityText.action(row))
             }
             .width(min: 120, ideal: 220)
+            .customizationID("action")
             TableColumn("Outcome", value: \.sortOutcome) { row in
                 Label(ActivityText.outcome(row.outcome), systemImage: ActivityText.symbol(row.outcome))
                     .foregroundStyle(row.isProblem ? .red : .primary)
             }
             .width(min: 90, ideal: 110)
+            .customizationID("outcome")
         }
+        // Rows that replace the shown ones make the table again rather than diff it (ActivityModel.listing).
+        .id(model.listing)
         .accessibilityLabel(AgentText.section(.activity))
         .accessibilityIdentifier("agents.activity.table")
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -84,7 +98,6 @@ struct ActivityView: View {
         if let problem = model.problem {
             Label(Explanation(problem).description, systemImage: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.secondary)
                 .padding(6)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
@@ -92,7 +105,6 @@ struct ActivityView: View {
         } else if model.isCapped {
             Text("This range holds more than 100,000 records. Choose a shorter range to see the oldest.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
                 .padding(6)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
@@ -102,7 +114,6 @@ struct ActivityView: View {
                     .controlSize(.small)
                 Text("Reading the trail: \(model.records) records")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .padding(6)
             .frame(maxWidth: .infinity)

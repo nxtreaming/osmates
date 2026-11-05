@@ -1,7 +1,7 @@
 import XCTest
 
 // A Debug helper dials with a second identity, so the app pairs this Mac with itself (ADR-0151 point 4).
-final class PairingUITests: XCTestCase {
+final class PairingUITests: UITestCase {
     private static let helperDomain = "com.osmates.OSMates.Remote"
     private static let testIdentity = "OSMates device (UI test)"
     private static let testName = "OSMates UI test"
@@ -9,13 +9,14 @@ final class PairingUITests: XCTestCase {
     private var turnedNetworkOn = false
 
     override func setUp() async throws {
-        continueAfterFailure = false
         let status = try UITestSupport.osmates("remote", "status")
         try XCTSkipIf(status.contains("This Network is on"), "This Network is on")
         let listed = try UITestSupport.osmates("remote", "devices", "--json")
         let devices = try JSONSerialization.jsonObject(with: Data(listed.utf8)) as? [String: Any]
         let paired = (devices?["paired"] as? [Any] ?? []) + (devices?["reached"] as? [Any] ?? [])
         try XCTSkipIf(!paired.isEmpty, "a Mac is paired")
+        restoresDefault(Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_IDENTITY")
+        restoresDefault(Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_NAME")
         try Self.defaults("write", Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_IDENTITY", Self.testIdentity)
         try Self.defaults("write", Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_NAME", Self.testName)
     }
@@ -28,8 +29,6 @@ final class PairingUITests: XCTestCase {
         if turnedNetworkOn {
             _ = try? UITestSupport.osmates("remote", "set", "network", "off")
         }
-        try? Self.defaults("delete", Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_IDENTITY")
-        try? Self.defaults("delete", Self.helperDomain, "OSMATES_REMOTE_TEST_OUTGOING_NAME")
         await app?.terminate()
     }
 

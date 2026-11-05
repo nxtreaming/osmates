@@ -19,44 +19,40 @@ struct MachineDetailView: View {
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                LabeledContent("System", value: system)
-                LabeledContent("State", value: CreationText.state(item.state))
+                LabeledContent("System", readable: system)
+                LabeledContent("State", readable: CreationText.state(item.state))
                 if case .failed(let detail) = item.state, let words = failureWords ?? detail {
                     Label(words, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
                     failureButtons
                 } else if let wait = item.macOSWait {
                     Label(wait.description, systemImage: "hourglass")
-                        .foregroundStyle(.secondary)
                     Button("Cancel Start") { Task { await model.cancelStart(item) } }
                         .accessibilityIdentifier("library.cancelStart")
                 } else if case .paused(let reason?) = item.state {
                     Label(reason, systemImage: "pause.circle")
-                        .foregroundStyle(.secondary)
                 } else if case .suspended(let suspension, let detail) = item.state {
                     if let suspension {
                         LabeledContent("Saved") {
                             Text(suspension.savedAt, format: .dateTime)
+                                .foregroundStyle(.primary)
                         }
-                        LabeledContent("Saved Memory", value: CreationText.size(suspension.bytes))
+                        LabeledContent("Saved Memory", readable: CreationText.size(suspension.bytes))
                     }
                     if let words = failureWords ?? detail {
                         Label(words, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.secondary)
                         failureButtons
                     }
                 }
                 switch item.shownNetwork {
                 case .off?:
-                    LabeledContent("Network", value: String(localized: "No Network"))
+                    LabeledContent("Network", readable: String(localized: "No Network"))
                 // Its network access took the network off: until a restart for an allowlist (ADR-0086).
                 case .detached?:
-                    LabeledContent("Network", value: String(localized: "Network Off Until Restart"))
+                    LabeledContent("Network", readable: String(localized: "Network Off Until Restart"))
                 case .restricted(.blocked)?:
-                    LabeledContent("Network", value: String(localized: "Network Blocked"))
+                    LabeledContent("Network", readable: String(localized: "Network Blocked"))
                 case let network?:
                     Label(String(describing: network), systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
                 case nil:
                     EmptyView()
                 }
@@ -69,11 +65,11 @@ struct MachineDetailView: View {
                     WindowsSetupSection(setup: setup)
                 }
                 Section("Resources") {
-                    LabeledContent("CPUs", value: machine.cpuCount.formatted())
-                    LabeledContent("Memory", value: CreationText.size(machine.memorySize))
-                    LabeledContent("Disk", value: disk(machine))
+                    LabeledContent("CPUs", readable: machine.cpuCount.formatted())
+                    LabeledContent("Memory", readable: CreationText.size(machine.memorySize))
+                    LabeledContent("Disk", readable: disk(machine))
                     if let space = info?.space {
-                        LabeledContent("Total on This Mac", value: CreationText.bytes(space.bundle.allocated))
+                        LabeledContent("Total on This Mac", readable: CreationText.bytes(space.bundle.allocated))
                             .help(
                                 "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots window says what deleting one frees."
                             )
@@ -90,7 +86,6 @@ struct MachineDetailView: View {
                         Label(
                             "Fragmented: snapshots and clones pause it longer", systemImage: "exclamationmark.triangle"
                         )
-                        .foregroundStyle(.secondary)
                         if item.canCompact {
                             Button("Compact Disk…") { Task { await Confirmation.compact(item, in: model) } }
                         }
@@ -106,18 +101,19 @@ struct MachineDetailView: View {
                         }
                         .accessibilityIdentifier("library.export.progress")
                     }
-                    LabeledContent("Display", value: CreationText.display(item.display))
+                    LabeledContent("Display", readable: CreationText.display(item.display))
                 }
                 if let disks = info?.dataDisks, !disks.isEmpty {
                     // The disks an import brought besides the machine's own (ADR-0147 point 7).
                     Section("Disks") {
-                        LabeledContent("Disk 1", value: disk(machine))
+                        LabeledContent("Disk 1", readable: disk(machine))
                         ForEach(disks, id: \.number) { other in
                             LabeledContent(String(localized: "Disk \(other.number)")) {
                                 Text(
                                     verbatim:
                                         "\(CreationText.bytes(other.allocated)) of \(CreationText.size(other.size)), from \(ImportProblem.shown(other.from))"
                                 )
+                                .foregroundStyle(.primary)
                             }
                         }
                     }
@@ -127,7 +123,7 @@ struct MachineDetailView: View {
                     DiscSection(item: item)
                 }
                 Section("Account") {
-                    LabeledContent("User", value: machine.account.user)
+                    LabeledContent("User", readable: machine.account.user)
                 }
                 if item.isInLibrary {
                     MachineSSHSection(item: item)
@@ -142,7 +138,6 @@ struct MachineDetailView: View {
                         if let warning = imported.identityWarning {
                             Text(verbatim: warning)
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
                         }
                     }
                     Section("Stays Behind") {
@@ -156,7 +151,7 @@ struct MachineDetailView: View {
                 AgentSection(item: item, info: info)
             } else {
                 Section("Resources") {
-                    LabeledContent("Display", value: CreationText.display(item.display))
+                    LabeledContent("Display", readable: CreationText.display(item.display))
                 }
             }
             if item.state == .running, let agent = info?.agent {
@@ -165,26 +160,28 @@ struct MachineDetailView: View {
                         LabeledContent("Addresses") {
                             if guest.addresses.isEmpty {
                                 Text("None yet")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary)
                             } else {
                                 Text(guest.addresses.map(\.address).joined(separator: ", "))
+                                    .foregroundStyle(.primary)
                                     .textSelection(.enabled)
                             }
                         }
-                        LabeledContent("Host Name", value: guest.hostname)
+                        LabeledContent("Host Name", readable: guest.hostname)
                     }
                     LabeledContent("Guest Agent") {
                         AgentStatusText(agent: agent)
+                            .foregroundStyle(.primary)
                     }
                     if let locale = agent.locale {
                         GuestLocaleRows(locale: locale, onThisMac: agent.layoutOnThisMac)
                     }
                     if let allowed = agent.session?.isAccessibilityAllowed {
                         if allowed {
-                            LabeledContent("Accessibility", value: String(localized: "Allowed"))
+                            LabeledContent("Accessibility", readable: String(localized: "Allowed"))
                         } else {
                             let pane = agent.guest.flatMap(MacAccessibilityPane.init(guest:))
-                            LabeledContent("Accessibility", value: String(localized: "Not Allowed"))
+                            LabeledContent("Accessibility", readable: String(localized: "Not Allowed"))
                                 .help(
                                     "A person allows OSMates Agent in the machine's \(MacAccessibilityPane.path(of: pane)). Clones of the machine keep it."
                                 )
@@ -194,15 +191,15 @@ struct MachineDetailView: View {
             }
             if item.state == .running, let activity = info?.activity {
                 Section("Activity") {
-                    LabeledContent("Guest CPU", value: activity.guestBusy.formatted(Self.percent))
+                    LabeledContent("Guest CPU", readable: activity.guestBusy.formatted(Self.percent))
                         .help("Share of the guest's CPU time it did not spend waiting, over the last 5 seconds.")
-                    LabeledContent("Mac CPU", value: activity.macCPU.formatted(Self.percent))
+                    LabeledContent("Mac CPU", readable: activity.macCPU.formatted(Self.percent))
                         .help(
                             "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent."
                         )
                     if let watts = activity.watts {
                         LabeledContent(
-                            "Power", value: Measurement(value: watts, unit: UnitPower.watts).formatted(Self.power)
+                            "Power", readable: Measurement(value: watts, unit: UnitPower.watts).formatted(Self.power)
                         )
                         .help("Power the machine's process draws on the Mac.")
                     }
@@ -213,14 +210,14 @@ struct MachineDetailView: View {
             }
             Section {
                 if let machine = item.configuration {
-                    LabeledContent("Created", value: machine.createdAt.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent(
+                        "Created", readable: machine.createdAt.formatted(date: .abbreviated, time: .shortened))
                     if let origin = machine.origin {
                         LabeledContent(
-                            "Cloned From", value: origin.snapshot.map { "\(origin.name), \($0)" } ?? origin.name)
+                            "Cloned From", readable: origin.snapshot.map { "\(origin.name), \($0)" } ?? origin.name)
                     }
                     if machine.isEphemeral {
                         Text("Temporary: deleted when it stops.")
-                            .foregroundStyle(.secondary)
                     }
                     if let snapshots = info?.snapshots, !snapshots.isEmpty {
                         LabeledContent("Snapshots") {
@@ -243,7 +240,6 @@ struct MachineDetailView: View {
                     }
                 } else {
                     Text("Started from a spec file; it is not in the library, and shows while it runs.")
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -363,13 +359,10 @@ private struct AgentStatusText: View {
             Text(identity.description)
         } else if case .updating(let version) = agent.update {
             Text("Updating to \(version)")
-                .foregroundStyle(.secondary)
         } else if agent.identity != nil, let problem = agent.problem {
             Text(problem.description)
-                .foregroundStyle(.secondary)
         } else {
             Text("Not connected")
-                .foregroundStyle(.secondary)
                 .help(agent.problem?.description ?? "")
         }
     }
@@ -383,27 +376,26 @@ private struct GuestLocaleRows: View {
     let onThisMac: Bool?
 
     var body: some View {
-        LabeledContent("Time Zone", value: locale.timeZone)
+        LabeledContent("Time Zone", readable: locale.timeZone)
         if let languages = locale.languages, !languages.isEmpty {
-            LabeledContent("Languages", value: languages.map(CreationText.language).formatted(.list(type: .and)))
+            LabeledContent("Languages", readable: languages.map(CreationText.language).formatted(.list(type: .and)))
         }
         if let region = locale.locale {
-            LabeledContent("Region", value: CreationText.region(region))
+            LabeledContent("Region", readable: CreationText.region(region))
         }
         if let layout = locale.layout {
             LabeledContent("Keyboard") {
                 Text(verbatim: library.keyboardLayoutNames[layout] ?? GuestText.escaped(layout))
+                    .foregroundStyle(.primary)
                     .textSelection(.enabled)
             }
             .task { await library.loadKeyboardLayoutNames() }
             if let kind = locale.inputSourceKind, kind != .layout {
                 Text("OSMates pastes text while the machine types through an input method.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             } else if onThisMac == false {
                 Text("This Mac lacks the layout, so OSMates pastes text there.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -419,10 +411,10 @@ private struct MemorySection: View {
                 localized: "\(MachineMemory.spoken(memory.footprint)) of \(MachineMemory.spoken(memory.budget.bytes))")
             switch memory.budget.engine {
             case .hypervisor:
-                LabeledContent("In Use", value: used)
+                LabeledContent("In Use", readable: used)
                     .help("The guest's memory and what OSMates needs beside it, as Activity Monitor counts them.")
             case .virtualization:
-                LabeledContent("OSMates' Process", value: used)
+                LabeledContent("OSMates' Process", readable: used)
                     .help(
                         "Virtualization.framework holds the guest's memory in a process of its own, which Activity Monitor lists by the machine's name."
                     )
@@ -449,6 +441,7 @@ private struct DiscSection: View {
         Section("Disc") {
             LabeledContent("Drive 1") {
                 Text(item.disc.map(DiscFile.name(of:)) ?? String(localized: "None"))
+                    .foregroundStyle(.primary)
                     .accessibilityIdentifier("library.disc.name")
             }
             HStack {
@@ -466,6 +459,9 @@ private struct DiscSection: View {
             .help(block.map(DiscPanel.reason) ?? "")
         }
         .dropDestination(for: URL.self, isEnabled: block == nil) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "library.disc")
+            #endif
             guard let file = urls.first(where: { $0.isFileURL && DiscPanel.isDisc($0) }) else { return }
             Task { await model.insertDisc(file, into: item) }
         }

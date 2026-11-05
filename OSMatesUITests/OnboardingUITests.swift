@@ -6,10 +6,8 @@ import XCTest
 // The first launch: osmatesd registered without a click, one welcome sheet, a Debian machine in one click, and a copy
 // on a disk image that registers nothing (ADR-0106). Each test puts the person's WelcomeShown back, and the build
 // `make uitest` registered.
-final class OnboardingUITests: XCTestCase {
+final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!
-    private var welcomeShown: String?
-    private var registeredBuild: String?
     private var made: [String] = []
 
     private static let appURL = UITestSupport.products.appending(path: "OSMates.app")
@@ -17,24 +15,23 @@ final class OnboardingUITests: XCTestCase {
     private static let defaults = UITestSupport.defaults
 
     override func setUp() async throws {
-        continueAfterFailure = false
-        welcomeShown = UITestSupport.forgetWelcome()
-        registeredBuild = recordedBuild()
-        app = await MainActor.run { XCUIApplication() }
+        restoresDefault(UITestSupport.appDomain, WelcomePreference.key)
+        // A first run records the same build again; a test that ended before it leaves the build make uitest wrote.
+        restoresDefault(UITestSupport.appDomain, "RegisteredDaemonBuild")
+        let app = await MainActor.run { XCUIApplication() }
+        self.app = app
+        // Last in, first out: the build registering records is put back by the blocks above.
+        addTeardownBlock {
+            await app.terminate()
+            _ = try? UITestSupport.run(Self.executable, ["--register-daemon"])
+        }
+        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomePreference.key)
     }
 
     override func tearDown() async throws {
-        await app?.terminate()
         for name in made {
             UITestSupport.remove(name)
         }
-        UITestSupport.restoreWelcome(welcomeShown)
-        // A first run records the same build again; a test that ended before it leaves the build make uitest wrote.
-        if let registeredBuild {
-            _ = try? UITestSupport.run(
-                Self.defaults, ["write", "com.osmates.OSMates", "RegisteredDaemonBuild", registeredBuild])
-        }
-        _ = try? UITestSupport.run(Self.executable, ["--register-daemon"])
     }
 
     @MainActor
@@ -263,7 +260,7 @@ final class OnboardingUITests: XCTestCase {
     func testReportSwitchesStartOff() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
         let suite = "com.osmates.tests.\(folder.lastPathComponent)"
-        defer {
+        addTeardownBlock {
             try? FileManager.default.removeItem(at: folder)
             _ = try? UITestSupport.run(Self.defaults, ["delete", suite])
         }
@@ -286,7 +283,7 @@ final class OnboardingUITests: XCTestCase {
         let beta = FileManager.default.temporaryDirectory.appending(path: "welcome-beta-\(UUID().uuidString)")
         let reports = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
         let suite = "com.osmates.tests.\(reports.lastPathComponent)"
-        defer {
+        addTeardownBlock {
             try? FileManager.default.removeItem(at: beta)
             try? FileManager.default.removeItem(at: reports)
             _ = try? UITestSupport.run(Self.defaults, ["delete", suite])

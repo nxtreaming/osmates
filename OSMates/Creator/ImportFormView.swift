@@ -58,7 +58,6 @@ struct ImportFormView: View {
                             "A Windows or Linux machine is best prepared in its app first: the OSMATES disc holds OSMates' agent and the preparation. Choose the machine to see its steps."
                         )
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -82,16 +81,19 @@ struct ImportFormView: View {
                     }
                 } else {
                     Text("A folder or disk file of another app's Windows, Linux or macOS machine")
-                        .foregroundStyle(.secondary)
                 }
             }
             // Takes the drop before the library's, as the panel takes any folder or file (ADR-0117, ADR-0122).
             .dropDestination(for: URL.self) { urls, _ in
+                #if DEBUG
+                    DropLog.took(urls, at: "creator.import.source")
+                #endif
                 if let url = urls.first(where: \.isFileURL) {
                     open(url)
                 }
             }
             .dropConfiguration { _ in .oneFile }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("creator.import.source")
             if creator.isInspecting {
                 ProgressView("Reading the machine…")
@@ -106,7 +108,6 @@ struct ImportFormView: View {
                     } label: {
                         Text("Or set it up anew with cloud-init, as Linux from a Disk Image does.")
                             .font(.callout)
-                            .foregroundStyle(.secondary)
                     }
                 }
             } else if let refusal = creator.importRefusal {
@@ -130,7 +131,6 @@ struct ImportFormView: View {
             } label: {
                 Text("The OSMATES disc holds OSMates' agent and the preparation.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             ForEach(creator.importPreparationNotes, id: \.self) { note in
                 switch note {
@@ -147,7 +147,6 @@ struct ImportFormView: View {
             if survey.system == .windows {
                 Text(ImportSurvey.helloOnlyText)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -184,11 +183,9 @@ struct ImportFormView: View {
                         : String(localized: "It gets a new MAC address: a network set up for the old one stays down.")
                 )
                 .font(.callout)
-                .foregroundStyle(.secondary)
             case .macOS:
                 Text(verbatim: ImportSurvey.macIdentityText(kept: creator.identityChoice == .keep))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
                     .accessibilityIdentifier("creator.import.macIdentity")
             }
             Problems(creator.problems(for: .identity))
@@ -200,6 +197,7 @@ struct ImportFormView: View {
             if let uuid = survey.systemUUID {
                 LabeledContent("System UUID") {
                     Text(verbatim: uuid.uuidString)
+                        .foregroundStyle(.primary)
                         .textSelection(.enabled)
                 }
                 .accessibilityIdentifier("creator.import.uuid")
@@ -231,11 +229,9 @@ struct ImportFormView: View {
             }
             Text("Windows sees the same PC, which its activation follows.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
         } else {
             Text("Windows sees a new PC and may ask to be activated again.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -250,9 +246,9 @@ struct ImportFormView: View {
                 identifier: "creator.import.memory")
             Problems(creator.problems(for: .memorySize))
             if let size = survey.disk.virtualSize {
-                LabeledContent("Disk", value: CreationText.size(size))
+                LabeledContent("Disk", readable: CreationText.size(size))
             } else {
-                LabeledContent("Disk", value: String(localized: "Known once converted"))
+                LabeledContent("Disk", readable: String(localized: "Known once converted"))
             }
             if !survey.otherDisks.isEmpty {
                 Toggle(isOn: $creator.bringsOtherDisks) {
@@ -260,7 +256,9 @@ struct ImportFormView: View {
                     Text(
                         verbatim: survey.otherDisks.map {
                             "\(ImportProblem.shown($0.file)): \($0.virtualSize.map(CreationText.size) ?? "ASIF")"
-                        }.joined(separator: ", "))
+                        }.joined(separator: ", ")
+                    )
+                    .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("creator.import.otherDisks")
             }
@@ -279,7 +277,6 @@ struct ImportFormView: View {
             Problems(creator.problems(for: .passwordConfirmation))
             Text("Optional. OSMates keeps it in your Keychain, and types it to sign in.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 

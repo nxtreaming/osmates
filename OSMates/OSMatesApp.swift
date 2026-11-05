@@ -70,7 +70,8 @@ struct OSMatesApp: App {
         let notifications = AppNotifications()
         self.notifications = notifications
         let library = LibraryModel(
-            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
+            service: Self.libraryService(service), jobs: service, reconnections: connection.interruptions,
+            ssh: Self.ssh(),
             activation: LibraryModel.AppActivation(
                 isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
                 askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
@@ -108,7 +109,12 @@ struct OSMatesApp: App {
                     osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
                     canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
         _permissions = State(initialValue: PermissionsModel(access: service))
-        _activity = State(initialValue: ActivityModel(audit: service, machines: service, recordings: service))
+        let activity = ActivityModel(
+            audit: Self.activityTrail(service: service), machines: service, recordings: service)
+        #if DEBUG
+            TestActivityJournal.shared?.watchFilter(of: activity)
+        #endif
+        _activity = State(initialValue: activity)
         _recordings = State(
             initialValue: RecordingsModel(
                 service: service, audit: service,
@@ -165,6 +171,24 @@ struct OSMatesApp: App {
                     showsMenuBarExtra = shown
                 }
             })
+    }
+
+    private static func libraryService(_ service: XPCVirtualMachineService) -> any VirtualMachineService {
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: TestEmptyLibrary.key) {
+                return TestEmptyLibrary(service: service)
+            }
+        #endif
+        return service
+    }
+
+    private static func activityTrail(service: XPCVirtualMachineService) -> any AuditService {
+        #if DEBUG
+            if let fixture = TestActivityTrail.load() {
+                return fixture
+            }
+        #endif
+        return service
     }
 
     // A notice is not posted while the person looks at what it says: OSMates in front for a creation, the machine the
@@ -361,9 +385,10 @@ struct OSMatesApp: App {
                     }
                     // osmates://approval/<id> brings that question forward in this window, osmates://mac/<id>/
                     // approval/<id> a paired Mac's, osmates://update the update's sheet, osmates://machine/<id>/…
-                    // opens that machine's window and a file opens the creator; LibraryView takes them all.
+                    // opens that machine's window and a file opens the creator; LibraryView takes them all but the
+                    // link of a machine's window that is open, which that window prefers (ADR-0079 point 5).
                     .handlesExternalEvents(
-                        preferring: [AppLink.scheme, Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
+                        preferring: [Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
         }
         .defaultSize(width: 1040, height: 700)
@@ -392,12 +417,14 @@ struct OSMatesApp: App {
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
 
-        // Off until the person turns it on; a Command-drag out of the menu bar turns the setting off (ADR-0111).
-        MenuBarExtra("OSMates", image: "osmates.menubar", isInserted: menuBarExtraShown) {
+        // Off until turned on (ADR-0111); macOS 27 names the status item by its image's label.
+        MenuBarExtra(isInserted: menuBarExtraShown) {
             MenuBarMenu()
                 .environment(library)
                 .environment(approvals)
                 .environment(update)
+        } label: {
+            Image("osmates.menubar", label: Text("OSMates"))
         }
         .menuBarExtraStyle(.menu)
 

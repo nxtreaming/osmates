@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesContracts
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -15,6 +16,7 @@ struct MachineSettingsWindow: View {
     @Environment(WindowRequests.self) private var requests
     @Environment(ServiceRegistration.self) private var registration
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.openWindow) private var openWindow
     @State private var model: MachineSettingsModel?
 
     var body: some View {
@@ -48,6 +50,21 @@ struct MachineSettingsWindow: View {
                 model?.pane = pane
             }
         }
+        // Otherwise SwiftUI hands its links to the library window, which comes forward instead.
+        .handlesExternalEvents(preferring: [link], allowing: [link])
+        .onOpenURL { url in
+            guard let link = AppLink(url), link.machine == machine, case .settings(let pane) = link.destination else {
+                return
+            }
+            if let pane {
+                requests.requestPane(pane, of: machine)
+            }
+            openWindow(id: Self.id, value: machine)
+        }
+    }
+
+    private var link: String {
+        AppLink(machine: machine, destination: .settings(pane: nil)).url.absoluteString
     }
 }
 
@@ -369,6 +386,7 @@ struct NetworkPane: View {
                             Text(name).tag(name)
                         }
                     }
+                    .accessibilityIdentifier("settings.network.name")
                     Button("New Network…") { showsNewNetwork = true }
                     Text(
                         network.mode == .hostOnly

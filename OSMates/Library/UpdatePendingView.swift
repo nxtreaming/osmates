@@ -14,7 +14,6 @@ struct UpdatePendingView: View {
             Text(UpdateText.title(of: update.situation))
                 .font(.title2.bold())
             Text(message)
-                .foregroundStyle(.secondary)
             if let failure = update.failure, update.situation != .failed(failure) {
                 Text(failure)
                     .foregroundStyle(.red)

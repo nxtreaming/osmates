@@ -253,6 +253,8 @@ actor ActivityLoader {
         var isCapped: Bool
         // The tail holds as many rows as a range may load, so the range loads again.
         var isTailFull: Bool
+        // Higher in a later batch, which holds all that an earlier one of its range did.
+        var revision: Int
     }
 
     private enum Position {
@@ -277,6 +279,7 @@ actor ActivityLoader {
     private var reachedStart = false
     // A page that comes back after a new start belongs to the old range, and is dropped.
     private var generation = 0
+    private var revision = 0
 
     init(audit: any AuditService, paging: ActivityModel.Paging) {
         self.audit = audit
@@ -306,7 +309,7 @@ actor ActivityLoader {
     }
 
     func more() async throws -> Batch {
-        guard hasMore else { return batch }
+        guard hasMore else { return snapshot() }
         return try await page(first: false)
     }
 
@@ -327,7 +330,7 @@ actor ActivityLoader {
         if !hasMore {
             settle()
         }
-        return batch
+        return snapshot()
     }
 
     // A forward page after the trail's end, which waits for what comes; nil once the wait ended with nothing.
@@ -341,14 +344,15 @@ actor ActivityLoader {
         for entry in page.entries {
             take(entry, backward: false)
         }
-        return batch
+        return snapshot()
     }
 
-    private var batch: Batch {
-        Batch(
+    private func snapshot() -> Batch {
+        revision += 1
+        return Batch(
             rows: fresh.reversed() + history, records: records, hasMore: hasMore,
             isCapped: !reachedStart && records >= paging.maximumRecords,
-            isTailFull: fresh.count >= paging.maximumRecords)
+            isTailFull: fresh.count >= paging.maximumRecords, revision: revision)
     }
 
     // Read back in time, a result comes before its call; read forward, after it.
@@ -417,10 +421,15 @@ public final class ActivityModel {
     public struct Timing: Sendable {
         public var tail: Duration
         public var retry: Duration
+        // The tail changes the table at most once this often: what comes meanwhile shows with the next change.
+        public var coalesce: Duration
 
-        public init(tail: Duration = .seconds(25), retry: Duration = .seconds(2)) {
+        public init(
+            tail: Duration = .seconds(25), retry: Duration = .seconds(2), coalesce: Duration = .milliseconds(500)
+        ) {
             self.tail = tail
             self.retry = retry
+            self.coalesce = coalesce
         }
     }
 
@@ -445,13 +454,23 @@ public final class ActivityModel {
 
     // A new range loads again; the window's task follows `filter.range`.
     public var filter = ActivityFilter() {
-        didSet { apply() }
+        didSet {
+            if filter != oldValue {
+                apply(replacing: true)
+            }
+        }
     }
     public static let newestFirst = [KeyPathComparator(\ActivityRow.sortTime, order: .reverse)]
     public var sortOrder = ActivityModel.newestFirst {
-        didSet { apply() }
+        didSet {
+            if sortOrder != oldValue {
+                apply(replacing: true)
+            }
+        }
     }
     public private(set) var rows: [ActivityRow] = []
+    // The table's identity, new when rows replace the shown ones: removing thousands one by one froze the app.
+    public private(set) var listing = 0
     public private(set) var isLoading = false
     public private(set) var records = 0
     public private(set) var hasMore = false
@@ -472,6 +491,8 @@ public final class ActivityModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var recordingList: [RecordingSummary]?
+    @ObservationIgnored private var tailShown: ContinuousClock.Instant?
+    @ObservationIgnored private var shownRevision = 0
 
     public init(
         audit: any AuditService, machines: any VirtualMachineService, recordings: any RecordingService,
@@ -502,7 +523,7 @@ public final class ActivityModel {
             }
             let batch = try await loader.start(since: filter.range.start(now: now()))
             guard current == generation else { return }
-            take(batch)
+            take(batch, replacing: true)
             problem = nil
             isLoaded = true
             try await fill(current)
@@ -565,9 +586,9 @@ public final class ActivityModel {
                     }
                     continue
                 }
-                if let batch = try await loader.tail(wait: timing.tail) {
-                    take(batch)
-                    if batch.isTailFull {
+                if let batch = try await loader.tail(wait: timing.tail), let shown = try await coalesced(batch) {
+                    take(shown)
+                    if shown.isTailFull {
                         await load()
                     }
                 }
@@ -581,16 +602,41 @@ public final class ActivityModel {
         }
     }
 
-    private func take(_ batch: ActivityLoader.Batch) {
+    // Pages that come within `coalesce` of the tail's last change join this one; a load meanwhile shows them itself.
+    private func coalesced(_ batch: ActivityLoader.Batch) async throws -> ActivityLoader.Batch? {
+        var batch = batch
+        if let tailShown {
+            let wait = timing.coalesce - (ContinuousClock.now - tailShown)
+            if wait > .zero {
+                let current = generation
+                try await Task.sleep(for: wait)
+                while !Task.isCancelled, let next = try await loader.tail(wait: .zero) {
+                    batch = next
+                }
+                try Task.checkCancellation()
+                guard current == generation else { return nil }
+            }
+        }
+        tailShown = .now
+        return batch
+    }
+
+    // A batch that comes back after a later one, as the tail's after a page loaded while it waited, is dropped.
+    private func take(_ batch: ActivityLoader.Batch, replacing: Bool = false) {
+        guard batch.revision > shownRevision else { return }
+        shownRevision = batch.revision
         all = batch.rows
         records = batch.records
         hasMore = batch.hasMore
         isCapped = batch.isCapped
-        apply()
+        apply(replacing: replacing)
     }
 
-    private func apply() {
+    private func apply(replacing: Bool) {
         let matching = all.filter(filter.matches)
+        if replacing {
+            listing += 1
+        }
         rows = sortOrder == Self.newestFirst ? matching : matching.sorted(using: sortOrder)
     }
 

@@ -278,7 +278,8 @@ struct RemoteSettingsView: View {
 
     private var networkState: String {
         if model.isNetworkListening {
-            return String(localized: "Listening on port \(DeviceProtocol.port)")
+            // A port is not a quantity: an integer here would take the locale's grouping, as 7.331.
+            return String(localized: "Listening on port \(String(DeviceProtocol.port))")
         }
         if model.keyProblem != nil {
             return String(localized: "Waiting for this Mac's key")

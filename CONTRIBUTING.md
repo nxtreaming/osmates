@@ -393,8 +393,10 @@ of Microsoft's ISO in `~/Downloads` up to the Windows form
 ([ADR-0122](docs/adr/0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md)).
 `VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the
 engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other running
-machine first. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so
-a test clicks its display twice to type in it
+machine first. A machine that an earlier UI test started from a spec file and left running is turned off before they
+decide, and a worker such a test left with its window after a stop is quit; a test that cannot end its own worker
+fails. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so a test
+clicks its display twice to type in it
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
 `EngineQuitUITests`, `TestGuestQuitUITests` and `HeadlessQuitUITests` skip the same way; the two that quit as a logout
 does send the worker a quit Apple event, and skip, naming the consent, unless the test runner may already send Apple
@@ -417,7 +419,34 @@ running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)).
 macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
 and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
 clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
-naming it. CI compiles the UI tests with `make build-tests` and does not run them.
+naming it. It scrolls a text its window does not show whole into view before it judges its contrast, and fails one no
+scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AccessibilityAuditTests`
+checks that reading without the app. CI compiles the UI tests with `make build-tests` and does not run them.
+Every UI test class is a `UITestCase`, which turns continueAfterFailure off only for a sync test's body: a failure in
+async code on the main actor with it off hangs XCTest until the 20-minute allowance kills the runner. Async code fails
+a precondition with `UITestSupport.require`, which throws, and an async test turns continueAfterFailure on first.
+`XCUIApplication.open(_:)` launches the app again, so a test hands a running app a file or a link with
+`UITestSupport.open(_:)`, which fails when macOS does not hand it over.
+A test that changes a default other tests or you read, such as `QuitChoice`, `WelcomeShown` or a Debug `osmatesd`'s
+`TestRoomToRun`, calls `restoresDefault(_:_:)` before it changes it, which registers a teardown block that writes the
+old value back, or deletes the key, after a failure too; never a `defer`, which a failure that stops the test passes
+over. Teardown blocks run last in, first out, before `tearDown`, so a clean-up that writes such a default, as
+registering `osmatesd` writes `RegisteredDaemonBuild`, is a block registered after the restore. Every test restores
+`SettingsPane`, which a click on a Settings pane saves. A Debug override an earlier test left (`TestRoomToRun`, the
+worker's `TestVolumeReserve` and `TestHostSleep`) is removed before the next test starts, which records whose it was. A
+native Open or Save panel goes through `UITestSupport.choose(_:in:)` or `save(as:in:)`: Go to Folder takes the path
+pasted, since an input method such as Telex turns a typed `/Us` into `/Ú`, and each step waits for the panel before the
+next. A menu item is found under the menu the test opened, never across the app, where the Machine menu, the status
+item's menu and a window's menus share titles. `UITestSupport.audit(_:window:)` with a window audits that window, its
+sheets and what no window holds; a window behind it is audited by its own test in front. `AgentActivityUITests` measures
+the Activity table over a Debug fixture trail of 10,000 calls in a folder of its own (`-TestActivityTrail`), never your
+trail, and times each change by the app's own journal (`-TestActivityJournal`), from the click or key to the main thread
+free after showing it. `LibraryUITests` audits the empty library with `-TestEmptyLibrary`, which lists none of your
+machines. A machine window test writes the worker's toolbar configurations back in `tearDown`, once the worker ended. A
+drag into the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
+Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
+the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
+it.
 A view whose identifier names a container is `.accessibilityElement(children: .contain)`: otherwise SwiftUI gives that
 identifier to each child in place of its own. Tests read a static text through `UITestSupport.text(of:)` and match one
 through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.

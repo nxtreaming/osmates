@@ -69,6 +69,9 @@ struct LibraryView: View {
         }
         // A file dropped anywhere on the window goes where an opened one goes (ADR-0122).
         .dropDestination(for: URL.self, isEnabled: model.status != nil) { urls, _ in
+            #if DEBUG
+                DropLog.took(urls, at: "library")
+            #endif
             if let url = urls.first(where: \.isFileURL) {
                 open(url)
             }
@@ -214,9 +217,14 @@ struct LibraryView: View {
             }
         } else if model.isLoaded, model.items.isEmpty {
             ContentUnavailableView {
-                Label("No Machines", systemImage: "macwindow.on.rectangle")
+                Label {
+                    Text("No Machines").foregroundStyle(Color.primary)
+                } icon: {
+                    Image(systemName: "macwindow.on.rectangle")
+                }
             } description: {
                 Text("Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here.")
+                    .foregroundStyle(Color.primary)
             } actions: {
                 Button("New Machine…") { showsCreator = true }
                     .accessibilityIdentifier("library.emptyNewMachine")

@@ -32,8 +32,10 @@ struct UpdatesSettingsView: View {
                     Text("Include beta versions")
                     if updater.isBeta {
                         Text("This beta gets the betas that come after it.")
+                            .foregroundStyle(.primary)
                     } else {
                         Text("Betas come before a release, to try what it changes.")
+                            .foregroundStyle(.primary)
                     }
                 }
                 .disabled(updater.isBeta)
@@ -48,9 +50,9 @@ struct UpdatesSettingsView: View {
             Section {
                 LabeledContent("Last checked") {
                     if let date = updater.lastUpdateCheckDate {
-                        Text(date, format: .dateTime)
+                        Text(date, format: .dateTime).foregroundStyle(.primary)
                     } else {
-                        Text("Never")
+                        Text("Never").foregroundStyle(.primary)
                     }
                 }
                 HStack {
@@ -65,13 +67,13 @@ struct UpdatesSettingsView: View {
                     Text(
                         "This build does not update itself. Updates come to the copy of OSMates downloaded from osmates.com."
                     )
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .accessibilityIdentifier("settings.updates.unavailable")
                 }
             } else if let failure = updater.startFailure {
                 Section {
                     Text("Updates could not start: \(failure)")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .accessibilityIdentifier("settings.updates.startFailure")
                 }
             }
