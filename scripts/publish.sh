@@ -3,40 +3,31 @@ set -euo pipefail
 
 # Usage: publish.sh <folder>
 # Uploads the new DMGs and deltas to R2, with the SPDX documents and source archives beside them (ADR-0087), then
-# appcast.xml (ADR-0083).
+# appcast.xml (ADR-0083), to the bucket that serves OSMATES_DOWNLOADS, which `make publish` sets (ADR-0154).
 
-DOWNLOADS=https://downloads.osmates.com/
+DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 
 die() {
     echo "error: $*" >&2
     exit 1
 }
 
+# shellcheck source=r2.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/r2.sh"
+
 [[ $# -eq 1 ]] || {
     echo "usage: $0 <folder>" >&2
     exit 64
 }
 FOLDER="$1"
+[[ "$DOWNLOADS" == */ ]] || die "set OSMATES_DOWNLOADS to the URL the appcast names its files under, ending in /"
 [[ -f "$FOLDER/appcast.xml" ]] || die "$FOLDER has no appcast.xml: run make release first"
-# A trial feed made with OSMATES_DOWNLOADS names files elsewhere.
+# A trial feed made with another OSMATES_DOWNLOADS names files elsewhere.
 if xmllint --xpath '//enclosure/@url' "$FOLDER/appcast.xml" | sed -n 's/^ *url="\(.*\)"$/\1/p' |
     grep -qv "^$DOWNLOADS"; then
     die "$FOLDER/appcast.xml names files outside $DOWNLOADS"
 fi
-missing=()
-for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
-    [[ -n "${!variable:-}" ]] || missing+=("$variable")
-done
-[[ ${#missing[@]} -eq 0 ]] || die "set ${missing[*]}: the R2 API token's values for the bucket"
-command -v aws >/dev/null || die "the upload needs the AWS CLI: brew install awscli"
-
-export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto
-# R2 takes the checksums the S3 API requires, not the ones newer AWS CLIs add to every request.
-export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
-
-s3api() {
-    aws s3api "$1" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --bucket "$R2_BUCKET" "${@:2}"
-}
+r2_ready
 
 # <name> <content type> <cache control>, with the file's SHA-256, which a later publish compares.
 put() {

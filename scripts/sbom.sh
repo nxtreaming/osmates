@@ -3,10 +3,11 @@ set -euo pipefail
 
 # Usage: sbom.sh prepare
 #        sbom.sh write <disk image> <folder>
-# A release's SPDX document and the source archives the manifests name, beside its disk image (ADR-0087).
+# A release's SPDX document and the source archives the manifests name, beside its disk image (ADR-0087), whose
+# download locations are under OSMATES_DOWNLOADS, which `make release` and `make sbom` set (ADR-0154).
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DOWNLOADS="${OSMATES_DOWNLOADS:-https://downloads.osmates.com/}"
+DOWNLOADS="${OSMATES_DOWNLOADS:-}"
 WORK="$ROOT/.build/sbom"
 TOOL="$WORK/Release/osmates-sbom"
 SPDX_TOOLS="$WORK/spdx-tools"
@@ -88,6 +89,7 @@ prepare() {
 # The document describes the app the disk image carries, read from the image itself.
 write() {
     local dmg="$1" folder="$2" mount="$WORK/mount" version document manifest name status=0
+    [[ "$DOWNLOADS" == */ ]] || die "set OSMATES_DOWNLOADS to the URL the release's files are under, ending in /"
     prepare
     mkdir -p "$folder" "$mount"
     diskutil image attach --readOnly --nobrowse --mountPoint "$mount" "$dmg" >/dev/null
