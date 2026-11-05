@@ -57,11 +57,12 @@ A rule is `[tcp |udp ]destination[:ports]`:
 
 - `example.com` is that name; `*.example.com` the names under it.
 - Without ports, a name allows TCP 80 and 443, and a `udp` name needs ports.
-- An address range like `10.0.0.0/8` or `[2001:db8::/32]:443` allows every port unless you name some.
-- `tcp host:8080` is a port of your Mac.
+- An address range like `10.0.0.0/8` or `[2001:db8::/32]:443` allows every port unless you name some. It reaches other private addresses, never your Mac's.
+- `tcp host:8080` is port 8080 of your Mac at any of its addresses but loopback.
+- A range inside `127.0.0.0/8`, `::1` or `0.0.0.0/8` isn't a rule.
 - `preset:packages`, `preset:github` and `preset:models` cover the package registries, GitHub, and the model APIs. Settings shows what each holds.
 
-Under an allowlist, a name it doesn't allow answers as if it didn't exist, and a connection elsewhere is refused at once. Answers that point an allowed name at a private address are dropped, and the log shows them as `rebinding`, unless a range allows that address. `vm create` and `vm clone` take `--egress` and `--allow`, and clones keep their source's access.
+Under an allowlist, a name it doesn't allow answers as if it didn't exist, and a connection elsewhere is refused at once. Answers that point an allowed name at a private address are dropped, and the log shows them as `rebinding`, unless a range allows that address. An answer naming your Mac is kept when the machine has a `host` rule, and its connections still need `host:<port>`. An answer naming loopback is always dropped. `vm create` and `vm clone` take `--egress` and `--allow`, and clones keep their source's access.
 
 When a change applies:
 
@@ -71,9 +72,15 @@ When a change applies:
 
 On Linux and macOS, a machine that starts limited sends every packet through OSMates. Between the guest and your Mac that's about a sixth of the usual speed, and downloads use more of your Mac's processor. Set it back to Open and restart for full speed.
 
-`osmates vm logs dev --source egress` shows what the machine reached and what was refused, and `--follow` keeps reading. The log is JSON Lines in `~/Library/Application Support/OSMates/Egress`. Once a day OSMates deletes the logs last written 14 days ago or more, a deleted machine's too, but never a running machine's. Read a deleted machine's log by its identifier. Machine > Network Access > Show Network Activity lists the same, with Allow… on a refused row, except a `rebinding` one: allow that address with a range you write.
+`osmates vm logs dev --source egress` shows what the machine reached and what was refused, and `--follow` keeps reading. The log is JSON Lines in `~/Library/Application Support/OSMates/Egress`. Once a day OSMates deletes the logs last written 14 days ago or more, a deleted machine's too, but never a running machine's. Read a deleted machine's log by its identifier. Machine > Network Access > Show Network Activity lists the same, with Allow… on a refused row. For a `host` row it adds that port of your Mac as `host:<port>`. A `rebinding` row has none: for your Mac's address write a `host:<port>` rule, for another private address a range. A `loopback` row has none either.
 
 An agent can narrow a machine's access with `vm_egress`, and only you widen it.
+
+## Your Mac's loopback
+
+A machine whose packets go through OSMates never reaches a service that listens only on your Mac's loopback (`127.0.0.1`, `::1` or another address on `lo0`), in any mode, and no rule changes that. These are Windows machines, Linux machines on OSMates' own engine, and Linux and macOS machines on Virtualization.framework that started limited. Their datagrams to IPv6 multicast groups go nowhere, since macOS hands those to services on `::1` too; IPv4 discovery still works. The log shows what they sent to loopback as `loopback`, in Open too.
+
+A Linux or macOS machine on Virtualization.framework that started Open sends its packets past OSMates, and macOS decides: it drops packets to `127.0.0.0/8`, but services on `::1` can receive the machine's datagrams and services on other loopback addresses its connections. `osmates vm info dev` says which applies. To close that for one run, start the machine Blocked and then set Open: it stays on OSMates' path until it stops.
 
 ## Start a machine whose network doesn't start
 

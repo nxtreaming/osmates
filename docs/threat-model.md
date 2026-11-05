@@ -180,8 +180,17 @@ document against the fuzz corpus.
 - Controls: frame and header lengths checked before a header is read; the guest's MAC and addresses, and the Mac's
   MAC from the first DHCP server reply, pinned; refused flows reset or answered with ICMP at 100 a second; DNS
   answers bound to the question, rebinding answers stripped, TTLs held to 300 s; a hold of 16 KiB and 10 s for a
-  ClientHello, 4 MiB and 1,024 flows in all; 16,384 flows; 64 queries in flight and 200 a second.
-- Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see. Port forwards
+  ClientHello, 4 MiB and 1,024 flows in all; 16,384 flows; 64 queries in flight and 200 a second. In every mode, after
+  the guest's MAC and source: frames to the Mac's loopback and the unspecified addresses (`0.0.0.0/8`, `127.0.0.0/8`,
+  `::`, `::1`, `::ffff:0:0/96`, interface-local multicast, any other `lo0` address from a live list) dropped as
+  `loopback`; UDP to any other IPv6 multicast group dropped; ICMP errors from the guest only whole and only about a
+  packet sent to it from outside that set. `host` is the Mac at its other addresses, which ranges never reach; the
+  relay never connects to the Mac or over `lo0`; in allowlist and blocked, broadcast and multicast by either destination
+  carry only the link's own messages
+  ([ADR-0153](adr/0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)).
+- Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see; macOS drops its
+  packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
+  connections, as `vm info` says (ADR-0153). Port forwards
   listen on loopback, where any local process can connect
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). A name an allowlist allows can resolve to any
   public address, and a connection by SNI or Host can reach whatever answers there. Machines on one shared or
@@ -342,7 +351,8 @@ document against the fuzz corpus.
 - A crash costs the sessions of its clients; `osmatesd` keeps them 2 minutes and launchd starts the helper again.
 - Code execution runs as the person, outside App Sandbox, with the requests of every token's sessions until they end.
 - Controls: the listener binds 127.0.0.1 alone, so machines and other computers can't connect, and no Local Network
-  access is used; `[::1]` waits for SF-12, since the guest of a machine whose network access is open reaches it today.
+  access is used; `[::1]` stays out: a filtered run never reaches it (ADR-0153), but the guest of a machine on the
+  direct path can send it datagrams and SYNs, whose answers macOS never sends; RL-18 decides on that.
   Host must be `127.0.0.1:7330` or `localhost:7330`, else 421, which stops a page that rebound a name to 127.0.0.1; an Origin other than the two
   loopback origins is 403. Every request carries a token: `osm_` and 256 random bits, shown once, kept by `osmatesd`
   as SHA-256 in a 0600 file of its protected folder, compared in constant time, revocable and, if the person chose,
