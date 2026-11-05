@@ -33,11 +33,37 @@ public struct KeychainSecretStore: SecretStore {
         return String(decoding: data, as: UTF8.self)
     }
 
+    // The login keychain may ignore a query's attributes (2026-11-04), so a delete goes by reference alone.
     public func removeSecret(for key: String) throws {
-        let status = SecItemDelete(query(for: key) as CFDictionary)
-        if status != errSecItemNotFound {
-            try check(status)
+        var query = self.query(for: key)
+        query[kSecReturnRef] = true
+        query[kSecReturnAttributes] = true
+        query[kSecMatchLimit] = kSecMatchLimitAll
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound { return }
+        try check(status)
+        for item in Self.owned(found as? [[CFString: Any]] ?? [], service: service, key: key) {
+            let deleted = SecItemDelete(Self.deletion(of: item) as CFDictionary)
+            if deleted != errSecItemNotFound {
+                try check(deleted)
+            }
         }
+    }
+
+    // The references of the items whose service and account are these; only a password has both.
+    static func owned(_ items: [[CFString: Any]], service: String, key: String) -> [AnyObject] {
+        items.compactMap { item in
+            guard item[kSecAttrService] as? String == service, item[kSecAttrAccount] as? String == key,
+                let reference = item[kSecValueRef]
+            else { return nil }
+            return reference as AnyObject
+        }
+    }
+
+    // One item by its reference, with no class and no attribute to widen the match.
+    static func deletion(of item: AnyObject) -> [CFString: Any] {
+        [kSecValueRef: item]
     }
 
     private func query(for key: String) -> [CFString: Any] {
