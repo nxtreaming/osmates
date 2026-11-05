@@ -128,6 +128,8 @@ struct IPHeader: Hashable, Sendable {
     var isFragment: Bool
     // A fragment after the first, which has no transport header.
     var isLaterFragment: Bool
+    // The first of several fragments: its transport header is whole and its payload is not (RFC 8200 4.5).
+    var isFirstFragment: Bool = false
     var transportOffset: Int
     var transport: Transport
     var payloadOffset: Int
@@ -141,7 +143,7 @@ enum FrameContent: Hashable, Sendable {
 }
 
 // A frame read without a copy: Ethernet, an 802.1Q tag, ARP, IPv4 (options and fragments flagged), IPv6 with its
-// extension headers walked up to a fragment header, and TCP, UDP, ICMP and ICMPv6.
+// extension headers walked through a first fragment's header, and TCP, UDP, ICMP and ICMPv6.
 struct ParsedFrame: Hashable, Sendable {
     var destination: MAC
     var source: MAC
@@ -236,20 +238,22 @@ enum FrameParser {
         var transport = Transport.other(protocolNumber)
         var payloadOffset = transportOffset
         if !isLater {
-            guard let (parsed, payload) = Self.transport(frame, protocolNumber, at: transportOffset, end: end) else {
-                return nil
-            }
+            guard
+                let (parsed, payload) = Self.transport(
+                    frame, protocolNumber, at: transportOffset, end: end, wholeDatagram: !moreFragments)
+            else { return nil }
             transport = parsed
             payloadOffset = payload
         }
         return IPHeader(
             source: .v4(source), destination: .v4(destination), protocolNumber: protocolNumber, offset: offset,
             headerLength: headerLength, totalLength: Int(total), hopLimit: hopLimit, hasOptions: headerLength > 20,
-            isFragment: moreFragments || isLater, isLaterFragment: isLater, transportOffset: transportOffset,
-            transport: transport, payloadOffset: payloadOffset, payloadLength: end - payloadOffset)
+            isFragment: moreFragments || isLater, isLaterFragment: isLater, isFirstFragment: moreFragments && !isLater,
+            transportOffset: transportOffset, transport: transport, payloadOffset: payloadOffset,
+            payloadLength: end - payloadOffset)
     }
 
-    // Hop-by-hop, routing and destination options are walked; a fragment header ends the walk (RFC 8200 4).
+    // Extension headers in any order (RFC 8200 4.1); a first fragment's walk goes on, a later one's ends.
     static func ipv6(_ frame: UnsafeRawBufferPointer, at offset: Int) -> IPHeader? {
         guard let first = frame.u8(offset), first >> 4 == 6, let payloadLength = frame.u16(offset + 4),
             var next = frame.u8(offset + 6), let hopLimit = frame.u8(offset + 7), let source = frame.ipv6(offset + 8),
@@ -261,6 +265,7 @@ enum FrameParser {
         var hasOptions = false
         var isFragment = false
         var isLater = false
+        var moreFragments = false
         var headers = 0
         var routerAlertOnly = false
         walk: while true {
@@ -279,11 +284,13 @@ enum FrameParser {
                 guard let following = frame.u8(cursor), let field = frame.u16(cursor + 2), cursor + 8 <= end else {
                     return nil
                 }
+                guard !isFragment else { return nil }
                 isFragment = true
                 isLater = field >> 3 != 0
+                moreFragments = field & 1 != 0
                 next = following
                 cursor += 8
-                break walk
+                if isLater { break walk }
             default:
                 break walk
             }
@@ -293,7 +300,10 @@ enum FrameParser {
         var transport = Transport.other(next)
         var payloadOffset = cursor
         if !isLater {
-            guard let (parsed, payload) = Self.transport(frame, next, at: cursor, end: end) else { return nil }
+            guard
+                let (parsed, payload) = Self.transport(
+                    frame, next, at: cursor, end: end, wholeDatagram: !moreFragments)
+            else { return nil }
             transport = parsed
             payloadOffset = payload
         }
@@ -301,8 +311,8 @@ enum FrameParser {
             source: .v6(source), destination: .v6(destination), protocolNumber: next, offset: offset,
             headerLength: cursor - offset, totalLength: end - offset, hopLimit: hopLimit, hasOptions: hasOptions,
             hasOnlyRouterAlert: routerAlertOnly && headers == 1 && !isFragment, isFragment: isFragment,
-            isLaterFragment: isLater, transportOffset: cursor, transport: transport, payloadOffset: payloadOffset,
-            payloadLength: end - payloadOffset)
+            isLaterFragment: isLater, isFirstFragment: moreFragments && !isLater, transportOffset: cursor,
+            transport: transport, payloadOffset: payloadOffset, payloadLength: end - payloadOffset)
     }
 
     // Options of a hop-by-hop header: one Router Alert (type 5, RFC 2711) and Pad1 or PadN around it (RFC 8200 4.2).
@@ -325,9 +335,10 @@ enum FrameParser {
         return alerts == 1
     }
 
-    static func transport(_ frame: UnsafeRawBufferPointer, _ protocolNumber: UInt8, at offset: Int, end: Int)
-        -> (Transport, Int)?
-    {
+    // A UDP length is the whole datagram's (RFC 768), so a first fragment's may pass the fragment's end.
+    static func transport(
+        _ frame: UnsafeRawBufferPointer, _ protocolNumber: UInt8, at offset: Int, end: Int, wholeDatagram: Bool = true
+    ) -> (Transport, Int)? {
         switch protocolNumber {
         case IPProtocol.tcp:
             guard offset + 20 <= end, let source = frame.u16(offset), let destination = frame.u16(offset + 2),
@@ -343,7 +354,7 @@ enum FrameParser {
             return (.tcp(header), offset + headerLength)
         case IPProtocol.udp:
             guard offset + 8 <= end, let source = frame.u16(offset), let destination = frame.u16(offset + 2),
-                let length = frame.u16(offset + 4), Int(length) >= 8, offset + Int(length) <= end
+                let length = frame.u16(offset + 4), Int(length) >= 8, !wholeDatagram || offset + Int(length) <= end
             else { return nil }
             return (.udp(UDPHeader(sourcePort: source, destinationPort: destination)), offset + 8)
         case IPProtocol.icmp, IPProtocol.icmpv6:
@@ -393,13 +404,40 @@ enum FrameParser {
         return NeighborMessage(target: target, linkLayer: linkLayer)
     }
 
+    // Destination unreachable, time exceeded and parameter problem, and source quench and packet too big.
+    static func isError(_ header: IPHeader) -> Bool {
+        guard case .icmp(let icmp) = header.transport else { return false }
+        return header.isICMPv6 ? (1...4).contains(icmp.type) : [3, 4, 11, 12].contains(icmp.type)
+    }
+
+    // The quoted packet's addresses, nil unless both lie inside the error.
+    static func quotedAddresses(_ frame: UnsafeRawBufferPointer, _ header: IPHeader)
+        -> (source: HostAddress, destination: HostAddress)?
+    {
+        guard isError(header) else { return nil }
+        let start = header.payloadOffset
+        let end = header.offset + header.totalLength
+        if header.isICMPv6 {
+            guard start + 40 <= end, let source = frame.ipv6(start + 8), let destination = frame.ipv6(start + 24) else {
+                return nil
+            }
+            return (.v6(source), .v6(destination))
+        }
+        guard start + 20 <= end, let source = frame.u32(start + 12), let destination = frame.u32(start + 16) else {
+            return nil
+        }
+        return (.v4(source), .v4(destination))
+    }
+
     // The flow an ICMP or ICMPv6 error from the network is about, from the header it quotes (RFC 792, RFC 4443 3): the
-    // guest's packet, so its source is the guest's end. Destination unreachable, time exceeded and parameter problem,
-    // and source quench and packet too big; IPv6 quoted with extension headers is not read.
-    static func quotedFlow(_ frame: UnsafeRawBufferPointer, _ header: IPHeader) -> FlowKey? {
-        guard case .icmp(let icmp) = header.transport else { return nil }
+    // guest's packet, so its source is the guest's end; a link-local remote is the Mac's when the error came from the
+    // Mac's MAC, since only the node holding such an address reports on it (RFC 4291 2.5.6). IPv6 quoted with
+    // extension headers is not read.
+    static func quotedFlow(_ frame: UnsafeRawBufferPointer, _ header: IPHeader, linkPeer: MAC, macMAC: MAC?)
+        -> FlowKey?
+    {
+        guard isError(header) else { return nil }
         let ipv6 = header.isICMPv6
-        guard ipv6 ? (1...4).contains(icmp.type) : [3, 4, 11, 12].contains(icmp.type) else { return nil }
         let start = header.payloadOffset
         let end = header.offset + header.totalLength
         guard let first = frame.u8(start) else { return nil }
@@ -420,6 +458,7 @@ enum FrameParser {
             (source, destination, protocolNumber, transport) = (.v4(from), .v4(to), number, start + length)
         }
         guard transport + 8 <= end else { return nil }
+        let remoteIsMac = FlowKey.remoteIsMac(destination, linkPeer: linkPeer, macMAC: macMAC)
         switch protocolNumber {
         case IPProtocol.tcp, IPProtocol.udp:
             guard let sourcePort = frame.u16(transport), let destinationPort = frame.u16(transport + 2) else {
@@ -427,12 +466,12 @@ enum FrameParser {
             }
             return FlowKey(
                 protocolNumber: protocolNumber, guest: source, guestPort: sourcePort, remote: destination,
-                remotePort: destinationPort)
+                remotePort: destinationPort, remoteIsMac: remoteIsMac)
         case IPProtocol.icmp, IPProtocol.icmpv6:
             guard frame.u8(transport) == (ipv6 ? 128 : 8), let identifier = frame.u16(transport + 4) else { return nil }
             return FlowKey(
                 protocolNumber: protocolNumber, guest: source, guestPort: identifier, remote: destination,
-                remotePort: identifier)
+                remotePort: identifier, remoteIsMac: remoteIsMac)
         default:
             return nil
         }

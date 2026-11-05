@@ -448,8 +448,7 @@ struct SeededGenerator: RandomNumberGenerator {
     static func key(_ port: UInt16) -> FlowKey {
         FlowKey(
             protocolNumber: IPProtocol.tcp, guest: TestFrames.guest4, guestPort: port,
-            remote: EgressFilterTests.remote4,
-            remotePort: 443)
+            remote: EgressFilterTests.remote4, remotePort: 443, remoteIsMac: false)
     }
 
     @Test func expiresIdleFlows() {

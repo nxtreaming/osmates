@@ -22,6 +22,25 @@ struct DivertEntry: Hashable, Sendable {
     var kind: DivertKind
     var rule: String?
     var name: DomainName?
+    // The guest's flow key's class, which the listener's replies from the Mac's MAC would not tell.
+    var remoteIsMac: Bool
+}
+
+// Never over lo0 (probe P3), never to the never set or a link-local address (ADR-0153 point 9).
+struct UpstreamConnector: Sendable {
+    var permits: @Sendable (HostAddress) -> Bool
+    var parameters: @Sendable () -> NWParameters
+
+    static let guarded = UpstreamConnector(
+        permits: { address in
+            if case .v6(let bits) = address, bits.isLinkLocal { return false }
+            return !address.isNever
+        },
+        parameters: {
+            let parameters = NWParameters.tcp
+            parameters.prohibitedInterfaceTypes = [.loopback]
+            return parameters
+        })
 }
 
 // A listener a family on the Mac's address of the port's network, which takes only the connections its filter
@@ -91,7 +110,8 @@ final class DivertListeners: @unchecked Sendable {
             handler = DNSStream(connection: connection, filter: filter) { [weak self] id in self?.forget(id) }
         case .http:
             handler = HTTPRelay(
-                connection: connection, entry: entry, guest: guest, guestPort: port.rawValue, filter: filter
+                connection: connection, entry: entry, guest: guest, guestPort: port.rawValue, filter: filter,
+                connector: .guarded
             ) { [weak self] id in self?.forget(id) }
         }
         connections[ObjectIdentifier(handler)] = handler
@@ -206,6 +226,7 @@ final class HTTPRelay: DivertedConnection, @unchecked Sendable {
     private let guest: HostAddress
     private let guestPort: UInt16
     private weak var filter: EgressFilter?
+    private let connector: UpstreamConnector
     private let ended: @Sendable (ObjectIdentifier) -> Void
     private var stream = HTTPRequestStream()
     private var queue: DispatchQueue?
@@ -221,13 +242,14 @@ final class HTTPRelay: DivertedConnection, @unchecked Sendable {
 
     init(
         connection: NWConnection, entry: DivertEntry, guest: HostAddress, guestPort: UInt16, filter: EgressFilter,
-        ended: @escaping @Sendable (ObjectIdentifier) -> Void
+        connector: UpstreamConnector, ended: @escaping @Sendable (ObjectIdentifier) -> Void
     ) {
         guestConnection = connection
         self.entry = entry
         self.guest = guest
         self.guestPort = guestPort
         self.filter = filter
+        self.connector = connector
         self.ended = ended
     }
 
@@ -240,6 +262,8 @@ final class HTTPRelay: DivertedConnection, @unchecked Sendable {
             }
         }
         guestConnection.start(queue: queue)
+        // Refused before the guest's first byte is read.
+        guard connector.permits(entry.remote) else { return end(reset: true) }
         readGuest()
     }
 
@@ -303,7 +327,7 @@ final class HTTPRelay: DivertedConnection, @unchecked Sendable {
         guard upstream == nil, let queue else { return }
         let host = NWEndpoint.Host(entry.remote.description)
         guard let port = NWEndpoint.Port(rawValue: entry.remotePort) else { return end(reset: true) }
-        let connection = NWConnection(host: host, port: port, using: .tcp)
+        let connection = NWConnection(host: host, port: port, using: connector.parameters())
         upstream = connection
         // A connection closed both ways fails too ("irrecoverably closed") while its last bytes wait to be read, so the
         // server's reads decide: its end closes the guest's side, its error resets it.

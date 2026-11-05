@@ -1,13 +1,20 @@
 import Foundation
 import OSMatesDomain
 
-// A flow by its protocol and both ends, the guest's first; ICMP echo by its identifier in the port fields.
+// Its class keeps a decision toward a peer from serving the Mac at the same link-local address.
 struct FlowKey: Hashable, Sendable {
     var protocolNumber: UInt8
     var guest: HostAddress
     var guestPort: UInt16
     var remote: HostAddress
     var remotePort: UInt16
+    var remoteIsMac: Bool
+
+    // An IPv6 link-local remote is the Mac only through its MAC (ADR-0153 point 6).
+    static func remoteIsMac(_ remote: HostAddress, linkPeer: MAC, macMAC: MAC?) -> Bool {
+        guard case .v6(let bits) = remote, bits.isLinkLocal, let macMAC else { return false }
+        return linkPeer == macMAC
+    }
 }
 
 struct Flow: Sendable {

@@ -139,11 +139,12 @@ struct DNSForwarder: Sendable {
     }
 
     // A reply from the proxy to a query the forwarder sent on. In allowlist its A and AAAA answers are bound to the
-    // question and its CNAME chain, TTLs capped at 300 s, addresses not globally reachable stripped unless a range or
-    // `host` rule allows them; the names it answered count for their addresses (ADR-0086 decision 9).
+    // question and its CNAME chain, TTLs capped at 300 s, loopback stripped, the Mac's addresses kept only under a
+    // `host` rule and others not globally reachable only under a range; the names it answered count for their addresses
+    // (ADR-0086 decision 9, ADR-0153 point 17).
     mutating func reply(
         _ payload: [UInt8], from source: HostAddress, to guest: HostAddress, port: UInt16, policy: CompiledPolicy,
-        names: inout NameMap,
+        hosts: CompiledHosts, names: inout NameMap,
         now: UInt64, records: inout [EgressRecord], machine: VirtualMachineID
     ) -> ReplyAction {
         guard let id = DNSMessage.id(of: payload) else { return .drop }
@@ -159,7 +160,7 @@ struct DNSForwarder: Sendable {
                 payload: DNSMessage.answer(to: entry.query, code: DNSMessage.ResponseCode.serverFailure).encoded(
                     limit: Self.size(offeredBy: entry.query)), from: entry.server)
         }
-        let bound = Self.bound(message, to: name, policy: policy)
+        let bound = Self.bound(message, to: name, policy: policy, hosts: hosts)
         names.bind(name, to: bound.addresses, at: now)
         let type = Self.typeName(entry.query.questions[0].type)
         records.append(
@@ -206,11 +207,13 @@ struct DNSForwarder: Sendable {
     }
 
     // The addresses the Mac's resolver gave for `name` that count for it: bound to it and its CNAME chain, and in
-    // allowlist without what is not globally reachable unless a rule allows it, as a proxy's answer.
-    static func addresses(of name: DomainName, in resolved: [ResolvedRecord], policy: CompiledPolicy) -> [HostAddress] {
+    // allowlist kept as a proxy's answer's are.
+    static func addresses(
+        of name: DomainName, in resolved: [ResolvedRecord], policy: CompiledPolicy, hosts: CompiledHosts
+    ) -> [HostAddress] {
         let message = DNSMessage(
             id: 0, flags: 0x8000, questions: [], answers: converted(resolved), authority: [], additional: [], edns: nil)
-        return bound(message, to: name, policy: policy).addresses
+        return bound(message, to: name, policy: policy, hosts: hosts).addresses
     }
 
     static func converted(_ resolved: [ResolvedRecord]) -> [DNSMessage.Record] {
@@ -227,8 +230,8 @@ struct DNSForwarder: Sendable {
 
     // The answer the Mac's resolver gave, in the query's terms, marked `reduced` in the log.
     static func answer(
-        _ query: DNSMessage, from resolution: NameResolution, policy: CompiledPolicy, names: inout NameMap,
-        now: UInt64, records: inout [EgressRecord], machine: VirtualMachineID, limit: Int
+        _ query: DNSMessage, from resolution: NameResolution, policy: CompiledPolicy, hosts: CompiledHosts,
+        names: inout NameMap, now: UInt64, records: inout [EgressRecord], machine: VirtualMachineID, limit: Int
     ) -> [UInt8] {
         guard let name = query.questionName else {
             return DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.formatError).encoded(limit: limit)
@@ -244,7 +247,7 @@ struct DNSForwarder: Sendable {
         case .records(let resolved):
             var message = DNSMessage.answer(
                 to: query, code: DNSMessage.ResponseCode.noError, records: converted(resolved))
-            let bound = Self.bound(message, to: name, policy: policy)
+            let bound = Self.bound(message, to: name, policy: policy, hosts: hosts)
             names.bind(name, to: bound.addresses, at: now)
             message.answers = bound.message.answers
             answer = message
@@ -263,13 +266,14 @@ struct DNSForwarder: Sendable {
         // Anything was taken out.
         var edited: Bool
         var addresses: [HostAddress]
-        // Addresses not globally reachable that no rule allows, which a rebinding answer would hand the guest.
+        // Addresses an allowlist does not keep, which a rebinding answer would hand the guest.
         var stripped: [HostAddress]
     }
 
-    // Answers bound to the question and its CNAME chain, with TTLs capped; in allowlist, addresses not globally
-    // reachable stripped unless a rule allows them.
-    static func bound(_ message: DNSMessage, to name: DomainName, policy: CompiledPolicy) -> Bound {
+    // Answers bound to the question's CNAME chain, TTLs capped; allowlist strips what keepsAnswer refuses.
+    static func bound(_ message: DNSMessage, to name: DomainName, policy: CompiledPolicy, hosts: CompiledHosts)
+        -> Bound
+    {
         var chain: Set<String> = [name.text]
         var kept: [DNSMessage.Record] = []
         var edited = false
@@ -292,7 +296,7 @@ struct DNSForwarder: Sendable {
                     edited = true
                     continue
                 }
-                if policy.mode == .allowlist, !address.domain.isGloballyReachable, !policy.keepsPrivate(address) {
+                if policy.mode == .allowlist, !policy.keepsAnswer(address, hosts: hosts) {
                     edited = true
                     stripped.append(address)
                     continue

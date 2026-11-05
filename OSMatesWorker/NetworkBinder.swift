@@ -11,7 +11,8 @@ import Virtualization
 // Gives both engines their network from the vmnet, egress, platform and XPC adapters, which neither may import
 // (ADR-0004). Every vmnet call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError
 // naming its step (ADR-0078). The worker's one filter sits between every engine link and its vmnet interface, and
-// between a filtered Virtualization.framework run's file handle and its interface (ADR-0086).
+// between a filtered Virtualization.framework run's file handle and its interface (ADR-0086); a link through it is
+// made only after a read of the Mac's addresses, which the filter then follows for the run (ADR-0153).
 struct NetworkBinder {
     enum Failure: Error, CustomStringConvertible {
         case missingSharedNetwork(String)
@@ -26,6 +27,7 @@ struct NetworkBinder {
 
     let coordinator: XPCWorkerCoordinator
     let filter: EgressFilter
+    let hostAddresses: HostAddressMonitor
 
     // A direct run takes the framework's NAT or the attachment of the shared or host-only network osmatesd keeps; a
     // filtered one a file handle through the filter to an interface without offloads, on a shared-mode network of its
@@ -60,7 +62,16 @@ struct NetworkBinder {
     func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkLink {
         let network = try await network(for: attachment, lease: lease)
         let interface = try await Self.interface(on: network, offloads: .checksumAndSegmentation)
-        let made = filter.port(network: Self.filterNetwork(network, for: attachment), upstream: Self.link(interface))
+        let addresses: HostAddressRead
+        do {
+            addresses = try Self.readHostAddresses(hostAddresses, filter: filter)
+        } catch {
+            interface.stop()
+            throw error
+        }
+        let made = filter.port(
+            network: Self.filterNetwork(network, for: attachment, hostRead: addresses),
+            upstream: Self.link(interface))
         made.activate()
         let port = made.link
         return HypervisorEngine.NetworkLink(
@@ -83,12 +94,16 @@ struct NetworkBinder {
     private func relay(on network: VmnetNetwork, for attachment: NetworkAttachment) async throws
         -> VirtualizationEngine.NetworkBinding
     {
-        let first = try await Self.relayParts(on: network, for: attachment, filter: filter)
-        let filter = filter
+        let first = try await Self.relayParts(
+            on: network, for: attachment, filter: filter, hostAddresses: hostAddresses)
+        let (filter, hostAddresses) = (filter, hostAddresses)
         return VirtualizationEngine.NetworkBinding(
             attachment: first.attachment, retainedObject: first,
             reattach: {
-                guard let parts = try? await Self.relayParts(on: network, for: attachment, filter: filter) else {
+                guard
+                    let parts = try? await Self.relayParts(
+                        on: network, for: attachment, filter: filter, hostAddresses: hostAddresses)
+                else {
                     return nil
                 }
                 return (parts.attachment, parts)
@@ -96,11 +111,20 @@ struct NetworkBinder {
     }
 
     @MainActor
-    private static func relayParts(on network: VmnetNetwork, for attachment: NetworkAttachment, filter: EgressFilter)
-        async throws -> RelayParts
-    {
+    private static func relayParts(
+        on network: VmnetNetwork, for attachment: NetworkAttachment, filter: EgressFilter,
+        hostAddresses: HostAddressMonitor
+    ) async throws -> RelayParts {
         let interface = try await interface(on: network, offloads: .none)
-        let made = filter.port(network: filterNetwork(network, for: attachment), upstream: link(interface))
+        let addresses: HostAddressRead
+        do {
+            addresses = try readHostAddresses(hostAddresses, filter: filter)
+        } catch {
+            interface.stop()
+            throw error
+        }
+        let made = filter.port(
+            network: filterNetwork(network, for: attachment, hostRead: addresses), upstream: link(interface))
         let port = made.link
         let pair: FrameSocketPair
         do {
@@ -121,10 +145,24 @@ struct NetworkBinder {
         return RelayParts(attachment: fileHandle, pair: pair, port: port, activate: made.activate, network: network)
     }
 
-    private static func filterNetwork(_ network: VmnetNetwork, for attachment: NetworkAttachment)
-        -> EgressFilter.Network
+    // Read after the interface starts, so the bridge is among the Mac's addresses.
+    private static func readHostAddresses(_ monitor: HostAddressMonitor, filter: EgressFilter) throws
+        -> HostAddressRead
     {
-        let addresses = network.hostAddresses()
+        do throws(HostAddressReadError) {
+            let addresses = try monitor.snapshot()
+            monitor.start { [weak filter] in filter?.updateHostAddresses($0) }
+            return addresses
+        } catch {
+            throw NetworkSetupError(
+                HostNetworkProblem(step: .readHostAddresses, cause: .socket(code: error.code, meaning: error.meaning)))
+        }
+    }
+
+    private static func filterNetwork(
+        _ network: VmnetNetwork, for attachment: NetworkAttachment, hostRead: HostAddressRead
+    ) -> EgressFilter.Network {
+        let addresses = network.hostAddresses(in: hostRead.interfaces)
         let mode: NetworkSpec.Mode
         switch attachment {
         case .nat: mode = .shared
@@ -132,7 +170,7 @@ struct NetworkBinder {
         }
         return EgressFilter.Network(
             guestMAC: attachment.macAddress, gateway: addresses.ipv4, subnet: network.subnet,
-            gatewayIPv6: addresses.ipv6, ipv6Prefix: network.ipv6Prefix, mode: mode)
+            gatewayIPv6: addresses.ipv6, ipv6Prefix: network.ipv6Prefix, mode: mode, hostRead: hostRead)
     }
 
     private static func link(_ interface: VmnetInterface) -> FrameLink {

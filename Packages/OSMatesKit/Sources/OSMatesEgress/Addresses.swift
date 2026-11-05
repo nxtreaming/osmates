@@ -52,6 +52,8 @@ struct IPv6Bits: Hashable, Sendable {
 
     var isLinkLocal: Bool { high >> 54 == 0x3FA }
     var isMulticast: Bool { high >> 56 == 0xFF }
+    // ffX1::/16, which serves loopback alone (RFC 4291 2.7).
+    var isInterfaceLocalMulticast: Bool { high >> 56 == 0xFF && high >> 48 & 0x0F == 1 }
     var isUnspecified: Bool { self == .zero }
 
     func masked(_ prefixLength: Int) -> IPv6Bits {
@@ -83,6 +85,21 @@ enum HostAddress: Hashable, Sendable, CustomStringConvertible {
     }
 
     var description: String { domain.description }
+
+    // HostBoundary's ranges and interface-local multicast as bit tests (ADR-0153).
+    var isNever: Bool {
+        switch self {
+        case .v4(let value):
+            let first = value >> 24
+            return first == 0 || first == 127
+        case .v6(let bits):
+            return (bits.high == 0 && (bits.low <= 1 || bits.low >> 32 == 0xFFFF)) || bits.isInterfaceLocalMulticast
+        }
+    }
+
+    var isIPv6Multicast: Bool {
+        if case .v6(let bits) = self { bits.isMulticast } else { false }
+    }
 }
 
 // A compiled range: the masked address and its prefix length, compared without allocating.
@@ -114,5 +131,33 @@ struct AddressRange: Hashable, Sendable {
         default:
             false
         }
+    }
+}
+
+// The Mac's addresses as the filter compares them: HostAddresses' sets in the filter's own form.
+struct CompiledHosts: Sendable {
+    let source: HostAddresses
+    let loopback: Set<HostAddress>
+    let mac: Set<HostAddress>
+
+    // The loopback set keeps only what the static test misses, lo0's aliases, so that it is empty on most Macs.
+    init(_ source: HostAddresses) {
+        self.source = source
+        loopback = Set(source.loopback.map(HostAddress.init).filter { !$0.isNever })
+        mac = Set(source.mac.map(HostAddress.init))
+    }
+
+    func isNever(_ address: HostAddress) -> Bool {
+        address.isNever || (!loopback.isEmpty && loopback.contains(address))
+    }
+
+    func classify(_ address: HostAddress) -> HostDestination {
+        if isNever(address) { return .never }
+        return mac.contains(address) ? .host : .elsewhere
+    }
+
+    func classifyFrame(_ address: HostAddress, toMacMAC: Bool) -> HostDestination {
+        if case .v6(let bits) = address, bits.isLinkLocal { return toMacMAC ? .host : .elsewhere }
+        return classify(address)
     }
 }

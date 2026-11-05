@@ -31,22 +31,32 @@ struct CompiledPolicy: Sendable {
         case refused(EgressReason)
     }
 
-    // A flow from the guest: `names` are what the worker answered with this address lately.
+    // `host` rules alone decide the Mac's addresses, before ranges and names (ADR-0153 point 6).
     func verdict(
-        to address: HostAddress, transport: EgressTransport, port: UInt16, isHost: Bool, names: [DomainName]
+        to address: HostAddress, transport: EgressTransport, port: UInt16, destination: HostDestination,
+        names: [DomainName]
     ) -> Verdict {
         switch mode {
-        case .open: return .address(rule: "open")
+        case .open: return destination == .never ? .refused(.loopback) : .address(rule: "open")
         case .blocked: return .refused(.blockedMode)
         case .allowlist: break
         }
-        // A range or `host` rule wins over a name rule, whose flows on 80 and 443 the wire then checks.
+        switch destination {
+        case .never:
+            return .refused(.loopback)
+        case .host:
+            let rule = rules.first { $0.source.destination == .host && $0.source.allows(transport, port: port) }
+            return rule.map { .address(rule: $0.text) } ?? .refused(.host)
+        case .elsewhere:
+            break
+        }
+        // A range rule wins over a name rule, whose flows on 80 and 443 the wire then checks.
         var nameWouldAllow = false
         var byName: Verdict?
         for rule in rules where rule.source.allows(transport, port: port) {
             switch rule.source.destination {
             case .host:
-                if isHost { return .address(rule: rule.text) }
+                break
             case .addresses:
                 if let range = rule.range, range.contains(address) { return .address(rule: rule.text) }
             case .name(let pattern):
@@ -94,9 +104,18 @@ struct CompiledPolicy: Sendable {
         return below ? .noData : .refused
     }
 
-    // A range or `host` rule allows an address an answer named, which rebinding's check then keeps.
+    // A range allows an address an answer named, which rebinding's check then keeps.
     func keepsPrivate(_ address: HostAddress) -> Bool {
         rules.contains { $0.range?.contains(address) == true }
+    }
+
+    // Never loopback; the Mac's own under `host`; other private ones under a range (ADR-0153 point 17).
+    func keepsAnswer(_ address: HostAddress, hosts: CompiledHosts) -> Bool {
+        switch hosts.classify(address) {
+        case .never: false
+        case .host: rules.contains { $0.source.destination == .host }
+        case .elsewhere: address.domain.isGloballyReachable || keepsPrivate(address)
+        }
     }
 
     // An inbound connection from a peer on the network: a range rule for its address.

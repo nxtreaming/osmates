@@ -163,7 +163,8 @@ struct DNSForwarderTests {
                 ResolvedRecord(name: "example.com", type: 1, ttl: 60, data: [93, 184, 215, 14]),
             ]),
             policy: CompiledPolicy(EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com")])),
-            names: &names, now: 0, records: &records, machine: VirtualMachineID(), limit: 1232)
+            hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)), names: &names, now: 0, records: &records,
+            machine: VirtualMachineID(), limit: 1232)
         let answer = try DNSMessage.parse(payload)
         #expect(answer.answers.compactMap(DNSForwarder.address).map(\.description) == ["93.184.215.14"])
         #expect(records.map(\.decision) == [.allowed, .refused])
@@ -268,5 +269,43 @@ struct DNSForwarderTests {
         }
         #expect(records.contains { $0.type == .dns && $0.rule == "reduced" })
         #expect(rig.filter.status().upstreamSilent)
+    }
+
+    // Only a `host` rule keeps the Mac's address; loopback never (ADR-0153 point 17).
+    @Test func keepsTheMacsAddressUnderAHostRule() async throws {
+        let rig = Self.rig(.allowlist, "db.example", "tcp host:5432")
+        let query = TestFrames.query("db.example")
+        Self.ask(rig, query)
+        let forwarded = try #require(
+            Self.reply(
+                rig, to: query,
+                records: [TestFrames.a("db.example", "192.168.50.54"), TestFrames.a("db.example", "192.168.50.99")]))
+        #expect(forwarded.answers.compactMap(DNSForwarder.address).map(\.description) == ["192.168.50.54"])
+
+        let policy = CompiledPolicy(
+            EgressPolicy(mode: .allowlist, rules: [try EgressRule("db.example"), try EgressRule("tcp host:5432")]))
+        let hosts = CompiledHosts(HostAddresses(TestFrames.hostInterfaces))
+        var names = NameMap()
+        var records: [EgressRecord] = []
+        let resolved: [ResolvedRecord] = [
+            ResolvedRecord(name: "db.example", type: 1, ttl: 60, data: [192, 168, 50, 54]),
+            ResolvedRecord(name: "db.example", type: 1, ttl: 60, data: [192, 168, 50, 99]),
+            ResolvedRecord(name: "db.example", type: 1, ttl: 60, data: [127, 0, 0, 1]),
+        ]
+        let payload = DNSForwarder.answer(
+            try DNSMessage.parse(query), from: .records(resolved), policy: policy, hosts: hosts, names: &names, now: 0,
+            records: &records, machine: VirtualMachineID(), limit: 1232)
+        #expect(
+            try DNSMessage.parse(payload).answers.compactMap(DNSForwarder.address).map(\.description) == [
+                "192.168.50.54"
+            ])
+        let own = DNSForwarder.addresses(
+            of: try DomainName("db.example"), in: resolved, policy: policy, hosts: hosts)
+        #expect(own.map(\.description) == ["192.168.50.54"], "the worker's own lookup")
+        let wide = CompiledPolicy(EgressPolicy(mode: .allowlist, rules: [try EgressRule("0.0.0.0/0")]))
+        #expect(!wide.keepsAnswer(.v4(0x7F00_0001), hosts: hosts), "loopback, whatever the ranges")
+        #expect(wide.keepsAnswer(.v4(0xC0A8_3263), hosts: hosts), "another private address by a range")
+        #expect(!wide.keepsAnswer(.v4(0xC0A8_3236), hosts: hosts), "the Mac's without a host rule")
+        _ = await rig.stopAndCollect()
     }
 }

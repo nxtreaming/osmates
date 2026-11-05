@@ -73,7 +73,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // One filter for the machine's run, which starts with nothing allowed; the runner gives it the spec's policy
         // before the machine is made (ADR-0086).
         let egress = EgressFilter(machine: id, resolver: SystemNameResolver())
-        let networks = NetworkBinder(coordinator: coordinator, filter: egress)
+        // Read before each filtered link and followed for the run (ADR-0153).
+        let hostAddresses = HostAddressMonitor { [logger = self.logger] in logger.notice("\($0, privacy: .public)") }
+        let networks = NetworkBinder(coordinator: coordinator, filter: egress, hostAddresses: hostAddresses)
         let consoleLogs = FileConsoleLogs()
         #if DEBUG
             // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
@@ -235,6 +237,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
                     reason: "Runs a virtual machine")
                 await runner.run(assignment)
+                hostAddresses.stop()
                 ProcessInfo.processInfo.endActivity(activity)
             } catch {
                 logger.error("Check-in failed: \(String(describing: error), privacy: .public)")

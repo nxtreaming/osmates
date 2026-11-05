@@ -3,7 +3,8 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// A machine's filter, one a worker for the machine's run, in front of vmnet's NAT (ADR-0086 decisions 2 and 9 to 14).
+// A machine's filter, one a worker for the machine's run, in front of vmnet's NAT (ADR-0086 decisions 2 and 9 to 14),
+// which keeps the guest off the Mac's loopback in every mode (ADR-0153).
 // Each link the worker binds gets a port of it; a rebind's new port keeps the policy and the names, and ends the old
 // port's flows. A frame's decision runs inline on the thread that hands it over, with the state locked once a batch;
 // what waits, the Mac's resolver, the relay, the listeners and the records, runs on the filter's own queue.
@@ -21,11 +22,13 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         // A host-only network reaches no further than the Mac: the HTTP relay and the Mac's resolver, which would, are
         // not used on it.
         public var mode: NetworkSpec.Mode
+        // The Mac's addresses from a read that succeeded, which a port is never made without.
+        public var hostRead: HostAddressRead
 
         public init(
             guestMAC: MACAddress, gateway: IPv4Address? = nil, subnet: IPv4Subnet? = nil,
             gatewayIPv6: IPv6Address? = nil, ipv6Prefix: IPRange? = nil, gatewayMAC: MACAddress? = nil,
-            mode: NetworkSpec.Mode = .shared
+            mode: NetworkSpec.Mode = .shared, hostRead: HostAddressRead
         ) {
             self.guestMAC = guestMAC
             self.gateway = gateway
@@ -34,6 +37,21 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             self.ipv6Prefix = ipv6Prefix
             self.gatewayMAC = gatewayMAC
             self.mode = mode
+            self.hostRead = hostRead
+        }
+
+        var hostAddresses: HostAddresses {
+            HostAddresses(
+                hostRead.interfaces,
+                gateways: [gateway.map(IPAddress.ipv4), gatewayIPv6.map(IPAddress.ipv6)].compactMap(\.self))
+        }
+
+        var bridgeBroadcasts: [UInt32] {
+            guard let gateway else { return [] }
+            return hostAddresses.bridgeBroadcasts(
+                holding: gateway,
+                subnet: subnet.flatMap { IPRange(address: .ipv4($0.address), prefixLength: $0.prefixLength) }
+            ).sorted()
         }
     }
 
@@ -112,6 +130,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         var forwarder = DNSForwarder()
         var guardian: LinkGuard?
         var network: Network?
+        // From the newest read; the static never set alone until a port brings one.
+        var hostRead = HostAddressRead(sequence: 0, interfaces: [])
+        var hosts = CompiledHosts(HostAddresses([]))
         var generation = 0
         var readable: (@Sendable () -> Void)?
         var toGuest: [[UInt8]] = []
@@ -151,10 +172,28 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
     }
 
+    // A newer read re-decides live flows; an older one changes nothing (ADR-0153 point 7).
+    public func updateHostAddresses(_ read: HostAddressRead) {
+        let now = clock()
+        let resets = state.withLock { state -> [[UInt8]] in
+            guard read.sequence > state.hostRead.sequence else { return [] }
+            let changed = read.interfaces != state.hostRead.interfaces
+            state.hostRead = read
+            guard changed, var network = state.network else { return [] }
+            network.hostRead = read
+            state.network = network
+            state.hosts = CompiledHosts(network.hostAddresses)
+            state.guardian?.broadcasts = network.bridgeBroadcasts
+            return endRefusedFlows(&state, now: now, policyChanged: false)
+        }
+        send(resets)
+    }
+
     // MARK: - Ports
 
-    // The guest's side of a new link through the filter to `upstream`.
+    // The guest's side of a new link through the filter to `upstream`. Its read joins the filter as the monitor's do.
     public func port(network: Network, upstream: FrameLink) -> MadePort {
+        updateHostAddresses(network.hostRead)
         let port = Port(filter: self, upstream: upstream)
         let link = FrameLink(
             maximumFrameSize: upstream.maximumFrameSize,
@@ -171,6 +210,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         let generation = state.withLock { state -> Int? in
             guard !state.stopped else { return nil }
             state.generation += 1
+            var network = network
+            network.hostRead = state.hostRead
             state.network = network
             let subnet = network.subnet.map {
                 AddressRange(address: .v4($0.address.value), prefixLength: $0.prefixLength)
@@ -179,6 +220,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 guestMAC: MAC(network.guestMAC), gateway: network.gateway?.value,
                 macMAC: network.gatewayMAC.map(MAC.init), subnet: subnet,
                 prefixes: network.ipv6Prefix.map { [AddressRange($0)] } ?? [])
+            state.guardian?.broadcasts = network.bridgeBroadcasts
+            state.hosts = CompiledHosts(network.hostAddresses)
             state.toGuest = []
             state.diverts = [:]
             state.listenerPorts = [:]
@@ -276,17 +319,27 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         case release([[UInt8]])
     }
 
+    // Stages in order, each with its own refusal reason (ADR-0153 point 3).
     private func decideFromGuest(
         _ frame: UnsafeRawBufferPointer, _ state: inout State, now: UInt64, injected: inout [[UInt8]]
     ) -> Outcome {
         guard let parsed = FrameParser.parse(frame), state.guardian != nil else { return .drop }
         let restricted = state.policy.mode != .open
-        if case .drop(let reason)? = state.guardian?.fromGuest(frame, parsed, restricted: restricted) {
+        // In place: a copy would make the guard's learned sets copy themselves on every frame.
+        if case .drop(let reason)? = state.guardian?.checkOrigin(frame, parsed) {
+            refuse(&state, reason: reason, parsed: parsed, now: now)
+            return .drop
+        }
+        guard let guardian = state.guardian else { return .drop }
+        if let ip = parsed.ip, let stop = boundary(frame, ip, guardian, state.hosts) {
+            if case .refused(let reason) = stop { refuse(&state, reason: reason, parsed: parsed, now: now) }
+            return .drop
+        }
+        if restricted, case .drop(let reason) = guardian.checkDestination(frame, parsed) {
             refuse(&state, reason: reason, parsed: parsed, now: now)
             return .drop
         }
         guard let ip = parsed.ip else { return .pass }
-        guard let guardian = state.guardian else { return .drop }
         // MLD carries a hop-by-hop Router Alert (RFC 3810 5), the one option the link's own messages need.
         if ip.hasOnlyRouterAlert, guardian.isListenerMessage(ip) { return .pass }
         if restricted, ip.hasOptions || ip.isFragment {
@@ -294,7 +347,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return .drop
         }
         if guardian.staysOnLink(frame, parsed, ip, fromGuest: true) { return .pass }
-        if parsed.destination.isGroup {
+        if parsed.destination.isGroup || guardian.isGroupAddress(ip.destination) {
             guard restricted else { return .pass }
             refuse(&state, reason: .link, parsed: parsed, now: now)
             return .drop
@@ -313,11 +366,33 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
     }
 
+    enum Stop {
+        case refused(EgressReason)
+        // Without a record, as what guests send to IPv6 groups all the time.
+        case dropped
+    }
+
+    // Every-mode stages: loopback, UDP to IPv6 multicast, ICMP errors (ADR-0153 points 4, 5, 18).
+    private func boundary(
+        _ frame: UnsafeRawBufferPointer, _ ip: IPHeader, _ guardian: LinkGuard, _ hosts: CompiledHosts
+    )
+        -> Stop?
+    {
+        if hosts.isNever(ip.destination) { return .refused(.loopback) }
+        if ip.protocolNumber == IPProtocol.udp, ip.destination.isIPv6Multicast { return .dropped }
+        guard FrameParser.isError(ip) else { return nil }
+        if ip.isFragment { return .refused(.notInspectable) }
+        guard let quoted = FrameParser.quotedAddresses(frame, ip) else { return .refused(.notInspectable) }
+        guard guardian.isOwn(quoted.destination) else { return .refused(.spoofed) }
+        return hosts.isNever(quoted.source) ? .refused(.loopback) : nil
+    }
+
     private func flowFromGuest(
         _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, gateway: HostAddress?,
         _ state: inout State, now: UInt64, injected: inout [[UInt8]]
     ) -> Outcome {
-        guard let key = Self.key(ip, fromGuest: true) else {
+        guard let key = Self.key(ip, fromGuest: true, linkPeer: parsed.destination, macMAC: state.guardian?.macMAC)
+        else {
             if state.policy.mode == .open { return .pass }
             refuse(&state, reason: .notInspectable, parsed: parsed, frame: frame, now: now, injected: &injected)
             return .drop
@@ -340,19 +415,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         if case .icmp(let icmp) = ip.transport, !isEchoRequest(icmp, ipv6: ip.source.isIPv6) {
             return state.policy.mode == .open ? .pass : .drop
         }
-        let isHost = ip.destination == gateway
+        let destination = state.hosts.classifyFrame(ip.destination, toMacMAC: key.remoteIsMac)
         let names = state.names.names(for: ip.destination, at: now)
-        let verdict: CompiledPolicy.Verdict
-        switch ip.transport {
-        case .tcp(let tcp):
-            verdict = state.policy.verdict(
-                to: ip.destination, transport: .tcp, port: tcp.destinationPort, isHost: isHost, names: names)
-        case .udp(let udp):
-            verdict = state.policy.verdict(
-                to: ip.destination, transport: .udp, port: udp.destinationPort, isHost: isHost, names: names)
-        default:
-            verdict = state.policy.echoVerdict(to: ip.destination, isHost: isHost, names: names)
-        }
+        let verdict = state.policy.verdict(for: key, destination: destination, names: names)
         var flow = Flow(decision: .allowed, fromGuest: true, created: now, lastSeen: now)
         switch verdict {
         case .refused(let reason):
@@ -513,7 +578,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         let (port, notify) = state.withLock { state -> (Port?, Bool) in
             guard !state.stopped else { return (nil, false) }
             if case .records(let records) = resolution {
-                state.names.bind(name, to: DNSForwarder.addresses(of: name, in: records, policy: state.policy), at: now)
+                state.names.bind(
+                    name, to: DNSForwarder.addresses(of: name, in: records, policy: state.policy, hosts: state.hosts),
+                    at: now)
             }
             guard var flow = state.flows[key], flow.decision == .held else { return (nil, false) }
             var injected: [[UInt8]] = []
@@ -604,7 +671,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             guard !state.stopped else { return nil }
             state.forwarder.endResolving()
             let answer = DNSForwarder.answer(
-                query, from: resolution, policy: state.policy, names: &state.names, now: now,
+                query, from: resolution, policy: state.policy, hosts: state.hosts, names: &state.names, now: now,
                 records: &state.pending, machine: machine, limit: DNSForwarder.size(offeredBy: query))
             queueToGuest(
                 &state,
@@ -668,7 +735,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 guard !state.stopped else { return nil }
                 state.forwarder.endResolving()
                 return DNSForwarder.answer(
-                    query, from: resolution, policy: state.policy, names: &state.names, now: now,
+                    query, from: resolution, policy: state.policy, hosts: state.hosts, names: &state.names, now: now,
                     records: &state.pending, machine: self.machine, limit: 65535)
             }
             if let bytes { answer(bytes) }
@@ -681,7 +748,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, _ tcp: TCPHeader, kind: DivertKind,
         rule: String?, name: DomainName?, _ state: inout State, now: UInt64, injected: inout [[UInt8]]
     ) -> Outcome {
-        let key = Self.key(ip, fromGuest: true)
+        let key = Self.key(ip, fromGuest: true, linkPeer: parsed.destination, macMAC: state.guardian?.macMAC)
         if let key, var flow = state.flows[key] {
             flow.lastSeen = now
             let outcome = continueFromGuest(frame, parsed, ip, key: key, &flow, &state, now: now, injected: &injected)
@@ -708,7 +775,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return .drop
         }
         state.diverts[DivertKey(guest: ip.source, port: tcp.sourcePort)] = DivertEntry(
-            remote: ip.destination, remotePort: tcp.destinationPort, kind: kind, rule: rule, name: name)
+            remote: ip.destination, remotePort: tcp.destinationPort, kind: kind, rule: rule, name: name,
+            remoteIsMac: key.remoteIsMac)
         return rewriteToListener(frame, ip, listenerPort: listenerPort, state)
     }
 
@@ -779,7 +847,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 guard !state.stopped else { return false }
                 if case .records(let records) = resolution {
                     state.names.bind(
-                        name, to: DNSForwarder.addresses(of: name, in: records, policy: state.policy), at: now)
+                        name,
+                        to: DNSForwarder.addresses(of: name, in: records, policy: state.policy, hosts: state.hosts),
+                        at: now)
                 }
                 let holds = state.names.holds(name, at: entry.remote, now: now)
                 self.recordRequest(
@@ -854,7 +924,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             let payload = Array(bytes[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)])
             switch state.forwarder.reply(
                 payload, from: ip.source, to: ip.destination, port: udp.destinationPort, policy: state.policy,
-                names: &state.names, now: now, records: &state.pending, machine: machine)
+                hosts: state.hosts, names: &state.names, now: now, records: &state.pending, machine: machine)
             {
             case .pass:
                 return frame.count
@@ -879,7 +949,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             Checksum.complete(frame, Self.moved(ip, source: entry.remote))
             let key = FlowKey(
                 protocolNumber: IPProtocol.tcp, guest: ip.destination, guestPort: tcp.destinationPort,
-                remote: entry.remote, remotePort: entry.remotePort)
+                remote: entry.remote, remotePort: entry.remotePort, remoteIsMac: entry.remoteIsMac)
             if var flow = state.flows[key] {
                 flow.lastSeen = now
                 track(&flow, ip, fromGuest: false)
@@ -887,10 +957,11 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             }
             return frame.count
         }
-        guard let key = Self.key(ip, fromGuest: false) else {
+        guard let key = Self.key(ip, fromGuest: false, linkPeer: parsed.source, macMAC: guardian.macMAC) else {
             if state.policy.mode == .open { return frame.count }
             // An error about an allowed flow, as Packet Too Big, which path MTU discovery needs (RFC 4890 4.3.1).
-            guard let quoted = FrameParser.quotedFlow(bytes, ip), quoted.guest == ip.destination,
+            guard let quoted = FrameParser.quotedFlow(bytes, ip, linkPeer: parsed.source, macMAC: guardian.macMAC),
+                quoted.guest == ip.destination,
                 let flow = state.flows[quoted], flow.decision == .allowed || flow.decision == .held
             else { return nil }
             return frame.count
@@ -1019,11 +1090,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     // MARK: - Policy changes
 
     // Flows the new policy refuses are reset both ways (TCP) or refused from now on, with reason policy_changed.
-    private func endRefusedFlows(_ state: inout State, now: UInt64) -> [[UInt8]] {
+    private func endRefusedFlows(_ state: inout State, now: UInt64, policyChanged: Bool = true) -> [[UInt8]] {
         var toRemote: [[UInt8]] = []
         var injected: [[UInt8]] = []
-        let gateway4 = gatewayAddress(state, ipv6: false)
-        let gateway6 = gatewayAddress(state, ipv6: true)
         for (key, flow) in state.flows.flows where flow.fromGuest {
             guard
                 flow.decision == .allowed || flow.decision == .held
@@ -1031,34 +1100,29 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                         if case .diverted = flow.decision { true } else { false }
                     }()
             else { continue }
-            let isHost = key.remote == gateway4 || key.remote == gateway6
-            let stillAllowed: Bool
-            if let name = flow.name, flow.nameSource != .dns || key.remotePort == 443 || key.remotePort == 80 {
-                stillAllowed =
-                    state.policy.allowsName(
-                        name, transport: key.protocolNumber == IPProtocol.udp ? .udp : .tcp, port: key.remotePort)
-                    != nil
+            // By the key's class, never by its address alone (ADR-0153 point 6).
+            let destination = state.hosts.classifyFrame(key.remote, toMacMAC: key.remoteIsMac)
+            let refusal: EgressReason?
+            if destination == .never {
+                refusal = .loopback
+            } else if let name = flow.name, destination != .host || state.policy.mode != .allowlist,
+                flow.nameSource != .dns || key.remotePort == 443 || key.remotePort == 80
+            {
+                let transport: EgressTransport = key.protocolNumber == IPProtocol.udp ? .udp : .tcp
+                refusal =
+                    state.policy.allowsName(name, transport: transport, port: key.remotePort) == nil ? .noRule : nil
             } else {
                 let names = state.names.names(for: key.remote, at: now)
-                let verdict: CompiledPolicy.Verdict
-                switch key.protocolNumber {
-                case IPProtocol.tcp:
-                    verdict = state.policy.verdict(
-                        to: key.remote, transport: .tcp, port: key.remotePort, isHost: isHost, names: names)
-                case IPProtocol.udp:
-                    verdict = state.policy.verdict(
-                        to: key.remote, transport: .udp, port: key.remotePort, isHost: isHost, names: names)
-                default:
-                    verdict = state.policy.echoVerdict(to: key.remote, isHost: isHost, names: names)
-                }
-                if case .refused = verdict { stillAllowed = false } else { stillAllowed = true }
+                let verdict = state.policy.verdict(for: key, destination: destination, names: names)
+                if case .refused(let reason) = verdict { refusal = reason } else { refusal = nil }
             }
-            guard !stillAllowed else { continue }
+            guard let refusal else { continue }
+            let reason = refusal == .loopback || !policyChanged ? refusal : .policyChanged
             var ended = flow
-            ended.decision = .refused(.policyChanged)
+            ended.decision = .refused(reason)
             state.flows[key] = ended
             state.refused += 1
-            state.pending.append(connectionRecord(key, ended, decision: .refused, reason: .policyChanged, now: now))
+            state.pending.append(connectionRecord(key, ended, decision: .refused, reason: reason, now: now))
             if key.protocolNumber == IPProtocol.tcp, let resets = resets(of: key, flow, guardian: state.guardian) {
                 toRemote.append(resets.toRemote)
                 if allowReply(&state, now: now) { injected.append(resets.toGuest) }
@@ -1215,23 +1279,25 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         if tcp.flags.contains(.rst) { flow.reset = true }
     }
 
-    static func key(_ ip: IPHeader, fromGuest: Bool) -> FlowKey? {
+    // `linkPeer` is the frame's Ethernet destination from the guest and its source from the network.
+    static func key(_ ip: IPHeader, fromGuest: Bool, linkPeer: MAC, macMAC: MAC?) -> FlowKey? {
         let (local, remote) = fromGuest ? (ip.source, ip.destination) : (ip.destination, ip.source)
+        let remoteIsMac = FlowKey.remoteIsMac(remote, linkPeer: linkPeer, macMAC: macMAC)
         switch ip.transport {
         case .tcp(let tcp):
             return FlowKey(
                 protocolNumber: IPProtocol.tcp, guest: local,
                 guestPort: fromGuest ? tcp.sourcePort : tcp.destinationPort,
-                remote: remote, remotePort: fromGuest ? tcp.destinationPort : tcp.sourcePort)
+                remote: remote, remotePort: fromGuest ? tcp.destinationPort : tcp.sourcePort, remoteIsMac: remoteIsMac)
         case .udp(let udp):
             return FlowKey(
                 protocolNumber: IPProtocol.udp, guest: local,
                 guestPort: fromGuest ? udp.sourcePort : udp.destinationPort,
-                remote: remote, remotePort: fromGuest ? udp.destinationPort : udp.sourcePort)
+                remote: remote, remotePort: fromGuest ? udp.destinationPort : udp.sourcePort, remoteIsMac: remoteIsMac)
         case .icmp(let icmp) where [0, 8, 128, 129].contains(icmp.type):
             return FlowKey(
                 protocolNumber: ip.protocolNumber, guest: local, guestPort: icmp.identifier, remote: remote,
-                remotePort: icmp.identifier)
+                remotePort: icmp.identifier, remoteIsMac: remoteIsMac)
         default:
             return nil
         }
@@ -1300,16 +1366,33 @@ extension CompiledPolicy.Verdict {
 }
 
 extension CompiledPolicy {
-    // ICMP echo goes to an address some rule allows, whatever its ports.
-    func echoVerdict(to address: HostAddress, isHost: Bool, names: [DomainName]) -> Verdict {
+    // A new flow by its key: TCP and UDP by transport and port, echo by any rule for its address.
+    func verdict(for key: FlowKey, destination: HostDestination, names: [DomainName]) -> Verdict {
+        switch key.protocolNumber {
+        case IPProtocol.tcp:
+            verdict(to: key.remote, transport: .tcp, port: key.remotePort, destination: destination, names: names)
+        case IPProtocol.udp:
+            verdict(to: key.remote, transport: .udp, port: key.remotePort, destination: destination, names: names)
+        default:
+            echoVerdict(to: key.remote, destination: destination, names: names)
+        }
+    }
+
+    // ICMP echo goes to an address some rule allows, whatever its ports; to the Mac through any `host` rule.
+    func echoVerdict(to address: HostAddress, destination: HostDestination, names: [DomainName]) -> Verdict {
         switch mode {
-        case .open: return .address(rule: "open")
+        case .open: return destination == .never ? .refused(.loopback) : .address(rule: "open")
         case .blocked: return .refused(.blockedMode)
         case .allowlist: break
         }
+        switch destination {
+        case .never: return .refused(.loopback)
+        case .host:
+            return rules.first { $0.source.destination == .host }.map { .address(rule: $0.text) } ?? .refused(.host)
+        case .elsewhere: break
+        }
         for rule in rules {
             switch rule.source.destination {
-            case .host where isHost: return .address(rule: rule.text)
             case .addresses where rule.range?.contains(address) == true: return .address(rule: rule.text)
             case .name(let pattern):
                 if let name = names.first(where: pattern.matches) { return .name(rule: rule.text, name: name) }
