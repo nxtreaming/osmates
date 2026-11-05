@@ -31,7 +31,7 @@ r2_ready
 
 # <name> <content type> <cache control>, with the file's SHA-256, which a later publish compares.
 put() {
-    s3api put-object --key "$1" --body "$FOLDER/$1" --content-type "$2" --cache-control "$3" \
+    s3api put-object --key "${R2_FOLDER:-}$1" --body "$FOLDER/$1" --content-type "$2" --cache-control "$3" \
         --metadata "sha256=$(digest "$1")" >/dev/null
     echo "Uploaded $1."
 }
@@ -43,7 +43,7 @@ digest() {
 # The SHA-256 the bucket keeps for <name>, None for an object put without one, nothing when there is no object.
 published_digest() {
     local output status=0
-    output="$(s3api head-object --key "$1" --query Metadata.sha256 --output text 2>&1)" || status=$?
+    output="$(s3api head-object --key "${R2_FOLDER:-}$1" --query Metadata.sha256 --output text 2>&1)" || status=$?
     if [[ $status -eq 0 ]]; then
         echo "$output"
     elif ! grep -q '(404)' <<<"$output"; then

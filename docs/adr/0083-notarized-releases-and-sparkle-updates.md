@@ -49,7 +49,7 @@
   beta versions, and the app drives Sparkle's `SPUUpdater` through the port `SparkleUpdater`, a start Sparkle refuses
   saying why in the Updates pane in place of `SPUStandardUpdaterController`'s alert (5); the
   release reads the published appcast and disk images through R2's S3 API and names the files under `OSMATES_DOWNLOADS`,
-  while the beta is private the bucket `osmates-beta` behind osmates.com's gated routes (6, 7); the release needs the R2
+  while the beta is private the folder `beta/` of `osmates-downloads` behind osmates.com's gated routes (6, 7); the release needs the R2
   values to build, and the workflow posts the notes to Discord after Publish (8).
 - Date: 2026-10-25
 - Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
@@ -159,7 +159,7 @@ builds and publishes, with repository secrets while the repository is private.
    feed's signature with `sign_update --verify`. Sparkle writes no `hardwareRequirements` for macOS 27, which only Apple
    silicon runs.
 7. **Hosting.** An R2 bucket holds `appcast.xml`, every `OSMates-<version>.dmg` and the deltas, in one folder. While the
-   beta is private it is `osmates-beta`, which osmates.com's Worker serves at `https://osmates.com/beta/appcast.xml` and
+   beta is private they sit in its folder `beta/` (`R2_FOLDER`), which osmates.com's Worker serves at `https://osmates.com/beta/appcast.xml` and
    `https://osmates.com/beta/files/` to a tester's Mac or browser alone (ADR-0154). `scripts/publish.sh` uploads with
    the AWS CLI to R2's S3 API: the disk images and deltas the bucket does not have yet, each with its SHA-256 as
    metadata and cached for a year, then `appcast.xml`, cached for five minutes, so no item names a file that is missing.

@@ -56,6 +56,7 @@ get-object)
     cp "$object" "$outfile"
     ;;
 put-object)
+    mkdir -p "$(dirname "$object")"
     cp "$body" "$object"
     [[ "$metadata" != sha256=* ]] || echo "${metadata#sha256=}" >"$object.sha256"
     ;;

@@ -126,7 +126,7 @@ FEED="$WORK/feed"
 mkdir -p "$BUCKET" "$FEED"
 export FAKE_R2_FOLDER="$BUCKET"
 publish() {
-    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-beta \
+    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads R2_FOLDER=beta/ \
         OSMATES_DOWNLOADS="$GATED_FILES" "$@" "$SCRIPTS/publish.sh" "$FEED" 2>&1
 }
 
@@ -169,16 +169,18 @@ stops "set R2_SECRET_ACCESS_KEY" R2_SECRET_ACCESS_KEY=
 [[ ! -f "$BUCKET/.calls" ]] || fail "a refused publish called the bucket"
 publishes
 for name in OSMates-0.3.0.dmg OSMates-0.3.0.spdx.json appcast.xml; do
-    cmp -s "$FEED/$name" "$BUCKET/$name" || fail "the bucket does not have $name"
+    cmp -s "$FEED/$name" "$BUCKET/beta/$name" || fail "the bucket does not have beta/$name"
 done
-[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-beta appcast.xml" ]] ||
+[[ ! -e "$BUCKET/OSMates-0.3.0.dmg" ]] || fail "the release went to the bucket's root"
+[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-downloads beta/appcast.xml" ]] ||
     fail "the appcast was not uploaded last: $(cat "$BUCKET/.calls")"
 : >"$BUCKET/.calls"
 publishes
 [[ "$(grep -c put-object "$BUCKET/.calls")" == 1 ]] || fail "a second publish uploaded more than the appcast"
-echo other >"$BUCKET/OSMates-0.3.0.dmg"
-echo 0000 >"$BUCKET/OSMates-0.3.0.dmg.sha256"
-stops "osmates-beta has another OSMates-0.3.0.dmg"
+echo other >"$BUCKET/beta/OSMates-0.3.0.dmg"
+echo 0000 >"$BUCKET/beta/OSMates-0.3.0.dmg.sha256"
+stops "osmates-downloads has another OSMates-0.3.0.dmg"
+stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
 
 if [[ $failures -gt 0 ]]; then
     exit 1

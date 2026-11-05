@@ -742,7 +742,7 @@ make sbom DMG=<image>                       # a disk image's SPDX document and W
 
 While the beta is private, the Makefile sets `OSMATES_FEED_URL` to `https://osmates.com/beta/appcast.xml`, the app's
 `SUFeedURL`, and `OSMATES_DOWNLOADS` to `https://osmates.com/beta/files/`, the URL the appcast, the notes and the SBOM
-name the files under. osmates.com's Worker serves both from the private R2 bucket `osmates-beta` to a tester's Mac or
+name the files under. osmates.com's Worker serves both from the folder `beta/` of the R2 bucket `osmates-downloads` to a tester's Mac or
 browser alone, so `make release` without `CHANNEL=beta` stops: a build of the default channel can't connect to them.
 A release of the default channel needs both set to public addresses, with the feed at `<downloads>appcast.xml`, where
 its Homebrew cask's livecheck reads it. No other build has a feed: `Configs/Shared.xcconfig` leaves
@@ -792,7 +792,7 @@ a disk image the appcast doesn't list, which a publish cut off before its appcas
   `sign_update` may use the key.
 
 `make release` and `make publish` need the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and
-`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-beta` while the beta is private)
+`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`; the Makefile's `R2_FOLDER` is `beta/` while the beta is private)
 in the environment, from an R2 API token with Object Read & Write on that bucket. The gated URLs answer 401 to anyone
 without a tester's token, so `scripts/appcast.sh` reads the published appcast with `get-object` and looks for a
 published disk image with `head-object`, through `scripts/r2.sh`, and `release.sh` hands the four values to it alone,

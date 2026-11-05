@@ -108,7 +108,7 @@ preflight() {
     fi
     local entry
     for entry in ${R2_ENV[@]+"${R2_ENV[@]}"}; do
-        [[ -n "${entry#*=}" ]] ||
+        [[ "${entry%%=*}" == R2_FOLDER || -n "${entry#*=}" ]] ||
             missing+=("${entry%%=*} of the R2 API token for the bucket, which holds the published appcast")
     done
     command -v aws >/dev/null || missing+=("the AWS CLI, which reads the bucket: brew install awscli")
@@ -421,7 +421,7 @@ main() {
     unset SPARKLE_PRIVATE_KEY
     R2_ENV=()
     local variable
-    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+    for variable in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET R2_FOLDER; do
         R2_ENV+=("$variable=${!variable:-}")
         unset "$variable"
     done

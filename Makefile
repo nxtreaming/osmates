@@ -48,6 +48,8 @@ VERSION       ?=
 CHANNEL       ?=
 OSMATES_FEED_URL  ?= https://osmates.com/beta/appcast.xml
 OSMATES_DOWNLOADS ?= https://osmates.com/beta/files/
+# The beta's folder in the downloads bucket, which osmates.com's gated routes read (ADR-0154).
+R2_FOLDER         ?= beta/
 
 # What `make fuzz` runs: seconds a target, a comma list of targets (every one when empty), and children at once
 # (ADR-0103).
@@ -365,7 +367,7 @@ contract-locked: build
 ## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
 release: $(LIBTPMS)
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
-	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" \
+	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
 		scripts/release.sh $(VERSION) $(CHANNEL)
 
 ## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
@@ -380,7 +382,7 @@ cask-check:
 ## Uploads a release to the bucket behind OSMATES_DOWNLOADS with the R2_* credentials in the environment (ADR-0154).
 publish:
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make publish VERSION=0.2.0." >&2; exit 64; }
-	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/publish.sh .build/release/$(VERSION)/feed
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" scripts/publish.sh .build/release/$(VERSION)/feed
 
 ## Posts a published release's notes to the OSMates Discord's #releases through DISCORD_RELEASES_WEBHOOK (ADR-0154).
 announce:
