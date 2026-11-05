@@ -12,7 +12,6 @@ struct UpdateSheet: View {
             Text("Finish Updating OSMates")
                 .font(.title2.bold())
             Text(UpdateText.summary(installed: update.installedVersion, running: update.runningVersion))
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             List {
                 ForEach(update.rows) { row in
@@ -53,11 +52,9 @@ struct UpdateRowView: View {
                 Text(row.name)
                 Text(UpdateText.state(of: row))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
                 if let note = row.reason ?? row.why {
                     Text(note)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -74,7 +71,6 @@ struct UpdateRowView: View {
                 .accessibilityIdentifier("update.choice.\(row.id)")
             } else if let step = UpdateText.progress(of: row.step) {
                 Text(step)
-                    .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 4)

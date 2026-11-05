@@ -21,7 +21,7 @@ struct CreationDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
-                LabeledContent("System", value: item.systemTitle ?? CreationText.system(item.system))
+                LabeledContent("System", readable: item.systemTitle ?? CreationText.system(item.system))
                 if let progress = item.progress {
                     VStack(alignment: .leading, spacing: 6) {
                         if let fraction = progress.fraction {
@@ -31,11 +31,9 @@ struct CreationDetailView: View {
                                 .progressViewStyle(.linear)
                         }
                         Text(CreationText.progress(progress, system: item.system))
-                            .foregroundStyle(.secondary)
                         if let started = item.creation?.startedAt {
                             Text("Started \(started, style: .relative) ago")
                                 .font(.callout)
-                                .foregroundStyle(.secondary)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -43,12 +41,10 @@ struct CreationDetailView: View {
                 }
                 if let reason = item.installationPause {
                     Label(reason, systemImage: "pause.circle")
-                        .foregroundStyle(.secondary)
                 }
                 // The welcome's first machine (ADR-0106).
                 if item.canCancel, model.startsWhenCreated(item.name) {
                     Label("Starts when it's ready, while OSMates is open.", systemImage: "play.circle")
-                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("creation.startsWhenReady")
                 }
                 if case .interrupted(let interruption) = item.state {
@@ -70,20 +66,21 @@ struct CreationDetailView: View {
             }
             if let request = item.creation?.request {
                 Section("Resources") {
-                    LabeledContent("CPUs", value: request.cpuCount.formatted())
-                    LabeledContent("Memory", value: CreationText.size(request.memorySize))
-                    LabeledContent("Disk", value: CreationText.size(request.diskSize))
-                    LabeledContent("Display", value: CreationText.display(item.display))
+                    LabeledContent("CPUs", readable: request.cpuCount.formatted())
+                    LabeledContent("Memory", readable: CreationText.size(request.memorySize))
+                    LabeledContent("Disk", readable: CreationText.size(request.diskSize))
+                    LabeledContent("Display", readable: CreationText.display(item.display))
                     if let url = item.creation?.request.imageURL {
                         LabeledContent("Image") {
                             Text(verbatim: ImageURL.shown(url))
+                                .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
                     } else if let file = item.creation?.installationFile {
                         if item.creation?.request.image == MachineTemplate.linuxImage.id {
-                            LabeledContent("Image", value: file.name)
+                            LabeledContent("Image", readable: file.name)
                         } else {
-                            LabeledContent("Installation File", value: file.name)
+                            LabeledContent("Installation File", readable: file.name)
                         }
                     }
                 }
@@ -243,16 +240,15 @@ struct MacOSLocaleSection: View {
         let names = library.keyboardLayoutNames
         Section("Language & Region") {
             LabeledContent(
-                "Languages", value: locale.languages.map(CreationText.language).formatted(.list(type: .and)))
-            LabeledContent("Region", value: CreationText.region(locale.locale))
-            LabeledContent("Time Zone", value: locale.timeZone)
+                "Languages", readable: locale.languages.map(CreationText.language).formatted(.list(type: .and)))
+            LabeledContent("Region", readable: CreationText.region(locale.locale))
+            LabeledContent("Time Zone", readable: locale.timeZone)
             LabeledContent(
                 "Keyboard",
-                value: locale.keyboardLayouts.map { names[$0] ?? $0 }.formatted(.list(type: .and)))
+                readable: locale.keyboardLayouts.map { names[$0] ?? $0 }.formatted(.list(type: .and)))
             if let notSet = locale.notSet, !notSet.isEmpty {
                 Text(verbatim: CreationText.notSet(notSet, names: names))
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
         }
         .task { await library.loadKeyboardLayoutNames() }
@@ -265,21 +261,20 @@ struct WindowsSetupSection: View {
 
     var body: some View {
         Section("Windows") {
-            LabeledContent("Edition", value: setup.editionName)
+            LabeledContent("Edition", readable: setup.editionName)
             if setup.isUpgrade {
                 Text("Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft's setup key.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
-            LabeledContent("Language", value: CreationText.language(setup.language))
-            LabeledContent("Region", value: CreationText.region(setup.region))
+            LabeledContent("Language", readable: CreationText.language(setup.language))
+            LabeledContent("Region", readable: CreationText.region(setup.region))
             LabeledContent(
                 "Keyboards",
-                value: CreationText.keyboards(
+                readable: CreationText.keyboards(
                     setup.keyboards.compactMap {
                         WindowsKeyboards.keyboard(WindowsKeyboards.keyboardIdentifier(of: $0))
                     }))
-            LabeledContent("Time Zone", value: setup.timeZone)
+            LabeledContent("Time Zone", readable: setup.timeZone)
         }
     }
 }

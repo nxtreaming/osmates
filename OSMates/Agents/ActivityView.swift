@@ -84,7 +84,6 @@ struct ActivityView: View {
         if let problem = model.problem {
             Label(Explanation(problem).description, systemImage: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.secondary)
                 .padding(6)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
@@ -92,7 +91,6 @@ struct ActivityView: View {
         } else if model.isCapped {
             Text("This range holds more than 100,000 records. Choose a shorter range to see the oldest.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
                 .padding(6)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
@@ -102,7 +100,6 @@ struct ActivityView: View {
                     .controlSize(.small)
                 Text("Reading the trail: \(model.records) records")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .padding(6)
             .frame(maxWidth: .infinity)

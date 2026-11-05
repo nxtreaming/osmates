@@ -20,20 +20,21 @@ struct ClientInspector: View {
                 }
                 Section {
                     if let organization = known.client.organization {
-                        LabeledContent("Organization", value: organization)
+                        LabeledContent("Organization", readable: organization)
                     }
                     if let signer = known.client.signer {
-                        LabeledContent("Signed By", value: signer)
+                        LabeledContent("Signed By", readable: signer)
                     }
-                    LabeledContent("Signature", value: AgentText.kind(known.client.kind))
+                    LabeledContent("Signature", readable: AgentText.kind(known.client.kind))
                     if let program = known.client.executable {
                         LabeledContent("Program") {
                             Text(AgentText.macPath(program))
+                                .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
                     }
                     if let reported = known.client.reportedName {
-                        LabeledContent("Reports Itself As", value: GuestText.quoted(reported))
+                        LabeledContent("Reports Itself As", readable: GuestText.quoted(reported))
                     }
                 }
                 if known.client.kind != .guest, known.client.kind != .unidentified {
@@ -48,11 +49,14 @@ struct ClientInspector: View {
                         Text(
                             "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full."
                         )
+                        .foregroundStyle(.primary)
                     }
                 }
                 Section {
-                    LabeledContent("First Seen", value: known.firstSeen.formatted(date: .abbreviated, time: .shortened))
-                    LabeledContent("Last Seen", value: known.lastSeen.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent(
+                        "First Seen", readable: known.firstSeen.formatted(date: .abbreviated, time: .shortened))
+                    LabeledContent(
+                        "Last Seen", readable: known.lastSeen.formatted(date: .abbreviated, time: .shortened))
                 }
             }
             .formStyle(.grouped)

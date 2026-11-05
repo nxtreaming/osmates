@@ -32,7 +32,6 @@ struct GrantEditorSheet: View {
                     if editor.target == .newMachines {
                         Text("On new machines it may only create, clone and run throwaway machines.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 if editor.values.scopes.contains(.hostTransfer) {
@@ -48,7 +47,6 @@ struct GrantEditorSheet: View {
                     if let kind = editor.client?.kind, let limit = AgentText.limit(kind) {
                         Text(limit)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -58,7 +56,7 @@ struct GrantEditorSheet: View {
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                 }
             }
             .formStyle(.grouped)
@@ -113,7 +111,7 @@ struct GrantEditorSheet: View {
                 Button("Choose Program…") { chooseProgram() }
                     .accessibilityIdentifier("grant.chooseProgram")
             } else if case .known(let client) = editor.client {
-                LabeledContent("Agent", value: AgentText.name(client))
+                LabeledContent("Agent", readable: AgentText.name(client))
             }
         } footer: {
             if editor.picksClient {
@@ -121,7 +119,7 @@ struct GrantEditorSheet: View {
                     "An app may run OSMates through a helper that OSMates knows by its own signature. Such an agent is best allowed by picking it here once it has asked."
                 )
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
             }
         }
     }
@@ -130,7 +128,7 @@ struct GrantEditorSheet: View {
     private var targetPicker: some View {
         Section {
             if fixedTarget || !editor.picksClient, let target = editor.target {
-                LabeledContent("Machine", value: AgentText.target(target, names: model.permissions.machineNames))
+                LabeledContent("Machine", readable: AgentText.target(target, names: model.permissions.machineNames))
             } else {
                 Picker("Machine", selection: $editor.target) {
                     Text("Choose…").tag(PermissionTarget?.none)

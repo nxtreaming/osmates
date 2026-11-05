@@ -65,7 +65,6 @@ struct ReportsSheet: View {
                         text(for: row.subject)
                         Text(row.date, format: .dateTime)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                     }
                     .tag(row.id)
                     .accessibilityIdentifier("reports.row")

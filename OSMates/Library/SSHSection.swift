@@ -13,17 +13,19 @@ struct MachineSSHSection: View {
             LabeledContent("Address") {
                 if let address = model.sshAddress(of: item) {
                     Text(address.description)
+                        .foregroundStyle(.primary)
                         .textSelection(.enabled)
                         .accessibilityIdentifier("detail.ssh.address")
                 } else {
                     Text(item.canOpenSSH ? "None yet" : "Shown while the machine runs")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .accessibilityIdentifier("detail.ssh.address")
                 }
             }
             LabeledContent("Command") {
                 HStack {
                     Text(model.sshCommand(of: item))
+                        .foregroundStyle(.primary)
                         .font(.body.monospaced())
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -44,13 +46,13 @@ struct MachineSSHSection: View {
                 } label: {
                     Text("ssh by Name")
                     Text("Lets ssh, scp and editors reach the machine as \(model.sshHostName(of: item)).")
+                        .foregroundStyle(.primary)
                 }
             }
             HStack {
                 if let note {
                     Text(note)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if model.pendingSSH == item.id {
@@ -118,7 +120,6 @@ struct SSHIncludeSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             Text("Turn off ssh by Name in Settings to remove exactly those lines.")
-                .foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { model.cancelSSHSetup() }

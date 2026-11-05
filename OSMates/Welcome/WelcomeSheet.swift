@@ -59,7 +59,6 @@ struct WelcomeSheet: View {
                     .font(.title.bold())
                     .accessibilityAddTraits(.isHeader)
                 Text("Run Linux, macOS and Windows machines on this Mac, for you and your AI agents.")
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -97,13 +96,10 @@ struct WelcomeSheet: View {
                     Text("Register the background service to create a machine.")
                 }
             }
-            .foregroundStyle(.secondary)
         case .serviceProblem:
             Text("Needs the background service.")
-                .foregroundStyle(.secondary)
         case .unavailable(let explanation):
             Label(explanation.description, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .offer(let name, let template):
             Text(
@@ -113,7 +109,6 @@ struct WelcomeSheet: View {
             Text(
                 "Its image is about \(CreationText.bytes(template.downloadSize)) and unpacks to about \(CreationText.bytes(template.unpackedSize)). OSMates downloads it when you create the machine, and starts the machine once it's ready."
             )
-            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             if welcome.isCreating {
                 HStack(spacing: 8) {
@@ -121,7 +116,6 @@ struct WelcomeSheet: View {
                         .controlSize(.small)
                     Text("Checking the room the machine needs…")
                 }
-                .foregroundStyle(.secondary)
             } else if let refusal = welcome.refusal {
                 Label(refusal.description, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
@@ -149,16 +143,13 @@ struct WelcomeSheet: View {
                 .accessibilityIdentifier("welcome.updates")
         } else {
             Text("This build never checks for updates.")
-                .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome.noUpdates")
         }
         if !reports.isAvailable {
             Text("This build doesn't send reports.")
-                .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome.noReports")
         } else if reports.isManagedOff {
             Text("Your organization turned reports off for this Mac.")
-                .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome.reportsManaged")
         } else {
             Text("It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy.")

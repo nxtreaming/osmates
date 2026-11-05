@@ -44,6 +44,8 @@ struct MachineFormView: View {
                         Task { await creator.chooseDroppedFile(opened) }
                     }
                     .dropConfiguration { _ in .oneFile }
+                    // A row's identifier would otherwise replace its Choose button's (ADR-0047 point 16).
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("creator.fileRow")
                     if creator.template?.system == .windows {
                         Link("Download from Microsoft…", destination: OSMatesLink.windowsArm64Download.url)
@@ -96,7 +98,6 @@ struct MachineFormView: View {
                 if creator.takesDiskImage, creator.display == nil {
                     Text("An image without cloud-init needs a display to sign in.")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -117,13 +118,11 @@ struct MachineFormView: View {
                             Text(CreationText.userData(userData.data.kind, compressed: userData.data.wasCompressed))
                         } else {
                             Text("None")
-                                .foregroundStyle(.secondary)
                         }
                     }
                     Problems(creator.problems(for: .userData))
                     Text(userDataNote)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -142,7 +141,6 @@ struct MachineFormView: View {
                     Problems(creator.problems(for: .passwordConfirmation))
                     Text(passwordNote)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
                 if creator.template?.system == .macOS {
                     Toggle(isOn: $creator.enablesRemoteLogin) {
@@ -157,18 +155,17 @@ struct MachineFormView: View {
                     Button("Add Key…") { choosesKey = true }
                     Text(linuxAccountNote)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
             }
 
             Section("Storage") {
                 if let estimate = creator.estimate {
-                    LabeledContent("Saved In", value: String(localized: "Machines on “\(estimate.volumeName)”"))
+                    LabeledContent("Saved In", readable: String(localized: "Machines on “\(estimate.volumeName)”"))
                     LabeledContent("Space Needed") {
                         Text(
                             "\(CreationText.bytes(estimate.needed)), \(CreationText.bytes(estimate.available)) available"
                         )
-                        .foregroundStyle(estimate.isEnough ? Color.secondary : Color.red)
+                        .foregroundStyle(estimate.isEnough ? Color.primary : Color.red)
                     }
                     if !estimate.isEnough {
                         Label(
@@ -374,7 +371,6 @@ private struct DiskImageSection: View {
                         .controlSize(.small)
                 } else if let info = creator.imageInfo {
                     Text(CreationText.diskImage(info))
-                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("creator.imageInfo")
                 } else if let problem = creator.imageProblem {
                     Label(problem, systemImage: "exclamationmark.circle")
@@ -424,17 +420,16 @@ struct ValueStepper: View {
         self.identifier = identifier
     }
 
+    // A hidden text beside the stepper would be a misparented child, which the audit reports.
     var body: some View {
         LabeledContent(title) {
-            HStack(spacing: 4) {
+            Stepper(value: $count, in: range, step: step) {
                 Text(value)
                     .foregroundStyle(.primary)
-                    .accessibilityHidden(true)
-                Stepper(title, value: $count, in: range, step: step)
-                    .labelsHidden()
-                    .accessibilityValue(Text(value))
-                    .accessibilityIdentifier(identifier)
             }
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(Text(value))
+            .accessibilityIdentifier(identifier)
         }
     }
 }
@@ -453,7 +448,7 @@ struct Problems: View {
                 systemImage: problem.severity == .error ? "exclamationmark.circle" : "exclamationmark.triangle"
             )
             .font(.callout)
-            .foregroundStyle(problem.severity == .error ? Color.red : Color.secondary)
+            .foregroundStyle(problem.severity == .error ? Color.red : Color.primary)
         }
     }
 }
@@ -477,7 +472,6 @@ private struct FileInfoLine: View {
                 Text("\(CreationText.bytes(info.size)), copied first.")
             }
         }
-        .foregroundStyle(.secondary)
     }
 }
 
@@ -538,7 +532,6 @@ private struct LanguageAndRegionSection: View {
         } footer: {
             Text("Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -561,7 +554,6 @@ private struct WindowsSection: View {
                     "Windows 11 Pro installs, and its first sign-in upgrades it to \(chosen.name) with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs."
                 )
                 .font(.callout)
-                .foregroundStyle(.secondary)
             }
             Problems(creator.problems(for: .edition))
             if creator.takesProductKey {
@@ -580,7 +572,7 @@ private struct WindowsSection: View {
                 }
                 .accessibilityIdentifier("creator.language")
             } else {
-                LabeledContent("Language", value: CreationText.language(creator.language ?? ""))
+                LabeledContent("Language", readable: CreationText.language(creator.language ?? ""))
                     .accessibilityIdentifier("creator.language")
             }
             Problems(creator.problems(for: .language))
@@ -593,7 +585,6 @@ private struct WindowsSection: View {
             if let reason = CreationText.regionReason(creator.regionSource) {
                 Text(verbatim: reason)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             Problems(creator.problems(for: .region))
             Picker("Keyboard", selection: $creator.keyboard) {
@@ -610,7 +601,6 @@ private struct WindowsSection: View {
             {
                 Text("US comes first, so that OSMates can type the password at the sign-in screen.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             Problems(creator.problems(for: .keyboard))
             Picker("Time Zone", selection: $creator.timeZone) {
@@ -622,7 +612,6 @@ private struct WindowsSection: View {
             if let reason = CreationText.timeZoneReason(creator.timeZoneSource) {
                 Text(verbatim: reason)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
             }
             Problems(creator.problems(for: .timeZone))
         } header: {
@@ -632,7 +621,6 @@ private struct WindowsSection: View {
                 "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language."
             )
             .font(.callout)
-            .foregroundStyle(.secondary)
         }
     }
 }

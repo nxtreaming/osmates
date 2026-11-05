@@ -154,7 +154,6 @@ private struct OutputView: View {
                     if text.isCut || text.unreadable > 0 {
                         Text(note(text))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
                             .padding(6)
                     }
                 }
@@ -201,7 +200,6 @@ private struct TreeView: View {
                                 .joined(separator: " · ")
                         )
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -235,13 +233,13 @@ private struct StepDetails: View {
         Form {
             Section {
                 if let time = step.time {
-                    LabeledContent("Time", value: ActivityText.preciseTime(time))
+                    LabeledContent("Time", readable: ActivityText.preciseTime(time))
                 }
                 if let callID = step.callID {
-                    LabeledContent("JSON-RPC ID", value: callID)
+                    LabeledContent("JSON-RPC ID", readable: callID)
                 }
                 if let outcome = step.outcome {
-                    LabeledContent("Outcome", value: outcome)
+                    LabeledContent("Outcome", readable: outcome)
                 } else if !step.message.isEmpty {
                     Text(step.message)
                 }
@@ -259,9 +257,9 @@ private struct StepDetails: View {
                         LabeledContent(key, value: request.detail[key].map(ActivityText.value) ?? "")
                     }
                     if let outcome = request.outcome {
-                        LabeledContent("Result", value: outcome.result.rawValue)
+                        LabeledContent("Result", readable: outcome.result.rawValue)
                         if let error = outcome.error {
-                            LabeledContent("Error", value: error)
+                            LabeledContent("Error", readable: error)
                         }
                     }
                 }

@@ -24,7 +24,6 @@ struct VerifyTrailSheet: View {
                 "To check a copy of the trail kept elsewhere, such as in Time Machine, run `osmates audit verify --against <folder>` in Terminal."
             )
             .font(.caption)
-            .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
@@ -70,11 +69,9 @@ struct VerifyTrailSheet: View {
             }
             ForEach(Array(verification.prunes.enumerated()), id: \.offset) { _, prune in
                 Text("Retention removed records \(prune.first) to \(prune.last) (\(prune.file)) at \(prune.time).")
-                    .foregroundStyle(.secondary)
             }
             ForEach(verification.notes, id: \.self) { note in
                 Text(note)
-                    .foregroundStyle(.secondary)
             }
         }
     }

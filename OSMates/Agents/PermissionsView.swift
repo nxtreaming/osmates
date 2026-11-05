@@ -69,7 +69,6 @@ struct PermissionsView: View {
                                 Text(AgentText.name(question.client))
                                 Text(AgentText.summary(question.subject))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button("Answer…") { AppLinkOpener.open(question.id.url, in: Bundle.main.bundleURL) }
@@ -83,12 +82,11 @@ struct PermissionsView: View {
                 Section {
                     if group.targets.isEmpty, group.created.isEmpty {
                         Text("Nothing allowed")
-                            .foregroundStyle(.secondary)
                     }
                     ForEach(group.targets) { row in
                         LabeledContent(AgentText.target(row.target, names: model.permissions.machineNames)) {
                             Text(AgentText.row(row))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.primary)
                         }
                         .tag(row.id)
                         .contextMenu {
@@ -119,6 +117,9 @@ struct PermissionsView: View {
                         .menuStyle(.borderlessButton)
                         .fixedSize()
                     }
+                    // Named, so that VoiceOver says whose section the Actions menu is in.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text(AgentText.name(group.known.client)))
                 }
             }
         }
@@ -188,7 +189,7 @@ struct CreatorRow: View {
         LabeledContent(AgentText.target(.machine(made.machine), names: names)) {
             HStack {
                 Text(AgentText.creator(made, names: names))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                 if let origin = made.origin {
                     Button("Show \(names[origin] ?? origin.description)") { show(.machine(origin)) }
                         .buttonStyle(.link)

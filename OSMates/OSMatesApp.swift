@@ -392,12 +392,14 @@ struct OSMatesApp: App {
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])
 
-        // Off until the person turns it on; a Command-drag out of the menu bar turns the setting off (ADR-0111).
-        MenuBarExtra("OSMates", image: "osmates.menubar", isInserted: menuBarExtraShown) {
+        // Off until turned on (ADR-0111); macOS 27 names the status item by its image's label.
+        MenuBarExtra(isInserted: menuBarExtraShown) {
             MenuBarMenu()
                 .environment(library)
                 .environment(approvals)
                 .environment(update)
+        } label: {
+            Image("osmates.menubar", label: Text("OSMates"))
         }
         .menuBarExtraStyle(.menu)
 

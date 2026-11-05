@@ -51,6 +51,7 @@ struct DiagnosticsSheet: View {
                     Toggle(isOn: Binding(get: { model.isOn(part) }, set: { model.set(part, on: $0) })) {
                         Text(Self.title(part))
                         Text(detail(part))
+                            .foregroundStyle(.primary)
                     }
                     .disabled(!model.isAvailable(part))
                     .accessibilityIdentifier("diagnostics.part.\(part.rawValue)")
@@ -60,12 +61,14 @@ struct DiagnosticsSheet: View {
                 Toggle(isOn: $model.hidesPersonalDetails) {
                     Text("Hide personal details")
                     Text(personalNote)
+                        .foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("diagnostics.hidePersonalDetails")
             } footer: {
                 Text(
                     "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords."
                 )
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("diagnostics.never")
             }
             if case .failed(let reason) = model.phase {
@@ -109,7 +112,6 @@ struct DiagnosticsSheet: View {
             )
             .accessibilityIdentifier("diagnostics.saved")
             Text("Attach it to an issue on GitHub; check what it holds first.")
-                .foregroundStyle(.secondary)
             HStack {
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.cancelAction)

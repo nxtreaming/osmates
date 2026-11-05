@@ -39,7 +39,6 @@ struct SystemChoiceView: View {
                         Text(title(of: choice))
                         Text(detail(of: choice))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
