@@ -79,8 +79,15 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md) on
   2026-11-03: Restart for a running library machine, in the Machine menu and the context menu, and the detail's Network
   line says Network Off Until Restart or Network Blocked while its network access keeps the network off.
+  Roadmap FX-133 amends point 16 in place (2026-11-05, after the full run on main `f8bb158a`): continueAfterFailure
+  is off only for a sync test's body, a machine window test first ends a spec file's machine and worker an earlier
+  test left, and an audit scrolls a text the window does not show whole into view before it measures its contrast.
+  The app draws a form's values, descriptions and footers in the text color.
 - Date: 2026-10-12
-- Evidence: `MachineTemplateTests`, `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
+- Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
+  skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the
+  re-run of the failed and skipped classes is FX-133's check, with `AccessibilityAuditTests`. `MachineTemplateTests`,
+  `MachineRequestValidationTests`, `StorageEstimateTests`, `MachineCreationTests`,
   `DisplayPresetTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueCreationTests`,
   `VirtualMachineRunnerTests`, `LibraryModelTests`, `MachineCreatorModelTests`, `CreationProgressTests`,
   `FileMachineStoreTests` (a handed file copied on the library's volume and from an attached APFS disk image),
@@ -346,6 +353,27 @@ The Human Interface Guidelines ask for:
       asks for the element under the middle of that display.
     - Tests reach a machine's worker by its process identifier, never through an application proxy, since every
       worker shares one bundle identifier with machines the tests must not touch.
+    - continueAfterFailure is off only while a sync test's body runs, between the async setUp and tearDown: every
+      class is a `UITestCase`. XCTest stops a test at a failure by running tearDown on the main thread and waiting for
+      it, and async code on the main actor holds that thread, so the run waited until the 20-minute allowance killed
+      the runner, with the test's machine still running. Async code fails a precondition with
+      `UITestSupport.require`, which throws; an async test turns continueAfterFailure on first.
+    - A machine window test first ends a machine that an earlier UI test started from a spec file, named as
+      `UITestSupport.uniqueName` names them: one still running is turned off, and a worker that kept its window
+      after a stop from it ([ADR-0048](0048-the-machine-window.md) point 16) is quit, then force quit. It skips only
+      for a worker that still runs. At its end it does the same for its own machine and every worker that ran it,
+      and fails while one still runs. It turns the machine off: the firmware and the test guest ignore the power
+      button for 30 seconds.
+    - An audit measures a text's contrast from what the screen shows at its frame. A text its window does not show
+      whole, scrolled out of its scroll view or its window or under the toolbar, is scrolled into view and measured
+      again, in up to 8 passes; one that no scroll shows whole fails. A toolbar's own items are measured where they
+      are. A text in a window or a sheet under a sheet of its own is left out: the system dims it. A test whose form
+      scrolls audits it again with its last section revealed. A form's values, descriptions and footers are text the
+      person reads, in the text color: macOS 27 measures the secondary color of a grouped form below 4.5:1.
+    - `XCUIApplication.open(_:)` launches the app again; `UITestSupport.open(_:)` hands a file or a link to the
+      running copy, as Open With does, and fails when macOS does not hand it over within 30 seconds. macOS 27 reads
+      a window's title and subtitle as one, "name – No Network", and puts a Settings sidebar's pane name in its
+      cell's text.
     - The plan turns test timeouts on, 20 minutes a test and 2 hours an install, and a command a test runs ends after
       10 minutes.
     - The unit plan stays the scheme's default. CI compiles the UI tests with `make build-tests` and does not run

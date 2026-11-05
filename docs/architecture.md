@@ -716,8 +716,11 @@ that a module never shadows an Apple framework of the same name.
   and XCUIAutomation, as Apple advises for UI tests, in `UITests.xctestplan`; `make uitest` runs them against the
   signed build, with a test runner signed without App Sandbox, which it checks, and no other test process running,
   and needs Automation Mode and no other app's window on OSMates' display; an audit drops only what a plain SwiftUI
-  app shows too on that macOS build ([ADR-0047](adr/0047-library-window-and-machine-creator.md) point 16); the machine
-  window's tests need no other machine running ([ADR-0048](adr/0048-the-machine-window.md)). `make contract` runs
+  app shows too on that macOS build, and measures a text its window does not show whole once it scrolled it into
+  view; every class is a `UITestCase`, whose continueAfterFailure is off only for a sync test's body
+  ([ADR-0047](adr/0047-library-window-and-machine-creator.md) point 16); the machine window's tests need no other
+  machine running, and first end a spec file's machine and worker an earlier UI test left
+  ([ADR-0048](adr/0048-the-machine-window.md)). `make contract` runs
   real MCP clients against a machine; they call models, so it runs on request, and nightly once the repository names a
   self-hosted runner ([ADR-0036](adr/0036-mcp-surface.md)).
 - **Project file:** edit it in Xcode. Source files need no project change, because folders are synchronized and
@@ -768,6 +771,8 @@ but for vmnet's offloads, which spike S8's probe (`docs/spikes/probes/s8`) check
 | Once launchd has ended the installation service Virtualization.framework starts for a process, every later lookup of the newest restore image in that process fails | `osmatesd` looks it up in a process of its own each time ([ADR-0068](adr/0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md)) |
 | Every worker instance shows the same name in the Dock | VMs are told apart by Dock icon and window title |
 | Every worker instance has one bundle identifier, and an XCUIAutomation proxy acts on any instance of it | The machine window's UI tests run only while no other machine's worker runs ([ADR-0048](adr/0048-the-machine-window.md)) |
+| XCTest stops a test at a failure while continueAfterFailure is off by running tearDown on the main thread and waiting for it, which async code on the main actor holds; `XCUIApplication.open(_:)` launches the app again | A UI test's continueAfterFailure is off only for a sync test's body; async code throws on a failed precondition; a file or link goes to the running app through NSWorkspace ([ADR-0047](adr/0047-library-window-and-machine-creator.md) point 16) |
+| macOS 27's accessibility audit measures a grouped form's secondary text below the 4.5:1 contrast text needs, and reads a status item by its image's label | A form's values, descriptions and footers are in the text color, and the menu bar extra's image is labelled OSMates ([ADR-0047](adr/0047-library-window-and-machine-creator.md) point 16) |
 | Local Network Privacy can block a process's connections to guest addresses ("Local network prohibited") | Host-to-guest control uses the guest agent over vsock rather than TCP to the guest's address ([ADR-0016](adr/0016-guest-agent.md)). Only the person's ssh connects, through `osmates ssh-proxy`, which counts against the app responsible for that ssh; the app and the CLI declare `NSLocalNetworkUsageDescription`, and a denial sends ssh through the guest agent at once ([ADR-0056](adr/0056-ssh.md), [ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)) |
 | OpenSSH Server is a Windows feature that Windows Update supplies, and Setup and the first logon run without a network | Windows machines get SSH once the person adds OpenSSH Server; the errors give Microsoft's commands ([ADR-0056](adr/0056-ssh.md)) |
 | Adding OpenSSH Server makes its firewall rule for the Private profile only, and Windows counts OSMates' network as Public | The errors' commands end with `Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Any`, and a Windows guest that does not answer gets that command ([ADR-0056](adr/0056-ssh.md)) |

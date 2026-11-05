@@ -393,8 +393,10 @@ of Microsoft's ISO in `~/Downloads` up to the Windows form
 ([ADR-0122](docs/adr/0122-a-file-opened-with-osmates-or-dropped-on-its-library-opens-the-creator-of-its-kind.md)).
 `VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the
 engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other running
-machine first. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so
-a test clicks its display twice to type in it
+machine first. A machine that an earlier UI test started from a spec file and left running is turned off before they
+decide, and a worker such a test left with its window after a stop is quit; a test that cannot end its own worker
+fails. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so a test
+clicks its display twice to type in it
 ([ADR-0074](docs/adr/0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
 `EngineQuitUITests`, `TestGuestQuitUITests` and `HeadlessQuitUITests` skip the same way; the two that quit as a logout
 does send the worker a quit Apple event, and skip, naming the consent, unless the test runner may already send Apple
@@ -417,7 +419,17 @@ running ([ADR-0085](docs/adr/0085-the-agents-pointer-and-taking-control.md)).
 macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
 and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
 clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
-naming it. CI compiles the UI tests with `make build-tests` and does not run them.
+naming it. It scrolls a text its window does not show whole into view before it judges its contrast, and fails one no
+scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AccessibilityAuditTests`
+checks that reading without the app. CI compiles the UI tests with `make build-tests` and does not run them.
+Every UI test class is a `UITestCase`, which turns continueAfterFailure off only for a sync test's body: a failure in
+async code on the main actor with it off hangs XCTest until the 20-minute allowance kills the runner. Async code fails
+a precondition with `UITestSupport.require`, which throws, and an async test turns continueAfterFailure on first.
+`XCUIApplication.open(_:)` launches the app again, so a test hands a running app a file or a link with
+`UITestSupport.open(_:)`, which fails when macOS does not hand it over.
+Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
+the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
+it.
 A view whose identifier names a container is `.accessibilityElement(children: .contain)`: otherwise SwiftUI gives that
 identifier to each child in place of its own. Tests read a static text through `UITestSupport.text(of:)` and match one
 through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.
