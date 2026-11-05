@@ -16,7 +16,6 @@ final class ReportsUITests: UITestCase {
 
     private var app: XCUIApplication!
     private var folder: URL!
-    private var savedPane: String?
 
     // TestReports' suite for the folder.
     private var suite: String { "com.osmates.tests.\(folder.lastPathComponent)" }
@@ -30,16 +29,12 @@ final class ReportsUITests: UITestCase {
         try FileManager.default.createDirectory(at: user, withIntermediateDirectories: true)
         try Self.writeReport(incident: Self.earlier, at: Date().addingTimeInterval(-86400), into: user)
         try Self.writeReport(incident: Self.later, at: Date().addingTimeInterval(3600), into: user)
-        savedPane = Self.read("SettingsPane")
     }
 
     override func tearDown() async throws {
         await app?.terminate()
         if folder != nil {
             _ = try? UITestSupport.run(Self.tool, ["delete", suite])
-        }
-        if let savedPane {
-            _ = try? UITestSupport.run(Self.tool, ["write", Self.domain, "SettingsPane", "-string", savedPane])
         }
         if let folder {
             try? FileManager.default.removeItem(at: folder)
@@ -176,7 +171,8 @@ final class ReportsUITests: UITestCase {
         launch(accepts: "none")
         click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(
+            app, window: app.windows.containing(.any, identifier: "settings.reports.crash").firstMatch)
     }
 
     @MainActor
@@ -185,6 +181,6 @@ final class ReportsUITests: UITestCase {
         click("settings.reports.crash")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
         _ = showReports()
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: app.windows.containing(.any, identifier: "reports.sheet").firstMatch)
     }
 }

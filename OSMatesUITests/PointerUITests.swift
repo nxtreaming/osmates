@@ -55,7 +55,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
         UITestSupport.postModifier(0x3B, isDown: false, flags: .maskAlternate)
         UITestSupport.postModifier(0x3A, isDown: false, flags: [])
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased("the guest saw \(events(since: mark).filter { $0.hasPrefix("KEY_") })")
         let keys = Set(events(since: mark).filter { $0.hasPrefix("KEY_") })
         XCTAssertEqual(keys, ["KEY_LEFTCTRL 1", "KEY_LEFTCTRL 0", "KEY_LEFTALT 1", "KEY_LEFTALT 0"])
     }
@@ -223,7 +223,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
         chord()
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased()
         capture()
         let mark = lines.count
         UITestSupport.postMove(deltaX: 5, deltaY: 5, at: CGPoint(x: centre.x + 40, y: centre.y + 20))
@@ -244,7 +244,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
         chord()
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased()
         let frame = display.frame
         let aspect = Double(cursor.width) / Double(cursor.height)
         let image =

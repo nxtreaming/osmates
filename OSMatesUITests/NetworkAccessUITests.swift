@@ -66,7 +66,12 @@ final class NetworkAccessUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (try? self.egress(of: name))?.policy.rules.map(\.description) == ["example.com"]
             })
-        click(window.tables["settings.egress.rules"].cells.firstMatch, in: window)
+        // macOS 27 shows the rules' List as an outline.
+        let rule = window.outlines["settings.egress.rules"].outlineRows.containing(
+            UITestSupport.texts("==", "example.com")
+        ).firstMatch
+        XCTAssertTrue(rule.waitForExistence(timeout: 5), "example.com's row")
+        click(rule, in: window)
         click(window.buttons["Remove Destination"], in: window)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.egress(of: name))?.policy.rules.isEmpty == true })

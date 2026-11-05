@@ -10,8 +10,6 @@ final class OpenedFileUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL!
     private var made: [String] = []
-    // The person's WelcomeShown, once a test forgot it.
-    private var welcomeShown: String??
     private var started = Date.now
 
     override func setUp() async throws {
@@ -25,9 +23,6 @@ final class OpenedFileUITests: UITestCase {
         await app?.terminate()
         for name in made {
             UITestSupport.remove(name)
-        }
-        if let welcomeShown {
-            UITestSupport.restoreWelcome(welcomeShown)
         }
         try? FileManager.default.removeItem(at: folder)
     }
@@ -150,7 +145,8 @@ final class OpenedFileUITests: UITestCase {
         app.terminate()
 
         // The welcome yields to the creator, comes back after it, and is not marked shown (ADR-0106 point 1).
-        welcomeShown = UITestSupport.forgetWelcome()
+        restoresDefault(UITestSupport.appDomain, WelcomePreference.key)
+        UITestSupport.SavedDefault.remove(domain: UITestSupport.appDomain, key: WelcomePreference.key)
         app = XCUIApplication()
         app.launch()
         let welcome = element("welcome.sheet")
@@ -161,15 +157,17 @@ final class OpenedFileUITests: UITestCase {
         // A file the form does not take waits, and its creator opens once the form goes, before the welcome.
         try UITestSupport.open(notes())
         XCTAssertTrue(element("creator.nextFile").waitForExistence(timeout: 10))
-        app.buttons["Cancel"].firstMatch.click()
+        element("creator.cancel").click()
+        XCTAssertTrue(element("creator.nextFile").waitForNonExistence(timeout: 10), "the macOS form goes")
         let line = element("creator.openedFile")
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertTrue(
             UITestSupport.text(of: line).hasPrefix("notes.txt is neither an ISO image nor an IPSW file"),
             UITestSupport.text(of: line))
         XCTAssertFalse(welcome.exists)
-        app.buttons["Cancel"].firstMatch.click()
-        XCTAssertTrue(welcome.waitForExistence(timeout: 10))
+        element("creator.cancel").click()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 10), "the creator of notes.txt goes")
+        XCTAssertTrue(welcome.waitForExistence(timeout: 10), "the welcome comes back once the creators went")
         XCTAssertNil(
             try? UITestSupport.run(UITestSupport.defaults, ["read", "com.osmates.OSMates", WelcomePreference.key]))
     }

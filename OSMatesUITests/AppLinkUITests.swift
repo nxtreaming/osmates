@@ -45,27 +45,56 @@ final class AppLinkUITests: UITestCase {
             && abs(front.width - frame.width) <= 1 && abs(front.height - frame.height) <= 1
     }
 
+    // Each window is told by its frame as it is at the check, which the window list must give first.
     @MainActor
     func testALinkForAnOpenWindowBringsItToTheFront() throws {
         let machine = try machine()
         app.open(try link(machine, "snapshots"))
         let snapshots = app.windows.containing(.any, identifier: "snapshots.list")
         XCTAssertTrue(snapshots.firstMatch.waitForExistence(timeout: 30))
-        let frame = snapshots.firstMatch.frame
         let process = try XCTUnwrap(
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
                 .processIdentifier)
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        let settings = app.windows.containing(.button, identifier: "General").firstMatch
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 5) { !self.isInFront(frame, of: process) }, "Settings is in front")
+            UITestSupport.waitUntil(timeout: 5) { self.isInFront(settings.frame, of: process) }, "Settings is in front")
 
         try UITestSupport.open(link(machine, "snapshots"))
 
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { self.isInFront(frame, of: process) },
-            "the snapshots window comes in front")
+            UITestSupport.waitUntil(timeout: 10) { self.isInFront(snapshots.firstMatch.frame, of: process) },
+            "the snapshots window at \(snapshots.firstMatch.frame) comes in front; in front is the window at "
+                + "\(UITestSupport.frontWindow(of: process).map { "\($0)" } ?? "none") of the app's "
+                + "\(app.windows.allElementsBoundByIndex.map { "\($0.title) \($0.frame)" })")
         XCTAssertEqual(snapshots.count, 1)
+    }
+
+    // A pane link for an open Machine Settings window selects the pane in that window and brings it forward.
+    @MainActor
+    func testAPaneLinkForAnOpenSettingsWindowSelectsThePaneInFront() throws {
+        let machine = try machine()
+        app.open(try link(machine, "settings?pane=hardware"))
+        let window = UITestSupport.machineSettingsWindow(in: app)
+        XCTAssertTrue(window.waitForExistence(timeout: 30))
+        let process = try XCTUnwrap(
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
+                .processIdentifier)
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
+        let network = window.radioButtons["Private (NAT)"]
+        XCTAssertFalse(network.exists, "the Hardware pane shows")
+
+        try UITestSupport.open(link(machine, "settings?pane=network"))
+
+        XCTAssertTrue(network.waitForExistence(timeout: 10), "the Network pane shows")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { self.isInFront(window.frame, of: process) },
+            "the Machine Settings window at \(window.frame) comes in front; in front is the window at "
+                + "\(UITestSupport.frontWindow(of: process).map { "\($0)" } ?? "none")")
+        XCTAssertEqual(
+            app.windows.matching(NSPredicate(format: "identifier BEGINSWITH %@", "machine-settings")).count, 1)
     }
 
     @MainActor

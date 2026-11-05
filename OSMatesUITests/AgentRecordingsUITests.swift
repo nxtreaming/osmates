@@ -39,14 +39,16 @@ final class AgentRecordingsUITests: UITestCase {
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.click()
-        app.menuBars.menuBarItems["Machine"].click()
-        app.menuItems["Show Recordings"].click()
-        let recordings = app.tables["agents.recordings.table"]
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        menu.menuItems["Show Recordings"].click()
+        // macOS 27 shows a SwiftUI Table as an outline.
+        let recordings = app.outlines["agents.recordings.table"]
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
         try UITestSupport.audit(app)
-        recordings.tableRows.firstMatch.doubleClick()
+        recordings.outlineRows.firstMatch.doubleClick()
 
-        let steps = app.tables["agents.recording.steps"]
+        let steps = app.outlines["agents.recording.steps"]
         XCTAssertTrue(steps.waitForExistence(timeout: 20))
         let shown = try UITestSupport.osmates("recordings", "show", recordingID(name))
         for tool in ["screen_capture", "input_actions", "vm_exec"] {
@@ -75,11 +77,7 @@ final class AgentRecordingsUITests: UITestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString)")
         exports.append(folder)
         app.buttons["agents.recording.export"].click()
-        let panel = app.sheets.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
-        panel.typeKey("g", modifierFlags: [.command, .shift])
-        panel.typeText(folder.path(percentEncoded: false) + "\r")
-        panel.buttons["Save"].click()
+        try UITestSupport.save(as: folder, in: app)
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 30) {
                 FileManager.default.fileExists(atPath: folder.appending(path: "trajectory.json").path)

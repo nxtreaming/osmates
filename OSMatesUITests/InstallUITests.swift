@@ -52,14 +52,10 @@ final class InstallUITests: UITestCase {
         name.typeKey("a", modifierFlags: .command)
         name.typeText(machine)
 
-        // The open panel's Go to Folder takes the file's path.
         let sheet = app.sheets.firstMatch
         UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(file + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(URL(filePath: file), in: app)
 
         // osmatesd learns the file's size through the descriptor the app hands it; it checks an IPSW once copied.
         let info = app.descendants(matching: .any)["creator.fileInfo"]

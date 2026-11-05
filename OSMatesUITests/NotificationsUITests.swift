@@ -228,7 +228,10 @@ final class NotificationsUITests: UITestCase {
         activateAsAClickDoes()
         try open("start")
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .running })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .running },
+            "\(name) is \(UITestSupport.status(of: name).map { "\($0.state) \($0.detail ?? "")" } ?? "gone"); the app "
+                + "says \(app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
         let worker = try XCTUnwrap(UITestSupport.status(of: name)?.workerProcessIdentifier)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { UITestSupport.frontmostProcess() == worker })
 

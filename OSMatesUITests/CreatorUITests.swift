@@ -151,10 +151,7 @@ final class CreatorUITests: UITestCase {
 
         UITestSupport.reveal(app.buttons["creator.chooseUserData"], in: sheet)
         app.buttons["creator.chooseUserData"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(userData.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(userData, in: app)
         XCTAssertTrue(app.staticTexts["#cloud-config"].waitForExistence(timeout: 5))
 
         create(machine)
@@ -219,10 +216,7 @@ final class CreatorUITests: UITestCase {
         let sheet = app.sheets.firstMatch
         UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
         app.buttons["creator.chooseFile"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(iso.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(iso, in: app)
         XCTAssertTrue(app.descendants(matching: .any)["creator.fileInfo"].waitForExistence(timeout: 30))
         for field in ["creator.password", "creator.confirmation"] {
             UITestSupport.reveal(app.secureTextFields[field], in: sheet)
@@ -276,10 +270,7 @@ final class CreatorUITests: UITestCase {
         app.buttons["creator.continue"].click()
         XCTAssertTrue(app.buttons["creator.import.saveDisc"].waitForExistence(timeout: 5))
         app.buttons["creator.import.choose"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(folder, in: app)
 
         let survey = app.descendants(matching: .any)["creator.import.survey"]
         XCTAssertTrue(survey.waitForExistence(timeout: 30))
@@ -321,10 +312,7 @@ final class CreatorUITests: UITestCase {
         app.buttons["creator.continue"].click()
         XCTAssertTrue(app.buttons["creator.import.choose"].waitForExistence(timeout: 5))
         app.buttons["creator.import.choose"].click()
-        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(folder, in: app)
 
         let survey = app.descendants(matching: .any)["creator.import.survey"]
         XCTAssertTrue(survey.waitForExistence(timeout: 30))

@@ -28,9 +28,9 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
     }
 
     func chooseShortcuts(_ title: String) {
-        worker.menuBars.menuBarItems["Machine"].click()
-        worker.menuBars.menuItems["Keyboard Shortcuts"].hover()
-        worker.menuBars.menuItems[title].click()
+        let machine = openMachineMenu()
+        machine.menuItems["Keyboard Shortcuts"].hover()
+        machine.menuItems[title].click()
     }
 
     // A key as a keyboard sends it, at the HID level, where macOS handles its system shortcuts; the runner is trusted
@@ -123,9 +123,9 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         for style in ["mac", "pc"] {
             try UITestSupport.osmates("vm", "set", spec.id.description, "--shortcuts", style)
             let mark = console.count
-            worker.menuBars.menuBarItems["Machine"].click()
-            worker.menuBars.menuItems["Send Keys"].hover()
-            worker.menuBars.menuItems["Windows Key"].click()
+            let machine = openMachineMenu()
+            machine.menuItems["Send Keys"].hover()
+            machine.menuItems["Windows Key"].click()
             XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_LEFTMETA 0") })
             XCTAssertFalse(keys(since: mark).contains("KEY_LEFTCTRL 1"), "\(style): \(keys(since: mark))")
         }
@@ -176,13 +176,18 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         XCTAssertNotEqual(UITestSupport.frontmostProcess(), workerProcess, "the Mac's switcher took ⌘Tab")
         worker.activate()
 
-        worker.menuBars.menuBarItems["View"].click()
-        worker.menuBars.menuItems["Enter Full Screen"].click()
+        let view = worker.menuBars.menuBarItems["View"]
+        view.click()
+        view.menuItems["Enter Full Screen"].click()
         Thread.sleep(forTimeInterval: 3)
         capture()
         let fullScreen = console.count
         Self.chord(Self.command, flags, Self.tab)
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: fullScreen).contains("KEY_TAB 0") })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { self.events(since: fullScreen).contains("KEY_TAB 0") },
+            "untrusted, captured in full screen: the display reads \(displayValue ?? "nothing"), the front process is "
+                + "\(UITestSupport.frontmostProcess().map(String.init) ?? "none") (the worker's \(workerProcess)), the "
+                + "guest got \(keys(since: fullScreen))")
         expect("KEY_LEFTALT 1", before: "KEY_TAB 1", since: fullScreen)
         releaseWithTheChord()
         worker.typeKey("f", modifierFlags: [.command, .control])

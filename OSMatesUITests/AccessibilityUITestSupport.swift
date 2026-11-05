@@ -1,13 +1,16 @@
+import AppKit
 import CoreGraphics
 import XCTest
 
-// An audit fails once with every issue and the accessibility hierarchy, but for what a plain SwiftUI app shows too on
-// the same macOS build in the same window state (ADR-0047 point 16). A text shown in part is scrolled into view.
+// Issues a plain SwiftUI app shows too on the same macOS build are left out (ADR-0047 point 16).
 extension UITestSupport {
     // Without a handler the audit stops at its first issue; live queries of a long table take minutes, so snapshots.
     @MainActor
-    static func audit(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
+    static func audit(
+        _ app: XCUIApplication, window: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
         var findings = AuditFindings()
+        findings.window = window?.frame
         var columns: [CGRect] = []
         for pass in 0..<AuditFindings.passes {
             var screen = AuditScreen(AuditNode(try app.snapshot()))
@@ -31,20 +34,44 @@ extension UITestSupport {
                 let hierarchy = XCTAttachment(string: app.debugDescription)
                 hierarchy.lifetime = .keepAlways
                 activity.add(hierarchy)
+                for picture in pixels(of: findings.contrastFrames) {
+                    activity.add(picture)
+                }
             }
         }
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"), file: file, line: line)
     }
 
-    // At a point of the scroll view, offset from a window, since an audited element is not looked up again.
+    // Offset from the window that holds the text, since an audited element is not looked up again.
     @MainActor
     private static func scroll(_ app: XCUIApplication, _ scroll: AuditScroll) {
-        let anchor = app.windows.firstMatch
+        let anchor =
+            app.windows.allElementsBoundByIndex.first { $0.frame == scroll.window } ?? app.windows.firstMatch
         guard anchor.exists else { return }
         let origin = anchor.frame.origin
         anchor.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: scroll.point.x - origin.x, dy: scroll.point.y - origin.y))
             .scroll(byDeltaX: 0, deltaY: scroll.deltaY)
+    }
+
+    // The pixels at each contrast finding tell a text drawn too light from one the audit measured wrong.
+    @MainActor
+    private static func pixels(of frames: [CGRect]) -> [XCTAttachment] {
+        let screen = XCUIScreen.main.screenshot().image
+        guard !frames.isEmpty, let image = screen.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return []
+        }
+        let scale = CGFloat(image.width) / screen.size.width
+        return frames.compactMap { frame in
+            let area = CGRect(
+                x: (frame.minX - 4) * scale, y: (frame.minY - 4) * scale, width: (frame.width + 8) * scale,
+                height: (frame.height + 8) * scale)
+            guard let cropped = image.cropping(to: area) else { return nil }
+            let attachment = XCTAttachment(image: NSImage(cgImage: cropped, size: .zero))
+            attachment.name = "contrast at \(frame)"
+            attachment.lifetime = .keepAlways
+            return attachment
+        }
     }
 
     typealias AuditSignature = (AuditIssue, AuditedElement, AuditScreen) -> Bool
@@ -75,12 +102,12 @@ extension UITestSupport {
                 issue.type == .contrast && element.type == .staticText
                     && screen.columns.contains { $0.contains(element.frame) }
             },
-            // S6, macOS 27.0.1 26A434, U2b and U2c: a window's title.
+            // S6, macOS 27.0.1 26A434, U2b and U2c: a window reads its title and subtitle as one, "title – subtitle".
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText
                     && screen.titles.contains { window in
-                        element.value == window.title && window.frame.contains(element.frame)
-                            && element.frame.minY < window.frame.minY + 56
+                        ([window.title] + window.title.components(separatedBy: " – ")).contains(element.value)
+                            && window.frame.contains(element.frame) && element.frame.minY < window.frame.minY + 56
                     }
             },
             // S7, macOS 27.0.1 26A434, U2b and U2c: a menu Picker.
@@ -164,11 +191,15 @@ extension UITestSupport {
     struct AuditScroll {
         var point: CGPoint
         var deltaY: CGFloat
+        var window: CGRect?
     }
 
     // What an audit's passes found: the issues to report, and the contrast of each text its window did not show whole.
     struct AuditFindings {
         static let passes = 8
+        // The window the audit is of; nil for every window.
+        var window: CGRect?
+        private(set) var contrastFrames: [CGRect] = []
         private var reported: [String] = []
         private var reportedIssues: Set<IssueKey> = []
         private var hidden: [(key: ElementKey, description: String)] = []
@@ -194,6 +225,9 @@ extension UITestSupport {
             let signatures = UITestSupport.systemSignatures
             for issue in issues {
                 if let element = issue.element {
+                    if let window, let holder = screen.window(of: element), holder != window {
+                        continue
+                    }
                     if signatures.contains(where: { $0(issue, element, screen) }) {
                         continue
                     }
@@ -210,6 +244,9 @@ extension UITestSupport {
                 let key = IssueKey(type: issue.type.rawValue, summary: issue.summary, element: issue.element?.key)
                 if reportedIssues.insert(key).inserted {
                     reported.append(screen.describe(issue))
+                    if issue.type == .contrast, let frame = issue.element?.frame {
+                        contrastFrames.append(frame)
+                    }
                 }
             }
         }
@@ -245,6 +282,8 @@ extension UITestSupport {
             var key: ElementKey
             var frame: CGRect
             var window: CGRect?
+            // The window it is in, also within a sheet of that window.
+            var topWindow: CGRect?
             var clip: CGRect?
             // The toolbar of its window, for content under it; nil for the toolbar's own items.
             var toolbar: CGRect?
@@ -278,6 +317,7 @@ extension UITestSupport {
                 windows.append(node.frame)
                 titles.append((node.frame, node.title))
                 inner.window = node.frame
+                inner.topWindow = node.frame
                 inner.toolbar = node.children.first { $0.type == .toolbar }?.frame
                 inner.clip = nil
             // A sheet is drawn above its window's toolbar and content.
@@ -320,6 +360,11 @@ extension UITestSupport {
             placements.first { $0.key.type == element.type && $0.frame == element.frame }
         }
 
+        // Nil for what no window holds, as a menu.
+        func window(of element: AuditedElement) -> CGRect? {
+            placement(of: element)?.topWindow
+        }
+
         // The system dims a window or a sheet under a sheet of its own.
         func isDimmed(_ element: AuditedElement) -> Bool {
             placement(of: element)?.isBehindASheet == true
@@ -345,7 +390,7 @@ extension UITestSupport {
             let point = CGPoint(
                 x: min(max(frame.midX, area.minX + 8), area.maxX - 8),
                 y: frame.midY > area.midY ? area.maxY - 8 : area.minY + 8)
-            return (AuditScroll(point: point, deltaY: area.midY - frame.midY), frame.minY)
+            return (AuditScroll(point: point, deltaY: area.midY - frame.midY, window: placement.topWindow), frame.minY)
         }
 
         func isColumn(_ frame: CGRect, of window: CGRect) -> Bool {

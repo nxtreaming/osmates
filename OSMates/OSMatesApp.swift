@@ -70,7 +70,8 @@ struct OSMatesApp: App {
         let notifications = AppNotifications()
         self.notifications = notifications
         let library = LibraryModel(
-            service: service, jobs: service, reconnections: connection.interruptions, ssh: Self.ssh(),
+            service: Self.libraryService(service), jobs: service, reconnections: connection.interruptions,
+            ssh: Self.ssh(),
             activation: LibraryModel.AppActivation(
                 isActive: { NSApp.isActive }, bringForward: { WorkerActivation.show(worker: $0.worker) },
                 askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
@@ -170,6 +171,15 @@ struct OSMatesApp: App {
                     showsMenuBarExtra = shown
                 }
             })
+    }
+
+    private static func libraryService(_ service: XPCVirtualMachineService) -> any VirtualMachineService {
+        #if DEBUG
+            if UserDefaults.standard.bool(forKey: TestEmptyLibrary.key) {
+                return TestEmptyLibrary(service: service)
+            }
+        #endif
+        return service
     }
 
     private static func activityTrail(service: XPCVirtualMachineService) -> any AuditService {

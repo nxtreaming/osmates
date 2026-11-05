@@ -13,6 +13,7 @@ class MachineWindowUITestCase: UITestCase {
     var work: URL!
     var worker: XCUIApplication!
     private var workers: Set<pid_t> = []
+    private var toolbars: [UITestSupport.SavedDefault] = []
 
     static let workerBundle = "com.osmates.OSMates.Worker"
     static var workerApp: URL {
@@ -20,30 +21,44 @@ class MachineWindowUITestCase: UITestCase {
     }
 
     override func setUp() async throws {
+        removeLeftoverOverrides()
         let left = Self.endMachinesEarlierTestsLeft()
         try XCTSkipIf(!left.isEmpty, "An earlier UI test's worker \(left) still runs after Quit and Force Quit.")
         try XCTSkipIf(
             !NSRunningApplication.runningApplications(withBundleIdentifier: Self.workerBundle).isEmpty,
             "Another machine's worker runs; stop it so that the worker's proxy names this test's.")
+        toolbars = Self.toolbarConfigurations.map { UITestSupport.SavedDefault(domain: Self.workerBundle, key: $0) }
         work = FileManager.default.temporaryDirectory.appending(
             path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
     }
 
+    // The worker saves a toolbar's configuration, shown or hidden, as it changes, for each kind of machine.
+    static var toolbarConfigurations: [String] {
+        (GuestOperatingSystem.allCases.map(Optional.some) + [nil]).map { system in
+            "NSToolbar Configuration \(MachineTraits(engine: .virtualization, system: system).toolbarIdentifier)"
+        }
+    }
+
     // Turned off, not shut down: the firmware and the test guest ignore the power button for ADR-0049's 30 seconds.
+    // The toolbars' configurations go back once the worker ended, which teardown blocks run before.
     override func tearDown() async throws {
+        var running: [pid_t] = []
         if let spec {
             let status = self.status
             if let pid = status?.workerProcessIdentifier {
                 workers.insert(pid)
             }
             let stopped = Self.stop(spec.id, in: status?.state)
-            let running = workers.filter { !Self.end(worker: $0, afterAStop: stopped) }.sorted()
-            if !running.isEmpty {
-                let folder = work?.path ?? "its folder"
-                XCTFail("\(spec.name)'s worker \(running) still runs after Quit and Force Quit; \(folder) stays.")
-                return
-            }
+            running = workers.filter { !Self.end(worker: $0, afterAStop: stopped) }.sorted()
+        }
+        for toolbar in toolbars {
+            toolbar.restore()
+        }
+        if let spec, !running.isEmpty {
+            let folder = work?.path ?? "its folder"
+            XCTFail("\(spec.name)'s worker \(running) still runs after Quit and Force Quit; \(folder) stays.")
+            return
         }
         if let work {
             try? FileManager.default.removeItem(at: work)
@@ -151,6 +166,28 @@ class MachineWindowUITestCase: UITestCase {
         UITestSupport.waitUntil(timeout: timeout) { self.console.contains(text) }
     }
 
+    // The console's bytes and what the test read of them tell lost typing from a console read wrong.
+    func expectConsole(
+        _ text: String, within timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        guard !consoleShows(text, within: timeout) else { return }
+        let raw = spec.serialConsoleLog.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        let bytes = XCTAttachment(data: raw, uniformTypeIdentifier: "public.data")
+        bytes.name = "console.log"
+        bytes.lifetime = .keepAlways
+        add(bytes)
+        let read = XCTAttachment(string: console)
+        read.name = "console as the test reads it"
+        read.lifetime = .keepAlways
+        add(read)
+        XCTFail(
+            "the console never showed \(text.debugDescription) in \(Int(timeout)) s; the display reads "
+                + "\(displayValue ?? "nothing"), the front process is "
+                + "\(UITestSupport.frontmostProcess().map(String.init) ?? "none") (the worker's "
+                + "\(status?.workerProcessIdentifier.map(String.init) ?? "none")); it ends "
+                + "\(String(console.suffix(160)).debugDescription)", file: file, line: line)
+    }
+
     // A click into the display captures the keyboard once the window is key; the first click only makes it key, and a
     // window the CLI started takes no keys until then (ADR-0074).
     func capture() {
@@ -161,18 +198,50 @@ class MachineWindowUITestCase: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
     }
 
-    func releaseWithTheChord() {
+    func releaseWithTheChord(file: StaticString = #filePath, line: UInt = #line) {
         XCUIElement.perform(withKeyModifiers: [.control, .option]) {}
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
+        expectReleased(file: file, line: line)
+    }
+
+    // VoiceOver turns the chord off (ADR-0048); a failure says what the display, macOS and the keyboard showed.
+    func expectReleased(
+        _ guest: @autoclosure () -> String = "", file: StaticString = #filePath, line: UInt = #line
+    ) {
+        guard !UITestSupport.waitUntil(timeout: 5, { self.displayValue == "Keyboard released" }) else { return }
+        let seen = guest()
+        XCTFail(
+            "the chord did not release: the display reads \(displayValue ?? "nothing"), VoiceOver is "
+                + "\(NSWorkspace.shared.isVoiceOverEnabled ? "on" : "off"), the front process is "
+                + "\(UITestSupport.frontmostProcess().map(String.init) ?? "none") (the worker's "
+                + "\(status?.workerProcessIdentifier.map(String.init) ?? "none")), the window is "
+                + "\(window.exists ? "there" : "gone"), the modifiers down are "
+                + "\(CGEventSource.flagsState(.combinedSessionState).rawValue)" + (seen.isEmpty ? "" : ", \(seen)"),
+            file: file, line: line)
+    }
+
+    // The Machine menu's own item: the Apple menu has a Shut Down too.
+    func openMachineMenu() -> XCUIElement {
+        let menu = worker.menuBars.menuBarItems["Machine"]
+        menu.click()
+        return menu
     }
 
     func chooseMachineMenu(_ title: String) {
-        worker.menuBars.menuBarItems["Machine"].click()
-        worker.menuBars.menuItems[title].click()
+        openMachineMenu().menuItems[title].click()
     }
 
     func toolbarButton(_ label: String) -> XCUIElement {
-        window.toolbars.buttons[label]
+        showToolbar()
+        return window.toolbars.buttons[label]
+    }
+
+    // A worker that ended in full screen used to save the toolbar hidden; tearDown puts the saved configuration back.
+    func showToolbar() {
+        guard !window.toolbars.firstMatch.exists else { return }
+        let view = worker.menuBars.menuBarItems["View"]
+        view.click()
+        view.menuItems["Show Toolbar"].click()
+        XCTAssertTrue(window.toolbars.firstMatch.waitForExistence(timeout: 5), "View > Show Toolbar")
     }
 
     // The engine's firmware shell, at 1280 x 800, which echoes what it is typed on its console; with a suspension place,
@@ -329,9 +398,9 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
     // The test guest's init ignores Ctrl+Alt+Delete, so the keys arrive and the guest keeps running.
     func testSendsKeysFromTheKeysMenu() {
         let mark = console.count
-        worker.menuBars.menuBarItems["Machine"].click()
-        worker.menuBars.menuItems["Send Keys"].hover()
-        worker.menuBars.menuItems["Ctrl+Alt+Delete"].click()
+        let machine = openMachineMenu()
+        machine.menuItems["Send Keys"].hover()
+        machine.menuItems["Ctrl+Alt+Delete"].click()
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_DELETE 0") })
         let keys = events(since: mark)
@@ -372,13 +441,8 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
 final class VirtualizationHostSleepWindowUITests: TestGuestWindowUITestCase {
     static let feigned = (domain: "com.osmates.OSMates.Worker", key: "TestHostSleep")
 
-    override func tearDown() async throws {
-        _ = try? UITestSupport.run(
-            URL(filePath: "/usr/bin/defaults"), ["delete", Self.feigned.domain, Self.feigned.key])
-        try await super.tearDown()
-    }
-
     func testResumesAPauseForTheMacsSleepFromTheWindow() throws {
+        restoresDefault(Self.feigned.domain, Self.feigned.key)
         try UITestSupport.run(
             URL(filePath: "/usr/bin/defaults"),
             ["write", Self.feigned.domain, Self.feigned.key, "-dict-add", spec.id.description, "asleep"])
@@ -398,12 +462,6 @@ final class VirtualizationHostSleepWindowUITests: TestGuestWindowUITestCase {
 // leaves Shut Down on, since the guest shuts down on the room it kept.
 final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
     static let reserve = (domain: "com.osmates.OSMates.Worker", key: "TestVolumeReserve")
-
-    override func tearDown() async throws {
-        _ = try? UITestSupport.run(
-            URL(filePath: "/usr/bin/defaults"), ["delete", Self.reserve.domain, Self.reserve.key])
-        try await super.tearDown()
-    }
 
     func testShowsAPauseForRoom() throws {
         let guest = try XCTUnwrap(
@@ -426,6 +484,7 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
         var volume = statfs()
         XCTAssertEqual(statfs(work.path, &volume), 0)
         let reserve = volume.f_bavail * UInt64(volume.f_bsize) + (50 << 30)
+        restoresDefault(Self.reserve.domain, Self.reserve.key)
         try UITestSupport.run(
             URL(filePath: "/usr/bin/defaults"),
             ["write", Self.reserve.domain, Self.reserve.key, "-dict-add", spec.id.description, "\(reserve)"])
@@ -436,9 +495,9 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
             UITestSupport.texts("CONTAINS", "Finder’s figure also counts purgeable space."))
         XCTAssertTrue(detail.firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(worker.descendants(matching: .any)["paused.resume"].exists, "the person cannot lift it")
-        worker.menuBars.menuBarItems["Machine"].click()
-        XCTAssertTrue(worker.menuBars.menuItems["Shut Down"].isEnabled)
-        XCTAssertFalse(worker.menuBars.menuItems["Take Snapshot…"].isEnabled)
+        let machine = openMachineMenu()
+        XCTAssertTrue(machine.menuItems["Shut Down"].isEnabled)
+        XCTAssertFalse(machine.menuItems["Take Snapshot…"].isEnabled)
         worker.typeKey(.escape, modifierFlags: [])
     }
 }
@@ -469,8 +528,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         worker.typeKey("w", modifierFlags: .command)
     }
 
-    // Machine > Sound > Mute changes the machine's setting, which `vm info` shows, and its checkmark and the toolbar's
-    // Sound item follow (ADR-0099).
+    // AX does not expose the toolbar Sound symbol's description: the owner's to look at (ADR-0099).
     func testSoundMenuMutesTheMachine() throws {
         func muted() -> Bool? {
             let decoder = JSONDecoder()
@@ -479,34 +537,26 @@ final class EngineWindowUITests: EngineWindowUITestCase {
                 try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
             }?.sound?.settings.muted
         }
-        // The symbol of the toolbar's Sound item is described as Muted or Sound.
-        func toolbarShows(muted: Bool) -> Bool {
-            let items = window.toolbars.descendants(matching: .any)
-            let showsMuted = items["Muted"].firstMatch.exists
-            return muted ? showsMuted : !showsMuted && items["Sound"].firstMatch.exists
-        }
         func openMute() -> XCUIElement {
-            worker.menuBars.menuBarItems["Machine"].click()
-            worker.menuBars.menuItems["Sound"].hover()
-            let mute = worker.menuBars.menuItems["machine.sound.mute"]
+            let machine = openMachineMenu()
+            machine.menuItems["Sound"].hover()
+            let mute = machine.menuItems["machine.sound.mute"]
             XCTAssertTrue(mute.waitForExistence(timeout: 5))
             return mute
         }
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true }, "a spec file without sound is quiet")
+        showToolbar()
         XCTAssertTrue(window.toolbars.descendants(matching: .any)["Sound"].firstMatch.exists)
-        XCTAssertTrue(toolbarShows(muted: true))
         var mute = openMute()
         XCTAssertEqual(mute.value as? Int, 1, "Mute is checked")
 
         mute.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == false })
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { toolbarShows(muted: false) }, "the toolbar shows Sound")
         mute = openMute()
         XCTAssertEqual(mute.value as? Int, 0, "Mute is unchecked")
 
         mute.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true })
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { toolbarShows(muted: true) }, "the toolbar shows Muted")
         mute = openMute()
         XCTAssertEqual(mute.value as? Int, 1, "Mute is checked again")
         worker.typeKey(.escape, modifierFlags: [])
@@ -517,7 +567,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
 
         display.typeText("echo ui03-typed\n")
 
-        XCTAssertTrue(consoleShows("\nui03-typed"))
+        expectConsole("\nui03-typed")
     }
 
     func testReleasesTheKeyboardWithControlOption() {
@@ -543,7 +593,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
         capture()
         display.typeText("echo ui03-resumed\n")
-        XCTAssertTrue(consoleShows("\nui03-resumed"))
+        expectConsole("\nui03-resumed")
         XCTAssertFalse(console.contains("ui03-held"))
     }
 
@@ -555,7 +605,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertEqual(status?.state, .running)
         capture()
         display.typeText("echo ui03-still\n")
-        XCTAssertTrue(consoleShows("\nui03-still"))
+        expectConsole("\nui03-still")
 
         chooseMachineMenu("Force Stop…")
         let force = window.sheets.buttons["Force Stop"]
@@ -596,6 +646,8 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertEqual(opened.origin.y, frame.origin.y, accuracy: 1)
         XCTAssertEqual(opened.size, frame.size)
         XCTAssertEqual(UITestSupport.frontmostProcess(), new, "the old window handed the person over")
+        // The proxy stays bound to the worker that ended.
+        worker = XCUIApplication(url: Self.workerApp)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.isCaptured })
         XCTAssertEqual(UITestSupport.activationsWithoutThePerson(of: machineName), [], "osmatesd showed it first")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
@@ -643,24 +695,21 @@ final class EngineDiscWindowUITests: MachineWindowUITestCase {
         XCTAssertNil(disc())
 
         chooseMachineMenu("Insert Disc…")
-        let panel = window.sheets.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        panel.typeKey("g", modifierFlags: [.command, .shift])
-        worker.typeText(image.path + "\n")
-        XCTAssertTrue(panel.buttons["Insert"].waitForExistence(timeout: 5))
-        panel.buttons["Insert"].click()
+        try UITestSupport.choose(image, in: worker)
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 20) { self.disc()?.lastPathComponent == image.lastPathComponent })
+            UITestSupport.waitUntil(timeout: 20) { self.disc()?.lastPathComponent == image.lastPathComponent },
+            "vm info's disc is \(disc()?.path ?? "none"), the window says "
+                + "\(window.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
 
-        worker.menuBars.menuBarItems["Machine"].click()
-        XCTAssertTrue(worker.menuBars.menuItems["Change Disc…"].exists)
-        let eject = worker.menuBars.menuItems["Eject “\(image.lastPathComponent)”"]
+        var machine = openMachineMenu()
+        XCTAssertTrue(machine.menuItems["Change Disc…"].exists)
+        let eject = machine.menuItems["Eject “\(image.lastPathComponent)”"]
         XCTAssertTrue(eject.exists && eject.isEnabled)
         eject.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 20) { self.disc() == nil })
-        worker.menuBars.menuBarItems["Machine"].click()
-        XCTAssertTrue(worker.menuBars.menuItems["Insert Disc…"].exists)
-        XCTAssertFalse(worker.menuBars.menuItems["Eject"].isEnabled, "nothing to eject")
+        machine = openMachineMenu()
+        XCTAssertTrue(machine.menuItems["Insert Disc…"].exists)
+        XCTAssertFalse(machine.menuItems["Eject"].isEnabled, "nothing to eject")
         worker.typeKey(.escape, modifierFlags: [])
     }
 }

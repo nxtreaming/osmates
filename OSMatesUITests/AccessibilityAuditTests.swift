@@ -120,4 +120,52 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertEqual(findings.failures, [])
         XCTAssertNil(findings.nextScroll(on: screen))
     }
+
+    // Settings in front of the library: its sheet and a menu stay, the library's text is the library's audit's.
+    func testAnAuditOfAWindowLeavesTheWindowsBehindIt() {
+        let settings = CGRect(x: 900, y: 100, width: 600, height: 500)
+        let behind = Node(type: .staticText, value: "CPUs", frame: CGRect(x: 40, y: 200, width: 60, height: 16))
+        let inSheet = Node(type: .staticText, value: "Report", frame: CGRect(x: 950, y: 200, width: 60, height: 16))
+        let menu = Node(type: .menuItem, value: "Start", frame: CGRect(x: 1200, y: 10, width: 80, height: 20))
+        let screen = UITestSupport.AuditScreen(
+            Node(
+                type: .application, frame: window,
+                children: [
+                    Node(
+                        type: .window, title: "General", frame: settings,
+                        children: [
+                            Node(
+                                type: .sheet, frame: CGRect(x: 920, y: 150, width: 560, height: 300),
+                                children: [inSheet])
+                        ]),
+                    Node(type: .window, title: "OSMates", frame: window, children: [behind]),
+                    Node(type: .menu, frame: CGRect(x: 1180, y: 0, width: 120, height: 40), children: [menu]),
+                ]))
+        var findings = UITestSupport.AuditFindings()
+        findings.window = settings
+
+        findings.add([contrast(behind), contrast(inSheet), contrast(menu)], on: screen)
+
+        XCTAssertEqual(findings.failures.count, 2, "\(findings.failures)")
+        XCTAssertFalse(findings.failures.contains { $0.contains("CPUs") || $0.contains("frame (40.0") })
+    }
+
+    // macOS 27 reads a window's title and subtitle as one; each read on its own is the title too.
+    func testTakesAWindowsTitleOrSubtitleOnItsOwnAsItsTitle() {
+        let frame = CGRect(x: 0, y: 6, width: 580.5, height: 52)
+        let title = Node(type: .staticText, value: "dev", frame: frame)
+        let subtitle = Node(type: .staticText, value: "Agents", frame: frame)
+        let other = Node(type: .staticText, value: "Agent", frame: frame)
+        let screen = UITestSupport.AuditScreen(
+            Node(
+                type: .application, frame: window,
+                children: [
+                    Node(type: .window, title: "dev – Agents", frame: window, children: [title, subtitle, other])
+                ]))
+        var findings = UITestSupport.AuditFindings()
+
+        findings.add([contrast(title), contrast(subtitle), contrast(other)], on: screen)
+
+        XCTAssertEqual(findings.failures.count, 1, "\(findings.failures)")
+    }
 }

@@ -84,7 +84,10 @@ final class LibraryUITests: UITestCase {
 
         let started = Date.now
         let creation = try UITestSupport.start(["vm", "create", name, "--image", "fedora-44", "--memory", "1G"])
-        defer { creation.terminate() }
+        defer {
+            creation.process.terminate()
+            try? FileManager.default.removeItem(at: creation.errors)
+        }
 
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: rest(ofASecondSince: started)))
@@ -360,20 +363,22 @@ final class LibraryUITests: UITestCase {
         menu.click()
         XCTAssertTrue(menu.menuItems["Export Disk…"].isEnabled)
         menu.menuItems["Export Disk…"].click()
-        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
         let format = app.popUpButtons["library.export.format"]
-        XCTAssertTrue(format.exists)
+        XCTAssertTrue(format.waitForExistence(timeout: 5))
         format.click()
-        app.menuItems["qcow2"].click()
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(file.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        format.menuItems["qcow2"].click()
+        try UITestSupport.save(as: file, in: app)
 
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 120) {
-                (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
-            })
+        let exported = UITestSupport.waitUntil(timeout: 120) {
+            (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
+        }
+        if !exported {
+            let header = (try? Data(contentsOf: file).prefix(16)).map { $0.map { String(format: "%02x", $0) } }
+            let problem = app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:))
+            XCTFail(
+                "no qcow2 at \(file.path): its first bytes \(header?.joined(separator: " ") ?? "none"), the app says \(problem)"
+            )
+        }
         XCTAssertFalse(app.descendants(matching: .any)["library.export.progress"].exists)
     }
 
@@ -399,13 +404,12 @@ final class LibraryUITests: UITestCase {
         let insert = app.buttons["library.disc.insert"]
         XCTAssertTrue(insert.waitForExistence(timeout: 5))
         insert.click()
-        let panel = app.sheets.firstMatch.exists ? app.sheets.firstMatch : app.dialogs.firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(image.path + "\n")
-        app.typeKey(.return, modifierFlags: [])
+        try UITestSupport.choose(image, in: app)
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc()?.lastPathComponent == image.lastPathComponent })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { disc()?.lastPathComponent == image.lastPathComponent },
+            "vm info's disc is \(disc()?.path ?? "none"), the app says "
+                + "\(app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
         let discName = app.staticTexts["library.disc.name"]
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) {
@@ -468,5 +472,18 @@ final class LibraryUITests: UITestCase {
         try UITestSupport.audit(app)
         UITestSupport.reveal(app.links["library.startAtLogin"], in: app.windows["library"])
         try UITestSupport.audit(app)
+    }
+
+    @MainActor
+    func testTheEmptyLibraryPassesTheAccessibilityAudit() throws {
+        app.terminate()
+        app = UITestSupport.application()
+        app.launchArguments += ["-TestEmptyLibrary", "YES"]
+        app.launch()
+        let window = app.windows["library"]
+        XCTAssertTrue(window.buttons["library.emptyNewMachine"].waitForExistence(timeout: 30), "the empty library")
+        XCTAssertTrue(window.staticTexts["No Machines"].exists)
+
+        try UITestSupport.audit(app, window: window)
     }
 }

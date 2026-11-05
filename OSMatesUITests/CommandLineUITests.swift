@@ -123,6 +123,7 @@ final class CommandLineUITests: UITestCase {
         openGeneral()
         toggle("settings.commandLine")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.linkTarget != nil })
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(
+            app, window: app.windows.containing(.any, identifier: "settings.commandLine").firstMatch)
     }
 }

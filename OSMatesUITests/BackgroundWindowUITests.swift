@@ -120,9 +120,13 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.libraryIsInUse })
         let mark = console.count
 
+        // ⌘Tab goes to the app used before the library: the worker, which the test activated just before it.
         KeyboardShortcutsUITests.chord(KeyboardShortcutsUITests.command, .maskCommand, KeyboardShortcutsUITests.tab)
 
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process },
+            "⌘Tab brought \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing") forward, not the "
+                + "worker \(process); the windows on screen, front to back: \(UITestSupport.windowOrder())")
         XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
         XCTAssertTrue(notice.waitForExistence(timeout: 2))
         type(Self.s, Self.a)

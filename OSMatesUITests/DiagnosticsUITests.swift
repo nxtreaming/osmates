@@ -94,19 +94,9 @@ final class DiagnosticsUITests: UITestCase {
     }
 
     @MainActor
-    private func save(into folder: URL, replacing: Bool = false) {
+    private func save(into folder: URL, replacing: Bool = false) throws {
         app.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 10))
-        app.typeKey("g", modifierFlags: [.command, .shift])
-        app.typeText(folder.path + "\n")
-        app.typeKey("a", modifierFlags: .command)
-        app.typeText("diagnostics.zip\n")
-        if replacing {
-            // The save panel's own sheet: an unscoped query also finds the Touch Bar's copy.
-            let replace = app.sheets.buttons["Replace"].firstMatch
-            XCTAssertTrue(replace.waitForExistence(timeout: 5))
-            replace.click()
-        }
+        try UITestSupport.save(as: folder.appending(path: "diagnostics.zip"), in: app, replacing: replacing)
         XCTAssertTrue(element("diagnostics.saved").waitForExistence(timeout: 240))
     }
 
@@ -115,7 +105,7 @@ final class DiagnosticsUITests: UITestCase {
         let target = folder.appending(path: "saved")
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         openSheet()
-        save(into: target)
+        try save(into: target)
         let file = target.appending(path: "diagnostics.zip")
         let first = try Data(contentsOf: file)
         XCTAssertFalse(try ZipReader(first).entries.isEmpty)
@@ -125,7 +115,7 @@ final class DiagnosticsUITests: UITestCase {
         XCTAssertTrue(element("diagnostics.sheet").waitForNonExistence(timeout: 5))
 
         openSheet()
-        save(into: target, replacing: true)
+        try save(into: target, replacing: true)
         let second = try Data(contentsOf: file)
         XCTAssertNotEqual(first, second, "the new archive, of a later time")
         XCTAssertNotNil(try ZipReader(second).text("manifest.json"))
@@ -138,7 +128,7 @@ final class DiagnosticsUITests: UITestCase {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         openSheet()
         chooseNoMachine()
-        save(into: target)
+        try save(into: target)
         element("diagnostics.done").click()
         let fromApp = try ZipReader(try Data(contentsOf: target.appending(path: "diagnostics.zip")))
 

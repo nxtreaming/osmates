@@ -73,21 +73,14 @@ extension MachineWindowUITestCase {
 
 // The engine's firmware shell, which suspends in the test's folder and ignores the power button.
 final class EngineQuitUITests: EngineWindowUITestCase {
-    private var earlierChoice: String?
-
     override var suspensionPlace: URL? {
         work.appending(path: "suspended", directoryHint: .isDirectory)
     }
 
     override func setUp() async throws {
-        earlierChoice = QuitChoiceDefaults.read()
+        restoresDefault(QuitChoiceDefaults.domain, QuitChoiceDefaults.key)
         QuitChoiceDefaults.set(nil)
         try await super.setUp()
-    }
-
-    override func tearDown() async throws {
-        try await super.tearDown()
-        QuitChoiceDefaults.set(earlierChoice)
     }
 
     func testCommandQGoesToTheGuestWhileCaptured() {
@@ -111,7 +104,7 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         for button in ["Suspend", "Shut Down", "Cancel"] {
             XCTAssertTrue(sheet.buttons[button].exists, button)
         }
-        let box = sheet.checkBoxes["Do not ask again"]
+        let box = sheet.checkBoxes["quit.doNotAskAgain"]
         XCTAssertTrue(box.exists)
         XCTAssertEqual(box.value as? Int, 0)
         box.click()
@@ -121,13 +114,13 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertNil(QuitChoiceDefaults.read(), "Cancel stores nothing")
         capture()
         display.typeText("echo ui11-kept\n")
-        XCTAssertTrue(consoleShows("\nui11-kept"))
+        expectConsole("\nui11-kept")
     }
 
     func testReturnSuspendsAndStartResumesTheShell() throws {
         capture()
         display.typeText("echo ui11-before\n")
-        XCTAssertTrue(consoleShows("\nui11-before"))
+        expectConsole("\nui11-before")
         releaseWithTheChord()
 
         quitFromTheKeyboard()
@@ -147,7 +140,7 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertTrue(window.waitForExistence(timeout: 30))
         capture()
         display.typeText("echo ui11-after\n")
-        XCTAssertTrue(consoleShows("\nui11-after"))
+        expectConsole("\nui11-after")
     }
 
     // The firmware ignores the power button, so the stop turns it off after the guest's 30 seconds.
@@ -157,7 +150,7 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         quitFromTheKeyboard()
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
 
-        sheet.checkBoxes["Do not ask again"].click()
+        sheet.checkBoxes["quit.doNotAskAgain"].click()
         sheet.buttons["Shut Down"].click()
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.status?.state == .stopped })
@@ -183,7 +176,12 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         try quitFromAnotherProcess()
 
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        XCTAssertNotEqual(UITestSupport.frontmostProcess(), workerProcess, "the question takes no focus")
+        if UITestSupport.frontmostProcess() == workerProcess {
+            // Whether the worker took the request for the Dock's, which activates, or another process's.
+            let asked = ((try? UITestSupport.osmates("vm", "logs", spec.id.description, "--source", "worker")) ?? "")
+                .split(separator: "\n").filter { $0.contains("Asked to quit") || $0.contains("became active") }
+            XCTFail("the question took the focus; the worker's log: \(asked.suffix(10))")
+        }
         worker.activate()
         sheet.buttons["Cancel"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.sheet.exists })
@@ -255,6 +253,10 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.windowsOnScreen(of: pid).isEmpty })
         XCTAssertFalse(sheet.exists)
         XCTAssertEqual(status?.state, .running)
+        // The worker stays active without a window; the library's Show Window activates it from another app.
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() != pid })
         worker.activate()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !UITestSupport.windowsOnScreen(of: pid).isEmpty })
     }
@@ -273,17 +275,10 @@ final class EngineQuitUITests: EngineWindowUITestCase {
 
 // The Linux test guest from a spec without a suspension place, which cannot suspend.
 final class TestGuestQuitUITests: TestGuestWindowUITestCase {
-    private var earlierChoice: String?
-
     override func setUp() async throws {
-        earlierChoice = QuitChoiceDefaults.read()
+        restoresDefault(QuitChoiceDefaults.domain, QuitChoiceDefaults.key)
         QuitChoiceDefaults.set(nil)
         try await super.setUp()
-    }
-
-    override func tearDown() async throws {
-        try await super.tearDown()
-        QuitChoiceDefaults.set(earlierChoice)
     }
 
     func testAMachineThatCannotSuspendOffersOnlyShutDown() {
@@ -323,21 +318,14 @@ final class TestGuestQuitUITests: TestGuestWindowUITestCase {
 // The test guest with a place for its memory. Its display's USB keyboard and pointer need the guest's driver, and it
 // has no agent to say it has one, so it cannot suspend (ADR-0079 point 13).
 final class TestGuestMemoryQuitUITests: TestGuestWindowUITestCase {
-    private var earlierChoice: String?
-
     override var suspensionPlace: URL? {
         work.appending(path: "suspended", directoryHint: .isDirectory)
     }
 
     override func setUp() async throws {
-        earlierChoice = QuitChoiceDefaults.read()
+        restoresDefault(QuitChoiceDefaults.domain, QuitChoiceDefaults.key)
         QuitChoiceDefaults.set(nil)
         try await super.setUp()
-    }
-
-    override func tearDown() async throws {
-        try await super.tearDown()
-        QuitChoiceDefaults.set(earlierChoice)
     }
 
     func testAMachineWhoseMemoryIsRefusedOffersOnlyShutDown() {
@@ -361,10 +349,8 @@ final class TestGuestMemoryQuitUITests: TestGuestWindowUITestCase {
 
 // The Linux test guest without a display, as the library's Linux machines are: its worker asks in an alert.
 final class HeadlessQuitUITests: MachineWindowUITestCase {
-    private var earlierChoice: String?
-
     override func setUp() async throws {
-        earlierChoice = QuitChoiceDefaults.read()
+        restoresDefault(QuitChoiceDefaults.domain, QuitChoiceDefaults.key)
         QuitChoiceDefaults.set(nil)
         try await super.setUp()
         let guest = try XCTUnwrap(
@@ -380,11 +366,6 @@ final class HeadlessQuitUITests: MachineWindowUITestCase {
                         commandLine: "console=hvc0")),
                 serialConsoleLog: work.appending(path: "console.log")),
             waitsForWindow: false)
-    }
-
-    override func tearDown() async throws {
-        try await super.tearDown()
-        QuitChoiceDefaults.set(earlierChoice)
     }
 
     var alert: XCUIElement {
@@ -418,17 +399,15 @@ final class HeadlessQuitUITests: MachineWindowUITestCase {
 // Settings > General chooses what a machine's Quit does.
 final class QuitSettingsUITests: UITestCase {
     private var app: XCUIApplication!
-    private var earlierChoice: String?
 
     override func setUp() async throws {
-        earlierChoice = QuitChoiceDefaults.read()
+        restoresDefault(QuitChoiceDefaults.domain, QuitChoiceDefaults.key)
         QuitChoiceDefaults.set(nil)
         app = await UITestSupport.launch()
     }
 
     override func tearDown() async throws {
         await app?.terminate()
-        QuitChoiceDefaults.set(earlierChoice)
     }
 
     @MainActor
@@ -461,6 +440,6 @@ final class QuitSettingsUITests: UITestCase {
     func testGeneralPanePassesTheAccessibilityAudit() throws {
         _ = openGeneral()
 
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: app.windows.containing(.any, identifier: "settings.quitChoice").firstMatch)
     }
 }

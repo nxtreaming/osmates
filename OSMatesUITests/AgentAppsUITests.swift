@@ -55,7 +55,7 @@ final class AgentAppsUITests: UITestCase {
         XCTAssertTrue(
             connect.staticTexts.containing(UITestSupport.texts("CONTAINS", helper)).firstMatch.exists,
             "the + lines name this build's osmates")
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.cursorEntry()) != nil })
         XCTAssertEqual(try cursorEntry()?["command"] as? String, helper)
@@ -124,7 +124,7 @@ final class AgentAppsUITests: UITestCase {
         app.launch()
         let window = UITestSupport.openAgents(app, section: "apps")
         XCTAssertTrue(window.buttons["agents.apps.claude-code.connect"].waitForExistence(timeout: 10))
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
         window.buttons["agents.apps.claude-code.connect"].click()
         let connect = sheet()
         let command = connect.staticTexts["agents.connect.terminal"]
@@ -132,7 +132,7 @@ final class AgentAppsUITests: UITestCase {
         XCTAssertTrue(UITestSupport.text(of: command).hasSuffix("mcp install claude-code"))
         XCTAssertTrue(connect.buttons["agents.connect.copy"].exists)
         XCTAssertFalse(connect.buttons["agents.connect.apply"].isEnabled)
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
         connect.buttons["Cancel"].click()
     }
 }

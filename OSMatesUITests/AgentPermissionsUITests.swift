@@ -38,9 +38,10 @@ final class AgentPermissionsUITests: UITestCase {
         return permissions.grants.filter { runner.contains($0.clientKey) && $0.target == id.map { .machine($0) } }
     }
 
+    // The grant editor, not the Open panel's window or another sheet.
     @MainActor
     private func editor() -> XCUIElement {
-        let sheet = app.sheets.firstMatch
+        let sheet = app.descendants(matching: .any)["grant.sheet"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         return sheet
     }
@@ -53,13 +54,11 @@ final class AgentPermissionsUITests: UITestCase {
         var sheet = editor()
         sheet.buttons["grant.chooseProgram"].click()
         // The editor runs the Open panel as its own window, not as a second sheet.
-        let panel = app.dialogs["open-panel"]
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
-        panel.typeKey("g", modifierFlags: [.command, .shift])
-        panel.typeText(UITestSupport.runner + "\r")
-        panel.buttons["Open"].click()
-        sheet.popUpButtons["grant.target"].click()
-        app.menuItems[name].click()
+        try UITestSupport.choose(URL(filePath: UITestSupport.runner), in: app)
+        let target = sheet.popUpButtons["grant.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        target.click()
+        target.menuItems[name].click()
         sheet.checkBoxes["scope.observe"].click()
         try UITestSupport.audit(app)
         sheet.buttons["grant.save"].click()

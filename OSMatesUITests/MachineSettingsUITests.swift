@@ -103,7 +103,8 @@ final class MachineSettingsUITests: UITestCase {
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "not the internet")).firstMatch
                 .waitForExistence(timeout: 10))
         XCTAssertTrue(window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch.exists)
-        XCTAssertTrue(window.popUpButtons["Host-Only Network"].exists)
+        let network = window.popUpButtons["settings.network.name"]
+        XCTAssertTrue(network.waitForExistence(timeout: 5), "the network's picker")
     }
 
     @MainActor
@@ -219,7 +220,7 @@ final class MachineSettingsUITests: UITestCase {
         app.typeKey(.upArrow, modifierFlags: [])
         app.typeKey(.downArrow, modifierFlags: [])
         XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
     }
 
     // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
@@ -251,7 +252,7 @@ final class MachineSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) {
                 (try? UITestSupport.osmates("vm", "info", name))?.contains("may not ask") == true
             })
-        try UITestSupport.audit(app)
+        try UITestSupport.audit(app, window: window)
     }
 
     // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps

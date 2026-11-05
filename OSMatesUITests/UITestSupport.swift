@@ -41,9 +41,15 @@ enum UITestSupport {
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += [
+            "-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES", "-TestDropLog", dropLog.path,
+        ]
         return app
     }
+
+    // Where the Debug apps this runner launches log each drop their views take.
+    static let dropLog = FileManager.default.temporaryDirectory.appending(
+        path: "osmates-drops-\(ProcessInfo.processInfo.processIdentifier).jsonl")
 
     @MainActor
     static func launch() -> XCUIApplication {
@@ -189,46 +195,43 @@ enum UITestSupport {
 
     static let defaults = URL(filePath: "/usr/bin/defaults")
 
-    // The person's ShowsMenuBarExtra, which the Settings test changes and puts back: nil when there was none.
-    static func readMenuBarExtra() -> String? {
-        (try? run(defaults, ["read", "com.osmates.OSMates", MenuBarPreference.key]))?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    // CFPreferences keeps a saved toolbar configuration's numbers, which `defaults write` turns into strings.
+    struct SavedDefault: Sendable {
+        let domain: String
+        let key: String
+        private let saved: Data?
 
-    static func restoreMenuBarExtra(_ value: String?) {
-        if let value {
-            _ = try? run(
-                defaults,
-                ["write", "com.osmates.OSMates", MenuBarPreference.key, "-bool", value == "1" ? "YES" : "NO"])
-        } else {
-            _ = try? run(defaults, ["delete", "com.osmates.OSMates", MenuBarPreference.key])
+        init(domain: String, key: String) {
+            self.domain = domain
+            self.key = key
+            CFPreferencesAppSynchronize(domain as CFString)
+            saved = CFPreferencesCopyAppValue(key as CFString, domain as CFString).flatMap {
+                try? PropertyListSerialization.data(fromPropertyList: $0, format: .binary, options: 0)
+            }
+        }
+
+        var exists: Bool { saved != nil }
+
+        func restore() {
+            let value = saved.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) }
+            CFPreferencesSetAppValue(key as CFString, value.map { $0 as AnyObject }, domain as CFString)
+            CFPreferencesAppSynchronize(domain as CFString)
+        }
+
+        static func remove(domain: String, key: String) {
+            CFPreferencesSetAppValue(key as CFString, nil, domain as CFString)
+            CFPreferencesAppSynchronize(domain as CFString)
         }
     }
 
     // A Debug osmatesd's own defaults, which it reads at each start, clone and snapshot (ADR-0104 point 11).
+    static let daemonDomain = "com.osmates.OSMates.Daemon"
+
     static func setDaemonDefault(_ key: String, _ value: Int) throws {
-        try run(defaults, ["write", "com.osmates.OSMates.Daemon", key, "-int", String(value)])
+        try run(defaults, ["write", daemonDomain, key, "-int", String(value)])
     }
 
-    static func removeDaemonDefault(_ key: String) {
-        _ = try? run(defaults, ["delete", "com.osmates.OSMates.Daemon", key])
-    }
-
-    // The person's WelcomeShown, which OnboardingUITests deletes and puts back: nil when there was none.
-    static func forgetWelcome() -> String? {
-        let value = try? run(defaults, ["read", "com.osmates.OSMates", WelcomePreference.key])
-        _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
-        return value?.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func restoreWelcome(_ value: String?) {
-        if let value {
-            _ = try? run(
-                defaults, ["write", "com.osmates.OSMates", WelcomePreference.key, "-bool", value == "1" ? "YES" : "NO"])
-        } else {
-            _ = try? run(defaults, ["delete", "com.osmates.OSMates", WelcomePreference.key])
-        }
-    }
+    static let appDomain = "com.osmates.OSMates"
 
     // A 4 KiB-plus ISO 9660 image with that volume label, made by hdiutil (ADR-0152).
     static func discImage(labelled label: String, in folder: URL) throws -> URL {
@@ -308,15 +311,17 @@ enum UITestSupport {
         var description: String { "\(command) \(reason)" }
     }
 
-    // A command the test looks at while it runs, and ends if it is still running.
-    static func start(_ arguments: [String]) throws -> Process {
+    // A command the test looks at while it runs, and ends if it still runs; `errors` holds its stderr.
+    static func start(_ arguments: [String]) throws -> (process: Process, errors: URL) {
+        let errors = FileManager.default.temporaryDirectory.appending(path: "osmates-\(UUID().uuidString).stderr")
+        FileManager.default.createFile(atPath: errors.path, contents: nil)
         let process = Process()
         process.executableURL = cli
         process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        process.standardError = try FileHandle(forWritingTo: errors)
         try process.run()
-        return process
+        return (process, errors)
     }
 
     // The image's cache entries and partial downloads go, so that a creation downloads it again.
@@ -406,6 +411,20 @@ enum UITestSupport {
                 let bounds = window[kCGWindowBounds as String] as? NSDictionary
             else { return nil }
             return CGRect(dictionaryRepresentation: bounds)
+        }
+    }
+
+    // The apps of the windows on screen, front to back, with their frames, for a failure that names what was in front.
+    static func windowOrder() -> [String] {
+        let windows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return windows.compactMap { window in
+            guard (window[kCGWindowLayer as String] as? Int) == 0,
+                let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                let frame = CGRect(dictionaryRepresentation: bounds)
+            else { return nil }
+            return "\(window[kCGWindowOwnerName as String] as? String ?? "?") \(frame)"
         }
     }
 
@@ -646,29 +665,81 @@ enum UITestSupport {
         return icon
     }
 
-    // The Finder window that reveals the file can cover the app's: fail naming it instead of dropping on it.
+    // A window over the icon or the drop point fails the test by name instead of taking the drag.
     @MainActor
     static func drag(_ file: URL, to target: XCUIElement, inTheApp: Bool = true) throws {
         let icon = try finderIcon(of: file)
+        let end = CGPoint(x: target.frame.midX, y: target.frame.midY)
+        expectOnTop("com.apple.finder", at: CGPoint(x: icon.frame.midX, y: icon.frame.midY))
         if inTheApp {
-            expectTheAppOnTop(at: CGPoint(x: target.frame.midX, y: target.frame.midY))
+            expectOnTop("com.osmates.OSMates", at: end)
         }
-        icon.press(forDuration: 0.5, thenDragTo: target)
+        dragging(file, from: icon.frame, to: end, inTheApp: inTheApp) {
+            icon.press(forDuration: 0.5, thenDragTo: target)
+        }
     }
 
     @MainActor
     static func drag(_ file: URL, to target: XCUICoordinate) throws {
         let icon = try finderIcon(of: file)
-        expectTheAppOnTop(at: target.screenPoint)
-        icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.5, thenDragTo: target)
+        expectOnTop("com.apple.finder", at: CGPoint(x: icon.frame.midX, y: icon.frame.midY))
+        expectOnTop("com.osmates.OSMates", at: target.screenPoint)
+        dragging(file, from: icon.frame, to: target.screenPoint, inTheApp: true) {
+            icon.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+                forDuration: 0.5, thenDragTo: target)
+        }
     }
 
-    private static func expectTheAppOnTop(at point: CGPoint, file: StaticString = #filePath, line: UInt = #line) {
+    private static func expectOnTop(
+        _ bundle: String, at point: CGPoint, file: StaticString = #filePath, line: UInt = #line
+    ) {
         let top = process(atTopOf: point).flatMap { NSRunningApplication(processIdentifier: $0) }
         XCTAssertEqual(
-            top?.bundleIdentifier, "com.osmates.OSMates",
-            "the window on top at \(point) is \(top?.localizedName ?? "none"), which would take the drop", file: file,
-            line: line)
+            top?.bundleIdentifier, bundle,
+            "the window on top at \(point) is \(top?.localizedName ?? "none"); the windows, front to back: "
+                + "\(windowOrder())", file: file, line: line)
+    }
+
+    // A drag into the app that no view took (DropLog) fails here, not at what the drop was to open.
+    @MainActor
+    private static func dragging(_ file: URL, from icon: CGRect, to end: CGPoint, inTheApp: Bool, _ drag: () -> Void) {
+        XCTContext.runActivity(named: "Drag \(file.lastPathComponent)") { activity in
+            let ends = XCTAttachment(
+                string: "from \(icon) to \(end)\nwindows, front to back:\n"
+                    + windowOrder().joined(separator: "\n"))
+            ends.lifetime = .keepAlways
+            activity.add(ends)
+            let before = drops().count
+            drag()
+            guard inTheApp else { return }
+            var taken: [Drop] = []
+            _ = waitUntil(timeout: 5) {
+                taken = Array(drops().dropFirst(before))
+                return !taken.isEmpty
+            }
+            let log = XCTAttachment(
+                string: taken.isEmpty
+                    ? "no view of OSMates took a drop"
+                    : taken.map { "\($0.target): \($0.files)" }.joined(separator: "\n"))
+            log.name = "drops OSMates took"
+            log.lifetime = .keepAlways
+            activity.add(log)
+            let dragged = file.resolvingSymlinksInPath()
+            XCTAssertTrue(
+                taken.contains { $0.files.contains { URL(filePath: $0).resolvingSymlinksInPath() == dragged } },
+                "no view of OSMates took \(file.lastPathComponent) within 5 s of the drag; it took "
+                    + (taken.isEmpty ? "nothing" : taken.map { "\($0.files) at \($0.target)" }.joined(separator: ", ")))
+        }
+    }
+
+    private struct Drop: Decodable {
+        var target: String
+        var files: [String]
+    }
+
+    private static func drops() -> [Drop] {
+        let text = (try? String(contentsOf: dropLog, encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").compactMap { try? JSONDecoder().decode(Drop.self, from: Data($0.utf8)) }
     }
 
     // An ISO 9660 image with Joliet names and no UDF volume, as a Linux ISO is without Windows Setup.
