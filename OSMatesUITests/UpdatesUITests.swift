@@ -1,20 +1,25 @@
 import XCTest
 
-// The `make uitest` build has no Sparkle key, so it never checks for updates (ADR-0083).
+// The `make uitest` build has no Sparkle key, so it never checks for updates (ADR-0083). With TestBetaFolder its
+// osmates.com, token and browser are a folder, so nothing reaches the keychain or the network (ADR-0154).
 final class UpdatesUITests: XCTestCase {
     private var app: XCUIApplication!
+    private var folder: URL?
 
     override func setUp() async throws {
         continueAfterFailure = false
-        app = await UITestSupport.launch()
     }
 
     override func tearDown() async throws {
         await app?.terminate()
+        if let folder {
+            try? FileManager.default.removeItem(at: folder)
+        }
     }
 
     @MainActor
     func testADebugBuildDoesNotCheckForUpdates() throws {
+        app = UITestSupport.launch()
         let menu = app.menuBars.menuBarItems["OSMates"]
         menu.click()
         let check = menu.menuItems["Check for Updates…"]
@@ -22,10 +27,7 @@ final class UpdatesUITests: XCTestCase {
         XCTAssertFalse(check.isEnabled)
         app.typeKey(.escape, modifierFlags: [])
 
-        app.typeKey(",", modifierFlags: .command)
-        let updates = app.toolbars.buttons["Updates"]
-        XCTAssertTrue(updates.waitForExistence(timeout: 10))
-        updates.click()
+        openUpdates()
         XCTAssertTrue(element("settings.updates.unavailable").waitForExistence(timeout: 5))
         for control in [
             "settings.updates.automaticChecks", "settings.updates.automaticDownloads", "settings.updates.betaVersions",
@@ -33,6 +35,126 @@ final class UpdatesUITests: XCTestCase {
         ] {
             XCTAssertTrue(element(control).exists, control)
             XCTAssertFalse(element(control).isEnabled, control)
+        }
+        XCTAssertFalse(element("settings.updates.beta").exists, "a build of another channel has no beta connection")
+    }
+
+    @MainActor
+    func testBetaUpdatesShowTheConnection() throws {
+        let folder = try betaFolder(me: "rules", token: true)
+        launch(beta: folder)
+        XCTAssertTrue(status(is: "Beta updates: connected as tester"))
+        XCTAssertEqual(
+            UITestSupport.text(of: element("settings.updates.beta.access")),
+            "Accept the rules in the OSMates Discord server to get beta updates.")
+        try UITestSupport.audit(app)
+
+        for (access, line) in [
+            ("ended", "Your beta access ended."), ("unavailable", "Can't check your beta access right now."),
+        ] {
+            try me(access, in: folder)
+            reopenUpdates()
+            XCTAssertTrue(
+                UITestSupport.waitUntil(timeout: 10) {
+                    UITestSupport.text(of: self.element("settings.updates.beta.access")) == line
+                }, access)
+        }
+        try me("active", in: folder)
+        reopenUpdates()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !self.element("settings.updates.beta.access").exists })
+
+        element("settings.updates.beta.disconnect").click()
+        XCTAssertTrue(element("settings.updates.beta.connect").waitForExistence(timeout: 10))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "token").path))
+        XCTAssertEqual(try String(contentsOf: folder.appending(path: "forgotten"), encoding: .utf8), "forgotten\n")
+
+        element("settings.updates.beta.connect").click()
+        XCTAssertTrue(status(is: "Beta updates: connected as tester"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "token").path))
+    }
+
+    // A token the site no longer knows (401) is forgotten here too, and Connect shows.
+    @MainActor
+    func testBetaUpdatesOfAForgottenMacOfferConnect() throws {
+        let folder = try betaFolder(me: nil, token: true)
+        launch(beta: folder)
+        XCTAssertTrue(element("settings.updates.beta.connect").waitForExistence(timeout: 10))
+        XCTAssertTrue(status(is: "Beta updates come to a Mac connected with your Discord account."))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "token").path))
+    }
+
+    // osmates.com's refusal shows under the connection; a cancelled page shows nothing.
+    @MainActor
+    func testBetaUpdatesSayWhyALinkFailed() throws {
+        let folder = try betaFolder(me: nil, token: false)
+        launch(beta: folder, answer: "access_denied")
+        let connect = element("settings.updates.beta.connect")
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        connect.click()
+        let failure = element("settings.updates.beta.failure")
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            failure.staticTexts.matching(
+                UITestSupport.texts("BEGINSWITH", "This Discord account isn't a beta tester")
+            ).firstMatch.exists)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "token").path))
+        app.terminate()
+
+        launch(beta: folder, answer: "cancel")
+        let again = element("settings.updates.beta.connect")
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        again.click()
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        XCTAssertFalse(element("settings.updates.beta.failure").exists)
+    }
+
+    // A folder with GET /beta/api/me's answer, or none for a 401, and the Mac's token or none.
+    private func betaFolder(me access: String?, token: Bool) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "updates-beta-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder
+        if let access {
+            try me(access, in: folder)
+        }
+        if token {
+            try Data("dGVzdC10b2tlbi1vZi10aGUtdWktdGVzdHMtMDEyMzQ1Njc".utf8).write(to: folder.appending(path: "token"))
+        }
+        return folder
+    }
+
+    private func me(_ access: String, in folder: URL) throws {
+        try Data(#"{"name":"tester","access":"\#(access)"}"#.utf8).write(to: folder.appending(path: "me.json"))
+    }
+
+    @MainActor
+    private func launch(beta folder: URL, answer: String = "code") {
+        app = UITestSupport.application()
+        app.launchArguments += ["-TestBetaFolder", folder.path, "-TestBetaAnswer", answer]
+        app.launch()
+        openUpdates()
+        XCTAssertTrue(element("settings.updates.beta").waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func openUpdates() {
+        app.typeKey(",", modifierFlags: .command)
+        let updates = app.toolbars.buttons["Updates"]
+        XCTAssertTrue(updates.waitForExistence(timeout: 10))
+        updates.click()
+    }
+
+    // The pane asks GET /beta/api/me each time it shows.
+    @MainActor
+    private func reopenUpdates() {
+        app.toolbars.buttons["General"].click()
+        app.toolbars.buttons["Updates"].click()
+        XCTAssertTrue(element("settings.updates.beta").waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    private func status(is text: String) -> Bool {
+        UITestSupport.waitUntil(timeout: 10) {
+            UITestSupport.text(of: self.element("settings.updates.beta.status")) == text
         }
     }
 

@@ -252,6 +252,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(element("welcome.updates").exists)
         XCTAssertTrue(element("welcome.noReports").exists, "a Debug build has no OSMatesReportsURL")
         XCTAssertFalse(element("welcome.crashReports").exists)
+        XCTAssertFalse(element("welcome.beta").exists, "a build of another channel has no beta connection")
         try UITestSupport.audit(app)
         closeTheWelcome()
     }
@@ -277,6 +278,35 @@ final class OnboardingUITests: XCTestCase {
         for key in ["SendsCrashReports", "SendsUsageStatistics"] {
             XCTAssertNil(try? UITestSupport.run(Self.defaults, ["read", suite, key]), key)
         }
+    }
+
+    // With osmates.com in a folder a Debug build is a beta (ADR-0154).
+    @MainActor
+    func testABetaConnectsFromTheWelcome() throws {
+        let beta = FileManager.default.temporaryDirectory.appending(path: "welcome-beta-\(UUID().uuidString)")
+        let reports = FileManager.default.temporaryDirectory.appending(path: "welcome-reports-\(UUID().uuidString)")
+        let suite = "com.osmates.tests.\(reports.lastPathComponent)"
+        defer {
+            try? FileManager.default.removeItem(at: beta)
+            try? FileManager.default.removeItem(at: reports)
+            _ = try? UITestSupport.run(Self.defaults, ["delete", suite])
+        }
+        try FileManager.default.createDirectory(at: beta, withIntermediateDirectories: true)
+        app.launchArguments += ["-TestBetaFolder", beta.path, "-TestReportsFolder", reports.path]
+        app.launch()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("welcome.betaCrashReports").exists)
+        XCTAssertEqual(element("welcome.crashReports").value as? Int, 0)
+        let connect = element("welcome.beta.connect")
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        try UITestSupport.audit(app)
+
+        try Data(#"{"name":"tester","access":"active"}"#.utf8).write(to: beta.appending(path: "me.json"))
+        connect.click()
+        XCTAssertTrue(element("welcome.beta.disconnect").waitForExistence(timeout: 10))
+        XCTAssertEqual(UITestSupport.text(of: element("welcome.beta.status")), "Beta updates: connected as tester")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: beta.appending(path: "token").path))
+        closeTheWelcome()
     }
 
     private func info(of name: String) throws -> MachineInfo {

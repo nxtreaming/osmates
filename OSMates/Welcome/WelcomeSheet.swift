@@ -6,12 +6,13 @@ import SwiftUI
 
 // The first launch's one page on the library window: what OSMates is, its background service, a first machine, agents
 // and what OSMates sends. Nothing to accept; the first machine goes online only at Create Debian Machine (ADR-0106),
-// and reports go only once the person turns their switches on (ADR-0126).
+// and reports go only once the person turns their switches on (ADR-0126, ADR-0154).
 struct WelcomeSheet: View {
     @Environment(WelcomeModel.self) private var welcome
     @Environment(ServiceRegistration.self) private var registration
     @Environment(LibraryModel.self) private var library
     @Environment(ReportsModel.self) private var reports
+    @Environment(BetaModel.self) private var beta: BetaModel?
     let chooseAnotherSystem: () -> Void
 
     var body: some View {
@@ -23,6 +24,12 @@ struct WelcomeSheet: View {
                 WelcomePart("Your First Machine", systemImage: "terminal") { machine }
                     .accessibilityIdentifier("welcome.machine")
                 WelcomePart("Agents", systemImage: "link") { agents }
+                if let beta {
+                    WelcomePart("Beta Updates", systemImage: "arrow.down.circle") {
+                        BetaConnectionView(model: beta, identifier: "welcome.beta")
+                    }
+                    .task { await beta.refresh() }
+                }
                 WelcomePart("What OSMates Sends", systemImage: "hand.raised") { privacy }
             }
             .padding(24)
@@ -156,6 +163,11 @@ struct WelcomeSheet: View {
         } else {
             Text("It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy.")
                 .fixedSize(horizontal: false, vertical: true)
+            if beta != nil {
+                Text("Beta testers: please turn on Send crash reports, so every crash you hit reaches us.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("welcome.betaCrashReports")
+            }
             Toggle(
                 "Send crash reports",
                 isOn: Binding(

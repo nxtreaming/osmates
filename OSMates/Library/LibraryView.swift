@@ -297,10 +297,14 @@ struct LibraryView: View {
     // A question's link brings it forward (ADR-0077), a paired Mac's question's that Mac's (ADR-0151 point 7), the
     // update's its sheet (ADR-0111); a machine's link only opens its window (ADR-0079), or the Agents window for it
     // (ADR-0107); a file, opened or dropped, waits for the creator (ADR-0122), another app's machine for its import
-    // (ADR-0117). Anything else is dropped.
+    // (ADR-0117). Anything else is dropped. A beta link's callback belongs to its web session, and its code is never
+    // logged (ADR-0154).
     private func open(_ url: URL) {
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
+            return
+        }
+        if BetaCallback.isCallback(url) {
             return
         }
         if ApprovalID(url: url) != nil {
