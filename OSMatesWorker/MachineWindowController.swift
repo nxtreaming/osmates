@@ -549,6 +549,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // stay in the Machine menu, and View > Show Toolbar brings it back.
     func windowWillEnterFullScreen(_ notification: Notification) {
         toolbarShownBeforeFullScreen = machineWindow.toolbar?.isVisible
+        // Saved, the hide outlived a worker that ended in full screen.
+        machineWindow.toolbar?.autosavesConfiguration = false
         machineWindow.toolbar?.isVisible = false
     }
 
@@ -563,12 +565,21 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         if NSApp.presentationOptions != windowed {
             NSApp.presentationOptions = windowed
         }
+        restoreToolbar()
+        applySystemShortcuts()
+        followAgentPointer()
+    }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        restoreToolbar()
+    }
+
+    private func restoreToolbar() {
         if let shown = toolbarShownBeforeFullScreen {
             machineWindow.toolbar?.isVisible = shown
         }
         toolbarShownBeforeFullScreen = nil
-        applySystemShortcuts()
-        followAgentPointer()
+        machineWindow.toolbar?.autosavesConfiguration = true
     }
 
     func window(
