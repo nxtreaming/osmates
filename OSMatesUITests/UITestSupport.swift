@@ -37,12 +37,14 @@ enum UITestSupport {
 
     // The app past its welcome, through the argument domain, which writes nothing to the person's defaults;
     // OnboardingUITests and OpenedFileUITests' welcome and quarantine cases launch without it (ADR-0106). Restored
-    // windows are off: after a quit with the library closed, the next launch showed none.
+    // windows are off: after a quit with the library closed, the next launch showed none. The library starts with
+    // nothing selected, whatever an earlier test left.
     @MainActor
     static func application() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += [
             "-\(WelcomePreference.key)", "YES", "-ApplePersistenceIgnoreState", "YES", "-TestDropLog", dropLog.path,
+            "-\(LibraryNavigation.selectionKey)", "", "-\(LibraryNavigation.machineViewKey)", "overview",
         ]
         return app
     }
@@ -145,6 +147,32 @@ enum UITestSupport {
     @MainActor
     static func machineWindow(_ name: String, of worker: XCUIApplication) -> XCUIElement {
         worker.windows.matching(titled(name)).firstMatch
+    }
+
+    // By the scene's identifier, since its title follows the selection.
+    @MainActor
+    static func library(of app: XCUIApplication) -> XCUIElement {
+        let window = app.windows["library"]
+        if !window.waitForExistence(timeout: 5) {
+            app.typeKey("0", modifierFlags: .command)
+            XCTAssertTrue(window.waitForExistence(timeout: 10), "Window > Library brings the library back")
+        }
+        return window
+    }
+
+    // By the destination's raw value: permissions, activity, recordings or apps.
+    @MainActor
+    static func sidebarRow(_ destination: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)["library.sidebar.\(destination)"].firstMatch
+    }
+
+    // What the library and its destinations say while osmatesd does not answer.
+    static let unavailableTitles = ["OSMates Isn’t Running", "OSMates Is Not Running"]
+
+    // The phase and what qualifies it, which a machine's row reads after its name (ADR-0155).
+    @MainActor
+    static func status(ofRow row: XCUIElement) -> String {
+        row.value as? String ?? ""
     }
 
     // A machine's Settings window, by the identifier its WindowGroup gives it, since its title follows the pane.
