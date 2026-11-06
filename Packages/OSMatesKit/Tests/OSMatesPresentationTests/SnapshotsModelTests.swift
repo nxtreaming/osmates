@@ -259,11 +259,40 @@ import Testing
         #expect(model.revertPlan(for: target, undoing: true)?.undoes?.clientName == "claude-code")
         #expect(model.revertPlan(for: target)?.undoes == nil)
 
-        await model.undoAgentSession()
+        var asked: [UUID] = []
+        await model.undoAgentSession { plan in
+            asked.append(plan.target.id)
+            return true
+        }
 
+        #expect(asked == [newest.id])
         #expect(model.failure == nil)
         #expect(model.undoTarget?.id == newest.id)
         #expect(model.snapshots.first?.record.name == "Before undoing claude-code session")
+    }
+
+    // claude-code's session snapshot is taken while the question about codex's is open (ADR-0077 point 10).
+    @Test(arguments: [true, false]) func aSessionSnapshotReplacedAfterTheQuestionIsAskedAboutAgain(confirms: Bool)
+        async throws
+    {
+        let machine = try await machine()
+        let confirmed = try await supervisor.takeSnapshot(
+            of: machine, origin: .agentSession(sessionMark("codex")), includingMemory: false)
+        let model = try await model(machine)
+        var asked: [SnapshotRecord] = []
+
+        await model.undoAgentSession { plan in
+            asked.append(plan.target)
+            guard asked.count == 1 else { return confirms }
+            _ = try? await supervisor.takeSnapshot(
+                of: machine, origin: .agentSession(sessionMark("claude-code")), includingMemory: false)
+            return true
+        }
+
+        #expect(asked.map { $0.session?.clientName } == ["codex", "claude-code"])
+        #expect(asked.first?.id == confirmed.id && model.failure == nil)
+        let reverts = await store.reverts.map(\.snapshot)
+        #expect(reverts == (confirms ? asked.suffix(1).map(\.id) : []))
     }
 
     @Test func deleteAlertSaysWhatItFrees() async throws {

@@ -447,7 +447,7 @@ extension VirtualMachineSupervisorTests {
         let session = try await supervisor.takeSnapshot(
             of: machine, origin: .agentSession(mark), includingMemory: false)
 
-        _ = try await supervisor.undoAgentSession(of: "dev")
+        _ = try await supervisor.undoAgentSession(of: "dev", expecting: session.id)
 
         let saved = try #require(
             try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record).last)

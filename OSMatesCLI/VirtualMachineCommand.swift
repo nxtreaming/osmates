@@ -441,7 +441,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             discussion: """
                 A running machine is turned off without its guest shutting down, and starts again. Changes since the \
                 snapshot are lost, yours included, and so are writes to shared folders the guest had not finished; \
-                copies on this Mac and what the guest sent over its network stay as they are.
+                copies on this Mac and what the guest sent over its network stay as they are. When another session's \
+                snapshot became the way back after the command read it, nothing changes: run it again to be asked \
+                about that one.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -477,7 +479,7 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                     return
                 }
             }
-            let result = try await service.undoAgentSession(of: machine)
+            let result = try await service.undoAgentSession(of: machine, expecting: snapshot.id)
             print(
                 "\(result.status.name) is back at \(snapshot.name) and \(VirtualMachineToolbox.state(of: result.status))."
             )

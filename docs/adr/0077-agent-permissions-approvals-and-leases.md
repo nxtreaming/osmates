@@ -119,6 +119,23 @@
   `remote:<Mac id>:<client key>`, named `<client> on <Mac>`, with no longer durations than its kind; and a paired
   Mac lists and answers the person's questions in a sheet titled with this Mac's name, with a notification whose click
   opens `osmates://mac/<Mac id>/approval/<question id>` there, which only brings the question forward.
+  Point 10 is amended on 2026-11-06 (roadmap UI-17, part 2 of the UI overhaul): Undo Agent Session carries the session
+  snapshot the person confirmed, and `osmatesd` reverts only while it is still the machine's latest. When another
+  became the latest meanwhile, nothing is saved, reverted or ended, and the refusal `sessionSnapshotChanged` (wrong
+  input) names it; the library, the Snapshots window and the machine window ask again about that one, and
+  `osmates vm undo-session` sends the snapshot it read and exits with the refusal. The check and the revert hold the
+  machine: a lease start under way, with its session snapshot, ends before the check, and from the check to the undo's
+  end no other session's lease starts (`machineBeingReverted`), so the snapshot cannot change under the revert.
+  Evidence: `VirtualMachineSupervisorLeaseTests.undoRefusesASnapshotThatIsNoLongerTheLatest`,
+  `VirtualMachineSupervisorLeaseTests.noSessionStartsWhileAnUndoReverts`,
+  `VirtualMachineSupervisorLeaseTests.anUndoWaitsForASessionSnapshotUnderWay`,
+  `LibraryModelTests.undoAsksAgainWhenAnotherSessionSnapshotBecameTheLatest`,
+  `SnapshotsModelTests.aSessionSnapshotReplacedAfterTheQuestionIsAskedAboutAgain`,
+  `MachineWindowModelTests.undoAsksAgainWhenAnotherSessionSnapshotBecameTheLatest`,
+  `DaemonListenerAuditTests.anUndoCarriesTheConfirmedSnapshotAndItsRefusalCrosses`,
+  `DaemonRequestAuditTests.recordsTheConfirmedSnapshotAndOnlyTheSwitchesTurned`,
+  `MessageEnvelopeTests.roundTripsAnUndoARemoteChangeAndTheirRefusal`,
+  `ExplanationTextTests.aChangedSessionSnapshotNamesTheLatest`.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
@@ -355,7 +372,7 @@ user cannot already do.
     - Undo Agent Session, in the app, in the machine's window and with `osmates vm undo-session`, ends the session and
       reverts the machine to its latest session snapshot, stopping and starting it if it runs. It restores disks only:
       not memory, shared folders, copies on the Mac, or what the guest sent over its network. It asks first, without a
-      default button.
+      default button, and goes back only to the snapshot it asked about.
     - A machine started from a spec file has no snapshots, and no undo.
 11. **Never from an agent.** Starting a spec file, pausing a machine, setting a password, changing a machine's
     settings or shares, compacting a disk, reaching it with ssh, deleting a session's snapshot, reading or changing

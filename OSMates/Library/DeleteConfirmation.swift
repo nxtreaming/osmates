@@ -160,19 +160,18 @@ enum Confirmation {
     static func undoAgentSession(
         _ item: LibraryEntry, to snapshot: SnapshotRecord, info: MachineInfo?, in model: LibraryModel
     ) async {
-        let agent = snapshot.session?.clientName ?? String(localized: "the agent")
-        let time = snapshot.createdAt.formatted(date: .omitted, time: .shortened)
-        let saved = info.flatMap(SnapshotsModel.savedFirst(by:)).map { " " + SnapshotText.savedFirst($0) } ?? ""
-        guard
-            await ask(
+        await model.undoAgentSession(of: item, to: snapshot, info: info) { snapshot, info in
+            let agent = snapshot.session?.clientName ?? String(localized: "the agent")
+            let time = snapshot.createdAt.formatted(date: .omitted, time: .shortened)
+            let saved = info.flatMap(SnapshotsModel.savedFirst(by:)).map { " " + SnapshotText.savedFirst($0) } ?? ""
+            return await ask(
                 String(localized: "Undo \(agent)’s session on \(item.name)?"),
                 detail: String(
                     localized:
                         "\(item.name)’s disks return to \(time). Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
                 ) + saved,
                 action: String(localized: "Undo Session"), style: .withoutDefault)
-        else { return }
-        await model.undoAgentSession(of: item)
+        }
     }
 
     // Stopping a download loses nothing kept; stopping an installation loses the machine.

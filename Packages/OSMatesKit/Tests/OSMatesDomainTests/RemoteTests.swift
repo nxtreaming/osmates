@@ -120,4 +120,15 @@ struct RemoteTests {
         #expect(LocalListener.origins == ["http://127.0.0.1:7330", "http://localhost:7330"])
         #expect(!RemoteSettings().local && !RemoteSettings().servesAnything, "off until the person turns it on")
     }
+
+    // ADR-0150 point 6.
+    @Test func aChangeTurnsOnlyTheSwitchesItNames() throws {
+        let both = RemoteSettings(local: true, network: true)
+        #expect(RemoteSettingsChange(local: false).applied(to: both) == RemoteSettings(local: false, network: true))
+        #expect(RemoteSettingsChange(network: false).applied(to: both) == RemoteSettings(local: true, network: false))
+        #expect(RemoteSettingsChange().applied(to: both) == both)
+        #expect(RemoteSettingsChange(local: true, network: true).applied(to: RemoteSettings()) == both)
+        let encoded = try JSONEncoder().encode(RemoteSettingsChange(local: false))
+        #expect(String(decoding: encoded, as: UTF8.self) == #"{"local":false}"#)
+    }
 }

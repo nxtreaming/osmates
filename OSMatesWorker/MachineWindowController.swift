@@ -303,31 +303,39 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         run(failure: String(localized: "The agent's session did not end")) { try await $0.endAgentSession() }
     }
 
-    // The person chose it, so the alert has no destructive style; it has no default button either, so that Return
-    // does not undo by habit.
     @objc func undoAgentSession(_ sender: Any?) {
         Task { [weak self] in
             guard let self, let way = try? await model.sessionUndo(), machineWindow.attachedSheet == nil else { return }
-            let snapshot = way.snapshot
-            let holder = model.report.control?.holder ?? snapshot.session?.clientName ?? String(localized: "the agent")
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Undo \(holder)’s session on \(model.spec.name)?")
-            alert.informativeText = [
-                String(
-                    localized:
-                        "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
-                ),
-                way.savedFirst.map(MachineText.savedFirst),
-            ].compactMap(\.self).joined(separator: " ")
-            let undo = alert.addButton(withTitle: String(localized: "Undo Session"))
-            undo.keyEquivalent = ""
-            alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
-            show(activating: true)
+            do {
+                try await model.undoAgentSession(from: way) { await self.confirmUndo($0) }
+            } catch {
+                present(model.recoverable(title: String(localized: "The agent's session was not undone"), error))
+            }
+        }
+    }
+
+    // The person chose it, so the alert has no destructive style; it has no default button either, so that Return
+    // does not undo by habit.
+    private func confirmUndo(_ way: MachineWindowModel.SessionUndo) async -> Bool {
+        guard machineWindow.attachedSheet == nil else { return false }
+        let snapshot = way.snapshot
+        let holder = model.report.control?.holder ?? snapshot.session?.clientName ?? String(localized: "the agent")
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Undo \(holder)’s session on \(model.spec.name)?")
+        alert.informativeText = [
+            String(
+                localized:
+                    "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
+            ),
+            way.savedFirst.map(MachineText.savedFirst),
+        ].compactMap(\.self).joined(separator: " ")
+        let undo = alert.addButton(withTitle: String(localized: "Undo Session"))
+        undo.keyEquivalent = ""
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
+        show(activating: true)
+        return await withCheckedContinuation { continuation in
             alert.beginSheetModal(for: machineWindow) { response in
-                guard response == .alertFirstButtonReturn else { return }
-                self.run(failure: String(localized: "The agent's session was not undone")) {
-                    _ = try await $0.undoAgentSession()
-                }
+                continuation.resume(returning: response == .alertFirstButtonReturn)
             }
         }
     }

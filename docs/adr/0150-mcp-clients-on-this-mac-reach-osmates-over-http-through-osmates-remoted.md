@@ -34,6 +34,16 @@
   `Remote/devices.json` sits beside the settings and the tokens; a session's credential is a token or a paired Mac,
   and the 2-minute keep, the drain and the resume hold for both; NIOWebSocket, swift-certificates, swift-asn1,
   swift-crypto and BoringSSL join the helper alone; and the threat model gains other computers on the network.
+  Point 6 is amended on 2026-11-06 (roadmap UI-17, part 2 of the UI overhaul): a client sends only the switches it
+  turns, `RemoteSettingsChange`, which `osmatesd` applies to the settings it has, with the same ends of sessions and
+  wakes of the helper; a client that read the settings before another changed them turns back nothing of that
+  change. Evidence: `RemoteTests.aChangeTurnsOnlyTheSwitchesItNames`,
+  `RemoteSessionsTests` (`changesOfDifferentSwitchesAtOnceBothStay`,
+  `aStaleToggleOfOneSwitchLeavesTheOtherAsChangedElsewhere`), `RemoteSettingsModelTests`
+  (`twoPanesTurningDifferentSwitchesKeepBoth`, `aStaleToggleLeavesTheCommandLinesChange`),
+  `RemoteAuditTests.twoClientsChangesOfDifferentSwitchesBothStay`,
+  `DaemonRequestAuditTests.recordsTheConfirmedSnapshotAndOnlyTheSwitchesTurned`,
+  `MessageEnvelopeTests.roundTripsAnUndoARemoteChangeAndTheirRefusal`.
 - Date: 2026-11-04
 - Evidence: `RemoteTests` (`secretsAreOsmAnd52Base32CharactersOf256Bits`,
   `onlyTheDigestIsKeptAndItMatchesItsSecretAlone`, `aTokensClientIsThePersonsNameNeverTheClients`,
@@ -186,6 +196,7 @@
    running and when no running machine keeps the Mac awake, and follows `osmatesd` every 2 seconds while it is open.
    `osmates remote status`, `set local on|off`, `tokens`,
    `token create`, `token revoke` and `connections` do the same, with `--json` and schemas where they print data.
+   The pane's switch and `set` send only the switch they turn.
 
 7. **Tokens.** `osm_` and 52 characters of base32's lowercase alphabet, 256 random bits, shown once. `osmatesd` keeps
    its SHA-256 and compares digests in constant time. A token has a name of the person's, a profile (operator unless

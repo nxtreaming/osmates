@@ -825,8 +825,8 @@ struct Router: Sendable {
                 return (.done, nil)
             case .remoteStatus:
                 return (.remoteStatus(try await remoted().service.remoteStatus()), nil)
-            case .setRemoteSettings(let settings):
-                return (.remoteStatus(try await remoted().service.setRemoteSettings(settings)), nil)
+            case .changeRemoteSettings(let change):
+                return (.remoteStatus(try await remoted().service.changeRemoteSettings(change)), nil)
             case .remoteTokens:
                 return (.remoteTokens(try await remoted().service.remoteTokens()), nil)
             case .createRemoteToken(let request):
@@ -900,8 +900,8 @@ struct Router: Sendable {
                 return (.done, nil)
             case .personControl(let change, let machine):
                 return (.lease(try await service.control(change, of: machine)), nil)
-            case .undoAgentSession(let machine):
-                return (.reverted(try await service.undoAgentSession(of: machine)), nil)
+            case .undoAgentSession(let machine, let snapshot):
+                return (.reverted(try await service.undoAgentSession(of: machine, expecting: snapshot)), nil)
             case .approvals(let sequence, let wait):
                 return (.approvals(try await access.approvals(after: sequence, waiting: wait)), nil)
             case .answerApproval(let id, let answer):

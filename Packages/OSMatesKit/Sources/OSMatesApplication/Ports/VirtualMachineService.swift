@@ -117,8 +117,8 @@ public protocol VirtualMachineService: Sendable {
     // The person pauses, resumes or ends the agent's lease; nil once none is left.
     func control(_ change: PersonControl, of machine: String) async throws -> MachineLease?
     // Ends the agent's session on the machine and reverts it to the snapshot the session began with, after saving it
-    // as its policy says (ADR-0079).
-    func undoAgentSession(of machine: String) async throws -> RevertResult
+    // as its policy says (ADR-0079). A latest session snapshot other than `snapshot` is refused (ADR-0077 point 10).
+    func undoAgentSession(of machine: String, expecting snapshot: SnapshotRecord.ID) async throws -> RevertResult
 }
 
 public protocol JobService: Sendable {

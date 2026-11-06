@@ -117,6 +117,10 @@
   front of it: an open machine's window prefers its own links, so SwiftUI hands them to it and not to the library
   window, and it comes forward, a settings link's pane selected. Evidence: `AppLinkUITests`
   (`testALinkForAnOpenWindowBringsItToTheFront`, `testAPaneLinkForAnOpenSettingsWindowSelectsThePaneInFront`).
+  Points 2 and 4 are amended on 2026-11-06 (roadmap UI-17, part 2 of the UI overhaul), with point 10 of
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): Undo Agent Session checks that the snapshot the person
+  confirmed is still the latest session snapshot before it saves anything, and the Snapshots window's Undo Session…
+  asks again about the one that replaced it. Evidence: `SnapshotsModelTests` and the other tests of ADR-0077's note.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
@@ -244,7 +248,8 @@ What existed:
      the revert ends.
    - Undo Agent Session reverts the same way: it saves the machine first, and only then does ADR-0077 end the session,
      so that a save that fails leaves the session going and nothing reverted. The snapshot before it is named "Before
-     undoing <client> session", so that the undo can be taken back.
+     undoing <client> session", so that the undo can be taken back. Before any of it, a session snapshot that is no
+     longer the one the person confirmed is refused.
    - A memory snapshot brings back its CPUs, memory and display, so that memory meets the configuration it was saved
      with. A disk-only snapshot keeps today's. The disk size follows the snapshot's.
    - A machine the revert turned off starts again as its run had it: with its window or without, and from its disk

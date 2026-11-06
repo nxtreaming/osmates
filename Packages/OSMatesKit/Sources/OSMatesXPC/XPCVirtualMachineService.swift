@@ -326,8 +326,10 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
-    public func undoAgentSession(of machine: String) async throws -> RevertResult {
-        try await send(.undoAgentSession(machine: machine), "undoAgentSession") {
+    public func undoAgentSession(of machine: String, expecting snapshot: SnapshotRecord.ID) async throws
+        -> RevertResult
+    {
+        try await send(.undoAgentSession(machine: machine, expecting: snapshot), "undoAgentSession") {
             if case .reverted(let result) = $0 { result } else { nil }
         }
     }
@@ -458,8 +460,8 @@ extension XPCVirtualMachineService: RemoteService {
         try await send(.remoteStatus, "remoteStatus") { if case .remoteStatus(let status) = $0 { status } else { nil } }
     }
 
-    public func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus {
-        try await send(.setRemoteSettings(settings), "setRemoteSettings") {
+    public func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus {
+        try await send(.changeRemoteSettings(change), "changeRemoteSettings") {
             if case .remoteStatus(let status) = $0 { status } else { nil }
         }
     }

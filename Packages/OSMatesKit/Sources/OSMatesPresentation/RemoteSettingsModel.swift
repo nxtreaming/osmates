@@ -70,11 +70,11 @@ public final class RemoteSettingsModel {
         }
     }
 
+    // Each switch sends only itself, so that what the pane showed of the other never turns back a change made
+    // elsewhere meanwhile (ADR-0150 point 6).
     public func setLocal(_ on: Bool) async {
-        var settings = status?.settings ?? RemoteSettings()
-        settings.local = on
         do {
-            status = try await service.setRemoteSettings(settings)
+            status = try await service.changeRemoteSettings(RemoteSettingsChange(local: on))
             connections = try await service.remoteConnections()
         } catch {
             failure = Failure(action: .local, error: error)
@@ -83,10 +83,8 @@ public final class RemoteSettingsModel {
 
     // Off ends the paired Macs' sessions here; on listens on port 7331 for them alone.
     public func setNetwork(_ on: Bool) async {
-        var settings = status?.settings ?? RemoteSettings()
-        settings.network = on
         do {
-            status = try await service.setRemoteSettings(settings)
+            status = try await service.changeRemoteSettings(RemoteSettingsChange(network: on))
             connections = try await service.remoteConnections()
         } catch {
             failure = Failure(action: .network, error: error)

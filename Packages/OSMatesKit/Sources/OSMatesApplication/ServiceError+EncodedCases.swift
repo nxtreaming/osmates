@@ -33,6 +33,7 @@ extension ServiceError: EncodedCases {
         case exportRefused, controlRefusedForMicrophone, invalidEgressRule, noEgressLog, egressAllowlistNeedsSpec
         case networkNameTaken
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
+        case sessionSnapshotChanged
     }
 
     public var encodedCase: EncodedCase {
@@ -170,6 +171,7 @@ extension ServiceError: EncodedCases {
         case .discUnavailable: .discUnavailable
         case .discNotNow: .discNotNow
         case .noDiscDrive: .noDiscDrive
+        case .sessionSnapshotChanged: .sessionSnapshotChanged
         }
     }
 }

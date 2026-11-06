@@ -148,6 +148,24 @@ import Testing
         #expect(!trailHolds(created.secret))
     }
 
+    // ADR-0150 point 6.
+    @Test func twoClientsChangesOfDifferentSwitchesBothStay() async throws {
+        let router = router()
+        let app = Peer(role: .app, sessions: supervisor)
+        let person = Peer(role: .commandLine, sessions: supervisor)
+
+        _ = await send(.changeRemoteSettings(RemoteSettingsChange(network: true)), from: app, router: router)
+        let reply = await send(.changeRemoteSettings(RemoteSettingsChange(local: false)), from: person, router: router)
+
+        guard case .remoteStatus(let status) = reply else {
+            Issue.record("\(reply)")
+            return
+        }
+        #expect(status.settings == RemoteSettings(local: false, network: true))
+        #expect(recorder.calls.map(\.call.op) == ["changeRemoteSettings", "changeRemoteSettings"])
+        #expect(recorder.calls.map(\.call.detail) == [["network": true], ["local": false]])
+    }
+
     // ADR-0150 point 9: a restarted osmatesd records a holder it recovered with the era and address handed over.
     @Test func aRecoveredSessionsRecordCarriesTheHandedEraAndAddress() async throws {
         let router = router()

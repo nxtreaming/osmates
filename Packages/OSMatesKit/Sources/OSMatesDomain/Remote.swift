@@ -16,6 +16,21 @@ public struct RemoteSettings: Codable, Hashable, Sendable {
     public var servesAnything: Bool { local || network }
 }
 
+// nil leaves a switch as osmatesd has it, so a client's stale view never turns back another's change (ADR-0150).
+public struct RemoteSettingsChange: Codable, Hashable, Sendable {
+    public var local: Bool?
+    public var network: Bool?
+
+    public init(local: Bool? = nil, network: Bool? = nil) {
+        self.local = local
+        self.network = network
+    }
+
+    public func applied(to settings: RemoteSettings) -> RemoteSettings {
+        RemoteSettings(local: local ?? settings.local, network: network ?? settings.network)
+    }
+}
+
 // The Local listener: plain HTTP on loopback, IPv4 only until the egress work keeps guests off ::1 (ADR-0150 point 4).
 public enum LocalListener {
     public static let host = "127.0.0.1"

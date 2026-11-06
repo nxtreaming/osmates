@@ -2334,7 +2334,7 @@
               }
             ],
             "commandName": "undo-session",
-            "discussion": "A running machine is turned off without its guest shutting down, and starts again. Changes since the snapshot are lost, yours included, and so are writes to shared folders the guest had not finished; copies on this Mac and what the guest sent over its network stay as they are.",
+            "discussion": "A running machine is turned off without its guest shutting down, and starts again. Changes since the snapshot are lost, yours included, and so are writes to shared folders the guest had not finished; copies on this Mac and what the guest sent over its network stay as they are. When another session's snapshot became the way back after the command read it, nothing changes: run it again to be asked about that one.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

@@ -70,6 +70,7 @@ import Testing
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
+            "sessionSnapshotChanged",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
@@ -126,6 +127,18 @@ import Testing
         #expect(own.explanation.problem.description.contains("settings of its own, from a machine started from a spec"))
         #expect(own.explanation.suggestion?.contains("stop the machine that runs it") == true)
         #expect(own.explanation.code == "networkNameTaken" && own.explanation.kind == .wrongInput)
+    }
+
+    // ADR-0077 point 10: the confirmed snapshot is stale input, as an outdated frame is.
+    @Test func aChangedSessionSnapshotNamesTheLatest() {
+        let changed = ServiceError.sessionSnapshotChanged(machine: "dev", latest: "Before codex, 2026-11-06 10:41")
+        #expect(
+            changed.explanation.problem.description
+                == "Nothing was undone: dev's latest agent session snapshot is now “Before codex, 2026-11-06 10:41”, "
+                + "not the one you confirmed.")
+        #expect(
+            changed.explanation.suggestion == "Undo the session again to go back to “Before codex, 2026-11-06 10:41”.")
+        #expect(changed.explanation.code == "sessionSnapshotChanged" && changed.explanation.kind == .wrongInput)
     }
 
     @Test func actionsNeedingAMachineComeOnlyWithItsName() {

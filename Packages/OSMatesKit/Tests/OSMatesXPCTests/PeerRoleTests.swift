@@ -92,7 +92,7 @@ import Testing
             #expect(request.allowedCallers == [.worker], "\(request)")
         }
         #expect(DaemonRequest.personControl(.pause, machine: "dev").allowedCallers.contains(.worker))
-        #expect(DaemonRequest.undoAgentSession(machine: "dev").allowedCallers.contains(.worker))
+        #expect(DaemonRequest.undoAgentSession(machine: "dev", expecting: UUID()).allowedCallers.contains(.worker))
         #expect(!DaemonRequest.answerApproval(ApprovalID(), .deny).allowedCallers.contains(.worker))
 
         let reply = await send(.checkIn(VirtualMachineID(), worker: 7), from: peer(.commandLine))
@@ -386,7 +386,7 @@ import Testing
         }
         #expect(everything.count == DaemonRequestAuditTests.everything.count + 1 - helpers.count)
         let persons: [DaemonRequest] = [
-            .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
+            .remoteStatus, .changeRemoteSettings(RemoteSettingsChange(local: true)), .remoteTokens,
             .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
             .remoteDevices, .unpairDevice("Laptop"), .openPairingWindow, .pairingStatus(after: nil, wait: .zero),
             .typePairingCode("042917"), .closePairingWindow,

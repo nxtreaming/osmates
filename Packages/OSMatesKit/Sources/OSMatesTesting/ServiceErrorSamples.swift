@@ -225,6 +225,8 @@ public enum ServiceErrorSamples {
         case .settingNeedsStoppedMachine: [.settingNeedsStoppedMachine(machine)]
         case .ambiguousSnapshot: [.ambiguousSnapshot("daily", [UUID(), UUID()])]
         case .snapshotNameInUse: [.snapshotNameInUse("daily")]
+        case .sessionSnapshotChanged:
+            [.sessionSnapshotChanged(machine: machine, latest: "Before claude-code, 2026-11-06 10:41")]
         case .guestAgentSilent: [.guestAgentSilent(silence)]
         case .guestAgentStalled:
             [

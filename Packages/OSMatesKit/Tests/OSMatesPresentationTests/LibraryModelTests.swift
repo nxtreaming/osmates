@@ -1051,6 +1051,39 @@ extension LibraryModelTests {
         #expect(item(model, "desk")?.canTakeControl == true)
         running.cancel()
     }
+
+    func sessionSnapshot(of machine: MachineConfiguration, by client: String) async throws -> SnapshotRecord {
+        let mark = AgentSessionMark(
+            clientKey: client, clientName: client,
+            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
+        return try await supervisor.takeSnapshot(of: machine, origin: .agentSession(mark), includingMemory: false)
+    }
+
+    // claude-code's session snapshot is taken while the question about codex's is open (ADR-0077 point 10).
+    @Test(arguments: [true, false]) func undoAsksAgainWhenAnotherSessionSnapshotBecameTheLatest(confirms: Bool)
+        async throws
+    {
+        let desk = try await machine("desk")
+        let confirmed = try await sessionSnapshot(of: desk, by: "codex")
+        let model = makeModel()
+        let running = try await run(model)
+        defer { running.cancel() }
+        let entry = try #require(item(model, "desk"))
+        var asked: [(snapshot: SnapshotRecord, info: MachineInfo?)] = []
+
+        await model.undoAgentSession(of: entry, to: confirmed, info: await model.info(of: entry)) { snapshot, info in
+            asked.append((snapshot, info))
+            guard asked.count == 1 else { return confirms }
+            _ = try? await sessionSnapshot(of: desk, by: "claude-code")
+            return true
+        }
+
+        #expect(asked.map { $0.snapshot.session?.clientName } == ["codex", "claude-code"])
+        #expect(asked.last?.info?.sessionSnapshot?.id == asked.last?.snapshot.id)
+        #expect(model.failure == nil)
+        let reverts = await store.reverts.map(\.snapshot)
+        #expect(reverts == (confirms ? asked.suffix(1).map(\.snapshot.id) : []))
+    }
 }
 
 // A suspended machine's row says so and offers Resume, as Start; it can be deleted, not shut down (ADR-0064).

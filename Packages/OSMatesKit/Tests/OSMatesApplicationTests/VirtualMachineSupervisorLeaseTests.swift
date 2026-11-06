@@ -6,7 +6,19 @@ import Testing
 
 // Agents' leases and the snapshot each session starts with (ADR-0077 points 9 and 10).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorLeaseTests {
-    let world = AgentWorld()
+    // Launches pass `hold`'s check until a test closes it.
+    let hold: LaunchHold
+    let world: AgentWorld
+
+    init() {
+        let hold = LaunchHold()
+        self.hold = hold
+        world = AgentWorld(
+            gate: UpdateGate(check: {
+                await hold.pass()
+                return false
+            }))
+    }
 
     var supervisor: VirtualMachineSupervisor { world.supervisor }
 
@@ -77,7 +89,7 @@ import Testing
         let holder = holder()
         _ = try await supervisor.takeControl(of: machine.id, for: holder)
         if undoes {
-            _ = try await supervisor.undoAgentSession(of: "dev")
+            try await world.undoAgentSession(of: "dev")
         } else {
             _ = try await supervisor.control(.end, of: "dev")
         }
@@ -87,7 +99,7 @@ import Testing
         let snapshots = try await sessionSnapshots(machine)
         #expect(snapshots.map { $0.session?.isLive } == [false, true])
         #expect(snapshots.allSatisfy { $0.session?.session == holder.session })
-        _ = try await supervisor.undoAgentSession(of: "dev")
+        try await world.undoAgentSession(of: "dev")
         #expect(await world.store.reverts.last?.snapshot == snapshots.last?.id)
     }
 
@@ -209,7 +221,7 @@ import Testing
         let snapshot = try #require(try await sessionSnapshots(machine).first)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
 
-        _ = try await supervisor.undoAgentSession(of: "dev")
+        try await world.undoAgentSession(of: "dev")
 
         #expect(await world.store.reverts.last?.snapshot == snapshot.id)
         #expect(try await supervisor.info(of: "dev").control == nil)
@@ -228,9 +240,87 @@ import Testing
         #expect(latest.session?.session == second.session)
         _ = try await supervisor.createSnapshot(of: "dev", named: latest.id.uuidString, includingMemory: false)
 
-        _ = try await supervisor.undoAgentSession(of: "dev")
+        try await world.undoAgentSession(of: "dev")
 
         #expect(await world.store.reverts.last?.snapshot == latest.id)
+    }
+
+    // A second session's snapshot taken after the person confirmed the first's (ADR-0077 point 10).
+    @Test func undoRefusesASnapshotThatIsNoLongerTheLatest() async throws {
+        let machine = try await world.machine()
+        let first = holder(500)
+        _ = try await supervisor.takeControl(of: machine.id, for: first)
+        let confirmed = try #require(try await sessionSnapshots(machine).last)
+        try await supervisor.releaseControl(of: machine.id, by: first.session)
+        let second = holder(501)
+        _ = try await supervisor.takeControl(of: machine.id, for: second)
+        let latest = try #require(try await sessionSnapshots(machine).last)
+        #expect(latest.id != confirmed.id)
+
+        await #expect(throws: ServiceError.sessionSnapshotChanged(machine: "dev", latest: latest.name)) {
+            try await supervisor.undoAgentSession(of: "dev", expecting: confirmed.id)
+        }
+
+        #expect(await world.store.reverts.isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 2)
+        #expect(try await supervisor.info(of: "dev").control?.holder == second)
+        _ = try await supervisor.undoAgentSession(of: "dev", expecting: latest.id)
+        #expect(await world.store.reverts.last?.snapshot == latest.id)
+        #expect(try await supervisor.info(of: "dev").control == nil)
+    }
+
+    // The undo holds the machine from its check: a session that would start while it reverts is refused and takes no
+    // snapshot, so the undo goes back to the one the person confirmed.
+    @Test func noSessionStartsWhileAnUndoReverts() async throws {
+        let machine = try await world.machine()
+        try await world.run(machine, worker: 8)
+        let first = holder(500)
+        _ = try await supervisor.takeControl(of: machine.id, for: first)
+        let confirmed = try #require(try await sessionSnapshots(machine).last)
+        try await supervisor.releaseControl(of: machine.id, by: first.session)
+        await hold.close(atCheck: 1)
+        let undo = Task { try await supervisor.undoAgentSession(of: "dev", expecting: confirmed.id) }
+        try await eventually { await hold.waiting > 0 }
+
+        await #expect(throws: ServiceError.machineBeingReverted("dev")) {
+            try await supervisor.takeControl(of: machine.id, for: holder(501))
+        }
+
+        #expect(try await sessionSnapshots(machine).map(\.id) == [confirmed.id])
+        await hold.open()
+        try await eventually { world.control.powerOffCount == 1 }
+        world.launcher.exit(8)
+        _ = try await undo.value
+        #expect(await world.store.reverts.last?.snapshot == confirmed.id)
+        #expect(try await supervisor.info(of: "dev").control == nil)
+    }
+
+    // A session snapshot under way when the person confirms the undo is waited for, and then refuses it.
+    @Test func anUndoWaitsForASessionSnapshotUnderWay() async throws {
+        let machine = try await world.machine()
+        let first = holder(500)
+        _ = try await supervisor.takeControl(of: machine.id, for: first)
+        let confirmed = try #require(try await sessionSnapshots(machine).last)
+        try await supervisor.releaseControl(of: machine.id, by: first.session)
+        await world.store.holdStaging()
+        let second = holder(501)
+        let start = Task { try await supervisor.takeControl(of: machine.id, for: second) }
+        try await eventually { await world.store.heldStagingCount == 1 }
+        let lookups = await world.store.listings
+        let undo = Task { try await supervisor.undoAgentSession(of: "dev", expecting: confirmed.id) }
+        try await eventually { await world.store.listings > lookups }
+
+        await world.store.releaseStaging()
+
+        _ = try await start.value
+        let latest = try #require(try await sessionSnapshots(machine).last)
+        #expect(latest.session?.session == second.session)
+        await #expect(throws: ServiceError.sessionSnapshotChanged(machine: "dev", latest: latest.name)) {
+            try await undo.value
+        }
+        #expect(await world.store.reverts.isEmpty)
+        #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 2)
+        #expect(try await supervisor.info(of: "dev").control?.holder == second)
     }
 
     // The machine is saved before the session ends, so a save that fails leaves the session and the disks as they were
@@ -242,7 +332,7 @@ import Testing
         _ = try await supervisor.takeControl(of: machine.id, for: holder)
         world.control.snapshotRefusal = .snapshotFailed("the guest did not flush")
 
-        await #expect(throws: ServiceError.self) { _ = try await supervisor.undoAgentSession(of: "dev") }
+        await #expect(throws: ServiceError.self) { try await world.undoAgentSession(of: "dev") }
 
         #expect(await world.store.reverts.isEmpty)
         #expect(try await supervisor.info(of: "dev").control?.holder == holder)
@@ -256,7 +346,7 @@ import Testing
         _ = try await supervisor.takeControl(of: machine.id, for: holder())
         let snapshot = try #require(try await sessionSnapshots(machine).first)
 
-        let undo = Task { try await supervisor.undoAgentSession(of: "dev") }
+        let undo = Task { try await world.undoAgentSession(of: "dev") }
         try await eventually { world.control.powerOffCount == 1 }
         world.launcher.exit(8)
 
@@ -274,7 +364,7 @@ import Testing
         _ = try await gate.createSnapshot(of: "dev", named: "mine", includingMemory: false)
 
         if undoes {
-            _ = try await supervisor.undoAgentSession(of: "dev")
+            try await world.undoAgentSession(of: "dev")
         } else {
             _ = try await supervisor.control(.end, of: "dev")
         }

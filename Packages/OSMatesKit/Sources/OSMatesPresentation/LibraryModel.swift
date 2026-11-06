@@ -896,14 +896,30 @@ public final class LibraryModel {
         }
     }
 
-    // Ends the agent's session and returns the machine's disks to the snapshot it began with.
-    public func undoAgentSession(of item: LibraryEntry) async {
-        do {
-            _ = try await service.undoAgentSession(of: item.id.description)
-            try await reloadListing()
-            refreshSelectedInfo()
-        } catch {
-            fail(.undoAgentSession, item, error)
+    // A refusal for a newer session snapshot asks the person again, about that one (ADR-0077 point 10).
+    public func undoAgentSession(
+        of item: LibraryEntry, to snapshot: SnapshotRecord, info: MachineInfo?,
+        confirming confirm: (SnapshotRecord, MachineInfo?) async -> Bool
+    ) async {
+        var (snapshot, info) = (snapshot, info)
+        while await confirm(snapshot, info) {
+            do {
+                _ = try await service.undoAgentSession(of: item.id.description, expecting: snapshot.id)
+                try await reloadListing()
+                refreshSelectedInfo()
+                return
+            } catch let error as ServiceError where error.encodedCase == .sessionSnapshotChanged {
+                refreshSelectedInfo()
+                guard let latest = await self.info(of: item), let next = latest.sessionSnapshot, next.id != snapshot.id
+                else {
+                    fail(.undoAgentSession, item, error)
+                    return
+                }
+                (snapshot, info) = (next, latest)
+            } catch {
+                fail(.undoAgentSession, item, error)
+                return
+            }
         }
     }
 

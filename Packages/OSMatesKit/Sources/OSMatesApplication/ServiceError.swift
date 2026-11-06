@@ -137,6 +137,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // Several snapshots have the name; their identifiers tell them apart.
     case ambiguousSnapshot(String, [UUID])
     case snapshotNameInUse(String)
+    // The session snapshot the person confirmed is no longer the latest, which is named (ADR-0077 point 10).
+    case sessionSnapshotChanged(machine: String, latest: String)
     // Nothing was sent into an agent that does not answer, or its answer did not come; a follower asks again
     // (ADR-0071).
     case guestAgentSilent(GuestSilence)
@@ -821,6 +823,11 @@ extension ServiceError: CustomStringConvertible {
                     + ids.map(\.uuidString).joined(separator: ", ") + ".")
         case .snapshotNameInUse(let name):
             Self.said("A snapshot of this machine is named \"\(name)\" already.")
+        case .sessionSnapshotChanged(let machine, let latest):
+            Explanation(
+                problem: "Nothing was undone: \(machine)'s latest agent session snapshot is now “\(latest)”, not the "
+                    + "one you confirmed.",
+                suggestion: "Undo the session again to go back to “\(latest)”.", kind: .wrongInput)
         case .workspaceRefused(let reason):
             Self.said(HostText(guest: reason))
         case .noWorkspace(let name):

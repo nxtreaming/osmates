@@ -268,13 +268,28 @@ public final class MachineWindowModel {
     }
 
     // The snapshot Undo Agent Session returns to, and what the revert saves first, for its question (ADR-0079).
-    public func sessionUndo() async throws -> (snapshot: SnapshotRecord, savedFirst: SavedBeforeRevert?)? {
-        let info = try await service.info(of: spec.id.description)
-        return info.sessionSnapshot.map { ($0, SnapshotsModel.savedFirst(by: info)) }
+    public struct SessionUndo: Sendable {
+        public var snapshot: SnapshotRecord
+        public var savedFirst: SavedBeforeRevert?
     }
 
-    public func undoAgentSession() async throws -> RevertResult {
-        try await service.undoAgentSession(of: spec.id.description)
+    public func sessionUndo() async throws -> SessionUndo? {
+        let info = try await service.info(of: spec.id.description)
+        return info.sessionSnapshot.map { SessionUndo(snapshot: $0, savedFirst: SnapshotsModel.savedFirst(by: info)) }
+    }
+
+    // A refusal for a newer session snapshot asks the person again, about that one (ADR-0077 point 10).
+    public func undoAgentSession(from way: SessionUndo, confirming confirm: (SessionUndo) async -> Bool) async throws {
+        var way = way
+        while await confirm(way) {
+            do {
+                _ = try await service.undoAgentSession(of: spec.id.description, expecting: way.snapshot.id)
+                return
+            } catch let error as ServiceError where error.encodedCase == .sessionSnapshotChanged {
+                guard let next = try await sessionUndo(), next.snapshot.id != way.snapshot.id else { throw error }
+                way = next
+            }
+        }
     }
 
     public var isPausedByPerson: Bool {

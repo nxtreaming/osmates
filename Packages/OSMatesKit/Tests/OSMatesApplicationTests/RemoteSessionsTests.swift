@@ -136,10 +136,42 @@ import Testing
         world.clock.advance(minutes: 24 * 60)
         await #expect(throws: ServiceError.remoteTokenRefused) { try await remote.open(hello(made.secret)) }
 
-        _ = try await remote.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
         let fresh = try await remote.createRemoteToken(RemoteTokenRequest(name: "fresh"))
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
             try await remote.open(hello(fresh.secret))
+        }
+    }
+
+    // ADR-0150 point 6.
+    @Test func changesOfDifferentSwitchesAtOnceBothStay() async throws {
+        let store = FakeRemoteStore()
+        let remote = remote(store: store)
+
+        async let local = remote.changeRemoteSettings(RemoteSettingsChange(local: true))
+        async let network = remote.changeRemoteSettings(RemoteSettingsChange(network: true))
+        _ = try await (local, network)
+
+        #expect(try await remote.remoteStatus().settings == RemoteSettings(local: true, network: true))
+        #expect(store.settings == RemoteSettings(local: true, network: true))
+    }
+
+    // The command line turns Local off after the app read both on; the app then turns This Network off (ADR-0150).
+    @Test func aStaleToggleOfOneSwitchLeavesTheOtherAsChangedElsewhere() async throws {
+        let store = FakeRemoteStore(settings: RemoteSettings(local: true, network: true))
+        let remote = remote(store: store)
+        let made = try await remote.createRemoteToken(RemoteTokenRequest(name: "ci"))
+        let (session, _, _) = try await remote.open(hello(made.secret))
+        let seen = try await remote.remoteStatus().settings
+
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(network: !seen.network))
+
+        #expect(try await remote.remoteStatus().settings == RemoteSettings())
+        #expect(store.settings == RemoteSettings())
+        #expect(await world.access.session(session.id) == nil)
+        await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
+            try await remote.open(hello(made.secret))
         }
     }
 
@@ -161,7 +193,7 @@ import Testing
         let next = try await remote.createRemoteToken(RemoteTokenRequest(name: "next"))
         let (later, _, _) = try await remote.open(hello(next.secret))
         _ = try await world.supervisor.takeControl(of: machine.id, for: LeaseHolder(later), takingSnapshot: false)
-        _ = try await remote.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
         #expect(try await world.supervisor.info(of: "dev").control == nil)
         #expect(await world.access.session(later.id) == nil)
     }
@@ -304,7 +336,7 @@ import Testing
         #expect(!state.settings.local)
 
         let waiting = Task { try await remote.helperState(after: state.sequence, waiting: .seconds(20)) }
-        let status = try await remote.setRemoteSettings(RemoteSettings(local: true))
+        let status = try await remote.changeRemoteSettings(RemoteSettingsChange(local: true))
         #expect(status.settings.local && status.url == "http://127.0.0.1:7330/mcp")
         #expect(launcher.wakes == 1)
         let changed = try await waiting.value
@@ -354,7 +386,7 @@ import Testing
         try await check(lasting.secret)
         try await remote.revokeRemoteToken("cd")
         await #expect(throws: ServiceError.remoteTokenRefused) { try await check(lasting.secret) }
-        _ = try await remote.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
             try await check(expiring.secret)
         }
@@ -375,7 +407,7 @@ import Testing
         world.permissions.holdSaves()
         let switchedOff = Task { try await remote.open(hello(next.secret)) }
         try await eventually { world.permissions.savesWaiting == 1 }
-        _ = try await remote.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(local: false))
         world.permissions.releaseSaves()
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) {
             try await switchedOff.value
@@ -431,7 +463,7 @@ import Testing
         #expect(resumed.id == session.id)
         #expect(try await after.remoteConnections().map(\.attached) == [true])
         #expect(try await after.remoteStatus().connections == 1)
-        _ = try await after.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await after.changeRemoteSettings(RemoteSettingsChange(local: false))
         #expect(ended.value == [session.id])
         #expect(try await after.remoteConnections().isEmpty)
         #expect(await access.session(session.id) == nil)
@@ -542,13 +574,13 @@ import Testing
                 mcpSession: "abc",
                 handoff: Data("{}".utf8))
         ])
-        _ = try await after.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await after.changeRemoteSettings(RemoteSettingsChange(local: false))
         world.permissions.releaseSaves()
         await #expect(throws: ServiceError.remoteUnavailable("Local is off on this Mac")) { try await back.value }
         #expect(ended.value == [session.id])
         #expect(try await world.supervisor.info(of: "dev").control == nil)
 
-        _ = try await after.setRemoteSettings(RemoteSettings(local: true))
+        _ = try await after.changeRemoteSettings(RemoteSettingsChange(local: true))
         await after.keep(info.id, clientKey: session.client.key)
         let (_, _, attachment) = try await after.open(hello(made.secret, era: .legacy, resuming: info.id))
         await after.attachmentEnded(attachment)

@@ -639,6 +639,7 @@
     "rosettaNeededBySavedMemory",
     "rosettaNotOnThisMachine",
     "serviceUnreachable",
+    "sessionSnapshotChanged",
     "settingNeedsStoppedMachine",
     "settingOutOfRange",
     "shareUnavailable",

@@ -213,7 +213,7 @@ import Testing
             RemoteAgentHello(
                 credential: .token(RemoteTokenDigest(of: token.secret)), era: .modern, address: "127.0.0.1:1"))
         let (device, _, _) = try await remote.open(Self.hello())
-        _ = try await remote.setRemoteSettings(RemoteSettings(local: true, network: false))
+        _ = try await remote.changeRemoteSettings(RemoteSettingsChange(network: false))
         try await eventually { await world.access.session(device.id) == nil }
         #expect(await world.access.session(http.id) != nil)
         let state = try await remote.helperState(after: nil, waiting: .zero)
@@ -540,7 +540,7 @@ import Testing
         await #expect(throws: ServiceError.self) { try await unanswered.machineNetworksChanged() }
         #expect(ContinuousClock.now - started < .seconds(5), "it holds a start 100 ms")
 
-        _ = try await unanswered.setRemoteSettings(RemoteSettings(network: false))
+        _ = try await unanswered.changeRemoteSettings(RemoteSettingsChange(network: false))
         try await unanswered.machineNetworksChanged()
     }
 

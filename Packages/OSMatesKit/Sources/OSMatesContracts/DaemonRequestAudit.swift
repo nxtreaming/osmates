@@ -22,7 +22,7 @@ extension DaemonRequest {
             .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
-            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
+            .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey:
             .change
@@ -106,7 +106,7 @@ extension DaemonRequest {
             .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _),
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
-            .personControl(_, let name), .undoAgentSession(let name):
+            .personControl(_, let name), .undoAgentSession(let name, _):
             AuditMachine(name: name)
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
@@ -122,7 +122,7 @@ extension DaemonRequest {
             .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog,
             .notices, .handleNotice, .setMachineBackups, .startAtLogin, .setClientProfile, .remoteHello,
             .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus,
-            .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections,
+            .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken, .remoteConnections,
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
             .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
@@ -186,8 +186,12 @@ extension DaemonRequest {
             ]
         case .setClientProfile(let request):
             ["client": AuditValue(request.client), "profile": AuditValue(request.profile.rawValue)]
-        case .setRemoteSettings(let settings):
-            ["local": AuditValue(settings.local), "network": AuditValue(settings.network)]
+        case .changeRemoteSettings(let change):
+            Dictionary(
+                uniqueKeysWithValues: [
+                    change.local.map { ("local", AuditValue($0)) }, change.network.map { ("network", AuditValue($0)) },
+                ].compactMap(\.self))
+        case .undoAgentSession(_, let snapshot): ["snapshot": AuditValue(snapshot.uuidString)]
         // Never a code or a nonce: the reply names the Mac that paired (ADR-0151 point 11).
         case .unpairDevice(let name): ["mac": AuditValue(name)]
         case .forgetPairedMac(let fingerprint): ["fingerprint": AuditValue(fingerprint.hex)]
@@ -209,7 +213,7 @@ extension DaemonRequest {
             .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
             .openAgentSession,
-            .machineAccess, .releaseControl, .undoAgentSession, .approvals, .waitForApproval, .permissions,
+            .machineAccess, .releaseControl, .approvals, .waitForApproval, .permissions,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
             .handleNotice, .startAtLogin, .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken,

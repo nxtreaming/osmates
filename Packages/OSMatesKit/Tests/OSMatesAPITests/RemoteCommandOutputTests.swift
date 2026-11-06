@@ -38,7 +38,7 @@ import Testing
         try Self.check(try await remote.remoteStatus(), "status")
         try Self.check(try await remote.remoteTokens(), "tokens")
         try Self.check(try await remote.remoteConnections(), "connections")
-        try Self.check(try await remote.setRemoteSettings(RemoteSettings(local: true)), "set")
+        try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(local: true)), "set")
 
         let ci = try await remote.createRemoteToken(RemoteTokenRequest(name: "ci", profile: .readOnly, days: 30))
         let mine = try await remote.createRemoteToken(RemoteTokenRequest(name: "my “script” ✓"))
@@ -59,7 +59,7 @@ import Testing
         #expect(tokens.count == 2 && tokens.allSatisfy { $0.lastUsedAt != nil })
         try Self.check(tokens, "tokens")
         try Self.check(try await remote.remoteStatus(), "status")
-        try Self.check(try await remote.setRemoteSettings(RemoteSettings(local: false)), "set")
+        try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(local: false)), "set")
     }
 
     // A paired Mac's session and the Macs either side keeps (ADR-0151).
@@ -106,7 +106,7 @@ import Testing
         #expect(renewal.dropped.count == 2)
         try Self.check(renewal, "key/new")
         try Self.check(renewal.status, "key/allow")
-        try Self.check(try await remote.setRemoteSettings(RemoteSettings(network: false)), "set")
+        try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(network: false)), "set")
     }
 
     static func access() -> AgentAccess {

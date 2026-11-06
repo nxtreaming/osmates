@@ -194,13 +194,11 @@ struct SnapshotBrowser: View {
 
     // Without a default button, as everywhere Undo Agent Session asks (ADR-0077 point 10).
     private func confirmUndo() async {
-        guard let target = model.undoTarget, let plan = model.revertPlan(for: target, undoing: true) else { return }
-        guard
+        await model.undoAgentSession { plan in
             await Confirmation.ask(
                 SnapshotText.revertTitle(plan), detail: SnapshotText.revertMessage(plan),
                 action: String(localized: "Undo Session"), style: .withoutDefault, on: NSApp.keyWindow)
-        else { return }
-        await model.undoAgentSession()
+        }
     }
 
     private func confirmDelete(_ details: SnapshotDetails) async {

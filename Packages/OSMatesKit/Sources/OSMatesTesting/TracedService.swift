@@ -220,7 +220,9 @@ public final class TracedService: VirtualMachineService {
     public func control(_ change: PersonControl, of machine: String) async throws -> MachineLease? {
         try await current("control").control(change, of: machine)
     }
-    public func undoAgentSession(of machine: String) async throws -> RevertResult {
-        try await current("undoAgentSession").undoAgentSession(of: machine)
+    public func undoAgentSession(of machine: String, expecting snapshot: SnapshotRecord.ID) async throws
+        -> RevertResult
+    {
+        try await current("undoAgentSession").undoAgentSession(of: machine, expecting: snapshot)
     }
 }
