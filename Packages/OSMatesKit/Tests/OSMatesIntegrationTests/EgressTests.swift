@@ -55,6 +55,15 @@ extension IntegrationTests {
                 .exitCode
         }
 
+        // What the filter, the machine and its run said, for a check that failed.
+        func evidence(of machine: String, _ environment: IntegrationEnvironment) -> String {
+            let read = { (arguments: [String]) in
+                ((try? IntegrationEnvironment.run(environment.cli, arguments)) ?? "-").suffix(1500)
+            }
+            return "egress log: \(read(["vm", "logs", machine, "--source", "egress"]))\nevents: "
+                + "\(read(["vm", "events", machine]))\ninfo: \(read(["vm", "info", machine]))"
+        }
+
         // The guest's carrier on its one interface, read through its agent, which needs no network.
         func carrier(of machine: String, _ environment: IntegrationEnvironment) throws -> String {
             try environment.guestOutput(
@@ -65,8 +74,9 @@ extension IntegrationTests {
             try environment.guestOutput(machine, "/bin/sh", "-c", "ip route | awk '/default/ {print $3}'")
         }
 
-        func macULA(of machine: String, _ environment: IntegrationEnvironment) throws -> String {
-            try environment.guestOutput(machine, "python3", "-c", Self.macULAScript)
+        // Read on the Mac: macOS gives the bridge a ULA of its own, which no rule of the prefix tells.
+        func macULA(of machine: String, _ environment: IntegrationEnvironment) async throws -> String {
+            try await MacServices.ula(ofBridgeHolding: try gateway(of: machine, environment))
         }
 
         // A query with EDNS for a name the policy refuses: NXDOMAIN with EDE 15 and no SOA, answered by the filter.
@@ -120,7 +130,14 @@ extension IntegrationTests {
             #expect(try curl("https://example.org", in: name, environment) == 6)
             let answer = try environment.guestOutput(name, "python3", "-c", Self.refusedQuery)
             #expect(answer == "3 0 True", "NXDOMAIN, no SOA, EDE 15: \(answer)")
-            #expect(try curl("https://1.1.1.1", in: name, environment) == 0, "through the range rule")
+            let range = try curl("https://1.1.1.1", in: name, environment)
+            if range != 0 {
+                // Which side ended the handshake: curl's account of it beside the filter's lines.
+                let verbose = try environment.exec(
+                    name, ["curl", "-v", "-o", "/dev/null", "--max-time", "10", "https://1.1.1.1"])
+                print("SF-05 range: \(String(decoding: verbose.standardError, as: UTF8.self).suffix(3000))")
+            }
+            #expect(range == 0, "through the range rule: \(evidence(of: name, environment))")
             let started = ContinuousClock.now
             #expect(try curl("https://1.0.0.1", in: name, environment) != 0)
             #expect(ContinuousClock.now - started < .seconds(2), "refused fast")
@@ -142,7 +159,7 @@ extension IntegrationTests {
             #expect(pipelined.hasPrefix("reset"), "a second Host on one connection: \(pipelined)")
 
             // The Mac's ULA over IPv6 through a host rule; the Internet over a manual IPv6 route is refused.
-            let ula = try macULA(of: name, environment)
+            let ula = try await macULA(of: name, environment)
             #expect(try curl("http://[\(ula)]:\(server.port)/", in: name, environment, ["-g"]) == 0, "\(ula)")
             let interface = try environment.guestOutput(
                 name, "/bin/sh", "-c", "ip route | awk '/default/ {print $5}'")
@@ -171,9 +188,9 @@ extension IntegrationTests {
             _ = try environment.guestOutput(
                 name, "ip", "neigh", "replace", gateway, "lladdr", "02:00:00:00:00:01", "nud", "permanent", "dev",
                 interface)
-            #expect(try curl("https://example.com", in: name, environment) != 0)
+            #expect(try curl("https://example.com", in: name, environment, ["-4"]) != 0)
             _ = try environment.guestOutput(name, "ip", "neigh", "del", gateway, "dev", interface)
-            #expect(try curl("https://example.com", in: name, environment) == 0)
+            #expect(try curl("https://example.com", in: name, environment, ["-4"]) == 0)
             #expect(try environment.run(environment.cli, "vm", "logs", name, "--source", "egress").contains("link"))
         }
 
@@ -247,7 +264,9 @@ extension IntegrationTests {
             let pid = try environment.guestOutput(
                 name, "/bin/sh", "-c", "nohup curl -s -o /dev/null \(url) >/dev/null 2>&1 & echo $!")
             try await Task.sleep(for: .seconds(3))
-            #expect(try environment.exec(name, ["kill", "-0", pid]).exitCode == 0, "the download runs")
+            #expect(
+                try environment.exec(name, ["kill", "-0", pid]).exitCode == 0,
+                "the download runs: \(evidence(of: name, environment))")
             let mark = try environment.lastEvent(of: name)
             #expect(try egress(name, in: environment, "--mode", "blocked").applied == .live)
             #expect(
@@ -320,7 +339,7 @@ extension IntegrationTests {
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
                     try curl("http://\(gateway):\(server.port)/", in: name, environment) == 0
-                }, "the Mac within 10 s of the resume")
+                }, "the Mac within 10 s of the resume: \(evidence(of: name, environment))")
         }
 
         // Memory a direct run saved while blocked took its network off reverts under Open with a new attachment:
@@ -362,12 +381,13 @@ extension IntegrationTests {
             #expect(try egress(name, in: environment, "--mode", "open").run == .filtered)
             try environment.run(environment.cli, "snapshot", "revert", name, "warm")
             let status = try egress(name, in: environment)
-            #expect(status.run == .filtered && status.policy.mode == .open, "\(status)")
+            #expect(
+                status.run == .filtered && status.policy.mode == .open, "\(status) \(evidence(of: name, environment))")
             let gateway = try gateway(of: name, environment)
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
                     try curl("http://\(gateway):\(server.port)/", in: name, environment) == 0
-                })
+                }, "\(evidence(of: name, environment))")
         }
 
         // 1 GiB each way between ByteServer and the guest, direct and filtered with a `host` rule in turn, three times
@@ -487,21 +507,24 @@ extension IntegrationTests.Egress {
         }
         """
 
-    // The Mac's address in the network's IPv6 prefix, the first of the guest's ULA's /64.
-    static let macULAScript =
-        "import ipaddress, subprocess; a = subprocess.run(['ip', '-6', '-o', 'addr', 'show', 'scope', 'global'], "
-        + "capture_output=True, text=True).stdout.split(); u = [x for x in a if x.startswith('fd')][0]; "
-        + "print(ipaddress.ip_interface(u).network.network_address + 1)"
-
     // The probe's lines between its markers, without the console's escape sequences.
     static func report(of spec: VirtualMachineSpec, in environment: IntegrationEnvironment) -> String {
         let console = IntegrationTests.HypervisorEngine.text(of: environment.console(of: spec))
         return console.split(separator: "EGRESSPROBE-BEGIN").last.map(String.init) ?? ""
     }
 
-    // What the probe printed after `<label>=` last.
+    // getty's login prompt on ttyAMA0 can sit in front of a probe's line.
+    static func values(_ label: String, in report: String) -> [String] {
+        let key = "\(label)="
+        return report.split(separator: "\n").compactMap { line in
+            line.ranges(of: key).last { range in
+                range.lowerBound == line.startIndex || line[line.index(before: range.lowerBound)].isWhitespace
+            }.map { String(line[$0.upperBound...]) }
+        }
+    }
+
     static func value(_ label: String, in report: String) -> String? {
-        report.split(separator: "\n").last { $0.hasPrefix("\(label)=") }.map { String($0.dropFirst(label.count + 1)) }
+        values(label, in: report).last
     }
 
     // A `timed` line's exit status and milliseconds.
@@ -522,13 +545,16 @@ extension IntegrationTests.Egress {
         }
     }
 
-    // The checks of allowsOnlyListedDestinations, and WE-05's 3 Gbit/s from the Mac under the allowlist.
+    // The Mac's ULA is read once the probe names its gateway, and handed over in a share.
     @Test(.timeLimit(.minutes(15))) func allowsOnlyListedDestinationsOnTheEngine() async throws {
         let environment = try #require(environment)
         let server = try ByteServer(size: 512 << 20)
         defer { server.stop() }
         let server6 = try ByteServer(size: 1 << 20, ipv6: true)
         defer { server6.stop() }
+        let signal = environment.workDirectory.appending(path: "egress-ula-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: signal, withIntermediateDirectories: true)
+        defer { remove([signal]) }
         let policy = EgressPolicy(
             mode: .allowlist,
             rules: try [
@@ -537,6 +563,9 @@ extension IntegrationTests.Egress {
             ].map { try EgressRule($0) })
         let probe = """
             {
+            modprobe virtiofs
+            mkdir -p /mnt/shares
+            mount -t virtiofs osmates /mnt/shares
             \(Self.probePrelude)
             cat > /tmp/refused.py <<'PY'
             \(Self.refusedQuery)
@@ -546,17 +575,22 @@ extension IntegrationTests.Egress {
             PY
             for second in $(seq 1 30); do ip -6 -o addr show scope global | grep -q ' fd' && break; sleep 1; done
             echo EGRESSPROBE-BEGIN
+            echo "gateway=$gateway"
             timed allowed curl -sS -o /dev/null --max-time 10 https://example.com
             timed refused curl -sS -o /dev/null --max-time 10 https://example.org
             echo "edns=$(python3 /tmp/refused.py)"
             timed range curl -sS -o /dev/null --max-time 10 https://1.1.1.1
+            if [ "$status" -ne 0 ]; then
+              curl -v -o /dev/null --max-time 10 https://1.1.1.1 2>&1 | tail -40 | sed 's/^/range-verbose: /'
+            fi
             timed outside curl -sS -o /dev/null --max-time 10 https://1.0.0.1
             echo "rebound=$(getent ahostsv4 \(Self.rebindingName) | awk '{ print $1; exit }')"
             timed rebinding curl -sS -o /dev/null --max-time 10 http://\(Self.rebindingName)/
             address=$(getent ahostsv4 example.com | awk '{ print $1; exit }')
             timed servername curl -sS -o /dev/null --max-time 10 --resolve example.org:443:$address https://example.org
             echo "second=$(python3 /tmp/second.py)"
-            ula=$(python3 -c "\(Self.macULAScript)")
+            until [ -f /mnt/shares/signal/ula ]; do sleep 0.2; done
+            ula=$(cat /mnt/shares/signal/ula)
             echo "ula=$ula"
             timed mac curl -g -sS -o /dev/null --max-time 10 http://[$ula]:\(server6.port)/
             ip -6 route replace default via $ula dev $interface
@@ -569,10 +603,17 @@ extension IntegrationTests.Egress {
             """
         let (spec, files) = try await environment.startEngineLinux(
             named: "egress-engine", running: probe, network: .nat(macAddress: .randomLocallyAdministered()),
-            egress: policy)
+            shares: [SharedFolder(name: "signal", folder: signal)], egress: policy)
         defer { remove(files) }
         defer { environment.stop(spec) }
 
+        #expect(
+            try await environment.eventually(timeout: .seconds(420)) {
+                Self.value("gateway", in: Self.report(of: spec, in: environment)) != nil
+            }, "\(Self.report(of: spec, in: environment).suffix(2000))")
+        let gateway = try #require(Self.value("gateway", in: Self.report(of: spec, in: environment)))
+        let ula = try await MacServices.ula(ofBridgeHolding: gateway.trimmingCharacters(in: .whitespaces))
+        try Data(ula.utf8).write(to: signal.appending(path: "ula"), options: .atomic)
         #expect(try await finished(spec, in: environment), "\(Self.report(of: spec, in: environment).suffix(2000))")
         let report = Self.report(of: spec, in: environment)
         #expect(Self.timed("allowed", in: report)?.status == 0, "\(report)")
@@ -589,9 +630,7 @@ extension IntegrationTests.Egress {
         #expect(Self.timed("mac", in: report)?.status == 0, "the Mac's ULA through a host rule: \(report)")
         let route = try #require(Self.timed("route", in: report), "\(report)")
         #expect(route.status != 0 && route.milliseconds < 2000, "refused over the manual route: \(report)")
-        let downloads = report.split(separator: "\n").filter { $0.hasPrefix("download=") }.map {
-            $0.dropFirst("download=".count).split(separator: " ").compactMap { Int($0) }
-        }
+        let downloads = Self.values("download", in: report).map { $0.split(separator: " ").compactMap { Int($0) } }
         #expect(downloads.count == 3 && downloads.allSatisfy { $0.first == server.size }, "\(report)")
         let fastest = downloads.compactMap(\.last).max() ?? 0
         print("SF-05 engine: \(fastest * 8 / 1_000_000) Mbit/s from the Mac under an allowlist")
@@ -606,17 +645,20 @@ extension IntegrationTests.Egress {
     }
 
     // On a shared network, where neighbors are: a frame to any MAC but the Mac's is dropped, and logged as `link`.
+    // Only the IPv4 neighbour is spoofed, so curl stays on IPv4.
     @Test(.timeLimit(.minutes(15))) func dropsFramesToAnotherMACOnTheEngine() async throws {
         let environment = try #require(environment)
         let probe = """
             {
             \(Self.probePrelude)
             echo EGRESSPROBE-BEGIN
-            timed before curl -sS -o /dev/null --max-time 10 https://example.com
+            echo "route6=$(ip -6 route show default | head -1)"
+            timed before curl -4 -sS -o /dev/null --max-time 10 https://example.com
             ip neigh replace $gateway lladdr 02:00:00:00:00:01 nud permanent dev $interface
-            timed spoofed curl -sS -o /dev/null --max-time 10 https://example.com
+            echo "neighbour=$(ip neigh show $gateway dev $interface)"
+            timed spoofed curl -4 -sS -o /dev/null --max-time 10 https://example.com
             ip neigh del $gateway dev $interface
-            timed after curl -sS -o /dev/null --max-time 10 https://example.com
+            timed after curl -4 -sS -o /dev/null --max-time 10 https://example.com
             echo EGRESSPROBE-END
             } 2>&1 | while IFS= read -r line; do printf '%s\\n' "$line" > /dev/ttyAMA0; done
             """
@@ -644,8 +686,8 @@ extension IntegrationTests.Egress {
         let environment = try #require(environment)
         let server = try ByteServer(size: 1 << 36)
         defer { server.stop() }
-        let signal = environment.workDirectory.appending(
-            path: "egress-signal-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        // No slash at its end: SharedFolder refuses one.
+        let signal = environment.workDirectory.appending(path: "egress-signal-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: signal, withIntermediateDirectories: true)
         defer { remove([signal]) }
         let probe = """

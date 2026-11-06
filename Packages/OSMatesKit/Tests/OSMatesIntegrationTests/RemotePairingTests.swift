@@ -98,8 +98,14 @@ extension IntegrationTests {
                 RemoteDevices.self, from: Data(environment.run(environment.cli, "remote", "devices", "--json").utf8))
         }
 
-        static func defaults(_ arguments: String...) {
-            _ = try? IntegrationEnvironment.run(URL(filePath: "/usr/bin/defaults"), arguments)
+        // A failed write throws: the helper would read no test identity and dial with this Mac's own.
+        static func defaults(_ arguments: String...) throws {
+            try IntegrationEnvironment.run(URL(filePath: "/usr/bin/defaults"), arguments)
+        }
+
+        // defaults reads a bare value as a property list, which a name in parentheses is not.
+        static func writeDefault(_ key: String, _ value: String) throws {
+            try defaults("write", helperDomain, key, "-string", value)
         }
 
         // The helper's test defaults as they were before the suite, such as a group run's own identity.
@@ -125,10 +131,10 @@ extension IntegrationTests {
             try #require(!before.helperRunning, "osmates-remoted runs, so it would not read the test identity")
             try #require(!before.settings.network && before.pairedMacs == 0 && before.reachedMacs == 0)
             let prior = Self.outgoingDefaults()
-            for (key, value) in Self.outgoingKeys {
-                Self.defaults("write", Self.helperDomain, key, value)
-            }
             do {
+                for (key, value) in Self.outgoingKeys {
+                    try Self.writeDefault(key, value)
+                }
                 try environment.run(environment.cli, "remote", "set", "network", "on")
                 let listening = try await environment.eventually(timeout: .seconds(60)) {
                     try status(environment).networkListening
@@ -156,10 +162,14 @@ extension IntegrationTests {
             }
             #expect((try? status(environment).helperRunning) == false, "osmates-remoted ends with nothing on")
             for (key, _) in Self.outgoingKeys {
-                if let value = prior[key] {
-                    Self.defaults("write", Self.helperDomain, key, value)
-                } else {
-                    Self.defaults("delete", Self.helperDomain, key)
+                do {
+                    if let value = prior[key] {
+                        try Self.writeDefault(key, value)
+                    } else if Self.outgoingDefaults()[key] != nil {
+                        try Self.defaults("delete", Self.helperDomain, key)
+                    }
+                } catch {
+                    Issue.record("\(key) is not back as it was: \(error)")
                 }
             }
         }
@@ -237,8 +247,10 @@ extension IntegrationTests {
             let device = try #require(devices.paired.first, "this Mac has the second identity paired")
 
             let name = "rl18-mac-\(UUID().uuidString.prefix(6).lowercased())"
+            // screen_capture needs a display.
             try environment.run(
-                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates",
+                "--display", "1280x800")
             defer { environment.remove(name) }
             let session = try MCPSession(environment: environment, machine: name, allowing: false, mac: host.name)
             defer { session.close() }
@@ -257,7 +269,13 @@ extension IntegrationTests {
                 environment.cli, "agents", "allow", key, "--vm", name, "--scope", "lifecycle,observe,input", "--for",
                 "24h")
 
-            _ = try session.call("vm_start", ["name": name, "wait_for": "agent", "wait_seconds": 120])
+            // wait_seconds is at most 30; a longer start goes on as a job, and its agent answers the CLI.
+            let started = try session.call("vm_start", ["name": name, "wait_for": "agent", "wait_seconds": 30])
+            #expect(started["isError"] as? Bool != true, "\(started)")
+            #expect(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    (try? environment.guestOutput(name, "echo", "ok")) == "ok"
+                }, "\(name)'s agent answers")
             let screen = try session.call("screen_capture", ["vm": name, "max_long_edge": 512])
             #expect(((screen["content"] as? [[String: Any]]) ?? []).contains { $0["type"] as? String == "image" })
             _ = try session.call("control_acquire", ["vm": name])
@@ -279,10 +297,25 @@ extension IntegrationTests {
             #expect(MCPSession.text(of: listedAgain).contains(name))
             _ = try session.call("control_release", ["vm": name])
 
-            let audit = try environment.run(environment.cli, "audit", "show", name, "--json", "--limit", "200")
+            // The session's own record carries the transport and the Mac; it names no machine.
+            let records = try environment.auditRecords(session: connection.session)
+            let opened = records.first { $0.detail["transport"] == AuditValue("device") }
+            #expect(opened != nil, "\(records.map(\.detail))")
+            #expect(opened?.detail["mac"] == AuditValue(device.id.rawValue), "\(opened?.detail ?? [:])")
             #expect(
-                audit.contains(#""transport""#) && audit.contains("device") && audit.contains(device.id.description))
-            #expect(audit.contains(device.fingerprint.hex), "the trail names the Mac by its key")
+                opened?.detail["fingerprint"] == AuditValue(device.fingerprint.hex),
+                "the trail names the Mac by its key")
+        }
+
+        static func bytes(hex: String) throws -> Data {
+            let digits = Array(hex.utf8)
+            guard digits.count.isMultiple(of: 2) else { throw CommandFailure(command: "hello", output: hex) }
+            return Data(
+                try stride(from: 0, to: digits.count, by: 2).map { index in
+                    guard let byte = UInt8(String(decoding: digits[index...index + 1], as: UTF8.self), radix: 16)
+                    else { throw CommandFailure(command: "hello", output: hex) }
+                    return byte
+                })
         }
 
         // CLOSED and REFUSED show the path reached the Mac; every other result fails the check.
@@ -421,23 +454,34 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let prior = try await networkOn(environment)
             defer { restore(environment, prior) }
-            let fromMac = try IntegrationEnvironment.run(
-                URL(filePath: "/usr/bin/python3"), ["-I", "-c", Self.handshake, "127.0.0.1", "::1"])
-            #expect(
-                fromMac.split(separator: "\n").allSatisfy { $0.hasPrefix("SERVERHELLO") },
-                "this Mac's own programs get the handshake: \(fromMac)")
 
             let name = "rl18-pair-\(UUID().uuidString.prefix(6).lowercased())"
             try environment.run(
                 environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            // osmates-remoted needs TLS 1.3, which the Mac's LibreSSL python3 lacks: the guest's OpenSSL writes the hello.
+            let hello = try environment.guestOutput(
+                name, ["python3", "-c", Self.helloSource + "print(hello().hex())\n"])
+            for address in ["127.0.0.1", "::1"] {
+                let client = try LoopbackClient(address, port: 7331, timeout: 5)
+                try client.send(Self.bytes(hex: hello))
+                let answer = try client.receive(upTo: 5)
+                #expect(answer?.first == 0x16, "\(address) gets the ServerHello: \(answer.map { Array($0) } ?? [])")
+            }
             let gateway = try environment.guestOutput(
                 name, "sh", "-c", "ip route show default | awk '{print $3; exit}'"
             ).trimmingCharacters(in: .whitespacesAndNewlines)
-            let route6 = try environment.guestOutput(
-                name, "sh", "-c", "ip -6 route show default | awk '{print $3, $5; exit}'"
-            ).split(separator: " ").map(String.init)
+            // Debian 13 prints `default nhid <n> via <gateway> dev <interface>` after the first router advertisement.
+            var route6: [String] = []
+            _ = try await environment.eventually(timeout: .seconds(30)) {
+                route6 = try environment.guestOutput(
+                    name, "sh", "-c",
+                    "ip -6 route show default | awk '{ for (i = 1; i < NF; i++) { if ($i == \"via\") g = $(i + 1); "
+                        + "if ($i == \"dev\") d = $(i + 1) } if (g != \"\" && d != \"\") print g, d; exit }'"
+                ).split(separator: " ").map(String.init)
+                return route6.count == 2
+            }
             // IPv6 is a gate of its own: a guest without it leaves the check unmet rather than passed.
             try #require(
                 route6.count == 2 && route6[0].contains(":"), "IPv6 coverage unmet: no default route: \(route6)")
@@ -462,9 +506,6 @@ extension IntegrationTests {
                 #expect(line.hasPrefix("CLOSED") || line.hasPrefix("REFUSED"), "\(line)")
             }
 
-            let hello = try IntegrationEnvironment.run(
-                URL(filePath: "/usr/bin/python3"), ["-I", "-c", Self.helloSource + "print(hello().hex())\n"]
-            ).trimmingCharacters(in: .whitespacesAndNewlines)
             let raw = try environment.guestOutput(
                 name, ["python3", "-c", Self.loopbackOverTheInterface, interface, gateway6, hello])
             print(raw)

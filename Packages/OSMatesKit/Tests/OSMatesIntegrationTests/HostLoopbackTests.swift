@@ -302,8 +302,8 @@ extension IntegrationTests {
         // Ubuntu 26.04 on the engine: Open, allowlist with host rules, blocked, each after a go-ahead in a share.
         @Test(.timeLimit(.minutes(20))) func staysOffTheLoopbackOnTheEngine() async throws {
             let environment = try #require(environment)
-            let signal = environment.workDirectory.appending(
-                path: "sf12-signal-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            // No slash at its end: SharedFolder refuses one.
+            let signal = environment.workDirectory.appending(path: "sf12-signal-\(UUID().uuidString.prefix(8))")
             try FileManager.default.createDirectory(at: signal, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: signal) }
             let script = try String(contentsOf: Self.fixtures.appending(path: "raw-frames.py"), encoding: .utf8)

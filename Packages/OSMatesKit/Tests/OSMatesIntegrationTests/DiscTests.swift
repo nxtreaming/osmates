@@ -166,23 +166,60 @@ extension IntegrationTests {
             _ = try MacOSBase.clone(base, as: name, in: environment)
             defer { environment.remove(name) }
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
-            func reads() throws -> Bool {
-                (try? environment.guestOutput(name, "/bin/cat", "/Volumes/OSMDISC1/hello.txt"))?.contains(
-                    "OSMDISC1 hello") == true
+            // Unconfirmed: macOS may refuse the agent's read on a removable volume (Removable Volumes).
+            func mounted() throws -> Bool {
+                let info = try environment.exec(name, ["/usr/sbin/diskutil", "info", "/Volumes/OSMDISC1"])
+                return info.exitCode == 0
+                    && String(decoding: info.standardOutput, as: UTF8.self).contains("OSMDISC1")
+            }
+            func read() throws -> GuestCommandResult {
+                try environment.exec(name, ["/bin/cat", "/Volumes/OSMDISC1/hello.txt"])
+            }
+            func reads(_ result: GuestCommandResult) -> Bool {
+                result.exitCode == 0
+                    && String(decoding: result.standardOutput, as: UTF8.self).contains("OSMDISC1 hello")
+            }
+            // What the guest shows of its disks, the cat's error and privacy's word on it, for a read that failed.
+            func evidence(_ result: GuestCommandResult) -> String {
+                let shown = [
+                    ["/usr/sbin/diskutil", "list"], ["/sbin/mount"], ["/bin/ls", "-la", "/Volumes"],
+                    [
+                        "/usr/bin/log", "show", "--last", "2m", "--style", "compact", "--predicate",
+                        "subsystem == \"com.apple.TCC\" AND eventMessage CONTAINS \"RemovableVolumes\"",
+                    ],
+                ].map { command in
+                    let output = (try? environment.exec(name, command)).map {
+                        String(decoding: $0.standardOutput + $0.standardError, as: UTF8.self)
+                    }
+                    return "\(command.joined(separator: " ")): \((output ?? "-").suffix(1500))"
+                }
+                return "cat exit \(result.exitCode.map { String($0) } ?? "-"): "
+                    + "\(String(decoding: result.standardError, as: UTF8.self))\n" + shown.joined(separator: "\n")
+            }
+            func expectsTheDisc(_ moment: String) async throws {
+                #expect(
+                    try await environment.eventually(timeout: .seconds(20)) { try mounted() },
+                    "\(moment): /Volumes/OSMDISC1 is mounted: \((try? read()).map(evidence) ?? "-")")
+                let result = try read()
+                if !reads(result) {
+                    let refused = String(decoding: result.standardError, as: UTF8.self).contains("not permitted")
+                    let why = refused ? "macOS refused the agent's read (Removable Volumes)" : "no read"
+                    Issue.record("\(moment): \(why): \(evidence(result))")
+                }
             }
 
             try environment.run(environment.cli, "vm", "disc", "insert", name, first.path)
-            #expect(try await environment.eventually(timeout: .seconds(20)) { try reads() })
+            try await expectsTheDisc("the first insert")
             _ = try environment.guestOutput(name, "/usr/sbin/diskutil", "eject", "/Volumes/OSMDISC1")
             try environment.run(environment.cli, "vm", "disc", "eject", name)
             #expect(try environment.info(of: name).discDrives == [DiscDrive()])
-            #expect(try !reads())
+            #expect(try !mounted())
 
             try environment.run(environment.cli, "vm", "disc", "insert", name, first.path)
-            #expect(try await environment.eventually(timeout: .seconds(20)) { try reads() })
+            try await expectsTheDisc("the second insert")
             try environment.run(environment.cli, "vm", "suspend", name)
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent", timeout: .seconds(900))
-            #expect(try await environment.eventually(timeout: .seconds(20)) { try reads() })
+            try await expectsTheDisc("after the resume")
         }
     }
 }

@@ -126,6 +126,7 @@ extension IntegrationTests.Windows {
     }
 
     // PreventMediaRemoval through IOCTL_STORAGE_MEDIA_REMOVAL, which the drive's count keeps after the handle closes.
+    // PowerShell ends a here-string only at a '@ alone at the start of its line.
     static func mediaRemoval(letter: String, prevent: Bool) -> String {
         #"""
         Add-Type -TypeDefinition @'
@@ -145,6 +146,6 @@ extension IntegrationTests.Windows {
           }
         }
         '@
-        """# + "[OSMatesDisc]::Removal('\(letter)', $\(prevent ? "true" : "false"))"
+        """# + "\n[OSMatesDisc]::Removal('\(letter)', $\(prevent ? "true" : "false"))"
     }
 }

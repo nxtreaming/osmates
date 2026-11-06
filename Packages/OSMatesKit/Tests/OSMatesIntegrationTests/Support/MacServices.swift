@@ -96,6 +96,33 @@ final class MacServices: @unchecked Sendable {
         loopbackPair = (pair, base + 7, base + 8)
     }
 
+    // The Mac's ULA on the network, as macOS made it: an address of its own, not the prefix's ::1.
+    static func ula(on bridge: String) -> String? {
+        interfaces().first { $0.name == bridge && $0.address.hasPrefix("fd") }?.address
+    }
+
+    // Every address of the bridge that holds `gateway`.
+    static func addresses(onBridgeHolding gateway: String) -> [String] {
+        let all = interfaces()
+        guard let bridge = all.first(where: { $0.address == gateway })?.name else { return [] }
+        return all.filter { $0.name == bridge }.map(\.address)
+    }
+
+    // The ULA of the bridge that holds `gateway`, the network's .1, retried each half second while macOS makes it.
+    static func ula(ofBridgeHolding gateway: String, within wait: Duration = .seconds(30)) async throws -> String {
+        let clock = SuspendingClock()
+        let deadline = clock.now + wait
+        while true {
+            if let bridge = interfaces().first(where: { $0.address == gateway })?.name, let address = ula(on: bridge) {
+                return address
+            }
+            guard clock.now < deadline else {
+                throw Failure(description: "no bridge holding \(gateway) has a ULA within \(wait)")
+            }
+            try await clock.sleep(for: .milliseconds(500))
+        }
+    }
+
     // The bridge's non-link-local IPv6 address and a UDP socket on it, retried each half second.
     private static func bridgePair(on bridge: String, port: UInt16, remotePort: UInt16, within wait: Duration)
         async throws -> (address: String, socket: Int32, remote: String)
@@ -104,7 +131,7 @@ final class MacServices: @unchecked Sendable {
         let deadline = clock.now + wait
         var problem = "no IPv6 address of the network on \(bridge)"
         while true {
-            if let address = interfaces().first(where: { $0.name == bridge && $0.address.hasPrefix("fd") })?.address {
+            if let address = ula(on: bridge) {
                 var bytes = [UInt8](repeating: 0, count: 16)
                 inet_pton(AF_INET6, address, &bytes)
                 bytes.replaceSubrange(8..<16, with: [0, 0, 0, 0, 0, 0, 0x77, 0x77])

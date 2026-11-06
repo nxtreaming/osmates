@@ -250,9 +250,10 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(10)))
         func readsAnOpticalDiscFromItsUSBDrive() async throws {
             let environment = try #require(environment)
-            let contents = environment.workDirectory.appending(
-                path: "uefi-disc-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
-            let disc = contents.appendingPathExtension("iso")
+            // The image's URL has no slash at its end, which the worker's open would take as a folder's.
+            let base = "uefi-disc-\(UUID().uuidString.prefix(8))"
+            let contents = environment.workDirectory.appending(path: base, directoryHint: .isDirectory)
+            let disc = environment.workDirectory.appending(path: "\(base).iso")
             try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: contents) }
             defer { try? FileManager.default.removeItem(at: disc) }
@@ -566,10 +567,10 @@ extension IntegrationTests {
         @Test(.timeLimit(.minutes(15)), arguments: [("ubuntu-26.04", true), ("debian-13", false)])
         func carriesItsOwnDeviceIDs(image: String, hasUSB: Bool) async throws {
             let environment = try #require(environment)
-            let folder = environment.workDirectory.appending(
-                path: "ids-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            let base = "ids-\(UUID().uuidString.prefix(8))"
+            let folder = environment.workDirectory.appending(path: base, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let disc = folder.appendingPathExtension("iso")
+            let disc = environment.workDirectory.appending(path: "\(base).iso")
             try environment.run(
                 URL(filePath: "/usr/bin/hdiutil"), "makehybrid", "-quiet", "-ov", "-iso", "-joliet", "-o", disc.path,
                 folder.path)
