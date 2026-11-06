@@ -1,155 +1,145 @@
+import AppKit
+import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
-// What the menus act on: the library window's selection, while that window is focused.
 struct LibraryFocus {
     var model: LibraryModel
-    var requests: WindowRequests
+    var navigation: LibraryNavigation
+    var handlers: LibraryHandlers
     var newMachine: () -> Void
-    var importMachine: () -> Void
+    var open: () -> Void
     // Pairs with another of the person's Macs (ADR-0151 point 4).
     var connectToMac: () -> Void
 }
 
 extension FocusedValues {
     @Entry var library: LibraryFocus?
-    // Focuses the search field of the window in front: the library's sidebar, Activity or Recordings.
-    @Entry var find: (() -> Void)?
 }
 
-// File > New Machine… replaces New Window, Edit > Find goes to the front window's search field, and the Machine menu
-// acts on the selection.
+// Disabled rather than hidden without a selection (ADR-0155).
 struct LibraryCommands: Commands {
     @FocusedValue(\.library) private var library
     @FocusedValue(\.find) private var find
-    @Environment(\.openWindow) private var openWindow
-
-    // A Windows machine's Start has Start with Basic Display while Option is down (ADR-0114).
-    @ViewBuilder private var startButton: some View {
-        let start = Button(selected?.isSuspended == true ? "Resume" : "Start") { act { await $0.start($1) } }
-            .keyboardShortcut("r")
-            .disabled(selected?.canStart != true)
-        if selected?.system == .windows {
-            start.modifierKeyAlternate(.option) {
-                Button("Start with Basic Display") { act { await $0.startWithBasicDisplay($1) } }
-                    .keyboardShortcut("r", modifiers: [.command, .option])
-                    .disabled(selected?.canStartWithBasicDisplay != true)
-            }
-        } else {
-            start
-        }
-    }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Machine…") { library?.newMachine() }
+            Button(LibraryWords.newMachine) { library?.newMachine() }
                 .keyboardShortcut("n")
-                .disabled(library == nil || library?.model.status == nil)
-            Button("Import Machine…") { library?.importMachine() }
-                .disabled(library == nil || library?.model.status == nil)
+                .disabled(library?.handlers.isAvailable != true)
+            Button(LibraryWords.open) { library?.open() }
+                .keyboardShortcut("o")
+                .disabled(library?.handlers.isAvailable != true)
             Divider()
             Button("Connect to Mac…") { library?.connectToMac() }
-                .disabled(library == nil || library?.model.status == nil)
+                .disabled(library?.handlers.isAvailable != true)
         }
         CommandGroup(after: .textEditing) {
             Button("Find") { find?() }
                 .keyboardShortcut("f")
                 .disabled(find == nil)
         }
+        CommandGroup(before: .sidebar) {
+            Button(LibraryWords.overview) { library?.navigation.machineView = .overview }
+                .keyboardShortcut("1")
+                .disabled(selected == nil)
+            Button(LibraryWords.snapshots) { library?.navigation.machineView = .snapshots }
+                .keyboardShortcut("2")
+                .disabled(selected?.actions.allows(.showSnapshots) != true)
+            Divider()
+        }
         CommandMenu("Machine") {
-            startButton
-            Button("Shut Down") { act { await $0.shutDown($1) } }
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-                .disabled(selected?.canShutDown != true)
-            Button("Restart") { act { await $0.restart($1) } }
-                .disabled(selected?.canRestart != true)
-            Button("Show Window") {
-                if let library, let selected { Task { await library.model.showWindow(of: selected) } }
-            }
-            .disabled(selected?.canShowWindow != true)
-            Button("Open in Terminal") { act { await $0.openSSH($1, in: .terminal) } }
-                .disabled(selected?.canOpenSSH != true)
-            if library?.model.hasVSCode == true {
-                Button("Open in VS Code") { act { await $0.openSSH($1, in: .vsCode) } }
-                    .disabled(selected?.canOpenSSH != true)
-            }
-            Button("Force Stop…") {
-                if let library, let selected {
-                    Task { await Confirmation.forceStop(selected, in: library.model) }
-                }
-            }
-            .disabled(selected?.canForceStop != true)
-            Button("Compact Disk…") {
-                if let library, let selected {
-                    Task { await Confirmation.compact(selected, in: library.model) }
-                }
-            }
-            .disabled(selected?.canCompact != true)
-            Button("Export Disk…") {
-                if let library, let selected { ExportDiskPanel.run(for: selected, in: library.model) }
-            }
-            .disabled(selected?.canExport != true)
-            Divider()
-            // A machine's snapshots and settings are windows of their own (ADR-0079).
-            Button("Take Snapshot…") {
-                if let library, let selected {
-                    library.requests.requestSnapshotSheet(of: selected.id)
-                    openWindow(id: SnapshotsWindow.id, value: selected.id)
-                }
-            }
-            .disabled(selected?.hasLibraryWindows != true || selected?.state == .starting)
-            Button("Show Snapshots") {
-                if let selected { openWindow(id: SnapshotsWindow.id, value: selected.id) }
-            }
-            .disabled(selected?.hasLibraryWindows != true)
-            Button("Undo Agent Session…") {
-                if let library, let selected, let info = library.model.selectedInfo, let snapshot = info.sessionSnapshot
-                {
-                    Task { await Confirmation.undoAgentSession(selected, to: snapshot, info: info, in: library.model) }
-                }
-            }
-            .disabled(library?.model.selectedInfo?.sessionSnapshot == nil)
-            Button("Machine Settings…") {
-                if let selected { openWindow(id: MachineSettingsWindow.id, value: selected.id) }
-            }
-            .keyboardShortcut(",", modifiers: [.command, .option])
-            .disabled(selected?.hasLibraryWindows != true)
-            Divider()
-            // The machine's agents in the Agents window, and who may use it in its Settings (ADR-0107 point 1).
-            Button("Show Agent Activity") { showAgents(.activity) }
-                .disabled(selected?.isCreation != false)
-            Button("Show Recordings") { showAgents(.recordings) }
-                .disabled(selected?.isCreation != false)
-            Button("Agent Permissions…") {
-                if let library, let selected {
-                    library.requests.requestPane(.agents, of: selected.id)
-                    openWindow(id: MachineSettingsWindow.id, value: selected.id)
-                }
-            }
-            .disabled(selected?.hasLibraryWindows != true)
-            Divider()
-            Button("Delete…") {
-                if let library, let selected {
-                    Task { await Confirmation.delete(selected, in: library.model) }
-                }
-            }
-            .keyboardShortcut(.delete)
-            .disabled(selected?.canDelete != true)
+            MachineActionItems(selected, in: .machineMenu)
+                .environment(\.libraryHandlers, library?.handlers ?? LibraryHandlers(isAvailable: false))
         }
     }
 
     private var selected: LibraryEntry? {
         library?.model.selectedItem
     }
+}
 
-    private func showAgents(_ section: AgentsSection) {
-        guard let library, let selected else { return }
-        library.requests.requestAgents(section, machine: selected.id)
-        openWindow(id: AgentsWindow.id)
+@MainActor
+struct LibraryPerformer {
+    let model: LibraryModel
+    let navigation: LibraryNavigation
+    let requests: WindowRequests
+    let openWindow: OpenWindowAction
+
+    // The engine allows them; the app also needs VS Code for one and the file the creation lost for the other.
+    static func offers(_ action: MachineAction, _ entry: LibraryEntry, in model: LibraryModel) -> Bool {
+        switch action {
+        case .openVSCode: model.hasVSCode
+        case .resumeCreation: !entry.needsInstallationFile
+        default: true
+        }
     }
 
-    private func act(_ action: @escaping (LibraryModel, LibraryEntry) async -> Void) {
-        guard let library, let selected else { return }
-        Task { await action(library.model, selected) }
+    func perform(_ action: MachineAction, on entry: LibraryEntry) {
+        switch action {
+        case .start, .startWithBasicDisplay, .resume, .pause, .suspend, .shutDown, .restart, .cancelStart,
+            .showWindow, .openTerminal, .openVSCode, .takeControl, .resumeAgent, .endAgentSession:
+            Task { await run(action, on: entry) }
+        case .forceStop: Task { await Confirmation.forceStop(entry, in: model) }
+        case .undoAgentSession:
+            guard let info = model.selectedInfo, info.status.id == entry.id, let snapshot = info.sessionSnapshot
+            else { return }
+            Task { await Confirmation.undoAgentSession(entry, to: snapshot, info: info, in: model) }
+        case .takeSnapshot:
+            requests.requestSnapshotSheet(of: entry.id)
+            navigation.show(machine: entry.id, in: .snapshots)
+        case .showSnapshots: navigation.show(machine: entry.id, in: .snapshots)
+        case .openSettings: openWindow(id: MachineSettingsWindow.id, value: entry.id)
+        case .insertDisc:
+            DiscPanel.choose(for: entry.name, changing: entry.disc != nil) { file in
+                Task { await model.insertDisc(file, into: entry) }
+            }
+        case .ejectDisc: Task { await model.ejectDisc(of: entry) }
+        case .compactDisk: Task { await Confirmation.compact(entry, in: model) }
+        case .stopCreating: Task { await Confirmation.cancel(entry, in: model) }
+        case .resumeCreation: Task { await model.resume(entry) }
+        case .delete: Task { await Confirmation.delete(entry, in: model) }
+        case .showActivity: navigation.show(.activity, machine: entry.id)
+        case .showRecordings: navigation.show(.recordings, machine: entry.id)
+        // In no library placement: the command line exports a disk, and the library is where this is.
+        case .exportDisk, .showInLibrary: break
+        }
+    }
+
+    private func run(_ action: MachineAction, on entry: LibraryEntry) async {
+        switch action {
+        case .start: await model.start(entry)
+        case .startWithBasicDisplay: await model.startWithBasicDisplay(entry)
+        // A suspended machine resumes from its saved memory as a start does (ADR-0064).
+        case .resume where entry.isSuspended: await model.start(entry)
+        case .resume: await model.resumeMachine(entry)
+        case .pause: await model.pause(entry)
+        case .suspend: await model.suspend(entry)
+        case .shutDown: await model.shutDown(entry)
+        case .restart: await model.restart(entry)
+        case .cancelStart: await model.cancelStart(entry)
+        case .showWindow: await model.showWindow(of: entry)
+        case .openTerminal: await model.openSSH(entry, in: .terminal)
+        case .openVSCode: await model.openSSH(entry, in: .vsCode)
+        case .takeControl: await model.takeControl(of: entry)
+        case .resumeAgent: await model.resumeAgent(of: entry)
+        case .endAgentSession: await model.endAgentSession(of: entry)
+        default: break
+        }
+    }
+
+    // Another app's machine too, as Import Machine… took it (ADR-0117, ADR-0122).
+    static func chooseFile(_ chosen: (URL) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.message = String(localized: "Choose an ISO or IPSW file, a disk image, or another app’s machine.")
+        panel.prompt = String(localized: "Open")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        chosen(url)
     }
 }

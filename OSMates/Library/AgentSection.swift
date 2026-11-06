@@ -7,8 +7,7 @@ import SwiftUI
 // suspended (ADR-0064).
 struct AgentSection: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(WindowRequests.self) private var requests
-    @Environment(\.openWindow) private var openWindow
+    @Environment(LibraryNavigation.self) private var navigation
     let item: LibraryEntry
     let info: MachineInfo?
 
@@ -43,11 +42,9 @@ struct AgentSection: View {
         }
     }
 
-    // What agents did with the machine, in the Agents window (ADR-0107 point 1).
     private var activityButton: some View {
         Button("Show Activity") {
-            requests.requestAgents(.activity, machine: item.id)
-            openWindow(id: AgentsWindow.id)
+            navigation.show(.activity, machine: item.id)
         }
         .accessibilityIdentifier("library.control.activity")
     }

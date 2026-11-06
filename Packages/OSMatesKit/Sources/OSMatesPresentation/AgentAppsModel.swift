@@ -60,6 +60,12 @@ public final class AgentAppsModel {
         apps.filter { !$0.isOnMac }
     }
 
+    // The library's search, by the name the row shows.
+    public func apps(matching search: String) -> [AgentApp] {
+        let query = SearchQuery(search)
+        return apps.filter { query.matches([$0.name]) }
+    }
+
     public var canConnect: Bool {
         setup.canRegister && sheet == nil
     }

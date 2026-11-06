@@ -1,0 +1,114 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+
+public enum LibraryWords {
+    public static var machines: String { String(localized: "Machines", bundle: .module) }
+    public static var temporary: String { String(localized: "Temporary", bundle: .module) }
+    public static var notInLibrary: String { String(localized: "Not in Library", bundle: .module) }
+    public static var agents: String { String(localized: "Agents", bundle: .module) }
+    public static var remoteMacs: String { String(localized: "Remote Macs", bundle: .module) }
+
+    // A destination of the Agents section, or a paired Mac by its name.
+    public static func title(of item: SidebarItem, remoteMacs: [RemoteMacsModel.Mac] = []) -> String? {
+        switch item {
+        case .machine: nil
+        case .permissions: String(localized: "Permissions", bundle: .module)
+        case .activity: String(localized: "Activity", bundle: .module)
+        case .recordings: String(localized: "Recordings", bundle: .module)
+        case .apps: String(localized: "Apps", bundle: .module)
+        case .remoteMac(let id): remoteMacs.first { $0.id == id }?.name
+        }
+    }
+
+    public static func symbolName(of item: SidebarItem) -> String {
+        switch item {
+        case .machine: "desktopcomputer"
+        case .permissions: "person.badge.key"
+        case .activity: "list.bullet.rectangle"
+        case .recordings: "record.circle"
+        case .apps: "puzzlepiece.extension"
+        case .remoteMac: "macmini"
+        }
+    }
+
+    // The system of a machine osmatesd does not describe, as one from a spec file, is unknown.
+    public static func system(_ system: GuestOperatingSystem?) -> String {
+        switch system {
+        case .linux: String(localized: "Linux", bundle: .module)
+        case .macOS: String(localized: "macOS", bundle: .module)
+        case .windows: String(localized: "Windows", bundle: .module)
+        case nil: String(localized: "Unknown system", bundle: .module)
+        }
+    }
+
+    // No vendor's logo: a symbol for the kind of system, and a window for a machine with a display.
+    public static func symbolName(of entry: LibraryEntry) -> String {
+        switch entry.system {
+        case .macOS: "desktopcomputer"
+        case .windows: "pc"
+        case .linux: entry.hasDisplay ? "macwindow" : "terminal"
+        case nil: "questionmark.square.dashed"
+        }
+    }
+
+    // The row's second line: the machine's phase, or a creation's step and how far it is.
+    public static func status(of entry: LibraryEntry) -> String {
+        entry.status.phase.title(system: entry.system)
+    }
+
+    // What VoiceOver reads after the name: the phase, then the overlays, as "Running, Claude Code is using it".
+    public static func accessibilityStatus(of entry: LibraryEntry) -> String {
+        let overlays = entry.status.overlays.map(\.title)
+        return ([status(of: entry)] + overlays).joined(separator: ", ")
+    }
+
+    // The words a search matches, as the row and its detail show them (design 3.1, A-D07).
+    public static var rowWords: LibraryModel.RowWords {
+        LibraryModel.RowWords(status: { status(of: $0) }, system: { system($0) })
+    }
+
+    public static func searchPrompt(_ scope: SidebarItem.Scope) -> String {
+        switch scope {
+        case .machines: String(localized: "Search Machines", bundle: .module)
+        case .permissions: String(localized: "Search Permissions", bundle: .module)
+        case .activity: String(localized: "Search Activity", bundle: .module)
+        case .recordings: String(localized: "Search Recordings", bundle: .module)
+        case .apps: String(localized: "Search Apps", bundle: .module)
+        }
+    }
+
+    // The Permissions row's badge as VoiceOver reads it: the badge alone reads only the number (probe P2).
+    public static func waiting(_ count: Int) -> String {
+        String(localized: "\(count) waiting", bundle: .module, comment: "Questions of agents that wait for an answer")
+    }
+
+    public static var noMachines: String { String(localized: "No Machines", bundle: .module) }
+    public static var noMachinesDescription: String {
+        String(localized: "Create a machine, or drop an ISO or IPSW file here.", bundle: .module)
+    }
+    public static var newMachine: String { String(localized: "New Machine…", bundle: .module) }
+    public static var open: String { String(localized: "Open…", bundle: .module) }
+    public static var noMachineSelected: String { String(localized: "No Machine Selected", bundle: .module) }
+    public static var loading: String { String(localized: "Loading Machines", bundle: .module) }
+    public static var notRunning: String { String(localized: "OSMates Isn’t Running", bundle: .module) }
+
+    public static func waitingFile(_ name: String) -> String {
+        String(localized: "“\(name)” opens in the creator once OSMates answers.", bundle: .module)
+    }
+
+    public static var overview: String { String(localized: "Overview", bundle: .module) }
+    public static var snapshots: String { String(localized: "Snapshots", bundle: .module) }
+
+    public static func title(of view: LibraryNavigation.MachineView) -> String {
+        switch view {
+        case .overview: overview
+        case .snapshots: snapshots
+        }
+    }
+
+    // A disc in drive 1 is changed rather than inserted.
+    public static func title(of action: MachineAction, hasDisc: Bool) -> String {
+        action == .insertDisc && hasDisc ? String(localized: "Change Disc…", bundle: .module) : action.title
+    }
+}

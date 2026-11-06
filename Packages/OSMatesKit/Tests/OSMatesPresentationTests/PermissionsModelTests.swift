@@ -67,6 +67,43 @@ import Testing
         #expect(model.groups.map(\.known.client.key) == [Self.claude.key, Self.helper.key])
     }
 
+    // The library's search field over Permissions (ADR-0155).
+    @Test func theSearchFindsAgentsByNameDeveloperOrMachine() async {
+        let model = await model()
+
+        #expect(model.groups(matching: " ").map(\.known.client.key) == [Self.claude.key, Self.helper.key])
+        let anthropic = model.groups(matching: "anthropic")
+        #expect(anthropic.map(\.targets.count) == [2] && anthropic.first?.created.count == 1, "every row of the agent")
+        #expect(model.groups(matching: "OTHER").map(\.known.client.key) == [Self.helper.key])
+        let dev = model.groups(matching: "claude dev")
+        #expect(dev.first?.targets.map(\.target) == [.machine(Self.dev)] && dev.first?.created.isEmpty == true)
+        let made = model.groups(matching: "made")
+        #expect(made.first?.targets.isEmpty == true && made.first?.created.map(\.machine) == [Self.made])
+        #expect(model.groups(matching: "helper dev").isEmpty)
+        #expect(model.groups(matching: "zzz").isEmpty)
+    }
+
+    @Test func theSearchFindsQuestionsByAgentOrMachine() async {
+        let session = AgentSessionID.process(MachineOwner(processIdentifier: 9, startedAt: Self.now))
+        let copy = ApprovalRequest(
+            sequence: 1, client: Self.helper, session: session,
+            subject: .copy(
+                CopyQuestion(
+                    direction: .toGuest, machine: Self.other, machineName: "other", guestPath: "/tmp/a",
+                    hostPath: "/Users/dat/a")), createdAt: Self.now)
+        let create = ApprovalRequest(
+            sequence: 2, client: Self.claude, session: session,
+            subject: .grant(GrantQuestion(target: .newMachines, machineName: nil, needed: [.lifecycle], offered: [])),
+            createdAt: Self.now)
+        access.permissionsShown.questions = [copy, create]
+        let model = await model()
+
+        #expect(model.questions(matching: "").map(\.id) == [copy.id, create.id])
+        #expect(model.questions(matching: "other").map(\.id) == [copy.id])
+        #expect(model.questions(matching: "Anthropic").map(\.id) == [create.id])
+        #expect(model.questions(matching: "helper dev").isEmpty)
+    }
+
     @Test func showsCreatorAccessReadOnly() async throws {
         let model = await model()
         let made = try #require(model.creator(of: Self.made))

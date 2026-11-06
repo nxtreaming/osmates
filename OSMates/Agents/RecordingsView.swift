@@ -8,7 +8,6 @@ import SwiftUI
 struct RecordingsView: View {
     @Environment(RecordingsModel.self) private var model
     @State private var selection: RecordingID?
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -39,9 +38,6 @@ struct RecordingsView: View {
                 }
             }
         }
-        .searchable(text: $model.search, placement: .toolbar, prompt: Text("Search Recordings"))
-        .searchFocused($searchFocused)
-        .focusedSceneValue(\.find, { searchFocused = true })
         .task { await model.load() }
         .alert(
             exportTitle, isPresented: Binding(get: { model.exported != nil }, set: { if !$0 { model.exported = nil } })

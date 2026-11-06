@@ -5,28 +5,36 @@ import SwiftUI
 // The clients `osmates mcp install` knows, those on this Mac first, each with Connect… or Change… (ADR-0107 point 2).
 struct AppsView: View {
     @Environment(AgentAppsModel.self) private var model
+    @Environment(LibraryNavigation.self) private var navigation
 
     var body: some View {
-        List {
-            if !model.canRegister {
-                Label(
-                    "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected.",
-                    systemImage: "exclamationmark.triangle"
-                )
-            }
-            Section("On This Mac") {
-                ForEach(model.onMac) { app in
-                    AppRow(app: app)
+        let shown = model.apps(matching: navigation.destinationSearch)
+        Group {
+            if shown.isEmpty, !model.apps.isEmpty {
+                ContentUnavailableView.search(text: navigation.destinationSearch)
+            } else {
+                List {
+                    if !model.canRegister {
+                        Label(
+                            "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected.",
+                            systemImage: "exclamationmark.triangle"
+                        )
+                    }
+                    Section("On This Mac") {
+                        ForEach(shown.filter(\.isOnMac)) { app in
+                            AppRow(app: app)
+                        }
+                    }
+                    Section("Not Found") {
+                        ForEach(shown.filter { !$0.isOnMac }) { app in
+                            AppRow(app: app)
+                        }
+                    }
                 }
-            }
-            Section("Not Found") {
-                ForEach(model.notFound) { app in
-                    AppRow(app: app)
-                }
+                .accessibilityLabel("Apps")
+                .accessibilityIdentifier("agents.apps")
             }
         }
-        .accessibilityLabel("Apps")
-        .accessibilityIdentifier("agents.apps")
         .task { await model.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refresh() }

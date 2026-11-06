@@ -97,6 +97,19 @@ import Testing
         #expect(model.notFound.map(\.id) == ["codex", "zed"])
     }
 
+    // The library's search field over Apps, by the name a row shows (ADR-0155).
+    @Test func theSearchFindsAppsByName() async {
+        clients.state.withLock {
+            $0.apps = [Self.app("codex", onMac: false), Self.app("cursor"), Self.app("zed", onMac: false)]
+        }
+        let model = await model()
+
+        #expect(model.apps(matching: "").map(\.id) == ["codex", "cursor", "zed"])
+        #expect(model.apps(matching: "CUR").map(\.id) == ["cursor"])
+        #expect(model.apps(matching: "c").map(\.id) == ["codex", "cursor"])
+        #expect(model.apps(matching: "cursor zed").isEmpty)
+    }
+
     @Test func statesOfEachRegistration() async {
         let states: [AgentApp.State] = [
             .notConnected, .connected(.readOnly), .connectedToAnother, .unreadable("line 3: a value was expected."),

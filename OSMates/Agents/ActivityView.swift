@@ -6,12 +6,11 @@ import SwiftUI
 // The audit trail, newest first, in a table with filters, search and a live tail (ADR-0107 points 7 and 9).
 struct ActivityView: View {
     @Environment(ActivityModel.self) private var model
+    @Environment(LibraryNavigation.self) private var navigation
     @State private var isWindowVisible = false
     @State private var selection: ActivityRow.ID?
-    @State private var showsInspector = true
     @State private var showsOtherMachine = false
     @State private var showsVerify = false
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -22,11 +21,8 @@ struct ActivityView: View {
                 table
             }
         }
-        .searchable(text: $model.filter.search, placement: .toolbar, prompt: Text("Search Activity"))
-        .searchFocused($searchFocused)
-        .focusedSceneValue(\.find, { searchFocused = true })
         .toolbar { toolbar }
-        .inspector(isPresented: $showsInspector) {
+        .inspector(isPresented: Bindable(navigation).isInspectorShown) {
             RecordInspector(row: model.listing[selection])
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
@@ -153,7 +149,7 @@ struct ActivityView: View {
             }
             Button("Verify Trail…", systemImage: "checkmark.shield") { showsVerify = true }
                 .accessibilityIdentifier("agents.activity.verify")
-            Button("Show Inspector", systemImage: "sidebar.trailing") { showsInspector.toggle() }
+            Button("Show Inspector", systemImage: "sidebar.trailing") { navigation.isInspectorShown.toggle() }
         }
     }
 

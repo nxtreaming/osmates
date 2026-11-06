@@ -113,7 +113,16 @@ import Testing
         #expect(AppLink(try #require(URL(string: "\(base)/snapshots")))?.machine == machine)
     }
 
-    // The Agents window's sections for one machine (ADR-0107 point 1).
+    // Machine > Show in Library: the machine alone, which the library only selects (ADR-0155).
+    @Test func aMachineAloneSelectsItInTheLibrary() throws {
+        let url = try #require(URL(string: "osmates://machine/\(machine)"))
+        #expect(AppLink(url) == AppLink(machine: machine, destination: .library))
+        #expect(AppLink(machine: machine, destination: .library).url.absoluteString == "osmates://machine/\(machine)")
+        #expect(AppLink(try #require(URL(string: "osmates://machine/\(machine)?pane=network"))) == nil)
+        #expect(AppLink(try #require(URL(string: "osmates://machine/\(machine)/"))) == nil)
+    }
+
+    // Activity and Recordings for one machine (ADR-0107 point 1, ADR-0155).
     @Test func activityAndRecordingsRoundTrip() throws {
         let base = "osmates://machine/\(machine)"
         #expect(AppLink(try #require(URL(string: "\(base)/activity")))?.destination == .activity)
@@ -131,7 +140,7 @@ import Testing
     }
 
     @Test func buildsWhatItParses() {
-        for destination in [AppLink.Destination.snapshots, .settings(pane: nil), .activity, .recordings]
+        for destination in [AppLink.Destination.library, .snapshots, .settings(pane: nil), .activity, .recordings]
             + MachineSettingsPane.allCases.map({ .settings(pane: $0) })
         {
             let link = AppLink(machine: machine, destination: destination)

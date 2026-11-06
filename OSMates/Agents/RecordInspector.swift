@@ -7,8 +7,7 @@ import SwiftUI
 // A row's records as the trail has them, with its strings as the trail escaped them (ADR-0107 point 7).
 struct RecordInspector: View {
     @Environment(ActivityModel.self) private var model
-    @Environment(RecordingsModel.self) private var recordings
-    @AppStorage(AgentsWindow.sectionKey) private var section = AgentsSection.apps
+    @Environment(LibraryNavigation.self) private var navigation
     let row: ActivityRow?
     @State private var recording: RecordingSummary?
 
@@ -53,8 +52,7 @@ struct RecordInspector: View {
                     }
                     if let recording {
                         Button("Show in Recording") {
-                            recordings.opened = recording.id
-                            section = .recordings
+                            navigation.showRecording(recording.id)
                         }
                     }
                     Button("Copy Records") {
