@@ -12,6 +12,9 @@ public actor Notices: MachineEventSink, NoticeService {
         public var appFollows: Duration
         public var openAgain: Duration
         public var roomCheck: Duration
+        // The clock of the half hour between alerts, and the one hang and over waits sleep on; tests replace both.
+        var alertClock: @Sendable () -> ContinuousClock.Instant = { .now }
+        var waitClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             longCreation: Duration = Notice.longCreation, hangWait: Duration = Notice.hangWait,
@@ -243,9 +246,10 @@ public actor Notices: MachineEventSink, NoticeService {
     private func memoryWait(_ wait: Duration, _ id: VirtualMachineID, _ token: UUID, _ memory: MachineMemory)
         -> Task<Void, Never>
     {
-        Task {
+        let clock = timing.waitClock
+        return Task {
             do {
-                try await Task.sleep(for: wait, clock: SuspendingClock())
+                try await clock.sleep(for: wait)
             } catch {
                 return
             }
@@ -273,9 +277,10 @@ public actor Notices: MachineEventSink, NoticeService {
     }
 
     private func hangWait(_ wait: Duration, _ id: VirtualMachineID, _ token: UUID) -> Task<Void, Never> {
-        Task {
+        let clock = timing.waitClock
+        return Task {
             do {
-                try await Task.sleep(for: wait, clock: SuspendingClock())
+                try await clock.sleep(for: wait)
             } catch {
                 return
             }
@@ -386,7 +391,7 @@ public actor Notices: MachineEventSink, NoticeService {
     private func publish(_ id: NoticeID, _ subject: NoticeSubject, repeatingAfter keys: [String]? = nil) {
         let keys = keys ?? [id.rawValue]
         guard quiet(for: keys) <= .zero else { return }
-        lastAlerts[keys[0]] = .now
+        lastAlerts[keys[0]] = timing.alertClock()
         lastSequence += 1
         let notice = Notice(id: id, sequence: lastSequence, subject: subject, date: now())
         notices[id] = notice
@@ -397,7 +402,7 @@ public actor Notices: MachineEventSink, NoticeService {
 
     // What is left of the half hour since the last of these alerts.
     private func quiet(for keys: [String]) -> Duration {
-        let at = ContinuousClock.now
+        let at = timing.alertClock()
         return keys.compactMap { key in lastAlerts[key].map { $0 + timing.repeatAfter - at } }.max() ?? .zero
     }
 

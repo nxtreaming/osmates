@@ -2,6 +2,7 @@ import AppKit
 import CoreMedia
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesTesting
 @preconcurrency import ScreenCaptureKit
 import Synchronization
 import Testing
@@ -333,19 +334,22 @@ final class ScriptedFrames: Sendable {
     }
 
     // A recording's video of a window not on screen takes a capture an interval of its own, which counts only when its
-    // pixels changed, and starts no capture loop (ADR-0101 point 13).
+    // pixels changed, and starts no capture loop (ADR-0101 point 13). The interval passes on the test's clock.
     @Test func aVideoCapturesAWindowNotOnScreenAtItsOwnPace() async throws {
+        let paced = Locked(ContinuousClock.now)
+        var timing = Self.video
+        timing.useClock = { paced.value }
         scripted.capture = .draws(1)
-        let stream = stream(onScreen: false, timing: Self.video)
+        let stream = stream(onScreen: false, timing: timing)
         let first = try #require(await stream.videoFrame(after: nil))
         #expect(await stream.videoFrame(after: first.frame) == nil)
         try await Task.sleep(for: .milliseconds(100))
         #expect(scripted.captures == 1, "one capture within the interval, and no loop of captures")
-        try await Task.sleep(for: .milliseconds(250))
+        paced.withLock { $0 += timing.videoCaptureInterval }
         #expect(await stream.videoFrame(after: first.frame) == nil, "an unchanged capture")
         #expect(scripted.captures == 2)
         scripted.capture = .draws(2)
-        try await Task.sleep(for: .milliseconds(350))
+        paced.withLock { $0 += timing.videoCaptureInterval }
         let next = await stream.videoFrame(after: first.frame)
         #expect(next != nil && next?.frame != first.frame && scripted.captures == 3)
         #expect(scripted.starts == 0)
@@ -366,19 +370,25 @@ final class ScriptedFrames: Sendable {
         #expect(scripted.captures == captures, "the stream's frames for longer than the video's capture interval")
     }
 
-    // A video's looks keep the stream past the idle time, which stops it once they end.
+    // A video's looks keep the stream past the idle time, which stops it once they end. The time passes on the test's
+    // clock.
     @Test func aVideoKeepsTheStream() async throws {
+        let used = Locked(ContinuousClock.now)
+        var timing = Self.video
+        timing.useClock = { used.value }
         scripted.start = .draws(1)
         scripted.capture = .draws(1)
-        let stream = stream(timing: Self.video)
+        let stream = stream(timing: timing)
         _ = await stream.videoFrame(after: nil)
         try await eventually { scripted.starts == 1 }
         for _ in 0..<20 {
+            used.withLock { $0 += .milliseconds(40) }
             _ = await stream.videoFrame(after: nil)
-            try await Task.sleep(for: .milliseconds(40))
+            try await Task.sleep(for: timing.idleCheck)
         }
         #expect(scripted.starts == 1, "kept for 800 ms, past an idle time of 300")
-        try await Task.sleep(for: .milliseconds(500))
+        used.withLock { $0 += .milliseconds(500) }
+        try await eventually { scripted.streams.first?.stops == 1 }
         _ = await stream.videoFrame(after: nil)
         try await eventually { scripted.starts == 2 }
     }

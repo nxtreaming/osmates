@@ -71,14 +71,22 @@ import Testing
 
     static let window = DateInterval(start: .now - 60, end: .now)
 
+    // The tool ignores SIGTERM and outlives the suite's limit: only the kill ends the run.
     @Test func killsAToolThatIgnoresItsBound() async throws {
-        let tool = try Self.tool("trap '' TERM\nsleep 30")
-        defer { try? FileManager.default.removeItem(at: tool) }
-        let start = ContinuousClock.now
+        let watchdog = ToolWatchdog(bound: .seconds(40))
+        let tool = try Self.tool("trap '' TERM\necho $$ > '\(watchdog.marker.path)'\nexec sleep 3600")
+        defer {
+            watchdog.end()
+            try? FileManager.default.removeItem(at: tool)
+        }
         await #expect(throws: SystemLogProblem.timedOut) {
             try await SystemLog(app: Self.app, tool: tool).entries(in: Self.window, predicate: "x", within: .seconds(1))
         }
-        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(await !watchdog.overran(), "the run ended the tool, not the watchdog")
+        // A shell killed before its echo leaves no pid.
+        if let pid = watchdog.pid {
+            #expect(kill(pid, 0) != 0, "the tool ended")
+        }
     }
 
     @Test func callsTheAccountsRefusalNotAdministrator() async throws {
@@ -101,12 +109,12 @@ import Testing
             try await SystemLog(app: Self.app, tool: tool).entries(
                 in: Self.window, predicate: "x", within: .seconds(60))
         }
-        var pid: Int32?
-        for _ in 0..<50 where pid == nil {
+        // Up to 30 seconds, so that a loaded host passes too.
+        let deadline = ContinuousClock.now + .seconds(30)
+        var pid = ToolWatchdog.pid(in: marker)
+        while pid == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(100))
-            pid = (try? String(contentsOf: marker, encoding: .utf8)).flatMap {
-                Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
+            pid = ToolWatchdog.pid(in: marker)
         }
         let running = try #require(pid)
         task.cancel()

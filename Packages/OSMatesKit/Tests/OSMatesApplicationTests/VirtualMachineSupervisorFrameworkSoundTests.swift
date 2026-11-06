@@ -1,14 +1,25 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 // ADR-0144 points 3, 4, 8 and 9: osmatesd fixes a macOS run's streams at its launch, keeps setting changes for the next
 // start, and gives saved memory the streams it was saved with, as the framework restores no other. The memory's network
 // path goes with them (ADR-0086 decision 3).
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorFrameworkSoundTests {
-    let world = UpdateWorld()
+    // Leases expire at the test's time; the lease watch's clock never moves, so it sweeps only as it starts.
+    let leaseTime = Locked(Date.now)
+    let leaseWatch = ManualClock()
+    let world: UpdateWorld
+
+    init() {
+        var timing = UpdateWorld.timing
+        timing.leaseTime = { [leaseTime] in leaseTime.value }
+        timing.leaseWatchClock = leaseWatch
+        world = UpdateWorld(timing: timing)
+    }
 
     var supervisor: VirtualMachineSupervisor { world.supervisor }
 
@@ -80,27 +91,24 @@ import Testing
         #expect(assignment.spec.frameworkSound == FrameworkSound(plays: true, records: false))
     }
 
-    // A lease that ran out before the launch holds nothing, though no sweep came between (ADR-0144 point 3). The
-    // lease watch sweeps at the adoption and then once a second; 0.8 s leaves a loaded host time to adopt while the
-    // start still comes before the next sweep.
+    // A lease that ran out before the launch holds nothing, though no sweep came between (ADR-0144 point 3).
     @Test func anExpiredLeaseDoesNotHoldTheInput() async throws {
         let mac = try await mac()
         let spec = try await world.library.startSpec(for: mac)
-        let length = MachineLease.minutes.lowerBound
-        let expiresAt = Date.now.addingTimeInterval(0.8)
         let lease = MachineLease(
-            machine: mac.id, holder: holder(), acquiredAt: expiresAt.addingTimeInterval(-Double(length) * 60),
-            length: length)
+            machine: mac.id, holder: holder(), acquiredAt: leaseTime.value, length: MachineLease.minutes.lowerBound)
         let rejoined = try await supervisor.rejoin(
             MachineAssignment(spec: spec, control: lease), state: .running, worker: 7, control: FakeMachineControl())
         #expect(rejoined.control == lease, "adopted before it expires")
+        try await world.eventually { leaseWatch.sleepers == 1 }
         try await supervisor.report(WorkerReport(.stopped, worker: 7), for: mac.id)
-        try await Task.sleep(for: .milliseconds(Int(max(expiresAt.timeIntervalSinceNow, 0) * 1000) + 50))
+        leaseTime.withLock { $0 = lease.expiresAt }
 
         _ = try await supervisor.startMachine(named: mac.name)
         let assignment = try await checkIn(mac, worker: 8)
 
         #expect(assignment.spec.frameworkSound?.records == true)
+        #expect(leaseWatch.sleepers == 1, "the watch still sleeps: no sweep came between")
     }
 
     // A worker that does not answer leaves `vm info` the run's streams, which still record (ADR-0144 point 9).

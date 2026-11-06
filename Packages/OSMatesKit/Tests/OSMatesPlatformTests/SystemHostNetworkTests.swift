@@ -58,14 +58,25 @@ import Testing
         #expect(lines == ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"])
     }
 
+    // The tool outlives the suite's limit: only giving up answers, and the tool is ended.
     @Test func givesUpOnAFirewallThatDoesNotAnswer() async throws {
-        let tool = try script("sleep 10")
-        defer { try? FileManager.default.removeItem(at: tool) }
-        let started = ContinuousClock.now
+        let watchdog = ToolWatchdog(bound: .seconds(40))
+        let tool = try script("echo $$ > '\(watchdog.marker.path)'\nexec sleep 3600")
+        defer {
+            watchdog.end()
+            try? FileManager.default.removeItem(at: tool)
+        }
         let lines = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(1)).firewallState()
         #expect(lines.isEmpty)
-        // Well before the tool would end; a loaded host takes seconds to end and reap it.
-        #expect(ContinuousClock.now - started < .seconds(5))
+        // A shell ended before its echo leaves no pid; SIGTERM's end is reaped a moment after.
+        if let pid = watchdog.pid {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while kill(pid, 0) == 0, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(kill(pid, 0) != 0, "the tool ended")
+        }
+        #expect(await !watchdog.overran(), "giving up ended the tool, not the watchdog")
     }
 
     @Test func aMissingFirewallToolGivesNothing() async {

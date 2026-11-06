@@ -83,12 +83,21 @@ extension NoticesTests {
         #expect(seen.map(\.isWithdrawn) == [false, true])
     }
 
+    // The half hour on a clock the test moves, which the waits sleep on too.
+    func halfHour(_ clock: ManualClock) -> Notices.Timing {
+        let start = ContinuousClock.now
+        var timing = Self.short
+        timing.alertClock = { start + clock.now.offset }
+        timing.waitClock = clock
+        return timing
+    }
+
     // The worker records an over once per crossing, so one within the half hour is told once it ends, not never.
     @Test func anOverAgainWithinTheHalfHourIsToldWhenItEnds() async throws {
         let id = VirtualMachineID()
         source.set([listed(id, "dev")])
-        var timing = Self.short
-        timing.repeatAfter = .seconds(2)
+        let clock = ManualClock()
+        let timing = halfHour(clock)
         let (notices, running) = makeNotices(timing)
         defer { running.cancel() }
 
@@ -97,23 +106,23 @@ extension NoticesTests {
         note(notices, .memoryWithinBudget(Self.memory(over: false)), id, "dev")
         try await eventually { seen.count == 2 }
         note(notices, .memoryOverBudget(Self.memory(over: true)), id, "dev")
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: timing.repeatAfter - .seconds(1))
         try await settle(notices)
         #expect(seen.count == 2, "not before the half hour ends")
+        clock.advance(by: .seconds(1))
         try await eventually { seen.count == 3 }
 
-        let told = seen
-        try #require(told.count == 3)
-        let (first, again) = (told[0], told[2])
+        let again = try #require(seen.last)
         #expect(again.id == .memory(id) && !again.isWithdrawn)
-        #expect(again.date.timeIntervalSince(first.date) >= timing.repeatAfter.timeInterval - 0.05)
     }
 
     @Test func anOverThatEndsBeforeTheHalfHourEndsTellsNothing() async throws {
         let (within, stopped, deleted) = (VirtualMachineID(), VirtualMachineID(), VirtualMachineID())
         let machines = [(within, "a"), (stopped, "b"), (deleted, "c")]
         source.set(machines.map { listed($0.0, $0.1) })
-        var timing = Self.short
-        timing.repeatAfter = .milliseconds(500)
+        let clock = ManualClock()
+        let timing = halfHour(clock)
         let (notices, running) = makeNotices(timing)
         defer { running.cancel() }
 
@@ -122,11 +131,13 @@ extension NoticesTests {
             note(notices, .memoryWithinBudget(Self.memory(over: false)), id, name)
             note(notices, .memoryOverBudget(Self.memory(over: true)), id, name)
         }
-        try await settle(notices)
+        try await eventually { clock.sleepers == machines.count }
         note(notices, .memoryWithinBudget(Self.memory(over: false)), within, "a")
         note(notices, .state(.stopped, detail: nil), stopped, "b")
         note(notices, .deleted, deleted, "c")
-        try await Task.sleep(for: timing.repeatAfter * 2)
+        try await settle(notices)
+        #expect(clock.sleepers == 0, "the ends dropped the waits")
+        clock.advance(by: timing.repeatAfter * 2)
         try await settle(notices)
 
         #expect(seen.filter { !$0.isWithdrawn }.count == 3, "\(seen.map(\.id))")

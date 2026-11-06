@@ -150,11 +150,12 @@ extension VirtualMachineRunnerTests {
         #expect(coordinator.reports == reported)
     }
 
-    // Past an installation's limit.
+    // Past an installation's limit: attempts go on twice the limit after the first.
     @Test func aMachineKeepsRetryingItsRejoin() async throws {
+        let limit = Duration.milliseconds(100)
         let assignment = MachineAssignment(spec: spec)
         let coordinator = FakeWorkerCoordinator(assignment: assignment)
-        let runner = installingRunner(coordinator, installRejoinLimit: .milliseconds(100))
+        let runner = installingRunner(coordinator, installRejoinLimit: limit)
         let run = Task { await runner.run(assignment) }
         try await eventually { coordinator.reportedStates == [.running] }
         let machine = try #require(engine.machines.first)
@@ -162,10 +163,11 @@ extension VirtualMachineRunnerTests {
 
         let rejoin = Task { await runner.rejoin() }
 
-        try await Task.sleep(for: .milliseconds(600))
+        try await eventually { !coordinator.rejoins.isEmpty }
+        try await Task.sleep(for: limit * 2, clock: .suspending)
+        let pastTheLimit = coordinator.rejoins.count
+        try await eventually { coordinator.rejoins.count > max(pastTheLimit, 10) }
         #expect(await machine.isRunning)
-        let attempts = coordinator.rejoins.count
-        #expect(attempts > 10)
         coordinator.acceptRejoins()
         await rejoin.value
         #expect(coordinator.answeredRejoins.count == 1)

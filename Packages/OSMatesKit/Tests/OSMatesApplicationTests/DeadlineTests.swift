@@ -5,15 +5,17 @@ import Testing
 
 // An operation that ignores cancellation does not hold its caller past the deadline.
 @Suite(.timeLimit(.minutes(1))) struct DeadlineTests {
+    // The operation answers only after the caller has its answer, so that answer is the deadline's.
     @Test func anOperationThatNeverAnswersEndsAtTheDeadline() async throws {
+        let answer = Answer()
+        defer { answer.give() }
         let cancelled = Mutex(false)
         let started = ContinuousClock.now
 
         await #expect(throws: DeadlineExceeded.self) {
             try await withDeadline(.milliseconds(200)) {
                 await withTaskCancellationHandler {
-                    // Answers only after a minute, whatever cancellation says.
-                    try? await ContinuousClock().sleep(until: .now + .seconds(60))
+                    await answer.wait()
                     return 1
                 } onCancel: {
                     cancelled.withLock { $0 = true }
@@ -21,7 +23,12 @@ import Testing
             }
         }
 
-        #expect(ContinuousClock.now - started < .seconds(1))
+        #expect(ContinuousClock.now - started >= .milliseconds(200), "not before the deadline")
+        // The operation's task is cancelled just after the caller has its answer.
+        let bound = ContinuousClock.now + .seconds(10)
+        while !cancelled.withLock({ $0 }), ContinuousClock.now < bound {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(cancelled.withLock { $0 }, "the operation's task is cancelled")
     }
 

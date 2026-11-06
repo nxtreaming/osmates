@@ -203,8 +203,9 @@ import Testing
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
             retryDelays: [.milliseconds(1)], guestAgents: .success(FakeGuestAgent.packages), discImages: images)
         let run = Task { await runner.run(assignment) }
+        // Up to 45 seconds, so that a loaded host passes too; the suite's limit ends a wait for what never comes.
         let started = ContinuousClock.now
-        while coordinator.reportedStates.last != .running, ContinuousClock.now - started < .seconds(10) {
+        while coordinator.reportedStates.last != .running, ContinuousClock.now - started < .seconds(45) {
             try await Task.sleep(for: .milliseconds(10))
         }
         let machine = try #require(engine.machines.first)

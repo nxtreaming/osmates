@@ -138,9 +138,11 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    // The guest's words are checked against the size it was asked for.
+    // The guest's words are checked against the size it was asked for. Signed out, as a sign-in after the answer asks
+    // again.
     @Test func checksTheAnswerOnTheHostsTerms() async throws {
         let (machine, run, coordinator) = try await growingMachine { guest in
+            guest.session = Self.signedOut
             guest.diskGrowthAnswers = [FakeGuestAgent.filling(64 << 30)]
         }
         try await eventually { !growthEvents(coordinator).isEmpty }

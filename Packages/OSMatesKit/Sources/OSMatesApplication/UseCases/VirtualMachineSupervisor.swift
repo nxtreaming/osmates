@@ -160,6 +160,9 @@ public actor VirtualMachineSupervisor {
         // How long a Linux machine whose agent never answered runs before it is told how to install the agent: a
         // start's timeout (ADR-0090).
         public var agentHintDelay: Duration
+        // The time leases expire at, and the clock the lease watch sleeps on between sweeps, which tests replace.
+        var leaseTime: @Sendable () -> Date = { .now }
+        var leaseWatchClock: any Clock<Duration> = ContinuousClock()
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -5575,7 +5578,7 @@ extension VirtualMachineSupervisor {
     }
 
     private func expireLeases() {
-        for lease in leases.expire(at: .now) {
+        for lease in leases.expire(at: timing.leaseTime()) {
             append(
                 .controlEnded(holder: lease.holder.displayName, reason: .expired), for: lease.machine,
                 name: name(of: lease.machine))
@@ -5587,9 +5590,10 @@ extension VirtualMachineSupervisor {
 
     private func startLeaseWatch() {
         guard leaseWatch == nil else { return }
+        let clock = timing.leaseWatchClock
         leaseWatch = Task { [weak self] in
             while let self, await self.checkLeases() {
-                try? await Task.sleep(for: Self.leaseCheck)
+                try? await clock.sleep(for: Self.leaseCheck)
             }
         }
     }

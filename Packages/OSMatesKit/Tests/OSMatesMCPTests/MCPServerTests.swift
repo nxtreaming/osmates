@@ -32,7 +32,9 @@ actor Client {
 
     // A tool's result, of tools/call or tasks/result, is checked as every test reads it (ADR-0130).
     func response(to id: Int, sourceLocation: SourceLocation = #_sourceLocation) async throws -> JSONValue {
-        for _ in 0..<1000 {
+        // Up to 30 seconds, so that a loaded host passes too.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while ContinuousClock.now < deadline {
             if let response = sent.first(where: { $0["id"] == .number(Double(id)) && $0["method"] == nil }) {
                 if let result = response["result"], result["content"] != nil {
                     ToolResultCheck.check(result, tool: tools[id], sourceLocation: sourceLocation)
