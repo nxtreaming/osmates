@@ -226,19 +226,28 @@ public struct ActivityFilter: Hashable, Sendable {
 
     public init() {}
 
-    func matches(_ row: ActivityRow) -> Bool {
-        if let machine, !machine.matches(row.machine) { return false }
-        if let session, row.actor?.session != session { return false }
-        if problemsOnly, !row.isProblem { return false }
-        switch from {
-        case .everyone: break
-        case .agents: guard row.isAgent else { return false }
-        case .you: guard row.isPerson else { return false }
-        case .osmates: guard row.actor?.kind == .osmatesd else { return false }
-        case .client(let name): guard row.isAgent, row.actor?.client == name else { return false }
+    // The search split into its words once, not for each row.
+    struct Matcher: Sendable {
+        let filter: ActivityFilter
+        let words: [Substring]
+
+        func matches(_ row: ActivityRow) -> Bool {
+            if let machine = filter.machine, !machine.matches(row.machine) { return false }
+            if let session = filter.session, row.actor?.session != session { return false }
+            if filter.problemsOnly, !row.isProblem { return false }
+            switch filter.from {
+            case .everyone: break
+            case .agents: guard row.isAgent else { return false }
+            case .you: guard row.isPerson else { return false }
+            case .osmates: guard row.actor?.kind == .osmatesd else { return false }
+            case .client(let name): guard row.isAgent, row.actor?.client == name else { return false }
+            }
+            return words.allSatisfy { row.words.contains($0) }
         }
-        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        return words.allSatisfy { row.words.contains($0) }
+    }
+
+    func matcher() -> Matcher {
+        Matcher(filter: self, words: search.lowercased().split(whereSeparator: \.isWhitespace))
     }
 }
 
@@ -408,7 +417,7 @@ actor ActivityLoader {
     }
 }
 
-// The trail, newest first, filtered in the app, with its tail while the section shows (ADR-0107 points 7 and 9).
+// Filtering and sorting run off the main actor; only the newest listing shows (ADR-0107 points 7 and 9).
 @MainActor
 @Observable
 public final class ActivityModel {
@@ -425,7 +434,7 @@ public final class ActivityModel {
         public var coalesce: Duration
 
         public init(
-            tail: Duration = .seconds(25), retry: Duration = .seconds(2), coalesce: Duration = .milliseconds(500)
+            tail: Duration = .seconds(25), retry: Duration = .seconds(2), coalesce: Duration = .milliseconds(250)
         ) {
             self.tail = tail
             self.retry = retry
@@ -456,21 +465,21 @@ public final class ActivityModel {
     public var filter = ActivityFilter() {
         didSet {
             if filter != oldValue {
-                apply(replacing: true)
+                publish()
             }
         }
     }
-    public static let newestFirst = [KeyPathComparator(\ActivityRow.sortTime, order: .reverse)]
-    public var sortOrder = ActivityModel.newestFirst {
+    public var sort = ActivitySort.newestFirst {
         didSet {
-            if sortOrder != oldValue {
-                apply(replacing: true)
+            if sort != oldValue {
+                publish()
             }
         }
     }
-    public private(set) var rows: [ActivityRow] = []
-    // The table's identity, new when rows replace the shown ones: removing thousands one by one froze the app.
-    public private(set) var listing = 0
+    public private(set) var listing = ActivityListing.empty
+    public var rows: [ActivityRow] { listing.rows }
+    // The generation of the listing last asked for, which the table has caught up with once it shows it.
+    public var newestListing: Int { asked }
     public private(set) var isLoading = false
     public private(set) var records = 0
     public private(set) var hasMore = false
@@ -493,6 +502,9 @@ public final class ActivityModel {
     @ObservationIgnored private var recordingList: [RecordingSummary]?
     @ObservationIgnored private var tailShown: ContinuousClock.Instant?
     @ObservationIgnored private var shownRevision = 0
+    // The listing last asked for, and the task that makes it.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var making: Task<Void, Never>?
 
     public init(
         audit: any AuditService, machines: any VirtualMachineService, recordings: any RecordingService,
@@ -523,7 +535,7 @@ public final class ActivityModel {
             }
             let batch = try await loader.start(since: filter.range.start(now: now()))
             guard current == generation else { return }
-            take(batch, replacing: true)
+            await take(batch)
             problem = nil
             isLoaded = true
             try await fill(current)
@@ -538,16 +550,15 @@ public final class ActivityModel {
         }
     }
 
-    // The table showed a row near its end.
-    public func rowAppeared(_ row: ActivityRow) async {
-        guard hasMore, !isLoading, let index = rows.firstIndex(where: { $0.id == row.id }),
-            index >= rows.count - paging.nearEnd
-        else { return }
+    // The table showed the row at `index`: near its end, the next page loads.
+    public func rowShown(at index: Int) async {
+        guard hasMore, !isLoading, index >= rows.count - paging.nearEnd else { return }
         await loadMore()
     }
 
     // After a filter or a search changed, while fewer than `wanted` rows match.
     public func fill() async {
+        await waitForRows()
         guard rows.count < paging.wanted else { return }
         await loadMore()
     }
@@ -557,7 +568,7 @@ public final class ActivityModel {
         let current = generation
         isLoading = true
         do {
-            take(try await loader.more())
+            await take(try await loader.more())
             try await fill(current)
         } catch is CancellationError {
         } catch {
@@ -570,7 +581,7 @@ public final class ActivityModel {
 
     private func fill(_ current: Int) async throws {
         while current == generation, hasMore, rows.count < paging.wanted, !Task.isCancelled {
-            take(try await loader.more())
+            await take(try await loader.more())
         }
     }
 
@@ -587,7 +598,7 @@ public final class ActivityModel {
                     continue
                 }
                 if let batch = try await loader.tail(wait: timing.tail), let shown = try await coalesced(batch) {
-                    take(shown)
+                    await take(shown)
                     if shown.isTailFull {
                         await load()
                     }
@@ -622,60 +633,52 @@ public final class ActivityModel {
     }
 
     // A batch that comes back after a later one, as the tail's after a page loaded while it waited, is dropped.
-    private func take(_ batch: ActivityLoader.Batch, replacing: Bool = false) {
+    private func take(_ batch: ActivityLoader.Batch) async {
         guard batch.revision > shownRevision else { return }
         shownRevision = batch.revision
         all = batch.rows
         records = batch.records
         hasMore = batch.hasMore
         isCapped = batch.isCapped
-        apply(replacing: replacing)
+        publish()
+        await waitForRows()
     }
 
-    private func apply(replacing: Bool) {
-        let matching = all.filter(filter.matches)
-        if replacing {
-            listing += 1
+    // Each change asks for a listing; one asked for later stops the one before it, which never shows.
+    private func publish() {
+        asked += 1
+        let generation = asked
+        let (all, filter, sort, shown) = (all, filter, sort, listing)
+        let library = Set(library.map(\.id))
+        making?.cancel()
+        making = Task {
+            let made = await ActivityListing.make(
+                from: all, filter: filter, sort: sort, library: library, after: shown, generation: generation)
+            if let made, generation == asked {
+                listing = made
+            }
         }
-        rows = sortOrder == Self.newestFirst ? matching : matching.sorted(using: sortOrder)
+    }
+
+    // Until the rows show the filter, the sort and the rows loaded as they are now.
+    public func waitForRows() async {
+        while listing.generation != asked, let making {
+            await making.value
+        }
     }
 
     // MARK: - The Machine and From menus
 
     // Machines in loaded rows that the library no longer has.
-    public var goneMachines: [ActivityFilter.Machine] {
-        let held = Set(library.map(\.id))
-        var found: [VirtualMachineID: Set<String>] = [:]
-        var order: [VirtualMachineID] = []
-        for row in all {
-            guard let id = row.machine?.id, !held.contains(id) else { continue }
-            if found[id] == nil {
-                order.append(id)
-            }
-            if let name = row.machine?.name {
-                found[id, default: []].insert(name)
-            } else {
-                found[id] = found[id] ?? []
-            }
-        }
-        return order.map { ActivityFilter.Machine(id: $0, names: found[$0] ?? []) }
-    }
+    public var goneMachines: [ActivityFilter.Machine] { listing.goneMachines }
 
-    // Other Machine…: every machine of the trail, read only when the sheet opens.
+    // Other Machine…: every machine of the trail, newest first, read only when the sheet opens.
     public func otherMachines() async throws -> [AuditedMachine] {
-        try await audit.auditMachines()
+        try await audit.auditMachines().reversed()
     }
 
     // The agents' clients in loaded rows.
-    public var clients: [String] {
-        var seen: [String] = []
-        for row in all where row.isAgent {
-            if let client = row.actor?.client, !seen.contains(client) {
-                seen.append(client)
-            }
-        }
-        return seen
-    }
+    public var clients: [String] { listing.clients }
 
     public func show(machine id: VirtualMachineID?, names: Set<String>) {
         filter.machine = ActivityFilter.Machine(id: id, names: names)

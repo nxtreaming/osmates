@@ -112,7 +112,7 @@ struct OSMatesApp: App {
         let activity = ActivityModel(
             audit: Self.activityTrail(service: service), machines: service, recordings: service)
         #if DEBUG
-            TestActivityJournal.shared?.watchFilter(of: activity)
+            TestActivityJournal.shared?.watchChanges(of: activity)
         #endif
         _activity = State(initialValue: activity)
         _recordings = State(

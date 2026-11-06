@@ -81,12 +81,13 @@ import Testing
     }
 
     // A lease that ran out before the launch holds nothing, though no sweep came between (ADR-0144 point 3). The
-    // lease watch sweeps once a second, so the start comes within one of the adoption, and nothing on its way sweeps.
+    // lease watch sweeps at the adoption and then once a second; 0.8 s leaves a loaded host time to adopt while the
+    // start still comes before the next sweep.
     @Test func anExpiredLeaseDoesNotHoldTheInput() async throws {
         let mac = try await mac()
         let spec = try await world.library.startSpec(for: mac)
         let length = MachineLease.minutes.lowerBound
-        let expiresAt = Date.now.addingTimeInterval(0.3)
+        let expiresAt = Date.now.addingTimeInterval(0.8)
         let lease = MachineLease(
             machine: mac.id, holder: holder(), acquiredAt: expiresAt.addingTimeInterval(-Double(length) * 60),
             length: length)

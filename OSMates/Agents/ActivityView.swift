@@ -11,8 +11,6 @@ struct ActivityView: View {
     @State private var showsInspector = true
     @State private var showsOtherMachine = false
     @State private var showsVerify = false
-    // The widths and order the person gave the columns, which a table made again keeps.
-    @SceneStorage("agents.activity.columns") private var columns = TableColumnCustomization<ActivityRow>()
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -29,7 +27,7 @@ struct ActivityView: View {
         .focusedSceneValue(\.find, { searchFocused = true })
         .toolbar { toolbar }
         .inspector(isPresented: $showsInspector) {
-            RecordInspector(row: model.rows.first { $0.id == selection })
+            RecordInspector(row: model.listing[selection])
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
         .sheet(isPresented: $showsOtherMachine) {
@@ -54,42 +52,12 @@ struct ActivityView: View {
 
     private var table: some View {
         @Bindable var model = model
-        return Table(model.rows, selection: $selection, sortOrder: $model.sortOrder, columnCustomization: $columns) {
-            TableColumn("Time", value: \.sortTime) { row in
-                Text(ActivityText.time(row.time))
-                    .onAppear { Task { await model.rowAppeared(row) } }
-            }
-            .width(min: 140, ideal: 170)
-            .customizationID("time")
-            // Its cells load the older pages as they show.
-            .disabledCustomizationBehavior(.visibility)
-            TableColumn("Machine", value: \.sortMachine) { row in
-                Text(ActivityText.machine(row.machine))
-            }
-            .width(min: 80, ideal: 120)
-            .customizationID("machine")
-            TableColumn("From", value: \.sortFrom) { row in
-                Text(ActivityText.from(row.actor))
-            }
-            .width(min: 100, ideal: 180)
-            .customizationID("from")
-            TableColumn("Action", value: \.sortAction) { row in
-                Text(ActivityText.action(row))
-            }
-            .width(min: 120, ideal: 220)
-            .customizationID("action")
-            TableColumn("Outcome", value: \.sortOutcome) { row in
-                Label(ActivityText.outcome(row.outcome), systemImage: ActivityText.symbol(row.outcome))
-                    .foregroundStyle(row.isProblem ? .red : .primary)
-            }
-            .width(min: 90, ideal: 110)
-            .customizationID("outcome")
-        }
-        // Rows that replace the shown ones make the table again rather than diff it (ActivityModel.listing).
-        .id(model.listing)
-        .accessibilityLabel(AgentText.section(.activity))
-        .accessibilityIdentifier("agents.activity.table")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        return VStack(spacing: 0) {
+            ActivityTable(
+                listing: model.listing, selection: $selection, sort: $model.sort,
+                rowShown: { index in Task { await model.rowShown(at: index) } },
+                showSession: { model.filter.session = $0 },
+                showMachine: { model.show(machine: $0.id, names: Set($0.name.map { [$0] } ?? [])) })
             footer
         }
     }

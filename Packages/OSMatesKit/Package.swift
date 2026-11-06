@@ -152,7 +152,7 @@ let package = Package(
             name: "OSMatesPresentationTests",
             dependencies: [
                 "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesContracts", "OSMatesDomain",
-                "OSMatesMCP", "OSMatesSBOM", "OSMatesTesting",
+                "OSMatesMCP", "OSMatesPlatform", "OSMatesSBOM", "OSMatesTesting",
             ]),
         .testTarget(
             name: "OSMatesGuestAgentTests",

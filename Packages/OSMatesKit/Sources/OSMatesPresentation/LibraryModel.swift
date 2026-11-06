@@ -223,6 +223,8 @@ public final class LibraryModel {
     private var exports: [VirtualMachineID: LibraryEntry.Export] = [:]
     // The machines whose disc changes from here now, and the check of a chosen file before it is sent (ADR-0152).
     public private(set) var discChanges: Set<VirtualMachineID> = []
+    @ObservationIgnored private var listingsAsked = 0
+    @ObservationIgnored private var listingShown = 0
     private let discChoice: @Sendable (URL) throws -> URL
 
     // `reconnections` yields when the connection to osmatesd ended, as `DaemonConnection.interruptions` does.
@@ -382,8 +384,13 @@ public final class LibraryModel {
         }
     }
 
+    // A listing read before a newer one or a confirmed change is stale and dropped.
     public func reloadListing() async throws {
+        listingsAsked += 1
+        let asked = listingsAsked
         let listing = try await service.library()
+        guard asked > listingShown else { return }
+        listingShown = asked
         let before = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let selectedBefore = selectedItem
         items = LibraryEntry.items(from: listing, templates: templates).map { item in
@@ -1158,11 +1165,20 @@ public final class LibraryModel {
         discChanges.insert(item.id)
         defer { discChanges.remove(item.id) }
         do {
-            _ = try await service.change(.disc(change), of: item.name)
+            confirm(try await service.change(.disc(change), of: item.name))
             try await reloadListing()
         } catch {
             fail(.disc, item, error)
         }
+    }
+
+    // Shown at once: a listing read before the change may answer after it.
+    private func confirm(_ info: MachineInfo) {
+        listingsAsked += 1
+        listingShown = listingsAsked
+        guard let configuration = info.configuration, let index = items.firstIndex(where: { $0.id == configuration.id })
+        else { return }
+        items[index].configuration = configuration
     }
 
     // MARK: - Backups (ADR-0124)

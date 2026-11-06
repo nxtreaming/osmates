@@ -440,10 +440,12 @@ next. A menu item is found under the menu the test opened, never across the app,
 item's menu and a window's menus share titles. `UITestSupport.audit(_:window:)` with a window audits that window, its
 sheets and what no window holds; a window behind it is audited by its own test in front. `AgentActivityUITests` measures
 the Activity table over a Debug fixture trail of 10,000 calls in a folder of its own (`-TestActivityTrail`), never your
-trail, and times each change by the app's own journal (`-TestActivityJournal`), from the click or key to the main thread
-free after showing it. `LibraryUITests` audits the empty library with `-TestEmptyLibrary`, which lists none of your
-machines. A machine window test writes the worker's toolbar configurations back in `tearDown`, once the worker ended. A
-drag into the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
+trail, and times each change by the app's own journal (`-TestActivityJournal`), from the click or key to the table laid
+out and drawn with it, with the main thread answering within 250 ms; `make test` runs the same steps over the model and
+the AppKit table in `ActivityTableTimingTests`, alone after the other unit tests, whose main thread work would count as
+its own. `LibraryUITests` audits the empty library with `-TestEmptyLibrary`, which lists none of your machines. A
+machine window test writes the worker's toolbar configurations back in `tearDown`, once the worker ended. A drag into
+the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
 Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
 the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
 it.
@@ -642,6 +644,7 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
+| An AppKit control that imports no model, such as `ListingTable` | `OSMatesPlatform`, where package tests run it; the app's views hand it their rows and text ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md) point 2, amended by FX-135) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](docs/adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)) |
 
 Rules:

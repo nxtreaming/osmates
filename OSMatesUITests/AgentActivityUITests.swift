@@ -57,9 +57,13 @@ final class AgentActivityUITests: UITestCase {
         app.typeKey("w", modifierFlags: .command)
 
         _ = try session.start("vm_info", ["vm": other])
-        window.checkBoxes["agents.activity.problems"].click()
-        XCTAssertTrue(table.staticTexts["Asked"].waitForExistence(timeout: 10))
-        window.checkBoxes["agents.activity.problems"].click()
+        let problems = window.checkBoxes["agents.activity.problems"]
+        problems.click()
+        XCTAssertEqual(problems.value as? Int, 1)
+        XCTAssertTrue(
+            table.cells.containing(UITestSupport.texts("==", "Asked")).firstMatch.waitForExistence(timeout: 10))
+        problems.click()
+        XCTAssertEqual(problems.value as? Int, 0)
 
         let otherRow = table.cells.containing(UITestSupport.texts("==", other)).firstMatch
         XCTAssertTrue(otherRow.waitForExistence(timeout: 10))
@@ -70,14 +74,21 @@ final class AgentActivityUITests: UITestCase {
         XCTAssertTrue(otherRow.waitForNonExistence(timeout: 5), "the other machine's call goes")
         XCTAssertTrue(row.exists, "the machine's own call stays")
 
-        // The runner started the CLI, which names it; a person's own shell reads "You, on the command line".
+        // The runner's CLI names an agent client; a person's own shell would read "You, on the command line".
         let command = table.cells.containing(UITestSupport.texts("ENDSWITH", ", on the command line")).firstMatch
         XCTAssertTrue(command.waitForExistence(timeout: 10), "vm start, from the command line")
         let from = window.menuButtons["agents.activity.from"]
         from.click()
         from.menuItems["Agents"].click()
-        XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the command line's call goes")
+        XCTAssertTrue(command.waitForExistence(timeout: 5), "the runner's command stays with the agents")
         XCTAssertTrue(row.exists, "the agent's call stays")
+        from.click()
+        from.menuItems["You"].click()
+        XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the runner's command is not yours")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the agent's call is not yours")
+        from.click()
+        from.menuItems["Agents"].click()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         let search = window.searchFields.firstMatch
         search.click()
         search.typeText("input_actions")
@@ -88,12 +99,14 @@ final class AgentActivityUITests: UITestCase {
         try UITestSupport.audit(app)
     }
 
+    // The CLI confirms the trail has the deleted machine whatever the sheet's accessibility shows.
     @MainActor
     func testKeepsADeletedMachine() throws {
         let name = try machine()
         try UITestSupport.osmates("vm", "info", name)
         UITestSupport.remove(name)
         made.removeAll { $0 == name }
+        XCTAssertTrue(try UITestSupport.osmates("audit", "machines", "--json").contains("\"\(name)\""))
         let window = UITestSupport.openAgents(app, section: "activity")
         _ = table()
         let machines = window.menuButtons["agents.activity.machine"]
@@ -102,7 +115,8 @@ final class AgentActivityUITests: UITestCase {
         machines.menuItems["Other Machine…"].click()
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertTrue(sheet.staticTexts[name].waitForExistence(timeout: 20))
+        let deleted = sheet.cells.containing(UITestSupport.texts("==", name)).firstMatch
+        XCTAssertTrue(deleted.waitForExistence(timeout: 20))
         try UITestSupport.audit(app)
         sheet.buttons["Cancel"].click()
     }
@@ -127,18 +141,26 @@ final class AgentActivityUITests: UITestCase {
             var time: Double
             // The click or key the app was handling, 0 when none.
             var event: Double
-            var listing: Int
+            // The listing the change asked for.
+            var generation: Int
         }
 
         struct Shown {
             var time: Double
-            var listing: Int
+            var generation: Int
             var rows: Int
-            // n of the newest row's call "tail-<n>".
-            var tail: Int?
             var isLoading: Bool
             // 0 for none, 1 checking, 2 done, 3 failed.
             var verification: Int
+        }
+
+        // What the table held once it had laid out and drawn a listing, its visible cells reading the listing's rows.
+        struct Table {
+            var time: Double
+            var generation: Int
+            var rows: Int
+            // n of the first row's call "tail-<n>".
+            var tail: Int?
         }
 
         var probes: [Probe] = []
@@ -146,12 +168,17 @@ final class AgentActivityUITests: UITestCase {
         var pages: [Double] = []
         var actions: [Action] = []
         var shown: [Shown] = []
+        var tables: [Table] = []
 
         init(_ file: URL) {
             let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
             for line in text.split(separator: "\n") {
                 let fields = line.split(separator: " ").map(String.init)
                 let number = { (index: Int) in fields.indices.contains(index) ? Double(fields[index]) : nil }
+                let tail = { (index: Int) in
+                    fields.indices.contains(index) && fields[index].hasPrefix("tail-")
+                        ? Int(fields[index].dropFirst(5)) : nil
+                }
                 switch (fields.first, fields.count) {
                 case ("probe", 3):
                     if let asked = number(1), let answered = number(2) {
@@ -164,16 +191,19 @@ final class AgentActivityUITests: UITestCase {
                 case ("page", 2):
                     pages += number(1).map { [$0] } ?? []
                 case ("action", 4):
-                    if let time = number(1), let event = number(2), let listing = number(3) {
-                        actions.append(Action(time: time, event: event, listing: Int(listing)))
+                    if let time = number(1), let event = number(2), let generation = number(3) {
+                        actions.append(Action(time: time, event: event, generation: Int(generation)))
                     }
                 case ("shown", 7):
-                    if let time = number(1), let listing = number(2), let rows = number(3) {
+                    if let time = number(1), let generation = number(2), let rows = number(3) {
                         shown.append(
                             Shown(
-                                time: time, listing: Int(listing), rows: Int(rows),
-                                tail: fields[4].hasPrefix("tail-") ? Int(fields[4].dropFirst(5)) : nil,
-                                isLoading: fields[5] == "1", verification: Int(fields[6]) ?? 0))
+                                time: time, generation: Int(generation), rows: Int(rows), isLoading: fields[5] == "1",
+                                verification: Int(fields[6]) ?? 0))
+                    }
+                case ("table", 5):
+                    if let time = number(1), let generation = number(2), let rows = number(3) {
+                        tables.append(Table(time: time, generation: Int(generation), rows: Int(rows), tail: tail(4)))
                     }
                 default:
                     break
@@ -187,14 +217,21 @@ final class AgentActivityUITests: UITestCase {
         }
     }
 
-    // Timed by the app's journal, from the click or key to the main thread free, without the runner's own queries.
+    // Timed by the app's journal; FX-135 wants every step's main-thread stall under 250 ms.
     @MainActor
     func testTenThousandRowsChangeWithoutHoldingTheApp() throws {
         let bound = 1.0
+        let stall = 0.25
         let folder = FileManager.default.temporaryDirectory.appending(path: "activity-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "journal.txt")
+        // The whole journal stays with the result, whatever fails.
+        addTeardownBlock {
+            let attachment = XCTAttachment(contentsOfFile: file)
+            attachment.lifetime = .keepAlways
+            self.add(attachment)
+        }
         app.terminate()
         app = UITestSupport.application()
         app.launchArguments += [
@@ -210,10 +247,20 @@ final class AgentActivityUITests: UITestCase {
         let table = table()
         let rows = { (text: String) in table.cells.containing(UITestSupport.texts("==", text)).firstMatch }
         let calls = table.cells.containing(UITestSupport.texts("==", "input_actions"))
-        // The needle is the oldest call: finding it reads every page, so the table holds every row once it clears.
         let search = window.searchFields.firstMatch
+        func searchText() -> String {
+            let value = search.value as? String ?? ""
+            return value == search.placeholderValue ? "" : value
+        }
+        func clearSearch() {
+            search.click()
+            search.typeKey("a", modifierFlags: .command)
+            search.typeKey(.delete, modifierFlags: [])
+        }
+        // The needle is the oldest call: finding it reads every page, so the table holds every row once it clears.
         search.click()
         UITestSupport.paste("vm_needle", into: search)
+        XCTAssertEqual(searchText(), "vm_needle")
         XCTAssertTrue(rows("vm_needle").waitForExistence(timeout: 120), "every page read")
 
         func attach(_ text: String, to activity: XCTActivity) {
@@ -222,55 +269,57 @@ final class AgentActivityUITests: UITestCase {
             activity.add(attachment)
         }
 
-        // `done` tells the journal's line that shows the change; `shows` what the runner then finds in the table.
+        // `done` tells the table's line that shows the change; `shows` what the runner then finds in the table.
         func measure(
             _ step: String, change: () -> Void,
-            done: @escaping (Journal.Shown, Journal.Action, Journal) -> Bool = { shown, action, _ in
-                shown.listing > action.listing
+            done: @escaping (Journal.Table, Journal.Action, Journal) -> Bool = { table, action, _ in
+                table.generation >= action.generation
             },
             shows: @escaping () -> Bool
         ) {
             XCTContext.runActivity(named: step) { activity in
                 let started = Date.now.timeIntervalSince1970
                 change()
-                var found: (start: Double, shown: Journal.Shown)?
+                var found: (start: Double, shown: Journal.Table)?
                 _ = UITestSupport.waitUntil(timeout: 30) {
                     let journal = Journal(file)
                     guard let action = journal.actions.first(where: { $0.time >= started }) else { return false }
                     let start = action.event >= started ? action.event : action.time
-                    found = journal.shown.first { $0.time >= action.time && done($0, action, journal) }.map {
+                    found = journal.tables.first { $0.time >= action.time && done($0, action, journal) }.map {
                         (start, $0)
                     }
                     return found != nil
                 }
                 guard let found else {
-                    attach(String((try? String(contentsOf: file, encoding: .utf8))?.suffix(4000) ?? ""), to: activity)
-                    XCTFail("\(step): the journal shows no change after the action; its end is attached")
+                    XCTFail("\(step): the journal shows no table after the action; the journal is attached")
                     return
                 }
-                let settled = found.shown.time + bound
+                let settled = found.shown.time + 1
                 let answered = UITestSupport.waitUntil(timeout: 30) {
                     Journal(file).probes.contains { $0.asked > settled }
                 }
                 let held = Journal(file).held(from: found.start, to: settled)
                 let took = found.shown.time - found.start
                 attach(
-                    "shown after \(Int(took * 1000)) ms with \(found.shown.rows) rows; the main thread answered "
+                    "the table showed \(found.shown.rows) rows after \(Int(took * 1000)) ms; the main thread answered "
                         + "within " + (held.map { "\(Int($0 * 1000)) ms" } ?? "no probe"), to: activity)
                 XCTAssertLessThan(took, bound, "\(step) took \(took) s")
                 XCTAssertTrue(answered, "\(step): the main thread had not answered 30 s after")
-                XCTAssertLessThan(held ?? .infinity, bound, "\(step) held the main thread \(held ?? .infinity) s")
+                XCTAssertLessThan(held ?? .infinity, stall, "\(step) held the main thread \(held ?? .infinity) s")
                 XCTAssertTrue(UITestSupport.waitUntil(timeout: 10, shows), "\(step): the table does not show it")
             }
         }
         measure(
-            "search cleared, 1 to 10,000 rows", change: { UITestSupport.paste("", into: search) },
-            done: { shown, action, _ in shown.listing > action.listing && shown.rows >= 10_000 },
-            shows: { calls.element(boundBy: 1).exists })
+            "search cleared, 1 to 10,000 rows", change: clearSearch,
+            done: { table, action, _ in table.generation >= action.generation && table.rows >= 10_000 },
+            shows: { searchText().isEmpty && calls.element(boundBy: 1).exists })
         let problems = window.checkBoxes["agents.activity.problems"]
         measure(
-            "Problems Only on", change: { problems.click() }, shows: { rows("Refused").exists && !rows("OK").exists })
-        measure("Problems Only off", change: { problems.click() }, shows: { rows("OK").exists })
+            "Problems Only on", change: { problems.click() },
+            shows: { problems.value as? Int == 1 && rows("Refused").exists && !rows("OK").exists })
+        measure(
+            "Problems Only off", change: { problems.click() },
+            shows: { problems.value as? Int == 0 && rows("OK").exists })
         let machines = window.menuButtons["agents.activity.machine"]
         machines.click()
         measure(
@@ -288,17 +337,19 @@ final class AgentActivityUITests: UITestCase {
         from.click()
         measure("everyone", change: { from.menuItems["Everyone"].click() }, shows: { rows("“claude-code”").exists })
 
-        // Each call the tail writes, from its line in the trail to the main thread free after showing it on top.
+        // Each tail call from its trail line to the table drawn with it, over 30 seconds.
         var last: Int?
-        XCTContext.runActivity(named: "the tail, 5 calls a second") { activity in
+        XCTContext.runActivity(named: "the tail, 5 calls a second for 30 seconds") { activity in
             let start = Date.now.timeIntervalSince1970
-            Thread.sleep(forTimeInterval: 3)
+            Thread.sleep(forTimeInterval: 30)
             let end = Date.now.timeIntervalSince1970
             _ = UITestSupport.waitUntil(timeout: 30) { Journal(file).probes.contains { $0.asked > end + bound } }
             let journal = Journal(file)
             let written = journal.wrote.filter { $0.time >= start && $0.time <= end }
             let delays = written.map { call in
-                journal.shown.first { $0.time >= call.time && ($0.tail ?? -1) >= call.call }.map { $0.time - call.time }
+                journal.tables.first { $0.time >= call.time && ($0.tail ?? -1) >= call.call }.map {
+                    $0.time - call.time
+                }
                     ?? .infinity
             }
             let held = journal.held(from: start, to: end + bound)
@@ -309,21 +360,22 @@ final class AgentActivityUITests: UITestCase {
                 "\(written.count) calls, the slowest shown after \(delays.max().map(ms) ?? "-"); "
                     + "the main thread answered within " + (held.map(ms) ?? "no probe"),
                 to: activity)
-            XCTAssertGreaterThanOrEqual(written.count, 10, "the tail wrote \(written.count) calls in 3 s")
+            XCTAssertGreaterThanOrEqual(written.count, 140, "the tail wrote \(written.count) calls in 30 s")
             XCTAssertLessThan(delays.max() ?? .infinity, bound, "a call of the tail showed after \(delays) s")
-            XCTAssertLessThan(held ?? .infinity, bound, "the tail held the main thread \(held ?? .infinity) s")
+            XCTAssertLessThan(held ?? .infinity, stall, "the tail held the main thread \(held ?? .infinity) s")
         }
         let tail = try XCTUnwrap(last.map { "tail-\($0)" })
+        search.click()
         UITestSupport.paste(tail, into: search)
+        XCTAssertEqual(searchText(), tail)
         XCTAssertTrue(calls.firstMatch.waitForExistence(timeout: 10), "\(tail) in the table")
-        UITestSupport.paste("", into: search)
+        clearSearch()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { searchText().isEmpty })
         XCTAssertTrue(calls.element(boundBy: 1).waitForExistence(timeout: 10))
 
         // Queried only once the check ended: the runner's queries would take the main thread themselves.
         let verifying = Date.now.timeIntervalSince1970
-        measure(
-            "Verify Trail opens", change: { window.buttons["agents.activity.verify"].click() },
-            done: { shown, _, _ in shown.verification != 0 }, shows: { true })
+        window.buttons["agents.activity.verify"].click()
         XCTContext.runActivity(named: "the trail verified") { activity in
             var ended: Journal.Shown?
             _ = UITestSupport.waitUntil(timeout: 120) {
@@ -331,14 +383,14 @@ final class AgentActivityUITests: UITestCase {
                 return ended != nil
             }
             let journal = Journal(file)
-            let start = journal.shown.first { $0.time >= verifying && $0.verification != 0 }?.time ?? verifying
+            let start = journal.actions.first { $0.time >= verifying }?.time ?? verifying
             let end = (ended?.time ?? Date.now.timeIntervalSince1970) + bound
             _ = UITestSupport.waitUntil(timeout: 30) { Journal(file).probes.contains { $0.asked > end } }
             let held = Journal(file).held(from: start, to: end)
             attach(
                 "the main thread answered within " + (held.map { "\(Int($0 * 1000)) ms" } ?? "no probe"), to: activity)
             XCTAssertEqual(ended?.verification, 2, "the trail verified within 120 s")
-            XCTAssertLessThan(held ?? .infinity, bound, "verifying held the main thread \(held ?? .infinity) s")
+            XCTAssertLessThan(held ?? .infinity, stall, "verifying held the main thread \(held ?? .infinity) s")
             XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 10))
         }
         app.sheets.firstMatch.buttons["Done"].click()
@@ -348,21 +400,27 @@ final class AgentActivityUITests: UITestCase {
         machines.click()
         machines.menuItems["Other Machine…"].click()
         let sheet = app.sheets.firstMatch
-        let other = sheet.staticTexts["fixture-b"]
+        let other = sheet.cells.containing(UITestSupport.texts("==", "fixture-b")).firstMatch
         XCTAssertTrue(other.waitForExistence(timeout: 20))
         other.click()
         measure(
             "another machine's records", change: { sheet.buttons["Show"].click() },
             shows: { rows("fixture-b").exists && !rows("fixture-a").exists })
+        let header = table.buttons.matching(UITestSupport.texts("==", "Action")).firstMatch
+        measure(
+            "a column sort", change: { header.click() },
+            shows: { rows("fixture-b").exists })
         // The range's load reads its first page again; the change is shown once that page is and the load ended.
         let range = window.popUpButtons["agents.activity.range"]
         let reading = window.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Reading the trail")).firstMatch
         range.click()
         measure(
             "a new range", change: { range.menuItems["Last Hour"].click() },
-            done: { shown, action, journal in
-                !shown.isLoading && shown.listing > action.listing
-                    && journal.pages.contains { $0 > action.time && $0 <= shown.time }
+            done: { table, action, journal in
+                journal.shown.contains { shown in
+                    !shown.isLoading && shown.generation >= action.generation && shown.generation <= table.generation
+                        && journal.pages.contains { $0 > action.time && $0 <= shown.time }
+                }
             },
             shows: {
                 range.value as? String == "Last Hour" && !reading.exists && rows("fixture-b").exists

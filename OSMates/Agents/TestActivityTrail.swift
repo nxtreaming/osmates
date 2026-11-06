@@ -3,6 +3,7 @@
     import Foundation
     import OSMatesApplication
     import OSMatesDomain
+    import OSMatesPlatform
     import OSMatesPresentation
     import OSMatesStorage
     import SwiftUI
@@ -149,43 +150,92 @@
             queue.async(execute: ask)
         }
 
-        // Observation calls back as the filter is about to change, on the main thread that changes it.
+        // Observation fires before the change; the line waits for the listing's generation.
         @MainActor
-        func watchFilter(of model: ActivityModel) {
+        func watchChanges(of model: ActivityModel) {
             withObservationTracking {
                 _ = model.filter
+                _ = model.sort
             } onChange: {
-                MainActor.assumeIsolated {
-                    self.action(listing: model.listing)
-                }
+                let (time, event) = MainActor.assumeIsolated { Self.action() }
                 Task { @MainActor in
-                    self.watchFilter(of: model)
+                    self.write("action", time, event, model.newestListing)
+                    self.watchChanges(of: model)
                 }
             }
         }
 
+        // Now, and the time of the click or key the app is handling, 0 when none.
         @MainActor
-        func action(listing: Int) {
+        static func action() -> (time: Double, event: Double) {
             let now = Self.now
-            let event = NSApp.currentEvent.map { now - (ProcessInfo.processInfo.systemUptime - $0.timestamp) } ?? 0
-            write("action", now, event, listing)
+            return (now, NSApp.currentEvent.map { now - (ProcessInfo.processInfo.systemUptime - $0.timestamp) } ?? 0)
         }
 
         nonisolated struct Shown: Equatable, Sendable {
-            var listing: Int
+            var generation: Int
             var rows: Int
             var newest: String
             var isLoading: Bool
             var verification: Int
         }
 
-        // Once the update that showed it, and the display it made, are done.
+        // Once the update that showed it is done.
         func shown(_ shown: Shown) {
             DispatchQueue.main.async {
                 self.write(
-                    "shown", Self.now, shown.listing, shown.rows, shown.newest, shown.isLoading ? 1 : 0,
+                    "shown", Self.now, shown.generation, shown.rows, shown.newest, shown.isLoading ? 1 : 0,
                     shown.verification)
             }
+        }
+
+        // Written once laid out and drawn; a listing replaced before that is never written.
+        @MainActor
+        func tableShowed(_ table: ListingTable, listing: ActivityListing) {
+            guard tableGeneration.withLock({ $0 }) != listing.generation else { return }
+            tableGeneration.withLock { $0 = listing.generation }
+            acknowledge(listing, in: table, tries: 20)
+        }
+
+        private let tableGeneration = Mutex(-1)
+
+        // Layout and display run here first so the time written comes after both.
+        @MainActor
+        private func acknowledge(_ listing: ActivityListing, in table: ListingTable, tries: Int) {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard table.generation == listing.generation, let window = table.tableView.window else { return }
+                    window.layoutIfNeeded()
+                    window.displayIfNeeded()
+                    guard Self.cellsRead(listing, in: table) else {
+                        if tries > 1 {
+                            self.acknowledge(listing, in: table, tries: tries - 1)
+                        }
+                        return
+                    }
+                    self.write(
+                        "table", Self.now, listing.generation, table.tableView.numberOfRows,
+                        listing.rows.first?.tool?.call ?? "-")
+                }
+            }
+        }
+
+        @MainActor
+        private static func cellsRead(_ listing: ActivityListing, in table: ListingTable) -> Bool {
+            let tableView = table.tableView
+            guard tableView.numberOfRows == listing.rows.count else { return false }
+            let rows = ActivityTable.rows(of: listing)
+            let visible = tableView.rows(in: tableView.visibleRect)
+            guard visible.location != NSNotFound else { return true }
+            for row in visible.location..<NSMaxRange(visible) {
+                for (column, tableColumn) in tableView.tableColumns.enumerated() where !tableColumn.isHidden {
+                    let cell = tableView.view(atColumn: column, row: row, makeIfNecessary: false) as? NSTableCellView
+                    guard cell?.textField?.stringValue == rows.cell(row, tableColumn.identifier.rawValue).text else {
+                        return false
+                    }
+                }
+            }
+            return true
         }
 
         // ActivityView's changes and its Verify Trail… request, while the journal is on.
@@ -202,7 +252,8 @@
                         }
                         .onChange(of: verifyAsked) { _, asked in
                             if asked {
-                                journal.action(listing: model.listing)
+                                let (time, event) = TestActivityJournal.action()
+                                journal.write("action", time, event, model.newestListing)
                             }
                         }
                 } else {
@@ -212,8 +263,8 @@
 
             private var shown: Shown {
                 Shown(
-                    listing: model.listing, rows: model.rows.count, newest: model.rows.first?.tool?.call ?? "-",
-                    isLoading: model.isLoading, verification: verification)
+                    generation: model.listing.generation, rows: model.rows.count,
+                    newest: model.rows.first?.tool?.call ?? "-", isLoading: model.isLoading, verification: verification)
             }
 
             private var verification: Int {

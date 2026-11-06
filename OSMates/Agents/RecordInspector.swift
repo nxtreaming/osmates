@@ -59,7 +59,7 @@ struct RecordInspector: View {
                     }
                     Button("Copy Records") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(row.lines.joined(separator: "\n") + "\n", forType: .string)
+                        NSPasteboard.general.setString(ActivityTable.copied(row), forType: .string)
                     }
                 }
             }
