@@ -44,6 +44,50 @@ extension VirtualMachineToolboxTests {
         #expect(control.performed == [.keyDown(.command), .keyUp(.command)])
     }
 
+    // The cancel lands while the worker has the key-down: the call ends at once, and the keys still go up.
+    @Test func aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo() async throws {
+        let clock = ManualClock()
+        let control = control
+        let harness = Harness(control: control, holdClock: clock)
+        try await startMachine(on: harness)
+        control.hang("perform")
+        let call: JSONValue = [
+            "jsonrpc": "2.0", "id": 4243, "method": "tools/call",
+            "params": [
+                "name": "input_actions", "_meta": Harness.modernMeta,
+                "arguments": ["vm": "alpine", "actions": [["action": "hold_key", "text": "ctrl+a", "duration": 60]]],
+            ],
+        ]
+        await harness.server.receive(try JSONEncoder().encode(call))
+        try await Self.until { control.held("perform") == 1 }
+
+        try await harness.notify("notifications/cancelled", ["requestId": 4243])
+        control.answer("perform")
+
+        try await Self.until { control.performed.count == 4 }
+        // The fake may record a release that waited beside the key-down first; the worker takes them as they came.
+        #expect(
+            Set(control.performed) == [.keyDown(.control), .keyDown(.a), .keyUp(.a), .keyUp(.control)],
+            "\(control.performed)")
+    }
+
+    // A key-down whose answer is lost may have pressed the keys; the release goes, and the call names the key-down's
+    // failure, not the release's.
+    @Test func aHoldWhoseKeyDownFailsStillSendsItsRelease() async throws {
+        try await startMachine()
+        control.refuseInput(inTurn: [.controlFailed("key-down lost"), .controlFailed("release lost")])
+
+        let result = try await act([["action": "hold_key", "text": "cmd", "duration": 60]])
+
+        #expect(control.performers.count == 2, "the key-down and its release")
+        #expect(result["isError"] == true)
+        #expect(
+            text(result).hasPrefix("Action 1 of 1 failed: The worker could not carry out the request: "),
+            "\(text(result))")
+        #expect(text(result).contains("key-down lost"), "\(text(result))")
+        #expect(!text(result).contains("release lost"), "\(text(result))")
+    }
+
     static func until(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(30)
         while !condition(), ContinuousClock.now < deadline {

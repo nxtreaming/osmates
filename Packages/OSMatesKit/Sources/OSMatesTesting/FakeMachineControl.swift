@@ -363,6 +363,7 @@ public final class FakeMachineControl: MachineControl {
         await pass("perform")
         if refusesInputWhileUndrawn, let undrawn { throw ServiceError.displayNotDrawn(undrawn) }
         let refusal = inputRefusal.withLock { refusal -> ServiceError? in
+            if !refusal.inTurn.isEmpty { return refusal.inTurn.removeFirst() }
             guard refusal.after == 0 else {
                 refusal.after -= 1
                 return nil
@@ -417,12 +418,17 @@ public final class FakeMachineControl: MachineControl {
             recentInput: Bool
         )
     >(([], [], [], [], false))
-    private let inputRefusal = Mutex<(error: ServiceError?, after: Int)>((nil, 0))
+    private let inputRefusal = Mutex<(error: ServiceError?, after: Int, inTurn: [ServiceError])>((nil, 0, []))
 
     // The worker's answer to the inputs after the next `after`, as one whose runner the person's touch stopped
     // (ADR-0085).
     public func refuseInput(with refusal: ServiceError?, after: Int = 0) {
-        inputRefusal.withLock { $0 = (refusal, after) }
+        inputRefusal.withLock { ($0.error, $0.after) = (refusal, after) }
+    }
+
+    // The worker's answers to the next inputs, one each, before any `refuseInput(with:after:)` sets.
+    public func refuseInput(inTurn refusals: [ServiceError]) {
+        inputRefusal.withLock { $0.inTurn = refusals }
     }
 
     // Who each perform came from, in order.
