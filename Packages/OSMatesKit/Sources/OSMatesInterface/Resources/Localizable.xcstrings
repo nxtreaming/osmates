@@ -12,6 +12,9 @@
         }
       }
     },
+    "%@ Settings" : {
+      "comment" : "A machine's Settings window, by its name"
+    },
     "%@ Windows sees the same PC, which its activation follows." : {
 
     },
@@ -193,6 +196,16 @@
     "A Windows, Linux or macOS machine another Mac app made, from its folder or a disk" : {
 
     },
+    "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %1$@. %2$@"
+          }
+        }
+      }
+    },
     "A folder or disk file of another app's Windows, Linux or macOS machine" : {
 
     },
@@ -323,6 +336,12 @@
     "Changed" : {
 
     },
+    "Changes apply at once." : {
+
+    },
+    "Changes apply from the machine’s next start." : {
+
+    },
     "Checking the file…" : {
 
     },
@@ -390,6 +409,9 @@
 
     },
     "Closing the lid or a low battery still puts the Mac to sleep." : {
+
+    },
+    "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
 
     },
     "Compact Disk…" : {
@@ -575,6 +597,28 @@
     "Go on creating the machine" : {
 
     },
+    "Grow" : {
+
+    },
+    "Grow Disk…" : {
+
+    },
+    "Grow the disk of “%@” to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Grow the disk of “%1$@” to %2$@?"
+          }
+        }
+      }
+    },
+    "Growing the Disk…" : {
+
+    },
+    "Hardware" : {
+
+    },
     "Headless server, reached over SSH" : {
 
     },
@@ -635,10 +679,19 @@
     "It gets a new MAC address: a network set up for the old one stays down." : {
 
     },
+    "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
+
+    },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
 
     },
     "Its saved memory is left out, and reverting to it starts it again from its disks." : {
+
+    },
+    "Its saved memory uses Rosetta, which isn’t installed on this Mac, so it starts only from its disk." : {
+
+    },
+    "Its saved memory uses Rosetta, which this Mac doesn’t support, so it starts only from its disk." : {
 
     },
     "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
@@ -653,7 +706,13 @@
     "Keep Its MAC Address" : {
 
     },
+    "Keep This Mac Awake While It Runs" : {
+
+    },
     "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
+
+    },
+    "Keeping the Mac awake now" : {
 
     },
     "Keyboard" : {
@@ -693,7 +752,16 @@
     "Linux from a Disk Image…" : {
 
     },
+    "Linux grows its root file system to fill the disk at its next start." : {
+
+    },
+    "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the machine." : {
+
+    },
     "Loading Machines" : {
+
+    },
+    "Loading Settings" : {
 
     },
     "Looks at machines and reads their files, without changing anything." : {
@@ -726,10 +794,22 @@
     "Memory" : {
 
     },
+    "Microphone" : {
+
+    },
+    "Mute" : {
+
+    },
+    "Muted, the Mac plays nothing from the machine, and the machine still plays. With the microphone on, macOS asks once for OSMates, and the machine hears the Mac’s microphone only while it records and no agent drives it. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off." : {
+
+    },
     "Name" : {
 
     },
     "Needed" : {
+
+    },
+    "Network" : {
 
     },
     "Network Blocked" : {
@@ -744,6 +824,12 @@
     "New Machine…" : {
 
     },
+    "New Size" : {
+
+    },
+    "No Display" : {
+
+    },
     "No Internet Connection" : {
 
     },
@@ -755,6 +841,16 @@
     },
     "No Network" : {
 
+    },
+    "No display driver took %@ yet (%@). The machine gets it when its driver starts next." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No display driver took %1$@ yet (%2$@). The machine gets it when its driver starts next."
+          }
+        }
+      }
     },
     "None" : {
 
@@ -801,6 +897,9 @@
     "OSMates could not measure the space it needs: %@" : {
 
     },
+    "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
+
+    },
     "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
 
     },
@@ -816,7 +915,13 @@
     "OSMates saves the machine as it is first." : {
 
     },
+    "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
+
+    },
     "Off" : {
+
+    },
+    "On This Mac" : {
 
     },
     "Only a machine from another app brings other disks." : {
@@ -903,6 +1008,9 @@
     "Pointer of “%@”" : {
 
     },
+    "Power" : {
+
+    },
     "Prepare the Old Machine" : {
 
     },
@@ -951,6 +1059,9 @@
     "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language." : {
 
     },
+    "Register" : {
+
+    },
     "Remote Login" : {
 
     },
@@ -978,10 +1089,19 @@
     "Resume Agent" : {
 
     },
+    "Retina" : {
+
+    },
     "Return the machine to where it was before the agent’s session" : {
 
     },
     "Reverting to it returns the machine to this moment, with its apps open." : {
+
+    },
+    "Rosetta for Linux isn’t installed on this Mac." : {
+
+    },
+    "Run x86_64 Programs with Rosetta" : {
 
     },
     "Running" : {
@@ -1035,6 +1155,9 @@
     "Setting Up the Desktop" : {
 
     },
+    "Sharing" : {
+
+    },
     "Show Agent Activity" : {
 
     },
@@ -1080,6 +1203,12 @@
     "Shut Down" : {
 
     },
+    "Shut down “%@” to change its disk size." : {
+
+    },
+    "Shut down “%@” to change its hardware." : {
+
+    },
     "Shut the machine down and start it again" : {
 
     },
@@ -1092,7 +1221,13 @@
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
 
     },
+    "Size" : {
+
+    },
     "Snapshots" : {
+
+    },
+    "Sound" : {
 
     },
     "Start" : {
@@ -1102,6 +1237,9 @@
 
     },
     "Start Without Network" : {
+
+    },
+    "Start at Login" : {
 
     },
     "Start once with the firmware’s display, without Windows’ display driver" : {
@@ -1156,6 +1294,9 @@
 
     },
     "System UUID" : {
+
+    },
+    "System Volume" : {
 
     },
     "Take Control" : {
@@ -1218,12 +1359,31 @@
     "The disk can grow past the %@ free on the volume." : {
 
     },
+    "The disk grew to %@." : {
+
+    },
+    "The disk is at its largest size, %@." : {
+
+    },
+    "The disk of “%@” is being changed. Wait for it, or cancel it." : {
+
+    },
     "The disks of “%@” return to %@. Changes since then are lost, yours included." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "The disks of “%1$@” return to %2$@. Changes since then are lost, yours included."
+          }
+        }
+      }
+    },
+    "The display didn’t change to %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The display didn’t change to %1$@: %2$@"
           }
         }
       }
@@ -1240,7 +1400,16 @@
     "The image's disk is %@, so the machine's disk takes that size." : {
 
     },
+    "The machine changes to %@ once its OSMates agent answers." : {
+
+    },
+    "The machine changes to %@ once someone’s desktop is on its screen again." : {
+
+    },
     "The machine could not be created" : {
+
+    },
+    "The machine didn’t set up Rosetta: %@" : {
 
     },
     "The machine hears %@" : {
@@ -1259,6 +1428,9 @@
 
     },
     "The machine is paused and can’t write what it holds, so its disks are saved as after a power cut." : {
+
+    },
+    "The machine starts with %@." : {
 
     },
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
@@ -1280,6 +1452,15 @@
     "The passwords differ." : {
 
     },
+    "The setting did not change." : {
+
+    },
+    "The system volume didn’t grow yet: %@. It tries again at the next start." : {
+
+    },
+    "The system volume didn’t grow: %@." : {
+
+    },
     "These settings are for Windows machines." : {
 
     },
@@ -1292,13 +1473,32 @@
     "This ISO installs %@." : {
 
     },
+    "This Mac doesn’t support Rosetta for Linux." : {
+
+    },
     "This Mac gives a machine at most %@ of memory." : {
 
     },
     "This Mac gives a machine at most %lld CPUs." : {
 
     },
+    "This Mac has %@ available." : {
+
+    },
+    "This Mac has %lld cores and %@ of memory. A machine on it can have %lld to %lld CPUs and %@ to %@ of memory." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This Mac has %1$lld cores and %2$@ of memory. A machine on it can have %3$lld to %4$lld CPUs and %5$@ to %6$@ of memory."
+          }
+        }
+      }
+    },
     "This Mac has no such keyboard layout of Apple's." : {
+
+    },
+    "This Mac has too little room for the disk to grow." : {
 
     },
     "This Mac's Keyboards (%@)" : {
@@ -1331,10 +1531,16 @@
     "This Mac's region format." : {
 
     },
+    "This Mac’s Screen (%@)" : {
+
+    },
     "This file" : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
+
+    },
+    "This machine has no display. Reach it with SSH." : {
 
     },
     "This run hears the Mac’s microphone until the machine stops" : {
@@ -1376,6 +1582,9 @@
     "Try Again" : {
 
     },
+    "Try Again at Next Start" : {
+
+    },
     "Turn the machine off at once, as a power cut does" : {
 
     },
@@ -1402,6 +1611,9 @@
 
     },
     "Unknown system" : {
+
+    },
+    "Unmuted, the Mac plays the machine on its default output; OSMates shows no levels for it. With the microphone on, the machine hears the Mac’s default input, and macOS asks once for OSMates. No agent drives the machine while its run hears the microphone, and a run started while an agent’s session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off." : {
 
     },
     "Unpacking" : {
@@ -1503,6 +1715,9 @@
     "Windows 11 Pro installs, and its first sign-in upgrades it to %@ with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs." : {
 
     },
+    "Windows grows C: to fill the disk at its next start." : {
+
+    },
     "Windows has no format for this Mac's language in its region, so it takes the region's own language." : {
 
     },
@@ -1531,6 +1746,9 @@
 
     },
     "Windows sees the same PC, which its activation follows." : {
+
+    },
+    "Windows takes a new scale the next time someone signs in." : {
 
     },
     "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
@@ -1563,6 +1781,9 @@
     "macOS from an IPSW File…" : {
 
     },
+    "macOS grows its system container to fill the disk at its next start, through the OSMates agent. Without the agent, run “sudo diskutil apfs resizeContainer <APFS Container> 0” in the machine, with the container “diskutil info /” names." : {
+
+    },
     "macOS has no such language." : {
 
     },
@@ -1579,6 +1800,15 @@
 
     },
     "“%@” Is Suspended" : {
+
+    },
+    "“%@” is suspended. Resume it to change its display." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to change its disk size." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to change its hardware." : {
 
     },
     "“%@” is using “%@”. Click, scroll or type in it to take control." : {

@@ -126,9 +126,6 @@
         }
       }
     },
-    "%@ has no display; reach it with ssh or `osmates vm exec`." : {
-
-    },
     "%@ has no entry for OSMates." : {
 
     },
@@ -165,16 +162,7 @@
     "%@ is not a link OSMates made, so OSMates leaves it alone." : {
 
     },
-    "%@ is suspended: resume it and shut it down to change its disk size." : {
-
-    },
-    "%@ is suspended: resume it and shut it down to change its hardware." : {
-
-    },
     "%@ is suspended: resume it and shut it down to change its network." : {
-
-    },
-    "%@ is suspended: resume it to change its display." : {
 
     },
     "%@ of %@" : {
@@ -281,9 +269,6 @@
     "%@; asks again first" : {
 
     },
-    "%@’s disk is being changed; wait for it or cancel it." : {
-
-    },
     "%@’s disks return to %@. Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are." : {
       "localizations" : {
         "en" : {
@@ -370,16 +355,6 @@
     },
     "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
 
-    },
-    "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %1$@. %2$@"
-          }
-        }
-      }
     },
     "A file changed meanwhile, so nothing was written to it. This is the change now." : {
 
@@ -843,9 +818,6 @@
         }
       }
     },
-    "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
-
-    },
     "Code" : {
 
     },
@@ -985,12 +957,6 @@
 
     },
     "Created" : {
-
-    },
-    "Current" : {
-
-    },
-    "Custom…" : {
 
     },
     "Daily snapshot" : {
@@ -1255,9 +1221,6 @@
     "Full" : {
 
     },
-    "GB" : {
-
-    },
     "Gave the machine back" : {
 
     },
@@ -1268,25 +1231,6 @@
 
     },
     "Goes on after the update" : {
-
-    },
-    "Grow" : {
-
-    },
-    "Grow Disk…" : {
-
-    },
-    "Grow the disk of %@ to %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Grow the disk of %1$@ to %2$@?"
-          }
-        }
-      }
-    },
-    "Growing the disk…" : {
 
     },
     "Guest" : {
@@ -1304,16 +1248,7 @@
     "Guest logs" : {
 
     },
-    "Hardware" : {
-
-    },
     "Has" : {
-
-    },
-    "Height" : {
-
-    },
-    "Held while an agent drives the machine" : {
 
     },
     "Hide personal details" : {
@@ -1372,9 +1307,6 @@
 
     },
     "Included in OSMates" : {
-
-    },
-    "Input" : {
 
     },
     "Insert" : {
@@ -1452,9 +1384,6 @@
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
-    "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
-
-    },
     "It takes several minutes." : {
 
     },
@@ -1498,12 +1427,6 @@
     "Its key is %@; the other Mac shows this Mac's beside the code." : {
 
     },
-    "Its saved memory has Rosetta, which isn’t installed on this Mac, so it starts only from its disk." : {
-
-    },
-    "Its saved memory has Rosetta, which this Mac doesn’t support, so it starts only from its disk." : {
-
-    },
     "Its saved memory holds the drive: start it, or discard its memory." : {
 
     },
@@ -1539,9 +1462,6 @@
 
     },
     "Keep the pairing only if it did: then this Mac reaches its machines." : {
-
-    },
-    "Keeping the Mac awake now" : {
 
     },
     "Kept" : {
@@ -1624,12 +1544,6 @@
 
     },
     "Linux" : {
-
-    },
-    "Linux grows its root file system to fill the disk at its next start." : {
-
-    },
-    "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the guest." : {
 
     },
     "Listening" : {
@@ -1728,25 +1642,10 @@
     "Menu Bar" : {
 
     },
-    "Microphone" : {
-
-    },
     "Model APIs" : {
 
     },
     "Move to %@" : {
-
-    },
-    "Mute" : {
-
-    },
-    "Muted, and hears the Mac’s microphone until the machine stops" : {
-
-    },
-    "Muted, and records silence" : {
-
-    },
-    "Muted, the Mac plays nothing from this machine, and the guest still plays. Machines that agents make or clone, and throwaway runs, start muted." : {
 
     },
     "Name" : {
@@ -1786,9 +1685,6 @@
 
     },
     "New Network…" : {
-
-    },
-    "New Size" : {
 
     },
     "New Token…" : {
@@ -1909,9 +1805,6 @@
 
     },
     "Nothing sent yet" : {
-
-    },
-    "Nothing, muted" : {
 
     },
     "Notice" : {
@@ -2037,19 +1930,10 @@
     "OSMatesWorker may ask for access to a folder you add." : {
 
     },
-    "OSMates’ login item isn’t registered, so this machine won’t start at login." : {
-
-    },
     "OSMates’ logs" : {
 
     },
     "Off" : {
-
-    },
-    "Off from the next start; this run still hears the Mac’s microphone" : {
-
-    },
-    "Off, the guest records silence and macOS doesn’t ask. On, macOS asks once for OSMates, and the guest hears the Mac’s microphone only while it records and no agent drives the machine. Every machine and clone starts with it off." : {
 
     },
     "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
@@ -2059,12 +1943,6 @@
 
     },
     "On This Mac" : {
-
-    },
-    "On for this run" : {
-
-    },
-    "On from the next start that no agent’s session holds" : {
 
     },
     "On new machines it may only create, clone and run throwaway machines." : {
@@ -2080,12 +1958,6 @@
 
     },
     "On “%@”" : {
-
-    },
-    "On, the guest hears the Mac’s default input from the machine’s next start, and macOS asks once for OSMates; off, it records silence and macOS doesn’t ask. No agent drives the machine while its run hears the microphone, and a run started while an agent’s session holds the machine records silence: end the session, then restart it. Every machine and clone starts with it off." : {
-
-    },
-    "On, the guest records nothing now" : {
 
     },
     "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
@@ -2172,15 +2044,6 @@
     "Permissions" : {
 
     },
-    "Plays On" : {
-
-    },
-    "Plays, and hears the Mac’s microphone until the machine stops" : {
-
-    },
-    "Plays, and records silence" : {
-
-    },
     "Pointer, in Display Pixels" : {
 
     },
@@ -2199,9 +2062,6 @@
     "Press the button at %@" : {
 
     },
-    "Prevent automatic sleeping while this machine runs" : {
-
-    },
     "Privacy" : {
 
     },
@@ -2215,12 +2075,6 @@
 
     },
     "Process" : {
-
-    },
-    "Processor Name" : {
-
-    },
-    "Processors" : {
 
     },
     "Profile" : {
@@ -2290,9 +2144,6 @@
 
     },
     "Recording ended" : {
-
-    },
-    "Recording from %@" : {
 
     },
     "Recording removed" : {
@@ -2429,9 +2280,6 @@
         }
       }
     },
-    "Retina" : {
-
-    },
     "Return the machine to the selected snapshot" : {
 
     },
@@ -2479,9 +2327,6 @@
         }
       }
     },
-    "Rosetta for Linux isn’t installed on this Mac." : {
-
-    },
     "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
 
     },
@@ -2492,9 +2337,6 @@
 
     },
     "Run programs as an administrator, “%@” or the system" : {
-
-    },
-    "Run x86_64 programs with Rosetta" : {
 
     },
     "Running" : {
@@ -2641,9 +2483,6 @@
     "Shared with other machines" : {
 
     },
-    "Sharing" : {
-
-    },
     "Show" : {
 
     },
@@ -2710,12 +2549,6 @@
     "Shut down" : {
 
     },
-    "Shut down %@ to change its disk size." : {
-
-    },
-    "Shut down %@ to change its hardware." : {
-
-    },
     "Shut down %@ to change its network." : {
 
     },
@@ -2743,9 +2576,6 @@
     "Snapshots" : {
 
     },
-    "Sound" : {
-
-    },
     "Source" : {
 
     },
@@ -2762,9 +2592,6 @@
 
     },
     "Start the machine to reach it with ssh." : {
-
-    },
-    "Start this machine when you log in" : {
 
     },
     "Start “%@” from its disk?" : {
@@ -2827,9 +2654,6 @@
     "Stopping the installation" : {
 
     },
-    "Storage" : {
-
-    },
     "Suspend" : {
 
     },
@@ -2840,9 +2664,6 @@
 
     },
     "System" : {
-
-    },
-    "System Volume" : {
 
     },
     "TCP and UDP" : {
@@ -2887,12 +2708,6 @@
     "The Mac couldn't be unpaired." : {
 
     },
-    "The Mac’s microphone did not start" : {
-
-    },
-    "The Mac’s output, when the guest plays" : {
-
-    },
     "The Recording Can’t Be Read" : {
 
     },
@@ -2935,12 +2750,6 @@
     "The disc of %@ could not change" : {
 
     },
-    "The disk grew to %@." : {
-
-    },
-    "The disk is at its largest size, %@." : {
-
-    },
     "The disk of %@ could not be compacted" : {
 
     },
@@ -2957,9 +2766,6 @@
 
     },
     "The guest agent is not installed. Run this as root in the guest:" : {
-
-    },
-    "The guest didn’t set up Rosetta: %@" : {
 
     },
     "The guest has not mounted it: %@" : {
@@ -2996,9 +2802,6 @@
 
     },
     "The machine is deleted." : {
-
-    },
-    "The machine keeps the sound it started with until it shuts down." : {
 
     },
     "The machine restarts from the snapshot’s disk." : {
@@ -3038,9 +2841,6 @@
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
-    "The setting did not change" : {
-
-    },
     "The sign-in took too long. Try again." : {
 
     },
@@ -3057,12 +2857,6 @@
 
     },
     "The snapshot’s screen could not be shown" : {
-
-    },
-    "The system volume did not grow yet: %@. It tries again at the next start." : {
-
-    },
-    "The system volume did not grow: %@." : {
 
     },
     "The token couldn't be made." : {
@@ -3101,25 +2895,6 @@
     "This Mac connects to it at %@" : {
 
     },
-    "This Mac doesn’t support Rosetta for Linux." : {
-
-    },
-    "This Mac has %@ available." : {
-
-    },
-    "This Mac has %lld cores and %@ of memory. This machine may have %lld to %lld processors and %@ to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "This Mac has %1$lld cores and %2$@ of memory. This machine may have %3$lld to %4$lld processors and %5$@ to %6$@."
-          }
-        }
-      }
-    },
-    "This Mac has too little room for the disk to grow." : {
-
-    },
     "This Mac lacks the layout, so OSMates pastes text there." : {
 
     },
@@ -3136,9 +2911,6 @@
 
     },
     "This Network couldn't change." : {
-
-    },
-    "This Run" : {
 
     },
     "This beta gets the betas that come after it." : {
@@ -3216,9 +2988,6 @@
     "Try Again" : {
 
     },
-    "Try Again at Next Start" : {
-
-    },
     "Turn off ssh by Name in Settings to remove exactly those lines." : {
 
     },
@@ -3263,9 +3032,6 @@
 
     },
     "Unknown system" : {
-
-    },
-    "Unmuted, the Mac plays this machine on its default output from the machine’s next start; muted, it plays nothing. OSMates shows no levels for it. Machines that agents make or clone, and throwaway runs, start muted." : {
 
     },
     "Unpacking the image" : {
@@ -3364,9 +3130,6 @@
     "Waiting for this Mac's key" : {
 
     },
-    "Waiting for your answer to macOS" : {
-
-    },
     "Website" : {
 
     },
@@ -3419,9 +3182,6 @@
     "Who" : {
 
     },
-    "Width" : {
-
-    },
     "Windows" : {
 
     },
@@ -3431,9 +3191,6 @@
     "Windows Answer Disc" : {
 
     },
-    "Windows grows C: to fill the disk at its next start." : {
-
-    },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
 
     },
@@ -3441,12 +3198,6 @@
 
     },
     "Windows needs OpenSSH Server, which OSMates does not install." : {
-
-    },
-    "Windows shows it from the machine’s next start." : {
-
-    },
-    "Windows takes a new scale the next time someone signs in." : {
 
     },
     "You" : {
@@ -3565,14 +3316,8 @@
     "macOS" : {
 
     },
-    "macOS denied it: allow OSMates in System Settings > Privacy & Security > Microphone" : {
-
-    },
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
       "extractionState" : "manual"
-    },
-    "macOS grows its system container to fill the disk at its next start, through the OSMates agent. Without the agent, run “sudo diskutil apfs resizeContainer <APFS Container> 0” in the guest, with the container “diskutil info /” names." : {
-
     },
     "macOS needs Remote Login, in System Settings > General > Sharing in the guest, and before macOS 27 the guest agent from /Volumes/My Shared Files." : {
 
@@ -3681,12 +3426,6 @@
         }
       }
     },
-    "“%@” is not a disk size, such as 96 GB." : {
-
-    },
-    "“%@” is not an amount of memory, such as 8 GB or 512 MB." : {
-
-    },
     "“%@” shares “%@” (%@, read and write) with this Mac. Undo Agent Session does not restore it." : {
       "localizations" : {
         "en" : {
@@ -3703,16 +3442,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "“%1$@” shares “%2$@” (%3$@, read-only) with this Mac. Undo Agent Session does not restore it."
-          }
-        }
-      }
-    },
-    "“%@” × “%@” is not a size in whole pixels." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” × “%2$@” is not a size in whole pixels."
           }
         }
       }
