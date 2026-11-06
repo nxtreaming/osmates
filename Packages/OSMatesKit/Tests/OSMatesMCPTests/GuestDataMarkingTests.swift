@@ -374,20 +374,24 @@ import Testing
         return payload["encoding"] == "base64" ? try #require(Data(base64Encoded: value)) : Data(value.utf8)
     }
 
+    // Silent once the program runs: its follower notes it at once, the wait before the start only after 30 s.
     @Test func progressAndTasksAreMarked() async throws {
         try await startMachine()
         control.guest.endless = ["count"]
         let started = try await harness.callTool(
             "vm_exec", ["vm": "alpine", "argv": ["count"], "background": true])
         let job = try #require(started["structuredContent"]?["job"])
+        let deadline = ContinuousClock.now + .seconds(30)
+        while control.guest.spawns == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         control.agentSilence = GuestSilence(
             agentSilentFor: .seconds(41), quietFor: .seconds(41), answeredSinceStart: true,
             problem: HostileGuest.hostile)
-        var pending = JSONValue.null
-        for _ in 0..<3000 {
-            pending = try await harness.callTool("job_status", ["job": job])
-            if Self.text(pending).contains("<guest-data>") { break }
+        var pending = try await harness.callTool("job_status", ["job": job])
+        while !Self.text(pending).contains("<guest-data>"), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
+            pending = try await harness.callTool("job_status", ["job": job])
         }
         #expect(Self.text(pending).contains("The last connection to the agent failed: <guest-data>OSMCANARY"))
         #expect(GuestMarkupScan.problems(inResult: try Self.foundation(pending)).isEmpty)

@@ -479,22 +479,15 @@ import Testing
         guest.desktopRefusals = 2
 
         guest.signIn("dat")
-        for _ in 0..<500 where !coordinator.events.contains(.signedIn(user: "dat")) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let signedIn = ContinuousClock.now
-        for _ in 0..<200 where guest.displays.isEmpty {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { coordinator.events.contains(.signedIn(user: "dat")) }
+        try await eventually { !guest.displays.isEmpty }
 
         #expect(guest.displays == [DisplaySpec(width: 1920, height: 1200)])
-        #expect(ContinuousClock.now - signedIn < .milliseconds(1500), "the session polls every 3 seconds")
         // The change logs once the display shows the size, a moment after display/set.
         let logged = { log.lines.withLock { $0 }.last { $0.contains("display/set in") } }
-        for _ in 0..<200 where logged() == nil {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await eventually { logged() != nil }
         let line = try #require(logged())
+        // Tries the polls asked for would log one try each: three on one line are the step's own.
         #expect(line.contains("3 tries (refused: \(FakeGuestAgent.secureDesktop))"))
         await stop(run)
     }

@@ -2,10 +2,11 @@ import Foundation
 import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesMCP
 import OSMatesTesting
 import Synchronization
 import Testing
+
+@testable import OSMatesMCP
 
 // `osmates agent`'s commands send their tool the arguments an MCP client would, and print what the tool returns: its
 // structured content with --json, MCP's error object on a failure (ADR-0143).
@@ -397,13 +398,15 @@ struct Machine {
     let run: AgentToolRun
     let images = Locked<[String]>([])
 
-    init() async throws {
+    init(holdClock: any Clock<Duration> = ContinuousClock()) async throws {
         control = FakeMachineControl(screenshot: try VirtualMachineToolboxTests.png(width: 1024, height: 768))
         let harness = Harness(control: control)
         self.harness = harness
-        toolbox = VirtualMachineToolbox(
+        var toolbox = VirtualMachineToolbox(
             service: harness.supervisor, jobs: harness.jobs, recognizer: FakeTextRecognizer(),
             openFile: { _ in throw CancellationError() }, openSource: { _ in throw CancellationError() })
+        toolbox.holdClock = holdClock
+        self.toolbox = toolbox
         let images = images
         run = AgentToolRun(
             toolbox: toolbox, call: "700@700",
@@ -443,7 +446,8 @@ extension GatedHarness {
 @Suite(.timeLimit(.minutes(1))) struct AgentToolRunTests {
     // A signal cancels the run mid-hold: the key still goes up, and the command says it was interrupted.
     @Test func aCancelledHoldLetsGo() async throws {
-        let machine = try await Machine()
+        let clock = ManualClock()
+        let machine = try await Machine(holdClock: clock)
         let control = machine.control
         let run = machine.run
         let task = Task {
@@ -452,10 +456,11 @@ extension GatedHarness {
                 arguments: ["vm": "alpine", "actions": [["action": "hold_key", "text": "shift", "duration": 60]]],
                 json: true)
         }
-        for _ in 0..<1000 where control.performed.isEmpty {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while clock.sleepers == 0, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(control.performed == [.keyDown(.shift)])
+        #expect(clock.sleepers == 1 && control.performed == [.keyDown(.shift)], "the key is down and held")
 
         task.cancel()
         let output = await task.value

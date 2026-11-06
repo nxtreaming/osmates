@@ -727,6 +727,22 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         answering = .atOnce
     }
 
+    // The answers held while silent go, and the agent stays silent.
+    public func answerHeld() {
+        let held = state.withLock { state in
+            defer { state.heldAnswers = [:] }
+            return Array(state.heldAnswers.values)
+        }
+        for answer in held {
+            answer.resume()
+        }
+    }
+
+    // How many requests wait now for `answerHeld()` or `answerAgain()`.
+    public var heldAnswers: Int {
+        state.withLock { $0.heldAnswers.count }
+    }
+
     // The methods of the requests that came while the agent was silent.
     public var sentWhileSilent: [String] {
         state.withLock { $0.sentWhileSilent }

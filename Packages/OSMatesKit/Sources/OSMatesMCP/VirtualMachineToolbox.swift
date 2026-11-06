@@ -58,6 +58,8 @@ public struct VirtualMachineToolbox: MCPToolbox {
     let openSource: @Sendable (String) throws -> HandedSource
     // A call that met osmatesd of another build: handed to the next build's server, or answered with why (ADR-0093).
     let otherBuild: @Sendable (ServiceIdentity) async -> MCPToolOutcome
+    // The clock a hold_key action sleeps on, which tests replace.
+    var holdClock: any Clock<Duration> = ContinuousClock()
 
     public init(
         service: any VirtualMachineService, jobs: any JobService, access: (any AgentAccessService)? = nil,

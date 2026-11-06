@@ -99,18 +99,18 @@ extension VirtualMachineSupervisorTests {
         #expect(try await events(of: id, in: supervisor).last == .created)
     }
 
+    // The worker exits at the power-off; a wait for any bound would outlast the suite's limit.
     @Test func cancellingAnInstallPowersItOffAndDiscardsOnceItsWorkerExited() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(
+            workerExit: .seconds(3600), powerOffTimeout: .seconds(3600), forceQuitTimeout: .seconds(3600))
         let (creation, id) = try await installingWindows(supervisor)
         exitsOnPowerOff()
         let ranAtDiscard = Seen()
         await store.onDiscard { [launcher] _ in ranAtDiscard.see(launcher.isRunning(9)) }
-        let cancelled = ContinuousClock.now
 
         creation.cancel()
 
         await #expect(throws: CancellationError.self) { try await creation.value }
-        #expect(ContinuousClock.now - cancelled < .seconds(1))
         #expect(control.powerOffCount == 1)
         #expect(control.stopCount == 0 && launcher.forceTerminated.isEmpty)
         #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
@@ -141,16 +141,15 @@ extension VirtualMachineSupervisorTests {
         #expect(try await events(of: id, in: supervisor).last == .deleted)
     }
 
+    // The power-off and a wait for the worker's exit outlast the suite's limit: only the force-quit ends it.
     @Test func cancellingAnInstallForceQuitsAWorkerThatDoesNotAnswer() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(workerExit: .seconds(3600))
         let (creation, id) = try await installingWindows(supervisor)
         control.powerOffHangs = true
-        let started = ContinuousClock.now
 
         creation.cancel()
 
         await #expect(throws: CancellationError.self) { try await creation.value }
-        #expect(ContinuousClock.now - started < .milliseconds(400))
         #expect(launcher.forceTerminated == [9])
         #expect(
             try await forceQuits(id, in: supervisor) == [

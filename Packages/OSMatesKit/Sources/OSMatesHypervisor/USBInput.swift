@@ -19,15 +19,25 @@ final class USBInput: Sendable {
     private let idleTimeout: Duration
     // The count of each device's reports the guest had taken when input last stopped waiting for it.
     private let stalls = Mutex<[ObjectIdentifier: Int]>([:])
-    private let keyboardSlot = Mutex<ContinuousClock.Instant?>(nil)
+    private let keyboardSlot = Mutex<Duration?>(nil)
+    // Time since the input was made on the clock its keyboard slots and device waits count, and on the one its
+    // requests' keyboard budgets count; tests hold them still or move them.
+    private let elapsed: @Sendable () -> Duration
+    private let sleepUntil: @Sendable (Duration) async throws -> Void
+    private let budgetElapsed: @Sendable () -> Duration
 
-    init(
+    init<C: Clock<Duration>, B: Clock<Duration>>(
         keyInterval: Duration = InputAction.keyInterval, wakeTimeout: Duration = .seconds(1),
-        idleTimeout: Duration = USBInput.idleTimeout
+        idleTimeout: Duration = USBInput.idleTimeout, clock: C = ContinuousClock(), budgetClock: B = ContinuousClock()
     ) {
         self.keyInterval = keyInterval
         self.wakeTimeout = wakeTimeout
         self.idleTimeout = idleTimeout
+        let start = clock.now
+        elapsed = { start.duration(to: clock.now) }
+        sleepUntil = { try await clock.sleep(until: start.advanced(by: $0), tolerance: USBInput.paceTolerance) }
+        let budgetStart = budgetClock.now
+        budgetElapsed = { budgetStart.duration(to: budgetClock.now) }
     }
 
     private struct Held {
@@ -412,8 +422,8 @@ final class USBInput: Sendable {
     private func keyboardTurn(_ typing: Typing) async throws {
         try await wait(for: tablet, toHoldAtMost: 0)
         try await wait(for: mouse, toHoldAtMost: 0)
-        let started = ContinuousClock.now
-        defer { typing.waited += ContinuousClock.now - started }
+        let started = budgetElapsed()
+        defer { typing.waited += budgetElapsed() - started }
         if keyboard.isRead {
             try await waitForTheKeyboard(until: started + (typing.budget - typing.waited))
         } else {
@@ -421,17 +431,17 @@ final class USBInput: Sendable {
         }
         guard keyInterval > .zero else { return }
         let slot = keyboardSlot.withLock { last in
-            let now = ContinuousClock.now
+            let now = elapsed()
             let slot = last.map { max($0 + keyInterval, now) } ?? now
             last = slot
             return slot
         }
-        try await Task.sleep(until: slot, tolerance: Self.paceTolerance, clock: .continuous)
+        try await sleepUntil(slot)
     }
 
     // A guest that stops taking a keyboard it reads is held or busy, so no memo: a backlog would reach it 1 ms apart.
-    private func waitForTheKeyboard(until deadline: ContinuousClock.Instant) async throws {
-        while keyboard.backlog.waiting > 0, ContinuousClock.now < deadline {
+    private func waitForTheKeyboard(until deadline: Duration) async throws {
+        while keyboard.backlog.waiting > 0, budgetElapsed() < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
     }
@@ -453,13 +463,13 @@ final class USBInput: Sendable {
         let id = ObjectIdentifier(device)
         var last = device.backlog
         guard last.waiting > limit, stalls.withLock({ $0[id] }) != last.taken else { return }
-        var progress = ContinuousClock.now
+        var progress = elapsed()
         var wasWaking = device.isWaking
         while true {
             try await Task.sleep(for: .milliseconds(1))
             let backlog = device.backlog
             guard backlog.waiting > limit else { return }
-            let now = ContinuousClock.now
+            let now = elapsed()
             let isWaking = device.isWaking
             // After U0 the guest still needs its resume recovery (USB 2.0, 7.1.7.7) and a doorbell.
             if backlog.taken != last.taken || wasWaking && !isWaking {

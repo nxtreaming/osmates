@@ -2,6 +2,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import OSMatesMCP
+import OSMatesTesting
 import Testing
 
 // Agents' keys never pass the window's keyboard shortcuts, and a hold lets its keys go (ADR-0054).
@@ -22,8 +23,10 @@ extension VirtualMachineToolboxTests {
 
     // A client that cancels the call mid-hold, as one that goes away does; the guest must not keep the key.
     @Test func aCancelledHoldStillLetsItsKeysGo() async throws {
-        try await startMachine()
+        let clock = ManualClock()
         let control = control
+        let harness = Harness(control: control, holdClock: clock)
+        try await startMachine(on: harness)
         let call: JSONValue = [
             "jsonrpc": "2.0", "id": 4242, "method": "tools/call",
             "params": [
@@ -32,17 +35,21 @@ extension VirtualMachineToolboxTests {
             ],
         ]
         await harness.server.receive(try JSONEncoder().encode(call))
-        for _ in 0..<1000 where control.performed.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(control.performed == [.keyDown(.command)])
+        try await Self.until { clock.sleepers == 1 }
+        #expect(control.performed == [.keyDown(.command)], "the key is down and held")
 
         try await harness.notify("notifications/cancelled", ["requestId": 4242])
 
-        for _ in 0..<1000 where control.performed.count < 2 {
+        try await Self.until { control.performed.count == 2 }
+        #expect(control.performed == [.keyDown(.command), .keyUp(.command)])
+    }
+
+    static func until(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(control.performed == [.keyDown(.command), .keyUp(.command)])
+        #expect(condition())
     }
 
     @Test func describeNamesTheShortcutsForWindowsAndLinuxOnly() {

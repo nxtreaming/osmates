@@ -13,6 +13,8 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
         public var kept: Int
         // What a drain gives the calls running to answer, within the helper's 15 seconds after SIGTERM.
         public var settle: Duration
+        // The clock a session's idle time counts on, which tests move.
+        var idleClock: @Sendable () -> ContinuousClock.Instant = { .now }
 
         public init(
             idle: Duration = .seconds(30 * 60), cut: Duration = .seconds(120), kept: Int = 64 << 20,
@@ -144,7 +146,7 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
     }
 
     public func sweep() async {
-        for (id, session) in sessions where await session.isIdle(for: limits.idle, at: .now) {
+        for (id, session) in sessions where await session.isIdle(for: limits.idle, at: limits.idleClock()) {
             sessions[id] = nil
             await session.end(telling: true, because: Self.idle)
         }
@@ -233,7 +235,7 @@ actor DeviceMCPSession {
     private var kept: [Data] = []
     private var keptBytes = 0
     private var cutTimer: Task<Void, Never>?
-    private var lastRequest = ContinuousClock.now
+    private var lastRequest: ContinuousClock.Instant
     // The session's lines as osmatesd last kept them.
     private var checkpointed: MCPHandoff?
 
@@ -249,6 +251,7 @@ actor DeviceMCPSession {
         self.limits = limits
         self.checkpoint = checkpoint
         self.forget = forget
+        lastRequest = limits.idleClock()
         let box = SessionBox()
         server = makeServer(link) { message, _ in await box.session?.deliver(message) }
         box.session = self
@@ -308,7 +311,7 @@ actor DeviceMCPSession {
 
     func receive(_ line: Data, from attachment: UInt64) async {
         guard attachment == number, phase == .open || phase == .draining else { return }
-        lastRequest = .now
+        lastRequest = limits.idleClock()
         await server.receive(line)
     }
 

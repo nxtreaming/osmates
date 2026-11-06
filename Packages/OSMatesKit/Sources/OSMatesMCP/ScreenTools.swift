@@ -301,7 +301,7 @@ extension VirtualMachineToolbox {
             try await service.perform(keys.map(InputAction.keyDown), on: machine.id, frame: frame)
             var interruption: (any Error)?
             do {
-                try await Task.sleep(for: duration)
+                try await holdClock.sleep(for: duration)
             } catch {
                 interruption = error
             }

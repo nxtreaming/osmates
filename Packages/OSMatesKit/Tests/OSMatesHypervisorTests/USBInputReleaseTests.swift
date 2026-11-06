@@ -8,7 +8,7 @@ import Testing
 // read, so that it never waits behind the input it stops (ADR-0085).
 extension USBInputTests {
     @Test(.timeLimit(.minutes(1))) func releaseAllReplacesWhatTheGuestHasNotRead() async throws {
-        let input = USBInput()
+        let input = Self.patient()
         Self.configure(input, armed: false)
         try await input.perform([.keyDown(.shift)], width: 800, height: 600)
         #expect(input.keyboard.backlog.waiting == 1)
@@ -84,7 +84,7 @@ extension USBInputTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func releaseAllEndsAPinch() async throws {
-        let input = USBInput()
+        let input = Self.patient()
         Self.configureAll(input)
         try await input.zoom(at: DisplayPoint(x: 5, y: 5), notches: -1, ends: false, width: 800, height: 600)
 
@@ -97,7 +97,7 @@ extension USBInputTests {
 
     // A takeover during typing: the key down the guest had yet to read never reaches it.
     @Test(.timeLimit(.minutes(1))) func typingStopsWhenCancelledAndTheUnreadKeyIsReplaced() async throws {
-        let input = USBInput()
+        let input = Self.patient()
         Self.configure(input, armed: false)
         let typing = Task { try await input.perform([.type("ABCDEFGHIJKLMNOP")], width: 800, height: 600) }
         while input.keyboard.backlog.waiting == 0 {
