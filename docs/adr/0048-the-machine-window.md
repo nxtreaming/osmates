@@ -96,6 +96,9 @@
   2026-11-03: the Machine menu gains Restart and a Network Access submenu, without key equivalents, and Show Network
   Activity, and the subtitle says "Network off until you choose Machine > Restart" for a detached allowlist run and
   Network Blocked for a blocked one.
+  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the window's subtitle, agent accessory, paused and stopped page,
+  menus (Machine and I/O) and toolbar items come from the shared engine and standard controls, the capture notice's HUD
+  goes, and the toolbar stays in full screen while the machine holds the keyboard and pointer.
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

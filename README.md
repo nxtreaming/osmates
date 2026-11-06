@@ -90,7 +90,7 @@ APP=.build/xcode/Build/Products/Debug/OSMates.app
 
 | Path | Contents |
 |---|---|
-| `OSMates/` | the app: the library and its welcome, the creator, Settings, the Agents window, the menu bar extra, notifications and each machine's Snapshots and Settings windows |
+| `OSMates/` | the app: the library with its machines, their snapshots and the agents' permissions, activity and recordings, its welcome, the creator, Settings, the menu bar extra, notifications and each machine's Settings window |
 | `Icon/` | the app icon, an Icon Composer file the app and the worker share |
 | `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one machine |

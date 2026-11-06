@@ -104,6 +104,11 @@
   Menus, window chrome and sheet presentation do not draw off screen; before images of the shared views do not exist,
   since the base package had none. Two changes in `OSMatesPresentation` differ from the design: the machine state
   converts once there for both processes, and a size field formats a whole number of MiB as it was typed.
+  Points 3 and 4 are amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17 part 4): the library window, titled Library with
+  ⌘0, holds the Agents destinations and each machine's Snapshots view, and Machine Settings stays a window; the sidebar
+  has the sections Machines, Temporary, Not in Library, Agents and Remote Macs, rows without a thumbnail or capsules,
+  one search field in the toolbar that follows the selected destination, the engine's actions in the toolbar, the
+  context menu and the Machine menu, File > Open…, and ⌘⌫ only while the sidebar or Overview has focus.
 - Date: 2026-10-12
 - Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
   skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the
