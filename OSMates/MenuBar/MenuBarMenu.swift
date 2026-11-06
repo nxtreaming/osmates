@@ -1,5 +1,6 @@
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import SwiftUI
@@ -46,7 +47,7 @@ struct MenuBarMenu: View {
             EmptyView()
         }
         if content.service == .ready {
-            Section("Running") {
+            Section(MachineStatus.Phase.running.title()) {
                 if content.running.isEmpty {
                     Text("No Machines Running")
                 }
@@ -61,7 +62,7 @@ struct MenuBarMenu: View {
                     Task { await actions.perform(.start, on: item) }
                 } label: {
                     Text(verbatim: item.name)
-                    Text(CreationText.state(item.state))
+                    Text(verbatim: item.status.phase.title(system: item.system))
                 }
                 .accessibilityIdentifier("menuBar.start.\(item.name)")
             }
@@ -94,7 +95,7 @@ private struct MachineMenu: View {
             Text(CreationText.status(row.item))
                 .accessibilityIdentifier("menuBar.status.\(name)")
             if row.usesMicrophone {
-                Text("Using the microphone")
+                Text(verbatim: MachineStatus.Overlay.microphone.title)
                     .accessibilityIdentifier("menuBar.microphone.\(name)")
             }
             if let hold = row.hostHold {
@@ -124,14 +125,9 @@ private struct MachineMenu: View {
         .accessibilityIdentifier("menuBar.machine.\(name)")
     }
 
+    // The shared status symbols; a live microphone shows over the phase.
     private var symbol: String {
-        switch row.indicator {
-        case .running: "circle.fill"
-        case .paused: "pause.circle"
-        case .starting: "clock"
-        case .stopping: "power"
-        case .microphone: "mic.fill"
-        }
+        row.usesMicrophone ? MachineStatus.Overlay.microphone.symbolName : row.status.phase.symbolName
     }
 
     private func title(of action: MenuBarContent.Action) -> String {

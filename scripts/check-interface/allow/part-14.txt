@@ -1,0 +1,10 @@
+# UI overhaul part 14: Machine window chrome.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMatesWorker/AgentPointerOverlay.swift fixed-font
+OSMatesWorker/AgentPointerOverlay.swift fixed-font
+OSMatesWorker/AgentPointerOverlay.swift shadow
+OSMatesWorker/AgentPointerOverlay.swift shadow
+OSMatesWorker/DockPresence.swift color-literal
+OSMatesWorker/DockPresence.swift fixed-font
+OSMatesWorker/Overlays.swift corner-radius

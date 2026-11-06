@@ -1,0 +1,9 @@
+# UI overhaul part 9: Machine Settings: Network, Sharing, Snapshots, Agents.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+# The last three lines are what part 8 moves out of MachineSettingsWindow.swift unchanged.
+OSMates/MachineSettings/NetworkAccessSection.swift fixed-width
+OSMates/MachineSettings/NetworkAccessSection.swift red
+OSMates/MachineSettings/NetworkPane.swift fixed-width
+OSMates/MachineSettings/NetworkPane.swift red
+OSMates/MachineSettings/SharingPane.swift red

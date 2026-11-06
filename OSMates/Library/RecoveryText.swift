@@ -1,25 +1,13 @@
 import Foundation
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
-// The library's button for each action it performs: short, named by its result (ADR-0104).
+// The library's button for each action it performs, in the shared words (ADR-0104, ADR-0047 point 2).
 enum RecoveryText {
     static func title(of action: RecoveryAction, needsFile: Bool = false) -> String {
-        switch action {
-        case .start(_, true, _): String(localized: "Start Without Network")
-        case .start(_, _, true): String(localized: "Wait to Start")
-        case .startFromDisk: String(localized: "Start From Disk…")
-        case .resumeCreation(_, let file):
-            file != nil && needsFile ? String(localized: "Choose the File and Resume…") : String(localized: "Resume")
-        case .delete: String(localized: "Delete…")
-        case .renewHostKey: String(localized: "Use the New Key")
-        case .openPage: String(localized: "Open Download Page")
-        case .openLoginItems: String(localized: "Open Login Items Settings")
-        case .changeDiscAnyway(_, .eject): String(localized: "Eject Anyway")
-        case .changeDiscAnyway(_, .insert): String(localized: "Change Anyway")
-        default: String(localized: "Start")
-        }
+        action.title(needsFile: needsFile)
     }
 
     static func identifier(of action: RecoveryAction) -> String {

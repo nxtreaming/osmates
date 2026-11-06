@@ -1,0 +1,6 @@
+# UI overhaul part 10: Permissions, grant editor, Agent Question window.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Agents/ApprovalSheet.swift fixed-width
+OSMates/Agents/ApprovalSheet.swift fixed-width
+OSMates/Agents/GrantEditorSheet.swift fixed-width

@@ -1,5 +1,6 @@
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
@@ -127,17 +128,9 @@ enum UpdateText {
         }
     }
 
+    // The shared status word; a state this build does not know shows as osmatesd gives it.
     private static func machineState(_ raw: String) -> String {
-        switch VirtualMachineState(rawValue: raw) {
-        case .starting: String(localized: "Starting")
-        case .running: String(localized: "Running")
-        case .paused: String(localized: "Paused")
-        case .stopping: String(localized: "Shutting Down")
-        case .stopped: String(localized: "Stopped")
-        case .failed: String(localized: "Failed")
-        case .suspended: String(localized: "Suspended")
-        case nil: raw
-        }
+        VirtualMachineState(rawValue: raw).map { MachineStatus.Phase(MachineCondition.Phase($0)).title() } ?? raw
     }
 
     static func progress(of step: UpdateStep) -> String? {

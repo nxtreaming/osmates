@@ -1086,6 +1086,20 @@ Chung:
   - Còn lại: bản vi, rồi zh, ja, de, fr, es; một lượt VoiceOver và bàn phím cho cả app.
 - [ ] **UI-16** (P2, M) App Intents và Shortcuts: start, stop, suspend, snapshot.
   - Thiết kế có sẵn (5 ngày, thêm suspend), theo mặc định của nó: Force Stop có trong Shortcuts và luôn hỏi lại với lời cảnh báo của thư viện; Start mở cửa sổ máy mặc định, shortcut tắt được cho máy không cửa sổ.
+- [ ] **UI-17** (P0, XL, một phần) Làm lại toàn bộ giao diện trước beta đầu, theo thiết kế chủ dự án duyệt ngày 2026-11-06: một cửa sổ thư viện gồm máy, agent, máy Mac đã ghép và snapshot của từng máy; một bộ luật hành động và một bộ chữ cho app và worker; control của hệ thống thay đồ trang trí tự vẽ; 18 phần, mỗi phần một PR có ảnh trước và sau.
+  - Xong khi: 18 phần đã merge; `make uitest` đầy đủ pass ở buổi kiểm thứ ba của chủ dự án; `scripts/check-interface/allow/` chỉ còn `permanent.txt`; đi hết các luồng chính bằng Full Keyboard Access và VoiceOver.
+  - Đã làm (phần 1, PR #188): `MachineCondition`, `MachineStatus`, `MachineActions` với `ActionPlacement`, `MachineOrder`, `SearchQuery`, `Formats`, `MachineFilter` trong `OSMatesPresentation`, dùng dưới `LibraryEntry`, `MachineCommands` và `MenuBarContent`.
+  - Cắt khỏi app cho beta đầu (CLI và MCP vẫn có), mỗi mục đem lại sau beta đầu:
+    - [ ] Đem lại Export Disk… (A1): mục trong menu Machine, dùng chung hàng tiến độ; trong lúc chờ: `osmates vm export`.
+    - [ ] Đem lại image Linux theo URL có checksum (A2): một lựa chọn URL ở hàng Installation File của trình tạo máy; trong lúc chờ: `osmates vm create --image` và `--checksum`.
+    - [ ] Đem lại user-data cloud-init tự chọn (A3): trong mục Advanced của form Linux; trong lúc chờ: `osmates vm create --user-data`.
+    - [ ] Đem lại tên processor (A4): trong pane Hardware; trong lúc chờ: `osmates vm set --processor-name`.
+    - [ ] Đem lại cỡ màn hình tự chọn (A5): Custom… trong picker Size của pane Display; trong lúc chờ: `osmates vm resize`.
+    - [ ] Đem lại Verify Trail… (A6): Activity > Verify Trail…; trong lúc chờ: `osmates audit verify`.
+    - [ ] Đem lại Choose Program… trong trình sửa quyền (A8): trong picker Agent của trình sửa; trong lúc chờ: `osmates agents allow` với đường dẫn của chương trình.
+    - [ ] Đem lại sửa Access Limit của agent (A9): picker tên Access Limit trong inspector; trong lúc chờ: `osmates agents profile`.
+    - [ ] Đem lại tab Tree và Details của bản ghi (A10): như trước khi cắt; trong lúc chờ: Export… và `osmates recordings show`.
+    - [ ] Đem lại công suất điện trong Overview (A11): một hàng trong Usage; trong lúc chờ: `activity.watts` trong `osmates vm info --json`.
 
 ### M4. An toàn cho agent
 

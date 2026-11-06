@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 
 // How the machine's window words its states and commands.
@@ -38,72 +39,19 @@ enum MachineText {
         }
     }
 
-    // Under the window's title: nothing while the machine simply runs with its network. A machine whose osmatesd is of
-    // another build says how to finish the update (ADR-0093 point 14).
+    // Under the window's title: the shared status, nothing while the machine simply runs with its network. The window
+    // words the network only while its model has a notice of it (ADR-0078).
     static func subtitle(_ report: MachineReport, network: MachineWindowModel.NetworkNotice? = nil) -> String? {
-        if let version = report.otherBuild, report.state == .running || report.state == .paused {
-            return String(localized: "Runs OSMates \(version); suspend or quit it to finish the update")
+        var status = MachineStatus(MachineCondition(report))
+        if network == nil {
+            status.overlays.removeAll { if case .network = $0 { true } else { false } }
         }
-        return switch report.state {
-        case .starting: String(localized: "Starting")
-        case .running:
-            if report.isShutDownRequested {
-                stopping(report)
-            } else if report.isShutDownUnanswered {
-                String(localized: "Did Not Shut Down")
-            } else if report.isTakingSnapshot {
-                String(localized: "Taking Snapshot")
-            } else if report.isInstallingDrivers {
-                String(localized: "Installing Windows Drivers")
-            } else if report.showsBasicDisplay {
-                String(localized: "Basic Display")
-            } else {
-                switch network {
-                case .noInternet?: String(localized: "No Internet Connection")
-                case .off?: String(localized: "No Network")
-                case .offUntilRestart?: String(localized: "Network off until you choose Machine > Restart")
-                case .blocked?: String(localized: "Network Blocked")
-                case nil: nil
-                }
-            }
-        case .paused: pause(report.pauseReason)
-        case .stopping: stopping(report)
-        case .stopped: String(localized: "Shut Down")
-        case .failed: String(localized: "Stopped")
-        case .suspended: String(localized: "Suspended")
-        }
-    }
-
-    // Windows' update screen names its work, which a forced stop can break (ADR-0060).
-    private static func stopping(_ report: MachineReport) -> String {
-        if report.isSuspending {
-            return String(localized: "Saving Memory")
-        }
-        guard let wait = report.shutdownWait, wait.work == .installingUpdates else {
-            return String(localized: "Shutting Down")
-        }
-        return wait.percent.map { String(localized: "Installing Updates, \($0)%") }
-            ?? String(localized: "Installing Updates")
+        return status.windowSubtitle
     }
 
     // Force Stop's alert, which warns while Windows works on its shutdown (ADR-0060).
     static func forceStopWarning(_ warning: StopPolicy.ForceStopWarning) -> String {
-        switch warning {
-        case .powerCut:
-            String(
-                localized: "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost."
-            )
-        case .shutdown:
-            String(
-                localized:
-                    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost."
-            )
-        case .updates:
-            String(
-                localized:
-                    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress."
-            )
-        }
+        ConfirmationWords.forceStopMessage(warning)
     }
 
     static func quitTitle(_ question: QuitQuestion, machine: String) -> String {
@@ -166,53 +114,16 @@ enum MachineText {
 
     // What Undo Agent Session saves first, by osmatesd's rule, as the app's alerts say it (ADR-0079).
     static func savedFirst(_ saved: SavedBeforeRevert) -> String {
-        switch saved {
-        case .disk(runningWorkIsLost: true):
-            String(localized: "OSMates saves the disk first. Unsaved work in open apps is lost.")
-        case .disk(runningWorkIsLost: false):
-            String(localized: "OSMates saves the disk first.")
-        case .wholeMachine:
-            String(localized: "OSMates saves the machine as it is first.")
-        case .nothing(.volumeFull):
-            String(localized: "OSMates can’t save the current state first, because the disk is full.")
-        case .nothing(.volumeLow):
-            String(localized: "OSMates can’t save the current state first, because the disk is nearly full.")
-        case .nothing(let reason):
-            String(localized: "OSMates can’t save the current state first, because \(reason.cause).")
-        case .notAsked:
-            String(localized: "Nothing is saved first.")
-        }
+        ConfirmationWords.savedFirst(saved)
     }
 
     static func pause(_ reason: PauseReason?) -> String {
-        switch reason {
-        case .volumeFull: String(localized: "Paused: the Mac’s disk is full")
-        case .volumeLow: String(localized: "Paused: the Mac’s disk is nearly full")
-        case .tpmStateUnsaved: String(localized: "Paused: the TPM cannot save its state")
-        case .hostAsleep: String(localized: "Paused: the Mac is asleep")
-        case .person, nil: String(localized: "Paused")
-        }
+        MachineStatus.pausedTitle(reason)
     }
 
     // What the paused overlay adds under its title.
     static func pauseDetail(_ reason: PauseReason?) -> String? {
-        switch reason {
-        case .volumeFull:
-            String(localized: "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu.")
-        // Shut Down works: the guest shuts down on the room the machine kept (ADR-0073).
-        case .volumeLow(_, let resumesAt):
-            String(
-                localized:
-                    "It continues by itself once the Mac’s disk has \(resumesAt.formatted(.byteCount(style: .file))) free. Finder’s figure also counts purgeable space."
-            )
-        case .tpmStateUnsaved(let path, let reason):
-            String(
-                localized:
-                    "\(path) cannot be written: \(reason). It continues by itself once it can. Force Stop is in the Machine menu."
-            )
-        case .hostAsleep: String(localized: "It continues by itself once the Mac is awake.")
-        case .person, nil: nil
-        }
+        MachineStatus.pausedDetail(reason)
     }
 
     // Machine > Insert Disc… or Change Disc…, and Eject “name”, or Eject with no disc in (ADR-0152).
@@ -230,9 +141,9 @@ enum MachineText {
 
     static func primary(_ primary: MachineCommands.Primary) -> String {
         switch primary {
-        case .start: String(localized: "Start")
-        case .pause: String(localized: "Pause")
-        case .resume: String(localized: "Resume")
+        case .start: MachineAction.start.title
+        case .pause: MachineAction.pause.title
+        case .resume: MachineAction.resume.title
         }
     }
 
@@ -330,103 +241,16 @@ enum MachineText {
         }
     }
 
-    // What the Mac does with the machine's sound and its microphone (ADR-0099); on Virtualization.framework what this
-    // run plays and records, and the settings for the next start where they differ (ADR-0144).
+    // The shared sound words (ADR-0099, ADR-0144).
     static func soundLines(_ report: SoundReport) -> [String] {
-        if let thisRun = report.thisRun {
-            return runLines(report, thisRun)
-        }
-        let output =
-            if report.settings.muted {
-                String(localized: "The Mac plays nothing from this machine")
-            } else if let device = report.output {
-                String(localized: "Plays on \(device)")
-            } else {
-                String(localized: "Plays on the Mac’s output when the guest plays")
-            }
-        return [output, microphoneLine(report)]
-    }
-
-    private static func runLines(_ report: SoundReport, _ thisRun: FrameworkSound) -> [String] {
-        let lines = [
-            thisRun.plays
-                ? String(localized: "This run plays on the Mac’s output") : String(localized: "This run plays nothing"),
-            microphoneLine(report),
-        ]
-        guard !thisRun.follows(report.settings) else { return lines }
-        let next =
-            switch (report.settings.muted, report.settings.microphone) {
-            case (true, false): String(localized: "From the next start: muted, microphone off")
-            case (true, true): String(localized: "From the next start: muted, microphone on")
-            case (false, false): String(localized: "From the next start: sound on, microphone off")
-            case (false, true): String(localized: "From the next start: sound on, microphone on")
-            }
-        return lines + [next]
-    }
-
-    private static func microphoneLine(_ report: SoundReport) -> String {
-        switch report.microphone {
-        case .off: String(localized: "The guest hears no microphone")
-        case .idle: String(localized: "The guest hears the Mac’s microphone when it records")
-        case .asking: String(localized: "Waiting for your answer to macOS")
-        case .denied:
-            String(
-                localized:
-                    "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone"
-            )
-        case .live:
-            report.input.map { String(localized: "The guest hears \($0)") }
-                ?? String(localized: "The guest hears the Mac’s microphone")
-        case .heldForAgent: String(localized: "Held while an agent drives the machine")
-        case .unavailable: String(localized: "The Mac’s microphone did not start")
-        case .connected: String(localized: "This run hears the Mac’s microphone when the guest records")
-        case .untilStop: String(localized: "This run hears the Mac’s microphone until the machine stops")
-        case .nextStart: String(localized: "This run records silence")
-        }
+        SoundWords.lines(report)
     }
 
     static func clipboard(_ sharing: ClipboardSharing) -> String {
-        switch sharing {
-        case .off: String(localized: "Off")
-        case .toGuest: String(localized: "Mac to Guest")
-        case .toMac: String(localized: "Guest to Mac")
-        case .both: String(localized: "Both Ways")
-        }
+        sharing.title
     }
 
     static func clipboardLines(_ status: ClipboardStatus) -> [String] {
-        let channel =
-            switch status.channel {
-            case .off: String(localized: "Not shared with the Mac")
-            case .connecting: String(localized: "Waiting for the guest agent")
-            case .ready(let user): String(localized: "Ready for \(user)")
-            case .waitingForSignIn: String(localized: "Waiting for someone to sign in")
-            case .locked(let user): String(localized: "Waiting for \(user) to unlock the screen")
-            case .unavailable(let reason): String(localized: "Not available: \(reason)")
-            case .copying(let direction, let fraction):
-                copying(to: direction, fraction: fraction)
-            case .failed(let reason): String(localized: "Failed: \(reason)")
-            }
-        guard let carry = status.lastCarry else { return [channel] }
-        let parts = carry.parts.map(\.rawValue).joined(separator: " and ")
-        let time = carry.date.formatted(date: .omitted, time: .shortened)
-        var lines = [
-            channel,
-            carry.direction == .toGuest
-                ? String(localized: "Last: \(parts.isEmpty ? "nothing" : parts) to the guest at \(time)")
-                : String(localized: "Last: \(parts.isEmpty ? "nothing" : parts) to the Mac at \(time)"),
-        ]
-        lines += carry.leftOut.map { String(localized: "Left out \($0.part.rawValue): \($0.reason)") }
-        return lines
-    }
-
-    private static func copying(to direction: ClipboardDirection, fraction: Double?) -> String {
-        let percent = fraction.map { Int($0 * 100) }
-        switch (direction, percent) {
-        case (.toGuest, let percent?): return String(localized: "Copying to the guest: \(percent)%")
-        case (.toGuest, nil): return String(localized: "Copying to the guest")
-        case (.toMac, let percent?): return String(localized: "Copying to the Mac: \(percent)%")
-        case (.toMac, nil): return String(localized: "Copying to the Mac")
-        }
+        ClipboardWords.lines(status)
     }
 }

@@ -78,6 +78,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesInterfaceTests",
+        "name" : "OSMatesInterfaceTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesMCPTests",
         "name" : "OSMatesMCPTests"
       }

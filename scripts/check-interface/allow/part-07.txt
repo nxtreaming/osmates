@@ -1,0 +1,21 @@
+# UI overhaul part 7: Creator.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Creator/ImportFormView.swift fixed-width
+OSMates/Creator/ImportFormView.swift fixed-width
+OSMates/Creator/ImportFormView.swift red
+OSMates/Creator/ImportFormView.swift red
+OSMates/Creator/MachineCreatorSheet.swift fixed-width
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/MachineFormView.swift red
+OSMates/Creator/SystemChoiceView.swift fixed-width
+OSMates/Creator/SystemChoiceView.swift middle-dot
+OSMates/Creator/SystemChoiceView.swift middle-dot
+OSMates/Creator/SystemChoiceView.swift middle-dot
+OSMates/Creator/SystemChoiceView.swift middle-dot
+OSMates/Creator/SystemChoiceView.swift middle-dot
+OSMates/Creator/SystemChoiceView.swift red

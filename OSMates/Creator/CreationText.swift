@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 
 // The app's words for what the presentation models give as values (ADR-0047).
@@ -44,29 +45,18 @@ enum CreationText {
         }
     }
 
-    static func state(_ state: LibraryEntry.State) -> String {
-        switch state {
-        case .starting: String(localized: "Starting")
-        case .waitingToStart: String(localized: "Waiting to Start")
-        case .running: String(localized: "Running")
-        case .paused: String(localized: "Paused")
-        case .stopping: String(localized: "Shutting Down")
-        case .stopped: String(localized: "Stopped")
-        case .failed: String(localized: "Failed")
-        case .suspended: String(localized: "Suspended")
-        case .creating: String(localized: "Creating")
-        case .interrupted: String(localized: "Interrupted")
-        }
+    // The shared status word (ADR-0047 point 2).
+    static func state(_ state: LibraryEntry.State, system: GuestOperatingSystem? = nil) -> String {
+        MachineStatus.Phase(MachineCondition.Phase(state)).title(system: system)
     }
 
     // A row's word for a machine's state, or a creation's step, which a search matches.
     static func status(_ item: LibraryEntry) -> String {
         if item.waitsForWindows, let wait = item.shutdownWait, wait.work == .installingUpdates {
-            return wait.percent.map { String(localized: "Installing Updates, \($0)%") }
-                ?? String(localized: "Installing Updates")
+            return MachineStatus.Overlay.installingUpdates(percent: wait.percent).title
         }
         guard let progress = item.progress else {
-            let state = state(item.state)
+            let state = state(item.state, system: item.system)
             guard let control = item.control else { return state }
             // The agent that uses the machine, which the search finds too (ADR-0085).
             return control.isPaused

@@ -1,0 +1,11 @@
+# UI overhaul part 11: Activity and Recordings.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Agents/ActivityText.swift status-word
+OSMates/Agents/ActivityText.swift status-word
+OSMates/Agents/OtherMachineSheet.swift fixed-width
+OSMates/Agents/RecordInspector.swift red
+OSMates/Agents/RecordingText.swift status-word
+OSMates/Agents/StepPane.swift middle-dot
+OSMates/Agents/VerifyTrailSheet.swift fixed-width
+OSMates/Agents/VerifyTrailSheet.swift red

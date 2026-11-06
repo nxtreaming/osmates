@@ -4,6 +4,7 @@ import PackageDescription
 // Layers and dependency rules: docs/architecture.md and ADR-0004.
 let package = Package(
     name: "OSMatesKit",
+    defaultLocalization: "en",
     platforms: [.macOS("27.0")],
     products: [
         .library(name: "OSMatesDomain", targets: ["OSMatesDomain"]),
@@ -25,6 +26,8 @@ let package = Package(
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
         .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
         .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
+        // The words, symbols and views the app and the worker share, with their own String Catalog (ADR-0047 point 2).
+        .library(name: "OSMatesInterface", targets: ["OSMatesInterface"]),
         .library(name: "OSMatesSSH", targets: ["OSMatesSSH"]),
         .library(name: "OSMatesSBOM", targets: ["OSMatesSBOM"]),
         // The API's reference, which only `osmates api-reference` and the tests build (ADR-0130).
@@ -67,6 +70,9 @@ let package = Package(
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
         .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
+        .target(
+            name: "OSMatesInterface", dependencies: ["OSMatesDomain", "OSMatesPresentation"],
+            resources: [.process("Resources")]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesAPI", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
@@ -154,6 +160,10 @@ let package = Package(
                 "OSMatesPresentation", "OSMatesApplication", "OSMatesClients", "OSMatesContracts", "OSMatesDomain",
                 "OSMatesMCP", "OSMatesPlatform", "OSMatesSBOM", "OSMatesTesting",
             ]),
+        // Its screenshot suites write PNGs only when OSMATES_SCREENSHOTS names a folder, as `make screenshots` does.
+        .testTarget(
+            name: "OSMatesInterfaceTests",
+            dependencies: ["OSMatesInterface", "OSMatesDomain", "OSMatesPresentation", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesGuestAgentTests",
             dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),

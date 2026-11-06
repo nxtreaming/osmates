@@ -25,6 +25,22 @@ public struct MachineCondition: Hashable, Sendable {
                 }
         }
 
+        public init(_ state: LibraryEntry.State) {
+            self =
+                switch state {
+                case .creating(let step, _): .creating(step)
+                case .interrupted: .creationInterrupted
+                case .waitingToStart: .waitingToStart
+                case .starting: .starting
+                case .running: .running
+                case .paused: .paused
+                case .stopping: .stopping
+                case .stopped: .stopped
+                case .failed: .failed
+                case .suspended: .suspended
+                }
+        }
+
         public var isCreation: Bool {
             switch self {
             case .creating, .creationInterrupted: true
@@ -177,19 +193,7 @@ public struct MachineCondition: Hashable, Sendable {
 extension MachineCondition {
     // The library's entry; `info`, the selected machine's, adds the session Undo Agent Session returns to.
     public init(_ entry: LibraryEntry, info: MachineInfo? = nil) {
-        let phase: Phase =
-            switch entry.state {
-            case .creating(let step, _): .creating(step)
-            case .interrupted: .creationInterrupted
-            case .waitingToStart: .waitingToStart
-            case .starting: .starting
-            case .running: .running
-            case .paused: .paused
-            case .stopping: .stopping
-            case .stopped: .stopped
-            case .failed: .failed
-            case .suspended: .suspended
-            }
+        let phase = Phase(entry.state)
         let origin: Origin =
             if entry.isCreation {
                 .installation
@@ -212,19 +216,20 @@ extension MachineCondition {
             network: entry.network, usesMicrophone: entry.microphone?.reachesGuest == true)
     }
 
-    // The machine's window: its worker's report, with what the window knows of it and a start it waits for.
-    public init(_ report: MachineReport, traits: MachineTraits, isStarting: Bool = false) {
+    // The machine's window: its worker's report, with what the window knows of it and a start it waits for. Without
+    // traits, as for its status line, origin, engine and system stay unknown.
+    public init(_ report: MachineReport, traits: MachineTraits? = nil, isStarting: Bool = false) {
         let origin: Origin? =
-            switch traits.origin {
-            case .library(isEphemeral: false): .library
-            case .library(isEphemeral: true): .temporary
-            case .specFile: .specFile
-            case .installation: .installation
+            switch traits?.origin {
+            case .library(isEphemeral: false)?: .library
+            case .library(isEphemeral: true)?: .temporary
+            case .specFile?: .specFile
+            case .installation?: .installation
             case nil: nil
             }
         self.init(
-            phase: Phase(report.state), pauseReason: report.pauseReason, origin: origin, engine: traits.engine,
-            system: traits.system, hasDisplay: report.display != nil, hasWorker: true,
+            phase: Phase(report.state), pauseReason: report.pauseReason, origin: origin, engine: traits?.engine,
+            system: traits?.system, hasDisplay: report.display != nil, hasWorker: true,
             agent: report.control.map { Agent(name: $0.lease.holder.name, isPaused: $0.isPaused) },
             canUndoAgentSession: report.control?.canUndo ?? false, isRecorded: report.control?.recorded ?? false,
             canSuspendNow: report.canSuspend, suspendKeepsWindow: true, isSnapshotPending: report.isTakingSnapshot,
