@@ -118,6 +118,11 @@ extension MachineWindowUITestCase {
         worker.descendants(matching: .any)["agent.target"]
     }
 
+    // Under the toolbar while the agent has the lease, in system text with default-size buttons (ADR-0077 point 12).
+    var controlAccessory: XCUIElement {
+        window.descendants(matching: .any)["control.accessory"]
+    }
+
     func click(_ x: Int, _ y: Int, by agent: MCPSession) throws -> MCPSession.Reply {
         try agent.answer(
             "input_actions",
@@ -169,6 +174,8 @@ final class VirtualizationAgentControlUITests: TestGuestWindowUITestCase {
         XCTAssertEqual(agentPointer.frame.minX, tip.x, accuracy: 2)
         XCTAssertEqual(agentPointer.frame.minY, tip.y, accuracy: 2)
         XCTAssertTrue(agentPointer.label.hasPrefix("Pointer of “"), agentPointer.label)
+        XCTAssertTrue(controlAccessory.label.hasSuffix(" is using this machine."), controlAccessory.label)
+        XCTAssertTrue(window.descendants(matching: .any)["control.take"].isHittable)
     }
 
     // A single click from another app stops the agent's typing within a second; its keys go up, nothing of the click
@@ -199,6 +206,10 @@ final class VirtualizationAgentControlUITests: TestGuestWindowUITestCase {
         XCTAssertEqual(UITestSupport.frontmostProcess(), status?.workerProcessIdentifier)
         let refused = try click(600, 500, by: agent)
         XCTAssertTrue(refused.isError && refused.text.contains("Resume Agent"), refused.text)
+        XCTAssertTrue(controlAccessory.label.hasPrefix("You have control."), controlAccessory.label)
+        for button in ["control.resume", "control.end"] {
+            XCTAssertTrue(window.descendants(matching: .any)[button].isHittable, button)
+        }
 
         let mine = console.count
         display.click()
@@ -359,6 +370,8 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
         XCTAssertEqual(agentPointer.frame.minX, tip.x, accuracy: 2)
         XCTAssertEqual(agentPointer.frame.minY, tip.y, accuracy: 2)
         XCTAssertTrue(agentPointer.label.hasPrefix("Pointer of “"), agentPointer.label)
+        XCTAssertTrue(controlAccessory.label.hasSuffix(" is using this machine."), controlAccessory.label)
+        XCTAssertTrue(window.descendants(matching: .any)["control.take"].isHittable)
     }
 
     // The agent's capitals hold Shift across the run (ADR-0066): the person's and the agent's text after the takeover

@@ -12,6 +12,7 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
     static let w: CGKeyCode = 0x0D
     static let a: CGKeyCode = 0x00
     static let b: CGKeyCode = 0x0B
+    static let returnKey: CGKeyCode = 0x24
 
     override func setUp() async throws {
         try XCTSkipUnless(AXIsProcessTrusted(), UITestSupport.notTrusted)
@@ -35,8 +36,9 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
         CGPoint(x: display.frame.midX, y: display.frame.midY)
     }
 
-    var notice: XCUIElement {
-        worker.staticTexts["Click in the window to type in “\(machineName)”."]
+    // The subtitle of a window the person has not come to yet (ADR-0074).
+    var saysClickToType: Bool {
+        showsSubtitle("Click to type", within: 2)
     }
 
     func type(_ codes: CGKeyCode...) {
@@ -115,7 +117,7 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
         worker.activate()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { UITestSupport.frontmostProcess() == process })
         XCTAssertFalse(isCaptured)
-        XCTAssertTrue(notice.waitForExistence(timeout: 2), "the notice says how to type in the window")
+        XCTAssertTrue(saysClickToType, "the subtitle says how to type in the window")
         library.activate()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.libraryIsInUse })
         let mark = console.count
@@ -128,11 +130,36 @@ final class BackgroundWindowUITests: TestGuestWindowUITestCase {
             "⌘Tab brought \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing") forward, not the "
                 + "worker \(process); the windows on screen, front to back: \(UITestSupport.windowOrder())")
         XCTAssertFalse(isCaptured, "\(displayValue ?? "no value")")
-        XCTAssertTrue(notice.waitForExistence(timeout: 2))
+        XCTAssertTrue(saysClickToType)
         type(Self.s, Self.a)
         closeWithCommandW()
         XCTAssertFalse(events(since: mark).contains { $0.hasPrefix("KEY_") }, "\(events(since: mark))")
         XCTAssertFalse(UITestSupport.windowsOnScreen(of: process).isEmpty, "⌘W went nowhere")
         XCTAssertGreaterThanOrEqual(UITestSupport.activationsWithoutThePerson(of: machineName).count, 2)
+    }
+
+    // A machine paused before the person came to its window: the library's Show Window leaves the page its keys, so
+    // that Return resumes, and the display takes the keyboard with the resume (ADR-0048).
+    func testShowWindowOnAPausedMachineLeavesThePageItsKeys() throws {
+        let process = try XCTUnwrap(status?.workerProcessIdentifier)
+        try UITestSupport.osmates("vm", "pause", spec.id.description)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let row = library.row(machineName)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the library lists the running spec file's machine")
+        row.click()
+        let menu = library.menuBars.menuBarItems["Machine"]
+        menu.click()
+        menu.menuItems["Show Window"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.frontmostProcess() == process })
+        XCTAssertTrue(pageButton("resume").waitForExistence(timeout: 5))
+
+        type(Self.returnKey)
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running },
+            "Return reached the page, not the hidden display")
+        XCTAssertFalse(page.exists)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured }, "\(displayValue ?? "no value")")
     }
 }

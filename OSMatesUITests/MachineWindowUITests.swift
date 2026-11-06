@@ -150,6 +150,21 @@ class MachineWindowUITestCase: UITestCase {
         display.value as? String
     }
 
+    // The state page in the display's place while paused, and the window's content once stopped (ADR-0048).
+    var page: XCUIElement {
+        window.descendants(matching: .any)["machine-page"]
+    }
+
+    // "start", "resume" or "cancelStart".
+    func pageButton(_ action: String) -> XCUIElement {
+        window.descendants(matching: .any)["page.\(action)"]
+    }
+
+    // macOS reads a window's title and subtitle as one, "name – subtitle".
+    func showsSubtitle(_ text: String, within timeout: TimeInterval = 5) -> Bool {
+        UITestSupport.waitUntil(timeout: timeout) { self.window.title == "\(self.machineName) – \(text)" }
+    }
+
     // The value goes on to say where the Mac's system shortcuts go (ADR-0054).
     var isCaptured: Bool {
         displayValue?.hasPrefix("Keyboard captured") == true
@@ -408,31 +423,91 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
         XCTAssertEqual(status?.state, .running)
     }
 
-    func testPausesAndResumesFromTheToolbar() {
+    // The page takes the display's place and the keyboard; the resume gives the display its focus back.
+    func testPausesAndResumesFromThePage() {
         capture()
         toolbarButton("Pause").click()
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
         XCTAssertEqual(status?.detail, PauseReason.person.description)
-        XCTAssertEqual(displayValue, "Keyboard released", "a paused machine takes no keys")
-        let resume = worker.descendants(matching: .any)["paused.resume"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.staticTexts["Paused"].exists)
+        XCTAssertFalse(display.exists, "the page is in the display's place")
+        XCTAssertTrue(showsSubtitle("Paused"))
+        let resume = pageButton("resume")
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         resume.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured }, "the display has the focus again")
     }
 
-    // The overlays are child windows, so the window's capture shows only the guest.
-    func testScreenshotsShowNoOverlay() throws {
+    // Return presses Resume, the page's default button, as it does with Full Keyboard Access (fixes B-D07).
+    func testReturnResumesFromThePage() {
         capture()
-        let before = work.appending(path: "before.png")
-        let paused = work.appending(path: "paused.png")
-        try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", before.path)
         toolbarButton("Pause").click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
+        XCTAssertTrue(pageButton("resume").waitForExistence(timeout: 10))
 
-        try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", paused.path)
+        worker.typeKey(.return, modifierFlags: [])
 
-        XCTAssertEqual(try Data(contentsOf: before), try Data(contentsOf: paused))
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+        XCTAssertFalse(page.exists)
+    }
+
+    // While the window holds the keyboard its subtitle says how to release it, which full screen keeps on screen.
+    func testTheSubtitleSaysHowToReleaseWhileCaptured() {
+        capture()
+        XCTAssertTrue(showsSubtitle("Press ⌃⌥ to release the keyboard"))
+
+        releaseWithTheChord()
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.window.title == self.machineName })
+    }
+
+    // The page is window content: the window's capture shows it while the machine is paused, and the guest's test
+    // pattern again after the resume, each at the display's 1024 x 768.
+    func testAPausedMachinesScreenshotShowsItsPage() throws {
+        capture()
+        let guest = try screenshot("before")
+        let background = Self.channels(guest, 100, 600)
+        let marker = Self.channels(guest, 250, 150)
+        XCTAssertEqual(background.count, 3)
+        XCTAssertGreaterThan(background.last ?? 0, (background.first ?? 255) + 32, "the pattern's blue: \(background)")
+        XCTAssertFalse(Self.near(marker, background, within: 40), "the pattern's yellow square: \(marker)")
+        toolbarButton("Pause").click()
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+
+        let paused = try screenshot("paused")
+
+        // The page's window background, one grey in the corners and where the pattern was, around its symbol; a
+        // desktop picture's tint stays well inside the pattern's blue.
+        let corners = [(4, 4), (1019, 4), (4, 763), (1019, 763), (100, 600), (250, 150)].map {
+            Self.channels(paused, $0.0, $0.1)
+        }
+        for corner in corners {
+            XCTAssertTrue(Self.near(corner, corners[0], within: 4), "\(corners)")
+            XCTAssertLessThanOrEqual(
+                (corner.max() ?? 255) - (corner.min() ?? 0), 16, "grey, not the guest's: \(corner)")
+        }
+        let drawn = stride(from: 200, to: 568, by: 2).contains {
+            !Self.near(Self.channels(paused, 512, $0), corners[0], within: 40)
+        }
+        XCTAssertTrue(drawn, "the page's symbol, title and Resume down the middle")
+
+        pageButton("resume").click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
+        XCTAssertFalse(page.exists)
+        let resumed = try screenshot("resumed")
+        XCTAssertTrue(Self.near(Self.channels(resumed, 100, 600), background, within: 8))
+        XCTAssertTrue(Self.near(Self.channels(resumed, 250, 150), marker, within: 8))
+    }
+
+    func screenshot(_ name: String) throws -> NSBitmapImageRep {
+        let file = work.appending(path: "\(name).png")
+        try UITestSupport.osmates("vm", "screenshot", spec.id.description, "--output", file.path)
+        let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: file)), "\(name).png decodes")
+        XCTAssertEqual(image.pixelsWide, 1024, name)
+        XCTAssertEqual(image.pixelsHigh, 768, name)
+        return image
     }
 }
 
@@ -449,9 +524,11 @@ final class VirtualizationHostSleepWindowUITests: TestGuestWindowUITestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
         XCTAssertEqual(status?.detail, PauseReason.hostAsleep.description)
-        XCTAssertTrue(worker.staticTexts["Paused: the Mac is asleep"].waitForExistence(timeout: 5))
-        XCTAssertTrue(worker.staticTexts["It continues by itself once the Mac is awake."].waitForExistence(timeout: 5))
-        let resume = worker.descendants(matching: .any)["paused.resume"]
+        XCTAssertTrue(showsSubtitle("Paused: the Mac is asleep"))
+        XCTAssertTrue(
+            page.staticTexts["The Mac is asleep. It continues by itself once the Mac is awake."].waitForExistence(
+                timeout: 5))
+        let resume = pageButton("resume")
         XCTAssertTrue(resume.waitForExistence(timeout: 5))
         resume.click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .running })
@@ -490,11 +567,11 @@ final class VirtualizationRoomWindowUITests: MachineWindowUITestCase {
             ["write", Self.reserve.domain, Self.reserve.key, "-dict-add", spec.id.description, "\(reserve)"])
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status?.state == .paused })
-        XCTAssertTrue(worker.staticTexts["Paused: the Mac’s disk is nearly full"].waitForExistence(timeout: 5))
-        let detail = worker.staticTexts.matching(
+        XCTAssertTrue(showsSubtitle("Paused: the Mac’s disk is nearly full"))
+        let detail = page.staticTexts.matching(
             UITestSupport.texts("CONTAINS", "Finder’s figure also counts purgeable space."))
         XCTAssertTrue(detail.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(worker.descendants(matching: .any)["paused.resume"].exists, "the person cannot lift it")
+        XCTAssertFalse(pageButton("resume").exists, "the person cannot lift it")
         let machine = openMachineMenu()
         XCTAssertTrue(machine.menuItems["Shut Down"].isEnabled)
         XCTAssertFalse(machine.menuItems["Take Snapshot…"].isEnabled)
@@ -628,9 +705,11 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         let frame = window.frame
         chooseMachineMenu("Force Stop…")
         window.sheets.buttons["Force Stop"].click()
-        let start = window.descendants(matching: .any)["stopped.start"]
+        let start = pageButton("start")
         XCTAssertTrue(start.waitForExistence(timeout: 30))
         XCTAssertEqual(status?.state, .stopped)
+        XCTAssertTrue(page.staticTexts["“\(machineName)” Is Stopped"].exists)
+        XCTAssertTrue(showsSubtitle("Stopped"))
 
         start.click()
 
@@ -653,23 +732,21 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 
-    // The toolbar goes for the session, so capture and release in full screen, which hide and show the menu bar, never
-    // change the display area's size.
-    func testFullScreenKeepsItsSizeAcrossCaptureAndRelease() {
-        worker.menuBars.menuBarItems["View"].click()
-        worker.menuBars.menuItems["Enter Full Screen"].click()
-        Thread.sleep(forTimeInterval: 3)
-        let settled = display.frame
+    // Full screen is the owner's to check by hand: no test puts a window in full screen. The item turns the person's
+    // saved setting over, whatever it was; FullScreenToolbarPreferenceTests has it on by default.
+    func testViewMenuTurnsAlwaysShowToolbarInFullScreenOver() throws {
+        restoresDefault(Self.workerBundle, FullScreenToolbarPreference.key)
+        let view = worker.menuBars.menuBarItems["View"]
+        view.click()
+        let item = view.menuItems["Always Show Toolbar in Full Screen"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5))
+        let saved = try XCTUnwrap(item.value as? Int)
 
-        for _ in 0..<10 {
-            capture()
-            Thread.sleep(forTimeInterval: 0.5)
-            XCTAssertEqual(display.frame, settled, "captured")
-            releaseWithTheChord()
-            Thread.sleep(forTimeInterval: 0.5)
-            XCTAssertEqual(display.frame, settled, "released")
-        }
-        worker.typeKey("f", modifierFlags: [.command, .control])
+        item.click()
+
+        view.click()
+        XCTAssertEqual(view.menuItems["Always Show Toolbar in Full Screen"].value as? Int, 1 - saved)
+        worker.typeKey(.escape, modifierFlags: [])
     }
 }
 
