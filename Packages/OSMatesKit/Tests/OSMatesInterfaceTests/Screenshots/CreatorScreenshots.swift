@@ -1,0 +1,191 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesInterface
+import OSMatesPresentation
+import OSMatesTesting
+import SwiftUI
+import Testing
+
+// Each state at the sheet's ideal and smallest sizes; a form taller than the ideal also whole, as `<state>-full`.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(3)))
+struct CreatorScreenshots {
+    let screenshots = Screenshots()
+    let store = FakeMachineStore()
+    let images = FakeImageProvider()
+    static let ideal = MachineCreatorView.idealSize
+    static let smallest = MachineCreatorView.minimumSize
+
+    func model(importing survey: ImportSurvey = .sample(), refusing: ImportProblem? = nil, taken: Set<String> = [])
+        async throws -> MachineCreatorModel
+    {
+        let importer = FakeMachineImporter(survey)
+        if let refusing { importer.refuse(refusing) }
+        let supervisor = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(),
+            library: .fake(store: store, images: images, importer: importer), hostNetwork: FakeHostNetwork(),
+            processes: FakeProcessMonitor(), processIdentifier: 1, version: "1")
+        let jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
+        let model = MachineCreatorModel(
+            service: supervisor, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
+            takenNames: taken, defaultUser: "alex",
+            availableKeys: [FakeSSHKeys.line(1, comment: "alex@studio"), FakeSSHKeys.line(2, comment: "alex@laptop")],
+            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale())
+        await model.load()
+        return model
+    }
+
+    func choose(_ id: String, in model: MachineCreatorModel) throws {
+        model.choose(try #require(model.choices.first { $0.id == id }))
+    }
+
+    func until(_ condition: @MainActor () -> Bool) async throws {
+        for _ in 0..<500 where !condition() {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(condition())
+    }
+
+    func opened(_ name: String, _ kind: InstallationFileKind) throws -> OpenedFile {
+        OpenedFile(
+            name: name, content: .installationFile(try FakeHandedFiles.make(Data(count: 4096), named: name), kind))
+    }
+
+    static func host() -> CreatorHost {
+        CreatorHost(
+            opened: { url, _ in OpenedFile(name: url.lastPathComponent, content: .otherKind) },
+            chooseMachine: { _ in }, publicKey: { _ in nil }, savePreparationDisc: {})
+    }
+
+    func shoot(
+        _ model: MachineCreatorModel, _ surface: String, _ state: String, full height: CGFloat? = nil,
+        waitingFile: String? = nil
+    ) async throws {
+        let view = MachineCreatorView(
+            creator: model, host: Self.host(), waitingFile: waitingFile, created: { _ in }, cancel: {})
+        try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: Self.ideal))
+        try expectDrawn(await screenshots.shoot(view, surface: surface, state: state, size: Self.smallest, small: true))
+        if let height {
+            try expectDrawn(
+                await screenshots.shoot(
+                    view, surface: surface, state: "\(state)-full",
+                    size: CGSize(width: Self.ideal.width, height: height)))
+        }
+    }
+
+    @Test func chooseASystem() async throws {
+        let model = try await model()
+        try await shoot(model, "creator-systems", "default", full: 820)
+
+        await images.setWindowsReading(.unsuitable(.noWindowsImage))
+        await model.open(try opened("debian-13.iso", .iso))
+        try #require(model.openedFile != nil)
+        try await shoot(model, "creator-systems", "iso-without-windows", full: 820)
+        await model.open(OpenedFile(name: "notes.txt", content: .otherKind))
+        try await shoot(model, "creator-systems", "another-kind", full: 820)
+    }
+
+    @Test func linux() async throws {
+        let model = try await model()
+        try choose("debian-13", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-linux", "default", full: 1000)
+
+        try choose("debian-13-desktop", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-linux-desktop", "default", full: 1000)
+
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 3 << 30, free: 3 << 30))
+        try choose("debian-13", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-linux", "no-space", full: 1000)
+    }
+
+    @Test func linuxFromADiskImage() async throws {
+        let model = try await model()
+        try choose("linux", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-disk-image", "no-file", full: 1100)
+
+        await model.chooseFile(try FakeHandedFiles.make(Data(count: 4096), named: "noble-server-cloudimg-arm64.img"))
+        try await until { model.estimate != nil && !model.isInspecting }
+        try await shoot(model, "creator-disk-image", "read", full: 1100)
+    }
+
+    @Test func macOS() async throws {
+        let model = try await model(taken: ["macos"])
+        try choose("macos", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-macos", "default", full: 1300)
+
+        model.name = "My Mac"
+        model.password = "secret"
+        model.passwordConfirmation = "secrets"
+        model.memorySize = 30 << 30
+        try await shoot(model, "creator-macos", "errors", full: 1450)
+
+        model.back()
+        await model.open(try opened("UniversalMac_27.1_26B70_Restore.ipsw", .ipsw))
+        try #require(model.choice?.id == "macos-file")
+        try await until { model.estimate != nil && !model.isInspecting }
+        try await shoot(model, "creator-macos-file", "opened-ipsw", full: 1300)
+    }
+
+    @Test func windows() async throws {
+        let model = try await model()
+        try choose("windows", in: model)
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-windows", "no-iso", full: 1100)
+
+        model.back()
+        await model.open(try opened("Win11_25H2_English_Arm64.iso", .iso))
+        try #require(model.windowsMedia != nil)
+        model.password = "Osmates-UI-1"
+        model.passwordConfirmation = "Osmates-UI-1"
+        try await until { model.estimate != nil }
+        try await shoot(
+            model, "creator-windows", "opened-iso", full: 1500, waitingFile: "UniversalMac.ipsw")
+
+        await images.setWindowsReading(.unsuitable(.architecture(9, evaluation: false)))
+        await model.chooseFile(try FakeHandedFiles.make(Data(count: 4096), named: "Win11_x64.iso"))
+        try await shoot(model, "creator-windows", "wrong-iso", full: 1100)
+    }
+
+    @Test func fromAnotherApp() async throws {
+        let empty = try await model()
+        try choose(MachineTemplate.importID, in: empty)
+        try await shoot(empty, "creator-import", "no-machine")
+
+        for (state, survey) in [
+            ("windows", ImportSurvey.sample()), ("linux", .linuxSample()), ("macos", .macOSSample()),
+        ] {
+            let model = try await model(importing: survey)
+            try choose(MachineTemplate.importID, in: model)
+            await model.chooseImport(try Self.source(), at: URL(filePath: "/Users/alex/Virtual Machines/Windows 11"))
+            try #require(model.importSurvey != nil)
+            try await shoot(model, "creator-import", state, full: 1700)
+        }
+
+        let refused = try await model(refusing: .encrypted)
+        try choose(MachineTemplate.importID, in: refused)
+        await refused.chooseImport(try Self.source(), at: URL(filePath: "/Users/alex/Virtual Machines/Windows 11"))
+        try #require(refused.importRefusal != nil)
+        try await shoot(refused, "creator-import", "refused")
+    }
+
+    static func source() throws -> HandedSource {
+        HandedSource(
+            folder: "/Users/alex/Virtual Machines/Windows 11", chosen: nil, entries: ["Windows 11.vmx"],
+            files: [try FakeHandedFiles.make(Data("displayName = \"Windows 11\"\n".utf8), named: "Windows 11.vmx")])
+    }
+
+    private func expectDrawn(_ shots: [Screenshots.Shot]) throws {
+        try #require(shots.count == Screenshots.Appearance.allCases.count)
+        for shot in shots {
+            #expect(!shot.windowWasShown, "\(shot.name)")
+            #expect(shot.png.count > 1_000, "\(shot.name)")
+            #expect(shot.file == nil || screenshots.folder != nil)
+        }
+    }
+}

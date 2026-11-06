@@ -66,7 +66,8 @@ final class OpenedFileUITests: UITestCase {
     private func expectTheMacOSForm(with name: String, timeout: TimeInterval = 10) {
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: timeout))
-        XCTAssertTrue(sheet.staticTexts["macOS"].waitForExistence(timeout: timeout), "the form's header")
+        XCTAssertTrue(
+            sheet.staticTexts["macOS from an IPSW File"].waitForExistence(timeout: timeout), "the form's header")
         XCTAssertTrue(element("creator.fileRow").staticTexts[name].waitForExistence(timeout: timeout))
         let info = element("creator.fileInfo")
         XCTAssertTrue(info.waitForExistence(timeout: 30))
@@ -227,13 +228,10 @@ final class OpenedFileUITests: UITestCase {
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started, includingApp: true), [])
 
         let machine = UITestSupport.uniqueName("uiopen")
-        let name = app.textFields["creator.name"]
-        name.click()
-        name.typeKey("a", modifierFlags: .command)
-        name.typeText(machine)
+        CreatorUITestSupport.name(machine, in: app)
         guard UITestSupport.waitUntil(timeout: 30, { self.app.buttons["creator.create"].isEnabled }) else {
             let room = UITestSupport.text(
-                of: app.sheets.firstMatch.staticTexts.containing(UITestSupport.texts("CONTAINS", "available"))
+                of: app.sheets.firstMatch.staticTexts.containing(UITestSupport.texts("BEGINSWITH", "Not enough space"))
                     .firstMatch)
             cancelTheCreator()
             throw XCTSkip("This Mac lacks the room to create the machine: \(room)")
@@ -289,20 +287,16 @@ final class OpenedFileUITests: UITestCase {
             XCTAssertTrue(UITestSupport.text(of: info).contains(words), "\(words) in \(UITestSupport.text(of: info))")
         }
         XCTAssertTrue(element("creator.fileRow").staticTexts[iso.lastPathComponent].exists)
-        let name = app.textFields["creator.name"]
-        name.click()
-        name.typeKey("a", modifierFlags: .command)
-        name.typeText(UITestSupport.uniqueName("uiopen"))
-        for field in ["creator.password", "creator.confirmation"] {
-            UITestSupport.reveal(app.secureTextFields[field], in: app.sheets.firstMatch)
-            app.secureTextFields[field].click()
-            app.secureTextFields[field].typeText("Osmates-UI-1")
-        }
-        let shortfall = app.sheets.firstMatch.staticTexts.containing(UITestSupport.texts("BEGINSWITH", "Free "))
-            .firstMatch
+        XCTAssertTrue(app.sheets.firstMatch.staticTexts["Windows 11 for Arm from an ISO File"].exists)
+        CreatorUITestSupport.name(UITestSupport.uniqueName("uiopen"), in: app)
+        CreatorUITestSupport.password("Osmates-UI-1", in: app)
+        let shortfall = app.sheets.firstMatch.staticTexts.containing(
+            UITestSupport.texts("BEGINSWITH", "Not enough space")
+        )
+        .firstMatch
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled || shortfall.exists })
-        app.buttons["Cancel"].firstMatch.click()
+        element("creator.cancel").click()
         XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try creations(), before)
     }
@@ -332,9 +326,7 @@ final class OpenedFileUITests: UITestCase {
         XCTAssertEqual(try creations(), before.0)
         XCTAssertEqual(stagedBundles(), before.1)
 
-        element("creator.choice.debian-13").click()
-        app.buttons["creator.continue"].click()
-        XCTAssertTrue(app.textFields["creator.name"].waitForExistence(timeout: 5))
+        CreatorUITestSupport.choose("debian-13", in: app)
         cancelTheCreator()
     }
 
@@ -344,16 +336,10 @@ final class OpenedFileUITests: UITestCase {
         let ipsw = try fakeIPSW()
         app.launch()
         waitForTheLibrary()
-        app.typeKey("n", modifierFlags: .command)
-        let windows = element("creator.choice.windows")
-        XCTAssertTrue(windows.waitForExistence(timeout: 10))
-        windows.click()
-        app.buttons["creator.continue"].click()
+        CreatorUITestSupport.open(app)
+        CreatorUITestSupport.choose("windows", in: app)
         let name = app.textFields["creator.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.click()
-        name.typeKey("a", modifierFlags: .command)
-        name.typeText("typed")
+        CreatorUITestSupport.name("typed", in: app)
 
         try UITestSupport.open(ipsw)
         XCTAssertTrue(element("creator.nextFile").waitForExistence(timeout: 10))
@@ -365,7 +351,7 @@ final class OpenedFileUITests: UITestCase {
         XCTAssertTrue(UITestSupport.text(of: refusal).contains("is not an ISO image"), UITestSupport.text(of: refusal))
         XCTAssertEqual(name.value as? String, "typed")
 
-        app.buttons["Previous"].click()
+        element("creator.previous").click()
         expectTheMacOSForm(with: ipsw.lastPathComponent)
         cancelTheCreator()
     }
