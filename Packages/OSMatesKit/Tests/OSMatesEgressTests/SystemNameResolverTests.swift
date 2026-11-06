@@ -14,7 +14,7 @@ struct SystemNameResolverTests {
         #expect(name.isLocallyServed)
         let answers = Mutex<[NameResolution]>([])
 
-        SystemNameResolver().resolve(name, type: 1) { resolution in answers.withLock { $0.append(resolution) } }
+        SystemNameResolver().resolve(.name(name), type: 1) { resolution in answers.withLock { $0.append(resolution) } }
 
         // A query answers later, on the resolver's queue; the guard answers before resolve returns.
         #expect(answers.withLock { $0 } == [.noSuchRecord])

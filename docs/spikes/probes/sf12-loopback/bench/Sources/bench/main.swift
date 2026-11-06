@@ -6,7 +6,7 @@ import OSMatesDomain
 import OSMatesEgress
 
 struct Silent: NameResolving {
-    func resolve(_ name: DomainName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {}
+    func resolve(_ name: AskedName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {}
 }
 
 final class Upstream: @unchecked Sendable {

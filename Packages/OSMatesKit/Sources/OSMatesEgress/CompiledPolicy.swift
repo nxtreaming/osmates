@@ -104,6 +104,17 @@ struct CompiledPolicy: Sendable {
         return below ? .noData : .refused
     }
 
+    // Every name lies below the root, so an allowlist with a name rule answers it empty (RFC 8020).
+    func answerForRoot() -> NameAnswer {
+        switch mode {
+        case .open: return .allowed(rule: "open")
+        case .blocked: return .refused
+        case .allowlist:
+            let namesSome = rules.contains { if case .name = $0.source.destination { true } else { false } }
+            return namesSome ? .noData : .refused
+        }
+    }
+
     // A range allows an address an answer named, which rebinding's check then keeps.
     func keepsPrivate(_ address: HostAddress) -> Bool {
         rules.contains { $0.range?.contains(address) == true }

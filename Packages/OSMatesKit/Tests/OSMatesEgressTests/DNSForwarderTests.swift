@@ -82,6 +82,84 @@ struct DNSForwarderTests {
         }
     }
 
+    // The agent's readiness probe asks the root's NS; a FORMERR here left filtered runs without a name service.
+    @Test func sendsTheRootsQuestionOnWhenOpen() throws {
+        let rig = Self.rig(.open)
+        let query = TestFrames.query("", type: 2)
+        let sent = Self.ask(rig, query)
+        #expect(sent.count == 1)
+        #expect(sent.first.flatMap(TestFrames.parsed)?.ip?.destination == TestFrames.gateway4)
+        let answer = try #require(Self.reply(rig, to: query, records: []))
+        #expect(answer.responseCode == 0)
+        #expect(answer.questions.map(\.name) == [""])
+        #expect(rig.resolver.queries.isEmpty)
+    }
+
+    @Test(arguments: [
+        (EgressMode.allowlist, ["example.com"], UInt8(0)), (.allowlist, ["1.1.1.0/24"], 3), (.blocked, [], 3),
+    ])
+    func answersTheRootsQuestionByThePolicy(mode: EgressMode, rules: [String], code: UInt8) throws {
+        let rig = FilterRig(policy: EgressPolicy(mode: mode, rules: try rules.map { try EgressRule($0) }))
+        rig.lease()
+        #expect(Self.ask(rig, TestFrames.query("", type: 2)).isEmpty)
+        let (answer, _) = try #require(Self.localAnswer(rig))
+        #expect(answer.responseCode == code)
+        #expect(answer.answers.isEmpty)
+        let streamed = Locked<DNSMessage?>(nil)
+        rig.filter.answerStream(TestFrames.query("", type: 2)) { streamed.set(try? DNSMessage.parse($0)) }
+        #expect(streamed.value?.responseCode == code && streamed.value?.answers.isEmpty == true, "over TCP")
+        #expect(rig.resolver.queries.isEmpty)
+    }
+
+    // a.root-servers.net, as the Mac's resolver gives the root's NS record.
+    static let rootServer = ResolvedRecord(
+        name: "", type: 2, ttl: 518_400,
+        data: [1] + Array("a".utf8) + [12] + Array("root-servers".utf8) + [3] + Array("net".utf8) + [0])
+
+    // Over TCP, as after a truncated answer over UDP, the Mac's resolver answers the root as it answers a name.
+    @Test func answersTheRootsQuestionOverTCPThroughTheResolver() throws {
+        let rig = Self.rig(.open)
+        rig.resolver.set(".", type: 2, .records([Self.rootServer]))
+        let streamed = Locked<DNSMessage?>(nil)
+        rig.filter.answerStream(TestFrames.query("", type: 2)) { streamed.set(try? DNSMessage.parse($0)) }
+        let answer = try #require(streamed.value)
+        #expect(answer.responseCode == 0)
+        #expect(answer.answers.map(\.name) == [""] && answer.answers.first?.ttl == 300)
+        #expect(answer.answers.first?.pieces == [.name("a.root-servers.net")])
+        #expect(rig.resolver.queries == [". 2"])
+    }
+
+    // The proxy silent past its wait: the Mac's resolver answers the root's question over UDP too.
+    @Test func answersTheRootsQuestionThroughTheMacsResolverWhenTheProxyIsSilent() async throws {
+        let rig = Self.rig(.open)
+        rig.resolver.set(".", type: 2, .records([Self.rootServer]))
+        #expect(Self.ask(rig, TestFrames.query("", type: 2)).count == 1)
+        rig.clock.advance(seconds: 5)
+        var answered: DNSMessage?
+        for _ in 0..<200 where answered == nil {
+            try await Task.sleep(for: .milliseconds(10))
+            answered = Self.localAnswer(rig)?.0
+        }
+        #expect(answered?.responseCode == 0)
+        #expect(answered?.answers.first?.pieces == [.name("a.root-servers.net")])
+        #expect(rig.resolver.queries == [". 2"])
+    }
+
+    // A policy that closed while the resolver was asked answers the root as it would now, and binds nothing.
+    @Test(arguments: [(EgressMode.allowlist, ["example.com"], UInt8(0)), (.blocked, [], 3)])
+    func answersTheRootFromTheResolverAsThePolicyNowSays(mode: EgressMode, rules: [String], code: UInt8) throws {
+        let policy = CompiledPolicy(EgressPolicy(mode: mode, rules: try rules.map { try EgressRule($0) }))
+        var names = NameMap()
+        var records: [EgressRecord] = []
+        let payload = DNSForwarder.answer(
+            try DNSMessage.parse(TestFrames.query("", type: 2)), from: .records([Self.rootServer]), policy: policy,
+            hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)), names: &names, now: 0,
+            records: &records, machine: VirtualMachineID(), limit: 1232)
+        let answer = try DNSMessage.parse(payload)
+        #expect(answer.responseCode == code && answer.answers.isEmpty)
+        #expect(records.map(\.decision) == [.refused] && records.first?.name == ".")
+    }
+
     @Test func answersOtherOpcodesAndMalformedMessagesLocally() throws {
         let rig = Self.rig(.allowlist, "example.com")
         var notify = TestFrames.query("example.com")
