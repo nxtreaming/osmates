@@ -152,6 +152,32 @@
         }
       }
     },
+    "%lld machines" : {
+      "comment" : "How many machines a paired Mac has",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld machine"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld machines"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld waiting" : {
+      "comment" : "Questions of agents that wait for an answer"
+    },
     "A URL and a checksum are for a disk image's URL." : {
 
     },
@@ -188,7 +214,19 @@
     "Account" : {
 
     },
+    "Activity" : {
+
+    },
     "Add Key…" : {
+
+    },
+    "Agent" : {
+
+    },
+    "Agents" : {
+
+    },
+    "All Machines" : {
 
     },
     "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
@@ -204,6 +242,9 @@
 
     },
     "Apple did not answer" : {
+
+    },
+    "Apps" : {
 
     },
     "Ask the machine’s system to shut down" : {
@@ -252,6 +293,12 @@
     "Cancelled" : {
 
     },
+    "Can’t Reach %@" : {
+
+    },
+    "Can’t be reached" : {
+
+    },
     "Capture Keyboard" : {
 
     },
@@ -265,6 +312,9 @@
 
     },
     "Change Anyway" : {
+
+    },
+    "Change Disc…" : {
 
     },
     "Change the machine’s settings" : {
@@ -378,6 +428,12 @@
     "Create" : {
 
     },
+    "Create a machine" : {
+
+    },
+    "Create a machine, or drop an ISO or IPSW file here." : {
+
+    },
     "Creating" : {
 
     },
@@ -387,7 +443,13 @@
     "Date and Time" : {
 
     },
+    "Delete Machine…" : {
+
+    },
     "Delete the machine and its snapshots" : {
+
+    },
+    "Deleted" : {
 
     },
     "Delete…" : {
@@ -567,6 +629,9 @@
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
 
     },
+    "It doesn’t answer on the network." : {
+
+    },
     "It gets a new MAC address: a network set up for the old one stays down." : {
 
     },
@@ -628,6 +693,9 @@
     "Linux from a Disk Image…" : {
 
     },
+    "Loading Machines" : {
+
+    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
@@ -644,6 +712,9 @@
 
     },
     "Machine to Mac" : {
+
+    },
+    "Machines" : {
 
     },
     "Machines on “%@”" : {
@@ -670,7 +741,16 @@
     "New Identity" : {
 
     },
+    "New Machine…" : {
+
+    },
     "No Internet Connection" : {
+
+    },
+    "No Machine Selected" : {
+
+    },
+    "No Machines" : {
 
     },
     "No Network" : {
@@ -688,6 +768,9 @@
     "Not enough space. Free %@ to create this machine." : {
 
     },
+    "Not in Library" : {
+
+    },
     "Not shared with the Mac" : {
 
     },
@@ -701,6 +784,9 @@
 
     },
     "OK" : {
+
+    },
+    "OSMates Isn’t Running" : {
 
     },
     "OSMates can’t save the current state first, because %@." : {
@@ -757,6 +843,9 @@
     "Open the machine in VS Code over SSH" : {
 
     },
+    "Open…" : {
+
+    },
     "Operator" : {
 
     },
@@ -767,6 +856,9 @@
 
     },
     "Or set it up anew with cloud-init, as Linux from a Disk Image does." : {
+
+    },
+    "Overview" : {
 
     },
     "Password" : {
@@ -797,6 +889,9 @@
 
     },
     "Paused: the TPM cannot save its state" : {
+
+    },
+    "Permissions" : {
 
     },
     "Plays on %@" : {
@@ -844,6 +939,9 @@
     "Recorded" : {
 
     },
+    "Recordings" : {
+
+    },
     "Refused" : {
 
     },
@@ -854,6 +952,9 @@
 
     },
     "Remote Login" : {
+
+    },
+    "Remote Macs" : {
 
     },
     "Required" : {
@@ -907,6 +1008,21 @@
     "Saving Memory" : {
 
     },
+    "Search Activity" : {
+
+    },
+    "Search Apps" : {
+
+    },
+    "Search Machines" : {
+
+    },
+    "Search Permissions" : {
+
+    },
+    "Search Recordings" : {
+
+    },
     "Send Keys" : {
 
     },
@@ -937,7 +1053,13 @@
     "Show in Library" : {
 
     },
+    "Show one machine’s records" : {
+
+    },
     "Show the machine in the library" : {
+
+    },
+    "Show the machine’s overview or its snapshots" : {
 
     },
     "Show the machine’s snapshots" : {
@@ -950,6 +1072,9 @@
 
     },
     "Show what agents did on the machine" : {
+
+    },
+    "Showing what it last sent." : {
 
     },
     "Shut Down" : {
@@ -965,6 +1090,9 @@
 
     },
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
+
+    },
+    "Snapshots" : {
 
     },
     "Start" : {
@@ -992,6 +1120,9 @@
 
     },
     "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
+
+    },
+    "State" : {
 
     },
     "Status" : {
@@ -1049,6 +1180,9 @@
 
     },
     "Target of “%@”" : {
+
+    },
+    "Temporary" : {
 
     },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
@@ -1267,6 +1401,9 @@
     "Undo Session" : {
 
     },
+    "Unknown system" : {
+
+    },
     "Unpacking" : {
 
     },
@@ -1331,6 +1468,9 @@
 
     },
     "Version %@ beta" : {
+
+    },
+    "View" : {
 
     },
     "Wait to Start" : {
@@ -1450,6 +1590,9 @@
           }
         }
       }
+    },
+    "“%@” opens in the creator once OSMates answers." : {
+
     },
     "“%@” opens once you go back or close this form." : {
 

@@ -187,9 +187,6 @@
         }
       }
     },
-    "%@ opens in the creator once the background service answers." : {
-
-    },
     "%@ runs OSMates %@ at %@. Turn this on to use this copy." : {
       "localizations" : {
         "en" : {
@@ -231,16 +228,6 @@
     },
     "%@'s current build" : {
 
-    },
-    "%@, %@, headless, %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, %2$@, headless, %3$@"
-          }
-        }
-      }
     },
     "%@, always" : {
 
@@ -491,9 +478,6 @@
     "Agent" : {
 
     },
-    "Agent Permissions…" : {
-
-    },
     "Agent activity" : {
 
     },
@@ -625,9 +609,6 @@
     "Ask" : {
 
     },
-    "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown" : {
-
-    },
     "Asked" : {
 
     },
@@ -711,9 +692,6 @@
     "Both ways" : {
 
     },
-    "Bring the machine's window forward" : {
-
-    },
     "Built into OSMates" : {
 
     },
@@ -730,9 +708,6 @@
 
     },
     "CPUs" : {
-
-    },
-    "Can't be reached" : {
 
     },
     "Can't check your beta access right now." : {
@@ -819,6 +794,9 @@
 
     },
     "Choose an ISO or CDR image for the DVD drive of %@." : {
+
+    },
+    "Choose an ISO or IPSW file, a disk image, or another app’s machine." : {
 
     },
     "Choose the File and Resume…" : {
@@ -1000,13 +978,7 @@
     "Create Debian Machine" : {
 
     },
-    "Create a machine" : {
-
-    },
     "Create a machine from this file" : {
-
-    },
-    "Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here." : {
 
     },
     "Create machines" : {
@@ -1193,9 +1165,6 @@
     "Export Disk" : {
 
     },
-    "Export Disk…" : {
-
-    },
     "Exported %@" : {
 
     },
@@ -1251,9 +1220,6 @@
 
     },
     "Force Stop" : {
-
-    },
-    "Force Stop…" : {
 
     },
     "Format:" : {
@@ -1344,9 +1310,6 @@
     "Has" : {
 
     },
-    "Headless" : {
-
-    },
     "Height" : {
 
     },
@@ -1391,9 +1354,6 @@
       }
     },
     "Image" : {
-
-    },
-    "Import Machine…" : {
 
     },
     "In Use" : {
@@ -1641,6 +1601,9 @@
     "Lets ssh, scp and editors reach the machine as %@." : {
 
     },
+    "Library" : {
+
+    },
     "License" : {
 
     },
@@ -1709,9 +1672,6 @@
 
     },
     "Machine Settings" : {
-
-    },
-    "Machine Settings…" : {
 
     },
     "Machine to Mac" : {
@@ -1822,13 +1782,7 @@
     "New Device Key…" : {
 
     },
-    "New Machine" : {
-
-    },
     "New Machines" : {
-
-    },
-    "New Machine…" : {
 
     },
     "New Network…" : {
@@ -1856,12 +1810,6 @@
 
     },
     "No Mac is paired yet." : {
-
-    },
-    "No Machine Selected" : {
-
-    },
-    "No Machines" : {
 
     },
     "No Machines Running" : {
@@ -1909,9 +1857,6 @@
     "No agent may use this machine yet. The first time one asks, OSMates asks you." : {
 
     },
-    "No machines" : {
-
-    },
     "No running machine keeps your Mac awake, so it can sleep while no client sends requests." : {
 
     },
@@ -1942,13 +1887,7 @@
     "Not identified" : {
 
     },
-    "Not in Library" : {
-
-    },
     "Not listening: %@" : {
-
-    },
-    "Not reachable" : {
 
     },
     "Not registered" : {
@@ -2003,9 +1942,6 @@
           }
         }
       }
-    },
-    "OSMates %@ beta" : {
-
     },
     "OSMates %@ is installed, and version %@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished." : {
       "localizations" : {
@@ -2174,9 +2110,6 @@
 
     },
     "Open Login Items Settings" : {
-
-    },
-    "Open a terminal with ssh to the machine" : {
 
     },
     "Open in Terminal" : {
@@ -2392,7 +2325,7 @@
     "Register OSMates' background service, which runs your machines while OSMates is closed." : {
 
     },
-    "Register OSMates' background service, which runs your machines while this window is closed." : {
+    "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
     "Register the background service to create a machine." : {
@@ -2408,9 +2341,6 @@
 
     },
     "Remote" : {
-
-    },
-    "Remote Macs" : {
 
     },
     "Remove" : {
@@ -2481,12 +2411,6 @@
 
     },
     "Resume it to change its disc." : {
-
-    },
-    "Resume the machine from its saved memory" : {
-
-    },
-    "Resume the machine to reach it with ssh" : {
 
     },
     "Resume the machine to reach it with ssh." : {
@@ -2666,15 +2590,6 @@
     "Scroll at %@" : {
 
     },
-    "Search" : {
-
-    },
-    "Search Activity" : {
-
-    },
-    "Search Recordings" : {
-
-    },
     "See its screen, state and logs" : {
 
     },
@@ -2738,9 +2653,6 @@
     "Show Activity" : {
 
     },
-    "Show Agent Activity" : {
-
-    },
     "Show Another Machine’s Records" : {
 
     },
@@ -2760,9 +2672,6 @@
 
     },
     "Show Reports…" : {
-
-    },
-    "Show Snapshots" : {
 
     },
     "Show This Machine’s Records" : {
@@ -2852,19 +2761,10 @@
     "Start at Login" : {
 
     },
-    "Start the machine" : {
-
-    },
-    "Start the machine to reach it with ssh" : {
-
-    },
     "Start the machine to reach it with ssh." : {
 
     },
     "Start this machine when you log in" : {
-
-    },
-    "Start with Basic Display" : {
 
     },
     "Start “%@” from its disk?" : {
@@ -2924,12 +2824,6 @@
     "Stop installing macOS?" : {
 
     },
-    "Stop the machine: its guest waits for its TPM’s state to be saved, so it is turned off at once unless Windows is installing updates" : {
-
-    },
-    "Stop the machine: its guest waits for room on the Mac’s disk, so it is turned off at once unless Windows is installing updates" : {
-
-    },
     "Stopping the installation" : {
 
     },
@@ -2973,9 +2867,6 @@
 
     },
     "Take and revert snapshots" : {
-
-    },
-    "Temporary" : {
 
     },
     "Temporary: deleted when it stops." : {
@@ -3122,7 +3013,7 @@
     "The machine was deleted." : {
 
     },
-    "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots window says what deleting one frees." : {
+    "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots view says what deleting one frees." : {
 
     },
     "The new device key couldn't be made." : {
@@ -3269,9 +3160,6 @@
 
     },
     "This line’s hash does not match it: it was changed." : {
-
-    },
-    "This machine has no display; reach it with `osmates vm exec`" : {
 
     },
     "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
