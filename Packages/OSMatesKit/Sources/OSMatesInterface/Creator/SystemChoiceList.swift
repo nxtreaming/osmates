@@ -1,0 +1,128 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// A file opened with OSMates or dropped here opens its system's form (ADR-0122).
+struct SystemChoiceList: View {
+    let creator: MachineCreatorModel
+    let host: CreatorHost
+    @Binding var selection: MachineCreatorModel.Choice.ID?
+    let confirm: () -> Void
+
+    private enum Group: CaseIterable {
+        case linux, macOS, windows, otherApp
+
+        init(_ choice: MachineCreatorModel.Choice) {
+            if choice.isImport {
+                self = .otherApp
+                return
+            }
+            self =
+                switch choice.template.system {
+                case .linux: .linux
+                case .macOS: .macOS
+                case .windows: .windows
+                }
+        }
+
+        var title: Text {
+            switch self {
+            case .linux: Text("Linux", bundle: .module)
+            case .macOS: Text("macOS", bundle: .module)
+            case .windows: Text("Windows", bundle: .module)
+            case .otherApp: Text("From Another App", bundle: .module)
+            }
+        }
+    }
+
+    var body: some View {
+        List(selection: $selection) {
+            switch creator.openedFile {
+            case .checking(let name):
+                Section {
+                    ProgressView {
+                        Text("Checking “\(name)”…", bundle: .module)
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("creator.openedFile")
+                }
+            case .refused(let explanation):
+                Section {
+                    ExplanationView(explanation)
+                        .accessibilityIdentifier("creator.openedFile")
+                }
+            case nil:
+                EmptyView()
+            }
+            ForEach(Group.allCases, id: \.self) { group in
+                let choices = creator.choices.filter { Group($0) == group }
+                if !choices.isEmpty {
+                    Section {
+                        ForEach(choices) { choice in
+                            row(choice)
+                        }
+                        if group == .macOS, let problem = creator.latestRestoreImageProblem {
+                            ExplanationView(Explanation(problem))
+                                .accessibilityIdentifier("creator.appleProblem")
+                        }
+                    } header: {
+                        group.title
+                    }
+                }
+            }
+        }
+        .accessibilityLabel(Text("Choose a System", bundle: .module))
+        .contextMenu(forSelectionType: MachineCreatorModel.Choice.ID.self) { _ in
+        } primaryAction: { ids in
+            selection = ids.first
+            confirm()
+        }
+        .disabled(creator.isCheckingOpenedFile)
+        .dropDestination(for: URL.self) { urls, _ in
+            host.tookDrop(urls, "creator.systems")
+            guard let url = urls.first(where: \.isFileURL) else { return }
+            let opened = host.opened(url, [.iso, .ipsw, .machine])
+            Task { await creator.open(opened) }
+        }
+        .dropConfiguration { _ in .oneFile }
+        .onChange(of: creator.openedFile) { _, state in
+            if case .refused(let explanation) = state {
+                AccessibilityNotification.Announcement(explanation.description).post()
+            }
+        }
+    }
+
+    private func row(_ choice: MachineCreatorModel.Choice) -> some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: CreatorWords.title(of: choice))
+                    Text(
+                        verbatim: CreatorWords.detail(
+                            of: choice, latest: creator.latestRestoreImage,
+                            latestFailed: creator.latestRestoreImageProblem != nil)
+                    )
+                    .font(.subheadline)
+                }
+            } icon: {
+                Image(systemName: CreatorWords.symbol(choice))
+                    .accessibilityHidden(true)
+            }
+            Spacer()
+            if choice.template.source == .restoreImage, !choice.takesFile, creator.latestRestoreImage == nil,
+                creator.latestRestoreImageProblem == nil
+            {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityHidden(true)
+            } else if let download = CreatorWords.download(of: choice, size: creator.downloadSizes[choice.template.id])
+            {
+                Text(verbatim: download)
+                    .font(.subheadline)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("creator.choice.\(choice.id)")
+    }
+}

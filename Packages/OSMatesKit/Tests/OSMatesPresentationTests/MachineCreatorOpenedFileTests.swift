@@ -231,20 +231,20 @@ import Testing
         model.name = "work"
 
         for dropped in [try opened("UniversalMac.ipsw", .ipsw), Self.notes] {
-            await model.chooseDroppedFile(dropped)
+            await model.chooseFile(dropped)
             #expect(model.fileRowRefusal == OpenedFileProblem.wrongKind(.iso).explanation(file: dropped.name))
             #expect(model.installationFile?.name == "win.iso" && model.windowsMedia != nil && model.name == "work")
         }
         #expect(await images.windowsMediaReads == ["win.iso"])
 
-        await model.chooseDroppedFile(
+        await model.chooseFile(
             OpenedFile(name: "locked.iso", content: .unreadable(CocoaError(.fileReadNoPermission))))
         #expect((model.failure as? CocoaError)?.code == .fileReadNoPermission)
         #expect(model.fileRowRefusal == OpenedFileProblem.wrongKind(.iso).explanation(file: "notes.txt"))
         #expect(model.installationFile?.name == "win.iso" && model.name == "work")
         model.failure = nil
 
-        await model.chooseDroppedFile(try opened("second.iso", .iso))
+        await model.chooseFile(try opened("second.iso", .iso))
         #expect(model.fileRowRefusal == nil && model.installationFile?.name == "second.iso")
     }
 

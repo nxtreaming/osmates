@@ -1,0 +1,554 @@
+import AppKit
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+import UniformTypeIdentifiers
+
+// Errors keep Create disabled; warnings do not (ADR-0047).
+struct MachineForm: View {
+    @Bindable var creator: MachineCreatorModel
+    let host: CreatorHost
+    @State private var choosesFile = false
+    @State private var choosesKey = false
+
+    var body: some View {
+        Form {
+            if creator.isImport {
+                importSections
+            } else {
+                NameSection(creator: creator)
+                if let kind = creator.formFileKind {
+                    InstallationFileSection(creator: creator, host: host, kind: kind, choosesFile: $choosesFile)
+                }
+                if creator.template?.system == .windows, creator.windowsMedia != nil {
+                    WindowsSection(creator: creator)
+                }
+                if creator.template?.system == .macOS {
+                    MacOSSection(creator: creator)
+                }
+                AccountSection(creator: creator, choosesKey: $choosesKey)
+                ResourcesSection(creator: creator)
+                DisplaySection(creator: creator, screen: host.screen)
+                StorageSection(creator: creator)
+            }
+        }
+        .formStyle(.grouped)
+        .disabled(creator.isCreating)
+        .fileImporter(isPresented: $choosesFile, allowedContentTypes: fileTypes) { result in
+            guard case .success(let url) = result, let kind = creator.formFileKind else { return }
+            let opened = host.opened(url, [kind])
+            Task { await creator.chooseFile(opened) }
+        }
+        .fileImporter(isPresented: $choosesKey, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result, let line = host.publicKey(url) else { return }
+            creator.addKey(line)
+        }
+    }
+
+    // The name comes with the machine osmatesd reads (ADR-0117).
+    @ViewBuilder private var importSections: some View {
+        if let survey = creator.importSurvey {
+            NameSection(creator: creator)
+            ImportSourceSection(creator: creator, host: host)
+            ImportAccountSection(creator: creator, system: survey.system)
+            ResourcesSection(creator: creator, survey: survey)
+            PreparationSection(creator: creator, host: host, survey: survey)
+            IdentitySection(creator: creator, survey: survey)
+            if !survey.otherDisks.isEmpty {
+                OtherDisksSection(creator: creator, survey: survey)
+            }
+            StaysBehindSection(survey: survey)
+        } else {
+            ImportSourceSection(creator: creator, host: host)
+            PreparationSection(creator: creator, host: host, survey: nil)
+        }
+    }
+
+    private var fileTypes: [UTType] {
+        guard let kind = creator.formFileKind else { return [] }
+        return kind == .diskImage ? [.diskImage, .data] : [kind.contentType]
+    }
+}
+
+private struct NameSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            TextField(text: $creator.name, prompt: Text("Lowercase letters, digits and hyphens", bundle: .module)) {
+                Text("Name", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.name")
+            ProblemLabels(creator.problems(for: .name))
+        } header: {
+            if let choice = creator.choice {
+                Text(verbatim: CreatorWords.formTitle(of: choice))
+            }
+        }
+    }
+}
+
+// osmatesd reads the file through the descriptor the app hands it (ADR-0047, ADR-0090, ADR-0115).
+private struct InstallationFileSection: View {
+    @Bindable var creator: MachineCreatorModel
+    let host: CreatorHost
+    let kind: InstallationFileKind
+    @Binding var choosesFile: Bool
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Button {
+                    choosesFile = true
+                } label: {
+                    Text("Choose…", bundle: .module)
+                }
+                .disabled(creator.isInspecting)
+                .accessibilityIdentifier("creator.chooseFile")
+            } label: {
+                if let file = creator.installationFile {
+                    Text(verbatim: file.name)
+                } else {
+                    Text("None", bundle: .module)
+                }
+            }
+            .dropDestination(for: URL.self) { urls, _ in
+                host.tookDrop(urls, "creator.fileRow")
+                guard let url = urls.first(where: \.isFileURL) else { return }
+                // A machine's folder is no installation file, and is not walked to be refused.
+                let opened = host.opened(url, [kind])
+                Task { await creator.chooseFile(opened) }
+            }
+            .dropConfiguration { _ in .oneFile }
+            // A row's identifier would otherwise replace its Choose button's (ADR-0047 point 16).
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("creator.fileRow")
+            if creator.isInspecting {
+                ProgressView {
+                    kind == .diskImage
+                        ? Text("Checking the image…", bundle: .module) : Text("Checking the file…", bundle: .module)
+                }
+                .controlSize(.small)
+            } else if let info = fileInfo {
+                Text(verbatim: info)
+                    .accessibilityIdentifier("creator.fileInfo")
+            }
+            if let problem = creator.imageProblem {
+                ProblemLabel(problem, severity: .error)
+            }
+            if let refusal = creator.fileRowRefusal {
+                ExplanationView(refusal)
+                    .accessibilityIdentifier("creator.fileRowRefusal")
+            }
+            ProblemLabels(creator.problems(for: .installationFile) + creator.problems(for: .image))
+            if kind == .iso {
+                Link(destination: OSMatesLink.windowsArm64Download.url) {
+                    Text("Download from Microsoft", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.downloadWindows")
+            }
+        } header: {
+            kind == .diskImage ? Text("Disk Image", bundle: .module) : Text("Installation File", bundle: .module)
+        }
+    }
+
+    private var fileInfo: String? {
+        if let image = creator.imageInfo { return CreatorWords.diskImage(image) }
+        guard let info = creator.fileInfo else { return nil }
+        if let media = info.windows?.media { return CreatorWords.windowsMedia(media, size: info.size) }
+        if info.windows != nil { return nil }
+        return CreatorWords.copiedFirst(info.size, restoreImage: kind == .ipsw)
+    }
+}
+
+// Each choice starts at the ISO's and this Mac's (ADR-0115).
+private struct WindowsSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            Picker(selection: $creator.edition) {
+                ForEach(creator.editions, id: \.editionID) { choice in
+                    Text(verbatim: CreatorWords.edition(choice)).tag(String?.some(choice.editionID))
+                }
+            } label: {
+                Text("Edition", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.edition")
+            if let chosen = creator.chosenEdition, chosen.isUpgrade {
+                Text(
+                    "Windows 11 Pro installs, and its first sign-in upgrades it to \(chosen.name) with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs.",
+                    bundle: .module)
+            }
+            ProblemLabels(creator.problems(for: .edition))
+            if creator.takesProductKey {
+                TextField(
+                    text: $creator.productKey,
+                    prompt: creator.needsProductKey
+                        ? Text("Required", bundle: .module) : Text("Optional", bundle: .module)
+                ) {
+                    Text("Product Key", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.productKey")
+                ProblemLabels(creator.problems(for: .productKey))
+            }
+            if creator.languages.count > 1 {
+                Picker(selection: $creator.language) {
+                    ForEach(creator.languages, id: \.self) { tag in
+                        Text(verbatim: CreatorWords.language(tag)).tag(String?.some(tag))
+                    }
+                } label: {
+                    Text("Language", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.language")
+            } else {
+                ReadableRow(Text("Language", bundle: .module)) {
+                    Text(verbatim: CreatorWords.language(creator.language ?? ""))
+                }
+                .accessibilityIdentifier("creator.language")
+            }
+            ProblemLabels(creator.problems(for: .language))
+            Picker(selection: $creator.region) {
+                ForEach(creator.regions, id: \.self) { tag in
+                    Text(verbatim: CreatorWords.region(tag)).tag(tag)
+                }
+            } label: {
+                Text("Region", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.region")
+            if let reason = CreatorWords.regionReason(creator.regionSource) {
+                Text(verbatim: reason)
+            }
+            ProblemLabels(creator.problems(for: .region))
+            Picker(selection: $creator.keyboard) {
+                Text("This Mac's Keyboards (\(CreatorWords.keyboards(creator.macKeyboards)))", bundle: .module)
+                    .tag(MachineCreatorModel.KeyboardChoice.mac)
+                Divider()
+                ForEach(WindowsKeyboards.all, id: \.identifier) { keyboard in
+                    Text(verbatim: keyboard.name).tag(MachineCreatorModel.KeyboardChoice.single(keyboard.identifier))
+                }
+            } label: {
+                Text("Keyboard", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.keyboard")
+            if case .single(let identifier) = creator.keyboard,
+                WindowsKeyboards.keyboard(identifier)?.isASCIICapable == false
+            {
+                Text("US comes first, so that OSMates can type the password at the sign-in screen.", bundle: .module)
+            }
+            ProblemLabels(creator.problems(for: .keyboard))
+            Picker(selection: $creator.timeZone) {
+                ForEach(creator.timeZones, id: \.self) { zone in
+                    Text(verbatim: zone).tag(zone)
+                }
+            } label: {
+                Text("Time Zone", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.timeZone")
+            if let reason = CreatorWords.timeZoneReason(creator.timeZoneSource) {
+                Text(verbatim: reason)
+            }
+            ProblemLabels(creator.problems(for: .timeZone))
+        } header: {
+            Text("Windows", bundle: .module)
+        } footer: {
+            Text(
+                "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+        }
+    }
+}
+
+// Each pop-up starts at This Mac's, which sends nothing (ADR-0125).
+private struct MacOSSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        let mac = creator.hostLocale
+        Section {
+            Picker(selection: $creator.macLanguage) {
+                Text(verbatim: CreatorWords.thisMacsLanguages(mac?.preferredLanguages ?? [])).tag(String?.none)
+                Divider()
+                ForEach(CreatorWords.byName(creator.macLanguageChoices, CreatorWords.language), id: \.self) { tag in
+                    Text(verbatim: CreatorWords.language(tag)).tag(String?.some(tag))
+                }
+            } label: {
+                Text("Language", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.macLanguage")
+            ProblemLabels(creator.problems(for: .language))
+            Picker(selection: $creator.macRegion) {
+                Text(verbatim: CreatorWords.thisMacsRegion(mac?.region)).tag(String?.none)
+                Divider()
+                ForEach(CreatorWords.byName(creator.macRegionChoices, CreatorWords.regionName), id: \.self) { code in
+                    Text(verbatim: CreatorWords.regionName(code)).tag(String?.some(code))
+                }
+            } label: {
+                Text("Region", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.macRegion")
+            ProblemLabels(creator.problems(for: .region))
+            Picker(selection: $creator.macTimeZone) {
+                Text(verbatim: CreatorWords.thisMacsTimeZone(mac?.timeZone)).tag(String?.none)
+                ForEach(creator.macTimeZoneAreas, id: \.area) { area in
+                    Section(area.area) {
+                        ForEach(area.zones, id: \.self) { zone in
+                            Text(verbatim: CreatorWords.zone(zone, in: area.area)).tag(String?.some(zone))
+                        }
+                    }
+                }
+            } label: {
+                Text("Time Zone", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.macTimeZone")
+            ProblemLabels(creator.problems(for: .timeZone))
+            Picker(selection: $creator.macKeyboard) {
+                Text(verbatim: CreatorWords.thisMacsLayouts(mac?.keyboards ?? [])).tag(String?.none)
+                Divider()
+                ForEach(creator.macKeyboardChoices, id: \.id) { layout in
+                    Text(verbatim: layout.name ?? layout.id).tag(String?.some(layout.id))
+                }
+            } label: {
+                Text("Keyboard", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.macKeyboard")
+            ProblemLabels(creator.problems(for: .keyboard))
+        } header: {
+            Text("Language & Region", bundle: .module)
+        } footer: {
+            Text("Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.", bundle: .module)
+                .foregroundStyle(.primary)
+        }
+    }
+}
+
+private struct AccountSection: View {
+    @Bindable var creator: MachineCreatorModel
+    @Binding var choosesKey: Bool
+
+    var body: some View {
+        Section {
+            TextField(text: $creator.user) {
+                Text("User Name", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.user")
+            ProblemLabels(creator.problems(for: .user))
+            if creator.template?.takesPassword == true {
+                PasswordFields(creator: creator)
+                Text(passwordNote)
+            }
+            if creator.template?.system == .macOS {
+                Toggle(isOn: $creator.enablesRemoteLogin) {
+                    Text("Remote Login", bundle: .module)
+                    Text("Turns on SSH, which Open in Terminal and the command line use.", bundle: .module)
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("creator.remoteLogin")
+            }
+        } header: {
+            Text("Account", bundle: .module)
+        }
+        if creator.template?.system == .linux {
+            Section {
+                ForEach(creator.keyChoices) { key in
+                    Toggle(
+                        isOn: Binding {
+                            creator.chosenKeys.contains(key.id)
+                        } set: {
+                            creator.choose(key: key.id, $0)
+                        }
+                    ) {
+                        Text(verbatim: key.label)
+                        if let options = key.options {
+                            Text(verbatim: options)
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                    .accessibilityIdentifier("creator.key")
+                }
+                Button {
+                    choosesKey = true
+                } label: {
+                    Text("Add Key…", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.addKey")
+            } header: {
+                Text("Public Keys", bundle: .module)
+            } footer: {
+                linuxAccountNote
+                    .foregroundStyle(.primary)
+            }
+        }
+    }
+
+    // A desktop signs in by itself at its screen; SSH stays as on every library Linux machine (ADR-0136).
+    private var linuxAccountNote: Text {
+        creator.template?.isDesktop == true
+            ? Text(
+                "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line.",
+                bundle: .module)
+            : Text(
+                "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line.",
+                bundle: .module)
+    }
+
+    private var passwordNote: String {
+        creator.template?.system == .windows
+            ? String(
+                localized: "OSMates keeps the password in your Keychain, and types it to sign in.", bundle: .module)
+            : String(
+                localized:
+                    "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead.",
+                bundle: .module)
+    }
+}
+
+struct PasswordFields: View {
+    @Bindable var creator: MachineCreatorModel
+    var contentType: NSTextContentType = .newPassword
+
+    var body: some View {
+        SecureField(text: $creator.password) {
+            Text("Password", bundle: .module)
+        }
+        .textContentType(contentType)
+        .accessibilityIdentifier("creator.password")
+        ProblemLabels(creator.problems(for: .password))
+        SecureField(text: $creator.passwordConfirmation) {
+            Text("Verify", bundle: .module)
+        }
+        .textContentType(contentType)
+        .accessibilityIdentifier("creator.confirmation")
+        ProblemLabels(creator.problems(for: .passwordConfirmation))
+    }
+}
+
+// An import's disk is the one it brings.
+struct ResourcesSection: View {
+    @Bindable var creator: MachineCreatorModel
+    var survey: ImportSurvey?
+
+    var body: some View {
+        Section {
+            ResourceField(Text("CPUs", bundle: .module), processors: $creator.cpuCount, in: creator.cpuRange)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("creator.cpus")
+            ProblemLabels(creator.problems(for: .cpuCount))
+            ResourceField(Text("Memory", bundle: .module), size: $creator.memorySize, in: creator.memoryRange)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("creator.memory")
+            ProblemLabels(creator.problems(for: .memorySize))
+            if let survey {
+                ReadableRow(Text("Disk", bundle: .module)) {
+                    if let size = survey.disk.virtualSize {
+                        Text(verbatim: Formats.size(size))
+                    } else {
+                        Text("Known once converted", bundle: .module)
+                    }
+                }
+            } else {
+                ResourceField(
+                    Text("Disk", bundle: .module), size: $creator.diskSize,
+                    in: creator.minimumDiskSize...MachineConfiguration.maximumDiskSize, step: 8 << 30
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("creator.disk")
+                ProblemLabels(creator.problems(for: .diskSize))
+            }
+        } header: {
+            Text("Resources", bundle: .module)
+        }
+    }
+}
+
+private struct DisplaySection: View {
+    @Bindable var creator: MachineCreatorModel
+    let screen: CreatorHost.Screen?
+
+    var body: some View {
+        Section {
+            Picker(selection: $creator.display) {
+                ForEach(displays, id: \.self) { display in
+                    Text(verbatim: CreatorWords.display(display)).tag(display)
+                }
+            } label: {
+                Text("Display", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.display")
+            ProblemLabels(creator.problems(for: .display))
+            if creator.takesDiskImage, creator.display == nil {
+                ProblemLabel(
+                    String(localized: "An image without cloud-init needs a display to sign in.", bundle: .module),
+                    severity: .warning)
+            }
+        }
+    }
+
+    private var displays: [DisplaySpec?] {
+        var displays = creator.presets.map(\.display)
+        if let template = creator.template, let screen,
+            let preset = DisplayPreset.screen(
+                width: screen.width, height: screen.height, backingScale: screen.backingScale, for: template),
+            !displays.contains(preset.display)
+        {
+            displays.append(preset.display)
+        }
+        if !displays.contains(creator.display) {
+            displays.append(creator.display)
+        }
+        return displays
+    }
+}
+
+private struct StorageSection: View {
+    let creator: MachineCreatorModel
+
+    var body: some View {
+        Section {
+            if let estimate = creator.estimate {
+                ReadableRow(Text("Saved In", bundle: .module)) {
+                    Text("Machines on “\(estimate.volumeName)”", bundle: .module)
+                }
+                ReadableRow(Text("Needed", bundle: .module)) {
+                    Text(verbatim: Formats.fileSize(estimate.needed))
+                }
+                ReadableRow(Text("Available", bundle: .module)) {
+                    Text(verbatim: Formats.fileSize(estimate.available))
+                }
+                if !estimate.isEnough {
+                    ProblemLabel(
+                        String(
+                            localized:
+                                "Not enough space. Free \(Formats.fileSize(estimate.needed - estimate.available)) to create this machine.",
+                            bundle: .module),
+                        severity: .error)
+                }
+            } else if let failure = creator.estimateFailure {
+                LabeledContent {
+                    Button {
+                        creator.measureAgain()
+                    } label: {
+                        Text("Try Again", bundle: .module)
+                    }
+                    .accessibilityIdentifier("creator.measureAgain")
+                } label: {
+                    ProblemLabel(
+                        String(
+                            localized:
+                                "OSMates could not measure the space it needs: \(Explanation(failure).description)",
+                            bundle: .module),
+                        severity: .error)
+                }
+            } else {
+                ProgressView {
+                    Text("Measuring the space it needs…", bundle: .module)
+                }
+                .controlSize(.small)
+            }
+        } header: {
+            Text("Storage", bundle: .module)
+        }
+    }
+}

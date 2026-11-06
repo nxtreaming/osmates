@@ -1,0 +1,119 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// The sheet's buttons sit at the bottom as in Xcode's new-project sheet; the content scrolls (ADR-0047, probe P5).
+public struct MachineCreatorView: View {
+    @Bindable var creator: MachineCreatorModel
+    let host: CreatorHost
+    let waitingFile: String?
+    let created: (JobStatus) -> Void
+    let cancel: () -> Void
+    @State private var selection: MachineCreatorModel.Choice.ID?
+
+    public static let minimumSize = CGSize(width: 520, height: 460)
+    public static let idealSize = CGSize(width: 580, height: 640)
+
+    public init(
+        creator: MachineCreatorModel, host: CreatorHost, waitingFile: String?, created: @escaping (JobStatus) -> Void,
+        cancel: @escaping () -> Void
+    ) {
+        self.creator = creator
+        self.host = host
+        self.waitingFile = waitingFile
+        self.created = created
+        self.cancel = cancel
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            switch creator.step {
+            case .chooseSystem:
+                SystemChoiceList(creator: creator, host: host, selection: $selection, confirm: choose)
+            case .configure:
+                MachineForm(creator: creator, host: host)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                if creator.step == .configure, let waitingFile {
+                    Label {
+                        Text("“\(waitingFile)” opens once you go back or close this form.", bundle: .module)
+                    } icon: {
+                        Image(systemName: "doc")
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("creator.nextFile")
+                }
+                buttons
+            }
+            .padding()
+        }
+        .frame(
+            minWidth: Self.minimumSize.width, idealWidth: Self.idealSize.width, maxWidth: .infinity,
+            minHeight: Self.minimumSize.height, idealHeight: Self.idealSize.height, maxHeight: .infinity
+        )
+        .alert(
+            Text("The machine could not be created", bundle: .module),
+            isPresented: Binding(get: { creator.failure != nil }, set: { if !$0 { creator.failure = nil } })
+        ) {
+            Button {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+        } message: {
+            Text(verbatim: creator.failure.map { Explanation($0).description } ?? "")
+        }
+    }
+
+    private var buttons: some View {
+        HStack {
+            // While Create waits for osmatesd, its job may still start: the sheet stays until it answers.
+            Button(role: .cancel, action: cancel) {
+                Text("Cancel", bundle: .module)
+            }
+            .keyboardShortcut(.cancelAction)
+            .disabled(creator.isCreating)
+            .accessibilityIdentifier("creator.cancel")
+            Spacer()
+            if creator.isCreating {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Creating", bundle: .module))
+            }
+            switch creator.step {
+            case .chooseSystem:
+                Button(action: choose) {
+                    Text("Continue", bundle: .module)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selection == nil || creator.isCheckingOpenedFile)
+                .accessibilityIdentifier("creator.continue")
+            case .configure:
+                Button {
+                    creator.back()
+                } label: {
+                    Text("Previous", bundle: .module)
+                }
+                .disabled(creator.isCreating)
+                .accessibilityIdentifier("creator.previous")
+                Button {
+                    Task {
+                        if let job = await creator.create() {
+                            created(job)
+                        }
+                    }
+                } label: {
+                    creator.isImport ? Text("Import", bundle: .module) : Text("Create", bundle: .module)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!creator.canCreate)
+                .accessibilityIdentifier("creator.create")
+            }
+        }
+    }
+
+    private func choose() {
+        guard let choice = creator.choices.first(where: { $0.id == selection }) else { return }
+        creator.choose(choice)
+    }
+}
