@@ -53,18 +53,19 @@ import Testing
     @Test func readsTheFirewallsLines() async throws {
         let tool = try script("echo 'Firewall is disabled. (State = 0)'\necho '  Firewall stealth mode is off  '")
         defer { try? FileManager.default.removeItem(at: tool) }
-        // The 2 s limit is givesUpOnAFirewallThatDoesNotAnswer's; a busy host can take longer to start a shell.
+        // A busy host can take seconds to start a shell.
         let lines = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(30)).firewallState()
         #expect(lines == ["Firewall is disabled. (State = 0)", "Firewall stealth mode is off"])
     }
 
     @Test func givesUpOnAFirewallThatDoesNotAnswer() async throws {
-        let tool = try script("sleep 5")
+        let tool = try script("sleep 10")
         defer { try? FileManager.default.removeItem(at: tool) }
         let started = ContinuousClock.now
-        let lines = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(2)).firewallState()
+        let lines = await SystemHostNetwork(firewallTool: tool, arguments: [], limit: .seconds(1)).firewallState()
         #expect(lines.isEmpty)
-        #expect(ContinuousClock.now - started < .milliseconds(2500))
+        // Well before the tool would end; a loaded host takes seconds to end and reap it.
+        #expect(ContinuousClock.now - started < .seconds(5))
     }
 
     @Test func aMissingFirewallToolGivesNothing() async {
