@@ -2,7 +2,7 @@ import AppKit
 import OSMatesDomain
 import XCTest
 
-// The machine window's links open the app's windows for the machine, and nothing else (ADR-0079).
+// ADR-0079, ADR-0155.
 final class AppLinkUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -27,15 +27,34 @@ final class AppLinkUITests: UITestCase {
     }
 
     private func link(_ machine: VirtualMachineID, _ path: String) throws -> URL {
-        try XCTUnwrap(URL(string: "osmates://machine/\(machine)/\(path)"))
+        try XCTUnwrap(
+            URL(string: path.isEmpty ? "osmates://machine/\(machine)" : "osmates://machine/\(machine)/\(path)"))
     }
 
+    // A cold launch from the snapshots link selects the machine in its Snapshots view; no other window opens.
     @MainActor
-    func testAColdLaunchFromALinkOpensTheMachinesWindow() throws {
+    func testAColdLaunchFromALinkShowsTheMachinesSnapshots() throws {
         let machine = try machine()
         app.open(try link(machine, "snapshots"))
 
-        XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
+        let library = UITestSupport.library(of: app)
+        XCTAssertTrue(library.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.row(try XCTUnwrap(made.last)).isSelected)
+        XCTAssertEqual(app.windows.count, 1)
+    }
+
+    // Machine > Show in Library: the machine alone selects it, in the view it was in.
+    @MainActor
+    func testTheMachineLinkSelectsItInTheLibrary() throws {
+        let machine = try machine()
+        let name = try XCTUnwrap(made.last)
+        app.launch()
+        XCTAssertTrue(app.row(name).waitForExistence(timeout: 30))
+
+        try UITestSupport.open(link(machine, ""))
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.app.row(name).isSelected })
+        XCTAssertEqual(app.windows.count, 1)
     }
 
     // AX and the window list read a window's frame in the same coordinates, the window list in whole points.
@@ -47,11 +66,10 @@ final class AppLinkUITests: UITestCase {
 
     // Each window is told by its frame as it is at the check, which the window list must give first.
     @MainActor
-    func testALinkForAnOpenWindowBringsItToTheFront() throws {
+    func testALinkBringsTheLibraryToTheFront() throws {
         let machine = try machine()
-        app.open(try link(machine, "snapshots"))
-        let snapshots = app.windows.containing(.any, identifier: "snapshots.list")
-        XCTAssertTrue(snapshots.firstMatch.waitForExistence(timeout: 30))
+        app.launch()
+        let library = UITestSupport.library(of: app)
         let process = try XCTUnwrap(
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.osmates.OSMates").first?
                 .processIdentifier)
@@ -64,11 +82,11 @@ final class AppLinkUITests: UITestCase {
         try UITestSupport.open(link(machine, "snapshots"))
 
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { self.isInFront(snapshots.firstMatch.frame, of: process) },
-            "the snapshots window at \(snapshots.firstMatch.frame) comes in front; in front is the window at "
+            UITestSupport.waitUntil(timeout: 10) { self.isInFront(library.frame, of: process) },
+            "the library at \(library.frame) comes in front; in front is the window at "
                 + "\(UITestSupport.frontWindow(of: process).map { "\($0)" } ?? "none") of the app's "
                 + "\(app.windows.allElementsBoundByIndex.map { "\($0.title) \($0.frame)" })")
-        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertTrue(library.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 10))
     }
 
     // A pane link for an open Machine Settings window selects the pane in that window and brings it forward.
@@ -105,14 +123,14 @@ final class AppLinkUITests: UITestCase {
         XCTAssertTrue(app.radioButtons["Private (NAT)"].waitForExistence(timeout: 30))
     }
 
-    // A machine window's Show Agent Activity and Show Recordings open the Agents window for the machine (ADR-0107
-    // point 1).
+    // Show Agent Activity and Show Recordings in a machine's window.
     @MainActor
     func testOpensAMachinesActivity() throws {
         let machine = try machine()
         app.open(try link(machine, "activity"))
 
         _ = UITestSupport.activityTable(of: app, timeout: 30)
+        XCTAssertTrue(UITestSupport.sidebarRow("activity", in: app).isSelected)
         let name = try XCTUnwrap(made.last)
         // A menu button reads its choice as its title.
         let picker = app.menuButtons["agents.activity.machine"]
@@ -122,12 +140,17 @@ final class AppLinkUITests: UITestCase {
     @MainActor
     func testOpensAMachinesRecordings() throws {
         let machine = try machine()
+        let name = try XCTUnwrap(made.last)
+        _ = try self.machine()
+        let other = try XCTUnwrap(made.last)
+        try UITestSupport.record(on: name)
+        try UITestSupport.record(on: other)
+
         app.open(try link(machine, "recordings"))
 
-        let picker = app.popUpButtons["agents.recordings.machine"]
-        XCTAssertTrue(app.descendants(matching: .any)["agents.section.recordings"].waitForExistence(timeout: 30))
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
-        XCTAssertNotEqual(picker.value as? String, "All Machines")
+        XCTAssertTrue(UITestSupport.sidebarRow("recordings", in: app).waitForExistence(timeout: 30))
+        XCTAssertTrue(UITestSupport.sidebarRow("recordings", in: app).isSelected)
+        UITestSupport.expectRecordings(of: name, without: other, in: app)
     }
 
     // While OSMates is not in front, an agent's question about a machine goes to that machine's thread at the active
@@ -158,7 +181,7 @@ final class AppLinkUITests: UITestCase {
     }
 
     @MainActor
-    func testAMalformedLinkOpensNoWindow() throws {
+    func testAMalformedLinkChangesNothing() throws {
         let machine = try machine()
         app.launch()
         let windows = app.windows.count
@@ -168,9 +191,10 @@ final class AppLinkUITests: UITestCase {
 
         Thread.sleep(forTimeInterval: 2)
         XCTAssertEqual(app.windows.count, windows)
-        // The app takes links in order: a good one after them opens its window, so they reached the app.
+        XCTAssertFalse(app.descendants(matching: .any)["snapshots.list"].exists)
+        // The app takes links in order: a good one after them selects its view, so they reached the app.
         try UITestSupport.open(link(machine, "snapshots"))
         XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 30))
-        XCTAssertEqual(app.windows.count, windows + 1)
+        XCTAssertEqual(app.windows.count, windows)
     }
 }

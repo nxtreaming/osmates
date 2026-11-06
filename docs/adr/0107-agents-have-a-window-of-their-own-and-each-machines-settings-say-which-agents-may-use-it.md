@@ -70,6 +70,10 @@
   with the main thread under 250 ms. FX-133's `rowsThatReplaceTheShownOnesMakeTheTableAgain` and
   `filtersTenThousandRowsWithinASecond` became `eachChangeShowsAListingThatSaysHowItDiffers` and
   `filtersTenThousandRowsOffTheMainActor`.
+  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17 part 4): the Agents window is gone; Permissions, Activity and
+  Recordings are destinations of the library's sidebar (Apps too until Settings > Agents takes it), `/activity` and
+  `/recordings` select them filtered to the machine, one search field and one inspector visibility serve them, and the
+  approval sheet becomes the Agent Question window (part 10).
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,

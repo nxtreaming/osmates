@@ -31,6 +31,9 @@
   Point 9 and the License pane in its addition to ADR-0095's point 7 are withdrawn by
   [ADR-0141](0141-the-license-file-is-withdrawn-and-osmates-says-nothing-about-payment-until-paid-editions-are-decided.md)
   with the pane; the welcome's link to the terms of service stays.
+  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the welcome is a `Form` sized by its content, and the library's
+  detail says "OSMates Isn't Running" with the same explanation and Register, also once osmatesd stops answering after
+  a load.
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`

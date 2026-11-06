@@ -121,6 +121,9 @@
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md): Undo Agent Session checks that the snapshot the person
   confirmed is still the latest session snapshot before it saves anything, and the Snapshots window's Undo Session…
   asks again about the one that replaced it. Evidence: `SnapshotsModelTests` and the other tests of ADR-0077's note.
+  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17 part 4): the Snapshots window is gone; a machine's snapshots are its
+  Snapshots view in the library, which `osmates://machine/<id>/snapshots` selects, and `osmates://machine/<id>` selects
+  the machine. Machine Settings stays a window per machine, titled after it.
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

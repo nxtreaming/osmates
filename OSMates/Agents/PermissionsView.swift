@@ -7,9 +7,9 @@ import SwiftUI
 // Clients by signature, their grants by target and the machines they made (ADR-0107 points 3 to 5).
 struct PermissionsView: View {
     @Environment(PermissionsModel.self) private var model
+    @Environment(LibraryNavigation.self) private var navigation
     @State private var selection: String?
     @State private var editing: EditorItem?
-    @State private var showsInspector = true
     @State private var revokingAll: AgentClient?
 
     var body: some View {
@@ -22,12 +22,14 @@ struct PermissionsView: View {
                     description: Text(
                         "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…."
                     ))
+            } else if model.isLoaded, questions.isEmpty, groups.isEmpty {
+                ContentUnavailableView.search(text: navigation.destinationSearch)
             } else {
                 list
             }
         }
         .toolbar { toolbar }
-        .inspector(isPresented: $showsInspector) {
+        .inspector(isPresented: Bindable(navigation).isInspectorShown) {
             ClientInspector(client: selectedClient)
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
@@ -59,11 +61,19 @@ struct PermissionsView: View {
         .task { await model.load() }
     }
 
+    private var questions: [ApprovalRequest] {
+        model.questions(matching: navigation.destinationSearch)
+    }
+
+    private var groups: [PermissionsModel.ClientGroup] {
+        model.groups(matching: navigation.destinationSearch)
+    }
+
     private var list: some View {
         List(selection: $selection) {
-            if !model.questions.isEmpty {
+            if !questions.isEmpty {
                 Section("Waiting for You") {
-                    ForEach(model.questions) { question in
+                    ForEach(questions) { question in
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(AgentText.name(question.client))
@@ -78,7 +88,7 @@ struct PermissionsView: View {
                     }
                 }
             }
-            ForEach(model.groups) { group in
+            ForEach(groups) { group in
                 Section {
                     if group.targets.isEmpty, group.created.isEmpty {
                         Text("Nothing allowed")
@@ -146,19 +156,19 @@ struct PermissionsView: View {
             }
             .disabled(selectedRow == nil)
             .accessibilityIdentifier("agents.permissions.revoke")
-            Button("Show Inspector", systemImage: "sidebar.trailing") { showsInspector.toggle() }
+            Button("Show Inspector", systemImage: "sidebar.trailing") { navigation.isInspectorShown.toggle() }
         }
     }
 
     private var selectedRow: PermissionsModel.TargetRow? {
-        model.groups.flatMap(\.targets).first { $0.id == selection }
+        groups.flatMap(\.targets).first { $0.id == selection }
     }
 
     private var selectedClient: KnownClient? {
         guard let selection else { return nil }
         let key = selection.split(separator: "|").first.map(String.init) ?? selection
-        return model.permissions.clients.first { $0.client.key == key }
-            ?? model.groups.first { $0.created.contains { "creator:\($0.machine)" == selection } }?.known
+        return groups.first { $0.known.client.key == key }?.known
+            ?? groups.first { $0.created.contains { "creator:\($0.machine)" == selection } }?.known
     }
 
     private func edit(_ row: PermissionsModel.TargetRow) {

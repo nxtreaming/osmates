@@ -138,16 +138,33 @@ public final class LibraryModel {
     public private(set) var otherBuild: ServiceIdentity?
     private var updateWait: CheckedContinuation<Void, Never>?
     public var failure: Failure?
-    public var searchText = ""
+    // The detail and the menus never act on a machine the search hides (ADR-0155).
+    public var searchText = "" {
+        didSet {
+            if searchText != oldValue {
+                dropHiddenSelection()
+            }
+        }
+    }
+    // The search matches a row's words as the app shows them (A-D07).
+    @ObservationIgnored public var rowWords = RowWords()
     public var selection: VirtualMachineID? {
         didSet {
             guard selection != oldValue else { return }
+            if let selection {
+                destination = nil
+                if let item = item(selection), !shows(item) {
+                    searchText = ""
+                }
+            }
             selectedInfo = nil
             selectedSSHAddress = nil
             droppedFileRefusals = [:]
             refreshSelectedInfo()
         }
     }
+    // The sidebar's selection while no machine is selected.
+    public var destination: SidebarItem?
     // What osmatesd and the guest agent know of the selected machine: its addresses, agent and snapshots. Asked for
     // while the window shows, again when its state changes or an event names it, and while it runs with the
     // thumbnails, since no event says that the guest got an address. The poll keeps the space the others counted
@@ -246,9 +263,47 @@ public final class LibraryModel {
         self.importSources = importSources
     }
 
-    // `statusText` words a machine's state or a creation's step as its row shows it, which a search matches.
-    public func filteredItems(statusText: (LibraryEntry) -> String) -> [LibraryEntry] {
-        items.filter { $0.matches(searchText, statusText: statusText) }
+    public struct RowWords {
+        public var status: (LibraryEntry) -> String
+        public var system: (GuestOperatingSystem?) -> String?
+
+        public init(
+            status: @escaping (LibraryEntry) -> String = { "\($0.state)" },
+            system: @escaping (GuestOperatingSystem?) -> String? = { $0?.rawValue }
+        ) {
+            self.status = status
+            self.system = system
+        }
+    }
+
+    public var visibleItems: [LibraryEntry] {
+        items.filter(shows)
+    }
+
+    private func shows(_ item: LibraryEntry) -> Bool {
+        item.matches(searchText, statusText: rowWords.status, systemText: rowWords.system)
+    }
+
+    private func dropHiddenSelection() {
+        if let item = selectedItem, !shows(item) {
+            selection = nil
+        }
+    }
+
+    // While osmatesd does not answer, even after a load, the library offers nothing to do (A-D18).
+    public var isAvailable: Bool {
+        status != nil && connectionProblem == nil
+    }
+
+    // The listing alone misses the selected machine's info and a disc change sent from here (ADR-0155).
+    public func condition(of item: LibraryEntry) -> MachineCondition {
+        var condition = MachineCondition(item, info: selectedInfo.flatMap { $0.status.id == item.id ? $0 : nil })
+        condition.isChangingDisc = discChanges.contains(item.id)
+        return condition
+    }
+
+    public func actions(of item: LibraryEntry) -> MachineActions {
+        MachineActions(condition(of: item))
     }
 
     public var selectedItem: LibraryEntry? {
@@ -431,6 +486,7 @@ public final class LibraryModel {
         } else if let selected = selectedItem, selected.state != selectedBefore?.state {
             refreshSelectedInfo()
         }
+        dropHiddenSelection()
     }
 
     private func followEvents() async {
@@ -746,7 +802,9 @@ public final class LibraryModel {
         return isLoaded
     }
 
+    // A row the sidebar keeps after the connection ended asks nothing (A-D18).
     public func performPrimaryAction(on item: LibraryEntry) async {
+        guard isAvailable else { return }
         switch item.primaryAction {
         case .showWindow: await showWindow(of: item)
         case .start: await start(item)

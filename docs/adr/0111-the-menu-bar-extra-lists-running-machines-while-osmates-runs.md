@@ -29,6 +29,9 @@
   [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
   the microphone symbol also for `connected` and `untilStop`, a Virtualization.framework run that can
   record the Mac, and a load asks each running macOS machine on Virtualization.framework once, whatever its setting.
+  Point 5 is amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): "the library in front" reads "OSMates active" for an
+  agent's question, which opens the Agent Question window instead of the library's sheet; Window > Library (⌘0) brings
+  the library back while the extra keeps the app open.
 - Date: 2026-10-29
 - Evidence: `MenuBarContentTests`, `MenuBarPreferenceTests`, the menu bar's tests of `LibraryModelTests`
   (`LibraryModelMenuBarTests.swift`) and its window tests, `ApprovalModelTests.followsOnce`,

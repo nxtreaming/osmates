@@ -1,0 +1,92 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+import Testing
+
+@testable import OSMatesInterface
+
+// The library window's words and the engine's actions as its menus, toolbar and context menu show them (ADR-0155).
+@MainActor
+@Suite struct LibraryWordsTests {
+    static let items = LibraryFixtures.items()
+
+    func entry(_ name: String) throws -> LibraryEntry {
+        try #require(Self.items.first { $0.name == name })
+    }
+
+    @Test func aRowSaysThePhaseAndVoiceOverWhatQualifiesIt() throws {
+        let ubuntu = try entry("ubuntu")
+        #expect(LibraryWords.status(of: ubuntu) == "Running")
+        #expect(LibraryWords.accessibilityStatus(of: ubuntu) == "Running, Claude Code is using it")
+        #expect(LibraryWords.status(of: try entry("macos-dev")) == "Suspended")
+        #expect(LibraryWords.status(of: try entry("fedora")) == "Downloading 34%")
+        #expect(LibraryWords.status(of: try entry("debian-desktop")) == "Failed")
+    }
+
+    // A-D07: the search matches "Unknown system", the word of a machine osmatesd does not describe.
+    @Test func theSearchMatchesTheRowsWords() throws {
+        let words = LibraryWords.rowWords
+        let ci = try entry("ci-runner")
+        #expect(words.system(ci.system) == "Unknown system")
+        #expect(ci.matches("unknown", statusText: words.status, systemText: words.system))
+        #expect(try entry("win11").matches("windows stopped", statusText: words.status, systemText: words.system))
+        #expect(try entry("ubuntu").matches("claude", statusText: words.status, systemText: words.system))
+    }
+
+    @Test func theSearchFieldSaysWhatItFilters() {
+        #expect(LibraryWords.searchPrompt(SidebarItem.machine(VirtualMachineID()).scope) == "Search Machines")
+        #expect(LibraryWords.searchPrompt(SidebarItem.remoteMac(RemoteDeviceID()).scope) == "Search Machines")
+        #expect(LibraryWords.searchPrompt(SidebarItem.activity.scope) == "Search Activity")
+        #expect(LibraryWords.searchPrompt(SidebarItem.recordings.scope) == "Search Recordings")
+        #expect(LibraryWords.searchPrompt(SidebarItem.permissions.scope) == "Search Permissions")
+    }
+
+    // The badge alone reads only its number (probe P2).
+    @Test func thePermissionsBadgeReadsWhatWaits() {
+        #expect(LibraryWords.waiting(2) == "2 waiting")
+        #expect(LibraryWords.title(of: .permissions) == "Permissions")
+        #expect(LibraryWords.title(of: .machine(VirtualMachineID())) == nil)
+    }
+
+    @Test func aDiscInTheDriveIsChanged() {
+        #expect(LibraryWords.title(of: .insertDisc, hasDisc: false) == "Insert Disc…")
+        #expect(LibraryWords.title(of: .insertDisc, hasDisc: true) == "Change Disc…")
+        #expect(LibraryWords.title(of: .delete, hasDisc: true) == "Delete Machine…")
+    }
+
+    // While osmatesd does not answer, the Machine menu keeps every item, disabled.
+    @Test func handlersLeaveOutWhatTheAppCannotOffer() throws {
+        let ubuntu = try entry("ubuntu")
+        var handlers = LibraryHandlers(offers: { action, _ in action != .openVSCode })
+        let context = handlers.items(of: ubuntu, in: .libraryContextMenu).joined().map(\.action)
+        #expect(context.contains(.openTerminal) && !context.contains(.openVSCode))
+        #expect(context.contains(.takeControl) && !context.contains(.start))
+
+        handlers.isAvailable = false
+        #expect(handlers.items(of: ubuntu, in: .libraryContextMenu).isEmpty)
+        #expect(!handlers.items(of: ubuntu, in: .machineMenu).isEmpty)
+    }
+
+    // ⌘R, ⌥⌘R, ⇧⌘R, ⌥⌘, and ⌘⌫, as the library's Machine menu had them.
+    @Test func theMachineMenuKeepsItsShortcuts() {
+        #expect(MachineAction.start.menuShortcut == KeyboardShortcut("r"))
+        #expect(MachineAction.resume.menuShortcut == KeyboardShortcut("r"))
+        #expect(
+            MachineAction.startWithBasicDisplay.menuShortcut == KeyboardShortcut("r", modifiers: [.command, .option]))
+        #expect(MachineAction.shutDown.menuShortcut == KeyboardShortcut("r", modifiers: [.command, .shift]))
+        #expect(MachineAction.openSettings.menuShortcut == KeyboardShortcut(",", modifiers: [.command, .option]))
+        #expect(MachineAction.delete.menuShortcut == KeyboardShortcut(.delete))
+        #expect(MachineAction.pause.menuShortcut == nil)
+    }
+
+    @Test func aPairedMacSaysWhetherItAnswers() {
+        let macs = LibraryFixtures.macs()
+        #expect(RemoteMacWords.summary(of: macs[0]) == "3 machines")
+        #expect(RemoteMacWords.summary(of: macs[1]) == "Can’t be reached")
+        #expect(RemoteMacWords.cannotReach("Studio") == "Can’t Reach Studio")
+        var one = macs[1]
+        one.reachable = true
+        #expect(RemoteMacWords.summary(of: one) == "1 machine")
+    }
+}

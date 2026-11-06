@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import XCTest
 
-// The library window against the build's daemon (ADR-0047).
+// The library window against the build's daemon: its sidebar, detail and menus (ADR-0047, ADR-0155).
 final class LibraryUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -91,9 +91,12 @@ final class LibraryUITests: UITestCase {
 
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: rest(ofASecondSince: started)))
-        XCTAssertTrue(row.label.contains("Preparing") || row.label.contains("Downloading"), row.label)
+        // The row reads the creation's step after its name.
+        let status = UITestSupport.status(ofRow: row)
+        XCTAssertTrue(status.hasPrefix("Preparing") || status.hasPrefix("Downloading"), status)
     }
 
+    // The window's one search field filters the sidebar while a machine or nothing is selected.
     @MainActor
     func testSearchFiltersTheSidebar() throws {
         let first = try machine()
@@ -101,11 +104,105 @@ final class LibraryUITests: UITestCase {
         XCTAssertTrue(app.row(second).waitForExistence(timeout: 5))
 
         let search = app.searchFields.firstMatch
+        XCTAssertEqual(search.placeholderValue, "Search Machines")
         search.click()
         search.typeText(first)
 
         XCTAssertTrue(app.row(first).waitForExistence(timeout: 2))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { !self.app.row(second).exists })
+        XCTAssertEqual(app.searchFields.count, 1, "one search field")
+    }
+
+    // A-D06: a search that hides the selected machine drops it, so neither the detail nor the menus act on it.
+    @MainActor
+    func testASearchThatHidesTheSelectionDropsIt() throws {
+        let first = try machine()
+        let second = try machine()
+        select(first)
+
+        let search = app.searchFields.firstMatch
+        search.click()
+        search.typeText(second)
+
+        XCTAssertTrue(app.staticTexts["No Machine Selected"].waitForExistence(timeout: 5))
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        XCTAssertFalse(menu.menuItems["Delete Machine…"].isEnabled)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // A search that leaves no machine says so, and Search Machines is the sidebar's.
+    @MainActor
+    func testASearchWithoutMatchesSaysSo() throws {
+        let name = try machine()
+        XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
+
+        let search = app.searchFields.firstMatch
+        search.click()
+        search.typeText("zzz-\(name)")
+
+        XCTAssertTrue(
+            app.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "No Results")).firstMatch
+                .waitForExistence(timeout: 5))
+    }
+
+    // P2: the machines' query goes with their scope, so another destination brings every row back.
+    @MainActor
+    func testAnotherDestinationClearsTheMachinesSearch() throws {
+        let name = try machine()
+        XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
+        let search = app.searchFields.firstMatch
+        search.click()
+        search.typeText("zzz-\(name)")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 2) { !self.app.row(name).exists })
+
+        UITestSupport.sidebarRow("permissions", in: app).click()
+
+        XCTAssertTrue(app.row(name).waitForExistence(timeout: 5))
+        XCTAssertEqual(search.placeholderValue, "Search Permissions")
+        XCTAssertNotEqual(search.value as? String, "zzz-\(name)")
+    }
+
+    // A spec file's machine shows under Not in Library while it runs (ADR-0155).
+    @MainActor
+    func testTheSidebarHasItsSections() async throws {
+        continueAfterFailure = true
+        let work = FileManager.default.temporaryDirectory.appending(
+            path: "osmates-ui-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+        waitForTheLibrary()
+        let spec = try await UITestSupport.startFirmwareMachine(UITestSupport.uniqueName("uisection"), in: work)
+        defer {
+            _ = try? UITestSupport.osmates("vm", "stop", "--force", spec.id.description)
+            _ = UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: spec.name)?.state.isFinal ?? true }
+        }
+
+        let sidebar = app.outlines["library.sidebar"]
+        try UITestSupport.require(app.row(spec.name).waitForExistence(timeout: 30), "\(spec.name)'s row")
+        for header in ["Machines", "Not in Library", "Agents"] {
+            XCTAssertTrue(sidebar.staticTexts[header].exists, "\(header) is a section of the sidebar")
+        }
+        for destination in ["permissions", "activity", "recordings", "apps"] {
+            XCTAssertTrue(UITestSupport.sidebarRow(destination, in: app).exists, destination)
+        }
+        XCTAssertFalse(sidebar.staticTexts["Temporary"].exists, "no throwaway clone, no section")
+    }
+
+    // The Agents window's sections are destinations of the library: one window, one search field.
+    @MainActor
+    func testAgentsDestinationsShowInTheLibrary() throws {
+        let window = UITestSupport.openAgents(app, section: "activity")
+
+        _ = UITestSupport.activityTable(of: app, timeout: 30)
+        XCTAssertEqual(app.windows.count, 1, "no Agents window")
+        XCTAssertEqual(window.searchFields.firstMatch.placeholderValue, "Search Activity")
+        XCTAssertEqual(app.searchFields.count, 1)
+        UITestSupport.sidebarRow("recordings", in: app).click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) {
+                window.searchFields.firstMatch.placeholderValue == "Search Recordings"
+            })
     }
 
     @MainActor
@@ -238,10 +335,10 @@ final class LibraryUITests: UITestCase {
         try UITestSupport.osmates("vm", "start", name)
         select(name)
 
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { UITestSupport.text(of: self.app.row(name)).contains("headless") },
-            UITestSupport.text(of: app.row(name)))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { UITestSupport.status(of: name)?.state == .running })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.status(ofRow: self.app.row(name)) == "Running" },
+            UITestSupport.status(ofRow: app.row(name)))
         XCTAssertTrue(app.buttons["toolbar.shutDown"].waitForExistence(timeout: 10))
         let openTerminal = app.buttons["toolbar.openTerminal"]
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { openTerminal.exists && openTerminal.isEnabled })
@@ -343,43 +440,35 @@ final class LibraryUITests: UITestCase {
         let name = try machine()
         select(name)
 
+        // The engine's machineMenu placement: every action listed, those that are off disabled (ADR-0155).
         let menu = app.menuBars.menuBarItems["Machine"]
         menu.click()
         XCTAssertTrue(menu.menuItems["Start"].isEnabled)
         XCTAssertFalse(menu.menuItems["Shut Down"].isEnabled)
-        XCTAssertTrue(menu.menuItems["Delete…"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Pause"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Suspend"].isEnabled)
+        XCTAssertTrue(menu.menuItems["Take Snapshot…"].isEnabled)
+        XCTAssertTrue(menu.menuItems["Machine Settings…"].isEnabled)
+        XCTAssertTrue(menu.menuItems["Delete Machine…"].isEnabled)
+        XCTAssertFalse(menu.menuItems["Export Disk…"].exists, "cut from the app for the beta")
         app.typeKey(.escape, modifierFlags: [])
     }
 
-    // ADR-0147: Export Disk… writes a shut-down machine's disk into the file the save panel names.
+    // A machine's context menu has the engine's libraryContextMenu placement, actions that are off left out.
     @MainActor
-    func testExportsADisk() throws {
+    func testTheContextMenuHasTheMachinesActions() throws {
         let name = try machine()
-        select(name)
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(name).qcow2")
-        defer { try? FileManager.default.removeItem(at: file) }
+        let row = app.row(name)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
 
-        let menu = app.menuBars.menuBarItems["Machine"]
-        menu.click()
-        XCTAssertTrue(menu.menuItems["Export Disk…"].isEnabled)
-        menu.menuItems["Export Disk…"].click()
-        let format = app.popUpButtons["library.export.format"]
-        XCTAssertTrue(format.waitForExistence(timeout: 5))
-        format.click()
-        format.menuItems["qcow2"].click()
-        try UITestSupport.save(as: file, in: app)
+        row.rightClick()
 
-        let exported = UITestSupport.waitUntil(timeout: 120) {
-            (try? Data(contentsOf: file).prefix(4)) == Data([0x51, 0x46, 0x49, 0xFB])
-        }
-        if !exported {
-            let header = (try? Data(contentsOf: file).prefix(16)).map { $0.map { String(format: "%02x", $0) } }
-            let problem = app.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:))
-            XCTFail(
-                "no qcow2 at \(file.path): its first bytes \(header?.joined(separator: " ") ?? "none"), the app says \(problem)"
-            )
-        }
-        XCTAssertFalse(app.descendants(matching: .any)["library.export.progress"].exists)
+        XCTAssertTrue(app.menuItems["Start"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["Take Snapshot…"].exists)
+        XCTAssertTrue(app.menuItems["Machine Settings…"].exists)
+        XCTAssertTrue(app.menuItems["Delete Machine…"].exists)
+        XCTAssertFalse(app.menuItems["Shut Down"].exists, "off, so left out")
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     // ADR-0152: the Disc row of a shut-down machine records a disc for its next start, and Eject takes it out.
@@ -419,19 +508,16 @@ final class LibraryUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { disc() == nil })
     }
 
-    // In a beta, the sidebar ends with the version and a link to the known issues (ADR-0092).
+    // The sidebar has no beta footer: About says the version and Help has Known Issues (ADR-0155).
     @MainActor
-    func testSidebarSaysBetaAndLinksKnownIssues() throws {
-        let bundle = try XCTUnwrap(UITestSupport.appBundle)
-        let footer = app.staticTexts["library.betaFooter"]
-        guard bundle.releaseStage == .beta else {
-            XCTAssertFalse(footer.waitForExistence(timeout: 5))
-            return
-        }
+    func testKnownIssuesIsInHelp() throws {
+        waitForTheLibrary()
+        XCTAssertFalse(app.staticTexts["library.betaFooter"].exists)
 
-        XCTAssertTrue(footer.waitForExistence(timeout: 10))
-        XCTAssertEqual(UITestSupport.text(of: footer), "OSMates \(bundle.releaseVersion) beta")
-        XCTAssertEqual(UITestSupport.text(of: app.links["library.knownIssues"]), "Known Issues")
+        let help = app.menuBars.menuBarItems["Help"]
+        help.click()
+        XCTAssertTrue(help.menuItems["Known Issues"].exists)
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     // ADR-0104: two macOS guests at once, so it runs only with the owner's exception to one guest at a time.

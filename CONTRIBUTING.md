@@ -646,6 +646,7 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
 | A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and a screenshot suite in `Tests/OSMatesInterfaceTests/Screenshots`; today's views move there as UI-17's parts rewrite them ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md) point 2) |
 | The App, its scenes, the delegates, window controllers and menus that compose views | the `OSMates` and `OSMatesWorker` targets, their text in `OSMates/Localizable.xcstrings` and `OSMatesWorker/Localizable.xcstrings` |
+| Sending the library to a machine, one of its views or an Agents destination from any window | `LibraryNavigation` from the environment, then the library window; the destination takes what was asked once it shows ([architecture](docs/architecture.md#conventions), [ADR-0155](docs/adr/0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)) |
 | A word or symbol both the app and the worker show: a machine's status, an action's title, a confirmation, a failure's button | `OSMatesInterface`, read from the engine's types (`MachineStatus`, `MachineAction`), never a copy per surface |
 | An AppKit control that imports no model, such as `ListingTable` | `OSMatesPlatform`, where package tests run it; the app's views hand it their rows and text ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md) point 2, amended by FX-135) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](docs/adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)) |
@@ -726,7 +727,12 @@ Enforcement:
   writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in
   `OSMatesTesting`, which draws in a window never put on screen and needs no Screen Recording permission;
   `make test` runs the suites without writing. Only a window's content draws: its title bar and toolbar, menus, a
-  sheet's presentation and glass behind other windows don't draw off screen, and the pull request says so.
+  sheet's presentation and glass behind other windows don't draw off screen, and the pull request says so. A `List`
+  fills its rows on later turns of the main queue, which the harness's own turns don't reach from a test's main-actor
+  job: `LibraryShots` in `LibraryScreenshots.swift` lets a view settle in a window of its own first. A sidebar's text
+  is vibrant, which only Core Animation's filters draw and a view's bitmap leaves nearly black in dark: `LibraryShots`
+  hands the harness the settled layers as a `CARenderer` drew them. A selected row draws without its emphasis, as in
+  a window that is not key.
 
 ## Docs
 
@@ -865,7 +871,9 @@ cask's files change, checks the template with `brew style`, `brew audit --cask -
 `scripts/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
 ([ADR-0127](docs/adr/0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md)).
 
-A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About and the end of the library's sidebar say so.
+A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About says so beside its version, and Help > Known
+Issues links what it lacks
+([ADR-0155](docs/adr/0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)).
 `CHANNEL` sets the build setting `OSMATES_RELEASE_CHANNEL`, which the app's and the worker's Info.plist carry as
 `OSMatesReleaseChannel` and the release checks
 ([ADR-0092](docs/adr/0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md)).

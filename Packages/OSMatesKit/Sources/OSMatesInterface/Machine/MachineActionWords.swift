@@ -30,7 +30,7 @@ extension MachineAction {
         case .exportDisk: String(localized: "Export Disk…", bundle: .module)
         case .stopCreating: String(localized: "Stop Creating…", bundle: .module)
         case .resumeCreation: String(localized: "Resume", bundle: .module)
-        case .delete: String(localized: "Delete…", bundle: .module)
+        case .delete: String(localized: "Delete Machine…", bundle: .module)
         case .showActivity: String(localized: "Show Agent Activity", bundle: .module)
         case .showRecordings: String(localized: "Show Recordings", bundle: .module)
         case .showInLibrary: String(localized: "Show in Library", bundle: .module)

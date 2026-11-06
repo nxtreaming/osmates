@@ -1,6 +1,9 @@
 # ADR-0009: A VM's identity in the Dock is its icon and its window, not a generated app
 
 - Status: accepted. Amended by [ADR-0061](0061-app-icon.md): the per-VM icon is the app icon with a name tag.
+  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the tile is drawn from system parts, the app icon with the
+  machine's initials as SF Symbol letter tiles in a system color the machine's ID picks, still set through
+  `NSApp.applicationIconImage` and redrawn when the appearance changes; the capsule, stroke and calibrated hue go.
 - Date: 2026-10-06
 - Evidence: [spike S2](../spikes/2026-10-06-s2-multi-instance-worker.md)
 

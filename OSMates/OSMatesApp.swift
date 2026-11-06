@@ -3,6 +3,7 @@ import OSMatesApplication
 import OSMatesClients
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesReports
@@ -37,6 +38,7 @@ struct OSMatesApp: App {
 
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var library: LibraryModel
+    @State private var navigation: LibraryNavigation
     @State private var approvals: ApprovalModel
     @State private var agentApps: AgentAppsModel
     @State private var permissions: PermissionsModel
@@ -77,7 +79,11 @@ struct OSMatesApp: App {
                 askForAttention: { _ = NSApp.requestUserAttention(.informationalRequest) }),
             hostLocale: SystemHostLocale(),
             importSources: BookmarkedImportSources(), discChoice: HostDiscImages.chosen)
+        library.rowWords = LibraryWords.rowWords
         _library = State(initialValue: library)
+        let navigation = LibraryNavigation(library: library)
+        navigation.restore(from: .standard)
+        _navigation = State(initialValue: navigation)
         notifications.notices.library = library
         let registration = ServiceRegistration(
             control: Self.launchAgent, loginJob: Self.loginAgent, remoteHelper: Self.remoteHelper,
@@ -344,15 +350,15 @@ struct OSMatesApp: App {
             })
     }
 
-    // The library is the primary scene: closing it quits the app, which stops no machine and no creation, unless the
-    // menu bar extra is on (ADR-0111). It takes every link of the app's scheme and every file opened with the app; the
-    // machines' windows match none and keep no File > New Window, so none opens without a machine (ADR-0079, ADR-0122).
+    // Closing the library quits the app unless the menu bar extra is on (ADR-0111, ADR-0155). A machine's Settings
+    // window matches no link and keeps no File > New Window, so none opens without a machine (ADR-0079, ADR-0122).
     var body: some Scene {
-        Window("OSMates", id: Self.libraryWindow) {
+        Window("Library", id: Self.libraryWindow) {
             // A finish without a window asks osmatesd nothing beside its own (ADR-0093 point 16).
             if !Self.isHeadless {
                 LibraryView()
                     .environment(library)
+                    .environment(navigation)
                     .environment(registration)
                     .environment(welcome)
                     .environment(requests)
@@ -366,6 +372,10 @@ struct OSMatesApp: App {
                     .environment(nearbyMacs)
                     .environment(remoteMacs)
                     .environment(betaConnection)
+                    .environment(agentApps)
+                    .environment(permissions)
+                    .environment(activity)
+                    .environment(recordings)
                     .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
                         ApprovalSheet(question: question)
                             .environment(approvals)
@@ -383,44 +393,29 @@ struct OSMatesApp: App {
                                 .id(question.id)
                         }
                     }
-                    // osmates://approval/<id> brings that question forward in this window, osmates://mac/<id>/
-                    // approval/<id> a paired Mac's, osmates://update the update's sheet, osmates://machine/<id>/…
-                    // opens that machine's window and a file opens the creator; LibraryView takes them all but the
-                    // link of a machine's window that is open, which that window prefers (ADR-0079 point 5).
+                    // An open Machine Settings window prefers its own link (ADR-0079 point 5).
                     .handlesExternalEvents(
                         preferring: [Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
             }
         }
         .defaultSize(width: 1040, height: 700)
+        .keyboardShortcut("0")
         .defaultLaunchBehavior(Self.isHeadless ? .suppressed : .automatic)
         .handlesExternalEvents(matching: [AppLink.scheme, Self.openedFiles])
         .commands {
             AboutCommands()
             UpdateCommands(updater: Self.updater)
+            SidebarCommands()
             LibraryCommands()
             HelpCommands(requests: requests)
             InspectorCommands()
         }
 
-        // The Window menu lists it, without a shortcut; it is not reopened at launch (ADR-0107 point 1).
-        Window("Agents", id: AgentsWindow.id) {
-            AgentsWindow()
-                .environment(requests)
-                .environment(\.daemon, daemon)
-                .environment(agentApps)
-                .environment(permissions)
-                .environment(activity)
-                .environment(recordings)
-        }
-        .defaultSize(width: 1100, height: 700)
-        .windowResizability(.contentMinSize)
-        .restorationBehavior(.disabled)
-        .handlesExternalEvents(matching: [])
-
         // Off until turned on (ADR-0111); macOS 27 names the status item by its image's label.
         MenuBarExtra(isInserted: menuBarExtraShown) {
             MenuBarMenu()
                 .environment(library)
+                .environment(navigation)
                 .environment(approvals)
                 .environment(update)
         } label: {
@@ -428,20 +423,10 @@ struct OSMatesApp: App {
         }
         .menuBarExtraStyle(.menu)
 
-        WindowGroup("Snapshots", id: SnapshotsWindow.id, for: VirtualMachineID.self) { $machine in
-            if let machine {
-                SnapshotsWindow(machine: machine)
-                    .environment(requests)
-                    .environment(\.daemon, daemon)
-            }
-        }
-        .defaultSize(width: 640, height: 560)
-        .handlesExternalEvents(matching: [])
-        .commandsRemoved()
-
         WindowGroup("Machine Settings", id: MachineSettingsWindow.id, for: VirtualMachineID.self) { $machine in
             if let machine {
                 MachineSettingsWindow(machine: machine)
+                    .environment(navigation)
                     .environment(requests)
                     .environment(registration)
                     .environment(\.daemon, daemon)
@@ -451,7 +436,7 @@ struct OSMatesApp: App {
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 
-        // The Window menu lists it, as it lists Agents; Help opens it too (ADR-0087).
+        // The Window menu lists it, as it lists the library; Help opens it too (ADR-0087).
         Window("Acknowledgments", id: AcknowledgmentsWindow.id) {
             AcknowledgmentsWindow()
         }
@@ -462,6 +447,7 @@ struct OSMatesApp: App {
         Settings {
             SettingsView()
                 .environment(library)
+                .environment(navigation)
                 .environment(registration)
                 .environment(Self.updater)
                 .environment(commandLine)

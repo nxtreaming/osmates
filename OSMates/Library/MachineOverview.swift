@@ -4,9 +4,11 @@ import OSMatesPresentation
 import SwiftUI
 import UniformTypeIdentifiers
 
-// While it runs: addresses, agent, engine load (ADR-0076) and the worker's memory (ADR-0149).
-struct MachineDetailView: View {
+// A machine's Overview in the library, the detail it had before: while it runs, addresses, agent, engine load
+// (ADR-0076) and the worker's memory (ADR-0149).
+struct MachineOverview: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(LibraryNavigation.self) private var navigation
     @Environment(WindowRequests.self) private var requests
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
@@ -71,7 +73,7 @@ struct MachineDetailView: View {
                     if let space = info?.space {
                         LabeledContent("Total on This Mac", readable: CreationText.bytes(space.bundle.allocated))
                             .help(
-                                "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots window says what deleting one frees."
+                                "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots view says what deleting one frees."
                             )
                     }
                     if let compaction = item.compaction {
@@ -222,7 +224,7 @@ struct MachineDetailView: View {
                     if let snapshots = info?.snapshots, !snapshots.isEmpty {
                         LabeledContent("Snapshots") {
                             Button(snapshotCount(snapshots.count)) {
-                                openWindow(id: SnapshotsWindow.id, value: item.id)
+                                navigation.show(machine: item.id, in: .snapshots)
                             }
                             .buttonStyle(.link)
                         }

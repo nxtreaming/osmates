@@ -77,6 +77,43 @@ public final class PermissionsModel {
         }
     }
 
+    // The library's search matches an agent's name and developer, and the machine a question or a row names.
+    public func questions(matching search: String) -> [ApprovalRequest] {
+        let query = SearchQuery(search)
+        return questions.filter { query.matches(Self.words(of: $0.client) + [Self.machineName(of: $0.subject)]) }
+    }
+
+    // An agent the search names keeps every row, and one without rows its empty group.
+    public func groups(matching search: String) -> [ClientGroup] {
+        let query = SearchQuery(search)
+        guard !query.isEmpty else { return groups }
+        return groups.compactMap { group in
+            let agent = Self.words(of: group.known.client)
+            var found = group
+            found.targets = group.targets.filter { query.matches(agent + [machineName(of: $0.target)]) }
+            found.created = group.created.filter { query.matches(agent + [name(of: $0.machine)]) }
+            return found.targets.isEmpty && found.created.isEmpty && !query.matches(agent) ? nil : found
+        }
+    }
+
+    private func machineName(of target: PermissionTarget) -> String? {
+        if case .machine(let id) = target { name(of: id) } else { nil }
+    }
+
+    private static func words(of client: AgentClient) -> [String?] {
+        [client.name, client.organization]
+    }
+
+    private static func machineName(of subject: ApprovalSubject) -> String? {
+        switch subject {
+        case .grant(let question): question.machineName
+        case .copy(let question): question.machineName
+        case .hostFile: nil
+        case .deleteMachine(_, let name, _), .useAgain(_, let name): name
+        case .forward(let question): question.machineName
+        }
+    }
+
     public func client(_ key: String) -> AgentClient? {
         permissions.clients.first { $0.client.key == key }?.client
     }

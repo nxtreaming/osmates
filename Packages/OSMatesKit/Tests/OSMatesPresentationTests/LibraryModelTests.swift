@@ -205,17 +205,17 @@ import Testing
         try await until { model.items.count == 2 }
 
         // The words the app shows for a state, which a search matches.
-        let words = { (item: LibraryEntry) in item.state == .running ? "Running" : "Switched Off" }
+        model.rowWords.status = { $0.state == .running ? "Running" : "Switched Off" }
         model.searchText = "deb"
-        #expect(model.filteredItems(statusText: words).map(\.name) == ["desk", "dev"])
+        #expect(model.visibleItems.map(\.name) == ["desk", "dev"])
         model.searchText = "running"
-        #expect(model.filteredItems(statusText: words).map(\.name) == ["desk"])
+        #expect(model.visibleItems.map(\.name) == ["desk"])
         model.searchText = "dev switched"
-        #expect(model.filteredItems(statusText: words).map(\.name) == ["dev"])
+        #expect(model.visibleItems.map(\.name) == ["dev"])
         model.searchText = "stopped"
-        #expect(model.filteredItems(statusText: words).isEmpty, "only the words the app shows")
+        #expect(model.visibleItems.isEmpty, "only the words the app shows")
         model.searchText = "windows"
-        #expect(model.filteredItems(statusText: words).isEmpty)
+        #expect(model.visibleItems.isEmpty)
         running.cancel()
     }
 
@@ -227,11 +227,11 @@ import Testing
         _ = try await jobs.startJob(.createMachine(request("dl")))
         try await until { item(model, "dl")?.progress?.phase == .downloading }
 
-        let words = { (item: LibraryEntry) in item.progress?.phase == .downloading ? "Downloading" : "Creating" }
+        model.rowWords.status = { $0.progress?.phase == .downloading ? "Downloading" : "Creating" }
         model.searchText = "download"
-        #expect(model.filteredItems(statusText: words).map(\.name) == ["dl"])
+        #expect(model.visibleItems.map(\.name) == ["dl"])
         model.searchText = "creating"
-        #expect(model.filteredItems(statusText: words).isEmpty)
+        #expect(model.visibleItems.isEmpty)
         running.cancel()
         await images.release()
     }

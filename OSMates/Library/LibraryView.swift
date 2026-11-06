@@ -1,73 +1,65 @@
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 import os
 
-// The library window: machines and creations in the sidebar, the selected one in the detail (ADR-0047).
 struct LibraryView: View {
     @Environment(LibraryModel.self) private var model
+    @Environment(LibraryNavigation.self) private var navigation
     @Environment(ServiceRegistration.self) private var registration
     @Environment(WelcomeModel.self) private var welcome
     @Environment(WindowRequests.self) private var requests
     @Environment(ApprovalModel.self) private var approvals
     @Environment(RemoteMacsModel.self) private var remoteMacs
     @Environment(UpdateModel.self) private var update
+    @Environment(ActivityModel.self) private var activity
+    @Environment(RecordingsModel.self) private var recordings
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.diagnostics) private var diagnosticsFactory
     @Environment(\.scenePhase) private var scenePhase
-    @SceneStorage("library.selection") private var storedSelection = ""
+    // Written here, read once at launch by LibraryNavigation.restore(from:) (probe P2).
+    @AppStorage(LibraryNavigation.selectionKey) private var storedSelection = ""
+    @AppStorage(LibraryNavigation.machineViewKey) private var storedView = LibraryNavigation.MachineView.overview
+    @AppStorage(LibraryNavigation.inspectorKey) private var storedInspector = true
     @State private var showsCreator = false
-    @State private var importing = false
     @State private var connectingToMac = false
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
     @State private var afterWelcome: AfterWelcome?
     // Only a welcome on screen calls welcomeDismissed; one about to show just yields.
     @State private var welcomeOnScreen = false
-    @State private var isDropTargeted = false
-    @FocusState private var searchFocused: Bool
 
     private enum AfterWelcome {
         case creator, diagnostics
     }
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView {
-            List(selection: $model.selection) {
-                Section("Machines") {
-                    ForEach(model.filteredItems(statusText: CreationText.status)) { item in
-                        MachineRow(item: item)
-                            .tag(item.id)
-                    }
-                }
-                RemoteMacsSection()
-            }
-            .contextMenu(forSelectionType: VirtualMachineID.self) { ids in
-                if let id = ids.first, let item = model.item(id) {
-                    ItemActions(item: item)
-                }
-            } primaryAction: { ids in
-                guard let id = ids.first, let item = model.item(id) else { return }
-                Task { await model.performPrimaryAction(on: item) }
-            }
-            .searchable(text: $model.searchText, placement: .sidebar, prompt: Text("Search"))
-            .searchFocused($searchFocused)
-            .navigationSplitViewColumnWidth(min: 240, ideal: 280)
-            .accessibilityIdentifier("library.sidebar")
-            // A bar, so that rows scrolling under it fade as under the toolbar.
-            .safeAreaBar(edge: .bottom, spacing: 0) {
-                if BetaFooter.isShown {
-                    BetaFooter()
+        LibraryShell(
+            selection: Bindable(navigation).selection, machineView: Bindable(navigation).machineView,
+            sections: LibrarySections(
+                entries: model.visibleItems,
+                waitingQuestions: MenuBarContent.questions(of: approvals, remoteMacs).count,
+                remoteMacs: remoteMacs.macs),
+            detail: navigation.detail(
+                updatePending: update.showsPending, serviceRegistered: registration.isEnabled,
+                remoteMacs: remoteMacs.macs),
+            search: search, unavailable: unavailable,
+            destination: { LibraryDestination(detail: $0) },
+            updatePending: { UpdatePendingView() },
+            serviceActions: {
+                if registration.problem != nil || !registration.isEnabled {
+                    ServiceRegistrationButtons()
+                } else {
+                    Button("Try Again") { Task { await model.load() } }
                 }
             }
-        } detail: {
-            detail
-        }
-        // A file dropped anywhere on the window goes where an opened one goes (ADR-0122).
+        )
+        .environment(\.libraryHandlers, handlers)
+        // Where an opened file goes (ADR-0122).
         .dropDestination(for: URL.self, isEnabled: model.status != nil) { urls, _ in
             #if DEBUG
                 DropLog.took(urls, at: "library")
@@ -77,26 +69,11 @@ struct LibraryView: View {
             }
         }
         .dropConfiguration { _ in .oneFile }
-        .onDropSessionUpdated { session in
-            isDropTargeted = [.entering, .active].contains(session.phase)
-        }
-        .overlay {
-            if isDropTargeted {
-                ConcentricRectangle()
-                    .stroke(.tint, lineWidth: 3)
-                    .padding(1.5)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .accessibilityDropPoint(.center, description: Text("Create a machine from this file"))
-        .toolbar { toolbar }
-        // The creator sheet's 600 points fit below the toolbar.
-        .frame(minWidth: 720, minHeight: 680)
         .sheet(isPresented: $showsCreator, onDismiss: creatorDismissed) {
-            MachineCreatorSheet(importing: importing)
+            MachineCreatorSheet()
         }
-        .sheet(item: $model.sshSetupRequest) { _ in
+        .sheet(item: Bindable(model).sshSetupRequest) { _ in
             SSHIncludeSheet()
         }
         .sheet(isPresented: $connectingToMac) {
@@ -129,6 +106,15 @@ struct LibraryView: View {
                 welcome.reopen()
             }
         }
+        .onChange(of: requests.agents, initial: true) { _, asked in
+            guard asked != nil, let request = requests.takeAgents() else { return }
+            switch request.section {
+            case .apps: navigation.show(.apps)
+            case .permissions: navigation.show(.permissions, machine: request.machine)
+            case .activity: navigation.show(.activity, machine: request.machine)
+            case .recordings: navigation.show(.recordings, machine: request.machine)
+            }
+        }
         // An open creator takes the file itself, or the library opens a new one once it has gone.
         .onChange(of: fileWaits, initial: true) { _, waits in
             if waits, !showsCreator {
@@ -157,10 +143,9 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, requests: requests, newMachine: newMachine, importMachine: importMachine,
+                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile,
                 connectToMac: { connectingToMac = true })
         )
-        .focusedSceneValue(\.find, { searchFocused = true })
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
         .onChange(of: model.items.map(\.id)) { _, ids in
@@ -174,14 +159,8 @@ struct LibraryView: View {
             await registration.registerOnFirstRun()
             await update.check()
         }
-        // The model follows osmatesd for the app's life; the window asks for what it shows. A selection made while
-        // the library was closed, as a failure from the menu bar makes, outlasts the scene's (ADR-0111).
+        // The model follows osmatesd for the app's life; the window asks for what it shows (ADR-0111).
         .onAppear {
-            if let selection = model.selection {
-                storedSelection = selection.description
-            } else {
-                model.selection = VirtualMachineID(storedSelection)
-            }
             model.isActive = scenePhase == .active
             model.isShown = true
         }
@@ -189,8 +168,22 @@ struct LibraryView: View {
             model.isShown = false
             model.isActive = false
         }
-        .onChange(of: model.selection) { _, selection in
-            storedSelection = selection?.description ?? ""
+        .onChange(of: navigation.selection) { _, selection in
+            storedSelection = selection?.rawValue ?? ""
+        }
+        // Their models keep their own search, which goes with the destination as LibraryNavigation's do (probe P2).
+        .onChange(of: navigation.scope) { left, _ in
+            switch left {
+            case .activity: activity.filter.search = ""
+            case .recordings: recordings.search = ""
+            case .machines, .permissions, .apps: break
+            }
+        }
+        .onChange(of: navigation.machineView) { _, view in
+            storedView = view
+        }
+        .onChange(of: navigation.isInspectorShown) { _, shown in
+            storedInspector = shown
         }
         .onChange(of: scenePhase) { _, phase in
             model.isActive = phase == .active
@@ -204,109 +197,50 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder private var detail: some View {
-        if update.showsPending {
-            UpdatePendingView()
-        } else if !registration.isEnabled || (model.connectionProblem != nil && !model.isLoaded) {
-            ServiceUnavailableView()
-        } else if let item = model.selectedItem {
-            if item.isCreation {
-                CreationDetailView(item: item)
-            } else {
-                MachineDetailView(item: item)
-            }
-        } else if model.isLoaded, model.items.isEmpty {
-            ContentUnavailableView {
-                Label {
-                    Text("No Machines").foregroundStyle(Color.primary)
-                } icon: {
-                    Image(systemName: "macwindow.on.rectangle")
-                }
-            } description: {
-                Text("Create a machine with Linux, macOS or Windows, or drop an ISO or IPSW file here.")
-                    .foregroundStyle(Color.primary)
-            } actions: {
-                Button("New Machine…") { showsCreator = true }
-                    .accessibilityIdentifier("library.emptyNewMachine")
-            }
-        } else {
-            ContentUnavailableView("No Machine Selected", systemImage: "sidebar.left")
+    private var handlers: LibraryHandlers {
+        let performer = LibraryPerformer(
+            model: model, navigation: navigation, requests: requests, openWindow: openWindow)
+        return LibraryHandlers(
+            actions: { model.actions(of: $0) },
+            offers: { LibraryPerformer.offers($0, $1, in: model) },
+            perform: { performer.perform($0, on: $1) },
+            primary: { entry in
+                guard model.isAvailable else { return }
+                Task { await model.performPrimaryAction(on: entry) }
+            },
+            newMachine: newMachine, open: chooseFile,
+            isAvailable: model.isAvailable)
+    }
+
+    private var search: Binding<String> {
+        switch navigation.scope {
+        case .machines: Bindable(model).searchText
+        case .activity: Bindable(activity).filter.search
+        case .recordings: Bindable(recordings).search
+        case .permissions, .apps: Bindable(navigation).destinationSearch
         }
     }
 
-    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            let item = model.selectedItem
-            if item?.canShutDown == true, let item {
-                Button {
-                    Task { await model.shutDown(item) }
-                } label: {
-                    Label("Shut Down", systemImage: "power")
-                }
-                .help(shutDownHelp(for: item))
-                .accessibilityIdentifier("toolbar.shutDown")
+    private var unavailable: LibraryUnavailable {
+        let explanation =
+            if let explanation = registration.problem?.explanation {
+                explanation.description
+            } else if !registration.isEnabled {
+                String(
+                    localized:
+                        "Register OSMates’ background service, which runs your machines while this window is closed.")
             } else {
-                Button {
-                    if let item { Task { await model.start(item) } }
-                } label: {
-                    if item?.isSuspended == true {
-                        Label("Resume", systemImage: "play.fill")
-                    } else {
-                        Label("Start", systemImage: "play.fill")
-                    }
-                }
-                .disabled(item?.canStart != true)
-                .help(item?.isSuspended == true ? "Resume the machine from its saved memory" : "Start the machine")
-                .accessibilityIdentifier("toolbar.start")
+                model.connectionProblem.map { Explanation($0).description }
+                    ?? String(localized: "The background service does not answer yet.")
             }
-            // A headless machine has no window to show; ssh reaches it (ADR-0056).
-            if let item, item.isHeadless, item.isInLibrary, !item.isCreation {
-                Button {
-                    Task { await model.openSSH(item, in: .terminal) }
-                } label: {
-                    Label("Open in Terminal", systemImage: "apple.terminal")
-                }
-                .disabled(!item.canOpenSSH || model.pendingSSH != nil)
-                .help(
-                    item.canOpenSSH
-                        ? Text("Open a terminal with ssh to the machine")
-                        : item.isPaused
-                            ? Text("Resume the machine to reach it with ssh")
-                            : Text("Start the machine to reach it with ssh")
-                )
-                .accessibilityIdentifier("toolbar.openTerminal")
-            } else {
-                Button {
-                    if let item { Task { await model.showWindow(of: item) } }
-                } label: {
-                    Label("Show Window", systemImage: "macwindow")
-                }
-                .disabled(item?.canShowWindow != true)
-                .help(
-                    item.map { $0.hasDisplay || !$0.canShutDown } == false
-                        ? Text("This machine has no display; reach it with `osmates vm exec`")
-                        : Text("Bring the machine's window forward")
-                )
-                .accessibilityIdentifier("toolbar.showWindow")
-            }
-        }
-        ToolbarItem(placement: .navigation) {
-            Button {
-                showsCreator = true
-            } label: {
-                Label("New Machine", systemImage: "plus")
-            }
-            .disabled(model.status == nil)
-            .help("Create a machine")
-            .accessibilityIdentifier("toolbar.newMachine")
-        }
+        return LibraryUnavailable(explanation: explanation, waitingFile: requests.creationFile?.name)
     }
 
     // A question's link brings it forward (ADR-0077), a paired Mac's question's that Mac's (ADR-0151 point 7), the
-    // update's its sheet (ADR-0111); a machine's link only opens its window (ADR-0079), or the Agents window for it
-    // (ADR-0107); a file, opened or dropped, waits for the creator (ADR-0122), another app's machine for its import
-    // (ADR-0117). Anything else is dropped. A beta link's callback belongs to its web session, and its code is never
-    // logged (ADR-0154).
+    // update's its sheet (ADR-0111); a machine's link selects it in the library, in its Snapshots view or Activity or
+    // Recordings for it, or opens its Settings window (ADR-0079, ADR-0155); a file, opened or dropped, waits for the
+    // creator (ADR-0122), another app's machine for its import (ADR-0117). Anything else is dropped. A beta link's
+    // callback belongs to its web session, and its code is never logged (ADR-0154).
     private func open(_ url: URL) {
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
@@ -333,37 +267,19 @@ struct LibraryView: View {
             return
         }
         switch link.destination {
+        case .library:
+            navigation.show(machine: link.machine)
         case .snapshots:
-            openWindow(id: SnapshotsWindow.id, value: link.machine)
+            navigation.show(machine: link.machine, in: .snapshots)
         case .settings(let pane):
             if let pane {
                 requests.requestPane(pane, of: link.machine)
             }
             openWindow(id: MachineSettingsWindow.id, value: link.machine)
         case .activity:
-            requests.requestAgents(.activity, machine: link.machine)
-            openWindow(id: AgentsWindow.id)
+            navigation.show(.activity, machine: link.machine)
         case .recordings:
-            requests.requestAgents(.recordings, machine: link.machine)
-            openWindow(id: AgentsWindow.id)
-        }
-    }
-
-    private func shutDownHelp(for item: LibraryEntry) -> Text {
-        guard item.shutDownStopsAtOnce else {
-            return Text(
-                "Ask the guest to shut down; it is stopped after 30 seconds, unless Windows is still working on its shutdown"
-            )
-        }
-        return switch item.pauseReason {
-        case .tpmStateUnsaved:
-            Text(
-                "Stop the machine: its guest waits for its TPM’s state to be saved, so it is turned off at once unless Windows is installing updates"
-            )
-        case .volumeFull, .volumeLow, .person, .hostAsleep, nil:
-            Text(
-                "Stop the machine: its guest waits for room on the Mac’s disk, so it is turned off at once unless Windows is installing updates"
-            )
+            navigation.show(.recordings, machine: link.machine)
         }
     }
 
@@ -391,7 +307,6 @@ struct LibraryView: View {
     }
 
     private func creatorDismissed() {
-        importing = false
         if fileWaits {
             openCreatorForFile()
         }
@@ -445,9 +360,11 @@ struct LibraryView: View {
         }
     }
 
-    private func importMachine() {
-        importing = true
-        newMachine()
+    // File > Open…, which also takes another app's machine, as Import Machine… did (ADR-0117, ADR-0122).
+    private func chooseFile() {
+        LibraryPerformer.chooseFile { url in
+            requests.requestCreation(ChosenFiles.opened(url))
+        }
     }
 
     private func openDiagnostics() {
@@ -491,85 +408,7 @@ struct LibraryView: View {
     }
 }
 
-// The actions of a machine or a creation, in its context menu.
-struct ItemActions: View {
-    @Environment(LibraryModel.self) private var model
-    let item: LibraryEntry
-
-    var body: some View {
-        if item.canStart {
-            Button(item.isSuspended ? "Resume" : "Start") { Task { await model.start(item) } }
-        }
-        if item.canShutDown {
-            Button("Shut Down") { Task { await model.shutDown(item) } }
-        }
-        if item.canRestart {
-            Button("Restart") { Task { await model.restart(item) } }
-        }
-        if item.canCancelStart {
-            Button("Cancel Start") { Task { await model.cancelStart(item) } }
-        }
-        if item.state == .running || item.isPaused || item.canForceStop {
-            Button("Show Window") { Task { await model.showWindow(of: item) } }
-                .disabled(!item.canShowWindow)
-        }
-        if item.isInLibrary, !item.isCreation, item.state == .running || item.isPaused {
-            Button("Open in Terminal") { Task { await model.openSSH(item, in: .terminal) } }
-                .disabled(!item.canOpenSSH)
-            if model.hasVSCode {
-                Button("Open in VS Code") { Task { await model.openSSH(item, in: .vsCode) } }
-                    .disabled(!item.canOpenSSH)
-            }
-        }
-        if item.canForceStop {
-            Button("Force Stop…") { Task { await Confirmation.forceStop(item, in: model) } }
-        }
-        if item.canCancel {
-            Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }
-        }
-        if item.canResume, !item.needsInstallationFile {
-            Button("Resume") { Task { await model.resume(item) } }
-        }
-        if item.canExport {
-            Button("Export Disk…") { ExportDiskPanel.run(for: item, in: model) }
-        }
-        if item.canDelete {
-            Divider()
-            Button("Delete…") { Task { await Confirmation.delete(item, in: model) } }
-        }
-    }
-}
-
-// osmatesd runs as a LaunchAgent the app registers; its problems are worded as in the welcome and Settings
-// (ADR-0106).
-struct ServiceUnavailableView: View {
-    @Environment(ServiceRegistration.self) private var registration
-    @Environment(LibraryModel.self) private var model
-    @Environment(WindowRequests.self) private var requests
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("OSMates Is Not Running", systemImage: "exclamationmark.triangle")
-        } description: {
-            if let explanation = registration.problem?.explanation {
-                Text(verbatim: explanation.description)
-            } else if !registration.isEnabled {
-                Text("Register OSMates' background service, which runs your machines while this window is closed.")
-            } else {
-                Text(
-                    model.connectionProblem.map { Explanation($0).description }
-                        ?? String(localized: "The background service does not answer yet."))
-            }
-            if let waiting = requests.creationFile {
-                Text("\(waiting.name) opens in the creator once the background service answers.")
-                    .accessibilityIdentifier("library.waitingFile")
-            }
-        } actions: {
-            if registration.problem != nil || !registration.isEnabled {
-                ServiceRegistrationButtons()
-            } else {
-                Button("Try Again") { Task { await model.load() } }
-            }
-        }
-    }
+// Machine Settings > Agents opens it after `WindowRequests.requestAgents`; the library takes the request.
+enum AgentsWindow {
+    static let id = OSMatesApp.libraryWindow
 }
