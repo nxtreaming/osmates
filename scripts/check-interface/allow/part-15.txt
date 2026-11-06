@@ -1,0 +1,4 @@
+# UI overhaul part 15: Machine window menus, sheets, Network Activity.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMatesWorker/NetworkActivityWindow.swift red

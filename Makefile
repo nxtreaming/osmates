@@ -37,6 +37,12 @@ INTEGRATION_FILTER ?= OSMatesIntegrationTests
 # What `make uitest` runs: classes or tests, such as OSMatesUITests/AcknowledgmentsUITests; empty runs the whole plan.
 UITEST_FILTER ?=
 
+# What `make screenshots` renders: the screenshot suites, into .build/screenshots/<SCREENSHOT_PART>, the branch's name
+# by default, as a UI overhaul part's pull request shows them.
+SCREENSHOT_FILTER ?= Screenshots
+SCREENSHOT_PART ?= $(shell git rev-parse --abbrev-ref HEAD)
+SCREENSHOTS = .build/screenshots/$(SCREENSHOT_PART)
+
 # An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
 # MARKETING_VERSION (ADR-0118).
 SOAK_APP      ?=
@@ -80,16 +86,19 @@ DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
 .PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
-	integration windows-base macos-base \
+	integration windows-base macos-base screenshots \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
 	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check
 
 all: build
 
+## The app, then each String Catalog brought in step with the strings the build extracted, which only an Xcode IDE build
+## writes by itself (ADR-0047 point 2).
 build: $(LIBTPMS)
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
+	scripts/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
 
 ## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
 ## of its second plan, which CI compiles and does not run (ADR-0047).
@@ -155,6 +164,15 @@ test: $(LIBTPMS)
 	scripts/test-cask.sh
 	scripts/test-release.sh
 	scripts/test-announce.sh
+	scripts/test-check-interface.sh
+
+## The views of OSMatesInterface drawn off screen in light and dark, as PNGs a pull request shows; `make test` draws them
+## without writing (ADR-0047 point 2).
+screenshots: $(LIBTPMS)
+	rm -rf $(SCREENSHOTS)
+	mkdir -p $(SCREENSHOTS)
+	OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
+	@echo "Screenshots in $(SCREENSHOTS)"
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
@@ -404,9 +422,11 @@ format:
 	cd $(AGENT) && cargo fmt
 	cd $(AGENT) && rustfmt --edition 2024 fuzz/fuzz_targets/*.rs
 
-## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089).
+## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089). The interface
+## check holds CONTRIBUTING.md's interface conventions and the String Catalogs' keys.
 lint:
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
+	scripts/check-interface.sh
 	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs

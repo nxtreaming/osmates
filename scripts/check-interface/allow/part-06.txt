@@ -1,0 +1,13 @@
+# UI overhaul part 6: Snapshots view.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Snapshots/SnapshotsWindow.swift corner-radius
+OSMates/Snapshots/SnapshotsWindow.swift corner-radius
+OSMates/Snapshots/SnapshotsWindow.swift corner-radius
+OSMates/Snapshots/SnapshotsWindow.swift fixed-width
+OSMates/Snapshots/SnapshotsWindow.swift fixed-width
+OSMates/Snapshots/SnapshotsWindow.swift rounded-rectangle
+OSMates/Snapshots/SnapshotsWindow.swift rounded-rectangle
+OSMates/Snapshots/SnapshotsWindow.swift rounded-rectangle
+OSMates/Snapshots/TakeSnapshotSheet.swift fixed-width
+OSMates/Snapshots/TakeSnapshotSheet.swift red

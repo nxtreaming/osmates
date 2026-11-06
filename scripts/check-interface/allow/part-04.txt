@@ -1,0 +1,13 @@
+# UI overhaul part 4: Library window shell.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Library/LibraryView.swift concentric-rectangle
+OSMates/Library/MachineRow.swift capsule
+OSMates/Library/MachineRow.swift fixed-width
+OSMates/Library/MachineRow.swift middle-dot
+OSMates/Library/RemoteMacsSection.swift middle-dot
+OSMates/Library/ThumbnailView.swift corner-radius
+OSMates/Library/ThumbnailView.swift corner-radius
+OSMates/Library/ThumbnailView.swift fixed-font
+OSMates/Library/ThumbnailView.swift rounded-rectangle
+OSMates/Library/ThumbnailView.swift rounded-rectangle

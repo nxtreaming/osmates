@@ -1,0 +1,14 @@
+# UI overhaul part 13: Settings: Agents (apps) and Remote.
+# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
+# when it lands.
+OSMates/Agents/ConnectSheet.swift corner-radius
+OSMates/Agents/ConnectSheet.swift fixed-width
+OSMates/Remote/ConnectToMacSheet.swift fixed-width
+OSMates/Remote/PairingSheet.swift fixed-width
+OSMates/Remote/PairingSheet.swift red
+OSMates/Remote/PairingSheet.swift red
+OSMates/Settings/RemoteSettingsView.swift fixed-width
+OSMates/Settings/RemoteSettingsView.swift middle-dot
+OSMates/Settings/RemoteSettingsView.swift middle-dot
+OSMates/Settings/RemoteSettingsView.swift red
+OSMates/Settings/RemoteSettingsView.swift status-word
