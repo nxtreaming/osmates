@@ -14,10 +14,16 @@
     sign-in that is not verified fails its step or cycle; the suite's `stops` checks a refused password;
   - point 8 of [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): the agent's library gains
     `logon_wire`, the login screen helper's request and answer, which `agent_helper_wire` reads in every frame.
+  Point 2 is amended on 2026-11-06 for roadmap FX-140: the helper serves a second request, `keyboard`, the layout
+  `keyboard/layout` answers while nobody is signed in
+  ([ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)
+  point 8), read as the session helper reads a desktop's, with nothing loaded; one read of either kind runs at a time,
+  and it answers within 5 seconds of its request.
 - Date: 2026-11-01; implemented 2026-11-03.
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `classifies_the_login_screens_focus`,
   `login_focus_takes_waits_of_at_most_ten_seconds`, `login_focus_is_unavailable_outside_windows`,
-  `one_login_focus_at_a_time`, `each_helper_serves_its_own_requests`, `the_helper_takes_the_focus_alone`,
+  `one_login_focus_at_a_time`, `each_helper_serves_its_own_requests`,
+  `the_helper_takes_the_focus_and_the_keyboard_alone`,
   `the_login_screens_answer_is_checked`, `the_login_seed_reaches_the_helpers_request_and_the_agents_answer`,
   `replays_every_corpus`, `every_method_refuses_unknown_fields`), a coverage-guided campaign of 300 seconds a target
   (`make fuzz FUZZ_TARGETS=agent_helper_wire,agent_frame FUZZ_SECONDS=300`, 2026-11-04) with no finding:

@@ -315,7 +315,15 @@ public final class GuestAgentClient: GuestAgent {
     // or a control character is dropped, and a layout not of 8 hex digits, or without a plain Space, is refused
     // (ADR-0115).
     public func keyboardLayout() async throws -> GuestKeyboardLayout {
-        let reply: KeyboardLayoutReply = try await channel.call("keyboard/layout", Empty())
+        let reply: KeyboardLayoutReply
+        do {
+            reply = try await channel.call("keyboard/layout", Empty())
+        } catch {
+            // Why no layout came, which a refusal to type leaves out: the agent's answer goes to the log (ADR-0102).
+            Self.logger.notice(
+                "keyboard/layout failed: \(GuestText.escaped(String(describing: error)), privacy: .public)")
+            throw error
+        }
         guard reply.keys.count <= GuestKeyboardLayout.maximumEntries else {
             throw channel.violation("The agent named \(reply.keys.count) keys of a keyboard layout.")
         }

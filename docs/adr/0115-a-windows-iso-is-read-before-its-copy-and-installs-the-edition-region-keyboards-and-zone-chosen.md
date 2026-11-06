@@ -38,6 +38,11 @@
   type on their own layout too (point 8).
   Amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): the reader child starts
   through the runner `ImageChild` with posix_spawn, as the import's child does.
+  Point 8 is amended on 2026-11-06 for roadmap FX-140: at the sign-in screen `keyboard/layout` is read by the login
+  screen's helper of [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)
+  on the Winlogon desktop, where LogonUI's layouts are loaded: LogonUI's foreground layout, or LocalSystem's default
+  input language there, answered as `system`. The service in session 0 has layouts of its own, and a machine
+  installed with only the French keyboard refused to type its sign-in in group run 11.
 - Date: 2026-10-31
 - Evidence: `UDFVolumeTests`, `WindowsImageFileTests`, `WindowsEditionTests`, `WindowsSetupTests`,
   `WindowsKeyboardsTests`, `WindowsLocalesTests`, `WindowsTimeZonesTests`, `GuestKeyboardLayoutTests`,
