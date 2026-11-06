@@ -26,12 +26,20 @@ import Testing
     let trail: AuditTrail
     let recorder: SessionRecorder
     let quickLook = URL(filePath: "/tmp/com.osmates.OSMates/Recording Screens", directoryHint: .isDirectory)
+    // Each read moves it a millisecond, so a step comes milliseconds before the recording it opens.
+    let time = Locked(Date.now)
 
     init() {
+        let now: @Sendable () -> Date = { [time] in
+            time.withLock { date in
+                date += 0.001
+                return date
+            }
+        }
         trail = AuditTrail(
             store: auditStore, heads: FakeAuditHeads(),
-            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"))
-        recorder = SessionRecorder(store: store, source: source, audit: trail)
+            identity: AuditTrail.Identity(build: "b", version: "1", processIdentifier: 1, account: "dat"), now: now)
+        recorder = SessionRecorder(store: store, source: source, audit: trail, now: now)
         source.add(Self.machine)
     }
 
@@ -318,12 +326,13 @@ import Testing
     // A display's video from a second before the session to a minute after it, where the app finds it.
     func video(_ data: Data, sha256: String? = nil, ends: Bool = true) throws -> Date {
         let id = try id
-        let line = RecordingIndexLine.video(at: try opened(id), file: "video-1.mp4")
+        let start = try opened(id)
+        let line = RecordingIndexLine.video(at: start, file: "video-1.mp4")
         var index = try #require(store.data(RecordingFiles.index, of: id))
         index += try line.line
         if ends {
             index += try RecordingIndexLine.videoEnd(
-                at: Date.now.addingTimeInterval(60), file: "video-1.mp4", end: .closed, summary: nil,
+                at: start.addingTimeInterval(61), file: "video-1.mp4", end: .closed, summary: nil,
                 bytes: UInt64(data.count), sha256: sha256 ?? AuditDigest.sha256Hex(data)
             ).line
         }

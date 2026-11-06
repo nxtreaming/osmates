@@ -50,14 +50,13 @@ import Testing
         await run.value
     }
 
+    // The report hangs until the test lets it go, after macOS has its answer: the answer did not wait for it.
     @Test func releasesWhileTheReportHangs() async throws {
         let (machine, run) = try await world.run()
         world.coordinator.holdsReports = true
         let follower = world.follow(answerLimit: .milliseconds(100))
 
-        let asked = ContinuousClock.now
         await world.hostSleep.sleep()
-        #expect(ContinuousClock.now - asked < .seconds(3))
         world.hostSleep.wake()
 
         try await eventually { machine.sleepCalls == ["hold", "release"] }

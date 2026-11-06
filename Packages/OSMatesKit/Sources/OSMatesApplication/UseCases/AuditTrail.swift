@@ -25,6 +25,8 @@ public actor AuditTrail: AuditRecorder {
         public var agentWait: Duration
         // How long after a failed open a record tries again.
         public var reopen: Duration
+        // The clock an agent's call waits for the trail on, which tests replace.
+        var agentWaitClock: any Clock<Duration> = ContinuousClock()
 
         public init(
             lockRetry: Duration = .milliseconds(500), agentWait: Duration = .seconds(5), reopen: Duration = .seconds(5)
@@ -304,7 +306,7 @@ public actor AuditTrail: AuditRecorder {
             return AuditTicket(ticket.rawValue, seq: tickets[ticket.rawValue]?.seq)
         }
         do {
-            try await waitUntilOpen()
+            try await waitUntilOpen(on: timing.agentWaitClock)
             try write(pending)
         } catch {
             tickets[ticket.rawValue] = nil
@@ -316,18 +318,18 @@ public actor AuditTrail: AuditRecorder {
         return AuditTicket(ticket.rawValue, seq: tickets[ticket.rawValue]?.seq)
     }
 
-    private func waitUntilOpen() async throws {
+    private func waitUntilOpen(on clock: some Clock<Duration>) async throws {
         ensureOpening()
-        let deadline = ContinuousClock.now + timing.agentWait
+        let deadline = clock.now.advanced(by: timing.agentWait)
         while phase != .open {
             if case .failed(let reason) = phase {
                 throw ServiceError.auditUnavailable(reason)
             }
             guard phase != .shut else { throw ServiceError.auditUnavailable("osmatesd is exiting") }
-            guard ContinuousClock.now < deadline else {
+            guard clock.now < deadline else {
                 throw ServiceError.auditUnavailable("the trail did not open within \(timing.agentWait)")
             }
-            try await Task.sleep(for: .milliseconds(20))
+            try await clock.sleep(for: .milliseconds(20))
         }
     }
 

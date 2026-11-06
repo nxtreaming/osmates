@@ -30,7 +30,8 @@ import Testing
         stopTimeout: Duration = .seconds(65), turnOffWait: Duration = .seconds(10),
         recordRetention: Duration = .seconds(3600),
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
-        suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180)
+        suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
+        signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500)
     ) -> VirtualMachineSupervisor {
         VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
@@ -38,7 +39,7 @@ import Testing
             processIdentifier: 100, version: "1.0",
             timing: VirtualMachineSupervisor.Timing(
                 setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
-                signInVerification: .seconds(1),
+                signInVerification: signInVerification,
                 rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
                 installTimeout: installTimeout, setUpTimeout: setUpTimeout,
                 desktopSetUpTimeout: desktopSetUpTimeout, workerExit: workerExit,
@@ -46,7 +47,7 @@ import Testing
                 forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
                 sshAddressWait: sshAddressWait,
                 sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                recordRetention: recordRetention, signInFocus: .milliseconds(500),
+                recordRetention: recordRetention, signInFocus: signInFocus,
                 signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay),
             suspensions: suspensions)
     }
@@ -1315,14 +1316,16 @@ extension VirtualMachineSupervisorTests {
 
     // Control lifts the curtain, and one sent to the black screen is lost, so each round presses it again.
     @Test func pressesControlUntilThePasswordBoxHasTheKeyboard() async throws {
-        let supervisor = makeSupervisor()
+        // Bounds past the suite's limit, so the password box ends the rounds and the sign-in ends the check.
+        let supervisor = makeSupervisor(signInVerification: .seconds(3600), signInFocus: .seconds(3600))
         let machine = try await windowsMachine(supervisor)
         try await run(machine, in: supervisor, worker: 11)
         control.guest.session = GuestSessionState(isGraphical: true, showsLoginScreen: true)
         control.guest.setLoginFocus([.nothing, .nothing, .passwordBox])
         let before = control.performed.count
         let signingIn = Task {
-            for _ in 0..<300 where !control.performed.contains(.type("secret")) {
+            let deadline = ContinuousClock.now + .seconds(30)
+            while !control.performed.contains(.type("secret")), ContinuousClock.now < deadline {
                 try? await Task.sleep(for: .milliseconds(10))
             }
             control.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: false)

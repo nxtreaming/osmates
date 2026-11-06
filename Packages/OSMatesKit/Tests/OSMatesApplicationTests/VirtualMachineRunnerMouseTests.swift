@@ -9,8 +9,11 @@ import Testing
 extension VirtualMachineRunnerDisplayTests {
     static let point = DisplayPoint(x: 10, y: 10)
 
-    // What waits while a paste holds the input turn, then what the machine got once it let go.
-    func waitingThenSent(_ inputs: [WindowInput]) async throws -> (waiting: [WindowInput], sent: [WindowInput]) {
+    // What waits while a paste holds the input turn, once `arrived` says the last input reached it, then what the
+    // machine got once it let go.
+    func waitingThenSent(_ inputs: [WindowInput], arrived: ([WindowInput]) -> Bool) async throws
+        -> (waiting: [WindowInput], sent: [WindowInput])
+    {
         let (runner, coordinator, run) = try await running()
         try await settled(coordinator)
         let machine = try machine
@@ -18,15 +21,16 @@ extension VirtualMachineRunnerDisplayTests {
         for input in inputs {
             machine.windowInput(input)
         }
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { arrived(await runner.windowInputs) }
         let waiting = await runner.windowInputs
         release.finish()
         await paste.value
-        try await eventually { await runner.windowInputs.isEmpty }
-        try await Task.sleep(for: .milliseconds(20))
-        let sent = machine.performedWindowPointers.map(WindowInput.pointer) + machine.performed.map(WindowInput.action)
+        let sent = {
+            machine.performedWindowPointers.map(WindowInput.pointer) + machine.performed.map(WindowInput.action)
+        }
+        try await eventually { await runner.windowInputs.isEmpty && sent().count == waiting.count }
         await stop(run)
-        return (waiting, sent)
+        return (waiting, sent())
     }
 
     @Test func mouseReportsWithTheSameButtonsMerge() async throws {
@@ -35,9 +39,10 @@ extension VirtualMachineRunnerDisplayTests {
             MouseReport(deltaX: -2, wheelX: 0.5),
         ]
 
-        let (waiting, sent) = try await waitingThenSent(reports.map { .pointer(.mouse($0)) })
-
         let merged = WindowInput.pointer(.mouse(MouseReport(deltaX: 5, deltaY: 1, wheelX: 0.5, wheelY: 1.0 / 120)))
+
+        let (waiting, sent) = try await waitingThenSent(reports.map { .pointer(.mouse($0)) }) { $0 == [merged] }
+
         #expect(waiting == [merged] && sent == [merged])
     }
 
@@ -47,12 +52,19 @@ extension VirtualMachineRunnerDisplayTests {
             MouseReport(buttons: []),
         ]
 
-        let (waiting, _) = try await waitingThenSent(reports.map { .pointer(.mouse($0)) })
-
         let expected = [
             MouseReport(deltaX: 3), MouseReport(deltaX: 3, buttons: [.left]), MouseReport(buttons: []),
         ].map { WindowInput.pointer(.mouse($0)) }
+
+        let (waiting, _) = try await waitingThenSent(reports.map { .pointer(.mouse($0)) }) { $0 == expected }
+
         #expect(waiting == expected)
+    }
+
+    // One scroll waiting, by how much.
+    static func scrolled(_ waiting: [WindowInput]) -> Double? {
+        guard case .action(.scroll(_, _, let deltaY, _)) = waiting.first, waiting.count == 1 else { return nil }
+        return deltaY
     }
 
     @Test func scrollPartsSumWhileTheTurnIsBusy() async throws {
@@ -60,9 +72,11 @@ extension VirtualMachineRunnerDisplayTests {
             WindowInput.action(.scroll(at: Self.point, deltaX: 0, deltaY: 1.0 / 120, modifiers: []))
         }
 
-        let (waiting, sent) = try await waitingThenSent(parts)
+        let (waiting, sent) = try await waitingThenSent(parts) { waiting in
+            Self.scrolled(waiting).map { abs($0 - 3.0 / 120) < 1e-12 } ?? false
+        }
 
-        guard case .action(.scroll(_, _, let deltaY, _)) = waiting.first, waiting.count == 1, sent.count == 1 else {
+        guard let deltaY = Self.scrolled(waiting), sent.count == 1 else {
             Issue.record("\(waiting)")
             return
         }
@@ -75,11 +89,14 @@ extension VirtualMachineRunnerDisplayTests {
             .zoom(at: Self.point, notches: 0, ends: true), .zoom(at: Self.point, notches: 1, ends: false),
         ]
 
-        let (waiting, _) = try await waitingThenSent(steps.map(WindowInput.pointer))
-
         let expected: [WindowPointer] = [
             .zoom(at: Self.point, notches: -2, ends: true), .zoom(at: Self.point, notches: 1, ends: false),
         ]
+
+        let (waiting, _) = try await waitingThenSent(steps.map(WindowInput.pointer)) {
+            $0 == expected.map(WindowInput.pointer)
+        }
+
         #expect(waiting == expected.map(WindowInput.pointer), "a pinch's end starts the next one")
     }
 

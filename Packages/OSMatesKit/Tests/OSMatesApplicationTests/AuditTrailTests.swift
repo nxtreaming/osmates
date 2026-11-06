@@ -1,8 +1,9 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 // osmatesd's one writer of the trail: files, chain, retention, records that wait and those it could not write, and its
 // heads (ADR-0098 points 5 to 9).
@@ -263,18 +264,23 @@ import Testing
 
     @Test func waitsUpTo5SecondsForTheTrailBeforeRefusingAnAgent() async throws {
         store.holdElsewhere(true)
-        let trail = trail(
-            timing: AuditTrail.Timing(lockRetry: .milliseconds(20), agentWait: .milliseconds(300)))
-        let started = ContinuousClock.now
-        await #expect(throws: ServiceError.self) {
-            try await trail.begin(call(), by: Self.agent, tool: nil)
-        }
-        #expect(ContinuousClock.now - started >= .milliseconds(300))
+        let waitClock = ManualClock()
+        var timing = AuditTrail.Timing(lockRetry: .milliseconds(20), agentWait: .milliseconds(300))
+        timing.agentWaitClock = waitClock
+        let trail = trail(timing: timing)
+        let refused = Task { try await trail.begin(call(), by: Self.agent, tool: nil) }
+        try await eventually { waitClock.sleepers == 1 }
+        waitClock.advance(by: .milliseconds(280))
+        try await eventually { waitClock.sleepers == 1 }
+        waitClock.advance(by: .milliseconds(20))
+        await #expect(throws: ServiceError.self) { try await refused.value }
         #expect(store.records.isEmpty)
 
         let waiting = Task { try await trail.begin(call(), by: Self.agent, tool: nil) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await eventually { waitClock.sleepers == 1 }
         store.holdElsewhere(false)
+        try await eventually { await trail.snapshot().file != nil }
+        waitClock.advance(by: .milliseconds(20))
         #expect(try await waiting.value != nil)
         #expect(store.records.map(\.type) == [.file, .call])
     }

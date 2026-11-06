@@ -782,11 +782,11 @@ import Testing
         await run.value
     }
 
+    // The guest's grace to shut down outlasts the suite's limit, so only the pause ends the stop.
     @Test func stopsAtOnceWhenTheMachinePausesWhileShuttingDown() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine { $0.isReachable = false }
         machine.ignoreStopRequests()
-        let started = ContinuousClock.now
-        let shutDown = Task { await runner.shutDown() }
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(3600)) }
         try await eventually { machine.stopRequests == 1 }
 
         machine.emit(.resumed)
@@ -794,7 +794,6 @@ import Testing
         await shutDown.value
         await run.value
 
-        #expect(ContinuousClock.now - started < .seconds(5), "without the 30 seconds a guest gets to shut down")
         let states = coordinator.reportedStates
         let afterStop = states.drop { $0 != .stopping }
         #expect(
