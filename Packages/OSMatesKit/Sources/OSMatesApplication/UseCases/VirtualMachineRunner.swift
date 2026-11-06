@@ -94,6 +94,8 @@ public actor VirtualMachineRunner {
         // How long an insert waits for its image to open, and an eject the guest holds for the guest (ADR-0152).
         public var discOpen: Duration
         public var discGuestWait: Duration
+        // The clock WinFsp's tries count the guest's time on, which tests move.
+        var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),

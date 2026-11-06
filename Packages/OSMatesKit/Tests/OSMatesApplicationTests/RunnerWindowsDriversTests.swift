@@ -45,6 +45,7 @@ import Testing
         _ spec: VirtualMachineSpec? = nil, codes: [String: Int32] = [:], output: String = "",
         retryFor: Duration = .milliseconds(150), driverDisplayWait: Duration = .milliseconds(200),
         driverPassLimit: Duration = .seconds(15 * 60), carriesFiles: Bool = true,
+        guestTime: Locked<SuspendingClock.Instant>? = nil,
         prepare: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (
         runner: VirtualMachineRunner, machine: FakeMachine, coordinator: FakeWorkerCoordinator,
@@ -58,14 +59,17 @@ import Testing
             prepare(guest)
         }
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
+        var timing = VirtualMachineRunner.Timing(
+            guestAgentWait: .seconds(5), heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
+            agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), pasteWait: .milliseconds(100),
+            driverPassLimit: driverPassLimit, driverDisplayWait: driverDisplayWait,
+            installerRetryEvery: .milliseconds(20), installerRetryFor: retryFor, gpuDrawsAfterLogin: .seconds(30))
+        if let guestTime {
+            timing.installerClock = { guestTime.value }
+        }
         let runner = VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: FakeHostNetwork(),
-            retryDelays: [.milliseconds(1)],
-            timing: VirtualMachineRunner.Timing(
-                guestAgentWait: .seconds(5), heartbeatInterval: .milliseconds(20), heartbeatTimeout: .milliseconds(200),
-                agentLostAfter: .seconds(10), unresponsiveAfter: .seconds(20), pasteWait: .milliseconds(100),
-                driverPassLimit: driverPassLimit, driverDisplayWait: driverDisplayWait,
-                installerRetryEvery: .milliseconds(20), installerRetryFor: retryFor, gpuDrawsAfterLogin: .seconds(30)),
+            retryDelays: [.milliseconds(1)], timing: timing,
             guestAgents: .success(FakeGuestAgent.packages), windowsDriverFiles: carriesFiles ? files : nil,
             driverSet: set)
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
@@ -187,15 +191,25 @@ import Testing
     }
 
     // 1618: another installation runs; tried again, then the pass ends with the service started again and the files
-    // gone.
+    // gone. Each try takes 50 ms of guest time on the test's clock, so three fit the 150 ms with 20 ms between.
     @Test func triesWinFspAgainWhileAnotherInstallationRuns() async throws {
-        let (_, machine, coordinator, run) = try await running(codes: ["msiexec.exe": 1618])
+        let guestTime = Locked(SuspendingClock.now)
+        let codes: [String: Int32] = ["msiexec.exe": 1618]
+        let exits = Self.exits(codes)
+        let (_, machine, coordinator, run) = try await running(codes: codes, guestTime: guestTime) {
+            $0.responder = { command in
+                if command.arguments.joined(separator: " ").contains("msiexec.exe") {
+                    guestTime.withLock { $0 += .milliseconds(50) }
+                }
+                return exits(command)
+            }
+        }
         try await ended(coordinator)
 
         let reason = try #require(Self.notInstalled(coordinator.events))
         #expect(reason.contains("another Windows installation ran"), "\(reason)")
         let starts = started(machine)
-        #expect(starts.filter { $0.contains("msiexec.exe /i") }.count >= 3, "\(starts)")
+        #expect(starts.filter { $0.contains("msiexec.exe /i") }.count == 3, "\(starts)")
         #expect(starts.last { $0 == Self.stopsService || $0 == Self.startsService } == Self.startsService)
         #expect(starts.contains { $0.contains("/c del /f /q") })
         #expect(Self.installed(coordinator.events) == nil)

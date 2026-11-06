@@ -44,6 +44,8 @@ final class DisplayStream {
         var retryEvery = DrawWatch.retryEvery
         var idleTimeout = Duration.seconds(60)
         var idleCheck = Duration.seconds(5)
+        // The clock the idle time and a video's captures are paced on, which tests move.
+        var useClock: @Sendable () -> ContinuousClock.Instant = { .now }
     }
 
     private let view: NSView
@@ -58,7 +60,7 @@ final class DisplayStream {
     // The start under way, which outlives its deadline; no other starts meanwhile.
     private var starting: Task<Void, Never>?
     private var capturing: Task<Void, Never>?
-    private var lastRequest = ContinuousClock.now
+    private var lastRequest: ContinuousClock.Instant
     // A recording's video keeps the stream, and takes captures of its own (ADR-0101 point 13).
     private var lastVideoLook: ContinuousClock.Instant?
     private var lastVideoCapture: ContinuousClock.Instant?
@@ -76,6 +78,7 @@ final class DisplayStream {
         frames = FrameCounter(width: width, height: height, epoch: epoch)
         self.sources = sources
         self.timing = timing
+        lastRequest = timing.useClock()
         watch = DrawWatch(
             machine: machine, readings: readings, drawnWithin: timing.drawnWithin, retryEvery: timing.retryEvery)
         frames.onStop { [weak self] stopped in
@@ -272,7 +275,7 @@ final class DisplayStream {
             if time >= deadline {
                 return (shown, false, undrawn())
             }
-            lastRequest = .now
+            lastRequest = timing.useClock()
             try? await Task.sleep(for: Self.pollInterval)
             if Task.isCancelled { return (shown, false, undrawn()) }
         }
@@ -300,14 +303,15 @@ final class DisplayStream {
     // at most every `videoCaptureInterval`, which counts only when its pixels changed (ADR-0101 point 13).
     func videoFrame(after last: FrameID?) async -> (image: CGImage, frame: FrameID)? {
         let now = ContinuousClock.now
-        lastVideoLook = now
+        let used = timing.useClock()
+        lastVideoLook = used
         startStream()
         let streamDraws = frames.streamDrawnAt.map { now - $0 < timing.captureInterval * 5 } ?? false
-        let due = lastVideoCapture.map { now - $0 >= timing.videoCaptureInterval } ?? true
+        let due = lastVideoCapture.map { used - $0 >= timing.videoCaptureInterval } ?? true
         if !streamDraws, capturing == nil, due, isDrawn(at: now) || watch.mayTry(at: now), let window = windowID,
             let (configuration, epoch) = configuration()
         {
-            lastVideoCapture = now
+            lastVideoCapture = used
             do {
                 try await capture(window: window, configuration: configuration, epoch: epoch)
             } catch {
@@ -322,7 +326,7 @@ final class DisplayStream {
 
     // Starts the stream while the window is on screen, and captures while the stream draws nothing.
     private func request() {
-        lastRequest = .now
+        lastRequest = timing.useClock()
         startStream()
         if capturing == nil {
             capturing = Task { [weak self] in await self?.captureWhileAsked() }
@@ -377,7 +381,7 @@ final class DisplayStream {
     // One capture at a time, each within its deadline, while the stream draws nothing and someone asks.
     private func captureWhileAsked() async {
         defer { capturing = nil }
-        while !Task.isCancelled, ContinuousClock.now - lastRequest < timing.idleTimeout {
+        while !Task.isCancelled, timing.useClock() - lastRequest < timing.idleTimeout {
             let now = ContinuousClock.now
             let streamDraws = frames.streamDrawnAt.map { now - $0 < timing.captureInterval * 5 } ?? false
             if !streamDraws, watch.mayTry(at: now), let window = windowID, let (configuration, epoch) = configuration()
@@ -402,7 +406,7 @@ final class DisplayStream {
         while !Task.isCancelled {
             try? await Task.sleep(for: timing.idleCheck)
             let lastUse = max(lastRequest, lastVideoLook ?? lastRequest)
-            if ContinuousClock.now - lastUse >= timing.idleTimeout {
+            if timing.useClock() - lastUse >= timing.idleTimeout {
                 capturing?.cancel()
                 stream?.stop()
                 stream = nil
