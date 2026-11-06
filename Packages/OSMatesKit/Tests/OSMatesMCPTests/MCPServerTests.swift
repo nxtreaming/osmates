@@ -3,10 +3,11 @@ import Foundation
 import ImageIO
 import OSMatesApplication
 import OSMatesDomain
-import OSMatesMCP
 import OSMatesTesting
 import Synchronization
 import Testing
+
+@testable import OSMatesMCP
 
 actor Client {
     private(set) var sent: [JSONValue] = []
@@ -66,7 +67,7 @@ struct Harness {
         instructions: String = "Test server.",
         openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
-        wrap: (any MCPToolbox) -> any MCPToolbox = { $0 }
+        holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 }
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -78,12 +79,13 @@ struct Harness {
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
                 forceQuitTimeout: .milliseconds(100)))
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
+        var toolbox = VirtualMachineToolbox(
+            service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, openFile: openFile,
+            openSource: openSource)
+        toolbox.holdClock = holdClock
         server = MCPServer(
-            toolbox: wrap(
-                VirtualMachineToolbox(
-                    service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile,
-                    openFile: openFile, openSource: openSource)),
-            name: "osmates", version: "1.0", instructions: instructions, send: { await client.send($0) })
+            toolbox: wrap(toolbox), name: "osmates", version: "1.0", instructions: instructions,
+            send: { await client.send($0) })
     }
 
     static let openFile: @Sendable (String) throws -> HandedFile = { path in

@@ -119,13 +119,17 @@ import Testing
     }
 
     @Test func endsAfter30MinutesWithoutARequest() async throws {
-        let sessions = sessions(DeviceMCPSessions.Limits(idle: .milliseconds(50)))
+        let time = Locked(ContinuousClock.now)
+        var limits = DeviceMCPSessions.Limits()
+        limits.idleClock = { time.value }
+        let sessions = sessions(limits)
         let lines = Lines()
         let attachment = try await sessions.open(Self.hello, device: Self.device, address: "a")
         await sessions.attach(attachment, peer: lines.peer)
+        time.withLock { $0 += limits.idle - .milliseconds(1) }
         await sessions.sweep()
         #expect(await sessions.count == 1)
-        try await Task.sleep(for: .milliseconds(80))
+        time.withLock { $0 += .milliseconds(1) }
         await sessions.sweep()
         #expect(await sessions.count == 0 && opener.ended == [attachment.session])
         #expect(lines.ended.withLock { $0.first??.code } == "remoteUnavailable")
@@ -285,7 +289,8 @@ import Testing
         }
         #expect(replied.compactMap { $0["id"] as? Int } == [2, 3])
         #expect(replied.last?["error"] != nil, "the held call was answered with why")
-        #expect(toolbox.endings == ["cancelled"])
+        // The drain cancels the held call without waiting for it to end.
+        try await eventually { toolbox.endings == ["cancelled"] }
 
         let next = sessions(toolbox: toolbox)
         await next.keep(open: [id], detached: handed, sequence: 1)

@@ -26,7 +26,8 @@ import Testing
             ]))
     }
 
-    func startMachine() async throws {
+    func startMachine(on harness: Harness? = nil) async throws {
+        let harness = harness ?? self.harness
         var spec = VirtualMachineSpec(
             name: "alpine", cpuCount: 1, memorySize: 512 << 20,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/Image"), commandLine: "")),
