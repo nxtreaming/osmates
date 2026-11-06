@@ -29,6 +29,10 @@
   text on a macOS machine is typed on the guest's layout through the Mac's copy of it. Point 4 is amended by the same
   ADR: on macOS, agents' and clients' letter and digit keys held with Command or Control go to the key that gives that
   letter on the guest's layout, and so does the paste shortcut.
+  Point 6 is amended on 2026-11-07 (roadmap FX-146): `hold_key` lets its keys go also when the cancel or a failure
+  lands during its key-down, which may have reached the guest, and the call reports the key-down's error. Evidence:
+  `VirtualMachineToolboxTests` (`aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo`,
+  `aHoldWhoseKeyDownFailsStillSendsItsRelease`).
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

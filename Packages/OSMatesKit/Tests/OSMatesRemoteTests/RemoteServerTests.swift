@@ -5,41 +5,24 @@ import OSMatesDomain
 import OSMatesMCP
 import OSMatesRemote
 import OSMatesTesting
+import Synchronization
 import Testing
 
 // The end-to-end test: the helper's server on an ephemeral port with a fake osmatesd (ADR-0150 points 4, 5 and 8).
 @Suite(.timeLimit(.minutes(1))) struct RemoteServerTests {
     let daemon = FakeRemoteSessionOpener()
 
-    // A port nothing holds now, which the server then binds.
-    static func freePort() throws -> Int {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(socket) }
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard bound == 0 else { throw POSIXError(.EADDRINUSE) }
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = getsockname(socket, $0, &length) }
-        }
-        return Int(UInt16(bigEndian: address.sin_port))
-    }
-
+    // The server binds a port of its own, which the endpoint's rules then name.
     func server(_ daemon: FakeRemoteSessionOpener? = nil) async throws -> (RemoteHTTPServer, URL, MCPEndpoint) {
-        let port = try Self.freePort()
-        let rules = MCPEndpointRules(path: "/mcp", hosts: ["127.0.0.1:\(port)"], origins: ["http://127.0.0.1:\(port)"])
+        let late = LateEndpoint()
+        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: 0, endpoint: late)
+        let address = "127.0.0.1:\(server.port)"
         let endpoint = MCPEndpoint(
-            rules: rules, opener: daemon ?? self.daemon,
+            rules: MCPEndpointRules(path: "/mcp", hosts: [address], origins: ["http://\(address)"]),
+            opener: daemon ?? self.daemon,
             makeServer: MCPEndpoint.sessionServer(version: "1.0", recognizer: FakeTextRecognizer()))
-        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: port, endpoint: endpoint)
-        return (server, try #require(URL(string: "http://127.0.0.1:\(server.port)/mcp")), endpoint)
+        late.answer(with: endpoint)
+        return (server, try #require(URL(string: "http://\(address)/mcp")), endpoint)
     }
 
     // The response's bytes as the server wrote them: a JSON body, or the last event's data.
@@ -238,12 +221,12 @@ import Testing
     }
 
     @Test func stalledRequestsHoldNoConnection() async throws {
-        let port = try Self.freePort()
         let endpoint = FakeRemoteEndpoint()
         let server = try await RemoteHTTPServer(
-            host: "127.0.0.1", port: port, endpoint: endpoint,
+            host: "127.0.0.1", port: 0, endpoint: endpoint,
             limits: RemoteHTTPServer.Limits(connections: 3, idle: .milliseconds(400), request: .milliseconds(300)))
         defer { Task { await server.close() } }
+        let port = server.port
         let head = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n"
         let stalled = try (0..<2).map { _ in try RawConnection(port: port) }
         for connection in stalled {
@@ -269,12 +252,11 @@ import Testing
 
     // Two requests sent at once on one connection are each read and answered in turn.
     @Test func pipelinedRequestsAreAnsweredInTurn() async throws {
-        let port = try Self.freePort()
         let endpoint = FakeRemoteEndpoint()
         let server = try await RemoteHTTPServer(
-            host: "127.0.0.1", port: port, endpoint: endpoint, limits: RemoteHTTPServer.Limits(idle: .milliseconds(400))
-        )
+            host: "127.0.0.1", port: 0, endpoint: endpoint, limits: RemoteHTTPServer.Limits(idle: .milliseconds(400)))
         defer { Task { await server.close() } }
+        let port = server.port
         let connection = try RawConnection(port: port)
         let request = { (body: String) in
             "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1\r\n\r\n\(body)"
@@ -287,15 +269,53 @@ import Testing
 
     // A head the endpoint refuses is answered before its body, which is never read, and the connection closes.
     @Test func aRefusedHeadIsAnsweredBeforeItsBody() async throws {
-        let port = try Self.freePort()
         let endpoint = FakeRemoteEndpoint(refusing: true)
-        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: port, endpoint: endpoint)
+        let server = try await RemoteHTTPServer(host: "127.0.0.1", port: 0, endpoint: endpoint)
         defer { Task { await server.close() } }
+        let port = server.port
         let connection = try RawConnection(port: port)
         try connection.send("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 1000000\r\n\r\n")
         let (text, closed) = connection.readUntilClosed()
         #expect(text.hasPrefix("HTTP/1.1 401") && closed)
         #expect(endpoint.requests == 0)
+    }
+}
+
+// The endpoint made once the server listens, as its rules name the port the server bound; a request before then is
+// refused as one without a token is.
+final class LateEndpoint: RemoteEndpoint {
+    private let endpoint = Mutex<(any RemoteEndpoint)?>(nil)
+
+    func answer(with endpoint: any RemoteEndpoint) {
+        self.endpoint.withLock { $0 = endpoint }
+    }
+
+    private var current: any RemoteEndpoint {
+        endpoint.withLock { $0 } ?? FakeRemoteEndpoint(refusing: true)
+    }
+
+    func screen(_ head: HTTPHead) -> HTTPAnswer? {
+        current.screen(head)
+    }
+
+    func respond(to head: HTTPHead, body: Data, peer: String) async -> HTTPReply {
+        await current.respond(to: head, body: body, peer: peer)
+    }
+
+    func keep(open: Set<RemoteSessionID>, detached: [RemoteDetachedSession], sequence: UInt64) async {
+        await current.keep(open: open, detached: detached, sequence: sequence)
+    }
+
+    func sweep() async {
+        await current.sweep()
+    }
+
+    func drain() async -> [RemoteDetachedSession] {
+        await current.drain()
+    }
+
+    func closeAll() async {
+        await current.closeAll()
     }
 }
 

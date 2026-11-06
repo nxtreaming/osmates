@@ -298,19 +298,24 @@ extension VirtualMachineToolbox {
         case .perform(let actions):
             try await service.perform(actions, on: machine.id, frame: frame)
         case .hold(let keys, let duration):
-            try await service.perform(keys.map(InputAction.keyDown), on: machine.id, frame: frame)
             var interruption: (any Error)?
             do {
+                try await service.perform(keys.map(InputAction.keyDown), on: machine.id, frame: frame)
                 try await holdClock.sleep(for: duration)
             } catch {
                 interruption = error
             }
-            // A cancelled call, as when its client goes away, still lets the keys go: the guest would hold them.
+            // A key-down that failed or was cancelled may still have reached the guest, which would hold the keys. The
+            // release runs apart from the call, which a cancel ends, as when its client goes away.
             let (service, id) = (service, machine.id)
-            try await Task {
+            let release = Task {
                 try await service.perform(keys.reversed().map(InputAction.keyUp), on: id, frame: frame)
-            }.value
-            if let interruption { throw interruption }
+            }
+            if let interruption {
+                _ = await release.result
+                throw interruption
+            }
+            try await release.value
         case .wait(let duration):
             try await Task.sleep(for: duration)
         case .atPointer(let action):
