@@ -41,16 +41,9 @@ final class InstallUITests: UITestCase {
     private func install(_ choice: String, file: String, password: String) throws -> String {
         let machine = UITestSupport.uniqueName(choice == "windows" ? "uiwin" : "uimac")
         made.append(machine)
-        app.typeKey("n", modifierFlags: .command)
-        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.\(choice)"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.click()
-        app.buttons["creator.continue"].click()
-        let name = app.textFields["creator.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.click()
-        name.typeKey("a", modifierFlags: .command)
-        name.typeText(machine)
+        CreatorUITestSupport.open(app)
+        CreatorUITestSupport.choose(choice, in: app)
+        CreatorUITestSupport.name(machine, in: app)
 
         let sheet = app.sheets.firstMatch
         UITestSupport.reveal(app.buttons["creator.chooseFile"], in: sheet)
@@ -61,14 +54,8 @@ final class InstallUITests: UITestCase {
         let info = app.descendants(matching: .any)["creator.fileInfo"]
         XCTAssertTrue(info.waitForExistence(timeout: 30))
         XCTAssertTrue(UITestSupport.text(of: info).contains("copied first"), UITestSupport.text(of: info))
-        for field in ["creator.password", "creator.confirmation"] {
-            UITestSupport.reveal(app.secureTextFields[field], in: sheet)
-            app.secureTextFields[field].click()
-            app.secureTextFields[field].typeText(password)
-        }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled })
-        app.buttons["creator.create"].click()
-        XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
+        CreatorUITestSupport.password(password, in: app)
+        CreatorUITestSupport.create(machine, in: app, timeout: 60)
         return machine
     }
 
@@ -104,16 +91,9 @@ final class InstallUITests: UITestCase {
         let file = URL(filePath: iso ?? "")
         let machine = UITestSupport.uniqueName("uidrop")
         made.append(machine)
-        app.typeKey("n", modifierFlags: .command)
-        let row = app.sheets.firstMatch.descendants(matching: .any)["creator.choice.windows"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.click()
-        app.buttons["creator.continue"].click()
-        let name = app.textFields["creator.name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.click()
-        name.typeKey("a", modifierFlags: .command)
-        name.typeText(machine)
+        CreatorUITestSupport.open(app)
+        CreatorUITestSupport.choose("windows", in: app)
+        CreatorUITestSupport.name(machine, in: app)
         XCTAssertTrue(app.links["creator.downloadWindows"].exists || app.buttons["creator.downloadWindows"].exists)
 
         let target = app.descendants(matching: .any)["creator.fileRow"].firstMatch
@@ -131,15 +111,10 @@ final class InstallUITests: UITestCase {
         XCTAssertTrue(edition.waitForExistence(timeout: 5))
         UITestSupport.reveal(edition, in: app.sheets.firstMatch)
         edition.click()
-        app.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Windows 11 Education")).firstMatch.click()
-        for field in ["creator.password", "creator.confirmation"] {
-            UITestSupport.reveal(app.secureTextFields[field], in: app.sheets.firstMatch)
-            app.secureTextFields[field].click()
-            app.secureTextFields[field].typeText("Osmates-UI-1")
-        }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.app.buttons["creator.create"].isEnabled })
-        app.buttons["creator.create"].click()
-        XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
+        edition.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "Windows 11 Education")).firstMatch
+            .click()
+        CreatorUITestSupport.password("Osmates-UI-1", in: app)
+        CreatorUITestSupport.create(machine, in: app, timeout: 60)
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started), [])
     }
 }

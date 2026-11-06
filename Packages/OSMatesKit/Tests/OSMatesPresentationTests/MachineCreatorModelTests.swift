@@ -475,14 +475,18 @@ extension MachineCreatorModelTests {
         #expect(!folder.offersDiskImage)
     }
 
+    // The app replaces the file the person chose only when osmatesd wrote the whole disc (A-D12).
     @Test func savesThePreparationDiscThroughOsmatesd() async throws {
         let model = try await makeModel()
         try choose(MachineTemplate.importID, in: model)
         let url = FileManager.default.temporaryDirectory.appending(path: "osmates-prep-\(UUID().uuidString).iso")
         FileManager.default.createFile(atPath: url.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: url) }
-        await model.savePreparationDisc(to: try FileHandle(forWritingTo: url))
-        #expect(model.failure == nil)
+        #expect(await model.savePreparationDisc(to: try FileHandle(forWritingTo: url)))
+        #expect(model.failure == nil && !model.isSavingDisc)
         #expect(try Data(contentsOf: url) == FakeMachineStore.agentDisc)
+
+        #expect(await model.savePreparationDisc(to: try FileHandle(forReadingFrom: url)) == false)
+        #expect(model.failure != nil && !model.isSavingDisc)
     }
 }

@@ -1,0 +1,373 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+
+// The creator's words for what its model gives as values (ADR-0047).
+public enum CreatorWords {
+    // No vendor's logo; an import is of any system until its survey (ADR-0136, ADR-0147).
+    static func symbol(_ choice: MachineCreatorModel.Choice) -> String {
+        if choice.isImport { return "rectangle.on.rectangle" }
+        if choice.template.isDesktop { return "macwindow" }
+        return switch choice.template.system {
+        case .linux: "terminal"
+        case .macOS: "desktopcomputer"
+        case .windows: "display"
+        }
+    }
+
+    // An ellipsis where a panel follows.
+    static func title(of choice: MachineCreatorModel.Choice) -> String {
+        switch (choice.template.source, choice.takesFile) {
+        case (.restoreImage, false): String(localized: "macOS from Apple", bundle: .module)
+        case (.restoreImage, true): String(localized: "macOS from an IPSW File…", bundle: .module)
+        case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File…", bundle: .module)
+        case (.cloudImage, _): choice.template.title
+        case (.diskImage, _): String(localized: "Linux from a Disk Image…", bundle: .module)
+        case (.otherApp, _): String(localized: "From Another App…", bundle: .module)
+        }
+    }
+
+    static func formTitle(of choice: MachineCreatorModel.Choice) -> String {
+        switch (choice.template.source, choice.takesFile) {
+        case (.restoreImage, false): String(localized: "macOS from Apple", bundle: .module)
+        case (.restoreImage, true): String(localized: "macOS from an IPSW File", bundle: .module)
+        case (.installationMedia, _): String(localized: "\(choice.template.title) from an ISO File", bundle: .module)
+        case (.cloudImage, _): choice.template.title
+        case (.diskImage, _): String(localized: "Linux from a Disk Image", bundle: .module)
+        case (.otherApp, _): String(localized: "From Another App", bundle: .module)
+        }
+    }
+
+    static func detail(of choice: MachineCreatorModel.Choice, latest: RestoreImage?, latestFailed: Bool) -> String {
+        switch (choice.template.source, choice.takesFile) {
+        case (.cloudImage, _):
+            if let desktop = choice.template.desktop {
+                return String(
+                    localized: "\(desktop.title) desktop that signs in by itself, for agents and you", bundle: .module)
+            }
+            return String(localized: "Headless server, reached over SSH", bundle: .module)
+        case (.restoreImage, false):
+            if let latest {
+                return String(
+                    localized: "The newest macOS this Mac runs: \(latest.version) (\(latest.build))", bundle: .module)
+            }
+            return latestFailed
+                ? String(localized: "Apple did not answer", bundle: .module)
+                : String(localized: "Asking Apple for the newest macOS…", bundle: .module)
+        case (.restoreImage, true):
+            return String(localized: "A restore image you downloaded", bundle: .module)
+        case (.installationMedia, _):
+            return String(localized: "The ISO image of Windows 11 for Arm, from Microsoft", bundle: .module)
+        case (.diskImage, _):
+            return String(localized: "An arm64 cloud image in qcow2, RAW or ASIF", bundle: .module)
+        case (.otherApp, _):
+            return String(
+                localized: "A Windows, Linux or macOS machine another Mac app made, from its folder or a disk",
+                bundle: .module)
+        }
+    }
+
+    // A desktop's packages come from the distribution's mirror even when its image is cached (ADR-0136).
+    static func download(of choice: MachineCreatorModel.Choice, size: UInt64?) -> String? {
+        guard choice.template.source == .cloudImage else { return nil }
+        if let desktop = choice.template.desktop {
+            let total = (size ?? 0) + desktop.packagesDownload
+            return String(localized: "Downloads about \(Formats.fileSize(total))", bundle: .module)
+        }
+        guard let size else { return nil }
+        return size == 0
+            ? String(localized: "Downloaded", bundle: .module)
+            : String(localized: "Downloads \(Formats.fileSize(size))", bundle: .module)
+    }
+
+    static func problem(_ problem: MachineRequestProblem) -> String {
+        switch problem.reason {
+        case .nameNotALabel:
+            String(
+                localized: "Use lowercase letters, digits and hyphens, not at the start or the end.", bundle: .module)
+        case .nameTaken:
+            String(localized: "A machine or a creation has this name.", bundle: .module)
+        case .windowsNameTooLong(let maximum):
+            String(localized: "A Windows machine's name has at most \(maximum) characters.", bundle: .module)
+        case .windowsNameAllDigits:
+            String(localized: "A Windows machine's name needs a letter or a hyphen.", bundle: .module)
+        case .invalidUser:
+            String(
+                localized: "Start with a lowercase letter, then use lowercase letters, digits, - and _.",
+                bundle: .module)
+        case .rootUser:
+            String(localized: "The account cannot be root.", bundle: .module)
+        case .passwordRequired:
+            String(localized: "This system needs a password for its account.", bundle: .module)
+        case .passwordTooShort(let minimum):
+            String(localized: "Use at least \(minimum) characters.", bundle: .module)
+        case .passwordNotTypeable:
+            String(
+                localized: "Use letters, digits, spaces and US punctuation: OSMates types the password to sign in.",
+                bundle: .module)
+        case .passwordHasLineBreak:
+            String(localized: "Use a password without a line break.", bundle: .module)
+        case .passwordsDiffer:
+            String(localized: "The passwords differ.", bundle: .module)
+        case .tooFewCPUs(let minimum):
+            String(localized: "This system needs at least \(minimum) CPUs.", bundle: .module)
+        case .tooManyCPUs(let maximum):
+            String(localized: "This Mac gives a machine at most \(maximum) CPUs.", bundle: .module)
+        case .tooLittleMemory(let minimum):
+            String(localized: "This system needs at least \(Formats.size(minimum)) of memory.", bundle: .module)
+        case .tooMuchMemory(let maximum):
+            String(localized: "This Mac gives a machine at most \(Formats.size(maximum)) of memory.", bundle: .module)
+        case .memoryNotInMebibytes:
+            String(localized: "Use a whole number of MB.", bundle: .module)
+        case .diskTooSmall(let minimum):
+            String(localized: "This system needs a disk of at least \(Formats.size(minimum)).", bundle: .module)
+        case .diskTooLarge(let maximum):
+            String(localized: "A new machine's disk has at most \(Formats.size(maximum)).", bundle: .module)
+        case .diskNotInBlocks:
+            String(localized: "Use a whole number of 512-byte blocks.", bundle: .module)
+        case .display:
+            String(localized: "This system cannot show that display.", bundle: .module)
+        case .installationFileRequired:
+            String(localized: "Choose the installation file.", bundle: .module)
+        case .imageRequired:
+            String(localized: "Choose a disk image OSMates can read.", bundle: .module)
+        case .imageNotHTTPS:
+            String(localized: "Give an https URL.", bundle: .module)
+        case .imageURLHasCredentials:
+            String(localized: "Give a URL without a user name or password.", bundle: .module)
+        case .imageURLNotForTemplate:
+            String(localized: "A URL and a checksum are for a disk image's URL.", bundle: .module)
+        case .checksumRequired:
+            String(localized: "Give a checksum: a digest, or the URL of the vendor's checksum file.", bundle: .module)
+        case .checksumInvalid:
+            String(
+                localized:
+                    "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file.",
+                bundle: .module)
+        case .userDataTooLarge(let maximum):
+            String(localized: "Use user-data of at most \(Formats.fileSize(maximum)).", bundle: .module)
+        case .userDataNotText:
+            String(localized: "Use user-data that is UTF-8 text.", bundle: .module)
+        case .userDataUnknownType:
+            String(
+                localized:
+                    "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads.",
+                bundle: .module)
+        case .userDataCompression(let reason):
+            String(localized: "The gzip file cannot be read: \(reason).", bundle: .module)
+        case .userDataNotForSystem:
+            String(localized: "User-data is for Linux machines.", bundle: .module)
+        case .machineRequired:
+            String(localized: "Choose the machine's folder, or one of its disk files.", bundle: .module)
+        case .identityRequired:
+            String(
+                localized: "Paste the system UUID Prepare for OSMates printed, or give it a new identity.",
+                bundle: .module)
+        case .identityNotForTemplate:
+            String(localized: "Only a machine from another app takes an identity.", bundle: .module)
+        case .systemUUIDNotUsable:
+            String(localized: "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E.", bundle: .module)
+        case .identityNotForSystem:
+            String(
+                localized: "A system UUID is Windows'; this machine keeps its identity or takes a new one.",
+                bundle: .module)
+        case .otherDisksNotForTemplate:
+            String(localized: "Only a machine from another app brings other disks.", bundle: .module)
+        case .notForImport:
+            String(localized: "A machine from another app keeps its own system, account and disks.", bundle: .module)
+        case .unsuitableMedia(let reason):
+            reason.explanation(file: String(localized: "This file", bundle: .module), creation: nil).text.description
+        case .editionNotOnMedia(let available):
+            String(localized: "This ISO installs \(available.formatted(.list(type: .and))).", bundle: .module)
+        case .productKeyRequired:
+            String(localized: "Enter the product key you have for this edition.", bundle: .module)
+        case .productKeyMalformed:
+            String(localized: "Use five groups of five letters or digits, separated by hyphens.", bundle: .module)
+        case .productKeyForUpgrade:
+            String(
+                localized: "Enter a key for this edition in Settings > System > Activation once Windows runs.",
+                bundle: .module)
+        case .languageNotOnMedia(let available):
+            String(localized: "This ISO holds \(available.formatted(.list(type: .and))).", bundle: .module)
+        case .unknownRegion:
+            String(localized: "Windows has no such region format.", bundle: .module)
+        case .unknownKeyboard:
+            String(localized: "Windows has no such keyboard.", bundle: .module)
+        case .tooManyKeyboards(let maximum):
+            String(localized: "Choose at most \(maximum) keyboards.", bundle: .module)
+        case .unknownTimeZone:
+            String(localized: "Windows has no such time zone.", bundle: .module)
+        case .windowsChoicesNotForSystem:
+            String(localized: "These settings are for Windows machines.", bundle: .module)
+        case .unknownLanguage(let tag) where tag.isEmpty:
+            String(localized: "Choose at least one language.", bundle: .module)
+        case .unknownLanguage:
+            String(localized: "macOS has no such language.", bundle: .module)
+        case .tooManyLanguages(let maximum):
+            String(localized: "Choose at most \(maximum) languages.", bundle: .module)
+        case .unknownMacRegion:
+            String(localized: "macOS has no such region.", bundle: .module)
+        case .unknownMacTimeZone:
+            String(localized: "macOS has no such time zone.", bundle: .module)
+        case .unknownMacKeyboard(_, .notInstalled):
+            String(localized: "This Mac has no such keyboard layout of Apple's.", bundle: .module)
+        case .unknownMacKeyboard(_, .inputMethod):
+            String(
+                localized: "Choose a keyboard layout; add input methods in the machine's System Settings.",
+                bundle: .module)
+        case .unknownMacKeyboard(_, .otherVendor):
+            String(localized: "Choose one of Apple's keyboard layouts, which a new machine has.", bundle: .module)
+        case .keyboardsNeedLatin(let maximum):
+            String(
+                localized: "Choose at most \(maximum) layouts, or one that types Latin letters, as ABC joins them.",
+                bundle: .module)
+        case .oneDisplayLanguage:
+            String(localized: "Windows installs one display language.", bundle: .module)
+        case .localeNotForSystem:
+            String(localized: "These settings are for macOS and Windows machines.", bundle: .module)
+        case .localeNeedsSetUp:
+            String(localized: "An IPSW older than macOS 27 asks for these in Setup Assistant.", bundle: .module)
+        case .memoryLeavesTheMacLittle(let left):
+            String(
+                localized: "This leaves the Mac \(Formats.size(left)) while the machine runs; it may become slow.",
+                bundle: .module)
+        case .diskLargerThanFreeSpace(let available):
+            String(
+                localized: "The disk can grow past the \(Formats.fileSize(available)) free on the volume.",
+                bundle: .module)
+        case .diskSmallerThanImage(let size):
+            String(
+                localized: "The image's disk is \(Formats.size(size)), so the machine's disk takes that size.",
+                bundle: .module)
+        }
+    }
+
+    static func windowsMedia(_ media: WindowsMedia, size: UInt64) -> String {
+        let editions = WindowsEdition.choices(in: media).filter { !$0.isUpgrade }.map(\.name)
+        let languages = media.languages.map(language)
+        return String(
+            localized:
+                "Build \(media.version ?? ""), Arm64: \(editions.formatted(.list(type: .and))); \(languages.formatted(.list(type: .and))). \(Formats.fileSize(size)), copied first.",
+            bundle: .module)
+    }
+
+    // An IPSW's version and needs are known only once it is copied (ADR-0047 point 11).
+    static func copiedFirst(_ size: UInt64, restoreImage: Bool) -> String {
+        restoreImage
+            ? String(
+                localized:
+                    "\(Formats.fileSize(size)), copied first. OSMates checks that this Mac can run it before it installs.",
+                bundle: .module)
+            : String(localized: "\(Formats.fileSize(size)), copied first.", bundle: .module)
+    }
+
+    static func diskImage(_ info: DiskImageInfo) -> String {
+        let format =
+            switch info.format {
+            case .qcow2: "qcow2"
+            case .raw: "RAW"
+            case .asif: "ASIF"
+            case .xz: "xz"
+            }
+        guard let size = info.virtualSize else {
+            return String(localized: "\(format); OSMates checks that it starts once it is unpacked.", bundle: .module)
+        }
+        return info.bootLoader == nil
+            ? String(localized: "\(format), a \(Formats.size(size)) disk", bundle: .module)
+            : String(localized: "\(format), a \(Formats.size(size)) disk that starts arm64 UEFI", bundle: .module)
+    }
+
+    public static func language(_ tag: String) -> String {
+        Locale.current.localizedString(forIdentifier: tag) ?? tag
+    }
+
+    public static func region(_ tag: String) -> String {
+        guard let name = Locale.current.localizedString(forIdentifier: tag), name != tag else { return tag }
+        return "\(name) (\(tag))"
+    }
+
+    // A macOS machine takes its region as an ISO 3166 code.
+    static func regionName(_ code: String) -> String {
+        Locale.current.localizedString(forRegionCode: code) ?? code
+    }
+
+    static func byName(_ values: [String], _ name: (String) -> String) -> [String] {
+        values.map { (value: $0, name: name($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map(\.value)
+    }
+
+    // A zone under its area's header: "Ho Chi Minh" for Asia/Ho_Chi_Minh.
+    static func zone(_ zone: String, in area: String) -> String {
+        String(zone.dropFirst(area.count + 1)).replacing("_", with: " ").replacing("/", with: ", ")
+    }
+
+    // This Mac's items send nothing: osmatesd takes the Mac's values when the creation begins (ADR-0125).
+    static func thisMacsLanguages(_ tags: [String]) -> String {
+        guard !tags.isEmpty else { return String(localized: "This Mac's Languages", bundle: .module) }
+        return String(
+            localized: "This Mac's Languages (\(tags.map(language).formatted(.list(type: .and))))", bundle: .module)
+    }
+
+    static func thisMacsRegion(_ code: String?) -> String {
+        guard let code else { return String(localized: "This Mac's Region", bundle: .module) }
+        return String(localized: "This Mac's Region (\(regionName(code)))", bundle: .module)
+    }
+
+    static func thisMacsTimeZone(_ zone: String?) -> String {
+        guard let zone else { return String(localized: "This Mac's Time Zone", bundle: .module) }
+        return String(localized: "This Mac's Time Zone (\(zone))", bundle: .module)
+    }
+
+    static func thisMacsLayouts(_ layouts: [HostKeyboardLayout]) -> String {
+        guard !layouts.isEmpty else { return String(localized: "This Mac's Layouts", bundle: .module) }
+        return String(
+            localized: "This Mac's Layouts (\(layouts.map { $0.name ?? $0.id }.formatted(.list(type: .and))))",
+            bundle: .module)
+    }
+
+    public static func keyboards(_ keyboards: [WindowsKeyboard]) -> String {
+        keyboards.map(\.name).formatted(.list(type: .and))
+    }
+
+    static func edition(_ choice: WindowsEditionChoice) -> String {
+        if choice.isUpgrade {
+            return String(localized: "\(choice.name), from Pro", bundle: .module)
+        }
+        if choice.needsProductKey {
+            return String(localized: "\(choice.name), with your product key", bundle: .module)
+        }
+        return choice.name
+    }
+
+    static func regionReason(_ source: WindowsSetup.RegionSource?) -> String? {
+        switch source {
+        case .macLocale?: String(localized: "This Mac's region format.", bundle: .module)
+        case .macRegion?:
+            String(
+                localized:
+                    "Windows has no format for this Mac's language in its region, so it takes the region's own language.",
+                bundle: .module)
+        case .displayLanguage?:
+            String(
+                localized: "The display language's region, as this Mac's region has no format in Windows.",
+                bundle: .module)
+        case .chosen?, nil: nil
+        }
+    }
+
+    static func timeZoneReason(_ source: WindowsSetup.TimeZoneSource?) -> String? {
+        source == .unmapped
+            ? String(localized: "Windows has no time zone that matches this Mac's, so it takes UTC.", bundle: .module)
+            : nil
+    }
+
+    public static func display(_ display: DisplaySpec?) -> String {
+        guard let display else { return String(localized: "None (headless)", bundle: .module) }
+        let width = display.width.formatted(.number.grouping(.never))
+        let height = display.height.formatted(.number.grouping(.never))
+        return display.scale > 1
+            ? String(localized: "\(width) × \(height) at \(display.scale * 100)%", bundle: .module)
+            : String(localized: "\(width) × \(height)", bundle: .module)
+    }
+}

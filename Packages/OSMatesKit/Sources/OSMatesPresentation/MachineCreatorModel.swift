@@ -43,25 +43,66 @@ public final class MachineCreatorModel {
     }
 
     public struct Timing: Sendable {
-        // How long the form rests before the space it needs is asked again, and how long the image's URL rests before
-        // osmatesd looks for a checksum file beside it.
+        // How long the form rests before the space it needs is asked again.
         public var estimateDelay: Duration
-        public var checksumOfferDelay: Duration
 
-        public init(estimateDelay: Duration = .milliseconds(300), checksumOfferDelay: Duration = .milliseconds(500)) {
+        public init(estimateDelay: Duration = .milliseconds(300)) {
             self.estimateDelay = estimateDelay
-            self.checksumOfferDelay = checksumOfferDelay
         }
     }
 
-    // Where a Linux machine's disk image comes from (ADR-0090).
-    public enum ImageInput: String, Hashable, Sendable, CaseIterable {
-        case file, url
-    }
+    // One row a key and its options, however many files or comments carry it. A line reads as sshd(8) reads
+    // authorized_keys: a key, else options and then a key, its fields apart by spaces or tabs.
+    public struct PublicKey: Identifiable, Hashable, Sendable {
+        public var text: String
+        public var id: String
+        // What the key is restricted to, such as from= or no-pty; the same key with other options is another row.
+        public var options: String?
+        // The comment at the key's end, usually who and where it is for, else its type.
+        public var label: String
 
-    public struct ChosenUserData: Hashable, Sendable {
-        public var name: String
-        public var data: GuestUserData
+        public init?(_ line: String) {
+            let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.contains(where: \.isNewline) else { return nil }
+            var options: Substring?
+            var key = Self.key(text[...])
+            if key == nil, let end = Self.endOfOptions(text[...]) {
+                options = text[..<end]
+                key = Self.key(text[end...])
+            }
+            guard let key else { return nil }
+            self.text = text
+            self.options = options.map(String.init)
+            id = [options, key.type, key.blob].compactMap(\.self).joined(separator: " ")
+            label = String(key.comment ?? key.type)
+        }
+
+        private static func isBlank(_ character: Character) -> Bool {
+            character == " " || character == "\t"
+        }
+
+        private static func key(_ text: Substring) -> (type: Substring, blob: Substring, comment: Substring?)? {
+            let fields = text.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: isBlank)
+            guard fields.count >= 2, Data(base64Encoded: String(fields[1]))?.isEmpty == false else { return nil }
+            let comment = fields.count > 2 ? fields[2].drop(while: isBlank) : nil
+            return (fields[0], fields[1], comment.flatMap { $0.isEmpty ? nil : $0 })
+        }
+
+        // As sshd skips options: up to a space or tab outside double quotes, where \" is a quote.
+        private static func endOfOptions(_ text: Substring) -> Substring.Index? {
+            var quoted = false
+            var index = text.startIndex
+            while index < text.endIndex, quoted || !isBlank(text[index]) {
+                let next = text.index(after: index)
+                if text[index] == "\\", next < text.endIndex, text[next] == "\"" {
+                    index = next
+                } else if text[index] == "\"" {
+                    quoted.toggle()
+                }
+                index = text.index(after: index)
+            }
+            return quoted || index == text.endIndex ? nil : index
+        }
     }
 
     public let choices: [Choice]
@@ -82,9 +123,8 @@ public final class MachineCreatorModel {
     public var password = "" { didSet { refresh() } }
     public var passwordConfirmation = "" { didSet { refresh() } }
     public var enablesRemoteLogin = false
-    // The public keys a Linux account takes, and those in ~/.ssh to choose from.
-    public var authorizedKeys: [String] = []
-    public private(set) var availableKeys: [String] = []
+    public private(set) var keyChoices: [PublicKey] = []
+    public private(set) var chosenKeys: Set<PublicKey.ID> = []
 
     public private(set) var installationFile: HandedFile?
     public private(set) var fileInfo: InstallationFileInfo?
@@ -116,17 +156,9 @@ public final class MachineCreatorModel {
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
-    // A disk image: the file above or a URL with its checksum, what inspection found or why it refused the file, and
-    // the checksum file osmatesd found beside the URL.
-    public var imageInput = ImageInput.file { didSet { refresh() } }
-    public var imageURL = "" { didSet { urlChanged() } }
-    public var checksum = "" { didSet { refresh() } }
-    public private(set) var checksumOffer: URL?
+    // A disk image the unpacker refuses stays chosen with the reason (ADR-0090).
     public private(set) var imageInfo: DiskImageInfo?
     public private(set) var imageProblem: String?
-    // The person's cloud-init user-data for a Linux machine, or why the file chosen is not taken.
-    public private(set) var userData: ChosenUserData?
-    public private(set) var userDataProblem: MachineRequestProblem?
     public private(set) var estimate: StorageEstimate?
     // Why osmatesd could not measure the space, until a change or `measureAgain()` asks again.
     public private(set) var estimateFailure: (any Error)?
@@ -154,11 +186,13 @@ public final class MachineCreatorModel {
     private let jobs: any JobService
     private let hostLocaleSource: (any HostLocaleSource)?
     private let host: HostCapacity
-    private let takenNames: Set<String>
+    // The view gives them again as the library changes while the form is open.
+    public var takenNames: Set<String> { didSet { refreshProblems() } }
     private let defaultUser: String
     private let timing: Timing
     private var estimating: Task<Void, Never>?
-    private var offering: Task<Void, Never>?
+    // Create waits for an estimate of the form as it is.
+    private var measured: EstimateQuery?
     // Counts the files chosen, so that an older file's inspection that ends late changes nothing.
     private var inspections = 0
 
@@ -173,7 +207,7 @@ public final class MachineCreatorModel {
         self.host = host
         self.takenNames = takenNames
         self.defaultUser = defaultUser
-        self.availableKeys = availableKeys
+        keyChoices = Self.unique(availableKeys.compactMap(PublicKey.init))
         self.timing = timing
         choices = templates.flatMap { template -> [Choice] in
             switch template.source {
@@ -223,6 +257,7 @@ public final class MachineCreatorModel {
     }
 
     public func choose(_ choice: Choice) {
+        guard !isCreating else { return }
         self.choice = choice
         let template = choice.template
         // A check of an earlier file that ends later changes nothing.
@@ -238,16 +273,8 @@ public final class MachineCreatorModel {
         macRegion = nil
         macTimeZone = nil
         macKeyboard = nil
-        imageInput = .file
-        imageURL = ""
-        checksum = ""
-        checksumOffer = nil
         imageInfo = nil
         imageProblem = nil
-        if !template.takesUserData {
-            userData = nil
-            userDataProblem = nil
-        }
         estimate = nil
         estimateFailure = nil
         password = ""
@@ -258,20 +285,53 @@ public final class MachineCreatorModel {
         display = template.display
         user = defaultUser
         enablesRemoteLogin = false
-        authorizedKeys = template.system == .linux ? availableKeys : []
+        chosenKeys = template.system == .linux ? Set(keyChoices.map(\.id)) : []
         name = Self.suggestedName(for: template, avoiding: takenNames)
         step = .configure
         refresh()
     }
 
+    // A request in flight keeps the form: its job may still start (ADR-0047).
     public func back() {
+        guard !isCreating else { return }
         step = .chooseSystem
         estimating?.cancel()
-        offering?.cancel()
+    }
+
+    public var authorizedKeys: [String] {
+        keyChoices.filter { chosenKeys.contains($0.id) }.map(\.text)
+    }
+
+    public func choose(key: PublicKey.ID, _ isChosen: Bool) {
+        if isChosen {
+            chosenKeys.insert(key)
+        } else {
+            chosenKeys.remove(key)
+        }
+    }
+
+    @discardableResult
+    public func addKey(_ line: String) -> PublicKey? {
+        guard let key = PublicKey(line) else { return nil }
+        if !keyChoices.contains(where: { $0.id == key.id }) {
+            keyChoices.append(key)
+        }
+        chosenKeys.insert(key.id)
+        return key
+    }
+
+    private static func unique(_ keys: [PublicKey]) -> [PublicKey] {
+        var seen = Set<PublicKey.ID>()
+        return keys.filter { seen.insert($0.id).inserted }
     }
 
     public var takesDiskImage: Bool {
         template?.source == .diskImage
+    }
+
+    public var formFileKind: InstallationFileKind? {
+        if takesDiskImage { return .diskImage }
+        return choice?.takesFile == true && !isImport ? choice?.fileKind : nil
     }
 
     public var isImport: Bool {
@@ -323,12 +383,6 @@ public final class MachineCreatorModel {
         request.password = template.takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
-        if template.source == .diskImage, imageInput == .url {
-            request.installationFileName = nil
-            request.imageURL = enteredURL
-            request.checksum = try? ImageChecksum(parsing: checksum)
-        }
-        request.userData = template.takesUserData ? userData?.data : nil
         if template.system == .macOS {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
@@ -389,10 +443,17 @@ public final class MachineCreatorModel {
     // The folder or file the person chose, which osmatesd reads in its import child before anything is recorded. One
     // chosen while another is read replaces it; a refusal stays with its explanation.
     public func chooseImport(_ source: HandedSource, at location: URL?) async {
+        guard !isCreating else {
+            source.closeAll()
+            return
+        }
         if template?.source != .otherApp, let importChoice {
             choose(importChoice)
         }
         forgetImport()
+        // A password typed for another machine is not this one's.
+        password = ""
+        passwordConfirmation = ""
         inspections += 1
         let inspection = inspections
         importSource = source
@@ -452,14 +513,17 @@ public final class MachineCreatorModel {
         pastedUUID = ""
     }
 
-    // The OSMATES disc into a file the person chose in the save panel, which the app opened for writing.
-    public func savePreparationDisc(to file: FileHandle) async {
+    // The app replaces the file the person chose only when this succeeds.
+    @discardableResult
+    public func savePreparationDisc(to file: FileHandle) async -> Bool {
         isSavingDisc = true
         defer { isSavingDisc = false }
         do {
             try await service.writePreparationDisc(into: file)
+            return true
         } catch {
             failure = error
+            return false
         }
     }
 
@@ -578,11 +642,6 @@ public final class MachineCreatorModel {
         installedLayouts.sorted { ($0.name ?? $0.id).localizedStandardCompare($1.name ?? $1.id) == .orderedAscending }
     }
 
-    private var enteredURL: URL? {
-        let text = imageURL.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? nil : URL(string: text)
-    }
-
     public func problems(for field: MachineRequestProblem.Field) -> [MachineRequestProblem] {
         problems.filter { $0.field == field }
     }
@@ -598,7 +657,11 @@ public final class MachineCreatorModel {
         }
         return step == .configure && !hasErrors && !isCreating && !isInspecting
             && (choice?.takesFile != true || installationFile != nil)
-            && estimate?.isEnough == true
+            && estimate?.isEnough == true && isEstimateCurrent
+    }
+
+    public var isEstimateCurrent: Bool {
+        estimate != nil && measured != nil && measured == estimateQuery
     }
 
     private func refresh() {
@@ -614,22 +677,10 @@ public final class MachineCreatorModel {
         var found = request.problems(
             template: template, host: host, media: fileInfo?.windows, restoreImage: restoreImage,
             freeSpace: estimate?.available, takenNames: takenNames,
-            imageSize: imageInput == .file ? imageInfo?.virtualSize : nil,
+            imageSize: imageInfo?.virtualSize,
             keyboardLayouts: installedLayouts.isEmpty ? nil : installedLayouts)
-        if template.source == .diskImage, imageInput == .url {
-            if !imageURL.trimmingCharacters(in: .whitespaces).isEmpty, enteredURL == nil {
-                found.append(MachineRequestProblem(.image, .imageNotHTTPS))
-            }
-            if !checksum.trimmingCharacters(in: .whitespaces).isEmpty, request.checksum == nil {
-                found.removeAll { $0.reason == .checksumRequired(offered: nil) }
-                found.append(MachineRequestProblem(.image, .checksumInvalid))
-            }
-        }
-        if template.source == .diskImage, imageInput == .file, imageProblem != nil {
+        if template.source == .diskImage, imageProblem != nil {
             found.append(MachineRequestProblem(.image, .imageRequired))
-        }
-        if let userDataProblem, template.takesUserData {
-            found.append(userDataProblem)
         }
         // An IPSW's version is known once its creation has copied it, so its password stays optional here (ADR-0080).
         if choice?.takesFile == true, template.system == .macOS {
@@ -657,7 +708,7 @@ public final class MachineCreatorModel {
     // The file chosen in the open panel, which osmatesd checks through its descriptor. A file chosen while another is
     // checked replaces it. A disk image the unpacker refuses stays chosen with the reason (ADR-0090).
     public func chooseFile(_ file: HandedFile) async {
-        guard let template else { return }
+        guard let template, !isCreating else { return }
         let inspection = beginInspection(of: file)
         guard template.source == .diskImage else {
             accept(await reading(file, for: template.id), inspection: inspection)
@@ -719,8 +770,8 @@ public final class MachineCreatorModel {
     }
 
     // Another kind is refused under the row, which keeps its file and what was typed (ADR-0115, ADR-0122).
-    public func chooseDroppedFile(_ opened: OpenedFile) async {
-        guard step == .configure, choice?.takesFile == true, let kind = choice?.fileKind else { return }
+    public func chooseFile(_ opened: OpenedFile) async {
+        guard step == .configure, !isCreating, let kind = formFileKind else { return }
         switch opened.content {
         case .installationFile(let file, kind):
             await chooseFile(file)
@@ -798,58 +849,11 @@ public final class MachineCreatorModel {
         if case .unsuitable(let problem)? = info.windows { !problem.holdsWindows } else { false }
     }
 
-    // The checksum file osmatesd found beside the image's URL, once the URL rests.
-    public func useOfferedChecksum() {
-        guard let checksumOffer else { return }
-        checksum = checksumOffer.absoluteString
-    }
-
-    private func urlChanged() {
-        offering?.cancel()
-        checksumOffer = nil
-        refresh()
-        guard let url = enteredURL, (try? ImageURL.check(url)) != nil else { return }
-        offering = Task {
-            try? await Task.sleep(for: timing.checksumOfferDelay)
-            guard !Task.isCancelled else { return }
-            let offer = try? await service.offeredChecksum(for: url)
-            guard !Task.isCancelled, enteredURL == url else { return }
-            checksumOffer = offer
-        }
-    }
-
-    // A user-data file the person chose, checked as cloud-init reads it; gzip is decompressed here.
-    public func chooseUserData(_ data: Data, named name: String) {
-        do {
-            userData = ChosenUserData(name: name, data: try GuestUserData(data))
-            userDataProblem = nil
-        } catch {
-            userData = nil
-            userDataProblem = MachineRequestProblem(.userData, error)
-        }
-        refresh()
-    }
-
-    // A file larger than any user-data's gzip, refused before it is read.
-    public func refuseOversizedUserData() {
-        userData = nil
-        let maximum = UInt64(GuestUserData.maximumSize)
-        userDataProblem = MachineRequestProblem(.userData, .userDataTooLarge(maximum: maximum))
-        refresh()
-    }
-
-    public func removeUserData() {
-        userData = nil
-        userDataProblem = nil
-        refresh()
-    }
-
     // What the estimate is asked for: the form as it is now.
-    private struct EstimateQuery: Sendable {
+    private struct EstimateQuery: Equatable, Sendable {
         var template: String
         var diskSize: UInt64
         var file: InstallationFileInfo?
-        var imageURL: URL?
         var image: DiskImageInfo?
     }
 
@@ -857,15 +861,8 @@ public final class MachineCreatorModel {
         guard let template else { return nil }
         var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo)
         if template.source == .diskImage {
-            switch imageInput {
-            case .file:
-                query.image = imageInfo
-                query.file = installationFile.map {
-                    InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0)
-                }
-            case .url:
-                query.imageURL = request?.imageURL
-            }
+            query.image = imageInfo
+            query.file = installationFile.map { InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0) }
         }
         return query
     }
@@ -901,16 +898,17 @@ public final class MachineCreatorModel {
         let estimate: StorageEstimate
         do {
             estimate = try await service.storageEstimate(
-                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: query.imageURL,
-                image: query.image)
+                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: nil, image: query.image)
         } catch {
             guard !Task.isCancelled else { return }
             self.estimate = nil
+            measured = nil
             estimateFailure = error
             return
         }
         guard !Task.isCancelled else { return }
         estimateFailure = nil
+        measured = query
         let changedSpace = self.estimate?.available != estimate.available
         self.estimate = estimate
         if changedSpace {
@@ -932,8 +930,7 @@ public final class MachineCreatorModel {
                 passwordConfirmation = ""
                 return job
             }
-            let media = takesDiskImage && imageInput == .url ? nil : installationFile
-            let job = try await jobs.startJob(.createMachine(request), media: media.map(HandedSource.init))
+            let job = try await jobs.startJob(.createMachine(request), media: installationFile.map(HandedSource.init))
             password = ""
             passwordConfirmation = ""
             // The sheet closes: neither a second Create nor a waiting file reaches this form (ADR-0122).

@@ -12,6 +12,9 @@
         }
       }
     },
+    "%@ Windows sees the same PC, which its activation follows." : {
+
+    },
     "%@ cannot be written: %@. It continues by itself once it can. Force Stop is in the Machine menu." : {
       "localizations" : {
         "en" : {
@@ -22,10 +25,68 @@
         }
       }
     },
+    "%@ desktop that signs in by itself, for agents and you" : {
+
+    },
+    "%@ from an ISO File" : {
+
+    },
+    "%@ from an ISO File…" : {
+
+    },
     "%@ is paused" : {
 
     },
     "%@ is using it" : {
+
+    },
+    "%@ × %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ × %2$@"
+          }
+        }
+      }
+    },
+    "%@ × %@ at %lld%%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ × %2$@ at %3$lld%%"
+          }
+        }
+      }
+    },
+    "%@, a %@ disk" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, a %2$@ disk"
+          }
+        }
+      }
+    },
+    "%@, a %@ disk that starts arm64 UEFI" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, a %2$@ disk that starts arm64 UEFI"
+          }
+        }
+      }
+    },
+    "%@, copied first." : {
+
+    },
+    "%@, copied first. OSMates checks that this Mac can run it before it installs." : {
+
+    },
+    "%@, from Pro" : {
 
     },
     "%@, to the Mac, %@" : {
@@ -47,6 +108,12 @@
           }
         }
       }
+    },
+    "%@, with your product key" : {
+
+    },
+    "%@; OSMates checks that it starts once it is unpacked." : {
+
     },
     "%lld CPUs" : {
       "comment" : "A machine's processors, as VoiceOver reads them",
@@ -71,13 +138,70 @@
         }
       }
     },
+    "A URL and a checksum are for a disk image's URL." : {
+
+    },
+    "A Windows machine's name has at most %lld characters." : {
+
+    },
+    "A Windows machine's name needs a letter or a hyphen." : {
+
+    },
+    "A Windows or Linux machine is best prepared in its app first. Choose the machine to see its steps." : {
+
+    },
+    "A Windows, Linux or macOS machine another Mac app made, from its folder or a disk" : {
+
+    },
+    "A folder or disk file of another app's Windows, Linux or macOS machine" : {
+
+    },
+    "A machine from another app keeps its own system, account and disks." : {
+
+    },
+    "A machine or a creation has this name." : {
+
+    },
+    "A new machine's disk has at most %@." : {
+
+    },
+    "A restore image you downloaded" : {
+
+    },
+    "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
+
+    },
+    "Account" : {
+
+    },
+    "Add Key…" : {
+
+    },
+    "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
+
+    },
+    "An arm64 cloud image in qcow2, RAW or ASIF" : {
+
+    },
+    "An image without cloud-init needs a display to sign in." : {
+
+    },
     "Another snapshot of “%@” has this name." : {
+
+    },
+    "Apple did not answer" : {
 
     },
     "Ask the machine’s system to shut down" : {
 
     },
     "Asked" : {
+
+    },
+    "Asking Apple for the newest macOS…" : {
+
+    },
+    "Available" : {
 
     },
     "Basic Display" : {
@@ -87,6 +211,25 @@
 
     },
     "Both Ways" : {
+
+    },
+    "Bring Its Other Disks" : {
+
+    },
+    "Build %@, Arm64: %@; %@. %@, copied first." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Build %1$@, Arm64: %2$@; %3$@. %4$@, copied first."
+          }
+        }
+      }
+    },
+    "CPUs" : {
+
+    },
+    "Cancel" : {
 
     },
     "Cancel Start" : {
@@ -107,10 +250,55 @@
     "Changed" : {
 
     },
+    "Checking the file…" : {
+
+    },
+    "Checking the image…" : {
+
+    },
+    "Checking “%@”…" : {
+
+    },
+    "Choose a System" : {
+
+    },
+    "Choose a disk image OSMates can read." : {
+
+    },
+    "Choose a keyboard layout; add input methods in the machine's System Settings." : {
+
+    },
+    "Choose at least one language." : {
+
+    },
+    "Choose at most %lld keyboards." : {
+
+    },
+    "Choose at most %lld languages." : {
+
+    },
+    "Choose at most %lld layouts, or one that types Latin letters, as ABC joins them." : {
+
+    },
+    "Choose one of Apple's keyboard layouts, which a new machine has." : {
+
+    },
     "Choose the File and Resume…" : {
 
     },
+    "Choose the installation file." : {
+
+    },
+    "Choose the machine's folder, or one of its disk files." : {
+
+    },
+    "Choose…" : {
+
+    },
     "Compact Disk…" : {
+
+    },
+    "Continue" : {
 
     },
     "Continue where the machine was" : {
@@ -140,6 +328,12 @@
     "Copying to the machine %@" : {
 
     },
+    "Create" : {
+
+    },
+    "Creating" : {
+
+    },
     "Creation Stopped" : {
 
     },
@@ -155,7 +349,31 @@
     "Did Not Shut Down" : {
 
     },
+    "Disk" : {
+
+    },
+    "Disk Image" : {
+
+    },
+    "Display" : {
+
+    },
+    "Download from Microsoft" : {
+
+    },
+    "Downloaded" : {
+
+    },
     "Downloading" : {
+
+    },
+    "Downloads %@" : {
+
+    },
+    "Downloads about %@" : {
+
+    },
+    "Edition" : {
 
     },
     "Eject" : {
@@ -168,6 +386,12 @@
 
     },
     "End the agent’s session on this machine" : {
+
+    },
+    "Enter a key for this edition in Settings > System > Activation once Windows runs." : {
+
+    },
+    "Enter the product key you have for this edition." : {
 
     },
     "Export Disk…" : {
@@ -194,6 +418,12 @@
     "Force “%@” to stop?" : {
 
     },
+    "From Another App" : {
+
+    },
+    "From Another App…" : {
+
+    },
     "From the next start: muted, microphone off" : {
 
     },
@@ -212,6 +442,18 @@
     "GB" : {
 
     },
+    "Give a URL without a user name or password." : {
+
+    },
+    "Give a checksum: a digest, or the URL of the vendor's checksum file." : {
+
+    },
+    "Give an https URL." : {
+
+    },
+    "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file." : {
+
+    },
     "Give the machine back to the agent" : {
 
     },
@@ -221,16 +463,28 @@
     "Go on creating the machine" : {
 
     },
+    "Headless server, reached over SSH" : {
+
+    },
     "Held while an agent drives the machine" : {
 
     },
+    "Identity" : {
+
+    },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "Import" : {
 
     },
     "Include Memory" : {
 
     },
     "Insert Disc…" : {
+
+    },
+    "Installation File" : {
 
     },
     "Installing" : {
@@ -263,6 +517,9 @@
     "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
 
     },
+    "It gets a new MAC address: a network set up for the old one stays down." : {
+
+    },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
 
     },
@@ -270,6 +527,27 @@
 
     },
     "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "Keep Its Identifier" : {
+
+    },
+    "Keep Its Identity" : {
+
+    },
+    "Keep Its MAC Address" : {
+
+    },
+    "Keyboard" : {
+
+    },
+    "Known once converted" : {
+
+    },
+    "Language" : {
+
+    },
+    "Language & Region" : {
 
     },
     "Last Copy" : {
@@ -285,10 +563,25 @@
         }
       }
     },
+    "Linux" : {
+
+    },
+    "Linux from a Disk Image" : {
+
+    },
+    "Linux from a Disk Image…" : {
+
+    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
+    "Lowercase letters, digits and hyphens" : {
+
+    },
     "Mac to Machine" : {
+
+    },
+    "Machine" : {
 
     },
     "Machine Settings…" : {
@@ -297,7 +590,19 @@
     "Machine to Mac" : {
 
     },
+    "Machines on “%@”" : {
+
+    },
+    "Measuring the space it needs…" : {
+
+    },
+    "Memory" : {
+
+    },
     "Name" : {
+
+    },
+    "Needed" : {
 
     },
     "Network Blocked" : {
@@ -306,13 +611,25 @@
     "Network off until you choose Machine > Restart" : {
 
     },
+    "New Identity" : {
+
+    },
     "No Internet Connection" : {
 
     },
     "No Network" : {
 
     },
+    "None" : {
+
+    },
+    "None (headless)" : {
+
+    },
     "Not available: %@" : {
+
+    },
+    "Not enough space. Free %@ to create this machine." : {
 
     },
     "Not shared with the Mac" : {
@@ -339,6 +656,15 @@
     "OSMates can’t save the current state first, because the disk is nearly full." : {
 
     },
+    "OSMates could not measure the space it needs: %@" : {
+
+    },
+    "OSMates keeps it in your Keychain, creates your account with it and uses it once to install its guest agent. An IPSW older than macOS 27 runs Setup Assistant instead." : {
+
+    },
+    "OSMates keeps the password in your Keychain, and types it to sign in." : {
+
+    },
     "OSMates saves the disk first." : {
 
     },
@@ -349,6 +675,12 @@
 
     },
     "Off" : {
+
+    },
+    "Only a machine from another app brings other disks." : {
+
+    },
+    "Only a machine from another app takes an identity." : {
 
     },
     "Open Download Page" : {
@@ -370,6 +702,24 @@
 
     },
     "Operator" : {
+
+    },
+    "Optional" : {
+
+    },
+    "Optional. OSMates keeps it in your Keychain, and types it to sign in." : {
+
+    },
+    "Or set it up anew with cloud-init, as Linux from a Disk Image does." : {
+
+    },
+    "Password" : {
+
+    },
+    "Paste a UUID such as B6D43842-9000-753E-9406-B310EAFA2B1E." : {
+
+    },
+    "Paste the system UUID Prepare for OSMates printed, or give it a new identity." : {
 
     },
     "Pause" : {
@@ -399,7 +749,19 @@
     "Plays on the Mac’s output when the machine plays" : {
 
     },
+    "Prepare the Old Machine" : {
+
+    },
     "Preparing" : {
+
+    },
+    "Previous" : {
+
+    },
+    "Product Key" : {
+
+    },
+    "Public Keys" : {
 
     },
     "Put a disc image in the machine’s drive" : {
@@ -411,6 +773,9 @@
     "Reading the Machine" : {
 
     },
+    "Reading the machine…" : {
+
+    },
     "Ready for %@" : {
 
     },
@@ -418,6 +783,21 @@
 
     },
     "Refused" : {
+
+    },
+    "Region" : {
+
+    },
+    "Region, keyboards and time zone start at this Mac's settings. Another display language needs Microsoft's ISO in that language." : {
+
+    },
+    "Remote Login" : {
+
+    },
+    "Required" : {
+
+    },
+    "Resources" : {
 
     },
     "Restart" : {
@@ -447,6 +827,9 @@
     "Runs OSMates %@; suspend or quit it to finish the update" : {
 
     },
+    "Save Preparation Disc…" : {
+
+    },
     "Save a copy of one of the machine’s disks" : {
 
     },
@@ -454,6 +837,9 @@
 
     },
     "Save the machine’s memory on this Mac and turn it off" : {
+
+    },
+    "Saved In" : {
 
     },
     "Saving Memory" : {
@@ -510,6 +896,9 @@
     "Sign In" : {
 
     },
+    "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
+
+    },
     "Start" : {
 
     },
@@ -528,7 +917,13 @@
     "Start with Basic Display" : {
 
     },
+    "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
+
+    },
     "Starting" : {
+
+    },
+    "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
 
     },
     "Status" : {
@@ -552,10 +947,16 @@
     "Stopping" : {
 
     },
+    "Storage" : {
+
+    },
     "Suspend" : {
 
     },
     "Suspended" : {
+
+    },
+    "System UUID" : {
 
     },
     "Take Control" : {
@@ -576,10 +977,25 @@
     "Taking Snapshot" : {
 
     },
+    "The ISO image of Windows 11 for Arm, from Microsoft" : {
+
+    },
     "The Mac plays nothing from this machine" : {
 
     },
     "The Mac’s microphone did not start" : {
+
+    },
+    "The OSMATES disc holds OSMates' agent and the preparation." : {
+
+    },
+    "The account cannot be root." : {
+
+    },
+    "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
+
+    },
+    "The disk can grow past the %@ free on the volume." : {
 
     },
     "The disks of “%@” return to %@. Changes since then are lost, yours included." : {
@@ -591,6 +1007,21 @@
           }
         }
       }
+    },
+    "The display language's region, as this Mac's region has no format in Windows." : {
+
+    },
+    "The first one that signs in" : {
+
+    },
+    "The gzip file cannot be read: %@." : {
+
+    },
+    "The image's disk is %@, so the machine's disk takes that size." : {
+
+    },
+    "The machine could not be created" : {
+
     },
     "The machine hears %@" : {
 
@@ -616,6 +1047,76 @@
     "The machine writes what it holds to its disks first, and reverting to it starts it again." : {
 
     },
+    "The newest macOS this Mac runs: %@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The newest macOS this Mac runs: %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "The passwords differ." : {
+
+    },
+    "These settings are for Windows machines." : {
+
+    },
+    "These settings are for macOS and Windows machines." : {
+
+    },
+    "This ISO holds %@." : {
+
+    },
+    "This ISO installs %@." : {
+
+    },
+    "This Mac gives a machine at most %@ of memory." : {
+
+    },
+    "This Mac gives a machine at most %lld CPUs." : {
+
+    },
+    "This Mac has no such keyboard layout of Apple's." : {
+
+    },
+    "This Mac's Keyboards (%@)" : {
+
+    },
+    "This Mac's Languages" : {
+
+    },
+    "This Mac's Languages (%@)" : {
+
+    },
+    "This Mac's Layouts" : {
+
+    },
+    "This Mac's Layouts (%@)" : {
+
+    },
+    "This Mac's Region" : {
+
+    },
+    "This Mac's Region (%@)" : {
+
+    },
+    "This Mac's Time Zone" : {
+
+    },
+    "This Mac's Time Zone (%@)" : {
+
+    },
+    "This Mac's region format." : {
+
+    },
+    "This file" : {
+
+    },
+    "This leaves the Mac %@ while the machine runs; it may become slow." : {
+
+    },
     "This run hears the Mac’s microphone until the machine stops" : {
 
     },
@@ -631,7 +1132,34 @@
     "This run records silence" : {
 
     },
+    "This system cannot show that display." : {
+
+    },
+    "This system needs a disk of at least %@." : {
+
+    },
+    "This system needs a password for its account." : {
+
+    },
+    "This system needs at least %@ of memory." : {
+
+    },
+    "This system needs at least %lld CPUs." : {
+
+    },
+    "Time Zone" : {
+
+    },
+    "Try Again" : {
+
+    },
     "Turn the machine off at once, as a power cut does" : {
+
+    },
+    "Turns on SSH, which Open in Terminal and the command line use." : {
+
+    },
+    "US comes first, so that OSMates can type the password at the sign-in screen." : {
 
     },
     "Undo %@’s session on “%@”?" : {
@@ -656,7 +1184,46 @@
     "Unreadable" : {
 
     },
+    "Use 1 to 32 letters, digits, dots, underscores and hyphens, not starting with a hyphen." : {
+
+    },
+    "Use a password without a line break." : {
+
+    },
+    "Use a whole number of 512-byte blocks." : {
+
+    },
+    "Use a whole number of MB." : {
+
+    },
+    "Use as Disk Image…" : {
+
+    },
+    "Use at least %lld characters." : {
+
+    },
+    "Use five groups of five letters or digits, separated by hyphens." : {
+
+    },
+    "Use letters, digits, spaces and US punctuation: OSMates types the password to sign in." : {
+
+    },
+    "Use lowercase letters, digits and hyphens, not at the start or the end." : {
+
+    },
     "Use the New Key" : {
+
+    },
+    "Use user-data of at most %@." : {
+
+    },
+    "Use user-data that is UTF-8 text." : {
+
+    },
+    "User Name" : {
+
+    },
+    "User-data is for Linux machines." : {
 
     },
     "Uses machines, and creates, clones, deletes and runs throwaway ones." : {
@@ -666,6 +1233,9 @@
 
     },
     "Using the microphone" : {
+
+    },
+    "Verify" : {
 
     },
     "Verifying" : {
@@ -695,10 +1265,46 @@
     "Waiting to Start" : {
 
     },
+    "What Stays Behind" : {
+
+    },
+    "Windows" : {
+
+    },
+    "Windows 11 Pro installs, and its first sign-in upgrades it to %@ with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs." : {
+
+    },
+    "Windows has no format for this Mac's language in its region, so it takes the region's own language." : {
+
+    },
+    "Windows has no such keyboard." : {
+
+    },
+    "Windows has no such region format." : {
+
+    },
+    "Windows has no such time zone." : {
+
+    },
+    "Windows has no time zone that matches this Mac's, so it takes UTC." : {
+
+    },
     "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
 
     },
+    "Windows installs one display language." : {
+
+    },
     "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
+
+    },
+    "Windows sees a new PC and may ask to be activated again." : {
+
+    },
+    "Windows sees the same PC, which its activation follows." : {
+
+    },
+    "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
 
     },
     "files" : {
@@ -707,11 +1313,35 @@
     "image" : {
       "comment" : "A clipboard part inside a list"
     },
+    "macOS" : {
+
+    },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
+    "macOS from Apple" : {
+
+    },
+    "macOS from an IPSW File" : {
+
+    },
+    "macOS from an IPSW File…" : {
+
+    },
+    "macOS has no such language." : {
+
+    },
+    "macOS has no such region." : {
+
+    },
+    "macOS has no such time zone." : {
 
     },
     "text" : {
       "comment" : "A clipboard part inside a list"
+    },
+    "“%@” opens once you go back or close this form." : {
+
     }
   },
   "version" : "1.0"
