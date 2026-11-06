@@ -237,23 +237,31 @@ import Testing
         _ = stalled
     }
 
-    // Late answers pile requests up to each limit, and no further.
+    // Held answers pile requests up to each limit, and no further: opens first, then the opened tunnels' sends.
     @Test func neverMoreThanThirtyTwoRequestsInFlight() async throws {
         guest.tunnels.serve(.echo, on: 80)
-        guest.answering = .late(.milliseconds(20))
+        guest.answering = .silent
         let forwarding = forwarding()
         await forwarding.start([Self.web])
         let clients = try (1...PortForwarding.maximumTunnels).map { _ in try connect() }
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for client in clients {
-                group.addTask {
-                    try client.write(Self.random(600_000))
-                    client.finish()
-                    _ = try await client.readAll()
+        let pumped = Task {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for client in clients {
+                    group.addTask {
+                        try client.write(Self.random(600_000))
+                        client.finish()
+                        _ = try await client.readAll()
+                    }
                 }
+                try await group.waitForAll()
             }
-            try await group.waitForAll()
         }
+        // An open counts before its answer is held, and one released before that would wait forever.
+        try await eventually { guest.heldAnswers == PortForwarding.opensAtOnce }
+        guest.answerHeld()
+        try await eventually { guest.tunnels.mostSendsAndCloses == PortForwarding.sendsAtOnce }
+        guest.answerAgain()
+        try await pumped.value
         let most = guest.tunnels.mostInFlight
         #expect(most.opens == PortForwarding.opensAtOnce)
         #expect(guest.tunnels.mostSendsAndCloses == PortForwarding.sendsAtOnce, "sends and closes share their 4")

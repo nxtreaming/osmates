@@ -54,17 +54,30 @@ import Testing
         }
     }
 
+    // A port another process took on 127.0.0.1 after its release proves nothing, so another port is tried.
     @Test func bothOrNeither() async throws {
-        let held = try HeldPort()
-        let holder = try #require(held.take(.ipv6, SOCK_STREAM))
-        defer { holder.close() }
-        try holder.listen()
-        held.release(SOCK_STREAM)
-        held.release(SOCK_DGRAM)
-        await #expect(throws: LoopbackListenError.inUse(address: "[::1]:\(held.port)")) {
-            _ = try await listeners.listenForStreams(on: held.port, probing: false)
+        for _ in 0..<50 {
+            let held = try HeldPort()
+            let holder = try #require(held.take(.ipv6, SOCK_STREAM))
+            defer { holder.close() }
+            try holder.listen()
+            held.release(SOCK_STREAM)
+            held.release(SOCK_DGRAM)
+            let refusal: LoopbackListenError
+            do {
+                let listener = try await listeners.listenForStreams(on: held.port, probing: false)
+                await listener.stop()
+                Issue.record("listened on a port [::1] holds")
+                return
+            } catch {
+                refusal = error
+            }
+            if refusal == .inUse(address: "127.0.0.1:\(held.port)") { continue }
+            #expect(refusal == .inUse(address: "[::1]:\(held.port)"))
+            #expect(Self.descriptors(on: held.port) == [holder.descriptor], "nothing stayed on 127.0.0.1")
+            return
         }
-        #expect(Self.descriptors(on: held.port) == [holder.descriptor], "nothing stayed on 127.0.0.1")
+        Issue.record("another process took 127.0.0.1 on each of 50 ports")
     }
 
     // A forward never takes the loopback clients of a Mac service already bound to every address.
