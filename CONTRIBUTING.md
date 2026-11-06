@@ -20,10 +20,11 @@ SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup instal
 make build          # build and sign OSMates.app
 make test           # unit tests, the fuzz corpus, the agent's cargo test, and scripts/test-appcast.sh, test-cask.sh,
                     # test-release.sh and test-announce.sh
-make lint           # swift-format lint, cargo fmt --check and clippy
+make lint           # swift-format lint, scripts/check-interface.sh, cargo fmt --check and clippy
 make format         # swift-format and cargo fmt in place
 make check          # make lint, then make test; run before every push
 make build-tests    # the unit and UI tests built through the scheme's two test plans, as Xcode builds them
+make screenshots    # the screenshot suites' PNGs in .build/screenshots/<branch>, drawn off screen
 make libtpms        # libtpms and libcrypto for the engine's TPM; every target that builds Swift makes it first
 make integration    # end-to-end tests with real VMs
 make update-variant # the next build of this tree, which IntegrationTests.Update swaps in
@@ -643,7 +644,9 @@ into the app's Info.plist by the last build phase), and the engine refuses memor
 | An error a person or an agent can act on | its words in `ServiceError.explanation` or the Domain cause, its steps as `RecoveryAction`, and how each surface runs them in `CommandLineRecovery`, `MCPRecovery` and the app's `RecoveryText`; no OSMates command, flag or tool in the words, which `ServiceWordsScanTests` checks ([ADR-0104](docs/adr/0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md)) |
 | Wiring, argument parsing, process lifetime | the executable target |
 | A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
-| Views, their text and the AppKit they need | the `OSMates` app target; text goes in `OSMates/Localizable.xcstrings` |
+| A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and a screenshot suite in `Tests/OSMatesInterfaceTests/Screenshots`; today's views move there as UI-17's parts rewrite them ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md) point 2) |
+| The App, its scenes, the delegates, window controllers and menus that compose views | the `OSMates` and `OSMatesWorker` targets, their text in `OSMates/Localizable.xcstrings` and `OSMatesWorker/Localizable.xcstrings` |
+| A word or symbol both the app and the worker show: a machine's status, an action's title, a confirmation, a failure's button | `OSMatesInterface`, read from the engine's types (`MachineStatus`, `MachineAction`), never a copy per surface |
 | An AppKit control that imports no model, such as `ListingTable` | `OSMatesPlatform`, where package tests run it; the app's views hand it their rows and text ([ADR-0047](docs/adr/0047-library-window-and-machine-creator.md) point 2, amended by FX-135) |
 | Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](docs/adr/0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md)) |
 
@@ -656,6 +659,74 @@ Rules:
 - Add a port only when it has a second implementation, and a fake counts.
 
 `docs/architecture.md` explains each rule.
+
+## Interface conventions
+
+The app and the worker use system parts the way Apple's own apps do. `make lint` holds what a search can find
+(Enforcement, below).
+
+Look:
+
+| Do | Don't |
+|---|---|
+| Secondary text with `.foregroundStyle(.secondary)`; values in the readable foreground `LabeledContent+Readable.swift` keeps | Red text for errors, `.foregroundStyle(.red)`, `Color.red`, `NSColor.systemRed` |
+| An error or a warning as a `Label` with `xmark.octagon.fill` or `exclamationmark.triangle.fill` in `.multicolor`, the text in the normal color, or `ExplanationView` | Color as the only signal |
+| Two facts as title and subtitle, three as title, subtitle and a trailing value, or `LabeledContent` rows | Facts joined with a middle dot or a dash |
+| State as a word with its SF Symbol from `OSMatesInterface` (`MachineStatusLabel`) | Capsule badges, colored dots, a filled circle for running |
+| System sizes: `.presentationSizing(.fitted)` or `.form`, `.defaultSize` for a window | `.frame(width:)` with a number on a sheet or a window |
+| Exact text (commands, keys, JSON) as selectable `.monospaced()` text in a form row, or a `GroupBox` for a block | Code on a rounded fill |
+| Empty, failed and unavailable states as `ContentUnavailableView`, each with its action | A blank table, or "None" after a failed read |
+| Content images at fit size or the system icon size | Placeholders and spinners drawn in shapes |
+| System fonts through the control's text styles, section headers from `Section` | `.font(.system(size:))`, bold headers made by hand |
+| Liquid Glass only where the system puts it: toolbar, sidebar, sheets | Glass or material cards in content, `.glassEffect` on custom views |
+| The system's drop highlight | A drawn drop border |
+| The accent color for the one custom overlay, the agent's pointer | Purple, shadows, gradients, a forced dark appearance |
+
+Words:
+
+- Title Case for window titles, menu items, buttons, toolbar labels, section headers and tabs ("Take Snapshot…", "Show
+  Agent Activity"); sentence case for descriptions, footers, help tags, alerts that ask and notifications ("Delete
+  “ubuntu”?", "ubuntu is ready").
+- An ellipsis only when the command asks for more before it acts.
+- Machine and file names in curly double quotes in sentences and titles: “ubuntu”.
+- One word per idea: Start a stopped machine, Resume a suspended or paused one, Shut Down asks the guest, Force Stop cuts
+  power, Restart. Stopped and Failed are states. "Machine", never "VM" or "guest" in the app's own words, but where
+  guest names the system inside.
+- Name what happens, not the mechanism; no SHA-256, JSON-RPC or relay ratios in primary text.
+- A button says its action; never OK for a choice. Cancel cancels.
+- No em dash and no middle dot in any string.
+- Every string the app or the worker shows is in a String Catalog: the app's, the worker's or `OSMatesInterface`'s.
+  Text osmatesd words, explanations and notices, shows as osmatesd gives it.
+
+Keyboard and accessibility:
+
+- Every command is in a menu, with the standard shortcut where one exists.
+- `.keyboardShortcut(.defaultAction)` only on a safe affirmative button (Continue, Create, Connect, Save Diagnostics,
+  Finish Update, Revert when the state is saved first); never on Allow, Delete, Force Stop, Revoke, Disconnect or Undo
+  Agent Session.
+- Escape cancels every sheet; an approval's Escape is Don't Allow.
+- A row that combines its children gives a label and a value; an icon-only button has a label; decoration is hidden.
+- Nothing is told by color alone.
+
+Enforcement:
+
+- `make build` runs `scripts/sync-strings.sh`, which brings each String Catalog in step with the strings the build
+  extracted, as only an Xcode IDE build does by itself. Commit what it writes; a rebase takes main's catalog and builds
+  again rather than merging one by hand.
+- `make lint` runs `scripts/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`: red text,
+  color literals, drawn shapes, corner radii, shadows, gradients, fixed font sizes, fixed widths, an em dash or a
+  middle dot in a string, and a status word written outside `OSMatesInterface` fail, and so does a key the code uses
+  that its catalog lacks, an interpolation of a type the check can't tell matching any format specifier
+  (`scripts/test-check-interface.sh`). Today's offenders are allowed one line each in
+  `scripts/check-interface/allow/part-NN.txt`, the list of the UI-17 part that rewrites their file, which that part
+  deletes when it lands; `permanent.txt` keeps the agent's pointer, the one drawing no system control replaces.
+  `--list` prints every offender.
+- A pull request that changes what a person sees carries before and after images. A view in `OSMatesInterface` has a
+  suite in `Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift` over fixture models: `make screenshots`
+  writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in
+  `OSMatesTesting`, which draws in a window never put on screen and needs no Screen Recording permission;
+  `make test` runs the suites without writing. Only a window's content draws: its title bar and toolbar, menus, a
+  sheet's presentation and glass behind other windows don't draw off screen, and the pull request says so.
 
 ## Docs
 

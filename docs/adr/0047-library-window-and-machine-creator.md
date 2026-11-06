@@ -91,6 +91,19 @@
   [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)
   (2026-11-06): an AppKit control that imports no model, as `ListingTable`, lives in `OSMatesPlatform`, where package
   tests run it; the app's views hand it their rows.
+  Point 2 is amended by roadmap UI-17 part 3 (2026-11-06): the words, symbols and views the app and the worker share
+  live in `OSMatesInterface`, a package target over `OSMatesPresentation` that only the two link, with its own String
+  Catalog that `Bundle.module` reads in both processes (probe P1): a machine's status words and symbols, action titles,
+  confirmations, failures' button titles, sound and clipboard phrases, audit outcomes, the tools profiles in one order,
+  the About version, and `MachineStatusLabel`, `TakeSnapshotForm` (its fields, each host adding its own buttons),
+  `ExplanationView` and `ResourceField`. Every view of the app and the worker moves there as UI-17's parts rewrite it;
+  the app and worker targets keep the App, scenes, delegates and window controllers. A command-line build writes no
+  extracted key into any catalog, so `make build` syncs each catalog with what the build extracted, and `make lint`
+  fails on a key the code uses that its catalog lacks and on the interface conventions of CONTRIBUTING.md, today's
+  offenders allowed per part. `make screenshots` draws the package's views off screen for a pull request's images.
+  Menus, window chrome and sheet presentation do not draw off screen; before images of the shared views do not exist,
+  since the base package had none. Two changes in `OSMatesPresentation` differ from the design: the machine state
+  converts once there for both processes, and a size field formats a whole number of MiB as it was typed.
 - Date: 2026-10-12
 - Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
   skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the
@@ -123,7 +136,14 @@
   slow audits were that morning's environment). `BackupsUITests`, `QuitSettingsUITests`,
   `CommandLineUITests`, `MenuBarUITests`, `ReportsUITests`, `MachineSettingsUITests`, `LibraryUITests` and
   `CreatorUITests` click form controls after `UITestSupport.reveal(_:in:)`, and every audit test goes through
-  `UITestSupport.audit`; the next filtered run on main checks them.
+  `UITestSupport.audit`; the next filtered run on main checks them. Roadmap UI-17 part 3: the overhaul's probe P1 on
+  Xcode 27.1 (a scratch package's catalog resolved in an app and its embedded AppKit helper, plurals included, and an
+  `xcodebuild` build left every catalog as it was while `xcstringstool sync` wrote the extracted keys);
+  `MachineStatusWordsTests`, `SharedWordsTests`, `SharedViewsTests` (the `%lld CPUs` plural from the package's
+  catalog, a size field that commits only what was typed and reads its text with its unit), `SharedViewsScreenshots`
+  and `ScreenshotsTests` (no window shown, only the content view drawn, PNGs at twice the points, written only where
+  `OSMATES_SCREENSHOTS` points); `scripts/check-interface.sh` in `make lint`, and `scripts/test-check-interface.sh` (a
+  missing plain, interpolated or plural key fails).
 
 ## Context
 

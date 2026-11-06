@@ -43,10 +43,11 @@ team in `Configs/Shared.xcconfig`.
 ## Building and testing
 
 ```sh
-make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app
+make build          # builds and signs .build/xcode/Build/Products/Debug/OSMates.app, then syncs the String Catalogs
 make test           # unit tests, then the fuzz corpus, the guest agent's tests, the appcast check and the cask check
 make fuzz           # each fuzz target for FUZZ_SECONDS (60) with libFuzzer under AddressSanitizer (FUZZ_TARGETS=xhci,nvme-prp)
 make build-tests    # builds the unit and UI tests as Xcode does, through the OSMates scheme's two test plans
+make screenshots    # renders the shared views in light and dark, off screen, into .build/screenshots/<branch>
 make integration    # end-to-end tests with real machines (builds the app, an agent variant, the state probe and the Linux test guest)
 make update-variant # the next build of this tree, which the update tests swap in
 make windows-base   # installs the Windows suite's base from OSMATES_WINDOWS_ISO, or names the one that matches
@@ -57,7 +58,7 @@ make soak           # the release soak: a night of Windows restarts, cold boots 
 make agent          # builds only the guest agents, into .build/agent
 make libtpms        # builds libtpms and OpenSSL's libcrypto for the TPM; every target that builds Swift does it first
 make format         # formats the Swift sources with swift-format and the Rust sources with cargo fmt
-make lint           # checks formatting, and the guest agent with clippy
+make lint           # checks formatting, the interface conventions and catalog keys, and the guest agent with clippy
 make check          # lint, then test
 make docs-reference # docs/reference: the CLI and MCP reference, api.json and the schemas, from the build's osmates
 make api-baseline   # the last release's reference into .build/api-baseline, which APIBaselineTests compare with
