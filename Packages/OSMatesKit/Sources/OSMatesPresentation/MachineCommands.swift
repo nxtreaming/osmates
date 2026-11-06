@@ -23,11 +23,6 @@ public struct MachineTraits: Hashable, Sendable {
         self.origin = origin
     }
 
-    // Snapshots belong to machines of the library, not to those started from a spec file.
-    public var isLibraryMachine: Bool {
-        if case .library = origin { true } else { false }
-    }
-
     // Once it stopped, Start runs it again: osmatesd deletes a throwaway clone, and an unknown origin leaves open
     // which way to start it.
     public var canStartAgain: Bool {
@@ -85,37 +80,31 @@ public struct MachineTraits: Hashable, Sendable {
     }
 }
 
-// A full host volume leaves only Force Stop: the guest can neither resume nor shut down until there is room. A machine
-// paused before its volume filled can still shut down on the room it kept (ADR-0073). A machine held while the Mac
-// slept resumes and shuts down as the person's pause does; its snapshot and suspend stay the person's (ADR-0109).
+// The window's toolbar, Machine menu and Dock menu, from the engine's rules (ADR-0048).
 public struct MachineCommands: Hashable, Sendable {
     public enum Primary: Hashable, Sendable {
+        // Also a suspended machine's, which resumes from its saved memory (ADR-0064).
         case start
         case pause
         case resume
     }
 
+    public let actions: MachineActions
     public var primary: Primary
     public var canDoPrimary: Bool
     public var canShutDown: Bool
-    // osmatesd stops and starts a library machine again, which applies an allowlist chosen while it ran (ADR-0086).
     public var canRestart: Bool
-    // A running machine with a place for its memory, on an engine that saves it; one the person paused too (ADR-0064).
     public var canSuspend: Bool
     public var canForceStop: Bool
     public var canTakeSnapshot: Bool
     public var canSendKeys: Bool
     // The keyboard can be held for the guest.
     public var takesInput: Bool
-    // An agent's lease: Take Control while it drives, Resume Agent while the person has the machine, End Agent Session
-    // either way (ADR-0085).
     public var canTakeControl: Bool
     public var canResumeAgent: Bool
     public var canEndAgentSession: Bool
     // An agent drives the running machine: the window shows its pointer, and the person's input reaches nothing.
     public var agentDrives: Bool
-    // Why a disc cannot go in or out now: nil while the run takes discs, or with a library machine shut down, which
-    // osmatesd records for its next start (ADR-0152).
     public var discBlock: DiscNotNow?
     public var hasDiscDrive: Bool
 
@@ -123,53 +112,31 @@ public struct MachineCommands: Hashable, Sendable {
         hasDiscDrive && discBlock == nil
     }
 
-    public init(_ report: MachineReport, traits: MachineTraits) {
-        let personPaused = report.state == .paused && report.pauseReason == .person
-        let isAlive = report.state == .running || report.state == .paused || report.state == .stopping
-        switch report.state {
-        case .stopped, .failed, .suspended:
-            primary = .start
-            canDoPrimary = traits.canStartAgain
-        case .paused:
-            primary = .resume
-            canDoPrimary = report.pauseReason?.personCanLift == true
-        case .starting, .running, .stopping:
-            primary = .pause
-            canDoPrimary = report.state == .running
-        }
-        canShutDown =
-            report.state == .running || (report.state == .paused && report.pauseReason?.letsTheGuestShutDown == true)
-        canRestart = traits.isLibraryMachine && (report.state == .running || report.state == .paused)
-        canSuspend = report.canSuspend && !report.isTakingSnapshot && (report.state == .running || personPaused)
-        canForceStop = isAlive
-        canTakeSnapshot = traits.isLibraryMachine && (report.state == .running || personPaused)
+    // `isStarting`: a start from the window waits for the machine to run in a new worker.
+    public init(_ report: MachineReport, traits: MachineTraits, isStarting: Bool = false) {
+        let actions = MachineActions(MachineCondition(report, traits: traits, isStarting: isStarting))
+        self.actions = actions
+        let action = actions.resolve(.primary)
+        primary =
+            switch action {
+            case .pause: .pause
+            case .resume where report.state == .paused: .resume
+            default: .start
+            }
+        canDoPrimary = actions.allows(action)
+        canShutDown = actions.allows(.shutDown)
+        canRestart = actions.allows(.restart)
+        canSuspend = actions.allows(.suspend)
+        canForceStop = actions.allows(.forceStop)
+        // The window's sheet saves memory, which a stopped or failed machine has none of.
+        canTakeSnapshot = actions.allows(.takeSnapshot) && actions.snapshotMemory.canInclude
         canSendKeys = report.state == .running
         takesInput = report.state == .running
-        // A suspended machine runs no agent until it resumes (ADR-0064).
-        let isSuspended = report.state == .suspended
-        canTakeControl = !isSuspended && report.control.map { !$0.isPaused } ?? false
-        canResumeAgent = !isSuspended && report.control?.isPaused ?? false
-        canEndAgentSession = report.control != nil
+        canTakeControl = actions.allows(.takeControl)
+        canResumeAgent = actions.allows(.resumeAgent)
+        canEndAgentSession = actions.allows(.endAgentSession)
         agentDrives = canTakeControl && report.state == .running
-        hasDiscDrive = !(report.discDrives ?? []).isEmpty
-        discBlock = Self.discBlock(report, traits: traits)
-    }
-
-    private static func discBlock(_ report: MachineReport, traits: MachineTraits) -> DiscNotNow? {
-        if report.isChangingDisc { return .changing }
-        if traits.origin == .installation { return .creating }
-        switch report.state {
-        case .running: return report.takesDiscs ? nil : .atStart
-        case .paused: return .paused
-        case .starting: return .starting
-        case .stopping: return .stopping
-        case .suspended: return .suspended
-        case .stopped, .failed:
-            switch traits.origin {
-            case .specFile: return .fromSpecFile
-            case .library(isEphemeral: true): return .stopping
-            default: return nil
-            }
-        }
+        hasDiscDrive = actions.condition.hasDiscDrive
+        discBlock = actions.discBlock
     }
 }

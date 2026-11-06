@@ -1,0 +1,209 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import Testing
+
+// Each surface shows the engine's actions in its own order: menus and toolbars disable what is off, the context menu,
+// the menu bar extra and the state page hide it, so no surface offers what another refuses (ADR-0047, ADR-0111).
+@Suite struct ActionPlacementTests {
+    typealias M = MachineScenario
+    static let driving = M(state: .running, canSuspend: true, agent: .driving)
+
+    func actions(_ machine: MachineScenario, _ placement: ActionPlacement, library: Bool = true) throws
+        -> [[MachineAction]]
+    {
+        let condition = library ? try #require(machine.libraryCondition) : machine.windowCondition
+        return MachineActions(condition).items(in: placement).map { $0.map(\.action) }
+    }
+
+    func enabled(_ machine: MachineScenario, _ placement: ActionPlacement, library: Bool = true) throws
+        -> [MachineAction]
+    {
+        let condition = library ? try #require(machine.libraryCondition) : machine.windowCondition
+        return MachineActions(condition).items(in: placement).joined().filter(\.isEnabled).map(\.action)
+    }
+
+    @Test(arguments: MachineActionsParityTests.gates.map(\.machine), ActionPlacement.allCases)
+    func noSurfaceOffersWhatTheEngineRefuses(_ machine: MachineScenario, _ placement: ActionPlacement) {
+        for condition in [machine.libraryCondition, machine.windowCondition].compactMap({ $0 }) {
+            let actions = MachineActions(condition)
+            let hides = placement.groups.joined().allSatisfy { $0.hidesWhenOff }
+            for item in actions.items(in: placement).joined() {
+                #expect(item.isEnabled == actions.allows(item.action), "\(item.action)")
+                #expect(item.isEnabled || !hides, "\(item.action) is hidden while off")
+                for alternate in item.alternates {
+                    #expect(alternate.isEnabled == actions.allows(alternate.action))
+                }
+            }
+        }
+    }
+
+    @Test func menusDisableAndTheContextMenuAndTheExtraHide() {
+        for placement in [ActionPlacement.machineMenu, .machineWindowMenu, .machineWindowToolbar, .dockMenu] {
+            #expect(placement.groups.joined().allSatisfy { !$0.hidesWhenOff }, "\(placement)")
+        }
+        for placement in [ActionPlacement.libraryContextMenu, .menuBarExtra, .stoppedPage] {
+            #expect(placement.groups.joined().allSatisfy { $0.hidesWhenOff }, "\(placement)")
+        }
+    }
+
+    // Exporting a disk stays with `osmates vm export` in this beta.
+    @Test func noSurfaceExportsADisk() {
+        for placement in ActionPlacement.allCases {
+            #expect(!placement.groups.joined().contains { $0.choice == .action(.exportDisk) }, "\(placement)")
+        }
+    }
+
+    // Pause, Suspend, Take Control, Resume Agent and End Agent Session are in every menu.
+    @Test func everyMenuHasTheMachinesQuickActions() throws {
+        for placement in [ActionPlacement.libraryContextMenu, .machineMenu, .menuBarExtra, .machineWindowMenu] {
+            let shown = try enabled(Self.driving, placement)
+            for action in [MachineAction.pause, .suspend, .takeControl, .endAgentSession] {
+                #expect(shown.contains(action), "\(placement) \(action)")
+            }
+        }
+        let paused = M(state: .running, agent: .paused)
+        for placement in [ActionPlacement.libraryContextMenu, .machineMenu, .menuBarExtra, .machineWindowMenu] {
+            #expect(try enabled(paused, placement).contains(.resumeAgent), "\(placement)")
+        }
+    }
+
+    @Test func theContextMenu() throws {
+        #expect(
+            try actions(Self.driving, .libraryContextMenu) == [
+                [.pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
+                [.takeControl, .endAgentSession], [.takeSnapshot, .openSettings],
+            ])
+        #expect(
+            try actions(M(state: .stopped), .libraryContextMenu) == [
+                [.start], [.takeSnapshot, .openSettings], [.delete],
+            ])
+        #expect(
+            try actions(M(state: .suspended), .libraryContextMenu) == [
+                [.resume], [.takeSnapshot, .openSettings], [.delete],
+            ])
+        #expect(
+            try actions(M(state: .starting, waitsInLine: true), .libraryContextMenu) == [
+                [.cancelStart], [.openSettings],
+            ])
+        let entry = try creationEntry(.interrupted(.installerStopped))
+        #expect(
+            MachineActions(entry.condition).items(in: .libraryContextMenu).map { $0.map(\.action) } == [
+                [.resumeCreation], [.delete],
+            ])
+    }
+
+    @Test func theAppsMachineMenuDisablesWhatIsOff() throws {
+        let menu = try actions(M(state: .stopped), .machineMenu)
+        #expect(
+            menu == [
+                [.start, .pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
+                [.takeControl, .endAgentSession, .undoAgentSession],
+                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk],
+                [.openSettings, .showActivity, .showRecordings], [.delete],
+            ])
+        #expect(try actions(M(state: .suspended), .machineMenu).first?.first == .resume)
+        #expect(try actions(M(state: .paused, pause: .person), .machineMenu).first?.first == .resume)
+        #expect(try actions(M(state: .running, agent: .paused), .machineMenu)[2].first == .resumeAgent)
+    }
+
+    // Start with Basic Display, the Option alternate of a Windows machine's Start, in the menus only (ADR-0114).
+    @Test func basicDisplayIsStartsOptionAlternateInTheMenus() throws {
+        let windows = MachineActions(try #require(M(state: .stopped, system: .windows).libraryCondition))
+        let start = try #require(windows.items(in: .machineMenu).first?.first)
+        #expect(start.action == .start && start.alternates.map(\.action) == [.startWithBasicDisplay])
+        #expect(start.alternates.allSatisfy { $0.isEnabled })
+        let window = MachineActions(M(state: .stopped, system: .windows).windowCondition)
+        #expect(window.items(in: .machineWindowMenu).first?.first?.alternates.map(\.action) == [.startWithBasicDisplay])
+        let running = MachineActions(M(state: .running, system: .windows).windowCondition)
+        let pause = try #require(running.items(in: .machineWindowMenu).first?.first)
+        #expect(pause.action == .pause && pause.alternates.isEmpty)
+        for placement in [ActionPlacement.libraryContextMenu, .libraryToolbar, .dockMenu, .machineWindowToolbar] {
+            #expect(windows.items(in: placement).joined().allSatisfy { $0.alternates.isEmpty }, "\(placement)")
+        }
+        let linux = MachineActions(try #require(M(state: .stopped).libraryCondition))
+        #expect(linux.items(in: .machineMenu).joined().allSatisfy { $0.alternates.isEmpty })
+    }
+
+    // ADR-0111: Show Window, and Open in Terminal where ssh reaches the machine, as in every menu; Take Control or
+    // Resume Agent; End Agent Session; Pause or Resume; Suspend; Cancel Start; Shut Down where the guest is asked.
+    @Test func theMenuBarExtra() throws {
+        #expect(
+            try actions(Self.driving, .menuBarExtra) == [
+                [.showWindow, .openTerminal], [.takeControl, .endAgentSession, .pause, .suspend, .shutDown],
+            ])
+        #expect(
+            try actions(M(state: .running, hasDisplay: false), .menuBarExtra) == [
+                [.openTerminal], [.pause, .shutDown],
+            ])
+        #expect(
+            try actions(M(state: .running, origin: .specFile), .menuBarExtra) == [[.showWindow], [.pause, .shutDown]])
+        #expect(
+            try actions(M(state: .running, origin: .specFile, hasDisplay: false), .menuBarExtra) == [
+                [.pause, .shutDown]
+            ])
+        #expect(try actions(M(state: .paused, pause: MachineActionsParityTests.full), .menuBarExtra) == [[.showWindow]])
+    }
+
+    // One lifecycle button: Shut Down while it can, Force Stop… for a machine the host holds, else Start or Resume.
+    @Test func theLibraryToolbar() throws {
+        #expect(try actions(M(state: .running), .libraryToolbar) == [[.shutDown, .showWindow, .openSettings]])
+        #expect(try enabled(M(state: .stopped), .libraryToolbar) == [.start, .openSettings])
+        #expect(try actions(M(state: .suspended), .libraryToolbar) == [[.resume, .showWindow, .openSettings]])
+        let held = M(state: .paused, pause: MachineActionsParityTests.full)
+        #expect(try actions(held, .libraryToolbar) == [[.forceStop, .showWindow, .openSettings]])
+        #expect(
+            try actions(M(state: .stopped, hasDisplay: false), .libraryToolbar) == [
+                [.start, .openTerminal, .openSettings]
+            ])
+        #expect(
+            try actions(Self.driving, .libraryToolbar) == [[.shutDown, .showWindow, .takeControl, .openSettings]])
+    }
+
+    // The window's one button: Start, Pause or Resume.
+    @Test func theWindowsPrimaryAction() throws {
+        let primary: [(MachineScenario, MachineAction, Bool)] = [
+            (M(state: .stopped), .start, true), (M(state: .failed), .start, true),
+            (M(state: .suspended), .resume, true),
+            (M(state: .paused, pause: .person), .resume, true), (M(state: .running), .pause, true),
+            (M(state: .starting), .pause, false), (M(state: .stopping), .pause, false),
+            (M(state: .paused, pause: MachineActionsParityTests.full), .resume, false),
+        ]
+        for (machine, action, isEnabled) in primary {
+            for placement in [ActionPlacement.machineWindowToolbar, .dockMenu, .machineWindowMenu] {
+                let item = try #require(MachineActions(machine.windowCondition).items(in: placement).first?.first)
+                #expect(item.action == action && item.isEnabled == isEnabled, "\(machine.state) \(placement)")
+            }
+        }
+    }
+
+    @Test func theStateOfAMachineThatDoesNotRun() throws {
+        #expect(try actions(M(state: .stopped), .stoppedPage, library: false) == [[.start]])
+        #expect(try actions(M(state: .failed), .stoppedPage, library: false) == [[.start]])
+        #expect(try actions(M(state: .suspended), .stoppedPage, library: false) == [[.resume]])
+        #expect(try actions(M(state: .paused, pause: .person), .stoppedPage, library: false) == [[.resume]])
+        #expect(
+            try actions(M(state: .paused, pause: MachineActionsParityTests.full), .stoppedPage, library: false).isEmpty)
+        #expect(try actions(M(state: .stopped, origin: .specFile), .stoppedPage, library: false) == [[.start]])
+        let clone = M(state: .stopped, origin: MachineActionsParityTests.temporary)
+        #expect(try actions(clone, .stoppedPage, library: false).isEmpty)
+    }
+
+    // The view shows the Agent section while a lease or its snapshot remains, and Connect and Discs always.
+    @Test func theOverviewShowsEachSectionsActions() throws {
+        #expect(
+            try actions(M(state: .running), .overview) == [
+                [.showActivity], [.openTerminal, .openVSCode], [.insertDisc, .ejectDisc],
+            ])
+        #expect(
+            try actions(M(state: .stopped, agent: .paused), .overview) == [
+                [.resumeAgent, .endAgentSession, .showActivity], [.openTerminal, .openVSCode], [.compactDisk],
+                [.insertDisc, .ejectDisc], [.delete],
+            ])
+        #expect(
+            try actions(M(state: .starting, waitsInLine: true), .overview) == [
+                [.cancelStart], [.showActivity], [.openTerminal, .openVSCode], [.insertDisc, .ejectDisc],
+            ])
+    }
+}

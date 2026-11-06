@@ -1,0 +1,53 @@
+import Foundation
+
+// Sizes, dates, durations and percentages as every surface shows them, in the person's locale.
+public enum Formats {
+    // Memory and disks, which the person sets in whole gibibytes.
+    public static func size(_ bytes: UInt64, locale: Locale = .autoupdatingCurrent) -> String {
+        Int64(clamping: bytes).formatted(.byteCount(style: .memory).locale(locale))
+    }
+
+    // Files and free space, as Finder counts them.
+    public static func fileSize(_ bytes: UInt64, locale: Locale = .autoupdatingCurrent) -> String {
+        Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(locale))
+    }
+
+    // A memory or disk field's text, which `size(parsing:)` reads back: whole GB without decimals, else two.
+    public static func sizeField(_ bytes: UInt64) -> String {
+        let value = Double(bytes) / Double(UInt64(1) << 30)
+        return value == value.rounded() ? String(Int(value)) : String(format: "%.2f", value)
+    }
+
+    // Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB. `ByteSizeInput`
+    // keeps the one reading until the Machine Settings field moves here.
+    public static func size(parsing text: String) -> UInt64? {
+        ByteSizeInput.memory(text)
+    }
+
+    // "3 days ago", "yesterday".
+    public static func relative(_ date: Date, locale: Locale = .autoupdatingCurrent) -> String {
+        date.formatted(Date.RelativeFormatStyle(presentation: .named, locale: locale))
+    }
+
+    // A date with its time, where the moment matters.
+    public static func precise(
+        _ date: Date, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone))
+    }
+
+    public static func time(
+        _ date: Date, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
+    }
+
+    public static func duration(_ duration: Duration, locale: Locale = .autoupdatingCurrent) -> String {
+        duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated).locale(locale))
+    }
+
+    // Whole percents: a fraction of 0.347 is 35%.
+    public static func percent(_ fraction: Double, locale: Locale = .autoupdatingCurrent) -> String {
+        fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
+}

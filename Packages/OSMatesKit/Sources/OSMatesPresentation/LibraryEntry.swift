@@ -83,6 +83,11 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     public var isCreation: Bool { creation != nil }
 
+    // What every surface reads of it, and what it may do now, from one rule (ADR-0047).
+    public var condition: MachineCondition { MachineCondition(self) }
+    public var actions: MachineActions { MachineActions(condition) }
+    public var status: MachineStatus { MachineStatus(condition) }
+
     // Why drive 1's disc cannot change now (ADR-0152).
     public enum DiscBlock: Hashable, Sendable {
         case suspended, paused, starting, stopping, creating, changing
@@ -90,17 +95,20 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     public var disc: URL? { configuration?.disc }
 
+    // The listing has no stopped spec-file machine and does not say whether a run takes discs: osmatesd answers those
+    // with its own refusal.
     public var discBlock: DiscBlock? {
-        guard !isCreation else { return .creating }
-        switch state {
-        case .running, .stopped, .failed: return nil
-        case .suspended: return .suspended
-        case .paused: return .paused
-        case .starting, .waitingToStart: return .starting
-        case .stopping: return .stopping
-        case .creating, .interrupted: return .creating
+        switch actions.discBlock {
+        case .suspended: .suspended
+        case .paused: .paused
+        case .starting: .starting
+        case .stopping: .stopping
+        case .creating: .creating
+        case .changing: .changing
+        case .fromSpecFile, .atStart, nil: nil
         }
     }
+
     public var isTemporary: Bool { configuration?.isEphemeral == true }
     public var hasDisplay: Bool { display != nil }
     // Reached over SSH, as Linux machines from cloud images are (ADR-0056).
@@ -110,43 +118,24 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .paused = state { true } else { false }
     }
 
-    // Start resumes it, and says so (ADR-0064).
     public var isSuspended: Bool {
         if case .suspended = state { true } else { false }
     }
 
-    // A paused machine's worker runs and its window shows the reason.
-    var hasRunningWorker: Bool { (state == .running || isPaused) && worker != nil }
-
-    // A guest the host holds at a failed write cannot answer; a person's pause ends first and the guest is asked
-    // (ADR-0048, ADR-0051), and a guest held for room is asked too, on the room it kept (ADR-0073).
+    // A guest the host holds at a failed write cannot answer: osmatesd turns it off at once (ADR-0048, ADR-0051).
     public var shutDownStopsAtOnce: Bool {
         pauseReason.map { !$0.letsTheGuestShutDown } ?? false
     }
 
+    // Start, or Resume from its saved memory (ADR-0064).
     public var canStart: Bool {
-        isStoppedInLibrary && compaction == nil
+        let actions = actions
+        return actions.allows(.start) || (isSuspended && actions.allows(.resume))
     }
 
-    // Start's Option alternate, for a stopped Windows machine on the engine; a suspended one resumes with its GPU
-    // (ADR-0114).
-    public var canStartWithBasicDisplay: Bool {
-        canStart && !isSuspended && system == .windows && hasDisplay
-    }
-
-    private var isStoppedInLibrary: Bool {
-        guard isInLibrary, !isCreation else { return false }
-        switch state {
-        case .stopped, .failed, .suspended: return true
-        default: return false
-        }
-    }
-
-    // A disk is compacted only while its machine is stopped (ADR-0053).
-    public var canCompact: Bool { canStart }
-
-    // A disk is exported from a shut-down machine, not a suspended one (ADR-0147 point 8).
-    public var canExport: Bool { canStart && !isSuspended && export == nil }
+    public var canStartWithBasicDisplay: Bool { actions.allows(.startWithBasicDisplay) }
+    public var canCompact: Bool { actions.allows(.compactDisk) }
+    public var canExport: Bool { actions.allows(.exportDisk) }
 
     public var diskCount: Int { 1 + (configuration?.dataDisks?.count ?? 0) }
 
@@ -155,9 +144,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage, .changeDiscAnyway,
     ]
 
-    // A failed machine's actions, as buttons in its detail.
     public var failureActions: [RecoveryAction] {
-        guard isInLibrary, !isCreation, compaction == nil else { return [] }
+        guard actions.offersRecovery else { return [] }
         return (failure?.actions ?? []).filter { Self.libraryActions.contains($0.kind) }
     }
 
@@ -165,8 +153,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .waitingToStart(let wait) = state { wait } else { nil }
     }
 
-    // Cancel Start takes it out of the line.
-    public var canCancelStart: Bool { macOSWait != nil }
+    public var canCancelStart: Bool { actions.allows(.cancelStart) }
 
     // The page an interrupted creation's failure sends the person to, beside Resume and Delete.
     public var failurePage: OSMatesLink? {
@@ -175,75 +162,46 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }.first
     }
 
-    // What the library says of a running guest's network: a warning with its reason, or No Network.
+    // A warning with its reason, or No Network.
     public var shownNetwork: GuestNetwork? {
-        guard state == .running || isPaused, let network, network.warns || network == .off else { return nil }
-        return network
+        for case .network(let network) in status.overlays { return network }
+        return nil
     }
 
     // A worker runs it or is on its way: the menu bar extra lists it (ADR-0111).
-    public var isUnderway: Bool {
-        guard !isCreation else { return false }
-        switch state {
-        case .starting, .waitingToStart, .running, .paused, .stopping: return true
-        default: return false
-        }
-    }
+    public var isUnderway: Bool { condition.phase.isUnderway }
 
-    public var canPause: Bool { state == .running && worker != nil }
-    public var canResumeMachine: Bool { isPaused && pauseReason?.personCanLift == true && worker != nil }
-    // The window's rule, from the worker's answer: a machine the host holds does not suspend (ADR-0064).
-    public var canSuspend: Bool {
-        guard isInLibrary, !isCreation, !isTemporary, workerCanSuspend, worker != nil else { return false }
-        return state == .running || (isPaused && pauseReason == .person)
-    }
+    public var canPause: Bool { actions.allows(.pause) }
+    public var canResumeMachine: Bool { isPaused && actions.allows(.resume) }
+    public var canSuspend: Bool { actions.allows(.suspend) }
 
     // Why the host holds a paused machine, which Resume does not lift.
     public var hostHold: String? {
-        guard case .paused(let detail) = state, let reason = pauseReason, !reason.personCanLift else { return nil }
+        guard case .paused(let detail) = state, let reason = condition.hostHold else { return nil }
         return detail ?? reason.description
     }
 
-    public var canShutDown: Bool { hasRunningWorker }
-    // A library machine osmatesd stops and starts again; one from a spec file starts from its file.
-    public var canRestart: Bool { isInLibrary && !isCreation && !isTemporary && (state == .running || isPaused) }
-    // Take Control pauses the agent and shows the machine's window; Resume Agent gives it back (ADR-0085). A suspended
-    // machine runs no agent until it resumes (ADR-0064).
-    public var canTakeControl: Bool { !isSuspended && control.map { !$0.isPaused } ?? false }
-    public var canResumeAgent: Bool { !isSuspended && control?.isPaused ?? false }
-    public var canEndAgentSession: Bool { control != nil }
-    // A machine that shuts down keeps its window, and its stop can be forced (ADR-0060).
-    public var canShowWindow: Bool { (hasRunningWorker || canForceStop) && hasDisplay }
+    public var canShutDown: Bool { actions.allows(.shutDown) }
+    public var canRestart: Bool { actions.allows(.restart) }
+    public var canTakeControl: Bool { actions.allows(.takeControl) }
+    public var canResumeAgent: Bool { actions.allows(.resumeAgent) }
+    public var canEndAgentSession: Bool { actions.allows(.endAgentSession) }
+    public var canShowWindow: Bool { actions.allows(.showWindow) }
     // A library machine's Snapshots and Settings windows (ADR-0079).
-    public var hasLibraryWindows: Bool { isInLibrary && !isCreation }
-    public var canForceStop: Bool { state == .stopping && worker != nil }
+    public var hasLibraryWindows: Bool { actions.allows(.openSettings) }
+    public var canTakeSnapshot: Bool { actions.allows(.takeSnapshot) }
+    public var canForceStop: Bool { actions.allows(.forceStop) }
     public var waitsForWindows: Bool { state == .stopping && shutdownWait != nil }
-    // ssh reaches a running library machine; a paused guest answers nothing.
-    public var canOpenSSH: Bool { isInLibrary && !isCreation && state == .running && worker != nil }
-
-    public var canDelete: Bool {
-        switch state {
-        case .stopped, .failed, .suspended: isInLibrary && !isCreation && compaction == nil
-        case .interrupted: true
-        default: false
-        }
-    }
-
-    // A creation whose worker ends is cancelled already (ADR-0063).
-    public var canCancel: Bool {
-        switch state {
-        case .creating(.stopping, _): false
-        case .creating: true
-        default: false
-        }
-    }
-
-    public var canResume: Bool {
-        if case .interrupted = state { true } else { false }
-    }
+    public var canOpenSSH: Bool { actions.allows(.openTerminal) }
+    public var canDelete: Bool { actions.allows(.delete) }
+    public var canCancel: Bool { actions.allows(.stopCreating) }
+    public var canResume: Bool { actions.allows(.resumeCreation) }
 
     // Resume takes the file again when its copy was cut.
-    public var needsInstallationFile: Bool { canResume && creation?.needsInstallationFile == true }
+    public var needsInstallationFile: Bool {
+        guard case .interrupted = state else { return false }
+        return creation?.needsInstallationFile == true
+    }
 
     // What its open panel and its detail's drop take (ADR-0122).
     public var neededFileKind: InstallationFileKind? {
@@ -281,19 +239,22 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         if case .creating(let step, _) = state { CreationProgress(step) } else { nil }
     }
 
-    // A search matches the name, the system, and the state or step as the app words them.
-    public func matches(_ search: String, statusText: (LibraryEntry) -> String) -> Bool {
-        let words = search.split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return true }
-        let fields = [name, systemTitle ?? "", statusText(self)]
-        return words.allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
+    // The words of its row: the name, the title or else the system as `systemText` words it, "Unknown system" for a
+    // machine osmatesd does not describe, the state or step as `statusText` gives it, and the agent that uses it.
+    public func matches(
+        _ search: String, statusText: (LibraryEntry) -> String,
+        systemText: (GuestOperatingSystem?) -> String? = { $0?.rawValue }
+    ) -> Bool {
+        let query = SearchQuery(search)
+        guard !query.isEmpty else { return true }
+        return query.matches([name, systemTitle ?? systemText(system), statusText(self), control?.name])
     }
 
     // A machine from a spec file shows while it runs.
     public static func items(from listing: LibraryListing, templates: [MachineTemplate]) -> [LibraryEntry] {
         let machines = listing.machines.compactMap { item(for: $0, templates: templates) }
         let creations = listing.creations.map { item(for: $0, templates: templates) }
-        return (machines + creations).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return MachineOrder.sorted(machines + creations, name: \.name, id: \.id)
     }
 
     static func item(for machine: ListedMachine, templates: [MachineTemplate]) -> LibraryEntry? {

@@ -276,7 +276,8 @@ import Testing
         running.cancel()
     }
 
-    @Test func aRunningMachineCannotBeForcedFromTheLibrary() async throws {
+    // As from the machine's window: Force Stop while it runs, is paused or shuts down, never while it starts.
+    @Test func forcesTheStopOfARunningMachine() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         try await runMachine(desk)
         let model = makeModel()
@@ -284,10 +285,11 @@ import Testing
         try await until { item(model, "desk")?.state == .running }
 
         let item = try #require(item(model, "desk"))
-        #expect(!item.canForceStop && !item.waitsForWindows)
+        #expect(item.canForceStop && !item.waitsForWindows)
         await model.forceStop(item)
 
-        #expect(control.powerOffCount == 0)
+        #expect(control.powerOffCount == 1)
+        #expect(service.calls("forceStop") == 1)
         running.cancel()
     }
 
@@ -796,8 +798,7 @@ import Testing
 
     static let fullVolume = "the volume holding /m/disk.img is full; the machine continues once there is room"
 
-    // Its screen stands still, so its thumbnail is asked for once; its window and Shut Down, which stops it at once,
-    // stay offered.
+    // Its screen stands still, so its thumbnail is asked for once; its window and Force Stop stay offered.
     @Test func thumbnailsPausedMachines() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         try await runMachine(desk)
@@ -818,7 +819,8 @@ import Testing
         #expect(service.calls("thumbnail") == calls + 1, "one since it paused")
         #expect(model.thumbnails[desk.id] != nil)
         let paused = try #require(item(model, "desk"))
-        #expect(paused.canShutDown && paused.canShowWindow && paused.primaryAction == .showWindow)
+        #expect(!paused.canShutDown && paused.canForceStop)
+        #expect(paused.canShowWindow && paused.primaryAction == .showWindow)
         #expect(paused.shutDownStopsAtOnce)
         #expect(!paused.canStart && !paused.canDelete)
         running.cancel()
@@ -857,7 +859,7 @@ import Testing
     }
 
     // A TPM that cannot save its state holds the guest as a full volume does (ADR-0051).
-    @Test func stopsAMachineItsTPMHoldsAtOnce() async throws {
+    @Test func forcesTheStopOfAMachineItsTPMHolds() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         try await runMachine(desk)
         let model = makeModel()
@@ -868,7 +870,7 @@ import Testing
 
         try await until { item(model, "desk")?.pauseReason == unsaved }
         let paused = try #require(item(model, "desk"))
-        #expect(paused.canShutDown && paused.shutDownStopsAtOnce)
+        #expect(!paused.canShutDown && paused.canForceStop && paused.shutDownStopsAtOnce)
         running.cancel()
     }
 
