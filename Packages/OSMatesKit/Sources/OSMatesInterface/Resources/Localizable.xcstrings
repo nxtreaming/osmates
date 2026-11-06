@@ -40,6 +40,9 @@
     "%@ is using it" : {
 
     },
+    "%@ is using this machine." : {
+
+    },
     "%@ × %@" : {
       "localizations" : {
         "en" : {
@@ -111,6 +114,17 @@
     },
     "%@, with your product key" : {
 
+    },
+    "%@. %@" : {
+      "comment" : "A clause without its period, then a sentence",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. %2$@"
+          }
+        }
+      }
     },
     "%@; OSMates checks that it starts once it is unpacked." : {
 
@@ -238,6 +252,15 @@
     "Cancelled" : {
 
     },
+    "Capture Keyboard" : {
+
+    },
+    "Capture or release the keyboard. Choose Machine > Release Keyboard to release it." : {
+
+    },
+    "Capture or release the keyboard. Press ⌃⌥ to release it." : {
+
+    },
     "Capture the Screen" : {
 
     },
@@ -257,6 +280,15 @@
 
     },
     "Checking “%@”…" : {
+
+    },
+    "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
+
+    },
+    "Choose Machine > Release Keyboard to release the keyboard" : {
+
+    },
+    "Choose Machine > Release Pointer to release the pointer" : {
 
     },
     "Choose a System" : {
@@ -293,6 +325,21 @@
 
     },
     "Choose…" : {
+
+    },
+    "Click in the window to type in “%@”." : {
+
+    },
+    "Click the display to send keys to the machine. Choose Machine > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
+
+    },
+    "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
+
+    },
+    "Click to type" : {
+
+    },
+    "Closing the lid or a low battery still puts the Mac to sleep." : {
 
     },
     "Compact Disk…" : {
@@ -380,6 +427,9 @@
 
     },
     "Eject Anyway" : {
+
+    },
+    "Element reported by the guest" : {
 
     },
     "End Agent Session" : {
@@ -538,7 +588,13 @@
     "Keep Its MAC Address" : {
 
     },
+    "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
+
+    },
     "Keyboard" : {
+
+    },
+    "Keys" : {
 
     },
     "Known once converted" : {
@@ -749,10 +805,16 @@
     "Plays on the Mac’s output when the machine plays" : {
 
     },
+    "Pointer of “%@”" : {
+
+    },
     "Prepare the Old Machine" : {
 
     },
     "Preparing" : {
+
+    },
+    "Press ⌃⌥ to release the keyboard" : {
 
     },
     "Previous" : {
@@ -843,6 +905,12 @@
 
     },
     "Saving Memory" : {
+
+    },
+    "Send Keys" : {
+
+    },
+    "Send keys the Mac keeps for itself or lacks" : {
 
     },
     "Set Password…" : {
@@ -962,6 +1030,9 @@
     "Take Control" : {
 
     },
+    "Take Snapshot" : {
+
+    },
     "Take Snapshot Without Memory" : {
 
     },
@@ -977,16 +1048,31 @@
     "Taking Snapshot" : {
 
     },
+    "Target of “%@”" : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
+    "The Mac is asleep." : {
+
+    },
     "The Mac plays nothing from this machine" : {
+
+    },
+    "The Mac’s disk is full." : {
+
+    },
+    "The Mac’s disk is nearly full." : {
 
     },
     "The Mac’s microphone did not start" : {
 
     },
     "The OSMATES disc holds OSMates' agent and the preparation." : {
+
+    },
+    "The TPM cannot save its state." : {
 
     },
     "The account cannot be root." : {
@@ -1130,6 +1216,9 @@
 
     },
     "This run records silence" : {
+
+    },
+    "This session is recorded" : {
 
     },
     "This system cannot show that display." : {
@@ -1304,6 +1393,12 @@
     "Windows sees the same PC, which its activation follows." : {
 
     },
+    "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
+
+    },
+    "You have control. “%@” is paused." : {
+
+    },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
 
     },
@@ -1340,7 +1435,29 @@
     "text" : {
       "comment" : "A clipboard part inside a list"
     },
+    "“%@” Is Stopped" : {
+
+    },
+    "“%@” Is Suspended" : {
+
+    },
+    "“%@” is using “%@”. Click, scroll or type in it to take control." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” is using “%2$@”. Click, scroll or type in it to take control."
+          }
+        }
+      }
+    },
     "“%@” opens once you go back or close this form." : {
+
+    },
+    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
+
+    },
+    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
 
     }
   },
