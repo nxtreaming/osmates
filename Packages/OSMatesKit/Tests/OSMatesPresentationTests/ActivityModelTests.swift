@@ -202,6 +202,7 @@ import Testing
         let changed = try #require(row(model, tool: "vm_list"))
         #expect(changed.outcome == .changed && !changed.intact && changed.isProblem)
         model.filter.problemsOnly = true
+        await model.waitForRows()
         #expect(model.rows.contains { $0.id == changed.id })
     }
 
@@ -214,8 +215,10 @@ import Testing
         try await call("vm_info", "4", op: "info", machine: AuditMachine(name: "other"))
         let model = await model()
         model.show(machine: id, names: ["dev", "renamed"])
+        await model.waitForRows()
         #expect(Set(model.rows.compactMap(\.tool?.call)) == ["1", "2", "3"])
         model.filter.machine = nil
+        await model.waitForRows()
         #expect(model.rows.compactMap(\.tool?.call).count == 4)
     }
 
@@ -246,12 +249,16 @@ import Testing
         try await call("vm_info", "3", op: "info", by: AuditActor(kind: .cli, session: "600@1", client: "codex"))
         let model = await model()
         model.filter.from = .agents
+        await model.waitForRows()
         #expect(Set(model.rows.compactMap(\.tool?.call)) == ["1", "3"])
         model.filter.from = .you
+        await model.waitForRows()
         #expect(model.rows.compactMap(\.tool?.call) == ["2"])
         model.filter.from = .client("codex")
+        await model.waitForRows()
         #expect(model.rows.compactMap(\.tool?.call) == ["3"])
         model.filter.from = .osmates
+        await model.waitForRows()
         #expect(model.rows.allSatisfy { $0.actor?.kind == .osmatesd })
         #expect(model.clients == ["codex", "claude-code"])
     }
@@ -264,6 +271,7 @@ import Testing
         try await call("vm_exec", "3", op: "exec", outcome: AuditOutcome(.refused, reason: "profile"))
         let model = await model()
         model.filter.problemsOnly = true
+        await model.waitForRows()
         #expect(Set(model.rows.compactMap(\.tool?.call)) == ["2", "3"])
         #expect(model.rows.compactMap(\.outcome).contains(.asked))
     }
@@ -274,8 +282,10 @@ import Testing
         try await call("screen_capture", "2", op: "screenshot", machine: AuditMachine(name: "build-server"))
         let model = await model()
         model.filter.search = "BUILD screen"
+        await model.waitForRows()
         #expect(model.rows.compactMap(\.tool?.call) == ["2"])
         model.filter.search = "nothing-like-this"
+        await model.waitForRows()
         #expect(model.rows.isEmpty)
     }
 
@@ -296,11 +306,10 @@ import Testing
     @Test func loadsMoreNearTheEnd() async throws {
         try await calls(30)
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4))
-        let first = try #require(model.rows.first)
-        await model.rowAppeared(first)
+        try #require(!model.rows.isEmpty)
+        await model.rowShown(at: 0)
         #expect(spy.queries.withLock { $0.count } == 1)
-        let last = try #require(model.rows.last)
-        await model.rowAppeared(last)
+        await model.rowShown(at: model.rows.count - 1)
         #expect(spy.queries.withLock { $0.count } == 2)
         #expect(spy.queries.withLock { $0.last?.before } != nil)
     }
@@ -405,46 +414,67 @@ import Testing
         tail.cancel()
     }
 
-    // Each change of `rows`, as SwiftUI sees it.
+    // Each listing the model shows, as the table sees them; counted as it changes, read once it did.
     final class Changes: Sendable {
         private let changes = Mutex(0)
+        private let listings = Mutex<[ActivityListing]>([])
 
         var count: Int { changes.withLock { $0 } }
+        var shown: [ActivityListing] { listings.withLock { $0 } }
 
         @MainActor
         func follow(_ model: ActivityModel) {
             withObservationTracking {
-                _ = model.rows
+                _ = model.listing
             } onChange: {
                 self.changes.withLock { $0 += 1 }
-                Task { @MainActor in self.follow(model) }
+                Task { @MainActor in
+                    self.listings.withLock { $0.append(model.listing) }
+                    self.follow(model)
+                }
             }
         }
     }
 
-    // A filter, a sort and a range make the table again; a page and the tail's rows add to the one shown.
-    @Test func rowsThatReplaceTheShownOnesMakeTheTableAgain() async throws {
+    // Each change shows a new listing that says whether the table reloads all rows or some.
+    @Test func eachChangeShowsAListingThatSaysHowItDiffers() async throws {
         try await calls(30)
         let model = await model(paging: ActivityModel.Paging(pageSize: 10, nearEnd: 2, wanted: 4))
-        let first = model.listing
+        let first = model.listing.generation
         await model.loadMore()
-        #expect(model.listing == first && model.rows.count > 5)
+        #expect(model.listing.generation > first && model.rows.count > 5 && model.listing.change == .rows)
+        let paged = model.listing.generation
         model.filter.problemsOnly = true
         model.filter.problemsOnly = true
-        #expect(model.listing == first + 1)
+        await model.waitForRows()
+        #expect(model.listing.generation == paged + 1 && model.rows.isEmpty)
         model.filter.problemsOnly = false
-        model.sortOrder = [KeyPathComparator(\ActivityRow.sortMachine)]
-        #expect(model.listing == first + 3)
-        model.sortOrder = ActivityModel.newestFirst
+        model.sort = ActivitySort(.machine, ascending: true)
+        await model.waitForRows()
+        #expect(model.listing.generation == model.newestListing && model.listing.change == .rows)
+        model.sort = .newestFirst
+        await model.waitForRows()
+        let index = try #require(model.listing.index(of: model.rows[3].id))
+        #expect(index == 3 && model.listing[model.rows[3].id] == model.rows[3])
+    }
+
+    // A call's result that joins it changes its row and no other: the table reloads only that row.
+    @Test func aJoinedResultReloadsOnlyItsRow() async throws {
+        try await calls(3)
+        let model = await model()
         let tail = Task { await model.tail() }
         try await waitUntil { spy.queries.withLock { $0.contains { $0.wait > .zero } } }
-        try await call("input_actions", "live", op: "perform")
+        let ticket = try await trail.begin(
+            AuditCall(op: "perform", machine: AuditMachine(name: "dev")), by: Self.agent,
+            tool: AuditToolCall(name: "input_actions", call: "live"))
         try await waitUntil { model.rows.first?.tool?.call == "live" }
+        #expect(model.rows.first?.outcome == .pending)
+        let before = model.listing
+        await trail.end(ticket, AuditOutcome(.refused, reason: "profile"), detail: [:])
+        try await waitUntil { model.rows.first?.outcome == .refused }
         tail.cancel()
-        #expect(model.listing == first + 4)
-        model.filter.range = .lastHour
-        await model.load()
-        #expect(model.listing == first + 6)
+        #expect(model.listing.change == .contents(IndexSet(integer: 0)))
+        #expect(model.listing.after == before.generation && model.rows.count == before.rows.count)
     }
 
     // A burst of calls changes the table once, `coalesce` after the change before it.
@@ -507,8 +537,70 @@ import Testing
         #expect(model.records == 20 && model.rows.first?.tool?.call == "second")
     }
 
-    // 10,000 rows filter, search and sort in the app well within a second each.
-    @Test func filtersTenThousandRowsWithinASecond() async throws {
+    // Each keystroke of a search asks for a listing; only the newest shows, and never one asked for before it.
+    @Test func onlyTheNewestListingShows() async throws {
+        try await calls(2_000)
+        let model = await model(paging: ActivityModel.Paging(wanted: 5_000))
+        let changes = Changes()
+        changes.follow(model)
+        for text in ["1", "12", "123", "1234", "123"] {
+            model.filter.search = text
+        }
+        await model.waitForRows()
+        try await waitUntil { changes.shown.last?.generation == model.newestListing }
+        #expect(
+            Set(model.rows.compactMap(\.tool?.call)) == Set((0..<2_000).map(String.init).filter { $0.contains("123") }))
+        let generations = changes.shown.map(\.generation)
+        #expect(generations == generations.sorted() && Set(generations).count == generations.count)
+    }
+
+    // A column sorts either way; rows that tie keep the trail's order, newest first.
+    @Test func sortsByEachColumnAndKeepsTheTrailsOrderForTies() async throws {
+        await trail.open()
+        try await call("vm_info", "1", op: "info", machine: AuditMachine(name: "b"))
+        clock.advance(minutes: 1)
+        try await call("screen_capture", "2", op: "screenshot", machine: AuditMachine(name: "a"))
+        clock.advance(minutes: 1)
+        try await call("vm_info", "3", op: "info", machine: AuditMachine(name: "a"))
+        clock.advance(minutes: 1)
+        try await call("vm_exec", "4", op: "exec", machine: AuditMachine(name: "b"), outcome: AuditOutcome(.refused))
+        let model = await model()
+        let calls = { model.rows.compactMap(\.tool?.call) }
+        model.sort = ActivitySort(.machine, ascending: true)
+        await model.waitForRows()
+        #expect(calls() == ["3", "2", "4", "1"])
+        model.sort = ActivitySort(.machine, ascending: false)
+        await model.waitForRows()
+        #expect(calls() == ["4", "1", "3", "2"])
+        model.sort = ActivitySort(.action, ascending: true)
+        await model.waitForRows()
+        #expect(calls() == ["2", "4", "3", "1"])
+        model.sort = ActivitySort(.outcome, ascending: false)
+        await model.waitForRows()
+        #expect(calls().first == "4")
+        model.sort = ActivitySort(.time, ascending: true)
+        await model.waitForRows()
+        #expect(calls() == ["1", "2", "3", "4"])
+    }
+
+    // The trail's machines, the latest made first, so that one just made or deleted is among the first rows.
+    @Test func otherMachinesComeNewestFirst() async throws {
+        await trail.open()
+        let recorded = VirtualMachineSupervisor(
+            networks: FakeNetworkProvider(), launcher: FakeWorkerLauncher(), library: .fake(store: FakeMachineStore()),
+            hostNetwork: FakeHostNetwork(), processes: FakeProcessMonitor(), processIdentifier: 1, version: "1",
+            audit: trail)
+        for name in ["older", "newer"] {
+            _ = try await recorded.createMachine(
+                MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+            clock.advance(minutes: 1)
+        }
+        let model = await model()
+        #expect(try await model.otherMachines().map(\.names) == [["newer"], ["older"]])
+    }
+
+    // 10,000 rows: each change returns at once and shows well within a second.
+    @Test func filtersTenThousandRowsOffTheMainActor() async throws {
         await trail.open()
         let machines = [AuditMachine(name: "dev"), AuditMachine(name: "other")]
         for index in 0..<10_000 {
@@ -523,13 +615,16 @@ import Testing
             ("all", { model.filter.problemsOnly = false }),
             ("machine", { model.show(machine: nil, names: ["other"]) }),
             ("search", { model.filter.search = "99" }),
-            ("sort", { model.sortOrder = [KeyPathComparator(\ActivityRow.sortAction)] }),
+            ("sort", { model.sort = ActivitySort(.action, ascending: true) }),
         ]
         for (name, change) in changes {
             let started = ContinuousClock.now
             change()
-            let took = ContinuousClock.now - started
-            #expect(took < .seconds(1), "\(name) took \(took)")
+            let returned = ContinuousClock.now - started
+            await model.waitForRows()
+            let shown = ContinuousClock.now - started
+            #expect(returned < .milliseconds(50), "\(name) held the main actor \(returned)")
+            #expect(shown < .seconds(1), "\(name) showed after \(shown)")
         }
     }
 

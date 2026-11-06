@@ -142,10 +142,13 @@ libtpms: $(LIBTPMS)
 $(LIBTPMS): scripts/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
 	scripts/build-libtpms.sh $@
 
-## The unit tests, then on the same build the fuzz targets' corpus and fixed mutations, whose children then have the
+## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
+## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
 ## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
 test: $(LIBTPMS)
 	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests --skip FuzzTests
+	OSMATES_ACTIVITY_TIMING=$(CURDIR)/$(PACKAGE)/.build/activity-timing.txt \
+		swift test --package-path $(PACKAGE) --filter ActivityTableTimingTests
 	SWIFT_BACKTRACE=enable=yes swift test --package-path $(PACKAGE) --filter FuzzTests
 	cd $(AGENT) && cargo test --locked
 	scripts/test-appcast.sh
