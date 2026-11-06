@@ -71,6 +71,27 @@ final class ForwardingService: VirtualMachineService {
         }
     }
 
+    private let listings = Mutex<(holds: Int, waiting: [CheckedContinuation<Void, Never>])>((0, []))
+
+    // The next `count` listings are read now and answered only when released, after a later change.
+    func holdListings(_ count: Int) {
+        listings.withLock { $0.holds = count }
+    }
+
+    var heldListings: Int {
+        listings.withLock { $0.waiting.count }
+    }
+
+    func releaseListings() {
+        let waiting = listings.withLock { state in
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     private let windowShows = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
     private let refusesShows = Mutex(false)
 
@@ -208,7 +229,17 @@ final class ForwardingService: VirtualMachineService {
         if includingSpace {
             state.withLock { $0.calls["libraryWithSpace", default: 0] += 1 }
         }
-        return try await current("library").library(includingSpace: includingSpace)
+        let listing = try await current("library").library(includingSpace: includingSpace)
+        let holds = listings.withLock { state in
+            defer { state.holds = max(state.holds - 1, 0) }
+            return state.holds > 0
+        }
+        if holds {
+            await withCheckedContinuation { continuation in
+                listings.withLock { $0.waiting.append(continuation) }
+            }
+        }
+        return listing
     }
     func thumbnail(of machine: VirtualMachineID) async throws -> MachineThumbnail? {
         try await current("thumbnail").thumbnail(of: machine)

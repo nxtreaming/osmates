@@ -175,6 +175,50 @@ extension LibraryModelTests {
         running.cancel()
     }
 
+    // osmatesd's answer to the change shows in the row before any listing comes (FX-135).
+    @Test func aConfirmedDiscShowsBeforeTheNextListing() async throws {
+        _ = try await machine("dev")
+        let model = makeModel()
+        #expect(await model.load())
+        let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
+        service.holdListings(1)
+        let item = try #require(item(model, "dev"))
+        let inserting = Task { await model.insertDisc(disc, into: item) }
+        try await until { self.service.heldListings == 1 }
+        #expect(self.item(model, "dev")?.disc == disc)
+        service.releaseListings()
+        await inserting.value
+        #expect(self.item(model, "dev")?.disc == disc && model.failure == nil)
+    }
+
+    // A listing read before the disc change answers late and is dropped (FX-135).
+    @Test func anOlderListingDoesNotUndoADiscChange() async throws {
+        _ = try await machine("dev")
+        let model = makeModel()
+        #expect(await model.load())
+        model.selection = try #require(item(model, "dev")).id
+        let disc = URL(filePath: "/Users/dat/osmdisc1.iso")
+
+        service.holdListings(1)
+        let readBefore = Task { try await model.reloadListing() }
+        try await until { self.service.heldListings == 1 }
+        await model.insertDisc(disc, into: try #require(item(model, "dev")))
+        #expect(model.selectedItem?.disc == disc)
+        service.releaseListings()
+        try await readBefore.value
+        #expect(model.selectedItem?.disc == disc, "the listing read before the insert is dropped")
+
+        service.holdListings(1)
+        let readBeforeEject = Task { try await model.reloadListing() }
+        try await until { self.service.heldListings == 1 }
+        await model.ejectDisc(of: try #require(item(model, "dev")))
+        #expect(model.selectedItem?.disc == nil)
+        service.releaseListings()
+        try await readBeforeEject.value
+        #expect(model.selectedItem?.disc == nil, "the listing read before the eject is dropped")
+        #expect(model.failure == nil)
+    }
+
     @Test func aDiscChangeSaysWhyNotPerState() async throws {
         let dev = try await machine("dev")
         await store.suspend(
