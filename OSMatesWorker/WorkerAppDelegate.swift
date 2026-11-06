@@ -6,6 +6,7 @@ import OSMatesEgress
 import OSMatesFUSE
 import OSMatesGuestAgent
 import OSMatesHypervisor
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesStorage
@@ -440,16 +441,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowController?.dockMenu()
     }
 
-    // The library's About panel without credits; CFBundleName is OSMatesWorker, and CFBundleVersion is the version
-    // too, so the panel leaves it out (ADR-0092).
+    // The library's About panel without credits, under the display name: CFBundleName is OSMatesWorker.
     @objc func showAbout(_ sender: Any?) {
-        let version = Bundle.main.releaseVersion
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "OSMates",
-            .version: "",
-            .applicationVersion: Bundle.main.releaseStage == .beta
-                ? String(localized: "Version \(version) beta") : version,
-        ])
+        AboutPanel.show(name: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "OSMates")
     }
 
     // Machine > Clipboard, which the window fills from the channel's state.

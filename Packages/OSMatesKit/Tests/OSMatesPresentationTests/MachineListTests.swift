@@ -111,7 +111,8 @@ import Testing
     @Test func aSizeFieldReadsBackWhatItShows() {
         #expect(Formats.sizeField(8 << 30) == "8")
         #expect(Formats.sizeField(3 << 29) == "1.50")
-        for bytes: UInt64 in [8 << 30, 3 << 29, 96 << 30, 512 << 20] {
+        #expect(Formats.sizeField(2049 << 20) == "2.001")
+        for bytes: UInt64 in [8 << 30, 3 << 29, 96 << 30, 512 << 20, 1 << 20, 2049 << 20, 4097 << 20, 65_535 << 20] {
             #expect(Formats.size(parsing: Formats.sizeField(bytes)) == bytes, "\(bytes)")
         }
     }

@@ -1,0 +1,718 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ %@" : {
+      "comment" : "A creation's step and how far it is, as Downloading 34%",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ cannot be written: %@. It continues by itself once it can. Force Stop is in the Machine menu." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ cannot be written: %2$@. It continues by itself once it can. Force Stop is in the Machine menu."
+          }
+        }
+      }
+    },
+    "%@ is paused" : {
+
+    },
+    "%@ is using it" : {
+
+    },
+    "%@, to the Mac, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, to the Mac, %2$@"
+          }
+        }
+      }
+    },
+    "%@, to the machine, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, to the machine, %2$@"
+          }
+        }
+      }
+    },
+    "%lld CPUs" : {
+      "comment" : "A machine's processors, as VoiceOver reads them",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld CPU"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld CPUs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Another snapshot of “%@” has this name." : {
+
+    },
+    "Ask the machine’s system to shut down" : {
+
+    },
+    "Asked" : {
+
+    },
+    "Basic Display" : {
+
+    },
+    "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
+
+    },
+    "Both Ways" : {
+
+    },
+    "Cancel Start" : {
+
+    },
+    "Cancelled" : {
+
+    },
+    "Capture the Screen" : {
+
+    },
+    "Change Anyway" : {
+
+    },
+    "Change the machine’s settings" : {
+
+    },
+    "Changed" : {
+
+    },
+    "Choose the File and Resume…" : {
+
+    },
+    "Compact Disk…" : {
+
+    },
+    "Continue where the machine was" : {
+
+    },
+    "Converting the Disk" : {
+
+    },
+    "Copies on this Mac stay as they are." : {
+
+    },
+    "Copy the Workspace" : {
+
+    },
+    "Copying" : {
+
+    },
+    "Copying to the Mac" : {
+
+    },
+    "Copying to the Mac %@" : {
+
+    },
+    "Copying to the machine" : {
+
+    },
+    "Copying to the machine %@" : {
+
+    },
+    "Creation Stopped" : {
+
+    },
+    "Date and Time" : {
+
+    },
+    "Delete the machine and its snapshots" : {
+
+    },
+    "Delete…" : {
+
+    },
+    "Did Not Shut Down" : {
+
+    },
+    "Downloading" : {
+
+    },
+    "Eject" : {
+
+    },
+    "Eject Anyway" : {
+
+    },
+    "End Agent Session" : {
+
+    },
+    "End the agent’s session on this machine" : {
+
+    },
+    "Export Disk…" : {
+
+    },
+    "Failed" : {
+
+    },
+    "Failed: %@" : {
+
+    },
+    "Finishing" : {
+
+    },
+    "First Start" : {
+
+    },
+    "Force Stop" : {
+
+    },
+    "Force Stop…" : {
+
+    },
+    "Force “%@” to stop?" : {
+
+    },
+    "From the next start: muted, microphone off" : {
+
+    },
+    "From the next start: muted, microphone on" : {
+
+    },
+    "From the next start: sound on, microphone off" : {
+
+    },
+    "From the next start: sound on, microphone on" : {
+
+    },
+    "Full" : {
+
+    },
+    "GB" : {
+
+    },
+    "Give the machine back to the agent" : {
+
+    },
+    "Give the space the machine no longer uses back to this Mac" : {
+
+    },
+    "Go on creating the machine" : {
+
+    },
+    "Held while an agent drives the machine" : {
+
+    },
+    "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "Include Memory" : {
+
+    },
+    "Insert Disc…" : {
+
+    },
+    "Installing" : {
+
+    },
+    "Installing Updates" : {
+
+    },
+    "Installing Updates %@" : {
+      "comment" : "Windows' update screen during a shutdown, with its own percentage"
+    },
+    "Installing Windows" : {
+
+    },
+    "Installing Windows Drivers" : {
+
+    },
+    "Installing macOS" : {
+
+    },
+    "Installing the Agent" : {
+
+    },
+    "It continues by itself once the Mac is awake." : {
+
+    },
+    "It continues by itself once the Mac’s disk has %@ free. Finder’s figure also counts purgeable space." : {
+
+    },
+    "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
+
+    },
+    "Its network is off until OSMates restarts it. Programs in it quit." : {
+
+    },
+    "Its saved memory is left out, and reverting to it starts it again from its disks." : {
+
+    },
+    "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "Last Copy" : {
+
+    },
+    "Left out: %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Left out: %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Looks at machines and reads their files, without changing anything." : {
+
+    },
+    "Mac to Machine" : {
+
+    },
+    "Machine Settings…" : {
+
+    },
+    "Machine to Mac" : {
+
+    },
+    "Name" : {
+
+    },
+    "Network Blocked" : {
+
+    },
+    "Network off until you choose Machine > Restart" : {
+
+    },
+    "No Internet Connection" : {
+
+    },
+    "No Network" : {
+
+    },
+    "Not available: %@" : {
+
+    },
+    "Not shared with the Mac" : {
+
+    },
+    "Nothing is saved first." : {
+
+    },
+    "Nothing, to the Mac, %@" : {
+
+    },
+    "Nothing, to the machine, %@" : {
+
+    },
+    "OK" : {
+
+    },
+    "OSMates can’t save the current state first, because %@." : {
+
+    },
+    "OSMates can’t save the current state first, because the disk is full." : {
+
+    },
+    "OSMates can’t save the current state first, because the disk is nearly full." : {
+
+    },
+    "OSMates saves the disk first." : {
+
+    },
+    "OSMates saves the disk first. Unsaved work in open apps is lost." : {
+
+    },
+    "OSMates saves the machine as it is first." : {
+
+    },
+    "Off" : {
+
+    },
+    "Open Download Page" : {
+
+    },
+    "Open Login Items Settings" : {
+
+    },
+    "Open a Terminal window signed in to the machine" : {
+
+    },
+    "Open in Terminal" : {
+
+    },
+    "Open in VS Code" : {
+
+    },
+    "Open the machine in VS Code over SSH" : {
+
+    },
+    "Operator" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Pause the agent and use the machine yourself" : {
+
+    },
+    "Paused" : {
+
+    },
+    "Paused: the Mac is asleep" : {
+
+    },
+    "Paused: the Mac’s disk is full" : {
+
+    },
+    "Paused: the Mac’s disk is nearly full" : {
+
+    },
+    "Paused: the TPM cannot save its state" : {
+
+    },
+    "Plays on %@" : {
+
+    },
+    "Plays on the Mac’s output when the machine plays" : {
+
+    },
+    "Preparing" : {
+
+    },
+    "Put a disc image in the machine’s drive" : {
+
+    },
+    "Read Only" : {
+
+    },
+    "Reading the Machine" : {
+
+    },
+    "Ready for %@" : {
+
+    },
+    "Recorded" : {
+
+    },
+    "Refused" : {
+
+    },
+    "Restart" : {
+
+    },
+    "Restart Later" : {
+
+    },
+    "Restart “%@” to limit its network?" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resume Agent" : {
+
+    },
+    "Return the machine to where it was before the agent’s session" : {
+
+    },
+    "Reverting to it returns the machine to this moment, with its apps open." : {
+
+    },
+    "Running" : {
+
+    },
+    "Runs OSMates %@; suspend or quit it to finish the update" : {
+
+    },
+    "Save a copy of one of the machine’s disks" : {
+
+    },
+    "Save the machine as it is now" : {
+
+    },
+    "Save the machine’s memory on this Mac and turn it off" : {
+
+    },
+    "Saving Memory" : {
+
+    },
+    "Set Password…" : {
+
+    },
+    "Setting Up the Desktop" : {
+
+    },
+    "Show Agent Activity" : {
+
+    },
+    "Show Images" : {
+
+    },
+    "Show Recordings" : {
+
+    },
+    "Show Snapshots" : {
+
+    },
+    "Show Window" : {
+
+    },
+    "Show in Library" : {
+
+    },
+    "Show the machine in the library" : {
+
+    },
+    "Show the machine’s snapshots" : {
+
+    },
+    "Show the machine’s window" : {
+
+    },
+    "Show the recordings of agents’ sessions on the machine" : {
+
+    },
+    "Show what agents did on the machine" : {
+
+    },
+    "Shut Down" : {
+
+    },
+    "Shut the machine down and start it again" : {
+
+    },
+    "Shutting Down" : {
+
+    },
+    "Sign In" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start From Disk…" : {
+
+    },
+    "Start Without Network" : {
+
+    },
+    "Start once with the firmware’s display, without Windows’ display driver" : {
+
+    },
+    "Start the machine" : {
+
+    },
+    "Start with Basic Display" : {
+
+    },
+    "Starting" : {
+
+    },
+    "Status" : {
+
+    },
+    "Stop Creating…" : {
+
+    },
+    "Stop creating the machine" : {
+
+    },
+    "Stop the machine’s processors until you resume it" : {
+
+    },
+    "Stop waiting to start" : {
+
+    },
+    "Stopped" : {
+
+    },
+    "Stopping" : {
+
+    },
+    "Suspend" : {
+
+    },
+    "Suspended" : {
+
+    },
+    "Take Control" : {
+
+    },
+    "Take Snapshot Without Memory" : {
+
+    },
+    "Take Snapshot…" : {
+
+    },
+    "Take a snapshot of “%@”" : {
+
+    },
+    "Take the disc out of the machine’s drive" : {
+
+    },
+    "Taking Snapshot" : {
+
+    },
+    "The Mac plays nothing from this machine" : {
+
+    },
+    "The Mac’s microphone did not start" : {
+
+    },
+    "The disks of “%@” return to %@. Changes since then are lost, yours included." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The disks of “%1$@” return to %2$@. Changes since then are lost, yours included."
+          }
+        }
+      }
+    },
+    "The machine hears %@" : {
+
+    },
+    "The machine hears no microphone" : {
+
+    },
+    "The machine hears the Mac’s microphone" : {
+
+    },
+    "The machine hears the Mac’s microphone when it records" : {
+
+    },
+    "The machine is off, so only its disks are saved." : {
+
+    },
+    "The machine is paused and can’t write what it holds, so its disks are saved as after a power cut." : {
+
+    },
+    "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
+
+    },
+    "The machine writes what it holds to its disks first, and reverting to it starts it again." : {
+
+    },
+    "This run hears the Mac’s microphone until the machine stops" : {
+
+    },
+    "This run hears the Mac’s microphone when the machine records" : {
+
+    },
+    "This run plays nothing" : {
+
+    },
+    "This run plays on the Mac’s output" : {
+
+    },
+    "This run records silence" : {
+
+    },
+    "Turn the machine off at once, as a power cut does" : {
+
+    },
+    "Undo %@’s session on “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Undo %1$@’s session on “%2$@”?"
+          }
+        }
+      }
+    },
+    "Undo Agent Session…" : {
+
+    },
+    "Undo Session" : {
+
+    },
+    "Unpacking" : {
+
+    },
+    "Unreadable" : {
+
+    },
+    "Use the New Key" : {
+
+    },
+    "Uses machines, and creates, clones, deletes and runs throwaway ones." : {
+
+    },
+    "Uses the machines there are, without creating or deleting any." : {
+
+    },
+    "Using the microphone" : {
+
+    },
+    "Verifying" : {
+
+    },
+    "Version %@ beta" : {
+
+    },
+    "Wait to Start" : {
+
+    },
+    "Waiting" : {
+
+    },
+    "Waiting for %@ to unlock the screen" : {
+
+    },
+    "Waiting for someone to sign in" : {
+
+    },
+    "Waiting for the agent in the machine" : {
+
+    },
+    "Waiting for your answer to macOS" : {
+
+    },
+    "Waiting to Start" : {
+
+    },
+    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
+
+    },
+    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
+
+    },
+    "files" : {
+      "comment" : "A clipboard part inside a list"
+    },
+    "image" : {
+      "comment" : "A clipboard part inside a list"
+    },
+    "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
+    "text" : {
+      "comment" : "A clipboard part inside a list"
+    }
+  },
+  "version" : "1.0"
+}

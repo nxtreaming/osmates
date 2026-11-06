@@ -12,10 +12,13 @@ public enum Formats {
         Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(locale))
     }
 
-    // A memory or disk field's text, which `size(parsing:)` reads back: whole GB without decimals, else two.
+    // A memory or disk field's text, which `size(parsing:)` reads back to the same whole MB: whole GB without decimals,
+    // else two, or up to four where two would read back another size, as 2.001 for 2049 MB.
     public static func sizeField(_ bytes: UInt64) -> String {
         let value = Double(bytes) / Double(UInt64(1) << 30)
-        return value == value.rounded() ? String(Int(value)) : String(format: "%.2f", value)
+        guard value != value.rounded() else { return String(Int(value)) }
+        let digits = (2...3).first { size(parsing: String(format: "%.\($0)f", value)) == bytes } ?? 4
+        return String(format: "%.\(digits)f", value)
     }
 
     // Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB. `ByteSizeInput`

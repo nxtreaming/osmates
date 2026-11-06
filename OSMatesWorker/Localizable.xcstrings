@@ -1,7 +1,7 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ cannot be written: %@. It continues by itself once it can. Force Stop is in the Machine menu." : {
+    "%@ Network Activity" : {
 
     },
     "%@ could not be copied from the guest." : {
@@ -32,9 +32,6 @@
 
     },
     "%@ is using this machine." : {
-
-    },
-    "%@ Network Activity" : {
 
     },
     "%@ stopped" : {
@@ -90,16 +87,10 @@
     "Ask the guest to shut down" : {
 
     },
-    "Basic Display" : {
-
-    },
     "Between %@ and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
 
     },
     "Blocked" : {
-
-    },
-    "Both Ways" : {
 
     },
     "Break (Ctrl+Pause)" : {
@@ -117,22 +108,16 @@
     "Capture Keyboard" : {
 
     },
-    "Capture or release the keyboard" : {
+    "Capture Pointer" : {
 
     },
-    "Capture Pointer" : {
+    "Capture or release the keyboard" : {
 
     },
     "Change" : {
 
     },
-    "Change Anyway" : {
-
-    },
     "Change Disc…" : {
-
-    },
-    "Choose an ISO or CDR image for the DVD drive of %@." : {
 
     },
     "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
@@ -142,6 +127,9 @@
 
     },
     "Choose Machine > Release Pointer to release the pointer" : {
+
+    },
+    "Choose an ISO or CDR image for the DVD drive of %@." : {
 
     },
     "Click in the window to type in “%@”." : {
@@ -174,16 +162,7 @@
     "Copying from the guest" : {
 
     },
-    "Copying to the Mac" : {
-
-    },
-    "Copying to the Mac: %lld%%" : {
-
-    },
     "Copying to the guest" : {
-
-    },
-    "Copying to the guest: %lld%%" : {
 
     },
     "Ctrl+Alt+Delete" : {
@@ -217,9 +196,6 @@
     "Destination" : {
 
     },
-    "Did Not Shut Down" : {
-
-    },
     "Display of %@" : {
 
     },
@@ -238,9 +214,6 @@
     "Eject" : {
 
     },
-    "Eject Anyway" : {
-
-    },
     "Eject “%@”" : {
 
     },
@@ -251,9 +224,6 @@
 
     },
     "Enter Full Screen" : {
-
-    },
-    "Failed: %@" : {
 
     },
     "File" : {
@@ -269,24 +239,6 @@
 
     },
     "Force Stop…" : {
-
-    },
-    "From the next start: muted, microphone off" : {
-
-    },
-    "From the next start: muted, microphone on" : {
-
-    },
-    "From the next start: sound on, microphone off" : {
-
-    },
-    "From the next start: sound on, microphone on" : {
-
-    },
-    "Guest to Mac" : {
-
-    },
-    "Held while an agent drives the machine" : {
 
     },
     "Hide OSMates" : {
@@ -307,27 +259,6 @@
     "Insert Disc…" : {
 
     },
-    "Installing Updates" : {
-
-    },
-    "Installing Updates, %lld%%" : {
-
-    },
-    "Installing Windows Drivers" : {
-
-    },
-    "It continues by itself once the Mac is awake." : {
-
-    },
-    "It continues by itself once the Mac’s disk has %@ free. Finder’s figure also counts purgeable space." : {
-
-    },
-    "It continues by itself once the Mac’s disk has room. Force Stop is in the Machine menu." : {
-
-    },
-    "it is paused because the Mac is asleep" : {
-
-    },
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
@@ -337,10 +268,10 @@
     "Keyboard" : {
 
     },
-    "Keyboard and pointer captured" : {
+    "Keyboard Shortcuts" : {
 
     },
-    "Keyboard Shortcuts" : {
+    "Keyboard and pointer captured" : {
 
     },
     "Keyboard captured; system shortcuts go to the guest" : {
@@ -358,36 +289,6 @@
     "Keys a Mac Keyboard Lacks" : {
 
     },
-    "Last: %@ to the Mac at %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Last: %1$@ to the Mac at %2$@"
-          }
-        }
-      }
-    },
-    "Last: %@ to the guest at %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Last: %1$@ to the guest at %2$@"
-          }
-        }
-      }
-    },
-    "Left out %@: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Left out %1$@: %2$@"
-          }
-        }
-      }
-    },
     "Let OSMates control this Mac’s interface?" : {
 
     },
@@ -395,9 +296,6 @@
 
     },
     "Mac Style" : {
-
-    },
-    "Mac to Guest" : {
 
     },
     "Machine" : {
@@ -430,28 +328,7 @@
     "Network Access" : {
 
     },
-    "Network Blocked" : {
-
-    },
-    "Network off until you choose Machine > Restart" : {
-
-    },
-    "No Internet Connection" : {
-
-    },
-    "No Network" : {
-
-    },
-    "Not available: %@" : {
-
-    },
-    "Not shared with the Mac" : {
-
-    },
     "Nothing in the guest took the dropped files" : {
-
-    },
-    "Nothing is saved first." : {
 
     },
     "Num Lock" : {
@@ -460,37 +337,13 @@
     "OK" : {
 
     },
-    "Open" : {
-
-    },
-    "OSMates can’t save the current state first, because %@." : {
-
-    },
-    "OSMates can’t save the current state first, because the disk is full." : {
-
-    },
-    "OSMates can’t save the current state first, because the disk is nearly full." : {
-
-    },
-    "OSMates saves the disk first." : {
-
-    },
-    "OSMates saves the disk first. Unsaved work in open apps is lost." : {
-
-    },
-    "OSMates saves the machine as it is first." : {
-
-    },
-    "Off" : {
-
-    },
-    "Open System Settings > Privacy & Security > Device Control and Data Access, turn on OSMates, then click the machine’s window." : {
-
-    },
     "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
-    "Paused: the Mac is asleep" : {
+    "Open" : {
+
+    },
+    "Open System Settings > Privacy & Security > Device Control and Data Access, turn on OSMates, then click the machine’s window." : {
 
     },
     "PC Style" : {
@@ -500,24 +353,6 @@
 
     },
     "Pause" : {
-
-    },
-    "Paused" : {
-
-    },
-    "Paused: the Mac’s disk is full" : {
-
-    },
-    "Paused: the Mac’s disk is nearly full" : {
-
-    },
-    "Paused: the TPM cannot save its state" : {
-
-    },
-    "Plays on %@" : {
-
-    },
-    "Plays on the Mac’s output when the guest plays" : {
 
     },
     "Pointer of “%@”" : {
@@ -565,9 +400,6 @@
         }
       }
     },
-    "Ready for %@" : {
-
-    },
     "Reason" : {
 
     },
@@ -604,13 +436,7 @@
     "Resume Agent" : {
 
     },
-    "Runs OSMates %@; suspend or quit it to finish the update" : {
-
-    },
     "Save the machine as it is now" : {
-
-    },
-    "Saving Memory" : {
 
     },
     "Screenshot" : {
@@ -655,9 +481,6 @@
     "Shut down “%@”?" : {
 
     },
-    "Shutting Down" : {
-
-    },
     "Sound" : {
 
     },
@@ -667,13 +490,7 @@
     "Start From Disk" : {
 
     },
-    "Start From Disk…" : {
-
-    },
     "Start with Basic Display" : {
-
-    },
-    "Start Without Network" : {
 
     },
     "Start “%@” from its disk?" : {
@@ -682,22 +499,13 @@
     "Start, pause or resume the machine" : {
 
     },
-    "Starting" : {
-
-    },
     "Stop the machine at once" : {
-
-    },
-    "Stopped" : {
 
     },
     "Suspend" : {
 
     },
     "Suspend or shut down “%@”?" : {
-
-    },
-    "Suspended" : {
 
     },
     "Take Control" : {
@@ -712,28 +520,7 @@
     "Take a snapshot of %@" : {
 
     },
-    "Taking Snapshot" : {
-
-    },
     "Target of “%@”" : {
-
-    },
-    "The disc did not come out of %@" : {
-
-    },
-    "The disc did not go in %@" : {
-
-    },
-    "The disc of %@ did not change" : {
-
-    },
-    "The Mac plays nothing from this machine" : {
-
-    },
-    "The Mac’s microphone did not start" : {
-
-    },
-    "The start of %@ was not cancelled" : {
 
     },
     "The Super key, alone." : {
@@ -751,6 +538,15 @@
     "The clipboard setting did not change" : {
 
     },
+    "The disc did not come out of %@" : {
+
+    },
+    "The disc did not go in %@" : {
+
+    },
+    "The disc of %@ did not change" : {
+
+    },
     "The files could not be dragged out of the guest." : {
 
     },
@@ -758,18 +554,6 @@
 
     },
     "The guest decides what this does; a Linux console usually restarts." : {
-
-    },
-    "The guest hears %@" : {
-
-    },
-    "The guest hears no microphone" : {
-
-    },
-    "The guest hears the Mac’s microphone" : {
-
-    },
-    "The guest hears the Mac’s microphone when it records" : {
 
     },
     "The guest is paused and cannot write what it holds: the disks are as after a power cut." : {
@@ -787,9 +571,6 @@
     "The machine continues from this moment when you revert to it." : {
 
     },
-    "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
-
-    },
     "The microphone did not change" : {
 
     },
@@ -799,25 +580,13 @@
     "The sound did not change" : {
 
     },
+    "The start of %@ was not cancelled" : {
+
+    },
     "This agent session is recorded" : {
 
     },
     "Time" : {
-
-    },
-    "This run hears the Mac’s microphone until the machine stops" : {
-
-    },
-    "This run hears the Mac’s microphone when the guest records" : {
-
-    },
-    "This run plays nothing" : {
-
-    },
-    "This run plays on the Mac’s output" : {
-
-    },
-    "This run records silence" : {
 
     },
     "To keep it running, click Cancel: it runs in the background without a window." : {
@@ -848,25 +617,7 @@
     "Undo Session" : {
 
     },
-    "Version %@ beta" : {
-
-    },
     "View" : {
-
-    },
-    "Wait to Start" : {
-
-    },
-    "Waiting for %@ to unlock the screen" : {
-
-    },
-    "Waiting for someone to sign in" : {
-
-    },
-    "Waiting for the guest agent" : {
-
-    },
-    "Waiting for your answer to macOS" : {
 
     },
     "Whether the Mac plays this machine’s sound, and whether it hears your microphone" : {
@@ -876,12 +627,6 @@
 
     },
     "Windows Key" : {
-
-    },
-    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
-
-    },
-    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
 
     },
     "Windows+D (Desktop)" : {
@@ -929,6 +674,9 @@
     "it is paused" : {
 
     },
+    "it is paused because the Mac is asleep" : {
+
+    },
     "it is paused because the Mac’s disk is full" : {
 
     },
@@ -945,9 +693,6 @@
 
     },
     "its spec file names no place for its memory" : {
-
-    },
-    "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
 
     },
     "macOS lists this under Device Control and Data Access. OSMates then turns off the Mac’s shortcuts, such as ⌘Space and Mission Control, while a machine’s window holds the keyboard. Any app allowed here can press buttons and type in other apps. Machines on OSMates’ own engine run their devices inside OSMates, so a guest that broke out of them would get the same control." : {
