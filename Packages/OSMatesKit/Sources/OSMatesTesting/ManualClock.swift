@@ -25,6 +25,7 @@ public final class ManualClock: Clock {
 
     private struct State {
         var now = Instant(offset: .zero)
+        var looks = 0
         var sleepers: [UUID: (deadline: Instant, continuation: CheckedContinuation<Void, any Error>)] = [:]
     }
 
@@ -33,7 +34,15 @@ public final class ManualClock: Clock {
     public init() {}
 
     public var now: Instant {
-        state.withLock { $0.now }
+        state.withLock { state in
+            state.looks += 1
+            return state.now
+        }
+    }
+
+    // How often code read the time, so a test knows a poll looked at the clock after it moved.
+    public var looks: Int {
+        state.withLock { $0.looks }
     }
 
     public var minimumResolution: Duration { .zero }

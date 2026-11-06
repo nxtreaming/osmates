@@ -13,7 +13,7 @@ extension USBInputTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func holdsAltGrAsLeftControlThenRightOption() async throws {
-        let input = USBInput(keyInterval: .milliseconds(1))
+        let input = Self.patient(keyInterval: .milliseconds(1))
         Self.configure(input, armed: false)
         let guest = PollingGuest(input)
         defer { guest.finish() }
@@ -30,7 +30,7 @@ extension USBInputTests {
 
     // Another caller's Shift is down: the run neither presses it again nor lets it up.
     @Test(.timeLimit(.minutes(1))) func leavesAShiftItDidNotPress() async throws {
-        let input = USBInput(keyInterval: .milliseconds(1))
+        let input = Self.patient(keyInterval: .milliseconds(1))
         Self.configure(input, armed: false)
         let guest = PollingGuest(input)
         defer { guest.finish() }
