@@ -113,6 +113,14 @@ struct AgentWorld {
         try await supervisor.facts(of: machine.name)
     }
 
+    // Undo Agent Session as the person confirms it: to the session snapshot the machine lists last now.
+    @discardableResult
+    func undoAgentSession(of name: String) async throws -> RevertResult {
+        let latest = try #require(
+            try await library.snapshots(of: library.machine(named: name)).last { $0.session != nil })
+        return try await supervisor.undoAgentSession(of: name, expecting: latest.id)
+    }
+
     // The ticket of the question an authorization raised.
     func ticket(_ body: () async throws -> Void) async throws -> ApprovalTicket {
         do {

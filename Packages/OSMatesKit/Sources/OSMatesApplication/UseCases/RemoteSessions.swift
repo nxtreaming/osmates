@@ -228,9 +228,11 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
             reachedMacs: book.reached.count)
     }
 
+    // Applied before any await, so two clients' changes of different switches both stay.
     // Turning Local or This Network off ends its sessions, so that no lease waits for a client that can't come back.
-    public func setRemoteSettings(_ new: RemoteSettings) async throws -> RemoteStatus {
+    public func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus {
         let old = try currentSettings()
+        let new = change.applied(to: old)
         do {
             try store.saveSettings(new)
         } catch {

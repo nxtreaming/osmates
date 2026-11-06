@@ -4,7 +4,7 @@ import OSMatesDomain
 // Remote as the app and the command line reach it (ADR-0150, ADR-0151).
 public protocol RemoteService: Sendable {
     func remoteStatus() async throws -> RemoteStatus
-    func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus
+    func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus
     func remoteTokens() async throws -> [RemoteToken]
     // The secret is in the answer and nowhere else.
     func createRemoteToken(_ request: RemoteTokenRequest) async throws -> RemoteTokenCreated

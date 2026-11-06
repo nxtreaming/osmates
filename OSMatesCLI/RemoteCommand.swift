@@ -73,13 +73,13 @@ struct RemoteCommand: AsyncParsableCommand {
         }
 
         func run() async throws {
-            let service = makeService()
-            var settings = try await service.remoteStatus().settings
-            switch part {
-            case .local: settings.local = state == .on
-            case .network: settings.network = state == .on
-            }
-            let status = try await service.setRemoteSettings(settings)
+            let on = state == .on
+            let change =
+                switch part {
+                case .local: RemoteSettingsChange(local: on)
+                case .network: RemoteSettingsChange(network: on)
+                }
+            let status = try await makeService().changeRemoteSettings(change)
             if output.json {
                 try output.printJSON(status)
                 return

@@ -273,14 +273,25 @@ public final class SnapshotsModel {
         snapshots.first { $0.record.session != nil }?.record
     }
 
-    // Ends the agent's session and reverts the machine to its newest session snapshot, saving it first as its policy
-    // says.
-    public func undoAgentSession() async {
-        do {
-            _ = try await service.undoAgentSession(of: machine.description)
-            try await reload()
-        } catch {
-            failure = Failure(action: .undo, error: error)
+    // A refusal for a newer session snapshot asks the person again, about that one (ADR-0077 point 10).
+    public func undoAgentSession(confirming confirm: (RevertPlan) async -> Bool) async {
+        var target = undoTarget
+        while let snapshot = target, let plan = revertPlan(for: snapshot, undoing: true), await confirm(plan) {
+            do {
+                _ = try await service.undoAgentSession(of: machine.description, expecting: snapshot.id)
+                try await reload()
+                return
+            } catch let error as ServiceError where error.encodedCase == .sessionSnapshotChanged {
+                try? await reload()
+                guard let next = undoTarget, next.id != snapshot.id else {
+                    failure = Failure(action: .undo, error: error)
+                    return
+                }
+                target = next
+            } catch {
+                failure = Failure(action: .undo, error: error)
+                return
+            }
         }
     }
 

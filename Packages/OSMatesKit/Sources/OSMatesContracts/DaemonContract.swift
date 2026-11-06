@@ -155,7 +155,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case acquireControl(machine: String, minutes: Int?, wait: Duration)
     case releaseControl(machine: String)
     case personControl(PersonControl, machine: String)
-    case undoAgentSession(machine: String)
+    // The session snapshot the person confirmed, which osmatesd reverts to only while it is the latest.
+    case undoAgentSession(machine: String, expecting: SnapshotRecord.ID)
     case approvals(after: UInt64?, wait: Duration)
     case answerApproval(ApprovalID, ApprovalAnswer)
     case waitForApproval(ApprovalID, wait: Duration)
@@ -211,7 +212,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
 
     // Remote for the person: settings, tokens and the sessions of remote clients (ADR-0150).
     case remoteStatus
-    case setRemoteSettings(RemoteSettings)
+    // Only the switches the client turns, applied to the settings osmatesd has.
+    case changeRemoteSettings(RemoteSettingsChange)
     case remoteTokens
     case createRemoteToken(RemoteTokenRequest)
     // By id or name.
@@ -260,7 +262,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
             .deviceConnection, .deviceKeyDone, .asDevice:
             [.remote]
-        case .remoteStatus, .setRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
+        case .remoteStatus, .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
             .remoteConnections, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus, .typePairingCode,
             .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey:
             [.app, .person]

@@ -229,8 +229,9 @@ public actor FakeRemoteService: RemoteService {
         return status
     }
 
-    public func setRemoteSettings(_ settings: RemoteSettings) async throws -> RemoteStatus {
+    public func changeRemoteSettings(_ change: RemoteSettingsChange) async throws -> RemoteStatus {
         if let failure { throw failure }
+        let settings = change.applied(to: status.settings)
         status.settings = settings
         if !settings.servesAnything {
             status.helperRunning = false

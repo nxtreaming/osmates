@@ -68,7 +68,7 @@ import Testing
         .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
         .machineAccess,
         .acquireControl(machine: "dev", minutes: nil, wait: .zero), .releaseControl(machine: "dev"),
-        .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev"),
+        .personControl(.pause, machine: "dev"), .undoAgentSession(machine: "dev", expecting: UUID()),
         .approvals(after: nil, wait: .zero), .answerApproval(ApprovalID(), .deny),
         .waitForApproval(ApprovalID(), wait: .zero), .permissions,
         .grant(GrantRequest(client: "c", target: .newMachines, scopes: [.observe], duration: .day)),
@@ -82,7 +82,7 @@ import Testing
         .endRemoteSession(RemoteSessionID()), .checkRemoteToken(RemoteTokenDigest(of: "osm_x")),
         .openRemoteAgentSession(
             RemoteAgentHello(credential: .token(RemoteTokenDigest(of: "osm_x")), era: .modern, address: "")),
-        .remoteStatus, .setRemoteSettings(RemoteSettings(local: true)), .remoteTokens,
+        .remoteStatus, .changeRemoteSettings(RemoteSettingsChange(local: true)), .remoteTokens,
         .createRemoteToken(RemoteTokenRequest(name: "ci")), .revokeRemoteToken("ci"), .remoteConnections,
         .reportRemoteNetwork(.listening),
         .askPairing(PairingAsk(name: "Laptop", fingerprint: fingerprint, code: "042917")),
@@ -123,7 +123,7 @@ import Testing
             .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
             .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
-            .setRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
+            .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey:
             .change
@@ -185,6 +185,20 @@ import Testing
             }
             #expect(!request.changesScreen, "\(request)")
         }
+    }
+
+    // ADR-0077 point 10, ADR-0150 point 6.
+    @Test func recordsTheConfirmedSnapshotAndOnlyTheSwitchesTurned() throws {
+        let snapshot = UUID()
+        let undo = try #require(DaemonRequest.undoAgentSession(machine: "dev", expecting: snapshot).auditCall(by: .app))
+        #expect(undo.op == "undoAgentSession" && undo.machine == AuditMachine(name: "dev"))
+        #expect(undo.detail == ["snapshot": AuditValue(snapshot.uuidString)])
+        let local = try #require(
+            DaemonRequest.changeRemoteSettings(RemoteSettingsChange(local: false)).auditCall(by: .person))
+        #expect(local.op == "changeRemoteSettings" && local.detail == ["local": false])
+        let both = try #require(
+            DaemonRequest.changeRemoteSettings(RemoteSettingsChange(local: true, network: false)).auditCall(by: .app))
+        #expect(both.detail == ["local": true, "network": false])
     }
 
     // The Agents window's Save takes the place of the client's grants on the target (ADR-0107 point 4).

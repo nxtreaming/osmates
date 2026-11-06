@@ -145,6 +145,40 @@ import Testing
         #expect(outcome == .ok && entries.count == 2)
     }
 
+    // ADR-0077 point 10.
+    @Test func anUndoCarriesTheConfirmedSnapshotAndItsRefusalCrosses() async throws {
+        try await machine()
+        let dev = try await library.machine(named: "dev")
+        func taken(by client: String) async throws -> SnapshotRecord {
+            let mark = AgentSessionMark(
+                clientKey: client, clientName: client,
+                session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
+            return try await supervisor.takeSnapshot(of: dev, origin: .agentSession(mark), includingMemory: false)
+        }
+        let confirmed = try await taken(by: "codex")
+        let latest = try await taken(by: "claude-code")
+
+        let refused = await send(.undoAgentSession(machine: "dev", expecting: confirmed.id), from: peer(.app))
+        let undone = await send(.undoAgentSession(machine: "dev", expecting: latest.id), from: peer(.commandLine))
+
+        guard case .failure(let error) = refused, case .reverted(let result) = undone else {
+            Issue.record("\(refused) \(undone)")
+            return
+        }
+        #expect(error == .sessionSnapshotChanged(machine: "dev", latest: latest.name))
+        #expect(result.status.name == "dev" && result.savedBefore?.name == "Before undoing claude-code session")
+        #expect(await store.reverts.map(\.snapshot) == [latest.id])
+        let calls = recorder.calls.filter { $0.call.op == "undoAgentSession" }
+        #expect(
+            calls.map(\.call.detail) == [
+                ["snapshot": AuditValue(confirmed.id.uuidString)], ["snapshot": AuditValue(latest.id.uuidString)],
+            ])
+        let outcomes = recorder.entries.compactMap { entry in
+            if case .result(_, let outcome, _) = entry { outcome.error } else { nil }
+        }
+        #expect(outcomes.contains("sessionSnapshotChanged"))
+    }
+
     // The login job's request is osmatesd's own, in the session `login`, and names no machine (ADR-0123 point 6).
     @Test func recordsTheLoginAsOsmatesds() async throws {
         var router = router()

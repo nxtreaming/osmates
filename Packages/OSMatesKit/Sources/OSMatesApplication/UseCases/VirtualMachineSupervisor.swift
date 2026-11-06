@@ -286,6 +286,9 @@ public actor VirtualMachineSupervisor {
     private var foundRemote: [(RemoteSessionID, String)] = []
     // A lease whose session snapshot is being taken, which the session's other calls wait for.
     private var leaseStarts: [VirtualMachineID: Task<MachineLease, any Error>] = [:]
+    // Machines an Undo Agent Session holds from its check of the latest session snapshot to its end, which no other
+    // session's lease starts on (ADR-0077 point 10).
+    private var undoing: Set<VirtualMachineID> = []
     // The last lease message queued for each machine's worker, which the next one waits for (ADR-0074 point 15).
     private var controlMessages: [VirtualMachineID: Task<Void, Never>] = [:]
     // The machines each client's or agent's session's caller sent a key or button down to, which hear of its end
@@ -5314,6 +5317,10 @@ extension VirtualMachineSupervisor {
             if let refused = recordingMachine(id, suspended: suspendedRecording) {
                 throw ServiceError.controlRefusedForMicrophone(machine: refused)
             }
+            // After the loop's last wait, so that no lease starts between an undo's check and its revert.
+            if undoing.contains(id), leases.lease(of: id)?.holder.session != holder.session {
+                throw ServiceError.machineBeingReverted(name(of: id))
+            }
             let acquisition: LeaseBook.Acquisition
             do {
                 acquisition = try leases.acquire(id, by: holder, minutes: minutes, at: .now)
@@ -5747,16 +5754,35 @@ extension VirtualMachineSupervisor {
     }
 
     // Ends the session and reverts the machine's disks to its latest session snapshot, turning it off and starting it
-    // again if it runs (ADR-0077 point 10). The machine is saved first, as its policy says, and a save that fails
-    // leaves the session going (ADR-0079).
-    public func undoAgentSession(of name: String) async throws -> RevertResult {
+    // again if it runs (ADR-0077 point 10), only while that is still the snapshot the person confirmed. A lease start
+    // under way, with its snapshot, ends before the check, and none starts after it until the undo ends. The machine is
+    // saved first, as its policy says, and a save that fails leaves the session going (ADR-0079).
+    public func undoAgentSession(of name: String, expecting expected: SnapshotRecord.ID) async throws
+        -> RevertResult
+    {
         let machine = try await library.machine(named: name)
+        await waitForLeaseStart(of: machine.id)
+        guard !undoing.contains(machine.id) else { throw ServiceError.machineBeingReverted(machine.name) }
+        undoing.insert(machine.id)
+        defer { undoing.remove(machine.id) }
         guard let snapshot = try await library.snapshots(of: machine).last(where: { $0.session != nil }),
             let session = snapshot.session
         else {
             throw ServiceError.invalidInput("\(machine.name) has no snapshot of an agent's session to go back to.")
         }
+        guard snapshot.id == expected else {
+            throw ServiceError.sessionSnapshotChanged(machine: machine.name, latest: snapshot.name)
+        }
         return try await revert(machine, to: snapshot, undoing: session)
+    }
+
+    // A start that ended is not waited for again while its caller has yet to clear it.
+    private func waitForLeaseStart(of id: VirtualMachineID) async {
+        var waited: Task<MachineLease, any Error>?
+        while let start = leaseStarts[id], start != waited {
+            _ = try? await start.value
+            waited = start
+        }
     }
 
     // A run's throwaway clone goes when its run ends, unless the person has taken it from the agent: then it stays

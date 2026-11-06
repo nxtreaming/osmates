@@ -750,6 +750,39 @@ extension MessageEnvelopeTests {
         }
     }
 
+    // ADR-0077 point 10, ADR-0150 point 6.
+    @Test func roundTripsAnUndoARemoteChangeAndTheirRefusal() throws {
+        func roundTrip<Message: Codable>(_ message: Message) throws -> Message {
+            try MessageEnvelope.decode(Message.self, from: MessageEnvelope.encode(message)).body
+        }
+        let snapshot = UUID()
+        guard
+            case .undoAgentSession(let machine, let expected) = try roundTrip(
+                DaemonRequest.undoAgentSession(machine: "dev", expecting: snapshot))
+        else {
+            Issue.record("not an undo")
+            return
+        }
+        #expect(machine == "dev" && expected == snapshot)
+        for change in [
+            RemoteSettingsChange(local: true), RemoteSettingsChange(network: false),
+            RemoteSettingsChange(local: false, network: true),
+        ] {
+            guard case .changeRemoteSettings(let decoded) = try roundTrip(DaemonRequest.changeRemoteSettings(change))
+            else {
+                Issue.record("not a Remote change")
+                continue
+            }
+            #expect(decoded == change)
+        }
+        let refusal = ServiceError.sessionSnapshotChanged(machine: "dev", latest: "Before codex, 2026-11-06 10:41")
+        guard case .failure(let error) = try roundTrip(DaemonReply.failure(refusal)) else {
+            Issue.record("not a failure")
+            return
+        }
+        #expect(error == refusal)
+    }
+
     // ADR-0152: a disc's change and its events cross to osmatesd and the worker whole.
     @Test func roundTripsADiscChangeAndItsEvents() throws {
         func roundTrip<Message: Codable>(_ message: Message) throws -> Message {

@@ -226,8 +226,8 @@
             try await service.control(change, of: machine)
         }
 
-        func undoAgentSession(of machine: String) async throws -> RevertResult {
-            try await service.undoAgentSession(of: machine)
+        func undoAgentSession(of machine: String, expecting snapshot: SnapshotRecord.ID) async throws -> RevertResult {
+            try await service.undoAgentSession(of: machine, expecting: snapshot)
         }
     }
 #endif

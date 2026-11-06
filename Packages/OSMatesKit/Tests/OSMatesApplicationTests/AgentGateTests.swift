@@ -246,7 +246,7 @@ import Testing
             .filter { $0.session != nil }
         #expect(taken.map(\.hardware.diskSize) == [8 << 30] && taken.first?.partitionGrowth == nil)
 
-        _ = try await world.supervisor.undoAgentSession(of: "dev")
+        try await world.undoAgentSession(of: "dev")
 
         let undone = try await world.library.machine(named: "dev")
         #expect(undone.diskSize == 8 << 30 && undone.partitionGrowth == nil)
@@ -269,7 +269,7 @@ import Testing
         _ = try await world.supervisor.checkIn(machine.id, worker: 7, control: world.control)
         try await world.supervisor.report(.running, detail: nil, for: machine.id)
         try await world.supervisor.report(.stopped, detail: nil, for: machine.id)
-        _ = try await world.supervisor.undoAgentSession(of: "dev")
+        try await world.undoAgentSession(of: "dev")
         #expect(await world.store.reverts.last?.snapshot == taken.first?.id)
     }
 
@@ -633,7 +633,7 @@ import Testing
             { _ = try await gate.change(.unforward(PortForward.Key(hostPort: 8080)), of: machine.name) },
             { _ = try await gate.change(.keepsMacAwake(true), of: machine.name) },
             { _ = try await gate.control(.resume, of: machine.name) },
-            { _ = try await gate.undoAgentSession(of: machine.name) },
+            { _ = try await gate.undoAgentSession(of: machine.name, expecting: UUID()) },
             { _ = try await gate.editSnapshot("x", of: machine.name, SnapshotEdit(isKept: true)) },
             { try await gate.pause(machine.id) },
             { _ = try await gate.startJob(.compactDisk(machine: machine.name), media: nil) },

@@ -494,7 +494,9 @@ extension AgentGate: VirtualMachineService {
         throw Self.personOnly("Pausing, resuming or ending an agent's session")
     }
 
-    public func undoAgentSession(of machine: String) async throws -> RevertResult {
+    public func undoAgentSession(of machine: String, expecting snapshot: SnapshotRecord.ID) async throws
+        -> RevertResult
+    {
         throw Self.personOnly("Undo Agent Session")
     }
 }

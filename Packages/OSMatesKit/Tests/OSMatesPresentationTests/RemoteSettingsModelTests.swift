@@ -38,7 +38,7 @@ import Testing
                 session: "remote:" + RemoteSessionID().rawValue, client: "cli", token: made.token.id, era: .modern,
                 address: "127.0.0.1:52144", reportedName: nil, startedAt: .now, attached: true))
         try await eventually { model.tokens.map(\.name) == ["cli"] && model.connections(of: made.token).count == 1 }
-        _ = try await service.setRemoteSettings(RemoteSettings(local: false))
+        _ = try await service.changeRemoteSettings(RemoteSettingsChange(local: false))
         try await eventually { !model.isLocalOn && model.connections.isEmpty }
     }
 
@@ -48,6 +48,34 @@ import Testing
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(condition())
+    }
+
+    // Each pane loaded before the other's change (ADR-0150 point 6).
+    @Test func twoPanesTurningDifferentSwitchesKeepBoth() async {
+        let first = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
+        let second = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
+        await first.reload()
+        await second.reload()
+
+        await first.setLocal(true)
+        await second.setNetwork(true)
+
+        #expect(await service.status.settings == RemoteSettings(local: true, network: true))
+        #expect(second.isLocalOn && second.isNetworkOn && first.failure == nil && second.failure == nil)
+    }
+
+    // `osmates remote set local off` after the pane loaded both on (ADR-0150 point 6).
+    @Test func aStaleToggleLeavesTheCommandLinesChange() async throws {
+        _ = try await service.changeRemoteSettings(RemoteSettingsChange(local: true, network: true))
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
+        await model.reload()
+        #expect(model.isLocalOn && model.isNetworkOn)
+
+        _ = try await service.changeRemoteSettings(RemoteSettingsChange(local: false))
+        await model.setNetwork(false)
+
+        #expect(await service.status.settings == RemoteSettings())
+        #expect(!model.isLocalOn && !model.isNetworkOn)
     }
 
     @Test func aTokensSecretIsShownOnceThenForgotten() async throws {
@@ -125,7 +153,7 @@ import Testing
         let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
         let laptop = PairedMac(
             name: "Laptop", fingerprint: DeviceFingerprint(spki: Data("laptop".utf8)), pairedAt: .now)
-        _ = try await service.setRemoteSettings(RemoteSettings(network: true))
+        _ = try await service.changeRemoteSettings(RemoteSettingsChange(network: true))
         await service.helperStarted()
         await service.report(fingerprint: fingerprint, key: .needsPermission)
         let devices = FakeRemoteDeviceService(

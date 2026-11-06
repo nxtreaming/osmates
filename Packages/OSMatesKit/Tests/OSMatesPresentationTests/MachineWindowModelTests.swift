@@ -165,6 +165,38 @@ import Testing
         await run.value
     }
 
+    // claude-code's session snapshot is taken while the question about codex's is open (ADR-0077 point 10).
+    @Test(arguments: [true, false]) func undoAsksAgainWhenAnotherSessionSnapshotBecameTheLatest(confirms: Bool)
+        async throws
+    {
+        let (model, machine, run) = try await running()
+        try await stop(model, machine, run)
+        let configuration = try #require(try await supervisor.info(of: "dev").configuration)
+        func taken(by client: String) async throws -> SnapshotRecord {
+            let mark = AgentSessionMark(
+                clientKey: client, clientName: client,
+                session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
+            return try await supervisor.takeSnapshot(
+                of: configuration, origin: .agentSession(mark), includingMemory: false)
+        }
+        let confirmed = try await taken(by: "codex")
+        let way = try #require(try await model.sessionUndo())
+        #expect(way.snapshot.id == confirmed.id)
+        var asked: [String?] = []
+
+        try await model.undoAgentSession(from: way) { way in
+            asked.append(way.snapshot.session?.clientName)
+            guard asked.count == 1 else { return confirms }
+            _ = try? await taken(by: "claude-code")
+            return true
+        }
+
+        #expect(asked == ["codex", "claude-code"])
+        let names = try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).map(\.record.name)
+        #expect(names.contains("Before undoing claude-code session") == confirms, "\(names)")
+        #expect(!names.contains("Before undoing codex session"))
+    }
+
     // ADR-0063: the machine joins the library only once the install worker has exited.
     @Test func anInstallationKnowsItsOriginWithoutAsking() async throws {
         let spec = VirtualMachineSpec(
