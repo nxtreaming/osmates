@@ -243,10 +243,13 @@ import Testing
         #expect(!clone.canStartWithBasicDisplay)
     }
 
+    // The engine lets a shut-down machine take a snapshot without memory; the window's sheet asks for memory, so the
+    // window leaves that snapshot to the library.
     @Test func startWhenStopped() {
         let stopped = commands(.stopped)
         #expect(stopped.primary == .start && stopped.canDoPrimary)
         #expect(!stopped.canShutDown && !stopped.canForceStop && !stopped.canTakeSnapshot)
+        #expect(stopped.actions.allows(.takeSnapshot) && !stopped.actions.snapshotMemory.canInclude)
         var clone = windows
         clone.origin = .library(isEphemeral: true)
         #expect(!commands(.stopped, traits: clone).canDoPrimary, "osmatesd deletes a throwaway clone")
@@ -314,6 +317,27 @@ import Testing
 
     @Test func snapshotWhilePausedByThePerson() {
         #expect(commands(.paused, .person).canTakeSnapshot)
+    }
+
+    // Its saved memory goes into the snapshot, as the sheet asks (ADR-0064).
+    @Test func snapshotOfASuspendedMachine() {
+        let suspended = commands(.suspended)
+        #expect(suspended.canTakeSnapshot && suspended.actions.snapshotMemory.includesByDefault)
+    }
+
+    // A throwaway clone is deleted when it stops: osmatesd does not restart it, and it keeps no snapshots.
+    @Test func aThrowawayCloneNeitherRestartsNorTakesSnapshots() {
+        var clone = windows
+        clone.origin = .library(isEphemeral: true)
+        let running = commands(.running, traits: clone)
+        #expect(!running.canRestart && !running.canTakeSnapshot)
+        #expect(running.canShutDown && running.canForceStop)
+    }
+
+    // A start the window waits for is not started again.
+    @Test func aStartInFlightIsNotRepeated() {
+        let starting = MachineCommands(MachineReport(state: .stopped), traits: windows, isStarting: true)
+        #expect(starting.primary == .start && !starting.canDoPrimary)
     }
 
     @Test func keysOnlyWhileRunning() {
@@ -429,7 +453,7 @@ import Testing
                 isTerminating: false, windowIsVisible: true, traits: installation, machineIsRunning: false))
         let stopped = MachineCommands(MachineReport(state: .stopped), traits: installation)
         #expect(stopped.primary == .start && !stopped.canDoPrimary)
-        #expect(!installation.isLibraryMachine)
+        #expect(!stopped.canTakeSnapshot && !stopped.actions.allows(.showSnapshots))
     }
 }
 
