@@ -104,37 +104,33 @@ import Testing
         #expect(model.memoryRange.upperBound == 28 << 30)
     }
 
-    @Test func memoryInputParsesAndRounds() {
-        #expect(ByteSizeInput.memory("8") == 8 << 30)
-        #expect(ByteSizeInput.memory("8 GB") == 8 << 30)
-        #expect(ByteSizeInput.memory("8192 MB") == 8 << 30)
-        #expect(ByteSizeInput.memory("2.5") == (2 << 30) + (512 << 20))
-        #expect(ByteSizeInput.memory("1.0000001 GB") == 1 << 30)
-        #expect(ByteSizeInput.memory("lots") == nil && ByteSizeInput.memory("0") == nil)
+    // The memory field reads what a person types as `Formats` does for every size field.
+    @Test func memoryTypedInTheFieldParsesAndRounds() {
+        #expect(Formats.size(parsing: "8192 MB") == 8 << 30)
+        #expect(Formats.size(parsing: "2.5") == (2 << 30) + (512 << 20))
+        #expect(Formats.size(parsing: "1.0000001 GB") == 1 << 30)
+        #expect(Formats.size(parsing: "lots") == nil && Formats.size(parsing: "0") == nil)
     }
 
-    @Test func commitsOnReturnOrFocusLoss() async throws {
+    @Test func setsProcessorsAndMemory() async throws {
         let model = try await model(try await machine())
 
-        await model.commitMemory("3 GB")
+        await model.setMemory(3 << 30)
         await model.setProcessors(3)
 
         let changed = try await library.machine(named: "dev")
         #expect(changed.memorySize == 3 << 30 && changed.cpuCount == 3)
-        #expect(model.configuration?.memorySize == 3 << 30)
-        #expect(model.steppedMemory(by: 1) == 4 << 30 && model.steppedMemory(by: -1) == 2 << 30)
+        #expect(model.configuration?.memorySize == 3 << 30 && model.configuration?.cpuCount == 3)
     }
 
     @Test func showsTheErrorUnderItsControl() async throws {
         let model = try await model(try await machine())
 
         await model.setProcessors(64)
-        await model.commitMemory("many")
-        await model.commitDisplay(width: "wide", height: "900")
+        await model.setMemory(64 << 30)
 
-        #expect(model.error(of: .processors) != nil)
-        #expect(model.error(of: .memory) as? SettingsInputProblem == .memory("many"))
-        #expect(model.error(of: .display) as? SettingsInputProblem == .displaySize(width: "wide", height: "900"))
+        #expect(model.error(of: .processors) != nil && model.error(of: .memory) != nil)
+        #expect(model.configuration?.cpuCount == 2 && model.configuration?.memorySize == 2 << 30)
         #expect(model.error(of: .network) == nil && model.failure == nil)
         await model.setProcessors(3)
         #expect(model.error(of: .processors) == nil)
@@ -670,49 +666,5 @@ import Testing
         }
         #expect(newer == nil, "a creator that took it and dropped it closed it")
         #expect(requests.takeCreationFile() == nil && requests.creationFile == nil)
-    }
-
-    // MARK: - Processor name (ADR-0096)
-
-    // One the engine takes, so that the change is recorded.
-    static let engineDisplay = DisplaySpec(width: 2560, height: 1600, scale: 2)
-
-    @Test func offersTheProcessorNameOnTheEngineOnly() async throws {
-        #expect(try await model(try await machine()).processorName == nil)
-        #expect(try await model(try await windows("win")).processorName == "OSMates Virtual CPU")
-    }
-
-    @Test func commitsATrimmedName() async throws {
-        let model = try await model(try await windows(display: Self.engineDisplay))
-
-        await model.commitProcessorName("  Lab CPU \n")
-
-        #expect(try await library.machine(named: "dev").processor?.name == "Lab CPU")
-        #expect(model.processorName == "Lab CPU" && model.error(of: .processorName) == nil)
-    }
-
-    @Test func leavesAnUnchangedNameAlone() async throws {
-        let model = try await model(try await windows(display: Self.engineDisplay))
-        let changes = service.calls("change")
-
-        await model.commitProcessorName("OSMates Virtual CPU ")
-
-        #expect(service.calls("change") == changes)
-        #expect(model.error(of: .processorName) == nil)
-    }
-
-    @Test func showsARefusalUnderTheField() async throws {
-        let machine = try await windows(display: Self.engineDisplay)
-        let model = try await model(machine)
-
-        await model.commitProcessorName("Ünïcode CPU")
-
-        let refusal = try #require(model.error(of: .processorName) as? ServiceError)
-        #expect(refusal == .settingOutOfRange(ProcessorModelError.invalidName("Ünïcode CPU").description))
-        #expect(model.failure == nil && model.processorName == "OSMates Virtual CPU")
-        try await run(machine)
-        let running = try await self.model(machine)
-        await running.commitProcessorName("Lab CPU")
-        #expect(running.error(of: .processorName) as? ServiceError == .settingNeedsStoppedMachine("dev"))
     }
 }

@@ -27,9 +27,6 @@ extension MachineSettingsModelTests {
         #expect(storage.range == 65 * Self.gibibyte...101 * Self.gibibyte)
         #expect(storage.availability == .canGrow)
         #expect(storage.proposedSize == 65 * Self.gibibyte)
-        storage.proposedSize = 101 * Self.gibibyte
-        #expect(storage.stepped(by: 1) == 101 * Self.gibibyte)
-        #expect(storage.stepped(by: -3) == 98 * Self.gibibyte)
 
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 52, free: 1 << 52))
         #expect(try await model(machine).storage.range?.upperBound == 2048 * Self.gibibyte)

@@ -60,13 +60,17 @@ extension MachineSettingsModelTests {
         _ = try await supervisor.checkIn(mac.id, worker: 9, control: control)
         try await supervisor.report(.running, detail: nil, for: mac.id)
         let model = try await model(mac, pane: .sound)
-        #expect(model.soundOfThisRun == nil, "the settings give what the run has")
+        let started = try #require(model.sound)
+        #expect(started.thisRun == run && started.settings == SoundSettings(muted: false, microphone: true))
+        #expect(run.follows(started.settings), "the settings give what the run has")
 
         control.reportedSoundStatus = SoundStatus(settings: .quiet, thisRun: run, microphone: .untilStop)
         await model.setMicrophone(false)
         try await until { model.sound?.microphone == .untilStop }
 
-        #expect(model.soundOfThisRun == run)
+        let changed = try #require(model.sound)
+        #expect(changed.thisRun == run && changed.settings == .quiet)
+        #expect(!run.follows(changed.settings))
     }
 
     @Test func aLinuxMachineOnVirtualizationHasNone() async throws {

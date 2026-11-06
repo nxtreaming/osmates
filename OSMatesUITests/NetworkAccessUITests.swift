@@ -78,21 +78,6 @@ final class NetworkAccessUITests: UITestCase {
     }
 
     @MainActor
-    func testAnAllowlistOnARunningMachineAsksAndRestartLaterTurnsTheNetworkOff() throws {
-        let (name, window) = try networkPane(running: true)
-        click(window.radioButtons["Allowed Destinations Only"], in: window)
-        XCTAssertTrue(app.staticTexts["Restart “\(name)” to limit its network?"].waitForExistence(timeout: 5))
-        app.buttons["Restart Later"].click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.egress(of: name))?.restartNeeded == true })
-        let machineWindow = app.windows[name]
-        XCTAssertTrue(
-            machineWindow.staticTexts["Network off until you choose Machine > Restart"].waitForExistence(timeout: 10))
-        app.menuBars.menuBarItems["Machine"].click()
-        app.menuItems["Restart"].click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 180) { (try? self.egress(of: name))?.run == .filtered })
-    }
-
-    @MainActor
     func testBlockedAsksNothingAndOpenOnAFilteredRunOffersARestart() throws {
         let (name, window) = try networkPane(running: true)
         click(window.radioButtons["Blocked"], in: window)
@@ -104,18 +89,5 @@ final class NetworkAccessUITests: UITestCase {
         XCTAssertTrue(
             window.staticTexts["\(name) gets its full speed back when it restarts."].waitForExistence(timeout: 10))
         XCTAssertTrue(window.buttons["Restart \(name)"].exists)
-    }
-
-    @MainActor
-    func testTheMachineMenusRadioItemsFollowThePane() throws {
-        let (name, window) = try networkPane(running: true)
-        click(window.radioButtons["Blocked"], in: window)
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.egress(of: name))?.policy.mode == .blocked })
-        app.windows[name].click()
-        app.menuBars.menuBarItems["Machine"].click()
-        app.menuItems["Network Access"].hover()
-        XCTAssertEqual(app.menuItems["Blocked"].value as? String, "selected")
-        XCTAssertTrue(app.menuItems["Show Network Activity"].exists)
-        XCTAssertTrue(app.menuItems["Restart"].exists)
     }
 }

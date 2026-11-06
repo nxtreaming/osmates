@@ -21,10 +21,25 @@ public enum Formats {
         return String(format: "%.\(digits)f", value)
     }
 
-    // Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB. `ByteSizeInput`
-    // keeps the one reading until the Machine Settings field moves here.
+    // Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB.
     public static func size(parsing text: String) -> UInt64? {
-        ByteSizeInput.memory(text)
+        let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()
+        let gibibyte = Double(UInt64(1) << 30)
+        let mebibyte = Double(UInt64(1) << 20)
+        let units: [(suffix: String, scale: Double)] = [
+            ("GIB", gibibyte), ("GB", gibibyte), ("G", gibibyte), ("MIB", mebibyte), ("MB", mebibyte), ("M", mebibyte),
+        ]
+        var number = trimmed
+        var scale = gibibyte
+        for unit in units where trimmed.hasSuffix(unit.suffix) {
+            number = String(trimmed.dropLast(unit.suffix.count)).trimmingCharacters(in: .whitespaces)
+            scale = unit.scale
+            break
+        }
+        guard let value = Double(number), value > 0, value.isFinite else { return nil }
+        let mebibytes = (value * scale / mebibyte).rounded()
+        guard mebibytes >= 1, mebibytes < Double(UInt64.max >> 21) else { return nil }
+        return UInt64(mebibytes) << 20
     }
 
     // "3 days ago", "yesterday".

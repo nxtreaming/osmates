@@ -27,43 +27,61 @@ final class MachineSettingsUITests: UITestCase {
                 try UITestSupport.createMachine(name)
                 return name
             }()
-        let row = app.row(name)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.click()
-        app.menuBars.menuBarItems["Machine"].click()
-        app.menuItems["Machine Settings…"].click()
-        let window = UITestSupport.machineSettingsWindow(in: app)
-        XCTAssertTrue(window.waitForExistence(timeout: 10))
-        return (name, window)
+        return (name, MachineSettingsUITestSupport.open(name, in: app))
     }
 
     @MainActor
     private func configuration(of name: String) throws -> MachineConfiguration? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(
-            MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", name, "--json").utf8)
-        )
-        .configuration
+        try MachineSettingsUITestSupport.configuration(of: name)
     }
 
     @MainActor
-    func testHardwareIsDisabledWhileRunning() throws {
+    private func element(_ identifier: String, in window: XCUIElement) -> XCUIElement {
+        MachineSettingsUITestSupport.element(identifier, in: window)
+    }
+
+    // Finder's "ubuntu Info": the Window menu never lists two windows named after one machine.
+    @MainActor
+    func testTitleNamesTheMachine() throws {
+        let (name, _) = try settingsWindow()
+        XCTAssertTrue(
+            app.windows.matching(UITestSupport.titled("\(name) Settings")).firstMatch.waitForExistence(timeout: 5))
+        app.menuBars.menuBarItems["Window"].click()
+        XCTAssertTrue(
+            app.menuBars.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "\(name) Settings")).firstMatch
+                .waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // The pane's Shut Down stops the machine.
+    @MainActor
+    func testHardwareWaitsForShutDownWhileRunning() throws {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try UITestSupport.createMachine(name)
         try UITestSupport.osmates("vm", "start", name)
         let (_, window) = try settingsWindow(of: name)
 
-        XCTAssertFalse(window.steppers["settings.processors"].isEnabled)
-        XCTAssertTrue(window.staticTexts["Shut down \(name) to change its hardware."].exists)
-        XCTAssertFalse(window.textFields["settings.processorName"].exists, "only an engine machine has one")
+        let processors = element("settings.processors", in: window).steppers.firstMatch
+        XCTAssertTrue(processors.waitForExistence(timeout: 5))
+        XCTAssertFalse(processors.isEnabled)
+        XCTAssertEqual(
+            UITestSupport.text(of: window.staticTexts["settings.hardwareWaits"]),
+            "Shut down “\(name)” to change its hardware.")
+        try UITestSupport.audit(app, window: window)
+
+        let shutDown = window.buttons["settings.shutDown"]
+        UITestSupport.reveal(shutDown, in: window)
+        shutDown.click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .stopped })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { processors.isEnabled })
+        XCTAssertFalse(window.staticTexts["settings.hardwareWaits"].exists)
     }
 
     @MainActor
-    func testChangingProcessorsWhileStoppedReachesTheMachine() throws {
+    func testChangingCPUsWhileStoppedReachesTheMachine() throws {
         let (name, window) = try settingsWindow()
-        let processors = window.steppers["settings.processors"]
+        let processors = element("settings.processors", in: window).steppers.firstMatch
         UITestSupport.reveal(processors, in: window)
         processors.incrementArrows.firstMatch.click()
 
@@ -73,6 +91,25 @@ final class MachineSettingsUITests: UITestCase {
             try UITestSupport.osmates("vm", "exec", name, "--", "nproc").trimmingCharacters(
                 in: .whitespacesAndNewlines),
             "5")
+    }
+
+    // ResourceField: memory typed in GB commits on Return, reads with its unit, and steps to whole GB.
+    @MainActor
+    func testMemoryTakesATypedSizeAndSteps() throws {
+        let (name, window) = try settingsWindow()
+        let memory = element("settings.memory", in: window)
+        XCTAssertTrue(memory.waitForExistence(timeout: 5))
+        let field = memory.textFields.firstMatch
+
+        MachineSettingsUITestSupport.type("2", into: field, in: window)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.memorySize == 2 << 30 })
+        XCTAssertEqual(UITestSupport.text(of: field), "2 GB")
+
+        memory.steppers.firstMatch.incrementArrows.firstMatch.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.memorySize == 3 << 30 })
+        XCTAssertEqual(memory.steppers.firstMatch.value as? String, "3 GB")
     }
 
     @MainActor
@@ -125,6 +162,38 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertFalse(window.pane("Sound").exists)
     }
 
+    // The engine's processor name is the command line's (A4); its Mute and Microphone apply at once (ADR-0099).
+    @MainActor
+    func testWindowsSoundAppliesAtOnce() throws {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try MachineSettingsUITestSupport.clone(
+            "OSMATES_UITEST_WINDOWS_MACHINE", "a stopped Windows machine to clone", as: name)
+        XCTAssertNotNil(try configuration(of: name)?.processor, "an engine machine has a processor to name")
+        let (_, window) = try settingsWindow(of: name)
+
+        XCTAssertTrue(element("settings.processors", in: window).waitForExistence(timeout: 5))
+        XCTAssertFalse(element("settings.processorName", in: window).exists)
+        XCTAssertFalse(
+            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "Processor Name")).firstMatch.exists)
+        try MachineSettingsUITestSupport.togglesSound(of: name, in: window, applies: "Changes apply at once.")
+        try UITestSupport.audit(app, window: window)
+    }
+
+    // A macOS machine on Virtualization.framework keeps its run's sound: changes apply from its next start (ADR-0144).
+    @MainActor
+    func testMacOSSoundAppliesFromTheNextStart() throws {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try MachineSettingsUITestSupport.clone(
+            "OSMATES_UITEST_MACOS_MACHINE", "a stopped macOS machine to clone", as: name)
+        let (_, window) = try settingsWindow(of: name)
+
+        try MachineSettingsUITestSupport.togglesSound(
+            of: name, in: window, applies: "Changes apply from the machine’s next start.")
+        try UITestSupport.audit(app, window: window)
+    }
+
     @MainActor
     func testSharingPaneNamesItsFolderList() throws {
         let (_, window) = try settingsWindow()
@@ -143,10 +212,9 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(window.steppers["settings.keep"].waitForExistence(timeout: 5))
     }
 
-    // ST-01: the Storage pane grows a stopped machine's disk, never offers a smaller size, and is off while the machine
-    // runs (ADR-0088).
+    // ST-01: a running machine's disk waits for it to shut down (ADR-0088).
     @MainActor
-    func testStorageIsDisabledWhileRunning() throws {
+    func testStorageWaitsWhileRunning() throws {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try UITestSupport.createMachine(name)
@@ -156,22 +224,26 @@ final class MachineSettingsUITests: UITestCase {
 
         XCTAssertTrue(window.buttons["settings.growDisk"].waitForExistence(timeout: 5))
         XCTAssertFalse(window.buttons["settings.growDisk"].isEnabled)
-        XCTAssertFalse(window.steppers["settings.diskSizeStepper"].isEnabled)
-        XCTAssertTrue(window.staticTexts["Shut down \(name) to change its disk size."].exists)
+        XCTAssertFalse(element("settings.diskSize", in: window).steppers.firstMatch.isEnabled)
+        XCTAssertEqual(
+            UITestSupport.text(of: window.staticTexts["settings.diskWaits"]),
+            "Shut down “\(name)” to change its disk size.")
+        try UITestSupport.audit(app, window: window)
     }
 
     @MainActor
     func testGrowsAStoppedMachinesDisk() throws {
         let (name, window) = try settingsWindow()
         window.pane("Storage").click()
-        let field = window.textFields["settings.diskSize"]
+        let field = element("settings.diskSize", in: window).textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "9")
+        XCTAssertEqual(UITestSupport.text(of: field), "9 GB")
         let grow = window.buttons["settings.growDisk"]
         UITestSupport.reveal(grow, in: window)
         grow.click()
         let alert = app.sheets.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Grow the disk of “\(name)” to 9 GB?"].exists)
         alert.buttons["Grow"].click()
 
         XCTAssertTrue(
@@ -179,6 +251,34 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "at its next start")).firstMatch
                 .waitForExistence(timeout: 10))
+    }
+
+    // A5: sizes and this Mac's screen, no Custom… sheet; a machine without a display says how to reach it.
+    @MainActor
+    func testDisplayPaneOffersSizesWithoutCustom() throws {
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try UITestSupport.createMachine(name, display: true)
+        let (_, window) = try settingsWindow(of: name)
+        window.pane("Display").click()
+
+        let size = window.popUpButtons["settings.displaySize"]
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        XCTAssertEqual(size.value as? String, "1280 × 800")
+        size.click()
+        XCTAssertTrue(
+            app.menuItems.matching(NSPredicate(format: "title BEGINSWITH %@", "This Mac’s Screen")).firstMatch.exists)
+        app.menuItems["1440 × 900"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.display?.width == 1440 })
+        XCTAssertFalse(window.buttons["Custom…"].exists)
+        try UITestSupport.audit(app, window: window)
+        window.typeKey("w", modifierFlags: .command)
+
+        let (_, headless) = try settingsWindow()
+        headless.pane("Display").click()
+        XCTAssertTrue(
+            headless.staticTexts["This machine has no display. Reach it with SSH."].waitForExistence(timeout: 5))
     }
 
     // The Agents pane, which took the Recording pane's place, is reachable by keyboard: who may use the machine, Allow
@@ -310,11 +410,9 @@ final class MachineSettingsUITests: UITestCase {
         let (name, window) = try settingsWindow()
         let toggle = window.descendants(matching: .any)["settings.rosetta"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        // An identifier query takes at most 128 characters.
-        let caption =
-            "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their "
-            + "x86_64 libraries in the guest."
-        XCTAssertTrue(window.staticTexts.matching(UITestSupport.texts("==", caption)).firstMatch.exists)
+        XCTAssertTrue(
+            UITestSupport.text(of: window.staticTexts["settings.rosettaFooter"]).hasPrefix(
+                "Linux programs built for Intel processors run through Rosetta."))
 
         UITestSupport.reveal(toggle, in: window)
         toggle.click()
@@ -330,16 +428,15 @@ final class MachineSettingsUITests: UITestCase {
     func testASmallerSizeIsNotOffered() throws {
         let (name, window) = try settingsWindow()
         window.pane("Storage").click()
-        let field = window.textFields["settings.diskSize"]
+        let size = element("settings.diskSize", in: window)
+        let field = size.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        let stepper = window.steppers["settings.diskSizeStepper"]
+        let stepper = size.steppers.firstMatch
         UITestSupport.reveal(stepper, in: window)
         stepper.decrementArrows.firstMatch.click()
-        XCTAssertEqual(field.value as? String, "9")
-        UITestSupport.reveal(field, in: window)
-        field.doubleClick()
-        field.typeText("4\r")
-        XCTAssertEqual(field.value as? String, "9")
+        XCTAssertEqual(UITestSupport.text(of: field), "9 GB")
+        MachineSettingsUITestSupport.type("4", into: field, in: window)
+        XCTAssertEqual(UITestSupport.text(of: field), "9 GB")
         XCTAssertEqual(try configuration(of: name)?.diskSize, 8 << 30)
     }
 }

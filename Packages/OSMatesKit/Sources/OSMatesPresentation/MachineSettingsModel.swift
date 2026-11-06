@@ -10,8 +10,8 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
-        case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, rosetta, egress, restart
+        case processors, memory, display, network, clipboard, policy, recording, mute, microphone
+        case keepsMacAwake, startsAtLogin, rosetta, egress, restart, shutDown, disk
         case share(String)
         case newShare
     }
@@ -48,12 +48,57 @@ public final class MachineSettingsModel {
         }
     }
 
+    // Common sizes that fit the screen, the whole screen at the machine's scale, and the machine's own when neither.
+    public struct DisplayChoices: Hashable, Sendable {
+        public var sizes: [DisplaySpec]
+        public var screen: DisplaySpec?
+        public var current: DisplaySpec?
+    }
+
+    // A request that changes the machine, which the panes show until osmatesd answers.
+    private struct Mutation {
+        enum Request {
+            case setting(MachineSettingChange)
+            case display(DisplaySpec)
+            case restart
+            case shutDown
+            case growDisk(UInt64)
+        }
+
+        let id: UInt64
+        let field: Field
+        let request: Request
+
+        var changesSound: Bool {
+            switch request {
+            case .setting(.mute), .setting(.microphone): true
+            default: false
+            }
+        }
+
+        // The share it adds, changes or removes, as its row's id.
+        var share: String? {
+            switch request {
+            case .setting(.share(let share)): share.name.lowercased()
+            case .setting(.unshare(let name)): name.lowercased()
+            default: nil
+            }
+        }
+    }
+
     public let machine: VirtualMachineID
+    // osmatesd's last answer given while none of the window's changes waited; `configuration` adds those since.
     public private(set) var info: MachineInfo? {
         didSet {
             if let info { storage.update(info) }
             // A link or the last pane may name the Sound pane for a machine without sound.
             if pane == .sound, info?.configuration != nil, !hasSound { pane = .hardware }
+            // A size from elsewhere replaced the one the guest had yet to show.
+            if let displayResult, case .pending = displayResult.outcome, let display = info?.configuration?.display,
+                !display.sameSize(as: displayResult.display)
+            {
+                self.displayResult = nil
+            }
         }
     }
     // The Storage pane's disk growth (ADR-0088).
@@ -74,7 +119,6 @@ public final class MachineSettingsModel {
     // The Agents pane's clients that may use the machine, and its creator's access (ADR-0107 point 6).
     public let agents: PermissionsModel?
     public private(set) var errors: [Field: any Error] = [:]
-    public private(set) var applying: Set<Field> = []
     // A share being added, by its name, until the worker opened its folder.
     public private(set) var addingShare: SharedFolder?
     public private(set) var isLoaded = false
@@ -88,6 +132,8 @@ public final class MachineSettingsModel {
     public var pane: MachineSettingsPane {
         didSet { memory.remember(pane, of: machine) }
     }
+    // What a running machine did with the window's last display change, when the guest did not show it (ADR-0044).
+    public private(set) var displayResult: DisplayResizeResult?
 
     private let service: any VirtualMachineService
     private let recordings: (any RecordingService)?
@@ -95,9 +141,15 @@ public final class MachineSettingsModel {
     private let registration: ServiceRegistration?
     private let memory: MachineSettingsMemory
     private let timing: Timing
+    private let queue = SerialQueue()
     private var lastSequence: UInt64?
     private var startedAt: Date?
     private var libraryNetworks: [KnownNetwork] = []
+    private var nextMutation: UInt64 = 0
+    // Waiting or on their way, oldest first.
+    private var pending: [Mutation] = []
+    // Taken by osmatesd since `info`, which a later answer or a refresh holds.
+    private var taken: [Mutation] = []
 
     // A pane a link asks for wins over the one the person left the window on.
     public init(
@@ -118,6 +170,11 @@ public final class MachineSettingsModel {
         if let requestedPane {
             memory.remember(requestedPane, of: machine)
         }
+        storage.starts = { [weak self] size in
+            guard let self else { return false }
+            await enqueue(.growDisk(size), field: .disk)
+            return true
+        }
     }
 
     // Programs in This Machine: whether programs in it may ask for its snapshots, reverts and restarts, offered for a
@@ -134,12 +191,31 @@ public final class MachineSettingsModel {
         await agents?.setGuestRequests(allowed, on: machine)
     }
 
+    // osmatesd's, with the changes it took or has yet to take since in the order they were made.
     public var configuration: MachineConfiguration? {
-        info?.configuration
+        guard var configuration = info?.configuration else { return nil }
+        for mutation in taken + pending {
+            switch mutation.request {
+            case .setting(let change): change.apply(to: &configuration)
+            case .display(let display): configuration.display = display
+            case .restart, .shutDown, .growDisk: break
+            }
+        }
+        return configuration
     }
 
     public var name: String {
         configuration?.name ?? info?.status.name ?? machine.description
+    }
+
+    // While osmatesd does not answer after a load, the panes show what it last gave and take no change.
+    public var isReachable: Bool {
+        connectionProblem == nil
+    }
+
+    // Fields with a change waiting or on its way.
+    public var applying: Set<Field> {
+        Set(pending.map(\.field))
     }
 
     // MARK: - Following osmatesd
@@ -157,6 +233,8 @@ public final class MachineSettingsModel {
 
     @discardableResult
     public func load() async -> Bool {
+        await queue.enter()
+        defer { queue.leave() }
         do {
             startedAt = try await service.status().startedAt
             lastSequence = try await service.events(after: nil, of: machine.description, waiting: .zero).last?.sequence
@@ -173,9 +251,13 @@ public final class MachineSettingsModel {
         }
     }
 
+    // Under the queue: what osmatesd gives while a change waits is older than that change, whose answer replaces it.
     private func reload() async throws {
         let info = try await service.info(of: machine.description)
-        self.info = info
+        if pending.isEmpty || self.info == nil {
+            self.info = info
+            taken = []
+        }
         guard info.configuration != nil else { return }
         limits = try await service.resourceLimits(of: machine.description)
         snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
@@ -184,6 +266,7 @@ public final class MachineSettingsModel {
         libraryNetworks = try await service.library().networks
     }
 
+    // Events wait for the changes before them: what they tell is read once those are answered.
     private func follow() async {
         while !Task.isCancelled {
             do {
@@ -197,6 +280,8 @@ public final class MachineSettingsModel {
                     return
                 }
                 if !events.isEmpty {
+                    await queue.enter()
+                    defer { queue.leave() }
                     try await reload()
                 }
             } catch {
@@ -217,7 +302,7 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory, the processor's name, the network and Rosetta change only while the machine is stopped.
+    // Processors, memory, the network and Rosetta change only while the machine is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -231,16 +316,11 @@ public final class MachineSettingsModel {
     }
 
     public func setProcessors(_ count: Int) async {
-        await change(.cpuCount(count), field: .processors)
-    }
-
-    // A text field's value, on Return or when it loses focus.
-    public func commitMemory(_ text: String) async {
-        guard let bytes = ByteSizeInput.memory(text) else {
-            errors[.memory] = SettingsInputProblem.memory(text)
+        guard count != configuration?.cpuCount else {
+            errors[.processors] = nil
             return
         }
-        await setMemory(bytes)
+        await enqueue(.setting(.cpuCount(count)), field: .processors)
     }
 
     public func setMemory(_ bytes: UInt64) async {
@@ -248,31 +328,31 @@ public final class MachineSettingsModel {
             errors[.memory] = nil
             return
         }
-        await change(.memorySize(bytes), field: .memory)
+        await enqueue(.setting(.memorySize(bytes)), field: .memory)
     }
 
-    // Only an engine machine has a processor to name (ADR-0096).
-    public var processorName: String? {
-        configuration?.processor?.name
+    // The machine as the engine's rules see it, for what the panes offer to do to it.
+    public var condition: MachineCondition? {
+        guard let info else { return nil }
+        let status = info.status
+        return MachineCondition(
+            phase: MachineCondition.Phase(status.state), pauseReason: status.pauseReason,
+            origin: configuration?.isEphemeral == true ? .temporary : .library, engine: configuration?.engine,
+            system: configuration?.operatingSystem, hasDisplay: configuration?.display != nil,
+            hasWorker: status.workerProcessIdentifier != nil,
+            agent: status.control.map { MachineCondition.Agent(name: $0.name, isPaused: $0.isPaused) },
+            canSuspendNow: status.canSuspend)
     }
 
-    // A text field's value, on Return or when it loses focus.
-    public func commitProcessorName(_ text: String) async {
-        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name != processorName else {
-            errors[.processorName] = nil
-            return
-        }
-        await change(.processorName(name), field: .processorName)
+    // Shut Down where the hardware waits for it, as the Machine menu offers it.
+    public var offersShutDown: Bool {
+        condition.map { MachineActions($0).allows(.shutDown) } ?? false
     }
 
-    // The memory one step up or down, to a whole GiB, within the range.
-    public func steppedMemory(by steps: Int) -> UInt64 {
-        let gibibyte: UInt64 = 1 << 30
-        let current = configuration?.memorySize ?? memoryRange.lowerBound
-        let whole = steps > 0 ? current / gibibyte : (current + gibibyte - 1) / gibibyte
-        let bytes = UInt64(max(Int64(whole) + Int64(steps), 0)) * gibibyte
-        return min(max(bytes, memoryRange.lowerBound), memoryRange.upperBound)
+    // The guest shuts down, or the machine stops after 30 seconds unless Windows works on it (ADR-0060).
+    public func shutDown() async {
+        guard offersShutDown else { return }
+        await enqueue(.shutDown, field: .shutDown)
     }
 
     // MARK: - Display (ADR-0044)
@@ -283,6 +363,28 @@ public final class MachineSettingsModel {
         return DisplayPreset.sizes(
             engine: configuration.engine, system: configuration.operatingSystem, scale: display.scale,
             fittingPoints: width, height: height)
+    }
+
+    // In points: the whole screen, and what a window can have of it, which the common sizes must fit.
+    public func displayChoices(
+        screenWidth: Int, screenHeight: Int, fittingWidth: Int, fittingHeight: Int
+    ) -> DisplayChoices {
+        guard let configuration, let display = configuration.display else {
+            return DisplayChoices(sizes: [], screen: nil, current: nil)
+        }
+        let sizes = displaySizes(screenWidth: fittingWidth, screenHeight: fittingHeight)
+        let scale = display.scale
+        let fitted = DisplaySpec.fitted(
+            width: screenWidth * scale, height: screenHeight * scale, scale: scale, engine: configuration.engine,
+            system: configuration.operatingSystem)
+        let screen =
+            (try? fitted.validate(engine: configuration.engine, system: configuration.operatingSystem)) != nil
+            ? fitted : nil
+        let known = sizes + (screen.map { [$0] } ?? [])
+        let current = known.contains { $0.sameSize(as: display) } ? nil : display
+        return DisplayChoices(
+            sizes: sizes.filter { size in screen.map { !size.sameSize(as: $0) } ?? true },
+            screen: screen, current: current)
     }
 
     // Retina, two pixels a point, on Windows, whose engine takes a new scale and Windows at its next sign-in. A macOS
@@ -302,26 +404,25 @@ public final class MachineSettingsModel {
         await setDisplay(width: size.width, height: size.height, scale: scale)
     }
 
-    // The Custom… sheet's fields, at the display's scale.
-    public func commitDisplay(width: String, height: String) async {
-        guard let pixelsWide = Int(width.trimmingCharacters(in: .whitespaces)),
-            let pixelsHigh = Int(height.trimmingCharacters(in: .whitespaces))
-        else {
-            errors[.display] = SettingsInputProblem.displaySize(width: width, height: height)
-            return
-        }
-        await setDisplay(width: pixelsWide, height: pixelsHigh, scale: configuration?.display?.scale ?? 1)
+    public func setDisplay(width: Int, height: Int, scale: Int) async {
+        guard let current = configuration?.display else { return }
+        var display = current
+        display.width = width
+        display.height = height
+        display.scale = scale
+        guard !display.sameSize(as: current) else { return }
+        await enqueue(.display(display), field: .display)
     }
 
-    public func setDisplay(width: Int, height: Int, scale: Int) async {
-        applying.insert(.display)
-        defer { applying.remove(.display) }
-        do {
-            _ = try await service.resizeDisplay(of: machine.description, width: width, height: height, scale: scale)
-            errors[.display] = nil
-            try await reload()
-        } catch {
-            errors[.display] = error
+    // A failed resize, or one the running guest has yet to show; a stopped machine starts with its new size.
+    public var displayProblem: DisplayResizeResult? {
+        guard let displayResult, isRunning else { return nil }
+        switch displayResult.outcome {
+        case .shown, .pending(reason: .machineStopped): return nil
+        case .failed: return displayResult
+        case .pending:
+            let shown = info?.status.display.map { $0.sameSize(as: displayResult.display) } ?? false
+            return shown ? nil : displayResult
         }
     }
 
@@ -333,7 +434,7 @@ public final class MachineSettingsModel {
 
     public func setNetwork(_ choice: NetworkChoice) async {
         guard choice != network else { return }
-        await change(.network(choice), field: .network)
+        await enqueue(.setting(.network(choice)), field: .network)
     }
 
     // What picking a kind joins: the first of the library's networks of that kind, else one named after the kind that
@@ -432,21 +533,21 @@ public final class MachineSettingsModel {
 
     public func setEgressMode(_ mode: EgressMode) async {
         guard mode != egress.policy.mode else { return }
-        await change(.egress(.mode(mode)), field: .egress)
+        await enqueue(.setting(.egress(.mode(mode))), field: .egress)
     }
 
     public func allow(_ rule: EgressRule) async {
-        await change(.egress(.allow([rule])), field: .egress)
+        await enqueue(.setting(.egress(.allow([rule]))), field: .egress)
     }
 
     public func remove(_ rules: [EgressRule]) async {
-        await change(.egress(.remove(rules)), field: .egress)
+        await enqueue(.setting(.egress(.remove(rules))), field: .egress)
     }
 
     public func setPreset(_ preset: EgressPreset, on: Bool) async {
         let rule = (try? EgressRule(transport: nil, destination: .preset(preset)))
         guard let rule else { return }
-        await change(.egress(on ? .allow([rule]) : .remove([rule])), field: .egress)
+        await enqueue(.setting(.egress(on ? .allow([rule]) : .remove([rule]))), field: .egress)
     }
 
     public func usesPreset(_ preset: EgressPreset) -> Bool {
@@ -459,17 +560,7 @@ public final class MachineSettingsModel {
     }
 
     public func restart() async {
-        applying.insert(.restart)
-        defer { applying.remove(.restart) }
-        do {
-            _ = try await service.restartMachine(named: machine.description)
-            errors[.restart] = nil
-            try await reload()
-        } catch let error as ServiceError {
-            errors[.restart] = error
-        } catch {
-            failure = error
-        }
+        await enqueue(.restart, field: .restart)
     }
 
     // MARK: - Forwards (ADR-0084)
@@ -486,7 +577,7 @@ public final class MachineSettingsModel {
     }
 
     public func setClipboard(_ sharing: ClipboardSharing) async {
-        await change(.clipboard(sharing), field: .clipboard)
+        await enqueue(.setting(.clipboard(sharing)), field: .clipboard)
     }
 
     // Every library machine has a share device: the engine's, or Virtualization.framework's (ADR-0082).
@@ -494,7 +585,8 @@ public final class MachineSettingsModel {
         configuration != nil
     }
 
-    // What the worker serves while the machine runs, else the configuration's; the one being added last.
+    // What the worker serves while the machine runs, else the configuration's, with the window's share changes since:
+    // those osmatesd took, and those on their way, whose names stay taken until it answers.
     public var shares: [ShareRow] {
         var rows: [ShareRow] =
             if let served = info?.shares, isRunning {
@@ -502,13 +594,26 @@ public final class MachineSettingsModel {
                     ShareRow(share: $0.share, isApplying: false, problem: $0.problem, unmounted: $0.unmounted)
                 }
             } else {
-                (configuration?.shares ?? []).map { ShareRow(share: $0, isApplying: false, problem: nil) }
+                (info?.configuration?.shares ?? []).map { ShareRow(share: $0, isApplying: false, problem: nil) }
             }
-        for index in rows.indices where applying.contains(.share(rows[index].id)) {
-            rows[index].isApplying = true
+        for mutation in taken + pending {
+            guard case .setting(let change) = mutation.request else { continue }
+            switch change {
+            case .share(let share):
+                if let index = rows.firstIndex(where: { $0.id == share.name.lowercased() }) {
+                    rows[index].share = share
+                } else {
+                    rows.append(ShareRow(share: share, isApplying: false, problem: nil))
+                }
+            case .unshare(let name) where !pending.contains(where: { $0.id == mutation.id }):
+                rows.removeAll { $0.id == name.lowercased() }
+            default:
+                break
+            }
         }
-        if let adding = addingShare, !rows.contains(where: { $0.id == adding.name.lowercased() }) {
-            rows.append(ShareRow(share: adding, isApplying: true, problem: nil))
+        let applying = Set(pending.compactMap(\.share))
+        for index in rows.indices where applying.contains(rows[index].id) {
+            rows[index].isApplying = true
         }
         return rows
     }
@@ -530,19 +635,21 @@ public final class MachineSettingsModel {
     public func addShare(folder: URL, readOnly: Bool = false) async {
         let share = SharedFolder(name: shareName(for: folder), folder: folder, readOnly: readOnly)
         addingShare = share
-        defer { addingShare = nil }
-        await change(.share(share), field: .newShare)
+        defer {
+            if addingShare == share { addingShare = nil }
+        }
+        await enqueue(.setting(.share(share)), field: .newShare)
     }
 
     public func removeShare(_ name: String) async {
-        await change(.unshare(name: name), field: .share(name.lowercased()))
+        await enqueue(.setting(.unshare(name: name)), field: .share(name.lowercased()))
     }
 
     // The share again with the flag, which the worker switches live.
     public func setReadOnly(_ readOnly: Bool, of name: String) async {
         guard var share = shares.first(where: { $0.id == name.lowercased() })?.share else { return }
         share.readOnly = readOnly
-        await change(.share(share), field: .share(name.lowercased()))
+        await enqueue(.setting(.share(share)), field: .share(name.lowercased()))
     }
 
     // MARK: - Snapshots (ADR-0079)
@@ -563,19 +670,19 @@ public final class MachineSettingsModel {
             keepConfirmation = KeepConfirmation(policy: policy, deletes: deletes)
             return
         }
-        await change(.snapshotPolicy(policy), field: .policy)
+        await enqueue(.setting(.snapshotPolicy(policy)), field: .policy)
     }
 
     public func confirmKeep() async {
         guard let confirmation = keepConfirmation else { return }
         keepConfirmation = nil
-        await change(.snapshotPolicy(confirmation.policy), field: .policy)
+        await enqueue(.setting(.snapshotPolicy(confirmation.policy)), field: .policy)
     }
 
     // MARK: - Rosetta (ADR-0134)
 
-    // What the Hardware pane adds under Rosetta's caption: the Mac lacks it, a suspension that has it cannot resume, or
-    // the guest did not set it up.
+    // What the Hardware pane adds under Rosetta: the Mac lacks it, a suspension that has it cannot resume, or the guest
+    // did not set it up.
     public enum RosettaNote: Hashable, Sendable {
         case notInstalled
         case notSupported
@@ -592,7 +699,7 @@ public final class MachineSettingsModel {
     }
 
     public func setRosetta(_ on: Bool) async {
-        await change(.rosetta(on), field: .rosetta)
+        await enqueue(.setting(.rosetta(on)), field: .rosetta)
     }
 
     public var rosettaNote: RosettaNote? {
@@ -616,10 +723,15 @@ public final class MachineSettingsModel {
         configuration?.takesSound == true
     }
 
-    // The worker's while the machine runs, else the configuration's; a machine without them is quiet.
+    // The worker's while the machine runs, else the configuration's, with a change on its way; quiet without them.
     public var sound: SoundStatus? {
         guard hasSound else { return nil }
-        return info?.sound ?? SoundStatus(settings: configuration?.sound ?? .quiet)
+        let settings = configuration?.sound ?? .quiet
+        guard var status = info?.sound else { return SoundStatus(settings: settings) }
+        if (taken + pending).contains(where: \.changesSound) {
+            status.settings = settings
+        }
+        return status
     }
 
     // A Virtualization machine's streams hold for the run.
@@ -627,18 +739,12 @@ public final class MachineSettingsModel {
         hasSound && configuration?.engine == .virtualization
     }
 
-    // What this run plays and records, while it is not what the settings now give a start without a lease.
-    public var soundOfThisRun: FrameworkSound? {
-        guard let sound, let thisRun = sound.thisRun, !thisRun.follows(sound.settings) else { return nil }
-        return thisRun
-    }
-
     public func setMuted(_ muted: Bool) async {
-        await change(.mute(muted), field: .mute)
+        await enqueue(.setting(.mute(muted)), field: .mute)
     }
 
     public func setMicrophone(_ on: Bool) async {
-        await change(.microphone(on), field: .microphone)
+        await enqueue(.setting(.microphone(on)), field: .microphone)
     }
 
     // MARK: - Power (ADR-0109)
@@ -653,7 +759,7 @@ public final class MachineSettingsModel {
     }
 
     public func setKeepsMacAwake(_ on: Bool) async {
-        await change(.keepsMacAwake(on), field: .keepsMacAwake)
+        await enqueue(.setting(.keepsMacAwake(on)), field: .keepsMacAwake)
     }
 
     // MARK: - Start at Login (ADR-0123)
@@ -675,7 +781,7 @@ public final class MachineSettingsModel {
     }
 
     public func setStartsAtLogin(_ on: Bool) async {
-        await change(.startsAtLogin(on), field: .startsAtLogin)
+        await enqueue(.setting(.startsAtLogin(on)), field: .startsAtLogin)
     }
 
     // Read when the pane shows: the person may change Login Items meanwhile.
@@ -703,7 +809,7 @@ public final class MachineSettingsModel {
     }
 
     public func setRecording(_ setting: RecordingSetting) async {
-        await change(.recording(setting), field: .recording)
+        await enqueue(.setting(.recording(setting)), field: .recording)
     }
 
     // A recording opens with an agent's session, which no machine event tells, so the pane asks when it shows.
@@ -714,24 +820,80 @@ public final class MachineSettingsModel {
 
     // MARK: - Changes
 
-    private func change(_ change: MachineSettingChange, field: Field) async {
-        applying.insert(field)
-        defer { applying.remove(field) }
+    // An answer read before a later change cannot replace `info`; the refresh reads what changed elsewhere (A-R03).
+    private func enqueue(_ request: Mutation.Request, field: Field) async {
+        let mutation = Mutation(id: nextMutation, field: field, request: request)
+        nextMutation += 1
+        pending.append(mutation)
+        await queue.enter()
+        defer { queue.leave() }
+        let answer = await send(mutation)
+        pending.removeAll { $0.id == mutation.id }
+        guard pending.isEmpty else { return }
+        if let answer {
+            info = answer
+            taken = []
+        }
+        try? await reload()
+    }
+
+    // osmatesd's answer when it gives the machine; a change it took stays shown until then.
+    private func send(_ mutation: Mutation) async -> MachineInfo? {
         do {
-            info = try await service.change(change, of: machine.description)
-            errors[field] = nil
-            if case .snapshotPolicy = change {
-                snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
+            var answer: MachineInfo?
+            var tookIt = true
+            switch mutation.request {
+            case .setting(let change):
+                answer = try await service.change(change, of: machine.description)
+            case .display(let display):
+                let result = try await service.resizeDisplay(
+                    of: machine.description, width: display.width, height: display.height, scale: display.scale)
+                displayResult = result
+                if case .failed = result.outcome { tookIt = false }
+            case .restart:
+                _ = try await service.restartMachine(named: machine.description)
+            case .shutDown:
+                try await service.stop(machine)
+            case .growDisk(let size):
+                await storage.start(size: size)
+                return nil
             }
+            errors[mutation.field] = nil
+            if tookIt { taken.append(mutation) }
+            return answer
         } catch let error as ServiceError {
-            errors[field] = error
+            errors[mutation.field] = error
         } catch {
             failure = error
         }
+        return nil
     }
 
     public func error(of field: Field) -> (any Error)? {
         errors[field]
+    }
+}
+
+// One at a time, in the order they came: a change, the load and a refresh each hold it while osmatesd answers.
+@MainActor
+final class SerialQueue {
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        guard isHeld else {
+            isHeld = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func leave() {
+        if waiting.isEmpty {
+            isHeld = false
+        } else {
+            waiting.removeFirst().resume()
+        }
     }
 }
 
@@ -768,36 +930,6 @@ public struct MachineSettingsMemory: Sendable {
                 continue
             }
         }
-    }
-}
-
-// A field's text that is not a value of its kind.
-public enum SettingsInputProblem: Error, Hashable, Sendable {
-    case memory(String)
-    case diskSize(String)
-    case displaySize(width: String, height: String)
-}
-
-// Memory or a disk as a person types it: a number of GB, or with GB or MB, rounded to whole MiB.
-public enum ByteSizeInput {
-    public static func memory(_ text: String) -> UInt64? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces).uppercased()
-        let gibibyte = Double(UInt64(1) << 30)
-        let mebibyte = Double(UInt64(1) << 20)
-        let units: [(suffix: String, scale: Double)] = [
-            ("GIB", gibibyte), ("GB", gibibyte), ("G", gibibyte), ("MIB", mebibyte), ("MB", mebibyte), ("M", mebibyte),
-        ]
-        var number = trimmed
-        var scale = gibibyte
-        for unit in units where trimmed.hasSuffix(unit.suffix) {
-            number = String(trimmed.dropLast(unit.suffix.count)).trimmingCharacters(in: .whitespaces)
-            scale = unit.scale
-            break
-        }
-        guard let value = Double(number), value > 0, value.isFinite else { return nil }
-        let mebibytes = (value * scale / mebibyte).rounded()
-        guard mebibytes >= 1, mebibytes < Double(UInt64.max >> 21) else { return nil }
-        return UInt64(mebibytes) << 20
     }
 }
 
