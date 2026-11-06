@@ -15,7 +15,7 @@ extension CaptureStateTests {
     @Test func capturingThePointerCapturesTheKeyboard() {
         var state = running()
         #expect(state.personCapturesPointer() == .none, "until the display has the focus")
-        #expect(state.focusChanged(displayHasFocus: true) == .pointerHeld(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .pointerHeld(announces: true))
         #expect(state.isCaptured && state.holdsPointer && state.pointerMenuItem == .releasePointer)
         #expect(state.menuItem == .releaseKeyboard)
     }
@@ -27,7 +27,7 @@ extension CaptureStateTests {
         #expect(state.personReleases() == .released)
 
         #expect(!state.holdsPointer && !state.pointerIsWanted)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true), "the keyboard only")
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true), "the keyboard only")
     }
 
     @Test func releasePointerKeepsTheKeyboard() {
@@ -43,7 +43,7 @@ extension CaptureStateTests {
         _ = state.personCapturesPointer()
 
         #expect(state.focusChanged(displayHasFocus: false) == .released)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: false), "the keyboard comes back")
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: false), "the keyboard comes back")
         #expect(!state.holdsPointer)
     }
 
@@ -53,7 +53,7 @@ extension CaptureStateTests {
         _ = state.personCapturesPointer()
 
         #expect(state.keyChanged(windowIsKey: false) == .released)
-        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false))
+        #expect(state.keyChanged(windowIsKey: true) == .captured(announces: false))
         #expect(!state.holdsPointer)
     }
 
@@ -62,7 +62,7 @@ extension CaptureStateTests {
         _ = state.personCapturesPointer()
 
         #expect(state.machineChanged(takesInput: false) == .released)
-        #expect(state.machineChanged(takesInput: true) == .captured(showsNotice: false))
+        #expect(state.machineChanged(takesInput: true) == .captured(announces: false))
         #expect(!state.holdsPointer)
     }
 
@@ -83,17 +83,17 @@ extension CaptureStateTests {
 
         #expect(state.personCapturesPointer() == .none)
         #expect(!state.holdsPointer)
-        #expect(state.watchingEnded() == .pointerHeld(showsNotice: true))
+        #expect(state.watchingEnded() == .pointerHeld(announces: true))
         #expect(state.holdsPointer)
     }
 
-    @Test func theNoticeShowsAtEachCapturePointer() {
+    @Test func theAnnouncementIsAtEachCapturePointer() {
         var state = captured()
-        #expect(state.personCapturesPointer() == .pointerHeld(showsNotice: true))
+        #expect(state.personCapturesPointer() == .pointerHeld(announces: true))
         _ = state.personReleasesPointer()
-        #expect(state.personCapturesPointer() == .pointerHeld(showsNotice: true))
+        #expect(state.personCapturesPointer() == .pointerHeld(announces: true))
         _ = state.keyChanged(windowIsKey: false)
-        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false), "not when capture returns")
+        #expect(state.keyChanged(windowIsKey: true) == .captured(announces: false), "not when capture returns")
     }
 }
 

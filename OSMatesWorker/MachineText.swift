@@ -6,29 +6,6 @@ import OSMatesPresentation
 
 // How the machine's window words its states and commands.
 enum MachineText {
-    // The agent's lease, by the client's name from its signature (ADR-0077 point 12, ADR-0085).
-    static func control(_ state: ControlState) -> String {
-        let name = state.lease.holder.name
-        if state.discardsOnReturn {
-            return String(
-                localized:
-                    "You have control. “\(name)” is done; this clone is deleted when you resume the agent or close the window."
-            )
-        }
-        return state.isPaused
-            ? String(localized: "You have control. “\(name)” is paused.")
-            : String(localized: "\(state.holder) is using this machine.")
-    }
-
-    // For a moment over the display, and read out by VoiceOver, as the lease starts or resumes; `control(_:)` as the
-    // person takes control.
-    static func watching(_ state: ControlState, machine: String) -> String {
-        String(
-            localized: "“\(state.lease.holder.name)” is using \(machine). Click, scroll or type in it to take control.")
-    }
-
-    static let controlSleep = String(localized: "Closing the lid or a low battery still puts the Mac to sleep.")
-
     static let networkAccess = String(localized: "Network Access")
 
     static func mode(_ mode: EgressMode) -> String {
@@ -37,16 +14,6 @@ enum MachineText {
         case .allowlist: String(localized: "Allowed Destinations Only")
         case .blocked: String(localized: "Blocked")
         }
-    }
-
-    // Under the window's title: the shared status, nothing while the machine simply runs with its network. The window
-    // words the network only while its model has a notice of it (ADR-0078).
-    static func subtitle(_ report: MachineReport, network: MachineWindowModel.NetworkNotice? = nil) -> String? {
-        var status = MachineStatus(MachineCondition(report))
-        if network == nil {
-            status.overlays.removeAll { if case .network = $0 { true } else { false } }
-        }
-        return status.windowSubtitle
     }
 
     // Force Stop's alert, which warns while Windows works on its shutdown (ADR-0060).
@@ -117,15 +84,6 @@ enum MachineText {
         ConfirmationWords.savedFirst(saved)
     }
 
-    static func pause(_ reason: PauseReason?) -> String {
-        MachineStatus.pausedTitle(reason)
-    }
-
-    // What the paused overlay adds under its title.
-    static func pauseDetail(_ reason: PauseReason?) -> String? {
-        MachineStatus.pausedDetail(reason)
-    }
-
     // Machine > Insert Disc… or Change Disc…, and Eject “name”, or Eject with no disc in (ADR-0152).
     static func insertDisc(changing: Bool) -> String {
         changing ? String(localized: "Change Disc…") : String(localized: "Insert Disc…")
@@ -144,13 +102,6 @@ enum MachineText {
         case .start: MachineAction.start.title
         case .pause: MachineAction.pause.title
         case .resume: MachineAction.resume.title
-        }
-    }
-
-    static func primarySymbol(_ primary: MachineCommands.Primary) -> String {
-        switch primary {
-        case .start, .resume: "play.fill"
-        case .pause: "pause.fill"
         }
     }
 
@@ -221,23 +172,6 @@ enum MachineText {
         case (.mac, _): String(localized: "⌘C is Ctrl+C, ⌘Tab is Alt+Tab")
         case (.pc, .windows): String(localized: "⌘ is the Windows key")
         case (.pc, _): String(localized: "⌘ is the Super key")
-        }
-    }
-
-    // The capture notice's second line while the Mac keeps some of its system shortcuts (ADR-0054).
-    static func staysWithMac(_ stays: SystemShortcutPolicy.StaysWithMac) -> String? {
-        switch stays {
-        case .nothing: nil
-        case .systemShortcuts:
-            String(
-                localized:
-                    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…"
-            )
-        case .allButCommandTab:
-            String(
-                localized:
-                    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…"
-            )
         }
     }
 

@@ -29,6 +29,11 @@ public enum AgentPointerMotion {
         return .glide(min(longestGlide, glideBase + .seconds(distance / glideSpeed)))
     }
 
+    // Each step of a drag's path; with Reduce Motion the pointer takes each point at once.
+    public static func dragSegment(reduceMotion: Bool) -> Duration {
+        reduceMotion ? .zero : dragSegment
+    }
+
     public static func rest(for cue: AgentPointerCue, onScreen: Bool) -> Duration {
         onScreen && cue.animated && cue.restsBeforeTheAction ? restBeforePress : .zero
     }
