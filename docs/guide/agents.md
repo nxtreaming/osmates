@@ -170,7 +170,7 @@ OSMates records each agent's calls in an audit trail on your Mac: the agent's na
 
 The trail keeps no passwords, typed or pasted text, clipboard contents or command arguments. A command shows as its program and how many arguments it had. A file copy shows its size and SHA-256.
 
-In the app, Window > Agents > Activity shows the trail newest first, and adds new records as they come while you can see some of the window, with another app in front too. It stops while the window is hidden or minimized and catches up when it shows again. Pick a range, a machine (deleted ones too), who did it, or Problems Only, and search the rows. The inspector shows a record's details and the session's recording, if there is one. Verify Trail… checks the trail. A machine's Show Agent Activity, in the library's Machine menu and in its window's, opens it for that machine.
+In the app, Window > Agents > Activity shows the trail newest first, and adds new records as they come while you can see some of the window, with another app in front too. It stops while the window is hidden or minimized and catches up when it shows again. Pick a range, a machine (deleted ones too), who did it, or Problems Only, and search the rows. Click a column's title to sort by it, and Control-click the titles to hide a column. Control-click a row to copy its records or to show only its session or its machine; Command-C copies the selected row's records too. Other Machine… lists the machines the trail knows, the most recently made first. The inspector shows a record's details and the session's recording, if there is one. Verify Trail… checks the trail. A machine's Show Agent Activity, in the library's Machine menu and in its window's, opens it for that machine.
 
 ```sh
 osmates audit show dev

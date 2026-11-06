@@ -87,6 +87,10 @@
   the next test removes a Debug override one left, a file panel takes a pasted path, a menu item is found under the
   menu opened, an audit given a window leaves the windows behind it, a machine window test writes the worker's toolbar
   configurations back once the worker ended, and a drag into the app fails when no view of it took the file.
+  Point 2 is amended by roadmap FX-135 in
+  [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md)
+  (2026-11-06): an AppKit control that imports no model, as `ListingTable`, lives in `OSMatesPlatform`, where package
+  tests run it; the app's views hand it their rows.
 - Date: 2026-10-12
 - Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
   skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the

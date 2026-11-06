@@ -38,6 +38,38 @@
   (`rowsThatReplaceTheShownOnesMakeTheTableAgain`, `theTailChangesTheTableOncePerInterval`,
   `aPageLoadedWhileTheTailWaitsStays`, `filtersTenThousandRowsWithinASecond`) and
   `AgentActivityUITests.testTenThousandRowsChangeWithoutHoldingTheApp`.
+  Roadmap FX-135 amends point 7 again (2026-11-06), and point 2 of
+  [ADR-0047](0047-library-window-and-machine-creator.md): the table is a standard `NSTableView`, `ListingTable` in
+  `OSMatesPlatform`, which imports no model, so package tests run it; `ActivityTable` hands it the rows in the app.
+  `ActivityModel` filters, searches and sorts every loaded row off the main actor into an `ActivityListing`, shows only
+  the newest one asked for, and says whether its rows are others or the same with some changed; the table reloads
+  without animation, keeps the selected row and the top row on screen by identity, and reloads only the changed rows,
+  those it made off screen too, when a result joins its call. Rows load as their row views come on screen. Columns sort
+  through sort descriptors, keep their widths, order and visibility under an autosave name, and the header's menu hides
+  any but Time; a row has a VoiceOver label, type-select, Edit > Copy and a context menu (Copy Records, Show This
+  Session, Show This Machine's Records). The tail's changes come at most every 250 ms. Other Machine… lists the trail's
+  machines newest made first. Measured over 10,001 rows with an accessibility client reading 1,000 rows before each
+  step, as an XCUITest snapshot or VoiceOver does, by how late the main thread answers a ping (wall time, with other
+  builds running on the Mac): the SwiftUI `Table` as it was, over the model as it was, held it up to 516 ms for a range,
+  505 ms for a sort and 964 ms in the tail at 5 calls a second, with a call on top after 1,642 ms; the same `Table` over
+  the new model, made again for each listing of other rows, 105 to 221 ms; `ListingTable`, run alone twice, 43 to 58 ms
+  for each filter, search, machine and sort step, shown within 115 ms, 49 and 68 ms for a new range (its 150 rows of the
+  last hour shown after 146 and 150 ms), 56 and 66 ms in the tail with each call on top within 306 ms, and under 1 ms
+  while Verify Trail checks the whole trail. The UI test run of 2026-11-05 froze for minutes in the SwiftUI table's
+  animated row removal, which no in-process measure reproduces: SwiftUI's `Table` has no reload without that diff, the
+  remade table was the workaround that froze, and an `NSTableView` never animates a reload. Evidence:
+  `ActivityTableTimingTests.tenThousandRowsChangeWithoutHoldingTheMainThread`, which `make test` runs alone after the
+  other unit tests (every ping answered within 250 ms of wall time through each step, the tail and the whole Verify
+  Trail, which must end with no problem; the range step waits for the new range's own rows), `ListingTableTests`
+  (`reloadsAChangedRowPreparedOffScreen`), `ActivityModelTests` (`eachChangeShowsAListingThatSaysHowItDiffers`,
+  `aJoinedResultReloadsOnlyItsRow`, `onlyTheNewestListingShows`, `theTailChangesTheTableOncePerInterval`,
+  `aPageLoadedWhileTheTailWaitsStays`, `sortsByEachColumnAndKeepsTheTrailsOrderForTies`, `otherMachinesComeNewestFirst`,
+  `filtersTenThousandRowsOffTheMainActor`), and in `make uitest` `AgentActivityUITests`, whose
+  `testTenThousandRowsChangeWithoutHoldingTheApp` times each step from the click to the Debug journal's line for the
+  listing, written once the table, still on that listing, has laid out and drawn it and its visible cells read its rows,
+  with the main thread under 250 ms. FX-133's `rowsThatReplaceTheShownOnesMakeTheTableAgain` and
+  `filtersTenThousandRowsWithinASecond` became `eachChangeShowsAListingThatSaysHowItDiffers` and
+  `filtersTenThousandRowsOffTheMainActor`.
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,
@@ -180,12 +212,12 @@ What the trail and recordings cost:
      forward page after the trail's end waits up to 25 seconds for what comes. A hidden, minimized or wholly covered
      window stops it (`NSWindow.occlusionState`), and it reads on from the trail's end it reached when the window
      shows again. Its rows count apart from the range's; 100,000 of them load the range again. A page that fails
-     reloads, a reload that fails is tried again, and the footer says why meanwhile. Within half a second of the
-     tail's last change, what comes waits and shows with the next. Rows read before the ones shown, as the tail's
+     reloads, a reload that fails is tried again, and the footer says why meanwhile. Within 250 ms of the tail's last
+     change, what comes waits and shows with the next. Rows read before the ones shown, as the tail's
      after a page loaded while it waited, are dropped.
-   - The table is made again for rows that replace the shown ones: a filter, a sort, a range or a reload. A page and
-     the tail add to the table shown. The columns keep the widths and order the person gave them; Time, whose rows
-     load the older pages as they show, cannot be hidden.
+   - The table is a standard `NSTableView` that reloads without animation for each listing the model makes off the
+     main actor, keeping its selected and top rows by identity (FX-135). The columns keep the widths, order and
+     visibility the person gave them; Time, whose rows load the older pages as they show, cannot be hidden.
 
 8. **The trail's pages.** A cursor holds the byte its next read starts from, so a page seeks instead of reading its
    file again, and `osmatesd` lists the trail's files by name without opening them (`AuditStore.fileNames()`; its read
@@ -252,9 +284,9 @@ What the trail and recordings cost:
 16. **Layers.** Presentation holds typed values: `AgentsSection`, `AgentAppsModel` over `AgentAppsSetup` (closures the
     composition root makes over `ClientRegistrar`, as `SSHSetup`; Presentation does not import the clients' module, so
     the setup has its own `AgentApp` and next step), `PermissionsModel` with `GrantEditor`, `ActivityModel` with
-    `ActivityLoader`, `RecordingsModel`, `RecordingModel`. `AsciicastText` is in the domain, `RecordingFileReader` a use
-    case, `PNGScreen` in the platform adapters. No new port; `FakeAgentAccess` fakes the person's side of
-    `AgentAccessService`.
+    `ActivityLoader` and `ActivityListing`, `RecordingsModel`, `RecordingModel`. `AsciicastText` is in the domain,
+    `RecordingFileReader` a use case, `PNGScreen` and `ListingTable` in the platform adapters. No new port;
+    `FakeAgentAccess` fakes the person's side of `AgentAccessService`.
 
 17. **Part 2 and room for later.** The Credentials section is UI-06's: after SF-06 it lists credentials, adds and
     changes one with its value typed once and never shown, removes, grants and revokes per machine, and shows a
