@@ -1,6 +1,8 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import OSMatesTesting
 import Testing
 
 // ADR-0111: the menu bar extra lists what a worker runs or is on its way to run, with the window's and the library's
@@ -93,11 +95,16 @@ import Testing
         #expect(content.startable.map(\.name) == ["failed", "stopped", "suspended"])
     }
 
-    @Test func offersTheWindowOrATerminal() throws {
-        #expect(try row(Machine(name: "desk", state: .running)).actions.first == .showWindow)
+    // A menu opens a machine ssh reaches in Terminal, whether or not it has a display; ssh reaches no spec-file machine.
+    @Test func offersTheWindowAndATerminal() throws {
+        #expect(try row(Machine(name: "desk", state: .running)).actions.prefix(2) == [.showWindow, .openTerminal])
         #expect(try row(Machine(name: "dev", state: .running, hasDisplay: false)).actions.first == .openTerminal)
-        let spec = try row(Machine(name: "spec", state: .running, inLibrary: false, hasDisplay: false))
-        #expect(!spec.actions.contains(.showWindow) && !spec.actions.contains(.openTerminal))
+        let spec = try row(Machine(name: "spec", state: .running, inLibrary: false))
+        #expect(spec.actions.contains(.showWindow) && !spec.actions.contains(.openTerminal))
+        let headless = try row(Machine(name: "spec", state: .running, inLibrary: false, hasDisplay: false))
+        #expect(!headless.actions.contains(.showWindow) && !headless.actions.contains(.openTerminal))
+        let paused = try row(Machine(name: "desk", state: .paused, pause: .person))
+        #expect(!paused.actions.contains(.openTerminal), "a paused guest answers no ssh")
     }
 
     @Test func pausesAndResumesOnlyWhatThePersonCanLift() throws {
@@ -176,7 +183,7 @@ import Testing
     @Test func ordersTheActions() throws {
         let driving = ControlSummary(holder: "“claude-code”", name: "claude-code", isPaused: false)
         let row = try row(Machine(name: "desk", state: .running, canSuspend: true, control: driving))
-        #expect(row.actions == [.showWindow, .takeControl, .pause, .suspend, .shutDown])
+        #expect(row.actions == [.showWindow, .openTerminal, .takeControl, .pause, .suspend, .shutDown])
     }
 
     // Control Center names OSMates for every worker; the extra names the machine (ADR-0099 point 10).
@@ -225,5 +232,82 @@ import Testing
         #expect(updating.service == .updating && updating.running.isEmpty && updating.startable.isEmpty)
         let ready = MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false)
         #expect(ready.service == .ready && ready.running.count == 1 && ready.startable.count == 1)
+    }
+}
+
+// ADR-0151 point 7: a paired Mac's questions count with this Mac's, and the item opens the one the library shows first.
+extension MenuBarContentTests {
+    static let studio = RemoteDeviceID()
+
+    static func question(_ sequence: UInt64) -> ApprovalRequest {
+        ApprovalRequest(
+            id: ApprovalID(), sequence: sequence, client: AgentClient(key: "k", kind: .team, name: "claude-code"),
+            session: .process(MachineOwner(processIdentifier: 5, startedAt: Date(timeIntervalSince1970: 1))),
+            subject: .useAgain(machine: VirtualMachineID(), name: "dev"), createdAt: .now, state: .pending)
+    }
+
+    func content(questions: [MenuBarContent.Question], isUnreachable: Bool = false) -> MenuBarContent {
+        MenuBarContent(items: [], isLoaded: true, isUnreachable: isUnreachable, isUpdating: false, questions: questions)
+    }
+
+    @Test func noQuestionNoItem() {
+        #expect(content(questions: []).questions == nil)
+    }
+
+    @Test func thisMacsQuestionComesFirstAndEveryOneCounts() throws {
+        let mine = [Self.question(1), Self.question(2)]
+        let theirs = Self.question(3)
+        let questions = try #require(
+            content(questions: mine.map { .init($0) } + [.init(theirs, mac: Self.studio)]).questions)
+        #expect(questions.count == 3)
+        #expect(questions.first.request.id == mine[0].id && questions.first.link == mine[0].id.url)
+    }
+
+    @Test func aPairedMacsQuestionOpensThroughThatMac() throws {
+        let theirs = Self.question(3)
+        let questions = try #require(content(questions: [.init(theirs, mac: Self.studio)]).questions)
+        #expect(questions.count == 1)
+        #expect(questions.first.link == RemoteApprovalLink(mac: Self.studio, question: theirs.id).url)
+    }
+
+    // A question waits whether or not osmatesd answers the listing.
+    @Test func questionsStayWhileTheServiceIsAway() {
+        let content = content(questions: [.init(Self.question(1))], isUnreachable: true)
+        #expect(content.service == .unavailable && content.questions?.count == 1)
+    }
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct MenuBarQuestionsTests {
+    func eventually(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(condition())
+    }
+
+    @Test func collectsThisMacsQuestionsThenItsPairedMacs() async throws {
+        let mine = [ApprovalModelTests.question(1), ApprovalModelTests.question(2)]
+        let local = ApprovalModelTests.Questions()
+        local.pending.withLock { $0 = [mine] }
+        let approvals = ApprovalModel(access: local)
+        let following = Task { await approvals.run() }
+        defer { following.cancel() }
+        let channel = FakeLineChannel()
+        let remoteMacs = RemoteMacsModel(
+            devices: FakeRemoteDeviceService(
+                devices: RemoteDevices(thisMac: nil, paired: [], reached: [RemoteMacsModelTests.studio])),
+            connect: { _ in channel },
+            timing: RemoteMacsModel.Timing(devices: .milliseconds(20), retry: .milliseconds(20)))
+        await remoteMacs.reload()
+        let theirs = ApprovalModelTests.question(3)
+        channel.deliver(DeviceFrames.encode(DeviceEvent.questions([theirs])))
+        try await eventually { remoteMacs.current != nil && approvals.questions.count == 2 }
+
+        let questions = MenuBarContent.questions(of: approvals, remoteMacs)
+        #expect(questions.map(\.request.id) == [mine[0].id, mine[1].id, theirs.id])
+        #expect(questions.map(\.mac) == [nil, nil, RemoteMacsModelTests.studio.id])
+        #expect(approvals.open(mine[1].id.url))
+        #expect(MenuBarContent.questions(of: approvals, remoteMacs).first?.request.id == mine[1].id)
     }
 }
