@@ -189,7 +189,7 @@ enum EgressDNSFuzz {
         let policy = CompiledPolicy(EgressPolicy(mode: .allowlist, rules: [try! EgressRule("*.example.com")]))
         if let name = parsed.questionName {
             _ = DNSForwarder.bound(
-                parsed, to: name, policy: policy, hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)))
+                parsed, to: .name(name), policy: policy, hosts: CompiledHosts(HostAddresses(TestFrames.hostInterfaces)))
             _ = DNSForwarder.local(parsed, name: name, policy: policy)
         }
     }

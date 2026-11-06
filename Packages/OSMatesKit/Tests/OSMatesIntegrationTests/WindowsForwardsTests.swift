@@ -156,7 +156,27 @@ extension IntegrationTests.Windows {
         for listened in ["127.0.0.1:18001", "[::1]:18001", "127.0.0.1:15300", "[::1]:15300"] {
             #expect(addresses.contains(listened), "lsof lists \(listened) among \(addresses)")
         }
-        #expect(addresses.allSatisfy(Listening.isLoopback), "the worker listens on \(addresses)")
+        // The egress filter's divert listener binds the gateway, not loopback (ADR-0086).
+        let forwarded: Set<String> = ["18001", "18007", "18008", "15300", "15302"]
+        let (forwardListeners, others) = addresses.reduce(into: ([String](), [String]())) { split, address in
+            if forwarded.contains(String(address.split(separator: ":").last ?? "")) {
+                split.0.append(address)
+            } else {
+                split.1.append(address)
+            }
+        }
+        #expect(forwardListeners.allSatisfy(Listening.isLoopback), "the forwards listen on \(forwardListeners)")
+        let gateway = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command",
+            "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop")
+        let bridge = MacServices.addresses(onBridgeHolding: gateway)
+        let host = { (listened: String) in
+            String(listened[..<(listened.lastIndex(of: ":") ?? listened.endIndex)]).trimmingCharacters(
+                in: CharacterSet(charactersIn: "[]"))
+        }
+        #expect(
+            !bridge.isEmpty && others.allSatisfy { bridge.contains(host($0)) },
+            "the worker listens elsewhere only on the bridge of \(gateway), \(bridge): \(others)")
         // The guest's firewall never sees these connections: they start inside the guest, from the agent.
         let profile = try environment.guestOutput(
             name, "powershell.exe", "-NoProfile", "-Command", "(Get-NetConnectionProfile).NetworkCategory")

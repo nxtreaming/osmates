@@ -1,4 +1,4 @@
-// What has the keyboard at Windows' login and lock screens, from a LocalSystem helper on Winlogon (ADR-0145).
+// Focus and layout at Windows' login and lock screens, from a LocalSystem helper on Winlogon (ADR-0145, ADR-0115).
 
 #[cfg(any(windows, test))]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +30,14 @@ pub fn focus(params: Params) -> Result<Answer, RpcError> {
     };
     let focus = crate::helper::read_login_focus(session, params)?;
     Ok(Answer { focus })
+}
+
+// The login screen's layout, read where LogonUI's layouts are loaded: the service's session 0 has its own (ADR-0115).
+#[cfg(windows)]
+pub fn keyboard() -> Result<crate::keyboard::Layout, RpcError> {
+    let _reading = Reading::take()?;
+    let session = crate::session::console_session().ok_or_else(|| RpcError::not_signed_in(None))?;
+    crate::helper::read_login_keyboard(session)
 }
 
 // Each read starts a LocalSystem process on the secure desktop, so one runs at a time.

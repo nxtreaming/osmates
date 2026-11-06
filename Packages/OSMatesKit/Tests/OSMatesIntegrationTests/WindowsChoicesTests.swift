@@ -84,6 +84,26 @@ extension IntegrationTests.Windows {
         return formatter.string(from: date)
     }
 
+    // `<tag>=<tip>,<tip>` per language; an empty field after `=` is a language without a keyboard.
+    static func languageList(_ text: String) -> [(tag: String, keyboards: [String])]? {
+        let entries = text.split(separator: " ").map {
+            $0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        }
+        guard entries.allSatisfy({ $0.count == 2 }) else { return nil }
+        return entries.map { (tag: String($0[0]), keyboards: $0[1].split(separator: ",").map(String.init)) }
+    }
+
+    @Test(arguments: [
+        ("en-US=0409:0000040C", ["en-US"], ["0409:0000040C"]),
+        ("en-US=0409:0000040C en-DE=", ["en-US", "en-DE"], ["0409:0000040C"]),
+        ("en-US=0409:0000040C de-DE=0407:00000407", ["en-US", "de-DE"], ["0409:0000040C", "0407:00000407"]),
+    ])
+    func readsTheLanguageList(text: String, tags: [String], keyboards: [String]) throws {
+        let list = try #require(Self.languageList(text))
+        #expect(list.map { $0.tag } == tags && list.flatMap { $0.keyboards } == keyboards)
+        #expect(Self.languageList("en-US 0409:0000040C") == nil)
+    }
+
     // install-choices, WG-05's criterion: from the ISO, Education with region en-DE, only the French keyboard and the
     // Mac's zone, on a machine of its own while the run's is stopped; deleted at the end.
     func installsTheChoices(_ run: WindowsRun) async throws {
@@ -124,7 +144,9 @@ extension IntegrationTests.Windows {
                 ).utf8))
         let zone = try #require(WindowsTimeZones.windowsID(forIANA: TimeZone.current.identifier))
         let setup = try #require(created.source?.windows)
-        #expect(setup.edition == "Education" && setup.keyboards == ["0409:0000040C"] && setup.timeZone == zone)
+        #expect(
+            setup.edition == "Education" && setup.region == "en-DE" && setup.keyboards == ["0409:0000040C"]
+                && setup.timeZone == zone)
         // WG-06: the build osmatesd recorded is the one the ISO holds, read here in under 2 s.
         let reading = ContinuousClock.now
         let media = try await WindowsMediaReader.inThisProcess.read(try FileHandle(forReadingFrom: iso)).result()
@@ -147,14 +169,22 @@ extension IntegrationTests.Windows {
                 == language)
         #expect(
             try await environment.eventually(timeout: .seconds(600)) { try showsTheDesktop(name, in: environment) })
-        #expect(
-            try environment.guestOutput(
-                name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command", "(Get-Culture).Name")
-                == "en-DE")
+        // Windows may list a language beside the display language, but no keyboard beyond the chosen ones.
+        let culture = try environment.guestOutput(
+            name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
+            "\"$((Get-Culture).Name) $((Get-ItemProperty 'HKCU:\\Control Panel\\International').LocaleName) "
+                + "$((Get-WinHomeLocation).GeoId)\"")
+        print("WG-05 install-choices: culture, LocaleName and GeoId: \(culture)")
+        #expect(culture.split(separator: " ").first.map(String.init) == setup.region, "\(culture)")
         let languages = try environment.guestOutput(
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-            "$l = Get-WinUserLanguageList; \"$($l.Count) $($l[0].InputMethodTips -join ',')\"")
-        #expect(languages == "1 0409:0000040C", "\(languages)")
+            "(Get-WinUserLanguageList | ForEach-Object { \"$($_.LanguageTag)=$($_.InputMethodTips -join ',')\" }) "
+                + "-join ' '")
+        print("WG-05 install-choices: languages \(languages)")
+        let list = try #require(Self.languageList(languages), "each language with its keyboards: \(languages)")
+        #expect(list.first?.tag == setup.language, "the display language first: \(languages)")
+        #expect(
+            Set(list.flatMap { $0.keyboards }) == Set(setup.keyboards), "the chosen keyboards alone: \(languages)")
         #expect(
             try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", "(Get-TimeZone).Id") == zone)
 

@@ -582,7 +582,7 @@ final class SilentResolver: NameResolving, @unchecked Sendable {
 
     var count: Int { lock.withLock { asked } }
 
-    func resolve(_ name: DomainName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
+    func resolve(_ name: AskedName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
         lock.withLock { asked += 1 }
     }
 }
@@ -594,7 +594,7 @@ final class HeldResolver: NameResolving, @unchecked Sendable {
 
     var count: Int { lock.withLock { waiting.count } }
 
-    func resolve(_ name: DomainName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
+    func resolve(_ name: AskedName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
         lock.withLock { waiting.append((name.text, answer)) }
     }
 

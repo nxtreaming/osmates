@@ -38,6 +38,13 @@ struct DNSForwarder: Sendable {
         case pass
     }
 
+    // Nil for a message without one question, or whose name is no domain name.
+    static func asked(in message: DNSMessage) -> AskedName? {
+        guard message.questions.count == 1 else { return nil }
+        if message.questions[0].name.isEmpty { return .root }
+        return message.questionName.map(AskedName.name)
+    }
+
     private(set) var pending: [PendingKey: Pending] = [:]
     // Lookups through the Mac's resolver under way, which count in flight beside the proxy's queries.
     private(set) var resolving = 0
@@ -58,13 +65,13 @@ struct DNSForwarder: Sendable {
             return .answer(
                 DNSMessage.failure(id: DNSMessage.id(of: payload) ?? 0, code: DNSMessage.ResponseCode.formatError))
         }
-        guard message.opcode == 0, message.questions.count == 1, let name = message.questionName else {
+        guard message.opcode == 0, message.questions.count == 1, let asked = Self.asked(in: message) else {
             let code =
                 message.opcode == 0 ? DNSMessage.ResponseCode.formatError : DNSMessage.ResponseCode.notImplemented
             return .answer(DNSMessage.answer(to: message, code: code).encoded(limit: Self.size(offeredBy: message)))
         }
         let question = message.questions[0]
-        if let local = Self.local(message, name: name, policy: policy) {
+        if case .name(let name) = asked, let local = Self.local(message, name: name, policy: policy) {
             records.append(
                 .dns(
                     name.text, type: Self.typeName(question.type), decision: local.decision, reason: local.reason,
@@ -72,12 +79,12 @@ struct DNSForwarder: Sendable {
             return .answer(local.answer.encoded(limit: Self.size(offeredBy: message)))
         }
         let rule: String
-        switch policy.answer(for: name) {
+        switch asked.answer(under: policy) {
         case .allowed(let allowed): rule = allowed
         case .noData:
             records.append(
                 .dns(
-                    name.text, type: Self.typeName(question.type), decision: .refused, reason: .noRule,
+                    asked.text, type: Self.typeName(question.type), decision: .refused, reason: .noRule,
                     machine: machine))
             return .answer(
                 DNSMessage.answer(to: message, code: DNSMessage.ResponseCode.noError)
@@ -85,7 +92,7 @@ struct DNSForwarder: Sendable {
         case .refused:
             records.append(
                 .dns(
-                    name.text, type: Self.typeName(question.type), decision: .refused,
+                    asked.text, type: Self.typeName(question.type), decision: .refused,
                     reason: policy.mode == .blocked ? .blockedMode : .noRule, machine: machine))
             return .answer(
                 DNSMessage.answer(
@@ -105,8 +112,8 @@ struct DNSForwarder: Sendable {
         guard limitAllows(at: now) else {
             records.append(
                 .dns(
-                    name.text, type: Self.typeName(question.type), decision: .refused, reason: .limit, machine: machine)
-            )
+                    asked.text, type: Self.typeName(question.type), decision: .refused, reason: .limit,
+                    machine: machine))
             return .answer(
                 DNSMessage.answer(to: message, code: DNSMessage.ResponseCode.serverFailure)
                     .encoded(limit: Self.size(offeredBy: message)))
@@ -154,13 +161,16 @@ struct DNSForwarder: Sendable {
         }
         upstreamSilent = false
         guard var message = try? DNSMessage.parse(payload), message.isResponse,
-            message.questions == entry.query.questions, let name = message.questionName
+            message.questions == entry.query.questions, let asked = Self.asked(in: message)
         else {
             return .replace(
                 payload: DNSMessage.answer(to: entry.query, code: DNSMessage.ResponseCode.serverFailure).encoded(
                     limit: Self.size(offeredBy: entry.query)), from: entry.server)
         }
-        let bound = Self.bound(message, to: name, policy: policy, hosts: hosts)
+        guard case .name(let name) = asked else {
+            return rootReply(payload, from: source, entry: entry, policy: policy, records: &records, machine: machine)
+        }
+        let bound = Self.bound(message, to: .name(name), policy: policy, hosts: hosts)
         names.bind(name, to: bound.addresses, at: now)
         let type = Self.typeName(entry.query.questions[0].type)
         records.append(
@@ -179,6 +189,39 @@ struct DNSForwarder: Sendable {
                 options: [(code: 15, data: [0, UInt8(DNSMessage.ExtendedError.forged)])])
         }
         return .replace(payload: message.encoded(limit: Self.size(offeredBy: entry.query)), from: entry.server)
+    }
+
+    // The root's answer binds no address; a policy that changed meanwhile answers it as it would now.
+    private func rootReply(
+        _ payload: [UInt8], from source: HostAddress, entry: Pending, policy: CompiledPolicy,
+        records: inout [EgressRecord], machine: VirtualMachineID
+    ) -> ReplyAction {
+        let limit = Self.size(offeredBy: entry.query)
+        guard policy.mode == .open else {
+            return .replace(
+                payload: Self.refusedRoot(
+                    entry.query, policy: policy, records: &records, machine: machine, limit: limit),
+                from: entry.server)
+        }
+        records.append(
+            .dns(
+                AskedName.root.text, type: Self.typeName(entry.query.questions[0].type), decision: .allowed,
+                reason: .open, rule: entry.rule, machine: machine))
+        return entry.server == source ? .pass : .replace(payload: payload, from: entry.server)
+    }
+
+    // The root's question under a policy that is not open: empty under an allowlist with a name rule, else NXDOMAIN.
+    static func refusedRoot(
+        _ query: DNSMessage, policy: CompiledPolicy, records: inout [EgressRecord], machine: VirtualMachineID,
+        limit: Int
+    ) -> [UInt8] {
+        let code =
+            policy.answerForRoot() == .noData ? DNSMessage.ResponseCode.noError : DNSMessage.ResponseCode.nameError
+        records.append(
+            .dns(
+                AskedName.root.text, type: typeName(query.questions[0].type), decision: .refused,
+                reason: policy.mode == .blocked ? .blockedMode : .noRule, machine: machine))
+        return DNSMessage.answer(to: query, code: code).encoded(limit: limit)
     }
 
     // Queries the proxy left unanswered past the wait, which the Mac's resolver answers instead, each counted until
@@ -213,7 +256,7 @@ struct DNSForwarder: Sendable {
     ) -> [HostAddress] {
         let message = DNSMessage(
             id: 0, flags: 0x8000, questions: [], answers: converted(resolved), authority: [], additional: [], edns: nil)
-        return bound(message, to: name, policy: policy, hosts: hosts).addresses
+        return bound(message, to: .name(name), policy: policy, hosts: hosts).addresses
     }
 
     static func converted(_ resolved: [ResolvedRecord]) -> [DNSMessage.Record] {
@@ -233,8 +276,11 @@ struct DNSForwarder: Sendable {
         _ query: DNSMessage, from resolution: NameResolution, policy: CompiledPolicy, hosts: CompiledHosts,
         names: inout NameMap, now: UInt64, records: inout [EgressRecord], machine: VirtualMachineID, limit: Int
     ) -> [UInt8] {
-        guard let name = query.questionName else {
+        guard let asked = asked(in: query) else {
             return DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.formatError).encoded(limit: limit)
+        }
+        if asked == .root, policy.mode != .open {
+            return refusedRoot(query, policy: policy, records: &records, machine: machine, limit: limit)
         }
         let type = typeName(query.questions[0].type)
         let answer: DNSMessage
@@ -247,15 +293,17 @@ struct DNSForwarder: Sendable {
         case .records(let resolved):
             var message = DNSMessage.answer(
                 to: query, code: DNSMessage.ResponseCode.noError, records: converted(resolved))
-            let bound = Self.bound(message, to: name, policy: policy, hosts: hosts)
-            names.bind(name, to: bound.addresses, at: now)
+            let bound = Self.bound(message, to: asked, policy: policy, hosts: hosts)
             message.answers = bound.message.answers
             answer = message
-            stripped = rebinding(name, type: type, bound, rule: "reduced", machine: machine)
+            if case .name(let name) = asked {
+                names.bind(name, to: bound.addresses, at: now)
+                stripped = rebinding(name, type: type, bound, rule: "reduced", machine: machine)
+            }
         }
         records.append(
             .dns(
-                name.text, type: type, decision: .allowed, reason: .rule,
+                asked.text, type: type, decision: .allowed, reason: .rule,
                 answers: answer.answers.compactMap(address).map(\.description), rule: "reduced", machine: machine))
         records += stripped
         return answer.encoded(limit: limit)
@@ -271,10 +319,10 @@ struct DNSForwarder: Sendable {
     }
 
     // Answers bound to the question's CNAME chain, TTLs capped; allowlist strips what keepsAnswer refuses.
-    static func bound(_ message: DNSMessage, to name: DomainName, policy: CompiledPolicy, hosts: CompiledHosts)
+    static func bound(_ message: DNSMessage, to asked: AskedName, policy: CompiledPolicy, hosts: CompiledHosts)
         -> Bound
     {
-        var chain: Set<String> = [name.text]
+        var chain: Set<String> = [asked.owner]
         var kept: [DNSMessage.Record] = []
         var edited = false
         var addresses: [HostAddress] = []
@@ -415,5 +463,22 @@ struct DNSForwarder: Sendable {
         }
         startsThisSecond += 1
         return true
+    }
+}
+
+extension AskedName {
+    // The owner name its records carry: the root's is empty.
+    var owner: String {
+        switch self {
+        case .root: ""
+        case .name(let name): name.text
+        }
+    }
+
+    func answer(under policy: CompiledPolicy) -> CompiledPolicy.NameAnswer {
+        switch self {
+        case .root: policy.answerForRoot()
+        case .name(let name): policy.answer(for: name)
+        }
     }
 }

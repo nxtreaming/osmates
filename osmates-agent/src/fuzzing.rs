@@ -56,7 +56,7 @@ pub fn helper_wire(data: &[u8]) {
 }
 
 type LogonRead = (
-    Result<logon_wire::Params, protocol::RpcError>,
+    Result<logon_wire::Request, protocol::RpcError>,
     Result<logon_wire::Focus, protocol::RpcError>,
 );
 
@@ -86,12 +86,13 @@ fn helper_frames(data: &[u8]) -> Vec<LogonRead> {
                 let _ = answer.outcome();
             }
             let request = logon_wire::request(&json);
-            if let Ok(params) = &request {
+            if let Ok(logon_wire::Request::Focus(params)) = &request {
                 assert!(
                     params.wait_ms <= logon_wire::MAX_WAIT_MS,
                     "an accepted request waits at most MAX_WAIT_MS"
                 );
             }
+            let _ = logon_wire::keyboard_reply(&json);
             reads.push((request, logon_wire::reply(&json)));
             let Some(resident) = calls.as_mut() else {
                 continue;
@@ -463,6 +464,17 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         "login-focus",
         [&[3u8][..], &focus[..], &focused[..]].concat(),
     );
+    // Its other request, the login screen's layout (ADR-0115).
+    let keyboard = framed(br#"{"method":"keyboard","params":{}}"#, b"");
+    let layout = framed(
+        br#"{"result":{"layout":"040C0409","source":"system","keys":[{"scan":16,"vk":65,"shift":false,"altgr":false,"text":"a","dead":false}]}}"#,
+        b"",
+    );
+    seed(
+        "agent_helper_wire",
+        "login-keyboard",
+        [&[5u8][..], &keyboard[..], &layout[..]].concat(),
+    );
 
     let rules = |fold: u8, rules: &str, paths: &str| {
         [&[fold][..], rules.as_bytes(), &[0u8][..], paths.as_bytes()].concat()
@@ -675,7 +687,12 @@ mod tests {
     fn the_login_seed_reaches_the_helpers_request_and_the_agents_answer() {
         let bytes = std::fs::read(corpus().join("agent_helper_wire/seed-login-focus")).unwrap();
         let [(request, _), (_, answer)] = helper_frames(&bytes).try_into().unwrap();
-        assert_eq!(request, Ok(logon_wire::Params { wait_ms: 3000 }));
+        assert_eq!(
+            request,
+            Ok(logon_wire::Request::Focus(logon_wire::Params {
+                wait_ms: 3000
+            }))
+        );
         assert_eq!(answer, Ok(logon_wire::Focus::PasswordBox));
     }
 

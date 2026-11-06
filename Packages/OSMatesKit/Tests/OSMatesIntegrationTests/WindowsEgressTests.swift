@@ -31,7 +31,19 @@ extension IntegrationTests.Windows {
         let limited = try egress(
             "--mode", "allowlist", "--allow", "preset:github", "--allow", rangeRule, "--allow", rebindingName)
         #expect(limited.applied == .live)
-        #expect(try curl("https://github.com") == 0)
+        let github = try environment.exec(
+            name, ["curl.exe", "-sS", "-v", "-o", "NUL", "--max-time", "10", "https://github.com"])
+        if github.exitCode != 0 {
+            // Whole in the attachments: the filter's records by address and its connection ends name no name.
+            let log = try environment.run(environment.cli, "vm", "logs", name, "--source", "egress")
+            Attachment.record(log, named: "\(name)-egress-github.log")
+            Attachment.record(github.standardError, named: "\(name)-curl-github.txt")
+            let lines = log.split(separator: "\n").filter { $0.contains("github") }.suffix(20)
+            print(
+                "Windows egress: curl https://github.com exited \(github.exitCode.map { String($0) } ?? "-"); "
+                    + "\(lines)")
+        }
+        #expect(github.exitCode == 0)
         #expect(try curl("https://example.org") == 6)
         #expect(try connection(to: "1.1.1.1") == "connected", "through the range rule")
         #expect(try connection(to: "1.0.0.1") == "refused", "outside the range, reset at once")
@@ -41,13 +53,11 @@ extension IntegrationTests.Windows {
                 + "Where-Object Type -eq 'A').IPAddress -join ','")
         #expect(rebound == "", "an allowed name's private answer is dropped: \(rebound)")
         // The filter answers NXDOMAIN, DNS_ERROR_RCODE_NAME_ERROR (9003), not a timeout: for a server on the Internet
-        // and for the Mac's ULA, the first address of the guest's /64, since the network routes no IPv6 further.
-        let ula = try environment.guestOutput(
+        // and for the Mac's ULA, read on the Mac, since the network routes no IPv6 further.
+        let gateway = try environment.guestOutput(
             name, "powershell.exe", "-NoProfile", "-Command",
-            "$p = (Get-NetIPAddress -AddressFamily IPv6 | Where-Object IPAddress -like 'fd*' | Select-Object -First 1)"
-                + ".IPAddress; $b = [System.Net.IPAddress]::Parse($p).GetAddressBytes(); "
-                + "for ($i = 8; $i -lt 16; $i++) { $b[$i] = 0 }; $b[15] = 1; ([System.Net.IPAddress]::new($b)).ToString()"
-        )
+            "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop")
+        let ula = try await MacServices.ula(ofBridgeHolding: gateway)
         for server in ["1.1.1.1", ula] {
             let refused = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
@@ -67,9 +77,6 @@ extension IntegrationTests.Windows {
         let server = try ByteServer(size: 4 << 30)
         defer { server.stop() }
         #expect(try egress("--allow", "tcp host:\(server.port)").applied == .live)
-        let gateway = try environment.guestOutput(
-            name, "powershell.exe", "-NoProfile", "-Command",
-            "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop")
         var fastest = 0
         for _ in 1...3 where fastest < 375_000_000 {
             let result = try environment.guestOutput(

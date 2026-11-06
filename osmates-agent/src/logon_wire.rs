@@ -1,4 +1,4 @@
-// The login screen's helper's wire: one request and one answer, which the agent checks as guest data (ADR-0145).
+// The login screen helper's wire, checked as guest data (ADR-0145, ADR-0115).
 
 use serde::{Deserialize, Serialize};
 
@@ -38,8 +38,12 @@ pub struct Answer {
     pub focus: Focus,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NoParams {}
+
 // The helper runs as LocalSystem, so this is all it takes; a user's helper refuses it as a method it does not know.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(
     tag = "method",
     content = "params",
@@ -48,26 +52,38 @@ pub struct Answer {
 )]
 pub enum Request {
     Focus(Params),
+    Keyboard(NoParams),
 }
 
 // In the helper.
-pub fn request(json: &[u8]) -> Result<Params, RpcError> {
-    let Request::Focus(params) = serde_json::from_slice(json)?;
-    params.check()
+pub fn request(json: &[u8]) -> Result<Request, RpcError> {
+    match serde_json::from_slice(json)? {
+        Request::Focus(params) => params.check().map(Request::Focus),
+        keyboard @ Request::Keyboard(_) => Ok(keyboard),
+    }
 }
 
-// In the agent.
-pub fn reply(json: &[u8]) -> Result<Focus, RpcError> {
+// In the agent: the helper's result, which the caller reads as its own answer.
+fn result(json: &[u8]) -> Result<serde_json::Value, RpcError> {
     let reply: Reply = serde_json::from_slice(json)?;
     if let Some(error) = reply.error {
         return Err(error.into());
     }
-    let result = reply.result.ok_or_else(|| {
+    reply.result.ok_or_else(|| {
         RpcError::new(
             RpcError::INTERNAL_ERROR,
             "the login screen's helper sent no result",
         )
-    })?;
+    })
+}
+
+// The layout, which keyboard/layout's caller checks as it does a session helper's.
+pub fn keyboard_reply(json: &[u8]) -> Result<serde_json::Value, RpcError> {
+    result(json)
+}
+
+pub fn reply(json: &[u8]) -> Result<Focus, RpcError> {
+    let result = result(json)?;
     serde_json::from_value::<Answer>(result)
         .map(|answer| answer.focus)
         .map_err(|_| {
@@ -121,20 +137,28 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_takes_the_focus_alone() {
+    fn the_helper_takes_the_focus_and_the_keyboard_alone() {
         let focus = Request::Focus(Params { wait_ms: 3000 });
         assert_eq!(
-            serde_json::to_value(&focus).unwrap(),
+            serde_json::to_value(focus).unwrap(),
             json!({ "method": "focus", "params": { "waitMs": 3000 } })
         );
+        assert_eq!(request(&serde_json::to_vec(&focus).unwrap()), Ok(focus));
+        let keyboard = Request::Keyboard(NoParams {});
         assert_eq!(
-            request(&serde_json::to_vec(&focus).unwrap()),
-            Ok(Params { wait_ms: 3000 })
+            serde_json::to_value(keyboard).unwrap(),
+            json!({ "method": "keyboard", "params": {} })
+        );
+        assert_eq!(
+            request(&serde_json::to_vec(&keyboard).unwrap()),
+            Ok(keyboard)
         );
         for refused in [
             json!({ "method": "focus", "params": { "waitMs": 10001 } }),
             json!({ "method": "focus", "params": { "waitMs": 3000, "x": 1 } }),
             json!({ "method": "focus" }),
+            json!({ "method": "keyboard", "params": { "layout": "0000040C" } }),
+            json!({ "method": "keyboard" }),
             json!({ "method": "done" }),
             json!({ "method": "display", "params": { "width": 1920, "height": 1200, "scale": 1 } }),
             json!({ "id": 1, "method": "focus", "params": { "waitMs": 3000 } }),
@@ -174,8 +198,21 @@ mod tests {
         }
         let failed = json!({ "error": { "code": -32000, "message": "UI Automation" } });
         assert_eq!(
-            reply(&bytes(failed)).unwrap_err().code,
+            reply(&bytes(failed.clone())).unwrap_err().code,
             RpcError::SYSTEM_ERROR
+        );
+        assert_eq!(
+            keyboard_reply(&bytes(failed)).unwrap_err().code,
+            RpcError::SYSTEM_ERROR
+        );
+        let layout = json!({ "layout": "040C0409", "source": "system", "keys": [] });
+        assert_eq!(
+            keyboard_reply(&bytes(json!({ "result": layout.clone() }))),
+            Ok(layout)
+        );
+        assert_eq!(
+            keyboard_reply(&bytes(json!({}))).unwrap_err().code,
+            RpcError::INTERNAL_ERROR
         );
     }
 }

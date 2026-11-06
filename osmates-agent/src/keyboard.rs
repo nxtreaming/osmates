@@ -71,7 +71,7 @@ pub fn layout() -> Result<Layout, RpcError> {
     ))
 }
 
-// The signed-in user's, through their session helper; LocalSystem's default at the sign-in screen.
+// The signed-in user's, through their session helper; the login screen's, through its helper on Winlogon.
 #[cfg(windows)]
 pub fn layout() -> Result<Layout, RpcError> {
     match crate::helper::Resident::current() {
@@ -89,7 +89,7 @@ pub fn layout() -> Result<Layout, RpcError> {
                 )
             })
         }
-        Err(error) if error.code == RpcError::NOT_SIGNED_IN => windows::default_layout("system"),
+        Err(error) if error.code == RpcError::NOT_SIGNED_IN => crate::logon::keyboard(),
         Err(error) => Err(error),
     }
 }
@@ -116,26 +116,33 @@ pub mod windows {
     // A layout's keys do not change, so each is read once per process.
     static MAPS: Mutex<Option<HashMap<usize, Vec<Key>>>> = Mutex::new(None);
 
-    // The helper's answer: the foreground window's layout, which follows Win+Space, or the user's default input
-    // language while nothing has the foreground, as on a locked session.
+    // The foreground window's layout, or the user's default while nothing has the foreground.
     pub fn current() -> Result<Layout, RpcError> {
-        // SAFETY: no memory requirements.
-        let window = unsafe { GetForegroundWindow() };
-        if !window.is_null() {
-            // SAFETY: a null process pointer is allowed.
-            let thread = unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) };
-            if thread != 0 {
-                // SAFETY: no memory requirements.
-                let layout = unsafe { GetKeyboardLayout(thread) };
-                if !layout.is_null() {
-                    return map(layout, "foreground");
-                }
-            }
-        }
-        default_layout("default")
+        foreground("foreground").unwrap_or_else(|| default_layout("default"))
     }
 
-    pub fn default_layout(source: &str) -> Result<Layout, RpcError> {
+    // LogonUI's layout, or LocalSystem's default while nothing has the foreground.
+    pub fn login_screen() -> Result<Layout, RpcError> {
+        foreground("system").unwrap_or_else(|| default_layout("system"))
+    }
+
+    fn foreground(source: &str) -> Option<Result<Layout, RpcError>> {
+        // SAFETY: no memory requirements.
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_null() {
+            return None;
+        }
+        // SAFETY: a null process pointer is allowed.
+        let thread = unsafe { GetWindowThreadProcessId(window, ptr::null_mut()) };
+        if thread == 0 {
+            return None;
+        }
+        // SAFETY: no memory requirements.
+        let layout = unsafe { GetKeyboardLayout(thread) };
+        (!layout.is_null()).then(|| map(layout, source))
+    }
+
+    fn default_layout(source: &str) -> Result<Layout, RpcError> {
         let mut layout: HKL = ptr::null_mut();
         // SAFETY: SPI_GETDEFAULTINPUTLANG writes one HKL.
         let read = unsafe {

@@ -379,7 +379,7 @@ final class FakeResolver: NameResolving, @unchecked Sendable {
         lock.withLock { asked }
     }
 
-    func resolve(_ name: DomainName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
+    func resolve(_ name: AskedName, type: UInt16, answer: @escaping @Sendable (NameResolution) -> Void) {
         let resolution = lock.withLock {
             asked.append("\(name.text) \(type)")
             return answers["\(name.text) \(type)"] ?? .noSuchRecord

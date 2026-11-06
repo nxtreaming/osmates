@@ -566,7 +566,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return queue.async { self.heldResolved(key, name: name, .noSuchRecord) }
         }
         let type = key.remote.isIPv6 ? DNSMessage.RecordType.aaaa : DNSMessage.RecordType.a
-        resolver.resolve(name, type: type) { [weak self] resolution in
+        resolver.resolve(.name(name), type: type) { [weak self] resolution in
             guard let self else { return }
             self.queue.async { self.heldResolved(key, name: name, resolution) }
         }
@@ -649,12 +649,12 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         macs: (guest: MAC, server: MAC),
         reachesBeyond: Bool
     ) {
-        guard let name = query.questionName, reachesBeyond else {
+        guard let asked = DNSForwarder.asked(in: query), reachesBeyond else {
             return queue.async {
                 self.answerQuery(query, .failed, guest: guest, guestPort: guestPort, server: server, macs: macs)
             }
         }
-        resolver.resolve(name, type: query.questions[0].type) { [weak self] resolution in
+        resolver.resolve(asked, type: query.questions[0].type) { [weak self] resolution in
             guard let self else { return }
             self.queue.async {
                 self.answerQuery(query, resolution, guest: guest, guestPort: guestPort, server: server, macs: macs)
@@ -694,17 +694,17 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             guard let query = try? DNSMessage.parse(message), !query.isResponse else {
                 return (nil, DNSMessage.failure(id: DNSMessage.id(of: message) ?? 0, code: 1))
             }
-            guard query.opcode == 0, query.questions.count == 1, let name = query.questionName else {
+            guard query.opcode == 0, let asked = DNSForwarder.asked(in: query) else {
                 return (nil, DNSMessage.answer(to: query, code: query.opcode == 0 ? 1 : 4).encoded())
             }
-            if let local = DNSForwarder.local(query, name: name, policy: state.policy) {
+            if case .name(let name) = asked, let local = DNSForwarder.local(query, name: name, policy: state.policy) {
                 return (nil, local.answer.encoded())
             }
-            switch state.policy.answer(for: name) {
+            switch asked.answer(under: state.policy) {
             case .refused:
                 state.pending.append(
                     .dns(
-                        name.text, type: DNSForwarder.typeName(query.questions[0].type), decision: .refused,
+                        asked.text, type: DNSForwarder.typeName(query.questions[0].type), decision: .refused,
                         reason: state.policy.mode == .blocked ? .blockedMode : .noRule, machine: machine))
                 return (nil, DNSMessage.answer(to: query, code: 3, extendedError: 15).encoded())
             case .noData:
@@ -720,7 +720,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 guard state.network?.mode != .hostOnly, state.forwarder.startResolving(at: now) else {
                     state.pending.append(
                         .dns(
-                            name.text, type: DNSForwarder.typeName(type), decision: .refused, reason: .limit,
+                            asked.text, type: DNSForwarder.typeName(type), decision: .refused, reason: .limit,
                             machine: machine))
                     return (nil, DNSMessage.answer(to: query, code: DNSMessage.ResponseCode.serverFailure).encoded())
                 }
@@ -728,8 +728,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             }
         }
         if let bytes = local.1 { return answer(bytes) }
-        guard let query = local.0, let name = query.questionName else { return }
-        resolver.resolve(name, type: query.questions[0].type) { [weak self] resolution in
+        guard let query = local.0, let asked = DNSForwarder.asked(in: query) else { return }
+        resolver.resolve(asked, type: query.questions[0].type) { [weak self] resolution in
             guard let self else { return }
             let bytes = self.state.withLock { state -> [UInt8]? in
                 guard !state.stopped else { return nil }
@@ -840,7 +840,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         }
         if let decided { return answer(decided) }
         let type = entry.remote.isIPv6 ? DNSMessage.RecordType.aaaa : DNSMessage.RecordType.a
-        resolver.resolve(name, type: type) { [weak self] resolution in
+        resolver.resolve(.name(name), type: type) { [weak self] resolution in
             guard let self else { return answer(false) }
             let now = self.clock()
             let holds = self.state.withLock { state -> Bool in
