@@ -4,14 +4,25 @@ import Foundation
 // opened in the background opens released and takes no keys until the person comes to it (ADR-0074). Any release ends
 // Capture Pointer's request, and only the person asks again (ADR-0113).
 public struct CaptureState: Hashable, Sendable {
+    // `announces`: VoiceOver hears how to release at the first capture and after the person's release.
     public enum Change: Hashable, Sendable {
         case none
-        case captured(showsNotice: Bool)
+        case captured(announces: Bool)
         case released
         // The keyboard is captured too.
-        case pointerHeld(showsNotice: Bool)
+        case pointerHeld(announces: Bool)
         // The keyboard stays captured.
         case pointerReleased
+    }
+
+    // What the window's subtitle says of the capture (ADR-0048).
+    public enum Cue: Hashable, Sendable {
+        // How to release the keyboard.
+        case keyboard
+        // How to release the pointer and the keyboard.
+        case pointer
+        // A window the person has not come to: how to type in it (ADR-0074).
+        case clickToType
     }
 
     public enum MenuItem: Hashable, Sendable {
@@ -26,15 +37,15 @@ public struct CaptureState: Hashable, Sendable {
     public private(set) var machineTakesInput = false
     // The person came to the window: they asked for it, or pressed a button in it while it was key.
     public private(set) var isAttended: Bool
-    private var noticeIsDue = true
+    private var announcementIsDue = true
     public private(set) var pointerIsWanted = false
-    private var pointerNoticeIsDue = false
-    // While an agent drives, the window says how to take control instead, and the capture notice waits for the first
-    // capture after the person took it (ADR-0085). An agent that starts to drive ends the pointer's hold.
+    private var pointerAnnouncementIsDue = false
+    // While an agent drives, the window says how to take control instead, and the capture's announcement waits for the
+    // first capture after the person took it (ADR-0085). An agent that starts to drive ends the pointer's hold.
     public private(set) var isWatching = false {
         didSet {
             if isWatching {
-                noticeIsDue = true
+                announcementIsDue = true
                 pointerIsWanted = false
             }
         }
@@ -59,6 +70,13 @@ public struct CaptureState: Hashable, Sendable {
 
     public var pointerMenuItem: MenuItem {
         holdsPointer ? .releasePointer : .capturePointer
+    }
+
+    // Nothing while an agent drives: the person's keys reach no guest then, and the lease has the subtitle (ADR-0085).
+    public var cue: Cue? {
+        if holdsPointer { return .pointer }
+        if isCaptured, !isWatching { return .keyboard }
+        return dropsKeys ? .clickToType : nil
     }
 
     // Capture Keyboard has something to do.
@@ -123,7 +141,7 @@ public struct CaptureState: Hashable, Sendable {
             $0.pointerIsWanted = false
         }
         if change == .released {
-            noticeIsDue = true
+            announcementIsDue = true
         }
         return change
     }
@@ -132,7 +150,7 @@ public struct CaptureState: Hashable, Sendable {
     public mutating func personCapturesPointer() -> Change {
         update {
             $0.pointerIsWanted = true
-            $0.pointerNoticeIsDue = true
+            $0.pointerAnnouncementIsDue = true
             $0.isAttended = true
         }
     }
@@ -162,12 +180,12 @@ public struct CaptureState: Hashable, Sendable {
         body(&self)
         switch (before.captured, isCaptured, before.holds, holdsPointer) {
         case (_, true, false, true):
-            defer { (pointerNoticeIsDue, noticeIsDue) = (false, false) }
-            return .pointerHeld(showsNotice: pointerNoticeIsDue)
+            defer { (pointerAnnouncementIsDue, announcementIsDue) = (false, false) }
+            return .pointerHeld(announces: pointerAnnouncementIsDue)
         case (false, true, _, _):
-            guard !isWatching else { return .captured(showsNotice: false) }
-            defer { noticeIsDue = false }
-            return .captured(showsNotice: noticeIsDue)
+            guard !isWatching else { return .captured(announces: false) }
+            defer { announcementIsDue = false }
+            return .captured(announces: announcementIsDue)
         case (true, false, _, _):
             return .released
         case (true, true, true, false):

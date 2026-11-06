@@ -1,0 +1,146 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+
+// What the machine's window says in its title bar and to VoiceOver: the subtitle, how to release the keyboard, the
+// agent's lease and the display's help (ADR-0048, ADR-0085).
+public enum MachineWindowWords {
+    // Under the title: how to release while the machine holds the keyboard, which full screen keeps on screen too; else
+    // what the machine is busy with or why it does not simply run, else the agent, else how to type in a window the
+    // person has not come to. A copy to or from the guest joins it. The network shows only while the window's model has
+    // a notice of it (ADR-0078).
+    public static func subtitle(
+        _ report: MachineReport, showsNetwork: Bool, capture: CaptureState.Cue?, releasesWithChord: Bool,
+        transfer: String?
+    ) -> String {
+        var status = MachineStatus(MachineCondition(report))
+        if !showsNetwork {
+            status.overlays.removeAll { if case .network = $0 { true } else { false } }
+        }
+        let holds = capture.flatMap { $0 == .clickToType ? nil : $0 }
+        let agent = status.overlays.first { if case .agent = $0 { true } else { false } }
+        let first =
+            holds.map { release($0, withChord: releasesWithChord) } ?? status.windowSubtitle ?? agent?.title
+            ?? capture.map { release($0, withChord: releasesWithChord) }
+        return [first, transfer].compactMap(\.self).formatted(.list(type: .and, width: .narrow))
+    }
+
+    public static func release(_ cue: CaptureState.Cue, withChord: Bool) -> String {
+        switch (cue, withChord) {
+        case (.keyboard, true): String(localized: "Press ⌃⌥ to release the keyboard", bundle: .module)
+        case (.keyboard, false):
+            String(localized: "Choose Machine > Release Keyboard to release the keyboard", bundle: .module)
+        case (.pointer, true):
+            String(
+                localized: "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard", bundle: .module)
+        case (.pointer, false):
+            String(localized: "Choose Machine > Release Pointer to release the pointer", bundle: .module)
+        case (.clickToType, _): String(localized: "Click to type", bundle: .module)
+        }
+    }
+
+    // What VoiceOver says at the first capture and after the person's release, with what stays with the Mac.
+    public static func announcement(
+        _ cue: CaptureState.Cue, releasesWithChord: Bool, staysWithMac: SystemShortcutPolicy.StaysWithMac
+    ) -> String {
+        sentences(release(cue, withChord: releasesWithChord), self.staysWithMac(staysWithMac))
+    }
+
+    // The Capture Keyboard item's help tag, which says what the subtitle and the announcement say.
+    public static func captureHelp(releasesWithChord: Bool, staysWithMac: SystemShortcutPolicy.StaysWithMac) -> String {
+        let release =
+            releasesWithChord
+            ? String(localized: "Capture or release the keyboard. Press ⌃⌥ to release it.", bundle: .module)
+            : String(
+                localized: "Capture or release the keyboard. Choose Machine > Release Keyboard to release it.",
+                bundle: .module)
+        return [release, self.staysWithMac(staysWithMac)].compactMap(\.self).joined(separator: " ")
+    }
+
+    // While the Mac keeps some of its system shortcuts (ADR-0054).
+    public static func staysWithMac(_ stays: SystemShortcutPolicy.StaysWithMac) -> String? {
+        switch stays {
+        case .nothing: nil
+        case .systemShortcuts:
+            String(
+                localized:
+                    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…",
+                bundle: .module)
+        case .allButCommandTab:
+            String(
+                localized:
+                    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…",
+                bundle: .module)
+        }
+    }
+
+    // For VoiceOver as a window the person has not come to becomes active.
+    public static func clickToType(machine: String) -> String {
+        String(localized: "Click in the window to type in “\(machine)”.", bundle: .module)
+    }
+
+    // The display's help, which names the menu while VoiceOver keeps Control-Option for itself.
+    public static func displayHelp(releasesWithChord: Bool, offersCapturePointer: Bool) -> String {
+        let help =
+            releasesWithChord
+            ? String(
+                localized:
+                    "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control.",
+                bundle: .module)
+            : String(
+                localized:
+                    "Click the display to send keys to the machine. Choose Machine > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control.",
+                bundle: .module)
+        guard offersCapturePointer else { return help }
+        return help + " "
+            + String(
+                localized: "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse.", bundle: .module)
+    }
+
+    // The agent's lease, by the client's name from its signature (ADR-0077 point 12, ADR-0085).
+    public static func control(_ state: ControlState) -> String {
+        let name = state.lease.holder.name
+        if state.discardsOnReturn {
+            return String(
+                localized:
+                    "You have control. “\(name)” is done; this clone is deleted when you resume the agent or close the window.",
+                bundle: .module)
+        }
+        return state.isPaused
+            ? String(localized: "You have control. “\(name)” is paused.", bundle: .module)
+            : String(localized: "\(state.holder) is using this machine.", bundle: .module)
+    }
+
+    // For VoiceOver as the lease starts or resumes; `control(_:)` as the person takes control.
+    public static func watching(_ state: ControlState, machine: String) -> String {
+        String(
+            localized:
+                "“\(state.lease.holder.name)” is using “\(machine)”. Click, scroll or type in it to take control.",
+            bundle: .module)
+    }
+
+    public static let controlSleep = String(
+        localized: "Closing the lid or a low battery still puts the Mac to sleep.", bundle: .module)
+
+    public static let recorded = String(localized: "Recorded", bundle: .module)
+    public static let recordedHelp = String(localized: "This session is recorded", bundle: .module)
+
+    // A clause without its period, then a sentence.
+    private static func sentences(_ first: String, _ second: String?) -> String {
+        guard let second else { return first }
+        return String(
+            localized: "\(first). \(second)", bundle: .module, comment: "A clause without its period, then a sentence")
+    }
+}
+
+extension MachineAction {
+    // A toolbar item's label, without the ellipsis of a command that asks first.
+    public var toolbarLabel: String {
+        switch self {
+        case .takeSnapshot: String(localized: "Take Snapshot", bundle: .module)
+        case .forceStop: String(localized: "Force Stop", bundle: .module)
+        default: title
+        }
+    }
+}

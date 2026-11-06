@@ -719,8 +719,8 @@ Enforcement:
   that its catalog lacks, an interpolation of a type the check can't tell matching any format specifier
   (`scripts/test-check-interface.sh`). Today's offenders are allowed one line each in
   `scripts/check-interface/allow/part-NN.txt`, the list of the UI-17 part that rewrites their file, which that part
-  deletes when it lands; `permanent.txt` keeps the agent's pointer, the one drawing no system control replaces.
-  `--list` prints every offender.
+  deletes when it lands; `permanent.txt` keeps the measured exceptions that stay, none today: the agent's pointer, the
+  one drawing no system control replaces, shapes its name's material with a mask image. `--list` prints every offender.
 - A pull request that changes what a person sees carries before and after images. A view in `OSMatesInterface` has a
   suite in `Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift` over fixture models: `make screenshots`
   writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in

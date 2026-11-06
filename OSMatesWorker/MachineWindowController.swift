@@ -2,13 +2,15 @@ import AppKit
 import OSMatesApplication
 import OSMatesContracts
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
+import SwiftUI
 import UniformTypeIdentifiers
 
 // Closing only hides the window: the machine keeps running, and agents still see and control it (ADR-0011).
 final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
-    NSToolbarItemValidation, NSMenuDelegate
+    NSToolbarItemValidation, NSMenuDelegate, MachineWindowActions
 {
     let model: MachineWindowModel
     private let machineWindow: MachineWindow
@@ -21,10 +23,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let systemShortcuts: SystemShortcuts
     private var sizing: DisplayWindowSizing
     private var settleTimer: Timer?
-    private lazy var notice = CaptureNotice(parent: machineWindow)
-    private lazy var pausedOverlay = PausedOverlay(parent: machineWindow) { [weak self] in self?.resume() }
-    private var stoppedView: StoppedView?
+    // Paused, or stopped with the window kept: the state page in the display's place (ADR-0048).
+    private var page: NSHostingView<MachineStatePage>?
+    private var displayTakesFocusBack = false
+    private var isStopped = false
     private let toolbarDelegate: MachineToolbar
+    private var clipboardItem: ClipboardToolbarItem?
+    private var soundItem: SoundToolbarItem?
+    private var voiceOver: NSKeyValueObservation?
     private var toolbarShownBeforeFullScreen: Bool?
     private var dropStatus: String?
     private var shownDisplay: DisplaySpec?
@@ -60,14 +66,19 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         sizing = DisplayWindowSizing(
             display: display, engine: spec.boot.engine, system: spec.guestSystem,
             screenScale: Int((window.screen ?? NSScreen.main)?.backingScaleFactor ?? 1))
-        toolbarDelegate = MachineToolbar(traits: model.traits)
+        let traits = model.traits
+        toolbarDelegate = MachineToolbar(
+            trailing: (traits.hasClipboard ? [ClipboardToolbarItem.identifier] : [])
+                + (traits.hasSound ? [SoundToolbarItem.identifier] : []),
+            keysMenu: { MainMenu.sendKeysMenu(traits: traits, withStyles: true) })
         super.init(window: window)
         window.title = spec.name
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
-        toolbarDelegate.controller = self
+        toolbarDelegate.target = self
+        toolbarDelegate.makeItem = { [weak self] identifier in self?.toolbarItem(identifier) }
         let toolbar = NSToolbar(identifier: model.traits.toolbarIdentifier)
         toolbar.delegate = toolbarDelegate
         toolbar.allowsUserCustomization = true
@@ -104,8 +115,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         self.capture = capture
         window.firstResponderChanged = { [weak capture] responder in capture?.firstResponderChanged(responder) }
+        // VoiceOver takes the release chord, so the window words the menu's way instead (ADR-0048).
+        voiceOver = NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] _, _ in
+            Task { @MainActor in self?.captureCueChanged() }
+        }
         observeModel()
         modelChanged()
+        captureCueChanged()
     }
 
     @available(*, unavailable)
@@ -120,15 +136,17 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         } else {
             machineWindow.orderFront(nil)
         }
-        followPause(model.report)
         followAgentPointer()
         let model = model
         Task { await model.windowShown() }
     }
 
-    // osmatesd's showWindow, for the library's Show Window and Start and a stopped window's Start.
+    // osmatesd's showWindow, for the library's Show Window and Start and a stopped window's Start. A paused machine's
+    // display takes the focus with the resume.
     func personAskedForTheWindow() {
-        capture?.shownForThePerson()
+        if capture?.shownForThePerson() == true, page != nil {
+            displayTakesFocusBack = true
+        }
         stoppedKeys?.personCame()
     }
 
@@ -153,10 +171,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         return machineWindow
     }
 
-    // The worker became active while the window waits for the person: true when it says how to type in it.
+    // The worker became active while the window waits for the person: true when it says how to type in it, as its
+    // subtitle does.
     func becameActive() -> Bool {
         guard (capture?.state ?? stoppedKeys?.state)?.dropsKeys == true else { return false }
-        notice.showUnattended(over: displayArea, machine: model.spec.name)
+        announce(MachineWindowWords.clickToType(machine: model.spec.name))
         return true
     }
 
@@ -185,11 +204,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
         if let clipboard = report.clipboard {
-            toolbarDelegate.clipboardItem?.show(clipboard)
+            clipboardItem?.show(clipboard)
             DockPresence.badge(for: clipboard)
         }
         if let sound = report.sound {
-            toolbarDelegate.soundItem?.show(sound, changes: model.traits.changesSound)
+            soundItem?.show(sound, changes: model.traits.changesSound)
         }
         if let display = report.display, display != shownDisplay {
             shownDisplay = display
@@ -199,17 +218,37 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
         }
         toolbarDelegate.update(commands: model.commands)
-        stoppedView?.isStarting = model.isStarting
-        stoppedView?.wait = model.macOSWait
-        followPause(report)
+        followPage()
         followControl(container == nil ? nil : report.control)
         machineWindow.toolbar?.validateVisibleItems()
     }
 
+    // The Clipboard and Sound items, which their menus' owners make.
+    private func toolbarItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem? {
+        switch identifier {
+        case ClipboardToolbarItem.identifier:
+            let item = ClipboardToolbarItem { [weak self] sharing in self?.choose(sharing) }
+            if let status = model.report.clipboard {
+                item.show(status)
+            }
+            clipboardItem = item
+            return item
+        case SoundToolbarItem.identifier:
+            let item = SoundToolbarItem(
+                mute: { [weak self] muted in self?.setMuted(muted) },
+                microphone: { [weak self] on in self?.setMicrophone(on) })
+            item.show(model.report.sound, changes: model.traits.changesSound)
+            soundItem = item
+            return item
+        default:
+            return nil
+        }
+    }
+
     // MARK: - An agent's lease (ADR-0077)
 
-    // The window keeps its display's size as the accessory comes and goes, and a lease shows a window the person
-    // closed without taking the focus.
+    // The window keeps its display's size as the accessory comes, changes and goes, and a lease shows a window the
+    // person closed without taking the focus.
     private func followControl(_ control: ControlState?) {
         guard let control else {
             if let accessory = controlAccessory,
@@ -222,15 +261,20 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             followAgent(nil)
             return
         }
-        if controlAccessory == nil {
+        if let accessory = controlAccessory {
+            // Its sentence may take another number of lines.
+            if accessory.state != control {
+                keepingContentSize { accessory.show(control) }
+            }
+        } else {
             let accessory = ControlAccessory(target: self)
+            accessory.show(control)
             controlAccessory = accessory
             keepingContentSize { machineWindow.addTitlebarAccessoryViewController(accessory) }
             if showsForLease, !machineWindow.isVisible {
                 show(activating: false)
             }
         }
-        controlAccessory?.show(control)
         followAgent(control)
     }
 
@@ -247,13 +291,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             if let control, machineWindow.isVisible, !machineWindow.isMiniaturized {
                 if drives {
-                    notice.show(MachineText.watching(control, machine: model.spec.name), over: displayArea)
+                    announce(MachineWindowWords.watching(control, machine: model.spec.name))
                 } else if control.isPaused {
-                    notice.show(MachineText.control(control), over: displayArea)
+                    announce(MachineWindowWords.control(control))
                 }
             }
             applySystemShortcuts()
             applyPresentation()
+            updateSubtitle()
         }
         followAgentPointer()
     }
@@ -340,23 +385,67 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
+    // In the title bar, so it shows in full screen too while the machine holds the keyboard.
     private func updateSubtitle() {
-        machineWindow.subtitle = MachineText.subtitle(model.report, network: model.networkNotice) ?? dropStatus ?? ""
+        machineWindow.subtitle = MachineWindowWords.subtitle(
+            model.report, showsNetwork: model.networkNotice != nil,
+            capture: (capture?.state ?? stoppedKeys?.state)?.cue,
+            releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled, transfer: dropStatus)
     }
 
-    // Only over a window on screen: the overlay is a child window, which would bring a hidden parent back.
-    private func followPause(_ report: MachineReport) {
-        guard container != nil, report.state == .paused, machineWindow.isVisible, !machineWindow.isMiniaturized else {
-            pausedOverlay.hide()
+    private func announce(_ text: String) {
+        NSAccessibility.post(
+            element: machineWindow, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    // MARK: - The state page (ADR-0048)
+
+    // A paused machine's page takes the display's place and the focus, which goes back to the display with the
+    // resume; a stopped machine's is the window's content.
+    private func followPage() {
+        guard isStopped || model.report.state == .paused,
+            let content = MachineStatePage.Content(
+                model.report, traits: model.traits, machine: model.spec.name, isStarting: model.isStarting,
+                wait: model.macOSWait)
+        else { return hidePage() }
+        let shown = MachineStatePage(content) { [weak self] action in self?.perform(action) }
+        if let page {
+            page.rootView = shown
             return
         }
-        pausedOverlay.show(
-            over: displayArea, title: MachineText.pause(report.pauseReason),
-            detail: MachineText.pauseDetail(report.pauseReason),
-            canResume: MachineCommands(report, traits: model.traits).canDoPrimary)
+        let page = MachineStatePage.hostingView(shown)
+        self.page = page
+        if let container {
+            displayTakesFocusBack = machineWindow.firstResponder === container.displayView
+            _ = machineWindow.makeFirstResponder(nil)
+            container.page = page
+        } else {
+            machineWindow.contentView = page
+        }
     }
 
-    // The display's part of the screen, where the overlays go.
+    private func hidePage() {
+        guard let container, page != nil else { return }
+        container.page = nil
+        page = nil
+        if displayTakesFocusBack {
+            _ = machineWindow.makeFirstResponder(container.displayView)
+        }
+        displayTakesFocusBack = false
+    }
+
+    private func perform(_ action: MachineAction) {
+        switch action {
+        case .start: start()
+        // A suspended machine resumes through Start, from its saved memory (ADR-0064).
+        case .resume: isStopped ? start() : resume()
+        case .cancelStart: cancelStart()
+        default: break
+        }
+    }
+
+    // The display's part of the screen, where the agent's pointer goes.
     private var displayArea: NSRect {
         guard let container else { return machineWindow.frame }
         return machineWindow.convertToScreen(container.convert(container.displayView.frame, to: nil))
@@ -364,22 +453,36 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - Capture
 
+    // The subtitle says how to release while the keyboard is held, and VoiceOver hears it at the first capture and
+    // after the person's release (ADR-0048).
     private func captureChanged(_ change: CaptureState.Change) {
         let policy = applySystemShortcuts()
         switch change {
-        case .captured(let showsNotice), .pointerHeld(let showsNotice):
-            if showsNotice {
-                notice.show(
-                    over: displayArea, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
-                    staysWithMac: MachineText.staysWithMac(policy.staysWithMac),
-                    holdsPointer: capture?.state.holdsPointer ?? false)
+        case .captured(let announces), .pointerHeld(let announces):
+            if announces, let cue = capture?.state.cue {
+                announce(
+                    MachineWindowWords.announcement(
+                        cue, releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
+                        staysWithMac: policy.staysWithMac))
             }
-        case .released, .pointerReleased:
-            notice.hide()
-        case .none:
+        case .released, .pointerReleased, .none:
             break
         }
+        captureCueChanged()
         applyPresentation()
+    }
+
+    private func captureCueChanged() {
+        updateSubtitle()
+        toolbarDelegate.update(
+            captureHelp: MachineWindowWords.captureHelp(
+                releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled,
+                staysWithMac: systemShortcuts.policy.staysWithMac))
+    }
+
+    // An agent that drives leaves the keyboard the Mac's (ADR-0085).
+    private var isEffectivelyCaptured: Bool {
+        (capture?.state.isCaptured ?? false) && capture?.isWatching != true
     }
 
     // MARK: - System shortcuts (ADR-0054)
@@ -388,8 +491,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     @discardableResult
     private func applySystemShortcuts() -> SystemShortcutPolicy {
         let policy = systemShortcuts.windowChanged(
-            isCaptured: (capture?.state.isCaptured ?? false) && capture?.isWatching != true,
-            isFullScreen: machineWindow.styleMask.contains(.fullScreen))
+            isCaptured: isEffectivelyCaptured, isFullScreen: machineWindow.styleMask.contains(.fullScreen))
         input.capturesSystemKeys(policy.capturesSystemKeys)
         container?.systemShortcutsGoToGuest = policy.systemShortcutsGoToGuest
         return policy
@@ -430,7 +532,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func applyPresentation() {
         guard machineWindow.styleMask.contains(.fullScreen) else { return }
-        let options = Self.options(fullScreen(isCaptured: capture?.state.isCaptured ?? false))
+        let options = Self.options(fullScreen(isCaptured: isEffectivelyCaptured))
         if NSApp.presentationOptions != options {
             NSApp.presentationOptions = options
         }
@@ -518,7 +620,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func windowDidResize(_ notification: Notification) {
-        pausedOverlay.place(over: displayArea)
         followAgentPointer()
         guard container != nil, let deadline = sizing.contentChanged(to: contentSize, at: .now) else { return }
         settleTimer?.invalidate()
@@ -532,17 +633,14 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func windowDidMove(_ notification: Notification) {
-        pausedOverlay.place(over: displayArea)
         followAgentPointer()
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
-        followPause(model.report)
         followAgentPointer()
     }
 
     func windowDidDeminiaturize(_ notification: Notification) {
-        followPause(model.report)
         followAgentPointer()
     }
 
@@ -553,13 +651,22 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - Full screen
 
-    // The toolbar goes for the session, so the content keeps its size whether the menu bar shows or not; its commands
-    // stay in the Machine menu, and View > Show Toolbar brings it back.
+    // The toolbar stays for the session with View > Always Show Toolbar in Full Screen, so the title and the subtitle
+    // that says how to release show while the menu bar is hidden; otherwise it goes for the session. Either way the
+    // content keeps its size whether the menu bar shows or not, so a capture never resizes the guest.
     func windowWillEnterFullScreen(_ notification: Notification) {
         toolbarShownBeforeFullScreen = machineWindow.toolbar?.isVisible
-        // Saved, the hide outlived a worker that ended in full screen.
+        // Saved, a hide outlived a worker that ended in full screen.
         machineWindow.toolbar?.autosavesConfiguration = false
-        machineWindow.toolbar?.isVisible = false
+        machineWindow.toolbar?.isVisible = FullScreenToolbarPreference().isOn
+    }
+
+    @objc func toggleToolbarInFullScreen(_ sender: Any?) {
+        let preference = FullScreenToolbarPreference()
+        preference.isOn.toggle()
+        if machineWindow.styleMask.contains(.fullScreen) {
+            machineWindow.toolbar?.isVisible = preference.isOn
+        }
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
@@ -593,7 +700,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     func window(
         _ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []
     ) -> NSApplication.PresentationOptions {
-        Self.options(fullScreen(isCaptured: capture?.state.isCaptured ?? false))
+        Self.options(fullScreen(isCaptured: isEffectivelyCaptured))
     }
 
     // MARK: - Key window
@@ -610,13 +717,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // A running machine's window only hides; a stopped one's ends its worker.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard stoppedView == nil else {
+        guard !isStopped else {
             NSApp.terminate(nil)
             return false
         }
         sender.orderOut(nil)
-        notice.hide()
-        followPause(model.report)
         followAgentPointer()
         let model = model
         Task { await model.windowClosed() }
@@ -937,6 +1042,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(chooseShortcuts(_:)):
             menuItem?.state = model.shortcuts?.rawValue == menuItem?.representedObject as? String ? .on : .off
             return model.report.state == .running || model.report.state == .paused
+        case #selector(toggleToolbarInFullScreen(_:)):
+            menuItem?.state = FullScreenToolbarPreference().isOn ? .on : .off
+            return true
         case #selector(allowSystemShortcuts(_:)):
             let offersAllow = systemShortcuts.offersAllow
             if let menuItem, let menu = menuItem.menu {
@@ -1015,37 +1123,26 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - Stopped
 
-    // The display and its view go, so that the machine they belong to can go too.
+    // The display and its view go, so that the machine they belong to can go too; the page takes the window.
     func showStopped() {
         if let capture {
             capture.end()
             stoppedKeys = StoppedWindowKeys(window: machineWindow, state: capture.state)
         }
         capture = nil
-        notice.hide()
-        pausedOverlay.hide()
         agentPointer?.hide()
         if machineWindow.styleMask.contains(.fullScreen) {
             machineWindow.toggleFullScreen(nil)
         }
-        let report = model.report
-        let title =
-            switch report.state {
-            case .failed: String(localized: "\(model.spec.name) stopped")
-            case .suspended: String(localized: "\(model.spec.name) is suspended")
-            default: String(localized: "\(model.spec.name) is shut down")
-            }
-        // Start resumes a suspended machine where it was (ADR-0064).
-        let stopped = StoppedView(
-            icon: DockPresence.icon(for: model.spec), title: title,
-            detail: report.state == .failed || report.state == .suspended ? report.detail : nil,
-            startTitle: report.state == .suspended ? String(localized: "Resume") : String(localized: "Start"),
-            start: { [weak self] in self?.start() },
-            cancelStart: { [weak self] in self?.cancelStart() })
-        stoppedView = stopped
+        container?.page = nil
+        page = nil
         container = nil
-        machineWindow.contentView = stopped
+        displayTakesFocusBack = false
+        isStopped = true
         machineWindow.initialFirstResponder = nil
+        // Until the report says how it stopped, which the page then shows.
+        machineWindow.contentView = NSView()
+        followPage()
         _ = machineWindow.makeFirstResponder(nil)
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         modelChanged()
@@ -1054,7 +1151,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // Start, or a failure's action: a start once without its network (ADR-0078), one that waits in line, or one from
     // the disk (ADR-0104). A wait that Cancel Start ended says nothing.
     private func start(_ action: RecoveryAction? = nil, basicDisplay: Bool = false) {
-        guard stoppedView != nil, !model.isStarting else { return }
+        guard isStopped, !model.isStarting else { return }
         machineWindow.saveFrame(usingName: "OSMates machine \(model.spec.id)")
         let model = model
         let forThePerson = stoppedKeys?.state.isAttended == true

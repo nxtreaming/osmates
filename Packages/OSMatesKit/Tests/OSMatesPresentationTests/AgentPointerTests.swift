@@ -103,16 +103,16 @@ extension DisplayLayoutTests {
 }
 
 extension CaptureStateTests {
-    @Test func noCaptureNoticeWhileWatching() {
+    @Test func noCaptureAnnouncementWhileWatching() {
         var state = CaptureState()
         _ = state.machineChanged(takesInput: true)
         #expect(state.watchingBegan() == .none)
 
         #expect(state.keyChanged(windowIsKey: true) == .none)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: false))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: false))
         _ = state.personReleases()
         #expect(state.watchingEnded() == .none)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true), "due after the takeover")
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true), "due after the takeover")
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesInterface
 import OSMatesPresentation
 
 // After a release this holds the focus and drops keys, without the beep of a view that takes none (ADR-0048).
@@ -27,6 +28,22 @@ final class DisplayContainerView: NSView {
         }
     }
     var offersCapturePointer = false
+    // A paused machine's state page, in the display's place: VoiceOver reads it and Full Keyboard Access reaches its
+    // button, which a child window over the display left out (ADR-0048).
+    var page: NSView? {
+        didSet {
+            guard page !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let page {
+                page.frame = bounds
+                page.autoresizingMask = [.width, .height]
+                addSubview(page)
+            }
+            displayView.isHidden = page != nil
+            cover?.isHidden = page != nil
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+        }
+    }
     private let machineName: String
     // While an agent drives a Virtualization.framework machine (ADR-0085).
     private var cover: WatchCover?
@@ -79,12 +96,12 @@ final class DisplayContainerView: NSView {
         needsLayout = true
     }
 
-    // Whether a point of the window is on the display, not its bars.
+    // Whether a point of the window is on the display, not its bars or the page.
     func showsDisplay(at windowPoint: NSPoint) -> Bool {
-        displayView.frame.contains(convert(windowPoint, from: nil))
+        page == nil && displayView.frame.contains(convert(windowPoint, from: nil))
     }
 
-    override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityElement() -> Bool { page == nil }
 
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
 
@@ -101,13 +118,10 @@ final class DisplayContainerView: NSView {
         }
     }
 
+    // VoiceOver keeps Control-Option for itself, so the help names the menu then (ADR-0048).
     override func accessibilityHelp() -> String? {
-        let help = String(
-            localized:
-                "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control."
-        )
-        guard offersCapturePointer else { return help }
-        return help + " " + String(localized: "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse.")
+        MachineWindowWords.displayHelp(
+            releasesWithChord: !NSWorkspace.shared.isVoiceOverEnabled, offersCapturePointer: offersCapturePointer)
     }
 
     override func accessibilityIdentifier() -> String { "machine-display" }

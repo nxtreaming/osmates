@@ -64,7 +64,7 @@ import Testing
         state.mouseDown(inKeyWindow: true)
 
         #expect(state.clickCaptures)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true))
         #expect(!state.dropsKeys)
     }
 
@@ -74,7 +74,7 @@ import Testing
         _ = state.machineChanged(takesInput: true)
         _ = state.keyChanged(windowIsKey: true)
 
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true))
         #expect(state.isAttended)
     }
 
@@ -96,7 +96,7 @@ import Testing
     @Test func capturesWhenTheDisplayTakesFocusInTheKeyWindow() {
         var state = running()
         #expect(!state.isCaptured)
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true))
         #expect(state.isCaptured)
     }
 
@@ -125,7 +125,7 @@ import Testing
         var state = running()
         _ = state.focusChanged(displayHasFocus: true)
         _ = state.keyChanged(windowIsKey: false)
-        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false))
+        #expect(state.keyChanged(windowIsKey: true) == .captured(announces: false))
     }
 
     @Test func staysReleasedAfterAPersonsReleaseWhenTheWindowBecomesKey() {
@@ -141,21 +141,21 @@ import Testing
         var state = running()
         _ = state.focusChanged(displayHasFocus: true)
         #expect(state.machineChanged(takesInput: false) == .released)
-        #expect(state.machineChanged(takesInput: true) == .captured(showsNotice: false))
+        #expect(state.machineChanged(takesInput: true) == .captured(announces: false))
     }
 
-    @Test func showsTheNoticeAtTheFirstCaptureAndAfterAPersonsRelease() {
+    @Test func announcesAtTheFirstCaptureAndAfterAPersonsRelease() {
         var state = running()
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true))
         _ = state.personReleases()
-        #expect(state.focusChanged(displayHasFocus: true) == .captured(showsNotice: true))
+        #expect(state.focusChanged(displayHasFocus: true) == .captured(announces: true))
     }
 
-    @Test func showsNoNoticeWhenFocusReturns() {
+    @Test func announcesNothingWhenFocusReturns() {
         var state = running()
         _ = state.focusChanged(displayHasFocus: true)
         _ = state.keyChanged(windowIsKey: false)
-        #expect(state.keyChanged(windowIsKey: true) == .captured(showsNotice: false))
+        #expect(state.keyChanged(windowIsKey: true) == .captured(announces: false))
     }
 
     @Test func menuTitleFollowsTheState() {

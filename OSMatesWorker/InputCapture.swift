@@ -149,10 +149,14 @@ final class InputCapture {
         state.personCame()
     }
 
-    // osmatesd's showWindow: a window the person had not come to yet gives the display the focus.
-    func shownForThePerson() {
-        guard state.shownForThePerson(), let window else { return }
-        _ = window.makeFirstResponder(container.displayView)
+    // osmatesd's showWindow: a window the person had not come to yet gives the display the focus, true when it does.
+    // The state page in the display's place keeps it then, so that its keys reach the page.
+    func shownForThePerson() -> Bool {
+        guard state.shownForThePerson(), let window else { return false }
+        if container.page == nil {
+            _ = window.makeFirstResponder(container.displayView)
+        }
+        return true
     }
 
     // Machine > Release Keyboard, and the chord.
@@ -179,7 +183,7 @@ final class InputCapture {
     private func apply(_ change: CaptureState.Change) {
         var change = change
         if !followPointer(), case .pointerHeld = change {
-            change = .captured(showsNotice: false)
+            change = .captured(announces: false)
         }
         container.isCaptured = state.isCaptured
         switch change {
@@ -478,9 +482,8 @@ extension CaptureState {
         dropsKeys && (event.window === window || window.isKeyWindow || (event.window == nil && NSApp.isActive))
     }
 
-    // The paused overlay's Resume is a child window's.
     @MainActor mutating func follow(_ mouseDown: NSEvent, in window: NSWindow) {
-        if mouseDown.window === window || mouseDown.window?.parent === window {
+        if mouseDown.window === window {
             self.mouseDown(inKeyWindow: window.isKeyWindow)
         }
     }

@@ -79,6 +79,10 @@ enum MainMenu {
         add(
             String(localized: "Enter Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f",
             [.command, .control], to: menu)
+        // On by default: the title and how to release stay on screen in full screen.
+        add(
+            String(localized: "Always Show Toolbar in Full Screen"),
+            #selector(MachineWindowController.toggleToolbarInFullScreen(_:)), to: menu)
         return menu
     }
 

@@ -1,2 +1,2 @@
-# Measured exceptions that stay: the agent pointer, the one custom drawing no system control replaces (design 4.11).
-OSMatesWorker/AgentPointerOverlay.swift corner-radius
+# Measured exceptions that stay, one line per offender. None today: the agent pointer, the one custom drawing no system
+# control replaces (design 4.11), shapes its name's material with a mask image.

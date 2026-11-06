@@ -25,18 +25,6 @@
     "%@ did not start" : {
 
     },
-    "%@ is shut down" : {
-
-    },
-    "%@ is suspended" : {
-
-    },
-    "%@ is using this machine." : {
-
-    },
-    "%@ stopped" : {
-
-    },
     "%@’s disks return to %@. Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are." : {
       "localizations" : {
         "en" : {
@@ -84,7 +72,7 @@
     "Alt+Tab" : {
 
     },
-    "Ask the guest to shut down" : {
+    "Always Show Toolbar in Full Screen" : {
 
     },
     "Between %@ and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
@@ -102,16 +90,10 @@
     "Cancel" : {
 
     },
-    "Cancel Start" : {
-
-    },
     "Capture Keyboard" : {
 
     },
     "Capture Pointer" : {
-
-    },
-    "Capture or release the keyboard" : {
 
     },
     "Change" : {
@@ -120,31 +102,13 @@
     "Change Disc…" : {
 
     },
-    "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
-
-    },
-    "Choose Machine > Release Keyboard to release the keyboard" : {
-
-    },
-    "Choose Machine > Release Pointer to release the pointer" : {
-
-    },
     "Choose an ISO or CDR image for the DVD drive of %@." : {
-
-    },
-    "Click in the window to type in “%@”." : {
-
-    },
-    "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
 
     },
     "Clipboard" : {
 
     },
     "Close Window" : {
-
-    },
-    "Closing the lid or a low battery still puts the Mac to sleep." : {
 
     },
     "Command-Space (Spotlight)" : {
@@ -217,9 +181,6 @@
     "Eject “%@”" : {
 
     },
-    "Element reported by the guest" : {
-
-    },
     "End Agent Session" : {
 
     },
@@ -262,12 +223,6 @@
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
-    "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
-
-    },
-    "Keyboard" : {
-
-    },
     "Keyboard Shortcuts" : {
 
     },
@@ -281,9 +236,6 @@
 
     },
     "Keyboard released" : {
-
-    },
-    "Keys" : {
 
     },
     "Keys a Mac Keyboard Lacks" : {
@@ -355,13 +307,7 @@
     "Pause" : {
 
     },
-    "Pointer of “%@”" : {
-
-    },
     "Port" : {
-
-    },
-    "Press ⌃⌥ to release the keyboard" : {
 
     },
     "Print Screen" : {
@@ -403,9 +349,6 @@
     "Reason" : {
 
     },
-    "Recorded" : {
-
-    },
     "Redo" : {
 
     },
@@ -430,13 +373,7 @@
     "Result" : {
 
     },
-    "Resume" : {
-
-    },
     "Resume Agent" : {
-
-    },
-    "Save the machine as it is now" : {
 
     },
     "Screenshot" : {
@@ -449,9 +386,6 @@
 
     },
     "Send Keys" : {
-
-    },
-    "Send keys the Mac keeps for itself or lacks" : {
 
     },
     "Show" : {
@@ -496,12 +430,6 @@
     "Start “%@” from its disk?" : {
 
     },
-    "Start, pause or resume the machine" : {
-
-    },
-    "Stop the machine at once" : {
-
-    },
     "Suspend" : {
 
     },
@@ -518,9 +446,6 @@
 
     },
     "Take a snapshot of %@" : {
-
-    },
-    "Target of “%@”" : {
 
     },
     "The Super key, alone." : {
@@ -581,9 +506,6 @@
 
     },
     "The start of %@ was not cancelled" : {
-
-    },
-    "This agent session is recorded" : {
 
     },
     "Time" : {
@@ -650,12 +572,6 @@
     "Windows+V (Clipboard History)" : {
 
     },
-    "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
-
-    },
-    "You have control. “%@” is paused." : {
-
-    },
     "Zoom" : {
 
     },
@@ -704,16 +620,6 @@
     "“%@” could not be suspended" : {
 
     },
-    "“%@” is using %@. Click, scroll or type in it to take control." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” is using %2$@. Click, scroll or type in it to take control."
-          }
-        }
-      }
-    },
     "⌘ is the Super key" : {
 
     },
@@ -721,12 +627,6 @@
 
     },
     "⌘C is Ctrl+C, ⌘Tab is Alt+Tab" : {
-
-    },
-    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
-
-    },
-    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
 
     }
   },
