@@ -738,14 +738,18 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // Each restart comes twice the quick bound after the runner took the last one.
     @Test(.timeLimit(.minutes(1))) func doesNotCountLongBoots() async throws {
+        let quickBoot = Duration.milliseconds(50)
         let (_, machine, run, coordinator) = try await windowsMachine(
-            timing: Self.windowsTiming(restartQuickBoot: .milliseconds(50))
+            timing: Self.windowsTiming(restartQuickBoot: quickBoot)
         ) { $0.isReachable = false }
-        try await Task.sleep(for: .milliseconds(100))
 
-        try await restart(machine, times: 6, every: .milliseconds(100))
-        try await eventually { restartCounts(coordinator).count == 6 }
+        for taken in 1...6 {
+            try await Task.sleep(for: quickBoot * 2)
+            machine.emit(.restarted(lastScreen: Data([0x89, 0x50])))
+            try await eventually { restartCounts(coordinator).count == taken }
+        }
 
         #expect(restartCounts(coordinator) == Array(repeating: 0, count: 6))
         machine.finish(with: .stopped)
