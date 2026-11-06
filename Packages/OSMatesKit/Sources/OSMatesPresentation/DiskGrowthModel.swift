@@ -41,9 +41,13 @@ public final class DiskGrowthModel {
     public private(set) var progress: JobProgress?
     public private(set) var result: DiskGrowthResult?
 
+    // The settings model's queue, so that a growth waits for the changes before it; false once that model is gone.
+    var starts: (@MainActor (UInt64) async -> Bool)?
     private let jobs: any JobService
     private let poll: Duration
     private var following: Task<Void, Never>?
+    // From a request until osmatesd started its job or refused it, while the request waits for the changes before it.
+    private var isStarting = false
 
     public init(machine: VirtualMachineID, jobs: any JobService, poll: Duration = .seconds(1)) {
         self.machine = machine
@@ -92,8 +96,9 @@ public final class DiskGrowthModel {
         info?.configuration?.operatingSystem == .macOS
     }
 
+    // Also while a request waits to start: a second one is refused.
     public var isGrowing: Bool {
-        following != nil
+        isStarting || following != nil
     }
 
     public func update(_ info: MachineInfo) {
@@ -106,39 +111,33 @@ public final class DiskGrowthModel {
         }
     }
 
-    // A text field's value, in GB unless it names MB, as the memory field takes it.
-    public func commitSize(_ text: String) {
-        guard let bytes = ByteSizeInput.memory(text) else {
-            problem = SettingsInputProblem.diskSize(text)
-            return
-        }
-        problem = nil
-        proposedSize = range.map { min(max(bytes, $0.lowerBound), $0.upperBound) } ?? bytes
-    }
-
-    public func stepped(by steps: Int) -> UInt64 {
-        guard let range else { return proposedSize }
-        let whole = Int64(proposedSize / Self.gibibyte) + Int64(steps)
-        return min(max(UInt64(max(whole, 0)) * Self.gibibyte, range.lowerBound), range.upperBound)
-    }
-
+    // Until the job ends.
     public func grow() async {
-        guard let current = currentSize, availability == .canGrow else { return }
+        guard !isGrowing, let current = currentSize, availability == .canGrow else { return }
         do {
             _ = try DiskGrowth.validate(current: current, requested: proposedSize)
         } catch {
             problem = error
             return
         }
-        await start(size: proposedSize)
+        await begin(size: proposedSize)
     }
 
     // The guest's step starts over, at the disk's own size.
     public func askGuestAgain() async {
-        guard let current = currentSize, let info, info.status.state.isFinal, info.diskGrowth == nil,
+        guard !isGrowing, let current = currentSize, let info, info.status.state.isFinal, info.diskGrowth == nil,
             info.compaction == nil
         else { return }
-        await start(size: current)
+        await begin(size: current)
+    }
+
+    private func begin(size: UInt64) async {
+        isStarting = true
+        if await starts?(size) != true {
+            await start(size: size)
+        }
+        isStarting = false
+        await following?.value
     }
 
     public func cancel() async {
@@ -150,14 +149,15 @@ public final class DiskGrowthModel {
         }
     }
 
-    private func start(size: UInt64) async {
-        guard let name = info?.configuration?.name else { return }
+    // Once osmatesd started the job, which the model then follows. A growth that began meanwhile, as from the command
+    // line, is the one the pane follows.
+    func start(size: UInt64) async {
+        guard following == nil, let name = info?.configuration?.name else { return }
         problem = nil
         result = nil
         do {
             let status = try await jobs.startJob(.growDisk(machine: name, size: size))
             follow(status.id)
-            await following?.value
         } catch {
             problem = error
         }
@@ -172,14 +172,17 @@ public final class DiskGrowthModel {
             while !Task.isCancelled {
                 guard let current = try? await jobs.job(id, waiting: poll) else { break }
                 status = current
+                guard self?.job == id else { return }
                 self?.progress = current.progress
                 if current.state.isFinal { break }
             }
-            self?.finish(status)
+            self?.finish(status, of: id)
         }
     }
 
-    private func finish(_ status: JobStatus?) {
+    // Only the job the pane follows ends what it shows.
+    private func finish(_ status: JobStatus?, of id: JobID) {
+        guard job == id else { return }
         following = nil
         job = nil
         progress = nil

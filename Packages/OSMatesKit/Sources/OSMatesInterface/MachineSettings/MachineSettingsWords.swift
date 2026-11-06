@@ -1,0 +1,176 @@
+import Foundation
+import OSMatesDomain
+import OSMatesPresentation
+
+enum MachineSettingsWords {
+    // Finder's "ubuntu Info": the Window menu then never lists two windows named after one machine.
+    static func title(of machine: String) -> String {
+        String(localized: "\(machine) Settings", bundle: .module, comment: "A machine's Settings window, by its name")
+    }
+
+    static func pane(_ pane: MachineSettingsPane) -> String {
+        switch pane {
+        case .hardware: String(localized: "Hardware", bundle: .module)
+        case .storage: String(localized: "Storage", bundle: .module)
+        case .display: String(localized: "Display", bundle: .module)
+        case .sound: String(localized: "Sound", bundle: .module)
+        case .power: String(localized: "Power", bundle: .module)
+        case .network: String(localized: "Network", bundle: .module)
+        case .sharing: String(localized: "Sharing", bundle: .module)
+        case .snapshots: String(localized: "Snapshots", bundle: .module)
+        case .agents: String(localized: "Agents", bundle: .module)
+        }
+    }
+
+    static func symbol(_ pane: MachineSettingsPane) -> String {
+        switch pane {
+        case .hardware: "cpu"
+        case .storage: "internaldrive"
+        case .display: "display"
+        case .sound: "speaker.wave.2"
+        case .power: "powersleep"
+        case .network: "network"
+        case .sharing: "folder"
+        case .snapshots: "clock.arrow.circlepath"
+        case .agents: "person.badge.key"
+        }
+    }
+
+    static func limits(_ limits: ResourceLimits) -> String {
+        String(
+            localized:
+                "This Mac has \(limits.hostProcessors) cores and \(Formats.size(limits.hostMemory)) of memory. A machine on it can have \(limits.cpuCounts.lowerBound) to \(limits.cpuCounts.upperBound) CPUs and \(Formats.size(limits.memorySizes.lowerBound)) to \(Formats.size(limits.memorySizes.upperBound)) of memory.",
+            bundle: .module)
+    }
+
+    @MainActor
+    static func hardwareWaits(_ model: MachineSettingsModel) -> String? {
+        if model.isSuspended {
+            String(
+                localized: "“\(model.name)” is suspended. Resume it, then shut it down, to change its hardware.",
+                bundle: .module)
+        } else if model.isRunning {
+            String(localized: "Shut down “\(model.name)” to change its hardware.", bundle: .module)
+        } else {
+            nil
+        }
+    }
+
+    static func rosetta(_ note: MachineSettingsModel.RosettaNote) -> String {
+        switch note {
+        case .notInstalled:
+            String(localized: "Rosetta for Linux isn’t installed on this Mac.", bundle: .module)
+        case .notSupported:
+            String(localized: "This Mac doesn’t support Rosetta for Linux.", bundle: .module)
+        case .savedMemoryNeedsIt(.notInstalled):
+            String(
+                localized:
+                    "Its saved memory uses Rosetta, which isn’t installed on this Mac, so it starts only from its disk.",
+                bundle: .module)
+        case .savedMemoryNeedsIt:
+            String(
+                localized:
+                    "Its saved memory uses Rosetta, which this Mac doesn’t support, so it starts only from its disk.",
+                bundle: .module)
+        case .guestFailed(let reason):
+            String(localized: "The machine didn’t set up Rosetta: \(reason)", bundle: .module)
+        }
+    }
+
+    static func storage(_ availability: DiskGrowthModel.Availability, of name: String) -> String? {
+        switch availability {
+        case .stopFirst: String(localized: "Shut down “\(name)” to change its disk size.", bundle: .module)
+        case .suspended:
+            String(
+                localized: "“\(name)” is suspended. Resume it, then shut it down, to change its disk size.",
+                bundle: .module)
+        case .busy:
+            String(localized: "The disk of “\(name)” is being changed. Wait for it, or cancel it.", bundle: .module)
+        case .noRoom: String(localized: "This Mac has too little room for the disk to grow.", bundle: .module)
+        case .atMaximum:
+            String(
+                localized: "The disk is at its largest size, \(Formats.size(MachineConfiguration.maximumDiskSize)).",
+                bundle: .module)
+        case .canGrow, .unavailable: nil
+        }
+    }
+
+    static func growsAtNextStart(_ system: GuestOperatingSystem) -> String {
+        switch system {
+        case .windows: String(localized: "Windows grows C: to fill the disk at its next start.", bundle: .module)
+        case .linux:
+            String(localized: "Linux grows its root file system to fill the disk at its next start.", bundle: .module)
+        case .macOS:
+            String(
+                localized: """
+                    macOS grows its system container to fill the disk at its next start, through the OSMates agent. \
+                    Without the agent, run “sudo diskutil apfs resizeContainer <APFS Container> 0” in the machine, \
+                    with the container “diskutil info /” names.
+                    """,
+                bundle: .module)
+        }
+    }
+
+    static func systemVolume(_ step: DiskGrowthModel.GuestStep, system: GuestOperatingSystem) -> String? {
+        switch step {
+        case .none: nil
+        case .atNextStart: growsAtNextStart(system)
+        case .waiting(let reason):
+            String(
+                localized: "The system volume didn’t grow yet: \(reason). It tries again at the next start.",
+                bundle: .module)
+        case .failed(let reason):
+            String(localized: "The system volume didn’t grow: \(reason).", bundle: .module)
+        }
+    }
+
+    static func growQuestion(of name: String, to size: UInt64) -> String {
+        String(localized: "Grow the disk of “\(name)” to \(Formats.size(size))?", bundle: .module)
+    }
+
+    static func growDetail(from current: UInt64, system: GuestOperatingSystem) -> String {
+        String(
+            localized:
+                "A disk can’t be made smaller. Reverting to a snapshot taken before brings back \(Formats.size(current)). \(growsAtNextStart(system))",
+            bundle: .module)
+    }
+
+    static func display(_ result: DisplayResizeResult) -> String {
+        let size = CreatorWords.display(result.display)
+        return switch result.outcome {
+        case .failed(let reason):
+            String(localized: "The display didn’t change to \(size): \(reason)", bundle: .module)
+        case .pending(.noDriver(let reason)):
+            String(
+                localized:
+                    "No display driver took \(size) yet (\(reason)). The machine gets it when its driver starts next.",
+                bundle: .module)
+        case .pending(.noAgent):
+            String(localized: "The machine changes to \(size) once its OSMates agent answers.", bundle: .module)
+        case .pending(.noDesktop):
+            String(
+                localized: "The machine changes to \(size) once someone’s desktop is on its screen again.",
+                bundle: .module)
+        case .pending(.machineStopped), .shown:
+            String(localized: "The machine starts with \(size).", bundle: .module)
+        }
+    }
+
+    static func soundApplies(atNextStart: Bool) -> String {
+        atNextStart
+            ? String(localized: "Changes apply from the machine’s next start.", bundle: .module)
+            : String(localized: "Changes apply at once.", bundle: .module)
+    }
+
+    static func soundFacts(atNextStart: Bool) -> String {
+        atNextStart
+            ? String(
+                localized:
+                    "Unmuted, the Mac plays the machine on its default output; OSMates shows no levels for it. With the microphone on, the machine hears the Mac’s default input, and macOS asks once for OSMates. No agent drives the machine while its run hears the microphone, and a run started while an agent’s session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off.",
+                bundle: .module)
+            : String(
+                localized:
+                    "Muted, the Mac plays nothing from the machine, and the machine still plays. With the microphone on, macOS asks once for OSMates, and the machine hears the Mac’s microphone only while it records and no agent drives it. Machines that agents make or clone, and throwaway runs, start muted, and every machine starts with its microphone off.",
+                bundle: .module)
+    }
+}

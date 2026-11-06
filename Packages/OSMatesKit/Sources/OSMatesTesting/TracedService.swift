@@ -38,6 +38,33 @@ public final class TracedService: VirtualMachineService {
         state.withLock { $0.delays[call] = duration }
     }
 
+    private let changeAnswers = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // From now, osmatesd takes each `change` and its answer waits, as one that comes back after a later request.
+    public func holdChangeAnswers() {
+        changeAnswers.withLock { $0.holds = true }
+    }
+
+    public var heldChangeAnswers: Int {
+        changeAnswers.withLock { $0.waiting.count }
+    }
+
+    // The oldest waiting answer.
+    public func releaseChangeAnswer() {
+        changeAnswers.withLock { $0.waiting.isEmpty ? nil : $0.waiting.removeFirst() }?.resume()
+    }
+
+    public func stopHoldingChangeAnswers() {
+        let waiting = changeAnswers.withLock { state in
+            state.holds = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     private func current(_ name: String) async throws -> any VirtualMachineService {
         let delay = state.withLock { state in
             state.calls.append(name)
@@ -81,7 +108,20 @@ public final class TracedService: VirtualMachineService {
         try await current("info").info(of: machine, includingSpace: includingSpace)
     }
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
-        try await current("change").change(change, of: machine)
+        let answer: Result<MachineInfo, any Error>
+        do {
+            answer = .success(try await current("change").change(change, of: machine))
+        } catch {
+            answer = .failure(error)
+        }
+        await withCheckedContinuation { continuation in
+            let held = changeAnswers.withLock { state in
+                if state.holds { state.waiting.append(continuation) }
+                return state.holds
+            }
+            if !held { continuation.resume() }
+        }
+        return try answer.get()
     }
     public func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)
