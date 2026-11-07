@@ -1,8 +1,8 @@
 import Foundation
 import XCTest
 
-// Apps: Connect, Change and Disconnect write only OSMates' entry, in a home of the test's own, which `-TestClientHome`
-// gives a Debug app; `claude` is looked for only in its .local/bin (ADR-0107 point 2).
+// Settings > Agents: Connect, Change and Disconnect write only OSMates' entry, in a home of the test's own, which
+// `-TestClientHome` gives a Debug app; `claude` is looked for only in its .local/bin (ADR-0107 point 2, ADR-0155).
 final class AgentAppsUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL!
@@ -47,34 +47,46 @@ final class AgentAppsUITests: UITestCase {
     }
 
     @MainActor
+    private func openAgents() -> XCUIElement {
+        let window = SettingsUITestSupport.open("Agents", in: app)
+        XCTAssertTrue(window.descendants(matching: .any)["agents.apps"].firstMatch.waitForExistence(timeout: 10))
+        return window
+    }
+
+    // Read the file the change names, not the sheet's words: Return must not save a change of tools (probe P5).
+    @MainActor
     func testConnectsChangesAndDisconnectsAnApp() throws {
         app.launch()
-        let window = UITestSupport.openAgents(app, section: "apps")
-        window.buttons["agents.apps.cursor.connect"].click()
+        let window = openAgents()
+        XCTAssertFalse(UITestSupport.sidebarRow("apps", in: app).exists, "Apps left the library")
+        SettingsUITestSupport.click("agents.apps.cursor.connect", in: app)
         let connect = sheet()
-        XCTAssertTrue(
-            connect.staticTexts.containing(UITestSupport.texts("CONTAINS", helper)).firstMatch.exists,
-            "the + lines name this build's osmates")
+        let adds = connect.descendants(matching: .any)["agents.connect.adds"].firstMatch
+        XCTAssertTrue(adds.waitForExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.text(of: adds).contains(helper), "the added lines name this build's osmates")
         try UITestSupport.audit(app, window: window)
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.cursorEntry()) != nil })
         XCTAssertEqual(try cursorEntry()?["command"] as? String, helper)
         XCTAssertEqual(try cursorEntry()?["args"] as? [String], ["mcp"])
+        let state = window.descendants(matching: .any)["agents.apps.cursor.state"].firstMatch
         XCTAssertTrue(
-            window.descendants(matching: .any).matching(UITestSupport.texts("CONTAINS", "Connected with Full tools"))
-                .firstMatch.waitForExistence(timeout: 10))
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.text(of: state) == "Connected with Full tools" },
+            UITestSupport.text(of: state))
 
-        window.buttons["agents.apps.cursor.connect"].click()
+        SettingsUITestSupport.click("agents.apps.cursor.connect", in: app)
         let change = sheet()
         change.radioButtons["Read Only"].click()
+        let removes = change.descendants(matching: .any)["agents.connect.removes"].firstMatch
+        let added = change.descendants(matching: .any)["agents.connect.adds"].firstMatch
         XCTAssertTrue(
-            change.staticTexts.containing(UITestSupport.texts("CONTAINS", "read-only")).firstMatch
-                .waitForExistence(timeout: 5))
-        let removed = change.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Removed:"))
-        XCTAssertEqual(removed.count, 1, "only the arguments change")
-        let line = UITestSupport.text(of: removed.firstMatch)
-        XCTAssertTrue(line.contains("\"args\""), line)
-        XCTAssertEqual(change.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Added:")).count, 1)
+            UITestSupport.waitUntil(timeout: 5) { UITestSupport.text(of: added).contains("read-only") },
+            UITestSupport.text(of: added))
+        XCTAssertTrue(UITestSupport.text(of: removes).contains("\"args\""), UITestSupport.text(of: removes))
+        XCTAssertFalse(UITestSupport.text(of: removes).contains("\"command\""), "only the arguments change")
+        change.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(change.exists, "Return saves nothing")
+        XCTAssertEqual(try cursorEntry()?["args"] as? [String], ["mcp"])
         change.buttons["agents.connect.apply"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
@@ -84,7 +96,7 @@ final class AgentAppsUITests: UITestCase {
             FileManager.default.fileExists(
                 atPath: home.appending(path: ".cursor/mcp.json.osmates-backup").path(percentEncoded: false)))
 
-        window.buttons["agents.apps.cursor.connect"].rightClick()
+        window.descendants(matching: .any)["agents.apps.cursor"].firstMatch.rightClick()
         app.menuItems["Disconnect…"].click()
         sheet().buttons["agents.connect.apply"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.cursorEntry()) == nil })
@@ -101,12 +113,12 @@ final class AgentAppsUITests: UITestCase {
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: "claude").path(percentEncoded: false))
         app.launch()
-        let window = UITestSupport.openAgents(app, section: "apps")
-        window.buttons["agents.apps.claude-code.connect"].click()
+        _ = openAgents()
+        SettingsUITestSupport.click("agents.apps.claude-code.connect", in: app)
         let connect = sheet()
-        XCTAssertTrue(
-            connect.staticTexts.containing(UITestSupport.texts("CONTAINS", "mcp add-json -s user osmates"))
-                .firstMatch.exists)
+        let command = connect.descendants(matching: .any)["agents.connect.command"].firstMatch
+        XCTAssertTrue(command.waitForExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.text(of: command).contains("mcp add-json -s user osmates"))
         connect.buttons["agents.connect.apply"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 70) {
@@ -118,21 +130,50 @@ final class AgentAppsUITests: UITestCase {
         XCTAssertTrue(logged.contains(helper), logged)
     }
 
-    // The list is audited before the sheet, which dims it.
+    // The pane is audited before the sheet, which dims it.
     @MainActor
     func testSaysWhereClaudeIsMissing() throws {
         app.launch()
-        let window = UITestSupport.openAgents(app, section: "apps")
+        let window = openAgents()
         XCTAssertTrue(window.buttons["agents.apps.claude-code.connect"].waitForExistence(timeout: 10))
         try UITestSupport.audit(app, window: window)
-        window.buttons["agents.apps.claude-code.connect"].click()
+        SettingsUITestSupport.click("agents.apps.claude-code.connect", in: app)
         let connect = sheet()
         let command = connect.staticTexts["agents.connect.terminal"]
         XCTAssertTrue(command.waitForExistence(timeout: 10))
         XCTAssertTrue(UITestSupport.text(of: command).hasSuffix("mcp install claude-code"))
-        XCTAssertTrue(connect.buttons["agents.connect.copy"].exists)
+        XCTAssertTrue(connect.buttons["agents.connect.terminal.copy"].exists)
         XCTAssertFalse(connect.buttons["agents.connect.apply"].isEnabled)
         try UITestSupport.audit(app, window: window)
-        connect.buttons["Cancel"].click()
+        connect.buttons["agents.connect.cancel"].click()
+    }
+
+    // inv-c: an app whose settings can't be read is under their own header, not Not Found.
+    @MainActor
+    func testAnUnreadableAppIsNeitherFoundNorMissing() throws {
+        try Data("{\"mcpServers\": {\"osmates\": ".utf8).write(to: home.appending(path: ".cursor/mcp.json"))
+        app.launch()
+        let window = openAgents()
+        let state = window.descendants(matching: .any)["agents.apps.cursor.state"].firstMatch
+        XCTAssertTrue(state.waitForExistence(timeout: 10))
+        XCTAssertTrue(UITestSupport.text(of: state).contains("mcp.json"), UITestSupport.text(of: state))
+        XCTAssertTrue(window.staticTexts["Settings Can’t Be Read"].exists)
+        try UITestSupport.audit(app, window: window)
+    }
+
+    // The welcome's Connect an Agent… opens this pane.
+    @MainActor
+    func testTheWelcomeOpensAgents() throws {
+        app.launch()
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
+        app.menuBars.menuBarItems["Help"].click()
+        app.menuItems["Welcome to OSMates"].click()
+        let connect = app.descendants(matching: .any)["welcome.connectAgent"].firstMatch
+        XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        UITestSupport.reveal(connect, in: app.sheets.firstMatch)
+        connect.click()
+        XCTAssertTrue(
+            SettingsUITestSupport.window(of: app).descendants(matching: .any)["agents.apps"].firstMatch
+                .waitForExistence(timeout: 10))
     }
 }

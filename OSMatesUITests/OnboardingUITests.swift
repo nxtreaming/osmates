@@ -255,7 +255,7 @@ final class OnboardingUITests: UITestCase {
         try UITestSupport.audit(app)
 
         let shown = [
-            "welcome.agentsGuide", "welcome.noUpdates", "welcome.noReports", "welcome.privacy", "welcome.terms",
+            "welcome.connectAgent", "welcome.noUpdates", "welcome.noReports", "welcome.privacy", "welcome.terms",
         ]
         for identifier in shown {
             XCTAssertTrue(revealed(identifier).exists, identifier)
