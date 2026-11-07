@@ -72,7 +72,7 @@ let package = Package(
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(
             name: "OSMatesInterface",
-            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesPlatform", "OSMatesPresentation"],
+            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesPresentation"],
             resources: [.process("Resources")]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
