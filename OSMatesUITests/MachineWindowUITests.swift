@@ -234,7 +234,7 @@ class MachineWindowUITestCase: UITestCase {
             file: file, line: line)
     }
 
-    // The Machine menu's own item: the Apple menu has a Shut Down too.
+    // The Machine menu's own item: the Apple menu has a Shut Down too. I/O's are in MachineWindowMenuUITestSupport.
     func openMachineMenu() -> XCUIElement {
         let menu = worker.menuBars.menuBarItems["Machine"]
         menu.click()
@@ -396,30 +396,6 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
         }
 
         window.sheets.buttons["Cancel"].click()
-        XCTAssertEqual(status?.state, .running)
-    }
-
-    func testCapturesAgainFromTheMachineMenu() {
-        capture()
-        releaseWithTheChord()
-
-        chooseMachineMenu("Capture Keyboard")
-
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured })
-        chooseMachineMenu("Release Keyboard")
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue == "Keyboard released" })
-    }
-
-    // The test guest's init ignores Ctrl+Alt+Delete, so the keys arrive and the guest keeps running.
-    func testSendsKeysFromTheKeysMenu() {
-        let mark = console.count
-        let machine = openMachineMenu()
-        machine.menuItems["Send Keys"].hover()
-        machine.menuItems["Ctrl+Alt+Delete"].click()
-
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_DELETE 0") })
-        let keys = events(since: mark)
-        XCTAssertTrue(keys.contains("KEY_LEFTCTRL 1") && keys.contains("KEY_LEFTALT 1"), "\(keys)")
         XCTAssertEqual(status?.state, .running)
     }
 
@@ -605,40 +581,6 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         worker.typeKey("w", modifierFlags: .command)
     }
 
-    // AX does not expose the toolbar Sound symbol's description: the owner's to look at (ADR-0099).
-    func testSoundMenuMutesTheMachine() throws {
-        func muted() -> Bool? {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
-                try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
-            }?.sound?.settings.muted
-        }
-        func openMute() -> XCUIElement {
-            let machine = openMachineMenu()
-            machine.menuItems["Sound"].hover()
-            let mute = machine.menuItems["machine.sound.mute"]
-            XCTAssertTrue(mute.waitForExistence(timeout: 5))
-            return mute
-        }
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true }, "a spec file without sound is quiet")
-        showToolbar()
-        XCTAssertTrue(window.toolbars.descendants(matching: .any)["Sound"].firstMatch.exists)
-        var mute = openMute()
-        XCTAssertEqual(mute.value as? Int, 1, "Mute is checked")
-
-        mute.click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == false })
-        mute = openMute()
-        XCTAssertEqual(mute.value as? Int, 0, "Mute is unchecked")
-
-        mute.click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { muted() == true })
-        mute = openMute()
-        XCTAssertEqual(mute.value as? Int, 1, "Mute is checked again")
-        worker.typeKey(.escape, modifierFlags: [])
-    }
-
     func testTypesIntoTheShellAfterAClick() {
         capture()
 
@@ -746,47 +688,6 @@ final class EngineWindowUITests: EngineWindowUITestCase {
 
         view.click()
         XCTAssertEqual(view.menuItems["Always Show Toolbar in Full Screen"].value as? Int, 1 - saved)
-        worker.typeKey(.escape, modifierFlags: [])
-    }
-}
-
-// ADR-0152: Machine > Insert Disc… opens an Open panel on the window, the disc goes in while the machine runs, and
-// Eject “name” takes it out; the firmware holds no disc, so the eject is at once.
-final class EngineDiscWindowUITests: MachineWindowUITestCase {
-    override func setUp() async throws {
-        try await super.setUp()
-        try await startFirmware(discDrives: [DiscDrive()])
-    }
-
-    func disc() -> URL? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let info = (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
-            try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
-        }
-        return info?.discDrives?.first?.disc
-    }
-
-    func testInsertsAndEjectsADisc() throws {
-        let image = try UITestSupport.discImage(labelled: "OSMUI", in: work)
-        XCTAssertNil(disc())
-
-        chooseMachineMenu("Insert Disc…")
-        try UITestSupport.choose(image, in: worker)
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 20) { self.disc()?.lastPathComponent == image.lastPathComponent },
-            "vm info's disc is \(disc()?.path ?? "none"), the window says "
-                + "\(window.sheets.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:)))")
-
-        var machine = openMachineMenu()
-        XCTAssertTrue(machine.menuItems["Change Disc…"].exists)
-        let eject = machine.menuItems["Eject “\(image.lastPathComponent)”"]
-        XCTAssertTrue(eject.exists && eject.isEnabled)
-        eject.click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 20) { self.disc() == nil })
-        machine = openMachineMenu()
-        XCTAssertTrue(machine.menuItems["Insert Disc…"].exists)
-        XCTAssertFalse(machine.menuItems["Eject"].isEnabled, "nothing to eject")
         worker.typeKey(.escape, modifierFlags: [])
     }
 }

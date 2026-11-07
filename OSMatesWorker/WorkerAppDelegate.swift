@@ -249,8 +249,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // A window on screen stays after a stop from itself or the guest, with Start; otherwise the worker ends with the
     // machine, as after a forced stop through osmatesd, and so does a machine still starting, which only the end of its
-    // process stops (ADR-0078). A machine that ends while a Quit asks ends the question and the worker (ADR-0091).
+    // process stops (ADR-0078). A machine that ends while a Quit asks ends the question and the worker; one a Quit ended
+    // ends the worker once that Quit kept the person's choice (ADR-0091).
     private func machineStopped() async {
+        await model?.quitSettled()
         if quitProgress == .asking {
             closeQuestion()
             isTerminating = true
@@ -446,9 +448,19 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AboutPanel.show(name: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "OSMates")
     }
 
-    // Machine > Clipboard, which the window fills from the channel's state.
+    // Help > OSMates Help: the guide, as the app's Help menu opens it.
+    @objc func openGuide(_ sender: Any?) {
+        NSWorkspace.shared.open(MainMenu.guide)
+    }
+
+    // The menus the window fills as they open; a machine without a window still lists its actions, which then do
+    // nothing.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        windowController?.menuNeedsUpdate(menu)
+        if let windowController {
+            windowController.menuNeedsUpdate(menu)
+        } else if menu.identifier == MainMenu.machineMenu {
+            MainMenu.fillMachineMenu(menu, from: model?.commands, target: nil)
+        }
     }
 
     // The person's Quit, from the menu, ⌘Q, the Dock or another process, is answered at once: the question or the
@@ -602,26 +614,19 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             logger.notice("The quit was cancelled")
             return
         }
-        if remembers {
-            let choice: QuitChoice =
-                switch way {
-                case .shutDown: .shutDown
-                case .suspend, .suspendElseShutDown: .suspend
-                }
-            quitPreference?.remember(choice)
-        }
-        act(way, for: event)
+        act(way, remembering: remembers ? quitPreference : nil, for: event)
     }
 
-    // The worker ends once the machine ended. A suspend the person chose that fails keeps the machine, running or
-    // paused as it was, and says why; while macOS's quit waits, that quit shuts the machine down instead.
-    private func act(_ way: QuitWay, for event: QuitEvent?) {
+    // The worker ends once the machine ended, and a choice the person asked to keep is kept only then. A suspend the
+    // person chose that fails keeps the machine, running or paused as it was, and says why; while macOS's quit waits,
+    // that quit shuts the machine down instead.
+    private func act(_ way: QuitWay, remembering preference: QuitPreference? = nil, for event: QuitEvent?) {
         guard let model else { return }
         quitProgress = .acting
         isTerminating = true
         Task {
             do {
-                try await model.quit(way)
+                try await model.quit(way, remembering: preference)
                 endWorker()
             } catch {
                 guard quitProgress == .acting else { return }

@@ -453,24 +453,37 @@ import Testing
         #expect(commands.canRestart == actions.allows(.restart))
         #expect(commands.canSuspend == actions.allows(.suspend))
         #expect(commands.canForceStop == actions.allows(.forceStop))
-        #expect(commands.canTakeSnapshot == (actions.allows(.takeSnapshot) && actions.snapshotMemory.canInclude))
+        #expect(commands.canTakeSnapshot == actions.allows(.takeSnapshot))
         #expect(commands.canChangeDisc == actions.allows(.insertDisc))
     }
 
-    // The window's sheet asks for memory, so its Take Snapshot waits where the engine leaves memory out: a stopped or
-    // failed machine's snapshot is the library's until that sheet takes `snapshotMemory`.
-    @Test func theWindowTakesOnlySnapshotsItsSheetCanAskFor() {
-        for gate in Self.gates where gate.machine.commands.canTakeSnapshot {
-            #expect(MachineActions(gate.machine.windowCondition).snapshotMemory.canInclude, "\(gate.label)")
+    // The window's sheet reads `snapshotMemory`, so the window takes every snapshot the engine allows: a stopped or
+    // failed machine's saves its disks, and memory starts on where the machine has it.
+    @Test func theWindowTakesEverySnapshotTheEngineAllows() {
+        for gate in Self.gates {
+            let commands = gate.machine.commands
+            #expect(commands.canTakeSnapshot == commands.actions.allows(.takeSnapshot), "\(gate.label)")
         }
         for state in [VirtualMachineState.stopped, .failed] {
             let machine = M(state: state)
-            #expect(MachineActions(machine.windowCondition).allows(.takeSnapshot), "\(state)")
-            #expect(!machine.commands.canTakeSnapshot, "\(state)")
+            #expect(machine.commands.canTakeSnapshot, "\(state)")
+            #expect(!MachineActions(machine.windowCondition).snapshotMemory.canInclude, "\(state)")
         }
         for machine in [M(state: .running), M(state: .paused, pause: .person), M(state: .suspended)] {
             #expect(machine.commands.canTakeSnapshot, "\(machine.state)")
+            #expect(MachineActions(machine.windowCondition).snapshotMemory.includesByDefault, "\(machine.state)")
         }
+    }
+
+    // A start or a disc change from the window holds what the engine holds for them.
+    @Test func theWindowsOwnWorkHoldsItsActions() {
+        var condition = M(state: .stopped).windowCondition
+        condition.isStartInFlight = true
+        #expect(!MachineCommands(condition).canDoPrimary)
+        #expect(!MachineCommands(condition).actions.allows(.startWithBasicDisplay))
+        condition = M(state: .running).windowCondition
+        condition.isChangingDisc = true
+        #expect(!MachineCommands(condition).canChangeDisc)
     }
 
     @Test func refusalsSayWhy() {

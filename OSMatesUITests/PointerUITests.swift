@@ -61,7 +61,7 @@ final class VirtualizationPointerUITests: TestGuestWindowUITestCase {
     }
 
     func testCapturePointerIsOnlyOnEngineWindows() {
-        worker.menuBars.menuBarItems["Machine"].click()
+        worker.menuBars.menuBarItems["I/O"].click()
         XCTAssertTrue(worker.menuBars.menuItems["Capture Keyboard"].exists)
         XCTAssertFalse(worker.menuBars.menuItems["Capture Pointer"].exists)
         worker.typeKey(.escape, modifierFlags: [])
@@ -121,7 +121,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
     func capturePointer() {
         capture()
-        chooseMachineMenu("Capture Pointer")
+        chooseIOMenu("Capture Pointer")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.holdsPointer })
     }
 
@@ -265,7 +265,7 @@ final class EnginePointerUITests: MachineWindowUITestCase {
     // ⌃⌘P reaches the menu while the keyboard is captured, in Mac Style.
     func testControlCommandPHoldsAgainWhileCaptured() {
         capturePointer()
-        chooseMachineMenu("Release Pointer")
+        chooseIOMenu("Release Pointer")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.displayValue?.hasPrefix("Keyboard captured") == true })
 
         display.typeKey("p", modifierFlags: [.control, .command])
@@ -284,6 +284,6 @@ final class EnginePointerUITests: MachineWindowUITestCase {
 
         Thread.sleep(forTimeInterval: 1)
         XCTAssertTrue(holdsPointer, "a game's look-around with Ctrl and Alt down keeps the pointer")
-        chooseMachineMenu("Release Pointer")
+        chooseIOMenu("Release Pointer")
     }
 }

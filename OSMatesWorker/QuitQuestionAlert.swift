@@ -1,5 +1,6 @@
 import AppKit
 import OSMatesApplication
+import OSMatesInterface
 import OSMatesPresentation
 
 // The question a worker's Quit asks, or the note that a chosen suspend failed: a sheet on the machine's window, or an
@@ -18,7 +19,7 @@ final class QuitQuestionAlert {
         switch question {
         case .suspendOrShutDown:
             alert.alertStyle = .informational
-            alert.addButton(withTitle: String(localized: "Suspend"))
+            alert.addButton(withTitle: MachineAction.suspend.title)
             ways = [.suspend, .shutDown, nil]
             alert.showsSuppressionButton = true
             // AppKit's title follows the Mac's language and its identifier is its own.
@@ -29,7 +30,7 @@ final class QuitQuestionAlert {
             alert.alertStyle = cutsPower ? .critical : .informational
             ways = [.shutDown, nil]
         }
-        let shutDown = alert.addButton(withTitle: String(localized: "Shut Down"))
+        let shutDown = alert.addButton(withTitle: MachineAction.shutDown.title)
         shutDown.hasDestructiveAction = true
         shutDown.keyEquivalent = ""
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"

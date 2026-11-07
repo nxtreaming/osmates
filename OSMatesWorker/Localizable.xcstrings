@@ -1,9 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ Network Activity" : {
-
-    },
     "%@ could not be copied from the guest." : {
 
     },
@@ -25,45 +22,16 @@
     "%@ did not start" : {
 
     },
-    "%@’s disks return to %@. Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
-          }
-        }
-      }
-    },
     "%@’s network access did not change" : {
 
     },
-    "%@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %@; restarting from inside %@ does not apply it. Programs in %@ quit as it shuts down." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %2$@; restarting from inside %3$@ does not apply it. Programs in %4$@ quit as it shuts down."
-          }
-        }
-      }
-    },
     "About OSMates" : {
-
-    },
-    "All" : {
 
     },
     "Allow System Shortcuts…" : {
 
     },
-    "Allowed" : {
-
-    },
     "Allowed Destinations Only" : {
-
-    },
-    "Allow…" : {
 
     },
     "Alt+Print Screen" : {
@@ -73,9 +41,6 @@
 
     },
     "Always Show Toolbar in Full Screen" : {
-
-    },
-    "Between %@ and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
 
     },
     "Blocked" : {
@@ -151,13 +116,10 @@
     "Cut" : {
 
     },
-    "Date and time" : {
-
-    },
     "Delete" : {
 
     },
-    "Destination" : {
+    "Disc" : {
 
     },
     "Display of %@" : {
@@ -175,13 +137,7 @@
     "Edit Allowed Destinations…" : {
 
     },
-    "Eject" : {
-
-    },
     "Eject “%@”" : {
-
-    },
-    "End Agent Session" : {
 
     },
     "Enter Full Screen" : {
@@ -190,16 +146,10 @@
     "File" : {
 
     },
-    "Force %@ to stop?" : {
-
-    },
     "Force Quit Applications" : {
 
     },
-    "Force Stop" : {
-
-    },
-    "Force Stop…" : {
+    "Help" : {
 
     },
     "Hide OSMates" : {
@@ -211,13 +161,10 @@
     "How this machine’s clipboard meets the Mac’s" : {
 
     },
-    "Include memory" : {
+    "I/O" : {
 
     },
     "Insert" : {
-
-    },
-    "Insert Disc…" : {
 
     },
     "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
@@ -253,13 +200,7 @@
     "Machine" : {
 
     },
-    "Machine Settings…" : {
-
-    },
     "Menu" : {
-
-    },
-    "Microphone" : {
 
     },
     "Minimize" : {
@@ -268,13 +209,7 @@
     "Mission Control" : {
 
     },
-    "Mute" : {
-
-    },
     "Muted" : {
-
-    },
-    "Name:" : {
 
     },
     "Network Access" : {
@@ -289,7 +224,7 @@
     "OK" : {
 
     },
-    "OSMates sees this machine’s traffic only while its network access is limited." : {
+    "OSMates Help" : {
 
     },
     "Open" : {
@@ -305,9 +240,6 @@
 
     },
     "Pause" : {
-
-    },
-    "Port" : {
 
     },
     "Print Screen" : {
@@ -346,34 +278,13 @@
         }
       }
     },
-    "Reason" : {
-
-    },
     "Redo" : {
-
-    },
-    "Refused" : {
 
     },
     "Release Keyboard" : {
 
     },
     "Release Pointer" : {
-
-    },
-    "Restart" : {
-
-    },
-    "Restart Later" : {
-
-    },
-    "Restart “%@” to limit its network?" : {
-
-    },
-    "Result" : {
-
-    },
-    "Resume Agent" : {
 
     },
     "Screenshot" : {
@@ -388,28 +299,13 @@
     "Send Keys" : {
 
     },
-    "Show" : {
-
-    },
-    "Show Agent Activity" : {
-
-    },
     "Show All" : {
 
     },
     "Show Network Activity" : {
 
     },
-    "Show Recordings" : {
-
-    },
-    "Show Snapshots" : {
-
-    },
     "Show Toolbar" : {
-
-    },
-    "Shut Down" : {
 
     },
     "Shut down “%@”?" : {
@@ -418,34 +314,13 @@
     "Sound" : {
 
     },
-    "Start" : {
-
-    },
     "Start From Disk" : {
-
-    },
-    "Start with Basic Display" : {
 
     },
     "Start “%@” from its disk?" : {
 
     },
-    "Suspend" : {
-
-    },
     "Suspend or shut down “%@”?" : {
-
-    },
-    "Take Control" : {
-
-    },
-    "Take Snapshot" : {
-
-    },
-    "Take Snapshot…" : {
-
-    },
-    "Take a snapshot of %@" : {
 
     },
     "The Super key, alone." : {
@@ -457,7 +332,7 @@
     "The agent's session did not end" : {
 
     },
-    "The agent's session was not undone" : {
+    "The agent’s session was not undone" : {
 
     },
     "The clipboard setting did not change" : {
@@ -481,19 +356,10 @@
     "The guest decides what this does; a Linux console usually restarts." : {
 
     },
-    "The guest is paused and cannot write what it holds: the disks are as after a power cut." : {
-
-    },
-    "The guest writes what it holds to its disks first; reverting starts it again." : {
-
-    },
     "The keyboard shortcuts did not change" : {
 
     },
     "The keys did not reach %@" : {
-
-    },
-    "The machine continues from this moment when you revert to it." : {
 
     },
     "The microphone did not change" : {
@@ -508,9 +374,6 @@
     "The start of %@ was not cancelled" : {
 
     },
-    "Time" : {
-
-    },
     "To keep it running, click Cancel: it runs in the background without a window." : {
 
     },
@@ -521,22 +384,6 @@
 
     },
     "Undo" : {
-
-    },
-    "Undo %@’s session on %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Undo %1$@’s session on %2$@?"
-          }
-        }
-      }
-    },
-    "Undo Agent Session…" : {
-
-    },
-    "Undo Session" : {
 
     },
     "View" : {
@@ -618,6 +465,9 @@
 
     },
     "“%@” could not be suspended" : {
+
+    },
+    "“%@” has no snapshot of an agent’s session to return to." : {
 
     },
     "⌘ is the Super key" : {

@@ -112,7 +112,7 @@ final class InputCapture {
         set { router.pasteIsTheMacs = newValue }
     }
 
-    // ⌃⌘P reaches Machine > Capture Pointer while the keyboard is captured.
+    // ⌃⌘P reaches I/O > Capture Pointer while the keyboard is captured.
     var capturesPointer: Bool {
         get { router.capturePointerIsTheMacs }
         set { router.capturePointerIsTheMacs = newValue }
@@ -136,7 +136,7 @@ final class InputCapture {
         apply(state.machineChanged(takesInput: takesInput))
     }
 
-    // Machine > Capture Keyboard.
+    // I/O > Capture Keyboard.
     func capture() {
         guard let window else { return }
         state.personCame()
@@ -159,14 +159,14 @@ final class InputCapture {
         return true
     }
 
-    // Machine > Release Keyboard, and the chord.
+    // I/O > Release Keyboard, and the chord.
     func release() {
         let change = state.personReleases()
         _ = window?.makeFirstResponder(container)
         apply(change)
     }
 
-    // Machine > Capture Pointer and ⌃⌘P: the keyboard is captured too.
+    // I/O > Capture Pointer and ⌃⌘P: the keyboard is captured too.
     func capturePointer() {
         guard let window else { return }
         let change = state.personCapturesPointer()
@@ -175,7 +175,7 @@ final class InputCapture {
         apply(change)
     }
 
-    // Machine > Release Pointer: the keyboard stays captured.
+    // I/O > Release Pointer: the keyboard stays captured.
     func releasePointer() {
         apply(state.personReleasesPointer())
     }

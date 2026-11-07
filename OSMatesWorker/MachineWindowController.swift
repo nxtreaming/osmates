@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 
 // Closing only hides the window: the machine keeps running, and agents still see and control it (ADR-0011).
 final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation,
-    NSToolbarItemValidation, NSMenuDelegate, MachineWindowActions
+    NSToolbarItemValidation, NSMenuDelegate, MachineWindowActions, MachineMenuActions
 {
     let model: MachineWindowModel
     private let machineWindow: MachineWindow
@@ -44,7 +44,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     var showsForLease = true
     // Once its Start has the machine running in a new worker, the window goes and hands the person over to it.
     var handOver: (_ worker: Int32) -> Void = { _ in }
-    // Opens a link in the app the worker belongs to (ADR-0079).
+    // Opens a link in the app the worker belongs to (ADR-0079, ADR-0155).
     var openLink: (AppLink) -> Void = { _ in }
 
     // Unattended, the window opened without the person's request: the display area has the focus, not the display, and
@@ -183,9 +183,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func observeModel() {
         withObservationTracking {
-            _ = model.report
-            _ = model.traits
-            _ = model.isStarting
+            _ = model.commands
+            _ = model.clipboard
+            _ = model.sound
             _ = model.macOSWait
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -199,17 +199,16 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let report = model.report
         updateSubtitle()
         capture?.machineChanged(takesInput: model.commands.takesInput)
-        capture?.pasteIsTheMacs = report.clipboard?.sharing.carriesToGuest ?? false
+        capture?.pasteIsTheMacs = model.clipboard?.sharing.carriesToGuest ?? false
         capture?.capturesPointer = model.traits.capturesPointer
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
+        clipboardItem?.show(model.clipboard, canChoose: model.commands.actions.canChooseClipboard)
         if let clipboard = report.clipboard {
-            clipboardItem?.show(clipboard)
             DockPresence.badge(for: clipboard)
         }
-        if let sound = report.sound {
-            soundItem?.show(sound, changes: model.traits.changesSound)
-        }
+        soundItem?.show(model.sound, changes: model.traits.changesSound)
+        snapshotSheet?.model.condition = model.condition
         if let display = report.display, display != shownDisplay {
             shownDisplay = display
             container?.displaySize = (display.width, display.height)
@@ -227,17 +226,13 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func toolbarItem(_ identifier: NSToolbarItem.Identifier) -> NSToolbarItem? {
         switch identifier {
         case ClipboardToolbarItem.identifier:
-            let item = ClipboardToolbarItem { [weak self] sharing in self?.choose(sharing) }
-            if let status = model.report.clipboard {
-                item.show(status)
-            }
+            let item = ClipboardToolbarItem(target: self)
+            item.show(model.clipboard, canChoose: model.commands.actions.canChooseClipboard)
             clipboardItem = item
             return item
         case SoundToolbarItem.identifier:
-            let item = SoundToolbarItem(
-                mute: { [weak self] muted in self?.setMuted(muted) },
-                microphone: { [weak self] on in self?.setMicrophone(on) })
-            item.show(model.report.sound, changes: model.traits.changesSound)
+            let item = SoundToolbarItem(target: self)
+            item.show(model.sound, changes: model.traits.changesSound)
             soundItem = item
             return item
         default:
@@ -348,34 +343,40 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         run(failure: String(localized: "The agent's session did not end")) { try await $0.endAgentSession() }
     }
 
+    // A snapshot osmatesd cannot read, or one it no longer has, is said rather than dropped.
     @objc func undoAgentSession(_ sender: Any?) {
+        let failure = String(localized: "The agent’s session was not undone")
         Task { [weak self] in
-            guard let self, let way = try? await model.sessionUndo(), machineWindow.attachedSheet == nil else { return }
+            guard let self else { return }
             do {
+                guard let way = try await model.sessionUndo() else {
+                    alert(
+                        failure,
+                        String(localized: "“\(model.spec.name)” has no snapshot of an agent’s session to return to."))
+                    return
+                }
                 try await model.undoAgentSession(from: way) { await self.confirmUndo($0) }
             } catch {
-                present(model.recoverable(title: String(localized: "The agent's session was not undone"), error))
+                present(model.recoverable(title: failure, error))
             }
         }
     }
 
     // The person chose it, so the alert has no destructive style; it has no default button either, so that Return
-    // does not undo by habit.
+    // does not undo by habit. Another sheet already showing answers no.
     private func confirmUndo(_ way: MachineWindowModel.SessionUndo) async -> Bool {
         guard machineWindow.attachedSheet == nil else { return false }
         let snapshot = way.snapshot
-        let holder = model.report.control?.holder ?? snapshot.session?.clientName ?? String(localized: "the agent")
+        let state = model.report.state
+        let words = ConfirmationWords.undoAgentSession(
+            agent: snapshot.session?.clientName ?? model.report.control?.lease.holder.name
+                ?? String(localized: "the agent"),
+            machine: model.spec.name, returnsTo: snapshot.createdAt,
+            isRunning: state == .running || state == .paused || state == .stopping, savedFirst: way.savedFirst)
         let alert = NSAlert()
-        alert.messageText = String(localized: "Undo \(holder)’s session on \(model.spec.name)?")
-        alert.informativeText = [
-            String(
-                localized:
-                    "\(model.spec.name)’s disks return to \(snapshot.createdAt.formatted(date: .omitted, time: .shortened)). Changes since then are lost, yours included. It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
-            ),
-            way.savedFirst.map(MachineText.savedFirst),
-        ].compactMap(\.self).joined(separator: " ")
-        let undo = alert.addButton(withTitle: String(localized: "Undo Session"))
-        undo.keyEquivalent = ""
+        alert.messageText = words.title
+        alert.informativeText = words.message
+        alert.addButton(withTitle: words.action).keyEquivalent = ""
         alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
         show(activating: true)
         return await withCheckedContinuation { continuation in
@@ -433,16 +434,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             _ = machineWindow.makeFirstResponder(container.displayView)
         }
         displayTakesFocusBack = false
-    }
-
-    private func perform(_ action: MachineAction) {
-        switch action {
-        case .start: start()
-        // A suspended machine resumes through Start, from its saved memory (ADR-0064).
-        case .resume: isStopped ? start() : resume()
-        case .cancelStart: cancelStart()
-        default: break
-        }
     }
 
     // The display's part of the screen, where the agent's pointer goes.
@@ -730,63 +721,104 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // MARK: - Commands
 
+    // The toolbar's one item: Start, Pause or Resume.
     @objc func primaryAction(_ sender: Any?) {
-        switch model.commands.primary {
-        case .start: start()
-        case .pause: pause()
-        case .resume: resume()
-        }
+        perform(model.commands.actions.resolve(.primary))
     }
 
-    @objc func startMachine(_ sender: Any?) {
-        start()
-    }
-
-    // Start's Option alternate: once without the virtio GPU (ADR-0114).
-    @objc func startMachineOnBasicDisplay(_ sender: Any?) {
-        start(basicDisplay: true)
-    }
-
-    // Machine > Pause or Resume, beside Start; the toolbar and the Dock menu have one item for the three.
-    @objc func pauseOrResume(_ sender: Any?) {
-        switch model.commands.primary {
-        case .pause: pause()
-        case .resume: resume()
-        case .start: break
-        }
-    }
-
-    // Machine > Suspend and the Dock menu's: the window stays, and Resume starts the machine again (ADR-0064).
-    @objc func suspendMachine(_ sender: Any?) {
-        run(failure: String(localized: "\(model.spec.name) could not be suspended")) {
-            try await $0.suspend()
-        }
+    // The Machine menu's items, the Dock menu's and I/O > Disc's, each with its action.
+    @objc func performMachineAction(_ sender: NSMenuItem) {
+        guard let action = MachineMenus.action(of: sender) else { return }
+        perform(action)
     }
 
     @objc func shutDownMachine(_ sender: Any?) {
-        run(failure: String(localized: "\(model.spec.name) could not shut down")) {
-            try await $0.shutDown()
-        }
+        perform(.shutDown)
     }
 
-    // osmatesd stops the machine and starts it again with its window; this worker ends with the stop (ADR-0086).
+    @objc func forceStopMachine(_ sender: Any?) {
+        perform(.forceStop)
+    }
+
     @objc func restartMachine(_ sender: Any?) {
-        run(failure: String(localized: "\(model.spec.name) could not restart")) {
-            try await $0.restart()
+        perform(.restart)
+    }
+
+    @objc func takeSnapshot(_ sender: Any?) {
+        perform(.takeSnapshot)
+    }
+
+    // The engine's rule, then what the window itself needs: a stopped window starts, and an action that asks first
+    // waits for the sheet that shows.
+    private func allows(_ action: MachineAction) -> Bool {
+        // The window knows its own start waits in line, which its report does not say (ADR-0104).
+        if action == .cancelStart { return model.macOSWait != nil }
+        guard model.commands.actions.allows(action) else { return false }
+        switch action {
+        case .start, .startWithBasicDisplay: return isStopped
+        // A suspended machine's window starts it once it stopped; a paused one's resumes it.
+        case .resume: return model.report.state == .suspended ? isStopped : true
+        case .forceStop, .takeSnapshot, .undoAgentSession, .insertDisc: return machineWindow.attachedSheet == nil
+        default: return true
         }
     }
 
-    // A run on the direct path asks before an allowlist takes its network off (ADR-0086 decision 6).
+    // What the window does of the engine's actions; the library's own, as Delete, are in none of its menus.
+    private func perform(_ action: MachineAction) {
+        guard allows(action) else { return }
+        switch action {
+        case .start: start()
+        // Start's Option alternate: once without the virtio GPU (ADR-0114).
+        case .startWithBasicDisplay: start(basicDisplay: true)
+        // A suspended machine resumes through Start, from its saved memory (ADR-0064).
+        case .resume: isStopped ? start() : resume()
+        case .pause: pause()
+        case .cancelStart: cancelStart()
+        // The window stays, and Resume starts the machine again (ADR-0064).
+        case .suspend:
+            run(failure: String(localized: "\(model.spec.name) could not be suspended")) { try await $0.suspend() }
+        case .shutDown:
+            run(failure: String(localized: "\(model.spec.name) could not shut down")) { try await $0.shutDown() }
+        // osmatesd stops the machine and starts it again with its window; this worker ends with the stop (ADR-0086).
+        case .restart:
+            run(failure: String(localized: "\(model.spec.name) could not restart")) { try await $0.restart() }
+        case .forceStop: confirmForceStop()
+        case .takeControl: takeControl(nil)
+        case .resumeAgent: resumeAgent(nil)
+        case .endAgentSession: endAgentSession(nil)
+        case .undoAgentSession: undoAgentSession(nil)
+        case .takeSnapshot: showSnapshotSheet()
+        case .insertDisc: chooseDisc()
+        case .ejectDisc:
+            run(failure: String(localized: "The disc did not come out of \(model.spec.name)")) {
+                try await $0.ejectDisc()
+            }
+        // The app's views of the machine, opened by link; a link never changes the machine (ADR-0079, ADR-0107).
+        case .showSnapshots: openLink(AppLink(machine: model.spec.id, destination: .snapshots))
+        case .openSettings: openLink(AppLink(machine: model.spec.id, destination: .settings(pane: nil)))
+        case .showActivity: openLink(AppLink(machine: model.spec.id, destination: .activity))
+        case .showRecordings: openLink(AppLink(machine: model.spec.id, destination: .recordings))
+        case .showInLibrary: openLink(AppLink(machine: model.spec.id, destination: .library))
+        case .showWindow, .openTerminal, .openVSCode, .compactDisk, .exportDisk, .stopCreating, .resumeCreation,
+            .delete:
+            break
+        }
+    }
+
+    // A run on the direct path asks before an allowlist takes its network off, and never limits it without asking:
+    // while another sheet shows, the choice waits (ADR-0086 decision 6).
     @objc func chooseNetworkAccess(_ sender: NSMenuItem) {
         guard let mode = (sender.representedObject as? String).flatMap(EgressMode.init(rawValue:)),
-            mode != model.egress?.policy.mode
+            mode != model.egressMode
         else { return }
         let model = model
         let failure = String(localized: "\(model.spec.name)’s network access did not change")
-        guard model.asksBeforeLimiting(to: mode), machineWindow.attachedSheet == nil else {
+        guard model.asksBeforeLimiting(to: mode) else {
             run(failure: failure) { _ = try await $0.setEgress(.mode(mode)) }
             return
         }
+        guard machineWindow.attachedSheet == nil else { return NSSound.beep() }
+        show(activating: true)
         RestartQuestion.ask(machine: model.spec.name, on: machineWindow) { [weak self] answer in
             switch answer {
             case .restart:
@@ -812,32 +844,35 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // An uncommon action that loses the guest's unsaved work, so it asks first: Return does not confirm it, and Escape
     // cancels it.
-    @objc func forceStopMachine(_ sender: Any?) {
+    private func confirmForceStop() {
+        let words = ConfirmationWords.forceStop(
+            machine: model.spec.name, warning: StopPolicy.forceStopWarning(model.report))
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "Force \(model.spec.name) to stop?")
-        alert.informativeText = MachineText.forceStopWarning(StopPolicy.forceStopWarning(model.report))
-        let force = alert.addButton(withTitle: String(localized: "Force Stop"))
+        alert.messageText = words.title
+        alert.informativeText = words.message
+        let force = alert.addButton(withTitle: words.action)
         force.hasDestructiveAction = true
         force.keyEquivalent = ""
-        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: machineWindow) { [weak self] response in
             guard response == .alertFirstButtonReturn, let model = self?.model else { return }
             Task { await model.forceStop() }
         }
     }
 
-    @objc func takeSnapshot(_ sender: Any?) {
-        guard model.commands.canTakeSnapshot, machineWindow.attachedSheet == nil else { return }
+    // The shared fields over the machine's state as it is now, which the sheet follows while it shows; Cancel lets it
+    // go. A name another snapshot has waits for a new one, and a failure says why with what the person can do.
+    private func showSnapshotSheet() {
+        guard snapshotSheet == nil else { return }
         let model = model
-        let sheet = SnapshotSheet(machine: model.spec.name, isPaused: model.isPausedByPerson) { name, includingMemory in
-            _ = try await model.takeSnapshot(named: name, includingMemory: includingMemory)
-        }
+        let sheet = SnapshotSheet(
+            model: model.snapshotSheet(), machine: model.spec.name, memorySize: model.spec.memorySize)
         snapshotSheet = sheet
         show(activating: true)
-        sheet.begin(on: machineWindow) { [weak self] error in
+        sheet.begin(on: machineWindow) { [weak self] outcome in
             self?.snapshotSheet = nil
-            if let error {
+            if case .failed(let error) = outcome {
                 self?.present(
                     model.recoverable(
                         title: String(localized: "The snapshot of \(model.spec.name) was not taken"), error))
@@ -847,8 +882,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     // An Open panel as a sheet, which takes the keyboard from the guest as the snapshot sheet does; a link or an alias
     // is refused before anything is sent (ADR-0152).
-    @objc func insertDisc(_ sender: Any?) {
-        guard model.commands.canChangeDisc, !model.isChangingDisc, machineWindow.attachedSheet == nil else { return }
+    private func chooseDisc() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -866,30 +900,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    @objc func ejectDisc(_ sender: Any?) {
-        run(failure: String(localized: "The disc did not come out of \(model.spec.name)")) { try await $0.ejectDisc() }
-    }
-
     static let discTypes = [UTType(filenameExtension: "iso") ?? .diskImage, UTType(filenameExtension: "cdr")]
         .compactMap(\.self)
-
-    // The app's windows for the machine, opened by link; a link never changes the machine (ADR-0079).
-    @objc func showSnapshots(_ sender: Any?) {
-        openLink(AppLink(machine: model.spec.id, destination: .snapshots))
-    }
-
-    @objc func showMachineSettings(_ sender: Any?) {
-        openLink(AppLink(machine: model.spec.id, destination: .settings(pane: nil)))
-    }
-
-    // The app's Agents window for the machine (ADR-0107 point 1).
-    @objc func showAgentActivity(_ sender: Any?) {
-        openLink(AppLink(machine: model.spec.id, destination: .activity))
-    }
-
-    @objc func showRecordings(_ sender: Any?) {
-        openLink(AppLink(machine: model.spec.id, destination: .recordings))
-    }
 
     // Takes the machine from an agent that drives it first, as the person's keys do (ADR-0085).
     @objc func sendKeys(_ sender: NSMenuItem) {
@@ -900,7 +912,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
     }
 
-    // Machine > Keyboard Shortcuts and the Keys toolbar menu, as `osmates vm set --shortcuts` (ADR-0054).
+    // I/O > Keyboard Shortcuts and the Keys toolbar menu, as `osmates vm set --shortcuts` (ADR-0054).
     @objc func chooseShortcuts(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let profile = ShortcutProfile(rawValue: raw) else {
             return
@@ -909,29 +921,19 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     @objc func chooseClipboard(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let sharing = ClipboardSharing(rawValue: raw) else {
+        guard let sharing = MachineMenus.clipboardChoice(of: sender), model.commands.actions.canChooseClipboard else {
             return
         }
-        choose(sharing)
-    }
-
-    func choose(_ sharing: ClipboardSharing) {
         run(failure: String(localized: "The clipboard setting did not change")) { try await $0.setClipboard(sharing) }
     }
 
     @objc func toggleMute(_ sender: NSMenuItem) {
-        setMuted(!(model.report.sound?.settings.muted ?? true))
-    }
-
-    @objc func toggleMicrophone(_ sender: NSMenuItem) {
-        setMicrophone(!(model.report.sound?.settings.microphone ?? false))
-    }
-
-    func setMuted(_ muted: Bool) {
+        let muted = !(model.sound?.settings.muted ?? true)
         run(failure: String(localized: "The sound did not change")) { try await $0.setMuted(muted) }
     }
 
-    func setMicrophone(_ on: Bool) {
+    @objc func toggleMicrophone(_ sender: NSMenuItem) {
+        let on = !(model.sound?.settings.microphone ?? false)
         run(failure: String(localized: "The microphone did not change")) { try await $0.setMicrophone(on) }
     }
 
@@ -999,44 +1001,38 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private func validate(_ action: Selector?, menuItem: NSMenuItem?) -> Bool {
         let commands = model.commands
         switch action {
+        case #selector(performMachineAction(_:)):
+            guard let menuItem, let machineAction = MachineMenus.action(of: menuItem) else { return false }
+            if machineAction == .insertDisc {
+                menuItem.title = MachineText.insertDisc(changing: model.disc != nil)
+            } else if machineAction == .ejectDisc {
+                menuItem.title = MachineText.eject(model.disc.map(DiscFile.name(of:)))
+            }
+            return allows(machineAction)
         case #selector(primaryAction(_:)):
-            menuItem?.title = MachineText.primary(commands.primary)
-            return commands.canDoPrimary && !model.isStarting
-        case #selector(startMachine(_:)):
-            return commands.primary == .start && commands.canDoPrimary && !model.isStarting
-        case #selector(startMachineOnBasicDisplay(_:)):
-            return commands.primary == .start && commands.canDoPrimary && !model.isStarting
-                && model.report.state != .suspended && model.traits.canStartWithBasicDisplay
-        case #selector(pauseOrResume(_:)):
-            menuItem?.title = MachineText.primary(commands.primary == .resume ? .resume : .pause)
-            return commands.primary != .start && commands.canDoPrimary
-        case #selector(suspendMachine(_:)):
-            return commands.canSuspend
+            return allows(commands.actions.resolve(.primary))
         case #selector(shutDownMachine(_:)):
-            return commands.canShutDown
+            return allows(.shutDown)
         case #selector(forceStopMachine(_:)):
-            return commands.canForceStop
+            return allows(.forceStop)
         case #selector(restartMachine(_:)):
-            return commands.canRestart
+            return allows(.restart)
+        case #selector(takeSnapshot(_:)):
+            return allows(.takeSnapshot)
         case #selector(chooseNetworkAccess(_:)):
-            let mode = model.egress?.policy.mode ?? model.spec.egressPolicy.mode
-            menuItem?.state = mode.rawValue == menuItem?.representedObject as? String ? .on : .off
-            return model.hasLibraryWindows || model.report.state == .running || model.report.state == .paused
+            let chosen = (menuItem?.representedObject as? String).flatMap(EgressMode.init(rawValue:))
+            menuItem?.state = chosen == model.egressMode ? .on : .off
+            // A limited run on Virtualization.framework goes through the worker's relay (ADR-0086).
+            if chosen == .allowlist, model.spec.boot.engine == .virtualization {
+                menuItem?.toolTip = ConfirmationWords.relaySpeed(machine: model.spec.name)
+            }
+            let changes = model.hasLibraryWindows || model.report.state == .running || model.report.state == .paused
+            let asks = chosen.map(model.asksBeforeLimiting(to:)) ?? false
+            return changes && !(asks && machineWindow.attachedSheet != nil)
         case #selector(editAllowedDestinations(_:)):
-            return model.hasLibraryWindows
+            return commands.actions.allows(.openSettings)
         case #selector(showNetworkActivity(_:)):
             return true
-        case #selector(takeSnapshot(_:)):
-            return commands.canTakeSnapshot && machineWindow.attachedSheet == nil
-        case #selector(insertDisc(_:)):
-            menuItem?.title = MachineText.insertDisc(changing: model.disc != nil)
-            return commands.canChangeDisc && !model.isChangingDisc && machineWindow.attachedSheet == nil
-        case #selector(ejectDisc(_:)):
-            menuItem?.title = MachineText.eject(model.disc.map(DiscFile.name(of:)))
-            return commands.canChangeDisc && model.disc != nil && !model.isChangingDisc
-        case #selector(showSnapshots(_:)), #selector(showMachineSettings(_:)), #selector(showAgentActivity(_:)),
-            #selector(showRecordings(_:)):
-            return model.hasLibraryWindows
         case #selector(sendKeys(_:)):
             return commands.canSendKeys
         case #selector(chooseShortcuts(_:)):
@@ -1055,10 +1051,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                 }
             }
             return offersAllow
-        case #selector(chooseClipboard(_:)):
-            menuItem?.state =
-                model.report.clipboard?.sharing.rawValue == menuItem?.representedObject as? String ? .on : .off
-            return model.report.state == .running || model.report.state == .paused
         case #selector(toggleKeyboardCapture(_:)):
             let state = capture?.state ?? CaptureState()
             menuItem?.title = MachineText.captureItem(state.menuItem)
@@ -1069,55 +1061,40 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             return container != nil && model.traits.capturesPointer && (state.holdsPointer || state.machineTakesInput)
         case #selector(paste(_:)):
             return model.report.clipboard.map { $0.sharing.carriesToGuest && $0.channel.isReady } ?? false
-        case #selector(toggleMute(_:)), #selector(toggleMicrophone(_:)):
-            return model.report.sound != nil && model.traits.changesSound
         case #selector(takeControl(_:)):
-            return commands.canTakeControl
+            return allows(.takeControl)
         case #selector(resumeAgent(_:)):
-            return commands.canResumeAgent
+            return allows(.resumeAgent)
         case #selector(endAgentSession(_:)):
-            return commands.canEndAgentSession
+            return allows(.endAgentSession)
         case #selector(undoAgentSession(_:)):
-            return model.report.control?.canUndo ?? false
+            return allows(.undoAgentSession)
         default:
             return true
         }
     }
 
-    // Machine > Clipboard follows the channel, and Machine > Sound the sound, as the toolbar's menus do.
+    // Machine follows the engine, I/O > Clipboard the channel and I/O > Sound the sound, as the toolbar's menus do.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let built: NSMenu
-        if menu.identifier == SoundToolbarItem.menuIdentifier {
-            built = SoundToolbarItem.menu(
-                for: model.report.sound, changes: model.traits.changesSound, target: self,
-                mute: #selector(toggleMute(_:)), microphone: #selector(toggleMicrophone(_:)))
-        } else {
-            guard let status = model.report.clipboard else { return }
-            built = ClipboardToolbarItem.menu(for: status, target: self, action: #selector(chooseClipboard(_:)))
-        }
-        menu.removeAllItems()
-        for item in built.items {
-            built.removeItem(item)
-            menu.addItem(item)
+        switch menu.identifier {
+        case MainMenu.machineMenu:
+            MainMenu.fillMachineMenu(menu, from: model.commands, target: self)
+        case MainMenu.clipboardMenu:
+            MachineMenus.fillClipboard(
+                menu, status: model.clipboard, canChoose: model.commands.actions.canChooseClipboard, target: self)
+        case MainMenu.soundMenu:
+            MachineMenus.fillSound(menu, report: model.sound, changes: model.traits.changesSound, target: self)
+        default:
+            break
         }
     }
 
     // MARK: - The Dock menu
 
+    // The engine's: Start, Pause or Resume as the toolbar says it, Suspend, Shut Down and Take Snapshot….
     func dockMenu() -> NSMenu {
         let menu = NSMenu()
-        let primary = NSMenuItem(
-            title: MachineText.primary(model.commands.primary), action: #selector(primaryAction(_:)), keyEquivalent: "")
-        let suspend = NSMenuItem(
-            title: String(localized: "Suspend"), action: #selector(suspendMachine(_:)), keyEquivalent: "")
-        let shutDown = NSMenuItem(
-            title: String(localized: "Shut Down"), action: #selector(shutDownMachine(_:)), keyEquivalent: "")
-        let snapshot = NSMenuItem(
-            title: String(localized: "Take Snapshot…"), action: #selector(takeSnapshot(_:)), keyEquivalent: "")
-        for item in [primary, suspend, shutDown, snapshot] {
-            item.target = self
-            menu.addItem(item)
-        }
+        MachineMenus.fill(menu, from: model.commands.actions, placement: .dockMenu, target: self)
         return menu
     }
 

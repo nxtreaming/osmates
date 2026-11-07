@@ -226,7 +226,7 @@ final class VirtualizationAgentControlUITests: TestGuestWindowUITestCase {
 
     func testAKeyTakesControlWhileCaptured() throws {
         worker.activate()
-        chooseMachineMenu("Capture Keyboard")
+        chooseIOMenu("Capture Keyboard")
         Thread.sleep(forTimeInterval: MachineLease.recentInput + 1)
         XCTAssertFalse(try click(600, 500, by: agent).isError)
         let mark = console.count

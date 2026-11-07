@@ -51,7 +51,16 @@ public final class MachineWindowModel {
     }
 
     public var commands: MachineCommands {
-        MachineCommands(report, traits: traits)
+        MachineCommands(condition)
+    }
+
+    // The machine as the window's menus, toolbar and sheets judge it: its report with what osmatesd said of its origin,
+    // a start and a disc change from here, and the disc osmatesd recorded once the run ended.
+    public var condition: MachineCondition {
+        var condition = MachineCondition(report, traits: traits, isStarting: isStarting)
+        condition.isChangingDisc = condition.isChangingDisc || isChangingDisc
+        condition.hasDisc = disc != nil
+        return condition
     }
 
     // What the window's subtitle says of the guest's network while the machine runs (ADR-0078).
@@ -73,9 +82,30 @@ public final class MachineWindowModel {
         }
     }
 
-    // The run's path and what its policy did to it, which the Network Access menu and the subtitle follow.
+    // The run's path and what its policy did to it, which the Network Access menu and the subtitle follow; once the run
+    // ended, what osmatesd recorded since.
     public var egress: EgressStatus? {
-        report.egress
+        guard report.state.isFinal, let recorded = recorded?.egress else { return report.egress }
+        return recorded
+    }
+
+    public var egressMode: EgressMode {
+        egress?.policy.mode ?? spec.egressPolicy.mode
+    }
+
+    // The clipboard's choice and channel: the run's, then osmatesd's record of the machine (ADR-0045).
+    public var clipboard: ClipboardStatus? {
+        guard report.state.isFinal, let recorded = recorded?.clipboard else { return report.clipboard }
+        return recorded
+    }
+
+    // The machine's mute and microphone: the run's, then osmatesd's record, which a change from here or another surface
+    // makes while the window waits (ADR-0099, ADR-0144).
+    public var sound: SoundReport? {
+        guard report.state.isFinal, let recorded = recorded?.sound else { return report.sound }
+        return SoundReport(
+            settings: recorded.settings, thisRun: recorded.thisRun, microphone: recorded.microphone,
+            access: recorded.access, output: recorded.output?.device, input: recorded.input?.device)
     }
 
     // Choosing Allowed Destinations Only for a run on the direct path takes its network off until OSMates restarts it,
@@ -86,7 +116,7 @@ public final class MachineWindowModel {
     }
 
     public func setEgress(_ edit: EgressEdit) async throws -> EgressStatus? {
-        try await service.change(.egress(edit), of: spec.id.description).egress
+        try await change(.egress(edit)).egress
     }
 
     public func restart() async throws {
@@ -98,17 +128,28 @@ public final class MachineWindowModel {
         await runner.egressActivity()
     }
 
-    // The spec's until the runner's first report says (ADR-0054).
-    public var shortcuts: ShortcutProfile? {
-        report.shortcuts ?? ShortcutProfile.effective(spec.shortcuts, for: spec.system)
+    // Network Activity's model, whose Allow… adds a rule through osmatesd as every change (ADR-0086 decision 15).
+    public func networkActivity() -> NetworkActivityModel {
+        NetworkActivityModel(
+            read: { [weak self] in await self?.egressActivity() ?? [] },
+            isLimited: { [weak self] in self?.egress?.run == .filtered },
+            allow: { [weak self] rule in _ = try await self?.setEgress(.allow([rule])) })
     }
 
-    // Returns once the machine has stopped and its last report is in. A report's drives supersede what a change from
-    // here said, as after the guest's own eject.
+    // The spec's until the runner's first report says, and once the run ended osmatesd's record (ADR-0054).
+    public var shortcuts: ShortcutProfile? {
+        if report.state.isFinal, let configuration = recorded?.configuration {
+            return ShortcutProfile.effective(configuration.shortcuts, for: spec.system)
+        }
+        return report.shortcuts ?? ShortcutProfile.effective(spec.shortcuts, for: spec.system)
+    }
+
+    // Returns once the machine has stopped and its last report is in. A report supersedes what a change from here
+    // said, as after the guest's own eject.
     public func follow() async {
         for await report in await runner.reports() {
             self.report = report
-            if recordedDisc != nil { recordedDisc = nil }
+            if recorded != nil { recorded = nil }
         }
     }
 
@@ -184,10 +225,23 @@ public final class MachineWindowModel {
         return QuitPolicy.plan(report, refusal: refusal, choice: choice, origin: .person)
     }
 
-    // Returns once the machine ended; a suspend the person chose that fails throws and keeps it.
-    public func quit(_ way: QuitWay) async throws {
-        try await runner.quit(way)
+    // Returns once the machine ended; a suspend the person chose that fails throws and keeps it. The choice the person
+    // asked to keep is kept only then, so a failed suspend asks again at the next quit (ADR-0091).
+    public func quit(_ way: QuitWay, remembering preference: QuitPreference? = nil) async throws {
+        let quit = Task { [runner] in
+            try await runner.quit(way)
+            preference?.remember(way == .shutDown ? .shutDown : .suspend)
+        }
+        quitting = quit
+        try await quit.value
     }
+
+    // The run can end before the quit that ended it returns: the worker waits here, and ends once the choice is kept.
+    public func quitSettled() async {
+        _ = try? await quitting?.value
+    }
+
+    @ObservationIgnored private var quitting: Task<Void, any Error>?
 
     // When osmatesd does not take it, the worker turns the machine off itself.
     public func forceStop() async {
@@ -211,26 +265,68 @@ public final class MachineWindowModel {
 
     // osmatesd checks the change, the worker applies it, then osmatesd records it, as for `osmates vm set` (ADR-0045).
     public func setClipboard(_ sharing: ClipboardSharing) async throws {
-        _ = try await service.change(.clipboard(sharing), of: spec.id.description)
+        _ = try await change(.clipboard(sharing))
     }
 
     // The machine's mute and microphone, as from the Sound pane (ADR-0099).
     public func setMuted(_ muted: Bool) async throws {
-        _ = try await service.change(.mute(muted), of: spec.id.description)
+        _ = try await change(.mute(muted))
     }
 
     public func setMicrophone(_ on: Bool) async throws {
-        _ = try await service.change(.microphone(on), of: spec.id.description)
+        _ = try await change(.microphone(on))
     }
 
     // How Command reaches a Windows or Linux guest from the window; the runner's report tells the window (ADR-0054).
     public func setShortcuts(_ profile: ShortcutProfile) async throws {
-        _ = try await service.change(.shortcuts(profile), of: spec.id.description)
+        _ = try await change(.shortcuts(profile))
     }
 
-    // Without a memory, a snapshot of a machine the person paused is crash-consistent.
+    // While the machine runs its reports carry a change; once the run ended the window shows what osmatesd answers.
+    private func change(_ setting: MachineSettingChange) async throws -> MachineInfo {
+        let request = nextRecordRequest()
+        changesUnderWay += 1
+        let info: MachineInfo
+        do {
+            info = try await service.change(setting, of: spec.id.description)
+        } catch {
+            await changeEnded()
+            throw error
+        }
+        if report.state.isFinal, !show(info, answering: request) {
+            // osmatesd serialized the changes in an order this window cannot tell.
+            readsAfterChanges = true
+        }
+        await changeEnded()
+        return info
+    }
+
+    private func changeEnded() async {
+        changesUnderWay -= 1
+        guard changesUnderWay == 0, readsAfterChanges else { return }
+        readsAfterChanges = false
+        await readRecord()
+    }
+
+    // A snapshot of a machine the person paused leaves memory out only when asked, and is crash-consistent then; a
+    // stopped one's saves its disks.
     public func takeSnapshot(named name: String?, includingMemory: Bool) async throws -> SnapshotRecord {
         try await service.createSnapshot(of: spec.id.description, named: name, includingMemory: includingMemory)
+    }
+
+    // The names the sheet keeps a new snapshot from; none when osmatesd does not answer, which then refuses a taken one.
+    public func snapshotNames() async -> Set<String> {
+        guard let info = try? await service.info(of: spec.id.description) else { return [] }
+        return Set(info.snapshots.map(\.name))
+    }
+
+    // Take Snapshot's sheet over the machine as it is now; the window passes it the machine's changes while it shows.
+    public func snapshotSheet() -> SnapshotSheetModel {
+        SnapshotSheetModel(condition: condition) { [weak self] name, memory in
+            _ = try await self?.takeSnapshot(named: name, includingMemory: memory)
+        } names: { [weak self] in
+            await self?.snapshotNames() ?? []
+        }
     }
 
     // A library machine's snapshots and settings are the app's windows (ADR-0079).
@@ -292,23 +388,23 @@ public final class MachineWindowModel {
         }
     }
 
-    public var isPausedByPerson: Bool {
-        report.state == .paused && report.pauseReason == .person
-    }
-
     // MARK: - Discs (ADR-0152)
 
     // The disc in drive 1: the run's while it runs, and once it ended what osmatesd recorded since, from here, the
     // library or the command line.
     public var disc: URL? {
-        switch report.state {
-        case .running, .paused, .starting, .stopping: report.discDrives?.first?.disc
-        case .stopped, .failed, .suspended: recordedDisc ?? report.discDrives?.first?.disc
-        }
+        guard report.state.isFinal, let recorded else { return report.discDrives?.first?.disc }
+        return recorded.discDrives?.first?.disc
     }
 
-    // osmatesd's drive 1 once it answered; nil leaves the run's last report.
-    private var recordedDisc: URL??
+    // osmatesd's record of the machine once the run ended and it answered; nil leaves the run's last report.
+    private var recorded: MachineInfo?
+    // osmatesd's reads do not wait for its changes: a read that began before a change answered must not replace that
+    // answer, and one asked while a change is under way waits for it to end.
+    @ObservationIgnored private var recordRequests: UInt64 = 0
+    @ObservationIgnored private var recordShown: UInt64 = 0
+    @ObservationIgnored private var changesUnderWay = 0
+    @ObservationIgnored private var readsAfterChanges = false
     public private(set) var isChangingDisc = false
 
     // The file as chosen: a link or an alias is refused, and the rest of its path resolved, before it is sent.
@@ -322,11 +418,10 @@ public final class MachineWindowModel {
 
     // Through osmatesd, as `osmates vm disc` does: the running machine's worker changes it, a shut-down one's is
     // recorded.
-    public func changeDisc(_ change: DiscChange) async throws {
+    public func changeDisc(_ disc: DiscChange) async throws {
         isChangingDisc = true
         defer { isChangingDisc = false }
-        let info = try await service.change(.disc(change), of: spec.id.description)
-        recordedDisc = .some(info.discDrives?.first?.disc)
+        _ = try await change(.disc(disc))
     }
 
     // What the window does of a failure's actions; the others are words (ADR-0104).
@@ -404,11 +499,11 @@ public final class MachineWindowModel {
 
     // Returns once the machine is no longer this window's: another worker took it, as after a start from the CLI, and
     // runs it or ended its start there, or it left the library. A Start from here hands over or says why itself.
-    // Meanwhile the drive follows osmatesd's record, which a change from the library or the command line makes, and
-    // the record of the run's last disc event.
+    // Meanwhile its drive, sound, clipboard, keyboard shortcuts and network access follow osmatesd's record, which a
+    // change from the library or the command line makes, and the record of the run's last disc event.
     public func waitUntilReplaced() async throws {
         var sequence = try await latestEvent()
-        await readRecordedDisc()
+        await readRecord()
         while true {
             let status = try await service.virtualMachines().first { $0.id == spec.id }
             if !isStarting, let status, let pid = status.workerProcessIdentifier, pid != worker,
@@ -418,15 +513,15 @@ public final class MachineWindowModel {
             }
             let events = try await service.events(after: sequence, of: spec.id.description, waiting: timing.eventWait)
             if events.contains(where: { $0.kind == .deleted }) { return }
-            if events.contains(where: { Self.changesDisc($0.kind) }) {
-                await readRecordedDisc()
+            if events.contains(where: { Self.changesRecord($0.kind) }) {
+                await readRecord()
             }
             sequence = events.last?.sequence ?? sequence
             try Task.checkCancellation()
         }
     }
 
-    private static func changesDisc(_ kind: VirtualMachineEvent.Kind) -> Bool {
+    private static func changesRecord(_ kind: VirtualMachineEvent.Kind) -> Bool {
         switch kind {
         case .settingsChanged, .discInserted, .discEjected, .discUnavailable: true
         default: false
@@ -434,9 +529,28 @@ public final class MachineWindowModel {
     }
 
     // An answer that does not come keeps what shows.
-    private func readRecordedDisc() async {
+    private func readRecord() async {
+        guard changesUnderWay == 0 else {
+            readsAfterChanges = true
+            return
+        }
+        let request = nextRecordRequest()
         guard let info = try? await service.info(of: spec.id.description) else { return }
-        recordedDisc = .some(info.discDrives?.first?.disc)
+        show(info, answering: request)
+    }
+
+    private func nextRecordRequest() -> UInt64 {
+        recordRequests += 1
+        return recordRequests
+    }
+
+    // False for an answer to a request older than the one shown.
+    @discardableResult
+    private func show(_ info: MachineInfo, answering request: UInt64) -> Bool {
+        guard request > recordShown else { return false }
+        recordShown = request
+        recorded = info
+        return true
     }
 
     private func latestEvent() async throws -> UInt64? {

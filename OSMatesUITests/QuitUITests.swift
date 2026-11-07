@@ -157,6 +157,42 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertEqual(QuitChoiceDefaults.read(), "shutDown")
     }
 
+    // B-D27: Do Not Ask Again keeps the choice only once the machine ended its way. A place for the memory that holds a
+    // file is not replaced (rename(2) refuses a folder that is not empty), so the first suspend fails, which keeps the
+    // machine and stores nothing; with the place free, the same answer suspends and is kept. teardown removes the place
+    // with the test's folder.
+    func testOnlyASuspendThatEndsKeepsTheChoice() throws {
+        let place = try XCTUnwrap(suspensionPlace)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data().write(to: place.appending(path: "taken"))
+        capture()
+        releaseWithTheChord()
+        quitFromTheKeyboard()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+
+        sheet.checkBoxes["quit.doNotAskAgain"].click()
+        sheet.buttons["Suspend"].click()
+
+        XCTAssertTrue(
+            window.sheets.staticTexts.matching(UITestSupport.texts("==", "“\(machineName)” could not be suspended"))
+                .firstMatch.waitForExistence(timeout: 60))
+        XCTAssertNil(QuitChoiceDefaults.read(), "a failed suspend keeps no choice")
+        XCTAssertEqual(status?.state, .running)
+        worker.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.sheet.exists })
+
+        try FileManager.default.removeItem(at: place)
+        quitFromTheKeyboard()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let box = sheet.checkBoxes["quit.doNotAskAgain"]
+        XCTAssertEqual(box.value as? Int, 0, "each question starts unticked")
+        box.click()
+        sheet.buttons["Suspend"].click()
+
+        expectSuspendedAndTheWorkerGone()
+        XCTAssertEqual(QuitChoiceDefaults.read(), "suspend")
+    }
+
     func testTheSettingSuspendsWithoutAsking() {
         QuitChoiceDefaults.set("suspend")
         capture()

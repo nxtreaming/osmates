@@ -126,7 +126,7 @@ import Testing
 
         try await until { model.report.state == .paused }
         #expect(model.report.pauseReason == .person && model.commands.primary == .resume)
-        #expect(model.isPausedByPerson)
+        #expect(model.condition.isPausedByThePerson)
         try await model.resume()
         try await until { model.report.state == .running }
         #expect(machine.pauses == ["pause", "resume"])

@@ -403,6 +403,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
             ]
         case .machineWindowToolbar:
             [shown(.primary, .action(.shutDown), .action(.takeSnapshot), .action(.forceStop), .action(.restart))]
+        // Discs are the window's I/O menu's, beside the person's input.
         case .machineWindowMenu:
             [
                 shown(.primary, .action(.suspend), .action(.shutDown), .action(.restart), .action(.forceStop)),
@@ -411,7 +412,6 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 shown(
                     .action(.takeControl), .action(.resumeAgent), .action(.endAgentSession),
                     .action(.undoAgentSession)),
-                shown(.action(.insertDisc), .action(.ejectDisc)),
             ]
         case .dockMenu:
             [shown(.primary, .action(.suspend), .action(.shutDown), .action(.takeSnapshot))]

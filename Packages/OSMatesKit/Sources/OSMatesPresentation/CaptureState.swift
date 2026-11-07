@@ -146,7 +146,7 @@ public struct CaptureState: Hashable, Sendable {
         return change
     }
 
-    // Machine > Capture Pointer or ⌃⌘P; the window gives the display the focus.
+    // I/O > Capture Pointer or ⌃⌘P; the window gives the display the focus.
     public mutating func personCapturesPointer() -> Change {
         update {
             $0.pointerIsWanted = true
@@ -155,7 +155,7 @@ public struct CaptureState: Hashable, Sendable {
         }
     }
 
-    // Machine > Release Pointer, or a hold the view could not begin: the keyboard stays captured.
+    // I/O > Release Pointer, or a hold the view could not begin: the keyboard stays captured.
     public mutating func personReleasesPointer() -> Change {
         update { $0.pointerIsWanted = false }
     }

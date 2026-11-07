@@ -28,9 +28,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
     }
 
     func chooseShortcuts(_ title: String) {
-        let machine = openMachineMenu()
-        machine.menuItems["Keyboard Shortcuts"].hover()
-        machine.menuItems[title].click()
+        ioSubmenu("Keyboard Shortcuts").menuItems[title].click()
     }
 
     // A key as a keyboard sends it, at the HID level, where macOS handles its system shortcuts; the runner is trusted
@@ -77,7 +75,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         XCTAssertFalse(keys(since: mark).contains("KEY_LEFTCTRL 1"), "\(keys(since: mark))")
     }
 
-    func testSwitchingInMachineKeyboardShortcutsTakesEffectAtTheNextPress() {
+    func testSwitchingInIOKeyboardShortcutsTakesEffectAtTheNextPress() {
         chooseShortcuts("PC Style")
         capture()
         expect("KEY_LEFTMETA 1", before: "KEY_C 1", since: typesCommandC())
@@ -123,9 +121,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         for style in ["mac", "pc"] {
             try UITestSupport.osmates("vm", "set", spec.id.description, "--shortcuts", style)
             let mark = console.count
-            let machine = openMachineMenu()
-            machine.menuItems["Send Keys"].hover()
-            machine.menuItems["Windows Key"].click()
+            ioSubmenu("Send Keys").menuItems["Windows Key"].click()
             XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.events(since: mark).contains("KEY_LEFTMETA 0") })
             XCTAssertFalse(keys(since: mark).contains("KEY_LEFTCTRL 1"), "\(style): \(keys(since: mark))")
         }
@@ -165,10 +161,6 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         }
 
         XCTAssertEqual(displayValue, "Keyboard captured; system shortcuts stay with the Mac")
-        let notice = worker.staticTexts[
-            "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…"
-        ]
-        XCTAssertTrue(notice.waitForExistence(timeout: 2), "the capture notice's second line")
         let mark = console.count
         Self.chord(Self.command, flags, Self.tab)
         Thread.sleep(forTimeInterval: 2)

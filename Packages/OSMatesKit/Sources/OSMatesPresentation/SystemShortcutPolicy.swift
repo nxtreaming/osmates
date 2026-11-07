@@ -45,7 +45,7 @@ public struct SystemShortcutPolicy: Hashable, Sendable {
         !viewCapturesSystemKeys && isCaptured && isTrusted
     }
 
-    // Machine > Keyboard Shortcuts > Allow System Shortcuts…
+    // I/O > Keyboard Shortcuts > Allow System Shortcuts…
     public var offersAllow: Bool {
         !viewCapturesSystemKeys && !isTrusted
     }

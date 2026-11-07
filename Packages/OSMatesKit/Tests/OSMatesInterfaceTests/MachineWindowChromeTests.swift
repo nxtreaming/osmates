@@ -43,10 +43,10 @@ import Testing
     @Test func namesTheMenuWhileVoiceOverRuns() {
         #expect(
             subtitle(MachineReport(state: .running), capture: .keyboard, chord: false)
-                == "Choose Machine > Release Keyboard to release the keyboard")
+                == "Choose I/O > Release Keyboard to release the keyboard")
         #expect(
             subtitle(MachineReport(state: .running), capture: .pointer, chord: false)
-                == "Choose Machine > Release Pointer to release the pointer")
+                == "Choose I/O > Release Pointer to release the pointer")
     }
 
     @Test func theStatusComesBeforeTheAgentAndTheAgentBeforeClickToType() {
@@ -75,13 +75,13 @@ import Testing
         #expect(
             MachineWindowWords.announcement(.keyboard, releasesWithChord: true, staysWithMac: .systemShortcuts)
                 == "Press ⌃⌥ to release the keyboard. ⌘Tab, ⌘Space and Mission Control stay with the Mac. "
-                + "Machine > Keyboard Shortcuts > Allow System Shortcuts…")
+                + "I/O > Keyboard Shortcuts > Allow System Shortcuts…")
         #expect(
             MachineWindowWords.announcement(.keyboard, releasesWithChord: true, staysWithMac: .nothing)
                 == "Press ⌃⌥ to release the keyboard")
         #expect(
             MachineWindowWords.captureHelp(releasesWithChord: false, staysWithMac: .nothing)
-                == "Capture or release the keyboard. Choose Machine > Release Keyboard to release it.")
+                == "Capture or release the keyboard. Choose I/O > Release Keyboard to release it.")
     }
 
     @Test func theDisplaysHelpFollowsVoiceOver() {
@@ -89,8 +89,8 @@ import Testing
         let menu = MachineWindowWords.displayHelp(releasesWithChord: false, offersCapturePointer: true)
         #expect(chord.contains("Press Control-Option to release the keyboard."))
         #expect(!menu.contains("Control-Option"))
-        #expect(menu.contains("Choose Machine > Release Keyboard to release the keyboard."))
-        #expect(menu.hasSuffix("Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse."))
+        #expect(menu.contains("Choose I/O > Release Keyboard to release the keyboard."))
+        #expect(menu.hasSuffix("Choose I/O > Capture Pointer (⌃⌘P) for games that read the mouse."))
     }
 }
 

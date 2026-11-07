@@ -44,7 +44,7 @@ public final class SystemShortcuts {
         return policy
     }
 
-    // Machine > Keyboard Shortcuts > Allow System Shortcuts…, which follows the trust as it is now.
+    // I/O > Keyboard Shortcuts > Allow System Shortcuts…, which follows the trust as it is now.
     public var offersAllow: Bool {
         var policy = policy
         policy.isTrusted = host.isTrusted
