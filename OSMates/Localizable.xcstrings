@@ -89,9 +89,6 @@
     "%@ is not a link OSMates made, so OSMates leaves it alone." : {
 
     },
-    "%@ is suspended: resume it and shut it down to change its network." : {
-
-    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -190,33 +187,10 @@
     "%@; asks again first" : {
 
     },
-    "%@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %@; restarting from inside %@ does not apply it. Programs in %@ quit as it shuts down. %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %2$@; restarting from inside %3$@ does not apply it. Programs in %4$@ quit as it shuts down. %5$@"
-          }
-        }
-      }
-    },
     "%lld agents ask for permission…" : {
 
     },
-    "%lld automatic snapshots of %@ are deleted now. You can’t undo this action." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld automatic snapshots of %2$@ are deleted now. You can’t undo this action."
-          }
-        }
-      }
-    },
     "%lld more waiting" : {
-
-    },
-    "%lld of each kind" : {
 
     },
     "%lld sessions now" : {
@@ -240,9 +214,6 @@
     "A machine's window stopped responding for %@ seconds" : {
 
     },
-    "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
-
-    },
     "About OSMates" : {
 
     },
@@ -258,31 +229,13 @@
     "Actions for %@" : {
 
     },
-    "Activity" : {
-
-    },
-    "Add" : {
-
-    },
     "Add %@ to the PATH" : {
-
-    },
-    "Add Destination" : {
 
     },
     "Add Folder…" : {
 
     },
-    "Add Shared Folder" : {
-
-    },
     "Added: %@" : {
-
-    },
-    "Adding…" : {
-
-    },
-    "Addresses" : {
 
     },
     "Adds two lines to the end of %@, after copying it to %@. Turn this off to remove exactly those lines." : {
@@ -311,12 +264,6 @@
 
     },
     "Agents" : {
-
-    },
-    "Agents That May Use It" : {
-
-    },
-    "All" : {
 
     },
     "Allow" : {
@@ -396,9 +343,6 @@
     "Allow on Another Machine…" : {
 
     },
-    "Allowed Destinations Only" : {
-
-    },
     "Allow…" : {
 
     },
@@ -414,9 +358,6 @@
     "Answer…" : {
 
     },
-    "Applying…" : {
-
-    },
     "Apps" : {
 
     },
@@ -429,15 +370,6 @@
     "Attach it to an issue on GitHub; check what it holds first." : {
 
     },
-    "Automatic Snapshots" : {
-
-    },
-    "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. A machine’s first start on a new version of OSMates begins with one too, and Keep counts those." : {
-
-    },
-    "Available for Windows machines." : {
-
-    },
     "Back up machines with Time Machine" : {
 
     },
@@ -445,9 +377,6 @@
 
     },
     "Backups" : {
-
-    },
-    "Before reverting" : {
 
     },
     "Beta Updates" : {
@@ -466,12 +395,6 @@
 
     },
     "Betas come before a release, to try what it changes." : {
-
-    },
-    "Blocked" : {
-
-    },
-    "Both ways" : {
 
     },
     "Built into OSMates" : {
@@ -563,9 +486,6 @@
 
     },
     "Choose…" : {
-
-    },
-    "Clipboard" : {
 
     },
     "Cloned it from %@: may %@, what it may do there" : {
@@ -695,9 +615,6 @@
     "Delete" : {
 
     },
-    "Delete Snapshots" : {
-
-    },
     "Delete “%@”" : {
 
     },
@@ -710,9 +627,6 @@
           }
         }
       }
-    },
-    "Destination" : {
-
     },
     "Did “%@” say it paired with “%@”?" : {
       "localizations" : {
@@ -776,12 +690,6 @@
     "Ended" : {
 
     },
-    "Every day" : {
-
-    },
-    "Every hour" : {
-
-    },
     "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents' sessions here end now, with their hold on machines." : {
 
     },
@@ -830,9 +738,6 @@
     "Forward this Mac's ports to “%@”" : {
 
     },
-    "Forwarded Ports" : {
-
-    },
     "From Homebrew. brew uninstall --cask osmates removes it with OSMates." : {
 
     },
@@ -848,9 +753,6 @@
     "General" : {
 
     },
-    "GitHub" : {
-
-    },
     "Goes on after the update" : {
 
     },
@@ -863,16 +765,7 @@
     "Hide personal details" : {
 
     },
-    "Host-Only Network" : {
-
-    },
-    "Host-only" : {
-
-    },
     "If it connects to this Mac, its connections and its agents' sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
-
-    },
-    "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
     },
     "If you set %@ for %@, it reads its settings from another file. Connect it from Terminal instead:" : {
@@ -889,9 +782,6 @@
 
     },
     "Include beta versions" : {
-
-    },
-    "Include memory" : {
 
     },
     "Included in OSMates" : {
@@ -977,12 +867,6 @@
     "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
 
     },
-    "Keep" : {
-
-    },
-    "Keep %lld of each kind?" : {
-
-    },
     "Keep the pairing only if it did: then this Mac reaches its machines." : {
 
     },
@@ -1022,13 +906,7 @@
     "Linux" : {
 
     },
-    "Listening" : {
-
-    },
     "Listening on port %@" : {
-
-    },
-    "Listening, ^[%lld connection](inflect: true)" : {
 
     },
     "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open." : {
@@ -1043,16 +921,10 @@
     "Looks at machines and reads their files, without changing anything." : {
 
     },
-    "MAC Address" : {
-
-    },
     "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can't reach it." : {
 
     },
     "MCP over HTTP couldn't change." : {
-
-    },
-    "Mac to machine" : {
 
     },
     "Machine" : {
@@ -1061,22 +933,10 @@
     "Machine Settings" : {
 
     },
-    "Machine to Mac" : {
-
-    },
     "Machines" : {
 
     },
     "Machines and Jobs" : {
-
-    },
-    "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
-
-    },
-    "Machines on it reach each other and this Mac, not the internet." : {
-
-    },
-    "Machines on it reach each other, this Mac and the internet." : {
 
     },
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
@@ -1103,19 +963,10 @@
     "Menu Bar" : {
 
     },
-    "Model APIs" : {
-
-    },
     "Name" : {
 
     },
     "Needs the background service." : {
-
-    },
-    "Network" : {
-
-    },
-    "Network Access" : {
 
     },
     "Never" : {
@@ -1131,9 +982,6 @@
 
     },
     "New Machines" : {
-
-    },
-    "New Network…" : {
 
     },
     "New Token…" : {
@@ -1166,9 +1014,6 @@
     "No Reports" : {
 
     },
-    "No agent may use this machine yet. The first time one asks, OSMates asks you." : {
-
-    },
     "No running machine keeps your Mac awake, so it can sleep while no client sends requests." : {
 
     },
@@ -1176,9 +1021,6 @@
 
     },
     "None" : {
-
-    },
-    "None yet" : {
 
     },
     "Not Connected" : {
@@ -1191,9 +1033,6 @@
 
     },
     "Not identified" : {
-
-    },
-    "Not listening: %@" : {
 
     },
     "Not registered" : {
@@ -1280,9 +1119,6 @@
     "OSMates is open from a disk image or a temporary copy, so it can't link osmates. Move OSMates to the Applications folder and open it from there." : {
 
     },
-    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
-
-    },
     "OSMates runs from a disk image or a read-only volume, so it does not finish the update. Move OSMates to the Applications folder and open it from there." : {
 
     },
@@ -1298,13 +1134,7 @@
     "OSMates was updated. Choose what happens to what still runs." : {
 
     },
-    "OSMatesWorker may ask for access to a folder you add." : {
-
-    },
     "OSMates’ logs" : {
-
-    },
-    "Off" : {
 
     },
     "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
@@ -1331,12 +1161,6 @@
     "Once a day: versions, the Mac's model and memory, and counts of machines, starts and crashes." : {
 
     },
-    "Once running" : {
-
-    },
-    "Only this Mac reaches them. Change them with `osmates vm set %@ --forward` or `--unforward`." : {
-
-    },
     "Open" : {
 
     },
@@ -1353,9 +1177,6 @@
 
     },
     "Organization" : {
-
-    },
-    "Package registries" : {
 
     },
     "Pair" : {
@@ -1385,9 +1206,6 @@
     "Permissions" : {
 
     },
-    "Ports" : {
-
-    },
     "Preparing" : {
 
     },
@@ -1395,9 +1213,6 @@
 
     },
     "Privacy Policy" : {
-
-    },
-    "Private (NAT)" : {
 
     },
     "Process" : {
@@ -1409,19 +1224,10 @@
     "Program" : {
 
     },
-    "Programs in %@ can take snapshots, revert and restart it" : {
-
-    },
-    "Programs in This Machine" : {
-
-    },
     "Programs in the machine" : {
 
     },
     "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the guest serves there. Only this Mac reaches these ports." : {
-
-    },
-    "Protocol" : {
 
     },
     "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
@@ -1440,12 +1246,6 @@
 
     },
     "Reading the machine" : {
-
-    },
-    "Record Agent Sessions" : {
-
-    },
-    "Recordings" : {
 
     },
     "Register" : {
@@ -1469,12 +1269,6 @@
     "Remove" : {
 
     },
-    "Remove Destination" : {
-
-    },
-    "Remove Shared Folder" : {
-
-    },
     "Removed: %@" : {
 
     },
@@ -1494,18 +1288,6 @@
 
     },
     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn't sent." : {
-
-    },
-    "Restart" : {
-
-    },
-    "Restart %@" : {
-
-    },
-    "Restart Later" : {
-
-    },
-    "Restart “%@” to limit its network?" : {
 
     },
     "Resume" : {
@@ -1531,16 +1313,6 @@
     },
     "Revoke…" : {
 
-    },
-    "Root and administrators in %@ run osmates-agent host, and so can agents allowed to run programs as an administrator in %@. A revert saves %@ first as its snapshot policy says." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Root and administrators in %1$@ run osmates-agent host, and so can agents allowed to run programs as an administrator in %2$@. A revert saves %3$@ first as its snapshot policy says."
-          }
-        }
-      }
     },
     "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
 
@@ -1579,12 +1351,6 @@
     "Save…" : {
 
     },
-    "Screens and Output" : {
-
-    },
-    "Screens, Output and Video" : {
-
-    },
     "See its screen, state and logs" : {
 
     },
@@ -1606,21 +1372,6 @@
     "Settings Can’t Be Read" : {
 
     },
-    "Share the Clipboard" : {
-
-    },
-    "Shared Folders" : {
-
-    },
-    "Shared Network" : {
-
-    },
-    "Shared folders are available for machines in the library." : {
-
-    },
-    "Shared with other machines" : {
-
-    },
     "Show %@" : {
 
     },
@@ -1636,9 +1387,6 @@
     "Show OSMates in the menu bar" : {
 
     },
-    "Show Recordings" : {
-
-    },
     "Show Reports…" : {
 
     },
@@ -1648,16 +1396,10 @@
     "Show in Finder" : {
 
     },
-    "Shown while the machine runs" : {
-
-    },
     "Shut Down" : {
 
     },
     "Shut down" : {
-
-    },
-    "Shut down %@ to change its network." : {
 
     },
     "Shutting down…" : {
@@ -1709,9 +1451,6 @@
 
     },
     "Suspending…" : {
-
-    },
-    "TCP and UDP" : {
 
     },
     "Take Control" : {
@@ -1769,9 +1508,6 @@
 
     },
     "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…." : {
-
-    },
-    "The guest has not mounted it: %@" : {
 
     },
     "The guest lacked %@, so its set-up left them." : {
@@ -1838,9 +1574,6 @@
 
     },
     "This Discord account isn't a beta tester, or hasn't accepted the server's rules yet." : {
-
-    },
-    "This Mac" : {
 
     },
     "This Mac connects to it at %@" : {
@@ -1942,9 +1675,6 @@
     "Usage for %@" : {
 
     },
-    "Use" : {
-
-    },
     "Use “%@”" : {
 
     },
@@ -2023,9 +1753,6 @@
     "When you quit a machine" : {
 
     },
-    "While running" : {
-
-    },
     "Windows" : {
 
     },
@@ -2079,9 +1806,6 @@
 
     },
     "copy with this Mac" : {
-
-    },
-    "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
 
     },
     "expires %@" : {

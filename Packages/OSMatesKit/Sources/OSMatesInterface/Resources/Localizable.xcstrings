@@ -233,6 +233,9 @@
         }
       }
     },
+    "%lld of each kind" : {
+
+    },
     "%lld processors and %@" : {
       "localizations" : {
         "en" : {
@@ -296,6 +299,9 @@
     "A machine or a creation has this name." : {
 
     },
+    "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
+
+    },
     "A name has at most %lld characters." : {
 
     },
@@ -323,6 +329,9 @@
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
 
     },
+    "A temporary machine takes no automatic snapshots." : {
+
+    },
     "Accessibility" : {
 
     },
@@ -341,16 +350,31 @@
     "Activity Can’t Be Read" : {
 
     },
+    "Add" : {
+
+    },
+    "Add Destination" : {
+
+    },
     "Add Key…" : {
 
     },
+    "Add Shared Folder" : {
+
+    },
     "Add a rule that lets the selected destination through" : {
+
+    },
+    "Adding…" : {
 
     },
     "Address" : {
 
     },
     "Addresses" : {
+
+    },
+    "After a restart: %@" : {
 
     },
     "Agent" : {
@@ -390,6 +414,9 @@
     "Allow a paired Mac’s key" : {
 
     },
+    "Allow an Agent…" : {
+
+    },
     "Allow an agent" : {
 
     },
@@ -397,6 +424,9 @@
 
     },
     "Allowed" : {
+
+    },
+    "Allowed Destinations Only" : {
 
     },
     "Allow…" : {
@@ -426,6 +456,9 @@
     "Apple did not answer" : {
 
     },
+    "Applying…" : {
+
+    },
     "Apps" : {
 
     },
@@ -444,7 +477,13 @@
     "Asking Apple for the newest macOS…" : {
 
     },
+    "Automatic Snapshots" : {
+
+    },
     "Automatic Snapshots…" : {
+
+    },
+    "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. A machine’s first start on a new version of OSMates begins with one too, and Keep counts those." : {
 
     },
     "Available" : {
@@ -476,7 +515,13 @@
     "Before Revert" : {
 
     },
+    "Before Reverting" : {
+
+    },
     "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
+
+    },
+    "Blocked" : {
 
     },
     "Both Ways" : {
@@ -657,6 +702,9 @@
     "Click to type" : {
 
     },
+    "Clipboard" : {
+
+    },
     "Clone" : {
 
     },
@@ -694,6 +742,9 @@
 
     },
     "Connect with ssh" : {
+
+    },
+    "Connection" : {
 
     },
     "Contents" : {
@@ -790,6 +841,9 @@
 
     },
     "Delete Machine…" : {
+
+    },
+    "Delete Snapshots" : {
 
     },
     "Delete a snapshot" : {
@@ -897,6 +951,15 @@
     "Event" : {
 
     },
+    "Every Day" : {
+
+    },
+    "Every Hour" : {
+
+    },
+    "Every packet of “%@” goes through OSMates, which is slower." : {
+
+    },
     "Everyone" : {
 
     },
@@ -987,6 +1050,9 @@
     "Gave the machine back" : {
 
     },
+    "GitHub" : {
+
+    },
     "Give a URL without a user name or password." : {
 
     },
@@ -1060,6 +1126,9 @@
     "Host Name" : {
 
     },
+    "Host-Only Network" : {
+
+    },
     "Hourly" : {
 
     },
@@ -1076,6 +1145,9 @@
 
     },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost." : {
+
+    },
+    "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
     },
     "Image" : {
@@ -1165,6 +1237,18 @@
     "It reached a day or 10,000 calls, and the next recording went on." : {
 
     },
+    "It reaches none of this Mac’s services." : {
+
+    },
+    "It reaches the internet through this Mac, and this Mac reaches it at its address." : {
+
+    },
+    "It reaches this Mac only through its host rules, never its loopback." : {
+
+    },
+    "It reaches this Mac’s services at every address but loopback." : {
+
+    },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
 
     },
@@ -1213,6 +1297,9 @@
     "Its network access changed" : {
 
     },
+    "Its network is off until OSMates restarts it." : {
+
+    },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
 
     },
@@ -1253,6 +1340,9 @@
 
     },
     "Keep" : {
+
+    },
+    "Keep %lld of each kind?" : {
 
     },
     "Keep Its Identifier" : {
@@ -1371,6 +1461,12 @@
     "List the screen’s controls" : {
 
     },
+    "Listening" : {
+
+    },
+    "Listening, ^[%lld connection](inflect: true)" : {
+
+    },
     "Loading Machines" : {
 
     },
@@ -1381,6 +1477,9 @@
 
     },
     "Lowercase letters, digits and hyphens" : {
+
+    },
+    "MAC Address" : {
 
     },
     "Mac CPU" : {
@@ -1399,6 +1498,15 @@
 
     },
     "Machines" : {
+
+    },
+    "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
+
+    },
+    "Machines on it reach each other and this Mac, not the internet." : {
+
+    },
+    "Machines on it reach each other, this Mac and the internet." : {
 
     },
     "Machines on “%@”" : {
@@ -1428,6 +1536,9 @@
     "Microphone changed" : {
 
     },
+    "Model APIs" : {
+
+    },
     "Mount shared folders again" : {
 
     },
@@ -1449,7 +1560,13 @@
     "Network" : {
 
     },
+    "Network Access" : {
+
+    },
     "Network Blocked" : {
+
+    },
+    "Network Off Until Restart" : {
 
     },
     "Network access blocked" : {
@@ -1464,13 +1581,22 @@
     "Network changed" : {
 
     },
-    "Network off until you choose Machine > Restart" : {
+    "Never" : {
+
+    },
+    "New Host-Only Network" : {
 
     },
     "New Identity" : {
 
     },
     "New Machine…" : {
+
+    },
+    "New Network…" : {
+
+    },
+    "New Shared Network" : {
 
     },
     "New Size" : {
@@ -1567,6 +1693,9 @@
     "Not in Library" : {
 
     },
+    "Not listening: %@" : {
+
+    },
     "Not shared with the Mac" : {
 
     },
@@ -1609,6 +1738,19 @@
     "OSMates cannot read where the connection goes" : {
 
     },
+    "OSMates can’t read the recordings of “%@”: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates can’t read the recordings of “%1$@”: %2$@"
+          }
+        }
+      }
+    },
+    "OSMates can’t read this destination: %@." : {
+
+    },
     "OSMates can’t save the current state first, because %@." : {
 
     },
@@ -1621,6 +1763,16 @@
     "OSMates could not measure the space it needs: %@" : {
 
     },
+    "OSMates deletes ^[%lld automatic snapshot](inflect: true) of “%@” now. You can’t undo this action." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates deletes ^[%1$lld automatic snapshot](inflect: true) of “%2$@” now. You can’t undo this action."
+          }
+        }
+      }
+    },
     "OSMates did not resolve the name to that address" : {
 
     },
@@ -1631,6 +1783,9 @@
 
     },
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
+
+    },
+    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
 
     },
     "OSMates pastes text while the machine types through an input method." : {
@@ -1660,6 +1815,9 @@
     "OSMates stopped." : {
 
     },
+    "OSMatesWorker may ask for access to a folder you add." : {
+
+    },
     "OSMates’ Process" : {
 
     },
@@ -1678,6 +1836,9 @@
     "On This Mac" : {
 
     },
+    "Once it runs" : {
+
+    },
     "One snapshot" : {
 
     },
@@ -1691,6 +1852,9 @@
 
     },
     "Only the output’s start is shown." : {
+
+    },
+    "Only this Mac reaches them. Add forwards with the osmates command." : {
 
     },
     "Open" : {
@@ -1753,6 +1917,12 @@
     "Other Disks" : {
 
     },
+    "Other machines use a host-only network of this name." : {
+
+    },
+    "Other machines use a shared network of this name." : {
+
+    },
     "Outcome" : {
 
     },
@@ -1760,6 +1930,9 @@
 
     },
     "Overview" : {
+
+    },
+    "Package Registries" : {
 
     },
     "Pair with a Mac" : {
@@ -1810,6 +1983,12 @@
     "Port" : {
 
     },
+    "Port Forwards" : {
+
+    },
+    "Ports" : {
+
+    },
     "Power" : {
 
     },
@@ -1834,6 +2013,12 @@
     "Program in the Machine" : {
 
     },
+    "Programs in This Machine May Ask for Snapshots, Reverts and Restarts" : {
+
+    },
+    "Protocol" : {
+
+    },
     "Public Keys" : {
 
     },
@@ -1851,6 +2036,9 @@
     },
     "Read Only" : {
 
+    },
+    "Read Only for “%@”" : {
+      "comment" : "A shared folder's Read Only switch"
     },
     "Read a file" : {
 
@@ -1903,6 +2091,9 @@
     "Record" : {
 
     },
+    "Record Agent Sessions" : {
+
+    },
     "Recorded" : {
 
     },
@@ -1951,6 +2142,15 @@
     "Remote Macs" : {
 
     },
+    "Remove" : {
+
+    },
+    "Remove Destination" : {
+
+    },
+    "Remove Shared Folder" : {
+
+    },
     "Rename" : {
 
     },
@@ -1982,6 +2182,9 @@
 
     },
     "Restart Later" : {
+
+    },
+    "Restart “%@”" : {
 
     },
     "Restart “%@” to limit its network?" : {
@@ -2065,6 +2268,16 @@
     },
     "Revoke an agent’s access" : {
 
+    },
+    "Root and administrators in “%@” run osmates-agent host, and so can agents allowed to run programs as an administrator in it. A revert saves “%@” first as its snapshot policy says." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Root and administrators in “%1$@” run osmates-agent host, and so can agents allowed to run programs as an administrator in it. A revert saves “%2$@” first as its snapshot policy says."
+          }
+        }
+      }
     },
     "Rosetta for Linux isn’t installed on this Mac." : {
 
@@ -2176,6 +2389,12 @@
     "Screen, unchanged" : {
 
     },
+    "Screens and Output" : {
+
+    },
+    "Screens, Output and Video" : {
+
+    },
     "Search Activity" : {
 
     },
@@ -2221,6 +2440,18 @@
     "Share of the machine’s CPU time it did not spend waiting, over the last 5 seconds." : {
 
     },
+    "Shared Folders" : {
+
+    },
+    "Shared Network" : {
+
+    },
+    "Shared folders are for machines in the library." : {
+
+    },
+    "Shared with the Mac" : {
+
+    },
     "Sharing" : {
 
     },
@@ -2231,6 +2462,9 @@
 
     },
     "Show Images" : {
+
+    },
+    "Show Permissions for This Machine" : {
 
     },
     "Show Recordings" : {
@@ -2312,6 +2546,9 @@
 
     },
     "Shut down “%@” to change its hardware." : {
+
+    },
+    "Shut down “%@” to change its network." : {
 
     },
     "Shut it down to compact the disk." : {
@@ -2497,6 +2734,9 @@
     "TCP %@" : {
 
     },
+    "TCP and UDP" : {
+
+    },
     "Take Control" : {
 
     },
@@ -2531,6 +2771,9 @@
 
     },
     "Taken by you" : {
+
+    },
+    "Takes effect when “%@” starts." : {
 
     },
     "Taking Snapshot" : {
@@ -2656,6 +2899,9 @@
 
     },
     "The machine didn’t set up Rosetta: %@" : {
+
+    },
+    "The machine hasn’t mounted it: %@" : {
 
     },
     "The machine hears %@" : {
@@ -2789,6 +3035,9 @@
     "This ISO installs %@." : {
 
     },
+    "This Mac" : {
+
+    },
     "This Mac doesn’t support Rosetta for Linux." : {
 
     },
@@ -2920,6 +3169,9 @@
 
     },
     "Time Zone" : {
+
+    },
+    "To %@ in the machine" : {
 
     },
     "Today" : {
@@ -3130,6 +3382,9 @@
     "What it made so far is deleted. You can’t undo this." : {
 
     },
+    "What the agent may do did not change." : {
+
+    },
     "What the machine reaches for shows here as it happens." : {
 
     },
@@ -3145,6 +3400,15 @@
           }
         }
       }
+    },
+    "When it starts: %@" : {
+
+    },
+    "Which agents may use “%@”, and what each may do, are in the library’s Permissions." : {
+
+    },
+    "While Running" : {
+
     },
     "Who" : {
 
@@ -3191,6 +3455,9 @@
     "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
 
     },
+    "Windows machines share the clipboard with this Mac." : {
+
+    },
     "Windows needs OpenSSH Server, which OSMates does not install." : {
 
     },
@@ -3204,6 +3471,9 @@
 
     },
     "Windows takes a new scale the next time someone signs in." : {
+
+    },
+    "With Allowed Destinations Only, every packet of “%@” goes through OSMates, which is slower." : {
 
     },
     "Workspace changes taken" : {
@@ -3263,7 +3533,13 @@
     "You, on the command line" : {
 
     },
+    "^[%lld recording](inflect: true)" : {
+
+    },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
+
+    },
+    "example.com, *.example.com, 10.0.0.0/8 or tcp host:8080" : {
 
     },
     "files" : {
@@ -3275,6 +3551,9 @@
     "keyboard %@" : {
 
     },
+    "localhost:%@ (UDP)" : {
+
+    },
     "login window language %@" : {
 
     },
@@ -3282,6 +3561,9 @@
 
     },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
+    "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
 
     },
     "macOS from Apple" : {
@@ -3335,6 +3617,9 @@
     "“%@” Is Suspended" : {
 
     },
+    "“%@” gets its full speed back when it restarts." : {
+
+    },
     "“%@” goes back to %@, and the processor name “%@”." : {
       "localizations" : {
         "en" : {
@@ -3355,6 +3640,9 @@
         }
       }
     },
+    "“%@” is allowed already." : {
+
+    },
     "“%@” is suspended. Resume it to change its display." : {
 
     },
@@ -3362,6 +3650,9 @@
 
     },
     "“%@” is suspended. Resume it, then shut it down, to change its hardware." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to change its network." : {
 
     },
     "“%@” is using “%@”. Click, scroll or type in it to take control." : {
