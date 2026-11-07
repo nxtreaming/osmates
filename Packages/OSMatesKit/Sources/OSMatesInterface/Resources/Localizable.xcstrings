@@ -49,6 +49,16 @@
     "%@ is using this machine." : {
 
     },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "%@ × %@" : {
       "localizations" : {
         "en" : {
@@ -65,6 +75,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ × %2$@ at %3$lld%%"
+          }
+        }
+      }
+    },
+    "%@, %@ on this Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@ on this Mac"
           }
         }
       }
@@ -135,6 +155,16 @@
     "%@; OSMates checks that it starts once it is unpacked." : {
 
     },
+    "%@’s session began at %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@’s session began at %2$@."
+          }
+        }
+      }
+    },
     "%lld CPUs" : {
       "comment" : "A machine's processors, as VoiceOver reads them",
       "localizations" : {
@@ -180,6 +210,9 @@
           }
         }
       }
+    },
+    "%lld snapshots" : {
+
     },
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
@@ -233,6 +266,9 @@
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
 
     },
+    "Accessibility" : {
+
+    },
     "Account" : {
 
     },
@@ -243,6 +279,12 @@
 
     },
     "Add a rule that lets the selected destination through" : {
+
+    },
+    "Address" : {
+
+    },
+    "Addresses" : {
 
     },
     "Agent" : {
@@ -270,6 +312,9 @@
         }
       }
     },
+    "Allow OSMates Agent in the machine’s %@. Its clones keep it." : {
+
+    },
     "Allow every port of %@?" : {
 
     },
@@ -280,6 +325,9 @@
 
     },
     "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
+
+    },
+    "An agent" : {
 
     },
     "An arm64 cloud image in qcow2, RAW or ASIF" : {
@@ -321,6 +369,9 @@
     "Bring Its Other Disks" : {
 
     },
+    "Build" : {
+
+    },
     "Build %@, Arm64: %@; %@. %@, copied first." : {
       "localizations" : {
         "en" : {
@@ -330,6 +381,9 @@
           }
         }
       }
+    },
+    "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
+
     },
     "CPUs" : {
 
@@ -445,13 +499,31 @@
     "Click to type" : {
 
     },
+    "Cloned From" : {
+
+    },
     "Closing the lid or a low battery still puts the Mac to sleep." : {
 
     },
     "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
 
     },
+    "Command" : {
+
+    },
+    "Compact" : {
+
+    },
     "Compact Disk…" : {
+
+    },
+    "Compact the disk of “%@”?" : {
+
+    },
+    "Compacting the Disk" : {
+
+    },
+    "Connect" : {
 
     },
     "Continue" : {
@@ -464,6 +536,12 @@
 
     },
     "Copies on this Mac stay as they are." : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copy it, to paste it in a terminal" : {
 
     },
     "Copy the Workspace" : {
@@ -493,6 +571,9 @@
     "Create a machine, or drop an ISO or IPSW file here." : {
 
     },
+    "Created" : {
+
+    },
     "Creating" : {
 
     },
@@ -502,13 +583,22 @@
     "Date and Time" : {
 
     },
+    "Delete" : {
+
+    },
     "Delete Machine…" : {
 
     },
     "Delete the machine and its snapshots" : {
 
     },
+    "Delete “%@”?" : {
+
+    },
     "Deleted" : {
+
+    },
+    "Deleted when it stops." : {
 
     },
     "Delete…" : {
@@ -520,7 +610,16 @@
     "Did Not Shut Down" : {
 
     },
+    "Discard its saved memory and start it from its disk" : {
+
+    },
+    "Discs" : {
+
+    },
     "Disk" : {
+
+    },
+    "Disk %lld" : {
 
     },
     "Disk Image" : {
@@ -542,6 +641,9 @@
 
     },
     "Downloads about %@" : {
+
+    },
+    "Drive 1" : {
 
     },
     "Edition" : {
@@ -590,6 +692,9 @@
 
     },
     "Force “%@” to stop?" : {
+
+    },
+    "From %@" : {
 
     },
     "From Another App" : {
@@ -656,6 +761,15 @@
     "Growing the Disk…" : {
 
     },
+    "Guest Agent" : {
+
+    },
+    "Guest Agent Not Installed" : {
+
+    },
+    "Guest CPU" : {
+
+    },
     "Hardware" : {
 
     },
@@ -665,10 +779,19 @@
     "Held while an agent drives the machine" : {
 
     },
+    "Hide the inspector" : {
+
+    },
+    "Host Name" : {
+
+    },
     "Identity" : {
 
     },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "Image" : {
 
     },
     "Import" : {
@@ -678,6 +801,9 @@
 
     },
     "Insert Disc…" : {
+
+    },
+    "Inspector" : {
 
     },
     "Installation File" : {
@@ -719,13 +845,82 @@
     "It gets a new MAC address: a network set up for the old one stays down." : {
 
     },
+    "It has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the machine:" : {
+
+    },
+    "It is being created." : {
+
+    },
+    "It is not installed. Run this as root in the machine:" : {
+
+    },
+    "It is shutting down." : {
+
+    },
+    "It is starting." : {
+
+    },
+    "It needs %@ free while it works and takes several minutes." : {
+
+    },
+    "It passed its budget. Shut it down and start it again to give the memory back." : {
+
+    },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
+
+    },
+    "It takes a disc at its start: shut it down first." : {
+
+    },
+    "It takes several minutes." : {
+
+    },
+    "Its disc is changing." : {
+
+    },
+    "Its disk and its %lld snapshots are deleted. You can’t undo this." : {
+
+    },
+    "Its disk and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its disk and its snapshot are deleted. You can’t undo this." : {
+
+    },
+    "Its disk and its snapshots are deleted. You can’t undo this." : {
+
+    },
+    "Its disk is being compacted." : {
+
+    },
+    "Its disk is deleted. You can’t undo this." : {
+
+    },
+    "Its disk is in many pieces, so snapshots and clones pause it longer." : {
+
+    },
+    "Its disk, its %lld snapshots and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its disk, its snapshots and its saved password are deleted. You can’t undo this." : {
+
+    },
+    "Its drive is empty." : {
 
     },
     "Its network access changed" : {
 
     },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
+
+    },
+    "Its saved memory holds the drive: start it, or start it from its disk." : {
+
+    },
+    "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
 
     },
     "Its saved memory is left out, and reverting to it starts it again from its disks." : {
@@ -735,6 +930,15 @@
 
     },
     "Its saved memory uses Rosetta, which this Mac doesn’t support, so it starts only from its disk." : {
+
+    },
+    "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
+
+    },
+    "Its spec file keeps no disc: change it while the machine runs." : {
+
+    },
+    "Its workspace’s changes come out when it shuts down after a start, which then deletes it. Delete Machine… deletes them with it." : {
 
     },
     "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
@@ -758,7 +962,13 @@
     "Keeping the Mac awake now" : {
 
     },
+    "Kept because %@." : {
+
+    },
     "Keyboard" : {
+
+    },
+    "Keyboards" : {
 
     },
     "Keys" : {
@@ -771,6 +981,9 @@
 
     },
     "Language & Region" : {
+
+    },
+    "Languages" : {
 
     },
     "Last Copy" : {
@@ -813,6 +1026,9 @@
     "Lowercase letters, digits and hyphens" : {
 
     },
+    "Mac CPU" : {
+
+    },
     "Mac to Machine" : {
 
     },
@@ -835,6 +1051,9 @@
 
     },
     "Memory" : {
+
+    },
+    "Memory in Use" : {
 
     },
     "Microphone" : {
@@ -913,6 +1132,15 @@
     "None (headless)" : {
 
     },
+    "None yet" : {
+
+    },
+    "Not Allowed" : {
+
+    },
+    "Not Connected" : {
+
+    },
     "Not available: %@" : {
 
     },
@@ -973,6 +1201,12 @@
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
 
     },
+    "OSMates pastes text while the machine types through an input method." : {
+
+    },
+    "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
     "OSMates saves the disk first." : {
 
     },
@@ -985,6 +1219,12 @@
     "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
+    "OSMates stopped while it read “%@”. Resume, and choose the file again." : {
+
+    },
+    "OSMates’ Process" : {
+
+    },
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
 
     },
@@ -992,6 +1232,12 @@
 
     },
     "On This Mac" : {
+
+    },
+    "One snapshot" : {
+
+    },
+    "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
 
     },
     "Only a machine from another app brings other disks." : {
@@ -1004,6 +1250,9 @@
 
     },
     "Open Login Items Settings" : {
+
+    },
+    "Open Settings at ssh by Name" : {
 
     },
     "Open a Terminal window signed in to the machine" : {
@@ -1031,6 +1280,15 @@
 
     },
     "Or set it up anew with cloud-init, as Linux from a Disk Image does." : {
+
+    },
+    "Origin" : {
+
+    },
+    "Other Addresses" : {
+
+    },
+    "Other Disks" : {
 
     },
     "Overview" : {
@@ -1105,6 +1363,9 @@
     "Put a disc image in the machine’s drive" : {
 
     },
+    "Reach it by name with ssh" : {
+
+    },
     "Read Only" : {
 
     },
@@ -1168,6 +1429,15 @@
     "Resume Agent" : {
 
     },
+    "Resume it first." : {
+
+    },
+    "Resume it to change its disc." : {
+
+    },
+    "Resume it to reach it with ssh." : {
+
+    },
     "Retina" : {
 
     },
@@ -1189,6 +1459,12 @@
     "Runs OSMates %@; suspend or quit it to finish the update" : {
 
     },
+    "Runs from a spec file. Start it again from its file or its window." : {
+
+    },
+    "SSH Command" : {
+
+    },
     "Save Preparation Disc…" : {
 
     },
@@ -1201,10 +1477,19 @@
     "Save the machine’s memory on this Mac and turn it off" : {
 
     },
+    "Saved" : {
+
+    },
     "Saved In" : {
 
     },
+    "Saved Memory" : {
+
+    },
     "Saving Memory" : {
+
+    },
+    "Screen of %@" : {
 
     },
     "Search Activity" : {
@@ -1234,6 +1519,12 @@
     "Setting Up the Desktop" : {
 
     },
+    "Settings" : {
+
+    },
+    "Share of the machine’s CPU time it did not spend waiting, over the last 5 seconds." : {
+
+    },
     "Sharing" : {
 
     },
@@ -1261,6 +1552,9 @@
     "Show one machine’s records" : {
 
     },
+    "Show the inspector" : {
+
+    },
     "Show the machine in the library" : {
 
     },
@@ -1282,6 +1576,9 @@
     "Showing what it last sent." : {
 
     },
+    "Shown while it runs" : {
+
+    },
     "Shut Down" : {
 
     },
@@ -1289,6 +1586,9 @@
 
     },
     "Shut down “%@” to change its hardware." : {
+
+    },
+    "Shut it down to compact the disk." : {
 
     },
     "Shut the machine down and start it again" : {
@@ -1300,7 +1600,16 @@
     "Sign In" : {
 
     },
+    "Sign in to Windows, open the OSMATES drive and run Install OSMates." : {
+
+    },
+    "Sign in to macOS, open My Shared Files and run OSMates Agent.pkg." : {
+
+    },
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
+
+    },
+    "Since %@" : {
 
     },
     "Size" : {
@@ -1309,10 +1618,16 @@
     "Snapshots" : {
 
     },
+    "Some details may be out of date" : {
+
+    },
     "Sound" : {
 
     },
     "Start" : {
+
+    },
+    "Start From Disk" : {
 
     },
     "Start From Disk…" : {
@@ -1322,6 +1637,12 @@
 
     },
     "Start at Login" : {
+
+    },
+    "Start it first." : {
+
+    },
+    "Start it to reach it with ssh." : {
 
     },
     "Start once with the firmware’s display, without Windows’ display driver" : {
@@ -1336,10 +1657,19 @@
     "Start with a lowercase letter, then use lowercase letters, digits, - and _." : {
 
     },
+    "Start “%@” from its disk?" : {
+
+    },
+    "Started %@" : {
+
+    },
     "Starting" : {
 
     },
     "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
+
+    },
+    "Starts when it’s ready, while OSMates is open." : {
 
     },
     "State" : {
@@ -1348,10 +1678,28 @@
     "Status" : {
 
     },
+    "Stays Behind" : {
+
+    },
+    "Stop Creating" : {
+
+    },
     "Stop Creating…" : {
 
     },
+    "Stop compacting; the disk stays as it was" : {
+
+    },
     "Stop creating the machine" : {
+
+    },
+    "Stop installing Windows on “%@”?" : {
+
+    },
+    "Stop installing macOS on “%@”?" : {
+
+    },
+    "Stop setting up “%@”?" : {
 
     },
     "Stop the machine’s processors until you resume it" : {
@@ -1373,6 +1721,9 @@
 
     },
     "Suspended" : {
+
+    },
+    "System" : {
 
     },
     "System UUID" : {
@@ -1497,6 +1848,9 @@
     "The image's disk is %@, so the machine's disk takes that size." : {
 
     },
+    "The installation stopped, as when the Mac restarts. Resume starts it over." : {
+
+    },
     "The machine changes to %@ once its OSMates agent answers." : {
 
     },
@@ -1521,10 +1875,16 @@
     "The machine hears the Mac’s microphone when it records" : {
 
     },
+    "The machine is deleted." : {
+
+    },
     "The machine is off, so only its disks are saved." : {
 
     },
     "The machine is paused and can’t write what it holds, so its disks are saved as after a power cut." : {
+
+    },
+    "The machine lacked %@, so its set-up left them." : {
 
     },
     "The machine sent from an address that is not its own" : {
@@ -1537,6 +1897,12 @@
 
     },
     "The machine writes what it holds to its disks first, and reverting to it starts it again." : {
+
+    },
+    "The machine’s disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots view says what deleting one frees." : {
+
+    },
+    "The machine’s memory and what OSMates needs beside it, as Activity Monitor counts them." : {
 
     },
     "The machine’s network access is blocked" : {
@@ -1562,6 +1928,9 @@
       }
     },
     "The passwords differ." : {
+
+    },
+    "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
     "The setting did not change." : {
@@ -1614,6 +1983,9 @@
 
     },
     "This Mac is reached only through rules for it" : {
+
+    },
+    "This Mac lacks the layout, so OSMates pastes text there." : {
 
     },
     "This Mac's Keyboards (%@)" : {
@@ -1700,6 +2072,9 @@
     "Time Zone" : {
 
     },
+    "Total on This Mac" : {
+
+    },
     "Traffic Not Shown" : {
 
     },
@@ -1707,6 +2082,9 @@
 
     },
     "Try Again at Next Start" : {
+
+    },
+    "Turn On…" : {
 
     },
     "Turn the machine off at once, as a power cut does" : {
@@ -1752,6 +2130,12 @@
     "Unreadable" : {
 
     },
+    "Updating to %@" : {
+
+    },
+    "Usage" : {
+
+    },
     "Use 1 to 32 letters, digits, dots, underscores and hyphens, not starting with a hyphen." : {
 
     },
@@ -1788,6 +2172,9 @@
     "Use user-data that is UTF-8 text." : {
 
     },
+    "User" : {
+
+    },
     "User Name" : {
 
     },
@@ -1803,6 +2190,9 @@
     "Using the microphone" : {
 
     },
+    "VS Code reaches the machine by name: turn on ssh by name first." : {
+
+    },
     "Verify" : {
 
     },
@@ -1813,6 +2203,9 @@
 
     },
     "View" : {
+
+    },
+    "Virtualization.framework holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
 
     },
     "Wait to Start" : {
@@ -1839,6 +2232,9 @@
     "What Stays Behind" : {
 
     },
+    "What it made so far is deleted. You can’t undo this." : {
+
+    },
     "What the machine reaches for shows here as it happens." : {
 
     },
@@ -1846,6 +2242,9 @@
 
     },
     "Windows 11 Pro installs, and its first sign-in upgrades it to %@ with Microsoft's setup key, which activates nothing. Enter a product key for it in Settings > System > Activation once Windows runs." : {
+
+    },
+    "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft’s setup key." : {
 
     },
     "Windows grows C: to fill the disk at its next start." : {
@@ -1875,6 +2274,9 @@
     "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
 
     },
+    "Windows needs OpenSSH Server, which OSMates does not install." : {
+
+    },
     "Windows sees a new PC and may ask to be activated again." : {
 
     },
@@ -1890,6 +2292,9 @@
     "You have control. “%@” is paused." : {
 
     },
+    "You took control at %@." : {
+
+    },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
 
     },
@@ -1898,6 +2303,12 @@
     },
     "image" : {
       "comment" : "A clipboard part inside a list"
+    },
+    "keyboard %@" : {
+
+    },
+    "login window language %@" : {
+
     },
     "macOS" : {
 
@@ -1926,10 +2337,22 @@
     "macOS has no such time zone." : {
 
     },
+    "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and before macOS 27 the guest agent from My Shared Files." : {
+
+    },
+    "ssh, scp and editors then reach it as %@." : {
+
+    },
     "text" : {
       "comment" : "A clipboard part inside a list"
     },
+    "the agent" : {
+
+    },
     "this Mac" : {
+
+    },
+    "time zone %@" : {
 
     },
     "“%@” Is Stopped" : {
@@ -1962,6 +2385,16 @@
     },
     "“%@” opens once you go back or close this form." : {
 
+    },
+    "“%@”, snapshot “%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@”, snapshot “%2$@”"
+          }
+        }
+      }
     },
     "⌘Space and Mission Control stay with the Mac. I/O > Keyboard Shortcuts > Allow System Shortcuts…" : {
 

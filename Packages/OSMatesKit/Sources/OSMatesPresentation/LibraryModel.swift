@@ -54,15 +54,12 @@ public final class LibraryModel {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
         // Stop, then start: what applies an allowlist chosen while the machine ran (ADR-0086).
         case restart
-        // A disk written into a file of the person's (ADR-0147 point 8).
-        case export
         // The person's pause and its resume, and a suspend (ADR-0111).
         case pause, resumeMachine, suspend
         // Pausing, resuming or ending an agent's session, and undoing it (ADR-0077).
         case controlAgent, undoAgentSession
-        // Reaching a machine with ssh, adding the include to ~/.ssh/config, and a host key that changed, which the
-        // person may accept (ADR-0056).
-        case ssh, sshSetup, renewHostKey
+        // Reaching a machine with ssh, and a host key that changed, which the person may accept (ADR-0056).
+        case ssh, renewHostKey
         // Inserting, changing or ejecting a disc (ADR-0152).
         case disc
     }
@@ -105,14 +102,6 @@ public final class LibraryModel {
 
     public enum SSHApp: Hashable, Sendable {
         case terminal, vsCode
-    }
-
-    // The include sheet, before VS Code, whose Remote-SSH reads ~/.ssh/config, or from Set Up…; it opens `app` on
-    // `machine` once the include is in.
-    public struct SSHSetupRequest: Identifiable, Hashable, Sendable {
-        public let id = UUID()
-        public var machine: VirtualMachineID?
-        public var app: SSHApp?
     }
 
     // A worker whose window to bring forward.
@@ -158,6 +147,7 @@ public final class LibraryModel {
                 }
             }
             selectedInfo = nil
+            selectedInfoIsStale = false
             selectedSSHAddress = nil
             droppedFileRefusals = [:]
             refreshSelectedInfo()
@@ -170,6 +160,8 @@ public final class LibraryModel {
     // thumbnails, since no event says that the guest got an address. The poll keeps the space the others counted
     // (ADR-0124).
     public private(set) var selectedInfo: MachineInfo?
+    // osmatesd did not answer the last time it was asked, so what shows of the selected machine may be out of date.
+    public private(set) var selectedInfoIsStale = false
     // While the library's scene is active, thumbnails of running machines are asked for. The scene stays active while
     // another app is in use.
     public var isActive = false
@@ -191,7 +183,6 @@ public final class LibraryModel {
     public private(set) var sshSettingsFailure: (any Error)?
     // Why osmatesd did not change the backup setting, for Settings (ADR-0124).
     public private(set) var backupsFailure: (any Error)?
-    public var sshSetupRequest: SSHSetupRequest?
     // The machine a terminal or VS Code is being opened for, while osmatesd sets ssh up.
     public private(set) var pendingSSH: VirtualMachineID?
     // The address ssh dials first for the selected machine, from its guest's and the Mac's networks.
@@ -236,8 +227,6 @@ public final class LibraryModel {
     private var compactions: [VirtualMachineID: LibraryEntry.Compaction] = [:]
     private var followedCompactions: Set<JobID> = []
     private var compactionsStartedHere: Set<JobID> = []
-    // Exports started here, with their progress, while their jobs run.
-    private var exports: [VirtualMachineID: LibraryEntry.Export] = [:]
     // The machines whose disc changes from here now, and the check of a chosen file before it is sent (ADR-0152).
     public private(set) var discChanges: Set<VirtualMachineID> = []
     @ObservationIgnored private var listingsAsked = 0
@@ -454,7 +443,6 @@ public final class LibraryModel {
                 followCompaction(listed.job, of: item.id)
             }
             item.compaction = compactions[item.id]
-            item.export = exports[item.id]
             item.network = guestNetworks[item.id]
             item.microphone = microphones[item.id]
             return item
@@ -600,6 +588,7 @@ public final class LibraryModel {
             let answer = try? await service.info(of: item.id.description, includingSpace: includingSpace)
             guard !Task.isCancelled else { return }
             infoRequestCountsSpace = false
+            selectedInfoIsStale = answer == nil
             guard var info = answer else { return }
             if !includingSpace, selectedInfo?.status.id == info.status.id {
                 info.space = selectedInfo?.space
@@ -610,6 +599,11 @@ public final class LibraryModel {
                 SSHRoute.candidates($0.addresses, subnets: networks.subnets, macAddresses: networks.addresses).first
             }
         }
+    }
+
+    // The Overview's Try Again, after osmatesd did not answer.
+    public func refreshInfo() {
+        refreshSelectedInfo()
     }
 
     // A live screen's every time; a stopped machine's once, from its bundle.
@@ -1019,17 +1013,28 @@ public final class LibraryModel {
         }
     }
 
-    // Whoever started it: osmates vm compact, or this app before it was opened again.
+    // Whoever started it: osmates vm compact, or this app before it was opened again. While osmatesd does not answer,
+    // the progress stays and the job is asked again for the result osmatesd keeps, which the listing does not carry; a
+    // job osmatesd no longer knows ended with an osmatesd that restarted (A-D08).
     private func followCompaction(_ job: JobID, of id: VirtualMachineID) {
         followedCompactions.insert(job)
-        setCompaction(LibraryEntry.Compaction(job: job), of: id)
+        if compactions[id]?.job != job {
+            setCompaction(LibraryEntry.Compaction(job: job), of: id)
+        }
         Task {
             var status: JobStatus?
             while status?.state.isFinal != true {
-                guard let current = try? await jobs.job(job, waiting: timing.creationPoll) else { break }
-                status = current
-                if let fraction = current.progress?.fraction, !current.state.isFinal {
-                    setCompaction(LibraryEntry.Compaction(job: job, fraction: fraction), of: id)
+                do {
+                    let current = try await jobs.job(job, waiting: timing.creationPoll)
+                    status = current
+                    if let fraction = current.progress?.fraction, !current.state.isFinal {
+                        setCompaction(LibraryEntry.Compaction(job: job, fraction: fraction), of: id)
+                    }
+                } catch ServiceError.noSuchJob {
+                    status = nil
+                    break
+                } catch {
+                    try? await Task.sleep(for: timing.retry)
                 }
             }
             if compactions[id]?.job == job {
@@ -1050,66 +1055,6 @@ public final class LibraryModel {
         compactions[id] = compaction
         if let index = items.firstIndex(where: { $0.id == id }) {
             items[index].compaction = compaction
-        }
-    }
-
-    // MARK: - Exports (ADR-0147 point 8)
-
-    // Into a file the app opened from the save panel, which osmatesd checks and empties. Returns whether the file holds
-    // the disk: when it does not, the export failed, was cancelled or ended with osmatesd, and the app deletes a file
-    // it made, as the command line does.
-    @discardableResult
-    public func exportDisk(_ item: LibraryEntry, as format: DiskExportFormat, disk: Int, into file: HandedFile) async
-        -> Bool
-    {
-        let request = DiskExportRequest(machine: item.name, disk: disk, format: format)
-        let job: JobStatus
-        do {
-            job = try await jobs.startJob(.exportDisk(request), media: HandedSource(file))
-        } catch {
-            try? file.handle.close()
-            fail(.export, item, error)
-            return false
-        }
-        // osmatesd holds its own descriptor now.
-        try? file.handle.close()
-        setExport(LibraryEntry.Export(job: job.id), of: item.id)
-        defer { setExport(nil, of: item.id) }
-        var status = job
-        while !status.state.isFinal {
-            do {
-                status = try await jobs.job(job.id, waiting: timing.creationPoll)
-            } catch {
-                // osmatesd ended, or no longer knows the job after a restart, which loses it.
-                fail(.export, item, error)
-                return false
-            }
-            if let progress = status.progress, !status.state.isFinal {
-                setExport(
-                    LibraryEntry.Export(
-                        job: job.id, fraction: progress.fraction ?? 0, message: progress.message.description),
-                    of: item.id)
-            }
-        }
-        if status.state == .failed, let failure = status.failure {
-            report(.export, machine: item.name, error: failure)
-        }
-        return status.state == .succeeded
-    }
-
-    public func cancelExport(_ item: LibraryEntry) async {
-        guard let export = exports[item.id] else { return }
-        do {
-            try await jobs.cancelJob(export.job)
-        } catch {
-            fail(.export, item, error)
-        }
-    }
-
-    private func setExport(_ export: LibraryEntry.Export?, of id: VirtualMachineID) {
-        exports[id] = export
-        if let index = items.firstIndex(where: { $0.id == id }) {
-            items[index].export = export
         }
     }
 
@@ -1280,7 +1225,6 @@ public final class LibraryModel {
 
     public var isSSHConfigured: Bool { [.installed, .installedByHand].contains(sshIncludeStatus) }
     public var sshMakesConfigFile: Bool { sshIncludeStatus == .noFile }
-    public var sshIncludeLines: String { sshMakesConfigFile ? ssh.createdLines : ssh.includeLines }
     public var sshBackup: String { ssh.backup }
 
     // The include may change outside OSMates, and so may the person's ssh configuration, which osmatesd reads again
@@ -1324,39 +1268,13 @@ public final class LibraryModel {
         selectedInfo?.status.id == item.id ? selectedSSHAddress : nil
     }
 
-    // osmatesd authorizes the key and checks the host key first, so problems show before the app opens.
+    // osmatesd authorizes the key and checks the host key first, so problems show before the app opens. VS Code's
+    // Remote-SSH reads ~/.ssh/config, so it reaches a machine only with ssh by name, which Settings turns on.
     public func openSSH(_ item: LibraryEntry, in app: SSHApp) async {
         guard item.canOpenSSH, pendingSSH == nil else { return }
         refreshSSHSetup()
-        if app == .vsCode, !isSSHConfigured {
-            sshSetupRequest = SSHSetupRequest(machine: item.id, app: .vsCode)
-            return
-        }
+        if app == .vsCode, !isSSHConfigured { return }
         await connect(item, in: app, renewingHostKey: false)
-    }
-
-    public func requestSSHSetup() {
-        refreshSSHSetup()
-        sshSetupRequest = SSHSetupRequest()
-    }
-
-    public func confirmSSHSetup() async {
-        guard let request = sshSetupRequest else { return }
-        sshSetupRequest = nil
-        let machine = request.machine.flatMap { self.item($0) }
-        do {
-            try ssh.install()
-        } catch {
-            report(.sshSetup, machine: machine?.name, error: error)
-        }
-        await refreshSSH()
-        if isSSHConfigured, let machine, let app = request.app {
-            await connect(machine, in: app, renewingHostKey: false)
-        }
-    }
-
-    public func cancelSSHSetup() {
-        sshSetupRequest = nil
     }
 
     private func connect(_ item: LibraryEntry, in app: SSHApp, renewingHostKey: Bool) async {

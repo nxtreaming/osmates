@@ -15,7 +15,7 @@ struct LibraryDestination: View {
         case .machine(let entry, let view):
             MachineDetail(entry: entry, view: view)
         case .creation(let entry):
-            CreationDetailView(item: entry)
+            LibraryCreationDetail(item: entry)
         case .destination(.permissions):
             PermissionsView()
                 .onChange(of: navigation.requests[.permissions], initial: true) {
@@ -57,7 +57,7 @@ struct MachineDetail: View {
     var body: some View {
         switch view {
         case .overview:
-            MachineOverview(item: entry)
+            LibraryMachineOverview(entry: entry)
                 .focusedValue(\.libraryFocusArea, .overview)
         case .snapshots:
             MachineSnapshots(machine: entry.id)

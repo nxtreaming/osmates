@@ -346,6 +346,8 @@ final class CreatorUITests: UITestCase {
         CreatorUITestSupport.create(machine, in: app, timeout: 10)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: machine) != nil })
         app.row(machine).click()
+        // An import's lines are in the Info inspector, which an earlier run may have left hidden.
+        _ = MachineOverviewUITestSupport.inspectorSystem(in: app)
         XCTAssertTrue(app.descendants(matching: .any)["library.imported"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["library.staysBehind"].exists)
     }
@@ -387,6 +389,7 @@ final class CreatorUITests: UITestCase {
         CreatorUITestSupport.create(machine, in: app, timeout: 10)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: machine) != nil })
         app.row(machine).click()
+        _ = MachineOverviewUITestSupport.inspectorSystem(in: app)
         let imported = app.descendants(matching: .any)["library.imported"]
         XCTAssertTrue(imported.waitForExistence(timeout: 10))
         XCTAssertTrue(UITestSupport.text(of: imported).hasSuffix("it keeps its MAC address."))

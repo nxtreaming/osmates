@@ -1,7 +1,0 @@
-# UI overhaul part 5: Machine Overview, creation detail, Info inspector.
-# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
-# when it lands.
-OSMates/Library/CreationDetailView.swift red
-OSMates/Library/SSHSection.swift corner-radius
-OSMates/Library/SSHSection.swift fixed-width
-OSMates/Library/SSHSection.swift rounded-rectangle

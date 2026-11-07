@@ -40,6 +40,7 @@ struct LibraryView: View {
     var body: some View {
         LibraryShell(
             selection: Bindable(navigation).selection, machineView: Bindable(navigation).machineView,
+            isInspectorShown: Bindable(navigation).isInspectorShown,
             sections: LibrarySections(
                 entries: model.visibleItems,
                 waitingQuestions: MenuBarContent.questions(of: approvals, remoteMacs).count,
@@ -72,9 +73,6 @@ struct LibraryView: View {
         .accessibilityDropPoint(.center, description: Text("Create a machine from this file"))
         .sheet(isPresented: $showsCreator, onDismiss: creatorDismissed) {
             MachineCreatorSheet()
-        }
-        .sheet(item: Bindable(model).sshSetupRequest) { _ in
-            SSHIncludeSheet()
         }
         .sheet(isPresented: $connectingToMac) {
             ConnectToMacSheet()
@@ -288,7 +286,7 @@ struct LibraryView: View {
     }
 
     private var othersBlockTheCreator: Bool {
-        model.sshSetupRequest != nil || diagnostics != nil || update.isSheetShown || update.showsPending
+        diagnostics != nil || update.isSheetShown || update.showsPending
             || approvals.current != nil || remoteMacs.current != nil
     }
 
@@ -394,9 +392,7 @@ struct LibraryView: View {
         case .resume: String(localized: "The creation of \(name) could not resume")
         case .create: String(localized: "\(name) could not be created")
         case .compact: String(localized: "The disk of \(name) could not be compacted")
-        case .export: String(localized: "The disk of \(name) could not be exported")
         case .ssh: String(localized: "\(name) could not be reached with ssh")
-        case .sshSetup: String(localized: "The Include could not be added to ~/.ssh/config")
         case .renewHostKey: String(localized: "The host key of \(name) changed")
         case .controlAgent: String(localized: "The agent on \(name) could not be changed")
         case .undoAgentSession: String(localized: "The agent's session on \(name) could not be undone")

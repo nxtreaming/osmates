@@ -67,10 +67,11 @@ struct LibraryPerformer {
     let requests: WindowRequests
     let openWindow: OpenWindowAction
 
-    // The engine allows them; the app also needs VS Code for one and the file the creation lost for the other.
+    // The engine allows them; the app also needs VS Code and ssh by name, whose Include VS Code reads, for one, and
+    // the file the creation lost for the other.
     static func offers(_ action: MachineAction, _ entry: LibraryEntry, in model: LibraryModel) -> Bool {
         switch action {
-        case .openVSCode: model.hasVSCode
+        case .openVSCode: model.hasVSCode && model.isSSHConfigured
         case .resumeCreation: !entry.needsInstallationFile
         default: true
         }

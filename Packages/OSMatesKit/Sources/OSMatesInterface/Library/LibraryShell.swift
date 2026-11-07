@@ -7,6 +7,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
     @Environment(\.libraryHandlers) private var handlers
     @Binding private var selection: SidebarItem?
     @Binding private var machineView: LibraryNavigation.MachineView
+    @Binding private var isInspectorShown: Bool
     @Binding private var search: String
     @FocusState private var searchFocused: Bool
     private let sections: LibrarySections
@@ -18,13 +19,15 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
 
     public init(
         selection: Binding<SidebarItem?>, machineView: Binding<LibraryNavigation.MachineView>,
-        sections: LibrarySections, detail: LibraryDetail, search: Binding<String>, unavailable: LibraryUnavailable,
+        isInspectorShown: Binding<Bool> = .constant(true), sections: LibrarySections, detail: LibraryDetail,
+        search: Binding<String>, unavailable: LibraryUnavailable,
         @ViewBuilder destination: @escaping (LibraryDetail) -> Destination,
         @ViewBuilder updatePending: @escaping () -> UpdatePending,
         @ViewBuilder serviceActions: @escaping () -> ServiceActions
     ) {
         _selection = selection
         _machineView = machineView
+        _isInspectorShown = isInspectorShown
         self.sections = sections
         self.detail = detail
         _search = search
@@ -105,6 +108,29 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
             }
             .visibilityPriority(.low)
             LibraryToolbarActions(entry: entry)
+        }
+        if hasInspector {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isInspectorShown.toggle()
+                } label: {
+                    Label(String(localized: "Inspector", bundle: .module), systemImage: "info.circle")
+                }
+                .help(
+                    isInspectorShown
+                        ? String(localized: "Hide the inspector", bundle: .module)
+                        : String(localized: "Show the inspector", bundle: .module)
+                )
+                .accessibilityIdentifier("toolbar.inspector")
+            }
+        }
+    }
+
+    // The destinations that have an inspector, which ⌃⌘I and the toolbar's button show and hide (probe P2).
+    private var hasInspector: Bool {
+        switch detail {
+        case .machine(_, .overview), .destination(.permissions), .destination(.activity): true
+        default: false
         }
     }
 

@@ -51,7 +51,8 @@ final class LibraryCommandsUITests: UITestCase {
         XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForExistence(timeout: 10))
         app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(app.descendants(matching: .any)["snapshots.list"].waitForNonExistence(timeout: 10))
-        XCTAssertTrue(app.links["library.startAtLogin"].waitForExistence(timeout: 10), "Overview")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["overview.status"].firstMatch.waitForExistence(timeout: 10), "Overview")
 
         XCTAssertTrue(menuItem("View", "Overview").isEnabled)
         XCTAssertTrue(app.menuBars.menuBarItems["View"].menuItems["Snapshots"].isEnabled)

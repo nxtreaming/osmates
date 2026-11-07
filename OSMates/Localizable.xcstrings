@@ -1,26 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ (%@ on this Mac)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ (%2$@ on this Mac)"
-          }
-        }
-      }
-    },
-    "%@ (%@)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ (%2$@)"
-          }
-        }
-      }
-    },
     "%@ (deleted)" : {
 
     },
@@ -128,16 +108,6 @@
     },
     "%@ has no entry for OSMates." : {
 
-    },
-    "%@ has used this machine since %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ has used this machine since %2$@."
-          }
-        }
-      }
     },
     "%@ in OSMates %@" : {
       "localizations" : {
@@ -368,9 +338,6 @@
     "A paired Mac" : {
 
     },
-    "A person allows OSMates Agent in the machine's %@. Clones of the machine keep it." : {
-
-    },
     "A program in the machine" : {
 
     },
@@ -381,12 +348,6 @@
 
     },
     "Accept the rules in the OSMates Discord server to get beta updates." : {
-
-    },
-    "Accessibility" : {
-
-    },
-    "Account" : {
 
     },
     "Acknowledgments" : {
@@ -423,9 +384,6 @@
 
     },
     "Adding…" : {
-
-    },
-    "Address" : {
 
     },
     "Addresses" : {
@@ -546,9 +504,6 @@
 
     },
     "Allow on Another Machine…" : {
-
-    },
-    "Allowed" : {
 
     },
     "Allowed Destinations Only" : {
@@ -679,12 +634,6 @@
     "Built into the guest agent for macOS" : {
 
     },
-    "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
-
-    },
-    "CPUs" : {
-
-    },
     "Can't check your beta access right now." : {
 
     },
@@ -768,13 +717,10 @@
     "Choose Program…" : {
 
     },
-    "Choose an ISO or CDR image for the DVD drive of %@." : {
+    "Choose an ISO or CDR image for the DVD drive of “%@”." : {
 
     },
     "Choose an ISO or IPSW file, a disk image, or another app’s machine." : {
-
-    },
-    "Choose the File and Resume…" : {
 
     },
     "Choose the Mac to pair with. It needs Pair a Mac… open in Settings > Remote." : {
@@ -805,9 +751,6 @@
     "Clipboard" : {
 
     },
-    "Cloned From" : {
-
-    },
     "Cloned it from %@: may %@, what it may do there" : {
       "localizations" : {
         "en" : {
@@ -827,22 +770,7 @@
     "Collect diagnostics to attach to an issue" : {
 
     },
-    "Command" : {
-
-    },
     "Command Line" : {
-
-    },
-    "Compact" : {
-
-    },
-    "Compact Disk…" : {
-
-    },
-    "Compact the disk of “%@”?" : {
-
-    },
-    "Compacting" : {
 
     },
     "Connect" : {
@@ -929,12 +857,6 @@
     "Copy it now: OSMates keeps only a hash of it and can't show it again." : {
 
     },
-    "Copy the command, to paste it into a terminal" : {
-
-    },
-    "Copy the command, to type it in the guest" : {
-
-    },
     "Copying the installation file, %@" : {
 
     },
@@ -1009,9 +931,6 @@
         }
       }
     },
-    "Disc" : {
-
-    },
     "Disconnect" : {
 
     },
@@ -1032,21 +951,6 @@
 
     },
     "Disk" : {
-
-    },
-    "Disk %lld" : {
-
-    },
-    "Disk 1" : {
-
-    },
-    "Disk:" : {
-
-    },
-    "Disks" : {
-
-    },
-    "Display" : {
 
     },
     "Done" : {
@@ -1083,25 +987,13 @@
         }
       }
     },
-    "Drive 1" : {
-
-    },
     "Duration" : {
 
     },
     "Edit What the Agent May Do" : {
 
     },
-    "Edition" : {
-
-    },
     "Edit…" : {
-
-    },
-    "Eject" : {
-
-    },
-    "End Agent Session" : {
 
     },
     "Ended" : {
@@ -1125,19 +1017,10 @@
     "Expires" : {
 
     },
-    "Export" : {
-
-    },
-    "Export Disk" : {
-
-    },
     "Exported %@" : {
 
     },
     "Exported %@ with problems" : {
-
-    },
-    "Exporting" : {
 
     },
     "Export…" : {
@@ -1182,15 +1065,6 @@
     "For This Session" : {
 
     },
-    "Force %@ to stop?" : {
-
-    },
-    "Force Stop" : {
-
-    },
-    "Format:" : {
-
-    },
     "Forward this Mac's ports to it, and change its network" : {
 
     },
@@ -1198,9 +1072,6 @@
 
     },
     "Forwarded Ports" : {
-
-    },
-    "Fragmented: snapshots and clones pause it longer" : {
 
     },
     "Frees about %@" : {
@@ -1233,16 +1104,7 @@
     "Goes on after the update" : {
 
     },
-    "Guest" : {
-
-    },
-    "Guest Agent" : {
-
-    },
     "Guest Agents" : {
-
-    },
-    "Guest CPU" : {
 
     },
     "Guest logs" : {
@@ -1252,9 +1114,6 @@
 
     },
     "Hide personal details" : {
-
-    },
-    "Host Name" : {
 
     },
     "Host-Only Network" : {
@@ -1288,12 +1147,6 @@
         }
       }
     },
-    "Image" : {
-
-    },
-    "In Use" : {
-
-    },
     "In the notice" : {
 
     },
@@ -1310,12 +1163,6 @@
 
     },
     "Insert" : {
-
-    },
-    "Insert…" : {
-
-    },
-    "Installation File" : {
 
     },
     "Installing Windows" : {
@@ -1342,16 +1189,7 @@
     "It asks to install a machine from %@. The machine gets what the file holds." : {
 
     },
-    "It is being created." : {
-
-    },
-    "It is starting." : {
-
-    },
     "It is still recording." : {
-
-    },
-    "It is stopping." : {
 
     },
     "It is this Mac's name, or localhost." : {
@@ -1361,12 +1199,6 @@
 
     },
     "It may do nothing on any machine until you allow it again. A session that runs asks first." : {
-
-    },
-    "It needs %@ free while it works and takes several minutes." : {
-
-    },
-    "It passed its budget. Shut it down and start it again to give the memory back." : {
 
     },
     "It reached a day or 10,000 calls, and the next recording went on." : {
@@ -1384,31 +1216,7 @@
     "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
-    "It takes several minutes." : {
-
-    },
     "Its clients' sessions end now, with their hold on machines. A client needs a new token to connect again." : {
-
-    },
-    "Its disc is changing." : {
-
-    },
-    "Its disk and its %lld snapshots are deleted. You can’t undo this." : {
-
-    },
-    "Its disk and its saved password are deleted. You can’t undo this." : {
-
-    },
-    "Its disk and its snapshot are deleted. You can’t undo this." : {
-
-    },
-    "Its disk is deleted. You can’t undo this." : {
-
-    },
-    "Its disk, its %lld snapshots and its saved password are deleted. You can’t undo this." : {
-
-    },
-    "Its disk, its snapshot and its saved password are deleted. You can’t undo this." : {
 
     },
     "Its image is about %@ and unpacks to about %@. OSMates downloads it when you create the machine, and starts the machine once it's ready." : {
@@ -1427,12 +1235,6 @@
     "Its key is %@; the other Mac shows this Mac's beside the code." : {
 
     },
-    "Its saved memory holds the drive: start it, or discard its memory." : {
-
-    },
-    "Its saved memory is discarded, with what was open in it. You can’t undo this." : {
-
-    },
     "Its session on “%@” was ended. It can use “%@” as before once you allow it." : {
       "localizations" : {
         "en" : {
@@ -1444,9 +1246,6 @@
       }
     },
     "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
-
-    },
-    "Its snapshots and clones keep the old blocks, so the Mac may use up to %@ more until they are deleted." : {
 
     },
     "JSON-RPC ID" : {
@@ -1467,22 +1266,7 @@
     "Kept" : {
 
     },
-    "Keyboard" : {
-
-    },
-    "Keyboards" : {
-
-    },
     "Known Issues" : {
-
-    },
-    "Language" : {
-
-    },
-    "Language & Region" : {
-
-    },
-    "Languages" : {
 
     },
     "Last 30 Days" : {
@@ -1506,9 +1290,6 @@
     "Later" : {
 
     },
-    "Let ssh Reach Your Machines by Name?" : {
-
-    },
     "Let your other Macs connect" : {
 
     },
@@ -1516,9 +1297,6 @@
 
     },
     "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file." : {
-
-    },
-    "Lets ssh, scp and editors reach the machine as %@." : {
 
     },
     "Library" : {
@@ -1576,9 +1354,6 @@
     "MCP over HTTP couldn't change." : {
 
     },
-    "Mac CPU" : {
-
-    },
     "Mac to machine" : {
 
     },
@@ -1627,9 +1402,6 @@
     "Makes %@." : {
 
     },
-    "Memory" : {
-
-    },
     "Memory (%@) and disk" : {
 
     },
@@ -1661,12 +1433,6 @@
 
     },
     "Network Access" : {
-
-    },
-    "Network Blocked" : {
-
-    },
-    "Network Off Until Restart" : {
 
     },
     "Never" : {
@@ -1709,9 +1475,6 @@
 
     },
     "No Machines Running" : {
-
-    },
-    "No Network" : {
 
     },
     "No Notice" : {
@@ -1765,9 +1528,6 @@
     "None yet" : {
 
     },
-    "Not Allowed" : {
-
-    },
     "Not Connected" : {
 
     },
@@ -1775,9 +1535,6 @@
 
     },
     "Not Now" : {
-
-    },
-    "Not connected" : {
 
     },
     "Not identified" : {
@@ -1888,12 +1645,6 @@
     "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
 
     },
-    "OSMates pastes text while the machine types through an input method." : {
-
-    },
-    "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
-
-    },
     "OSMates runs from a disk image or a read-only volume, so it does not finish the update. Move OSMates to the Applications folder and open it from there." : {
 
     },
@@ -1924,9 +1675,6 @@
     "OSMates was updated. Choose what happens to what still runs." : {
 
     },
-    "OSMates' Process" : {
-
-    },
     "OSMatesWorker may ask for access to a folder you add." : {
 
     },
@@ -1937,9 +1685,6 @@
 
     },
     "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
-
-    },
-    "On" : {
 
     },
     "On This Mac" : {
@@ -1966,9 +1711,6 @@
     "Once running" : {
 
     },
-    "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
-
-    },
     "Only the output’s start is shown." : {
 
     },
@@ -1978,16 +1720,10 @@
     "Open" : {
 
     },
-    "Open Download Page" : {
-
-    },
     "Open Login Items Settings" : {
 
     },
     "Open in Terminal" : {
-
-    },
-    "Open in VS Code" : {
 
     },
     "Operation" : {
@@ -2000,9 +1736,6 @@
 
     },
     "Organization" : {
-
-    },
-    "Origin" : {
 
     },
     "Other Machine…" : {
@@ -2048,12 +1781,6 @@
 
     },
     "Ports" : {
-
-    },
-    "Power" : {
-
-    },
-    "Power the machine's process draws on the Mac." : {
 
     },
     "Preparing" : {
@@ -2102,9 +1829,6 @@
 
     },
     "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
-
-    },
-    "RAW" : {
 
     },
     "Range" : {
@@ -2165,9 +1889,6 @@
 
     },
     "Refused" : {
-
-    },
-    "Region" : {
 
     },
     "Register" : {
@@ -2237,9 +1958,6 @@
         }
       }
     },
-    "Resources" : {
-
-    },
     "Restart" : {
 
     },
@@ -2259,12 +1977,6 @@
 
     },
     "Resume Agent" : {
-
-    },
-    "Resume it to change its disc." : {
-
-    },
-    "Resume the machine to reach it with ssh." : {
 
     },
     "Retention removed a file" : {
@@ -2351,9 +2063,6 @@
     "Save" : {
 
     },
-    "Saved" : {
-
-    },
     "Saved %@, %@" : {
       "localizations" : {
         "en" : {
@@ -2363,9 +2072,6 @@
           }
         }
       }
-    },
-    "Saved Memory" : {
-
     },
     "Saved before OSMates %@ first started it" : {
 
@@ -2395,9 +2101,6 @@
 
     },
     "Screen" : {
-
-    },
-    "Screen of %@" : {
 
     },
     "Screen of step %lld, %lld by %lld pixels" : {
@@ -2459,13 +2162,7 @@
     "Session started" : {
 
     },
-    "Set Up…" : {
-
-    },
     "Settings Can’t Be Read" : {
-
-    },
-    "Share of the guest's CPU time it did not spend waiting, over the last 5 seconds." : {
 
     },
     "Share the Clipboard" : {
@@ -2487,9 +2184,6 @@
 
     },
     "Show %@" : {
-
-    },
-    "Show Activity" : {
 
     },
     "Show Another Machine’s Records" : {
@@ -2585,28 +2279,10 @@
     "Start" : {
 
     },
-    "Start From Disk" : {
-
-    },
-    "Start at Login" : {
-
-    },
-    "Start the machine to reach it with ssh." : {
-
-    },
-    "Start “%@” from its disk?" : {
-
-    },
     "Start, stop, clone and delete it, and grow its disk" : {
 
     },
     "Started" : {
-
-    },
-    "Started %@ ago" : {
-
-    },
-    "Started from a spec file; it is not in the library, and shows while it runs." : {
 
     },
     "Starting" : {
@@ -2618,37 +2294,16 @@
     "Starting the background service…" : {
 
     },
-    "Starts when it's ready, while OSMates is open." : {
-
-    },
-    "State" : {
-
-    },
     "State changed" : {
 
     },
     "Status" : {
 
     },
-    "Stays Behind" : {
-
-    },
     "Step" : {
 
     },
     "Steps" : {
-
-    },
-    "Stop Creating" : {
-
-    },
-    "Stop Installing" : {
-
-    },
-    "Stop installing Windows?" : {
-
-    },
-    "Stop installing macOS?" : {
 
     },
     "Stopping the installation" : {
@@ -2661,9 +2316,6 @@
 
     },
     "Suspending…" : {
-
-    },
-    "System" : {
 
     },
     "TCP and UDP" : {
@@ -2690,9 +2342,6 @@
     "Take and revert snapshots" : {
 
     },
-    "Temporary: deleted when it stops." : {
-
-    },
     "Terms of Service" : {
 
     },
@@ -2700,9 +2349,6 @@
 
     },
     "That isn't the code. %lld tries left." : {
-
-    },
-    "The Include could not be added to ~/.ssh/config" : {
 
     },
     "The Mac couldn't be unpaired." : {
@@ -2753,28 +2399,16 @@
     "The disk of %@ could not be compacted" : {
 
     },
-    "The disk of %@ could not be exported" : {
-
-    },
     "The file is copied to %@ first." : {
 
     },
     "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…." : {
 
     },
-    "The guest agent has never answered: the image may lack cloud-init, or systemd and OpenRC. Run this as root in the guest:" : {
-
-    },
-    "The guest agent is not installed. Run this as root in the guest:" : {
-
-    },
     "The guest has not mounted it: %@" : {
 
     },
     "The guest lacked %@, so its set-up left them." : {
-
-    },
-    "The guest's memory and what OSMates needs beside it, as Activity Monitor counts them." : {
 
     },
     "The host key of %@ changed" : {
@@ -2801,22 +2435,13 @@
     "The login keychain doesn't read this Mac's key. A new key works once every paired Mac pairs again." : {
 
     },
-    "The machine is deleted." : {
-
-    },
     "The machine restarts from the snapshot’s disk." : {
 
     },
     "The machine resumes where it was then." : {
 
     },
-    "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
-
-    },
     "The machine was deleted." : {
-
-    },
-    "The machine’s bundle: its disk, snapshots, saved memory and firmware. Blocks a snapshot shares with the disk count in both; the Snapshots view says what deleting one frees." : {
 
     },
     "The new device key couldn't be made." : {
@@ -2895,9 +2520,6 @@
     "This Mac connects to it at %@" : {
 
     },
-    "This Mac lacks the layout, so OSMates pastes text there." : {
-
-    },
     "This Mac waits until %@." : {
 
     },
@@ -2943,9 +2565,6 @@
     "Time" : {
 
     },
-    "Time Zone" : {
-
-    },
     "To check a copy of the trail kept elsewhere, such as in Time Machine, run `osmates audit verify --against <folder>` in Terminal." : {
 
     },
@@ -2979,16 +2598,10 @@
     "Tools" : {
 
     },
-    "Total on This Mac" : {
-
-    },
     "Tree" : {
 
     },
     "Try Again" : {
-
-    },
-    "Turn off ssh by Name in Settings to remove exactly those lines." : {
 
     },
     "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
@@ -3021,9 +2634,6 @@
           }
         }
       }
-    },
-    "Undo Agent Session…" : {
-
     },
     "Undo Session" : {
 
@@ -3058,9 +2668,6 @@
     "Updates could not start: %@" : {
 
     },
-    "Updating to %@" : {
-
-    },
     "Usage for %@" : {
 
     },
@@ -3074,9 +2681,6 @@
 
     },
     "Used in" : {
-
-    },
-    "User" : {
 
     },
     "Uses machines, and creates, clones, deletes and runs throwaway ones." : {
@@ -3104,9 +2708,6 @@
 
     },
     "Video" : {
-
-    },
-    "Virtualization.framework holds the guest's memory in a process of its own, which Activity Monitor lists by the machine's name." : {
 
     },
     "Wait" : {
@@ -3155,9 +2756,6 @@
     "What happens" : {
 
     },
-    "What it made so far is deleted. You can’t undo this." : {
-
-    },
     "What it may do here lasts for its session; Save keeps it for the time chosen." : {
 
     },
@@ -3185,19 +2783,7 @@
     "Windows" : {
 
     },
-    "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft's setup key." : {
-
-    },
     "Windows Answer Disc" : {
-
-    },
-    "Windows has not finished shutting down. If the machine stops now, Windows may not start normally, and unsaved work in it is lost." : {
-
-    },
-    "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
-
-    },
-    "Windows needs OpenSSH Server, which OSMates does not install." : {
 
     },
     "You" : {
@@ -3220,16 +2806,6 @@
     },
     "You took control" : {
 
-    },
-    "You took control at %@. “%@” is paused." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You took control at %1$@. “%2$@” is paused."
-          }
-        }
-      }
     },
     "You used the machine’s window" : {
 
@@ -3277,9 +2853,6 @@
     "Your ssh configuration has %@." : {
 
     },
-    "Your ssh configuration or this Mac already uses the names %@, so those machines are reached with .osmates after their names." : {
-
-    },
     "Your ssh configuration or this Mac already uses these machines' names." : {
 
     },
@@ -3319,9 +2892,6 @@
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
       "extractionState" : "manual"
     },
-    "macOS needs Remote Login, in System Settings > General > Sharing in the guest, and before macOS 27 the guest agent from /Volumes/My Shared Files." : {
-
-    },
     "no" : {
 
     },
@@ -3347,9 +2917,6 @@
 
     },
     "osmatesd" : {
-
-    },
-    "qcow2" : {
 
     },
     "read and write files" : {
@@ -3380,19 +2947,10 @@
     "ssh by Name" : {
 
     },
-    "ssh, scp, rsync and VS Code read ~/.ssh/config. OSMates adds these two lines at its top, after copying the file to %@:" : {
-
-    },
-    "ssh, scp, rsync and VS Code read ~/.ssh/config. OSMates makes it with these two lines:" : {
-
-    },
     "start, stop, clone and delete" : {
 
     },
     "studio.local, 100.64.0.2 or [fd7a::2]:7331" : {
-
-    },
-    "the agent" : {
 
     },
     "time zone %@" : {
