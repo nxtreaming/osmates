@@ -132,9 +132,10 @@ final class AppLinkUITests: UITestCase {
         _ = UITestSupport.activityTable(of: app, timeout: 30)
         XCTAssertTrue(UITestSupport.sidebarRow("activity", in: app).isSelected)
         let name = try XCTUnwrap(made.last)
-        // A menu button reads its choice as its title.
-        let picker = app.menuButtons["agents.activity.machine"]
-        XCTAssertTrue(picker.title.contains(name) || picker.label.contains(name), "\(picker.title), \(picker.label)")
+        let picker = app.popUpButtons["library.machineFilter"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        let chosen = picker.value as? String ?? ""
+        XCTAssertTrue(chosen.contains(name), chosen)
     }
 
     @MainActor

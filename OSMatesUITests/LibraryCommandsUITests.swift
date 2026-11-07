@@ -124,8 +124,10 @@ final class LibraryCommandsUITests: UITestCase {
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("activity", in: self.app).isSelected })
         _ = UITestSupport.activityTable(of: app, timeout: 30)
-        let picker = app.menuButtons["agents.activity.machine"]
-        XCTAssertTrue(picker.title.contains(name) || picker.label.contains(name), "\(picker.title), \(picker.label)")
+        let picker = app.popUpButtons["library.machineFilter"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        let chosen = picker.value as? String ?? ""
+        XCTAssertTrue(chosen.contains(name), chosen)
 
         select(name)
         menuItem("Machine", "Show Recordings").click()
