@@ -319,7 +319,7 @@ final class OnboardingUITests: UITestCase {
         try Data(#"{"name":"tester","access":"active"}"#.utf8).write(to: beta.appending(path: "me.json"))
         connect.click()
         XCTAssertTrue(element("welcome.beta.disconnect").waitForExistence(timeout: 10))
-        XCTAssertEqual(UITestSupport.text(of: element("welcome.beta.status")), "Beta updates: connected as tester")
+        XCTAssertEqual(UITestSupport.text(of: element("welcome.beta.status")), "Connected as tester")
         XCTAssertTrue(FileManager.default.fileExists(atPath: beta.appending(path: "token").path))
         closeTheWelcome()
     }
