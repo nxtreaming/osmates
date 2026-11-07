@@ -34,6 +34,11 @@ public final class PairingModel {
     @ObservationIgnored private let service: any RemoteDeviceService
     @ObservationIgnored private let connect: RemoteMacLines
     @ObservationIgnored private var hostFollowing: Task<Void, Never>?
+    // A close makes an earlier open's window, statuses and typed codes stale.
+    @ObservationIgnored private var hosting = 0
+    // osmatesd answers each request on its own task and its window has no attempt of its own, so opens, codes and
+    // closes go one at a time: a close sent beside a later open could otherwise end the new window.
+    @ObservationIgnored private let hostCalls = SerialQueue()
     @ObservationIgnored private var channel: (any LineChannel)?
     @ObservationIgnored private var joinReading: Task<Void, Never>?
     // A leave or a later join makes an earlier join's connection and lines stale.
@@ -47,24 +52,35 @@ public final class PairingModel {
     // MARK: - The host
 
     public func openWindow() async {
+        hosting += 1
+        let current = hosting
+        hostFollowing?.cancel()
         host = .opening
         failure = nil
+        await hostCalls.enter()
+        defer { hostCalls.leave() }
+        guard current == hosting else { return }
+        let status: PairingStatus
         do {
-            take(try await service.openPairingWindow())
+            status = try await service.openPairingWindow()
         } catch {
+            guard current == hosting else { return }
             failure = error
             host = nil
             return
         }
-        hostFollowing?.cancel()
-        hostFollowing = Task { [weak self] in await self?.followHost() }
+        // A close or another open came meanwhile: it runs after this one and settles the window.
+        guard current == hosting else { return }
+        take(status)
+        hostFollowing = Task { [weak self] in await self?.followHost(current) }
     }
 
-    private func followHost() async {
+    private func followHost(_ current: Int) async {
         var sequence: UInt64?
         while !Task.isCancelled {
             do {
                 let status = try await service.pairingStatus(after: sequence, waiting: .seconds(25))
+                guard current == hosting else { return }
                 sequence = status.sequence
                 take(status)
                 if case .paired = host { return }
@@ -72,6 +88,7 @@ public final class PairingModel {
             } catch is CancellationError {
                 return
             } catch {
+                guard current == hosting else { return }
                 failure = error
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -93,8 +110,14 @@ public final class PairingModel {
 
     // What the person typed; spaces and a hyphen between the digits are fine.
     public func type(_ code: String) async {
+        let current = hosting
+        await hostCalls.enter()
+        defer { hostCalls.leave() }
+        guard current == hosting else { return }
         do {
-            switch try await service.typePairingCode(code) {
+            let typed = try await service.typePairingCode(code)
+            guard current == hosting else { return }
+            switch typed {
             case .paired(let mac):
                 host = .paired(mac)
             case .wrong(let left):
@@ -105,18 +128,22 @@ public final class PairingModel {
                 host = .ended(end)
             }
         } catch {
+            guard current == hosting else { return }
             failure = error
         }
     }
 
     public func closeWindow() async {
+        hosting += 1
         hostFollowing?.cancel()
         hostFollowing = nil
-        if case .paired = host {
-        } else {
-            try? await service.closePairingWindow()
-        }
+        let paired = if case .paired = host { true } else { false }
         host = nil
+        failure = nil
+        guard !paired else { return }
+        await hostCalls.enter()
+        defer { hostCalls.leave() }
+        try? await service.closePairingWindow()
     }
 
     // MARK: - The other Mac
@@ -172,7 +199,11 @@ public final class PairingModel {
     // The person read on the host that it paired with this Mac.
     public func confirm(_ keep: Bool) async {
         guard case .confirm = joining, let channel else { return }
-        _ = await channel.send(DeviceFrames.encode(PairingProgress.keep(keep)))
+        let current = attempt
+        let sent = await channel.send(DeviceFrames.encode(PairingProgress.keep(keep)))
+        guard !sent, current == attempt else { return }
+        channel.close()
+        joinEnded()
     }
 
     public func leave() {

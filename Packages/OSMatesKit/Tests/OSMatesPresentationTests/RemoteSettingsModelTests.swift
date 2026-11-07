@@ -42,6 +42,52 @@ import Testing
         try await eventually { !model.isLocalOn && model.connections.isEmpty }
     }
 
+    // inv-c: Cancel while osmatesd makes the token. The token goes, and its secret never shows on the next sheet.
+    @Test func aTokenMadeAfterTheSheetClosedIsRevokedAndNeverShown() async throws {
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
+        await service.holdCreates()
+        let making = Task { await model.createToken(named: "scripts", profile: .operator, days: nil) }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while await service.waitingCreates == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await service.waitingCreates == 1)
+
+        model.forgetCreated()
+        await service.releaseCreates()
+
+        #expect(await making.value == false)
+        #expect(model.created == nil && model.failure == nil)
+        #expect(await service.tokens.isEmpty && model.tokens.isEmpty)
+        #expect(await model.createToken(named: "ci", profile: .readOnly, days: nil))
+        #expect(model.created?.token.name == "ci")
+    }
+
+    // The revoke after that Cancel fails: the alert says so, and the token stays listed to revoke, its secret unseen.
+    @Test func aLateTokenThatCannotBeRevokedSaysSo() async throws {
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
+        await service.holdCreates()
+        let making = Task { await model.createToken(named: "scripts", profile: .operator, days: nil) }
+        let deadline = ContinuousClock.now + .seconds(10)
+        while await service.waitingCreates == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(await service.waitingCreates == 1)
+
+        model.forgetCreated()
+        await service.failingRevokes(.storageFailed("Remote's tokens cannot be saved"))
+        await service.releaseCreates()
+
+        #expect(await making.value == false)
+        #expect(model.created == nil && model.failure?.action == .revoke && model.problem == nil)
+        #expect(model.tokens.map(\.name) == ["scripts"])
+
+        await service.failingRevokes(nil)
+        await model.revoke(try #require(model.tokens.first))
+        #expect(model.tokens.isEmpty)
+        #expect(await service.tokens.isEmpty)
+    }
+
     func eventually(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition(), ContinuousClock.now < deadline {

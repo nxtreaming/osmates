@@ -29,6 +29,8 @@ public final class RemoteSettingsModel {
     public private(set) var created: RemoteTokenCreated?
     @ObservationIgnored private let service: any RemoteService
     @ObservationIgnored private let deviceService: any RemoteDeviceService
+    // The New Token sheet's, which its close ends: a token made after it is revoked, its secret never shown.
+    @ObservationIgnored private var tokenSheet = 0
 
     public init(service: any RemoteService, devices: any RemoteDeviceService) {
         self.service = service
@@ -128,19 +130,33 @@ public final class RemoteSettingsModel {
     // True once made; its secret stays in `created` until the sheet lets it go.
     @discardableResult
     public func createToken(named name: String, profile: AgentProfile, days: Int?) async -> Bool {
+        let current = tokenSheet
         do {
             let made = try await service.createRemoteToken(
                 RemoteTokenRequest(name: name.trimmingCharacters(in: .whitespaces), profile: profile, days: days))
+            guard current == tokenSheet else {
+                // Its secret is never shown; a token the revoke left stays listed with Revoke….
+                do {
+                    try await service.revokeRemoteToken(made.token.id.rawValue)
+                } catch {
+                    failure = Failure(action: .revoke, error: error)
+                }
+                await reload()
+                return false
+            }
             created = made
             await reload()
             return true
         } catch {
+            guard current == tokenSheet else { return false }
             failure = Failure(action: .create, error: error)
             return false
         }
     }
 
+    // The sheet closed, by Done or Cancel.
     public func forgetCreated() {
+        tokenSheet += 1
         created = nil
     }
 

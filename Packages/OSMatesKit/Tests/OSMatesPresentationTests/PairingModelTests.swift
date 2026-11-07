@@ -104,6 +104,151 @@ import Testing
         #expect(reason.contains("Update OSMates on studio.local"))
     }
 
+    // inv-c: a close while osmatesd opens the window waits for it, closes it, and shows nothing of it.
+    @Test func aCloseBeforeTheWindowOpensClosesItOnceItOpens() async throws {
+        let service = FakeRemoteDeviceService()
+        await service.hold()
+        let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
+        let opening = Task { await model.openWindow() }
+        try await eventually { await service.waiting == 1 }
+        #expect(model.host == .opening)
+
+        let closing = Task { await model.closeWindow() }
+        try await eventually { model.host == nil }
+        await service.release()
+        await opening.value
+        await closing.value
+
+        #expect(model.host == nil && model.failure == nil, "the late window shows nothing")
+        #expect(await service.closes == 1)
+        #expect(await service.status.open == false)
+    }
+
+    // The sheet closed and opened again before the first open answered: the close runs between the two opens.
+    @Test func aLateOpenLeavesAWindowOpenedAgain() async throws {
+        let service = FakeRemoteDeviceService()
+        await service.hold()
+        let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
+        let first = Task { await model.openWindow() }
+        try await eventually { await service.waiting == 1 }
+        let closing = Task { await model.closeWindow() }
+        try await eventually { model.host == nil }
+        let second = Task { await model.openWindow() }
+        try await eventually { model.host == .opening }
+
+        await service.release()
+        await first.value
+        await closing.value
+        await second.value
+
+        guard case .waiting? = model.host else {
+            Issue.record("not waiting: \(String(describing: model.host))")
+            return
+        }
+        #expect(await service.closes == 1, "only the person's close")
+        #expect(await service.status.open)
+        await model.closeWindow()
+    }
+
+    // osmatesd answers each request on its own task: an open sent while it still closes could land first and be closed.
+    @Test func anOpenAfterACloseWaitsForTheClose() async throws {
+        let service = FakeRemoteDeviceService()
+        let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
+        await model.openWindow()
+        await service.hold()
+        let closing = Task { await model.closeWindow() }
+        try await eventually { await service.waiting == 1 }
+        let opening = Task { await model.openWindow() }
+        try await eventually { model.host == .opening }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await service.waiting == 1, "the open isn't sent while osmatesd closes")
+
+        await service.release()
+        await closing.value
+        await opening.value
+
+        guard case .waiting? = model.host else {
+            Issue.record("not waiting: \(String(describing: model.host))")
+            return
+        }
+        #expect(await service.closes == 1)
+        #expect(await service.status.open, "the close ended the first window, not the second")
+        await model.closeWindow()
+    }
+
+    // A long poll osmatesd answers after the sheet closed, or closed and opened again, changes nothing: neither its
+    // window nor its failure.
+    @Test func aStatusAnsweredLateChangesNothing() async throws {
+        let asking = PairingStatus(
+            open: true, askingName: "Studio", askingFingerprint: Self.fingerprint, sequence: 99)
+        let answers: [Result<PairingStatus, ServiceError>] = [
+            .success(asking), .failure(.remoteUnavailable("osmatesd restarted")),
+        ]
+        for answer in answers {
+            let service = FakeRemoteDeviceService()
+            await service.holdStatuses()
+            let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
+            await model.openWindow()
+            try await eventually { await service.waitingStatuses == 1 }
+            await model.closeWindow()
+            await model.openWindow()
+            try await eventually { await service.waitingStatuses == 2 }
+
+            await service.answerStatus(answer)
+            try await Task.sleep(for: .milliseconds(50))
+            guard case .waiting? = model.host else {
+                Issue.record("\(answer): not waiting: \(String(describing: model.host))")
+                return
+            }
+            #expect(model.failure == nil, "\(answer) for the closed window")
+
+            await model.closeWindow()
+            await service.answerStatus(answer)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(model.host == nil && model.failure == nil, "\(answer) after the close")
+            await service.releaseStatuses()
+        }
+    }
+
+    @Test func aCodeAnsweredAfterACloseChangesNothing() async throws {
+        let service = FakeRemoteDeviceService()
+        let model = PairingModel(service: service, connect: { _ in FakeLineChannel() })
+        await model.openWindow()
+        await service.asked(by: "Mac mini", fingerprint: Self.fingerprint, code: "042917")
+        try await eventually { if case .asking? = model.host { true } else { false } }
+        await service.hold()
+        let typing = Task { await model.type("042917") }
+        try await eventually { await service.waiting == 1 }
+
+        let closing = Task { await model.closeWindow() }
+        try await eventually { model.host == nil }
+        await service.release()
+        await typing.value
+        await closing.value
+
+        #expect(model.host == nil && model.failure == nil)
+        #expect(await service.typed == ["042917"])
+        #expect(await service.closes == 1, "the close went after the code")
+    }
+
+    // inv-c: the keep the person chose never reached the other Mac.
+    @Test func aConfirmationThatIsNotSentSaysSo() async throws {
+        let channel = FakeLineChannel()
+        let model = PairingModel(service: FakeRemoteDeviceService(), connect: { _ in channel })
+        await model.join("studio.local")
+        channel.deliver(DeviceFrames.encode(PairingProgress.hostPaired(host: "Studio", as: "Laptop")))
+        try await eventually { model.joining == .confirm(host: "Studio", as: "Laptop") }
+
+        channel.refuse()
+        await model.confirm(true)
+
+        guard case .failed? = model.joining else {
+            Issue.record("no failure: \(String(describing: model.joining))")
+            return
+        }
+        #expect(channel.closed && channel.sent.isEmpty)
+    }
+
     // Connections the test answers when it chooses, one waiting per address.
     actor Connections {
         private var waiting: [String: CheckedContinuation<any LineChannel, any Error>] = [:]
