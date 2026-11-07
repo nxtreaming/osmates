@@ -21,13 +21,23 @@ A Windows snapshot with memory needs room for the machine's memory and 1 GiB mor
 
 A Linux machine with a display saves its memory only while its guest drives the USB controller of its keyboard and pointer. The library's images do. Otherwise `snapshot create --memory` says why and saves nothing. A snapshot OSMates takes by itself keeps the disks only.
 
-## Use the Snapshots window
+## Use the Snapshots view
 
-Machine > Show Snapshots lists a machine's snapshots, newest first. Each shows the screen when it was taken, what it holds, why it was taken, what its files take and what deleting it frees. Its commands are Take Snapshot…, Revert…, Rename, Keep, Quick Look (Space) and Delete….
+Select a machine in the library and choose View > Snapshots (⌘2), or Show Snapshots in its window's Machine menu. The table lists its snapshots, newest first, with their Name, when they were Created, their Contents, their Origin, their Size and Keep. Contents says Memory and disk, Disk, or "Disk, as after a power cut" when the guest agent couldn't write the machine's cached data out first. Click a column's title to sort by it. The inspector shows the snapshot's screen, what its files take, what deleting it frees and what a revert does.
+
+- Take Snapshot…, in the toolbar, the library's Machine menu or the machine's window, asks for a name and whether to include memory. A shut-down machine's snapshot holds its disks only. A temporary machine takes none. A snapshot on its way shows first, as Saving.
+- Revert… puts the machine back. The alert says what's lost and what's saved first.
+- Return, a double-click or Rename… renames the snapshot. A name another snapshot of the machine has is refused.
+- Keep keeps a snapshot from automatic deletion.
+- Space shows its screen in Quick Look, and ⌘C copies its name.
+- The Delete key, or Delete…, deletes it after asking. ⌘⌫ deletes no machine here.
+- Automatic Snapshots… opens the Snapshots pane of the machine's settings.
+
+Control-click a snapshot for Revert…, Rename…, Keep or Don't Keep, Quick Look and Delete….
 
 A snapshot's files count the blocks it shares with the machine's disk, as Finder and `du` do, so deleting it frees less than that. `snapshot list` gives each snapshot's disk size, what its files take and what deleting it frees, in GiB.
 
-After an agent's session, Undo Session… there takes back everything since the session's snapshot, in one step. The machine as it was is kept too.
+After an agent's session, Undo Agent Session…, in the Machine menu or the Overview's Agent section, takes back everything since the session's snapshot, in one step. The machine as it was is kept too. If another session's snapshot became the latest while it asked, nothing changes, and it asks again about that one.
 
 ## Keep, rename and delete snapshots
 
@@ -46,7 +56,7 @@ OSMates snapshots a machine's disk before each revert by default, always before 
 osmates snapshot auto dev --every daily --memory
 ```
 
-Without options, `snapshot auto` prints the policy. The Snapshots pane of Machine Settings… changes the same things. An agent's session always begins with a snapshot, and the last 3 of those are kept.
+Without options, `snapshot auto` prints the policy, and with some it changes only those. The Snapshots pane of Machine Settings… changes the same things: Before Reverting, While Running, Include Memory and Keep. Lowering Keep asks first, since it deletes the snapshots past the new number. An agent's session always begins with a snapshot, and the last 3 of those are kept.
 
 ## After an OSMates update
 
@@ -71,7 +81,7 @@ Go back before you revert: after a revert under the newer version, the machine's
 
 ## From inside the machine
 
-A program in a machine, such as a coding agent that runs there, can take a snapshot of that machine, revert it to one of its own snapshots, or restart it. It's off until you turn it on for the machine: in its Settings window, Agents pane, turn on Programs in This Machine, or from Terminal:
+A program in a machine, such as a coding agent that runs there, can take a snapshot of that machine, revert it to one of its own snapshots, or restart it. It's off until you turn it on for the machine: in its Settings window, Agents pane, turn on Programs in This Machine May Ask for Snapshots, Reverts and Restarts, or from Terminal:
 
 ```sh
 osmates agents allow guest --vm dev --scope snapshots --for always
@@ -104,7 +114,7 @@ sudo osmates-agent host status --json
 - Programs in a machine get 10 requests a minute, one at a time. A revert or restart is refused while an agent's session holds the machine, and while OSMates updates.
 - Their snapshots and the saves before their reverts are kept like automatic ones, Keep of each, apart from yours.
 - On Windows, programs started in a session that was signed in before the agent was installed or updated find `osmates-agent` at the next sign-in; use the full path meanwhile. On macOS, programs launchd starts may not have `/usr/local/bin` on their path.
-- Programs in the machine never make OSMates ask you anything, and you get no notification. Window > Agents > Activity lists what they did when it shows Everyone.
+- Programs in the machine never make OSMates ask you anything, and you get no notification. The library's Activity lists what they did while From is Everyone.
 
 ## Clone a machine
 
@@ -140,7 +150,7 @@ A snapshot, a clone or `osmates run` of a running machine holds it while APFS gi
 - A copy of a stopped machine takes that time when it, or its source, next starts.
 - Deletes return at once, and APFS frees the blocks in the background.
 
-`osmates vm info` says when a disk is in many pieces. `osmates vm compact`, or Compact Disk… in the library, rewrites a stopped machine's disk in fewer. It needs room for the disk's data while it works. With less than 20 GiB left after the copy, the disk may stay in many pieces, and both say so before they start.
+`osmates vm info` and the Overview's Storage section say when a disk is in many pieces. `osmates vm compact`, or Compact Disk… in the Overview or the Machine menu, rewrites a stopped machine's disk in fewer, with its progress and Cancel in the Overview. It needs room for the disk's data while it works. With less than 20 GiB left after the copy, the disk may stay in many pieces, and both say so before they start.
 
 ```sh
 osmates vm compact dev
@@ -155,7 +165,7 @@ osmates vm suspend dev
 osmates vm start dev
 ```
 
-`vm suspend` saves the machine's memory and devices to its bundle and turns it off. It needs the machine's memory and 1 GiB more free on your Mac. `vm start` resumes the machine where it was, even after your Mac restarts. `vm stop --discard` throws the saved memory away instead. In the app, Machine > Suspend does the same, and so does Suspend when you [quit a machine](app.md#quit-a-machine).
+`vm suspend` saves the machine's memory and devices to its bundle and turns it off. It needs the machine's memory and 1 GiB more free on your Mac. `vm start` resumes the machine where it was, even after your Mac restarts. `vm stop --discard` throws the saved memory away instead. In the app, Suspend in the Machine menu, the library or the Dock menu does the same, and so does Suspend when you [quit a machine](app.md#quit-a-machine).
 
 These machines can't be suspended:
 

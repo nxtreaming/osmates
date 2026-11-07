@@ -56,7 +56,7 @@ osmates vm create box --image ~/Downloads/alpine.qcow2
 - The machine's disk is at least the image's size.
 - Some images can't run on a Mac at all. [What isn't there yet](not-yet.md#apple-sets-these-limits) says which.
 
-[The app](app.md#create-a-machine) makes these machines too.
+[The app](app.md#create-a-machine) makes these machines from a file you choose or drop. A URL with its checksum is the command line's, and `vm_create`'s for agents.
 
 ## Move Linux from another app
 
@@ -64,7 +64,7 @@ Bring an arm64 Linux machine over from another Mac app, with its system, account
 
 ```sh
 osmates vm import --check ~/Machines/Debian
-osmates vm import ~/Machines/Debian --user dat
+osmates vm import ~/Machines/Debian --user alex
 osmates vm start debian --wait agent
 ```
 
@@ -98,7 +98,7 @@ osmates vm export debian ~/Desktop/data.img --disk 2
 - RAW takes only what the disk holds on a volume that keeps holes, such as APFS; on exFAT it takes the disk's whole size. A FAT32 volume doesn't take a file over 4 GB.
 - Bring it back with `osmates vm import <file>`, with a new MAC address, or with `osmates vm create <name> --image <file>`, as a new instance.
 
-The app's Export Disk… in the Machine menu does the same.
+The app has no Export Disk…; the command does it.
 
 ## Add your own user-data
 
@@ -107,6 +107,8 @@ The app's Export Disk… in the Machine menu does the same.
 ```sh
 osmates vm create api --user-data setup.yaml
 ```
+
+The app doesn't take user-data in the first beta: use this command, or `vm_create`'s `user_data` from an agent.
 
 - cloud-init applies it at the first boot, with OSMates' account and the guest agent. Where both set a value, such as the host name, yours wins.
 - On Fedora, and other images whose cloud-init prefers the fully qualified name, `hostname` alone keeps the machine's name. Add `fqdn`, or `prefer_fqdn_over_hostname: false`.
@@ -153,7 +155,7 @@ Unmount it before you eject it in OSMates: Eject unplugs the disk at once. Eject
 
 ## Run x86_64 programs with Rosetta
 
-A Linux machine runs Linux programs built for Intel processors through Rosetta once you turn it on. It's off for every new machine. Shut the machine down, then turn on Run x86_64 programs with Rosetta in its Settings > Hardware, or run:
+A Linux machine runs Linux programs built for Intel processors through Rosetta once you turn it on. It's off for every new machine. Shut the machine down, then turn on Run x86_64 Programs with Rosetta in the Hardware pane of its Settings window, or run:
 
 ```sh
 osmates vm set dev --rosetta

@@ -15,9 +15,9 @@ OSMates needs macOS 27 or later. On an earlier macOS, macOS won't open it and sa
 
 The first time it opens, OSMates registers `osmatesd`, the background service that runs your machines, and welcomes you:
 
-- Your machines run in the background service, which keeps them running after you quit OSMates. Settings > General turns it off.
+- Your machines run in the background service, which keeps them running after you quit OSMates. The welcome shows it only when it needs you, with what to do. Settings > General turns it off.
 - Create Debian Machine makes a Debian 13 machine without a desktop, reached from Terminal or by agents, and starts it once it's ready. Choose Another System… opens New Machine… instead. Nothing is downloaded before you choose.
-- Connect an Agent opens the [agents guide](agents.md).
+- Connect an Agent… opens Settings > Agents, where you connect your agent apps ([AI agents](agents.md)).
 - On a beta, Beta Updates connects this Mac to your tester account, the same as in Settings > Updates (see [Beta updates](#beta-updates)).
 - OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, with the welcome's two switches or in Settings > Privacy; both start off. A beta asks testers to turn on Send crash reports. The welcome links the privacy policy and the terms of service.
 
@@ -27,16 +27,16 @@ Opened straight from the disk image, OSMates won't register its service. It asks
 
 If macOS wants you to allow OSMates in Login Items, the welcome and the library say so. Choose Open Login Items Settings and turn OSMates on there. OSMates sees the change when you come back to it.
 
-Settings > General shows the background service and its version, with Register or Unregister, or Open Login Items Settings while it waits for approval. Once you unregister it, OSMates leaves it off until you choose Register.
+Settings > General shows the background service's Status and Version, with Details for its process and running networks, and Register or Unregister…, or Open Login Items Settings while it waits for approval. Unregister… asks first. Once you unregister it, OSMates leaves it off until you choose Register.
 
 ## Add the command line
 
-The `osmates` command lives inside the app. To run it by name in Terminal, open Settings > General and go to Command Line. It has two switches:
+The `osmates` command lives inside the app. To run it by name in Terminal, open OSMates > Settings… and choose Command Line. It has two switches:
 
 - **osmates in Terminal** links `~/.local/bin/osmates` to this copy of OSMates. It needs no administrator password, and updates keep the link working.
 - **Add ~/.local/bin to the PATH** adds two lines to the end of your login shell's startup file, after copying an existing file to a backup beside it, or makes the file: `~/.zprofile` for zsh, the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile` for bash, or a file of its own, `~/.config/fish/conf.d/osmates.fish`, for fish. Skip it if your shell already looks in `~/.local/bin`.
 
-Each switch removes exactly what it added. Turning off the link leaves the PATH lines, since other tools in `~/.local/bin` may use them. If OSMates can't change the file, Settings shows the lines to add yourself, with Copy. With another shell, with `ZDOTDIR` set for zsh, with `XDG_CONFIG_HOME` set for fish, or with a Terminal profile that runs a command or a shell that is not a login shell, which skips these files, add `~/.local/bin` to the PATH yourself.
+Each switch removes exactly what it added. Turning off the link leaves the PATH lines, since other tools in `~/.local/bin` may use them. If OSMates can't change the file, Settings shows the lines to add yourself, each with Copy. With another shell, with `ZDOTDIR` set for zsh, with `XDG_CONFIG_HOME` set for fish, or with a Terminal profile that runs a command or a shell that is not a login shell, which skips these files, add `~/.local/bin` to the PATH yourself.
 
 Open a new Terminal window, then check that it reaches the background service:
 
@@ -71,11 +71,11 @@ During the private beta, a beta gets its updates from osmates.com, which answers
 
 1. In Settings > Updates, or in the welcome, choose Connect….
 2. Your browser opens osmates.com. Sign in with Discord if it asks.
-3. Settings > Updates says "Beta updates: connected as" your Discord name, with Disconnect.
+3. Settings > Updates says "Connected as" your Discord name under Beta Updates, with Disconnect….
 
 Until you connect, OSMates can't check for updates, and Check for Updates… shows an error.
 
-A beta gets the betas that come after it, so Include beta versions shows on. If your access changes, Settings > Updates says so: accept the Discord server's rules, your beta access ended, or it can't check right now. Disconnect forgets this Mac on osmates.com and on your Mac. If osmates.com no longer knows this Mac, Connect… shows again.
+A beta gets the betas that come after it, so it has no Include beta versions switch. If your access changes, Settings > Updates says so: accept the Discord server's rules, your beta access ended, or it can't check right now. Disconnect… asks first, then forgets this Mac on osmates.com and on your Mac. If osmates.com no longer knows this Mac, Connect… shows again.
 
 Report problems in the `#osmates-feedback` forum on Discord. Each release's notes are posted in `#osmates-releases`.
 
@@ -84,7 +84,7 @@ Report problems in the `#osmates-feedback` forum on Discord. Each release's note
 An update replaces OSMates while machines and jobs may still run in the earlier version. The new version finishes the update when you open it:
 
 - If nothing runs, it finishes by itself.
-- Otherwise it asks once what happens to each machine and job: Suspend, Shut Down or Wait for a machine, and Wait or Cancel for a job. Suspend is the default where the machine can be suspended and your Mac has room for its memory.
+- Otherwise it asks once, in Finish Updating OSMates: a table of each machine and job with its Name, its State and What Happens to it, Suspend, Shut Down or Wait for a machine, and Wait or Cancel for a job. Suspend is the default where the machine can be suspended and your Mac has room for its memory. Finish Update does it. Later leaves it for now: the library then shows the same table, read only, with Finish Update…, and the [menu bar](app.md#use-the-menu-bar) has Finish Updating OSMates….
 - The machines you suspend or shut down start again once the update is finished, with their windows as they were. Their guest agents update by themselves.
 - Each machine's first start on the new version saves its disk as a snapshot first, so you can [go back](snapshots.md#after-an-osmates-update).
 
@@ -111,9 +111,9 @@ osmates status
 
 ## Uninstall OSMates
 
-1. Delete the machines you don't want to keep, with Delete… in the library or `osmates vm delete`. Shut down the rest.
+1. Delete the machines you don't want to keep, with Delete Machine… in the library or `osmates vm delete`. Shut down the rest.
 2. Take back what OSMates added for your tools, if you used them: `osmates mcp uninstall <client>` for each agent, and `osmates ssh-config uninstall`.
-3. In Settings > General, turn off both switches under Command Line, and choose Unregister. Remove a link you made with `sudo` yourself: `sudo rm /usr/local/bin/osmates`.
+3. In Settings > Command Line, turn off both switches. Then in Settings > General, choose Unregister…. Remove a link you made with `sudo` yourself: `sudo rm /usr/local/bin/osmates`.
 4. Quit OSMates and move it to the Trash.
 
 Machines you kept, agents' permissions, SSH keys, the audit trail and recordings stay in `~/Library/Application Support/OSMates`. Downloaded images stay in `~/Library/Caches/OSMates`. Delete both folders to remove them too. The audit trail's files are locked: run `chflags -R nouchg,nouappnd ~/Library/Application\ Support/OSMates/Audit` first.

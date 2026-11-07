@@ -27,7 +27,7 @@ osmates vm set dev --share docs=$HOME/Documents/specs --read-only
 osmates vm set dev --unshare code
 ```
 
-A share works at once while the machine runs, and `vm info` lists them. The Sharing pane of Machine Settings… does the same.
+A share works at once while the machine runs, and `vm info` lists them. The Sharing pane of Machine Settings… does the same: + adds a folder, - or Delete removes the selected one, and each folder has its own Read Only switch, which changes only that while the machine runs.
 
 - Windows shows shares under a drive labelled `osmates`, which is Z: unless that letter is taken. It reads them through virtio-win's viofs and WinFsp, which its first sign-in installs.
 - Linux mounts a share at `/mnt/osmates/<name>`, and macOS at `/Volumes/osmates/<name>`. Your account in a Linux guest owns your files there.
@@ -52,6 +52,8 @@ A Windows machine's clipboard meets the one on your Mac:
 - they come to your Mac when they change in the guest while its window is in front.
 
 `--clipboard` on `vm create`, `vm clone` and `vm set` picks the way: `off`, `to-guest`, `to-mac` or `both`. A Windows machine you create shares both ways, and a clone keeps its source's setting. Machines an agent makes or clones don't share the clipboard.
+
+In the app, the Clipboard menu in the machine's toolbar and I/O > Clipboard pick the same: Off, Mac to Machine, Machine to Mac or Both Ways, while the machine runs or is paused; the Sharing pane of Machine Settings… picks it any time. Below the choices, Status says what the clipboard is doing, and Last Copy what it carried last, which way and when, and what it left out and why.
 
 ```sh
 osmates vm set win --clipboard to-guest

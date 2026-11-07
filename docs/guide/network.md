@@ -33,7 +33,7 @@ osmates vm set web --network host-only:private
 - When `osmatesd` restarts, machines on these networks lose their connection for a few seconds and get new addresses. A network whose machines all stopped starts again with the next one, maybe on other addresses.
 - `--network nat` puts a machine back on its own NAT.
 
-Settings > Network in the app does the same with Private (NAT), Shared with other machines and Host-only.
+In the app, the Connection in the Network pane of a machine's Settings window does the same: Shared with the Mac, a Shared Network or a Host-Only Network, each by its Name. New Network… makes one, and refuses an empty name or one the other kind uses.
 
 On a host-only network:
 
@@ -44,7 +44,7 @@ On a host-only network:
 
 ## Limit what a machine reaches
 
-A machine's network access is Open, Allowed Destinations Only or Blocked. New machines are Open. Set it in Machine Settings > Network, from the machine window's Machine > Network Access, or:
+A machine's network access is Open, Allowed Destinations Only or Blocked. New machines are Open. Set it under Network Access in the Network pane of the machine's Settings window, from the machine window's I/O > Network Access, or:
 
 ```sh
 osmates vm egress dev --mode allowlist --allow example.com --allow preset:github
@@ -60,7 +60,9 @@ A rule is `[tcp |udp ]destination[:ports]`:
 - An address range like `10.0.0.0/8` or `[2001:db8::/32]:443` allows every port unless you name some. It reaches other private addresses, never your Mac's.
 - `tcp host:8080` is port 8080 of your Mac at any of its addresses but loopback.
 - A range inside `127.0.0.0/8`, `::1` or `0.0.0.0/8` isn't a rule.
-- `preset:packages`, `preset:github` and `preset:models` cover the package registries, GitHub, and the model APIs. Settings shows what each holds.
+- `preset:packages`, `preset:github` and `preset:models` cover the package registries, GitHub, and the model APIs. The Network pane has a switch for each, Package Registries, GitHub and Model APIs, and says what each holds.
+
+In the Network pane, + opens Add Destination, which takes a rule as you'd write it here and checks it as you type; Add stays off until OSMates can read it. Select rules and click -, or press Delete, to remove them.
 
 Under an allowlist, a name it doesn't allow answers as if it didn't exist, and a connection elsewhere is refused at once. Answers that point an allowed name at a private address are dropped, and the log shows them as `rebinding`, unless a range allows that address. An answer naming your Mac is kept when the machine has a `host` rule, and its connections still need `host:<port>`. An answer naming loopback is always dropped. `vm create` and `vm clone` take `--egress` and `--allow`, and clones keep their source's access.
 
@@ -68,11 +70,15 @@ When a change applies:
 
 - A shut-down machine takes it at its next start.
 - Windows machines, and anything on a running machine that started limited, take it at once.
-- Linux and macOS machines that started Open: Blocked turns the network off at once, and ssh and forwards keep working through the guest agent. Allowed Destinations Only turns the network off until OSMates restarts the machine. Choose Restart in the alert, Machine > Restart, or run `osmates vm restart dev`. A restart from inside the guest doesn't count.
+- Linux and macOS machines that started Open: Blocked turns the network off at once, and ssh and forwards keep working through the guest agent. Allowed Destinations Only asks first: "Restart “dev” to limit its network?", since its network is off until OSMates restarts it and programs in it quit. Restart does it now; Restart Later turns the network off and leaves the restart to you, with Machine > Restart or `osmates vm restart dev`. Until then the library and the machine's window say Network Off Until Restart. A restart from inside the guest doesn't count.
 
-On Linux and macOS, a machine that starts limited sends every packet through OSMates. Between the guest and your Mac that's about a sixth of the usual speed, and downloads use more of your Mac's processor. Set it back to Open and restart for full speed.
+On Linux and macOS, a machine that starts limited sends every packet through OSMates. Between the guest and your Mac that's about a sixth of the usual speed, and downloads use more of your Mac's processor; the help tag of Network Access in the Network pane says so too. Set it back to Open and restart for full speed.
 
-`osmates vm logs dev --source egress` shows what the machine reached and what was refused, and `--follow` keeps reading. The log is JSON Lines in `~/Library/Application Support/OSMates/Egress`. Once a day OSMates deletes the logs last written 14 days ago or more, a deleted machine's too, but never a running machine's. Read a deleted machine's log by its identifier. Machine > Network Access > Show Network Activity lists the same, with Allow… on a refused row. For a `host` row it adds that port of your Mac as `host:<port>`. A `rebinding` row has none: for your Mac's address write a `host:<port>` rule, for another private address a range. A `loopback` row has none either.
+Windows machines, Linux machines on OSMates' own engine, and Linux and macOS machines on Virtualization.framework that started limited send their packets through OSMates, whatever their network access is now. What OSMates sees of them goes to two places.
+
+`osmates vm logs dev --source egress` reads the machine's log, and `--follow` keeps reading. While the machine's packets go through OSMates and its access is limited, the log keeps what the machine reached and what was refused. Otherwise it keeps only the changes to its access and what the machine sent to your Mac's [loopback](#your-macs-loopback). The log is JSON Lines in `~/Library/Application Support/OSMates/Egress`. Once a day OSMates deletes the logs last written 14 days ago or more, a deleted machine's too, but never a running machine's. Read a deleted machine's log by its identifier.
+
+In the machine's window, I/O > Network Access > Show Network Activity shows the run's recent names and connections, newest first, from memory rather than the log. It has them whenever the machine's packets go through OSMates, in Open too, where the Reason says "Network access is open". Each row has the Time, Destination, Port, Result (Allowed, Refused or Unknown) and Reason, and Show picks All or Refused. A Linux or macOS machine on Virtualization.framework that started Open sends its packets past OSMates, so the window says Traffic Not Shown until it starts limited. Allow…, on a refused row's context menu or with Return, shows the rule it would add, such as "Allow TCP 443 to api.example.com?", and adds it only when you click Allow. The rule applies while Network Access is Allowed Destinations Only. For a `host` row it adds that port of your Mac as `host:<port>`. A `rebinding` row has none: for your Mac's address write a `host:<port>` rule, for another private address a range. A `loopback` row has none either.
 
 An agent can narrow a machine's access with `vm_egress`, and only you widen it.
 
@@ -152,4 +158,4 @@ osmates ssh-config uninstall
 
 `ssh-config install` puts a marked Include at the top of `~/.ssh/config`, after a backup in `~/.ssh/config.osmates-backup`. Then ssh, scp, rsync and editors reach a machine as `<name>` and `<name>.osmates`. A name your ssh configuration, localhost or this Mac already uses works as `<name>.osmates` only. `ssh-config show` says whether the Include is there, and each machine's names.
 
-When the file is read-only, as a configuration manager's can be, it gives you the line to add yourself. `uninstall` removes exactly what `install` added. The ssh by Name switch in Settings > General does the same.
+When the file is read-only, as a configuration manager's can be, it gives you the line to add yourself. `uninstall` removes exactly what `install` added. The ssh by Name switch in Settings > Command Line does the same, and Turn On… in a machine's Overview takes you there. Open in VS Code needs it, since VS Code reaches a machine by its name.

@@ -21,7 +21,7 @@ Bring a macOS machine over from another Mac app built on Virtualization.framewor
 
 ```sh
 osmates vm import --check ~/Machines/VM.bundle
-echo "$PASSWORD" | osmates vm import ~/Machines/VM.bundle --password-stdin --user dat
+echo "$PASSWORD" | osmates vm import ~/Machines/VM.bundle --password-stdin --user alex
 ```
 
 - Your Mac must run the hardware model the machine was installed with; OSMates checks it before anything is copied.
@@ -92,7 +92,7 @@ Apple explains these rules in [Using iCloud with macOS virtual machines](https:/
 
 ## Hear and record sound
 
-A macOS machine plays through your Mac's default output, and records from its default input when you allow it. Mute a machine, or turn its microphone on, from the Sound button in its window, Machine > Sound, the Sound pane of Machine Settings, or the command line:
+A macOS machine plays through your Mac's default output, and records from its default input when you allow it. Mute a machine, or turn its microphone on, from the Sound button in its window, I/O > Sound, the Sound pane of Machine Settings, or the command line:
 
 ```sh
 osmates vm set mac --no-mute

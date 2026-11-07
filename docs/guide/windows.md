@@ -27,11 +27,11 @@ Bring a Windows 11 for Arm machine over from another Mac app, with its programs,
 Prepare the old machine first:
 
 1. Uninstall the other app's tools in Windows.
-2. Save the OSMATES disc: Save Preparation Disc… in the import form, or `osmates vm import --preparation-disc ~/Desktop/OSMates.iso`. Attach it to the machine in its app and start Windows.
+2. Save the OSMATES disc: Save Preparation Disc… in the import form, or `osmates vm import --preparation-disc ~/Desktop/OSMates.iso`. In the app, a file you choose to replace is replaced only once the new disc is whole. The command writes over an existing file straight away, so give it a new file name. Attach the disc to the machine in its app and start Windows.
 3. Open the OSMATES drive and run Prepare for OSMates. It installs OSMates' agent, has the NVMe driver start at boot, turns hibernation off, suspends BitLocker for one start, prints the system UUID and copies it, then shuts Windows down.
 4. Don't start the machine in its app again.
 
-Then import it with File > Import Machine…, From Another App… in New Machine…, by dropping its folder on the library, or:
+Then import it with File > Open…, From Another App… in New Machine…, by dropping its folder on the library, or:
 
 ```sh
 osmates vm import --check ~/Machines/Windows-11
@@ -47,7 +47,7 @@ osmates vm start windows-11
 
 At the first start the agent answers at the sign-in screen. OSMates saves the machine as a snapshot, then installs its drivers, so the network works before you sign in. A machine you didn't prepare gets the OSMATES disc at each start until its agent answers: sign in to Windows, open the OSMATES drive and run Install OSMates.
 
-What stays behind. The form and `--check` list it before the import, and the import's result, `osmates vm info` and the library after it:
+What stays behind. The form and `--check` list it before the import, and the import's result, `osmates vm info` and the library's Info inspector after it:
 
 - The other app's TPM, with Windows Hello's PIN, face and fingerprint, passkeys and work or school keys. Windows asks you to set the PIN up again, which a Microsoft account does online.
 - BitLocker's key, sealed to that TPM. Prepare for OSMates suspends BitLocker for one start; without it, Windows asks for the 48-digit recovery key, which a Microsoft account keeps at [aka.ms/myrecoverykey](https://aka.ms/myrecoverykey).
@@ -86,13 +86,13 @@ echo "$PASSWORD" | osmates vm create win --image windows --iso Win11_Arm64.iso -
 - A power button.
 - On a Mac with a battery, battery and charging that mirror your Mac.
 - The machine's identifier as its SMBIOS UUID, which `osmates vm info` shows. A clone gets its own.
-- A processor named OSMates Virtual CPU, with the same name, maker and ID on any Mac and after any update. Windows shows a speed of its own, which can differ on another Mac or macOS. Rename it while the machine is shut down, in Machine Settings or with `osmates vm set win --processor-name "..."`. A clone keeps it.
+- A processor named OSMates Virtual CPU, with the same name, maker and ID on any Mac and after any update. Windows shows a speed of its own, which can differ on another Mac or macOS. Rename it while the machine is shut down, with `osmates vm set win --processor-name "..."`; the app shows no processor name in the first beta. A clone keeps it.
 - A clock that keeps local time, as on a PC, in the zone Windows is set to. It starts in the zone Windows was installed with, and later changes of your Mac's zone never reach it. The clock carries over a stop, a revert and a clone.
 - Speakers and a microphone, OSMates Audio, on Windows' own USB audio driver. See [Hear and record sound](#hear-and-record-sound).
 
 ## Hear and record sound
 
-Windows plays through your Mac's output, and follows it when you pick another one. Mute a machine from the Sound button in its window, Machine > Sound, the Sound pane of Machine Settings, or the command line:
+Windows plays through your Mac's output, and follows it when you pick another one. Mute a machine from the Sound button in its window, I/O > Sound, the Sound pane of Machine Settings, or the command line:
 
 ```sh
 osmates vm set win --mute

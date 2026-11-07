@@ -8,10 +8,11 @@ Choose Help > Collect Diagnostics…. The library window comes forward with a sh
 
 - Machine: the machine the problem is about, the selected one by default, or None.
 - Logs from: how far back logs go, from the last hour to the last 7 days. The last 24 hours by default.
-- A switch for each part, with what it holds. A part that can't be read says why.
+- What Goes In: a switch for each part, with what it holds. A part that can't be read says why.
 - Hide personal details, on by default.
+- Never in the Archive: what OSMates leaves out whatever you choose.
 
-Choose Save… and where the archive goes. Collecting takes up to a few minutes; Cancel stops it and writes nothing. Show in Finder takes you to the file.
+Choose Save… and where the archive goes. Collecting takes up to a few minutes and shows each step; Cancel stops it and writes nothing. Once it's saved, the sheet shows the file's name and size, and what was left out, if anything. Show in Finder takes you to the file, and Done closes the sheet. When OSMates can't write the file, it says which file and why.
 
 ## Collect diagnostics from the command line
 
@@ -63,7 +64,7 @@ Only what happens after you turn a switch on is reported. Turning a switch off d
 
 Reports never hold machine names, file or folder names, user or account names, the name of your Mac, IP addresses, anything from inside your machines, or an identifier for you or your Mac. Reports from one Mac look alike and can be grouped.
 
-Show Reports… lists what waits and what was sent, each report exactly as it goes. Reports go to osmates.com once a day, and once when a switch goes on. When it can't take them, they wait on your Mac and the pane says why.
+Show Reports…, beside Last sent, lists what waits and what was sent, and shows each report exactly as it goes. Find (⌘F) searches the report, and Done or Escape closes it. When OSMates can't read the reports, it says so, with Try Again. Reports go to osmates.com once a day, and once when a switch goes on. When it can't take them, they wait on your Mac and the pane says why.
 
 Only OSMates downloaded from osmates.com sends reports. A build you made yourself says "This build doesn't send reports."
 

@@ -6,7 +6,7 @@
 
 ## Find it
 
-`osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. Settings > General > Command Line puts it on your PATH, as [Install OSMates](install.md#add-the-command-line) says. `osmates --version` prints the build's version, and needs no `osmatesd`.
+`osmates` lives in the app, at `/Applications/OSMates.app/Contents/Helpers/osmates`. Settings > Command Line puts it on your PATH, as [Install OSMates](install.md#add-the-command-line) says. `osmates --version` prints the build's version, and needs no `osmatesd`.
 
 ```sh
 osmates --help
@@ -94,7 +94,7 @@ osmates vm import ~/Machines/Windows-11 --name win11 --cpus 4 --memory 8G --pass
 osmates vm import ~/Machines/Windows-11.hdd --system-uuid B6D43842-9000-753E-9406-B310EAFA2B1E
 osmates vm import ~/Machines/Windows-11 --new-identity
 osmates vm import --resume win11 ~/Machines/Windows-11
-osmates vm import ~/Machines/Debian --user dat --without-other-disks
+osmates vm import ~/Machines/Debian --user alex --without-other-disks
 osmates vm import ~/Machines/VM.bundle --new-identity
 ```
 
