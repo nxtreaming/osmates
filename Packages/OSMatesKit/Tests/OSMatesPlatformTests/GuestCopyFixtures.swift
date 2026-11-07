@@ -2,17 +2,6 @@ import Foundation
 import OSMatesApplication
 import OSMatesTesting
 
-@testable import OSMatesPlatform
-
-extension GuestFileQuarantine {
-    // LaunchServices drops event rows for quarantines written on several threads of one process at once.
-    static let oneAtATime: GuestFileQuarantine = {
-        let turn = NSLock()
-        return GuestFileQuarantine(
-            write: { properties, url in try turn.withLock { try system.write(properties, url) } }, read: system.read)
-    }()
-}
-
 enum GuestCopyFixtures {
     struct TarFailed: Error {}
 

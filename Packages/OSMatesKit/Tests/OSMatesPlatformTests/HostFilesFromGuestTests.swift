@@ -9,7 +9,7 @@ import Testing
 // Each copy adds a row to the account's quarantine events database.
 @Suite(.timeLimit(.minutes(2))) struct HostFilesFromGuestTests {
     let root: URL
-    let files = HostFiles(quarantine: .oneAtATime)
+    let files = HostFiles()
 
     init() throws {
         root = try HostFilesTests.temporaryRoot()
@@ -533,8 +533,8 @@ import Testing
             quarantine: GuestFileQuarantine(
                 write: { properties, url in
                     held.wait()
-                    try GuestFileQuarantine.oneAtATime.write(properties, url)
-                }, read: GuestFileQuarantine.oneAtATime.read))
+                    try GuestFileQuarantine.system.write(properties, url)
+                }, read: GuestFileQuarantine.system.read))
         let marked = try holding.extractFromGuest(into: copy.path, .tree)
         try await GuestCopyFixtures.send(stream, to: marked)
         let finishing = Task { try await marked.finish() }

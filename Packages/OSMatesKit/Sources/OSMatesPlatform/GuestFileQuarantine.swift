@@ -1,13 +1,17 @@
 import CoreServices
 import Foundation
+import Synchronization
 
 struct GuestFileQuarantine: Sendable {
+    // LaunchServices loses a quarantine's event when another thread of the process writes one at the same time.
+    private static let writing = Mutex(())
+
     static let system = GuestFileQuarantine(
         write: { properties, url in
             var url = url
             var values = URLResourceValues()
             values.quarantineProperties = properties
-            try url.setResourceValues(values)
+            try writing.withLock { _ in try url.setResourceValues(values) }
         },
         read: { url in
             try URL(filePath: url.path(percentEncoded: false)).resourceValues(forKeys: [.quarantinePropertiesKey])

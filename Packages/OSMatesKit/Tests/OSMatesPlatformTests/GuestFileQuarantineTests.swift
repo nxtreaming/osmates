@@ -25,7 +25,7 @@ import Testing
         let file = root.appending(path: "a.txt")
         try Data().write(to: file)
 
-        _ = try GuestFileQuarantine.oneAtATime.start(at: file, for: file.path)
+        _ = try GuestFileQuarantine.system.start(at: file, for: file.path)
 
         #expect(QuarantineReading.isFromAGuest(file))
     }
@@ -41,7 +41,7 @@ import Testing
         chmod(root.appending(path: "run.sh").path, 0o755)
         try Data("#!/bin/sh\n".utf8).write(to: root.appending(path: "App.app/Contents/MacOS/App"))
 
-        let mark = try GuestFileQuarantine.oneAtATime.start(at: root, for: root.path)
+        let mark = try GuestFileQuarantine.system.start(at: root, for: root.path)
         let below = try manager.subpathsOfDirectory(atPath: root.path).map { root.appending(path: $0) }
         for item in below {
             try mark.apply(to: item)
@@ -51,6 +51,30 @@ import Testing
         for item in [root] + below {
             #expect(QuarantineReading.isFromAGuest(item), "\(item.path)")
         }
+    }
+
+    // Without the lock, LaunchServices lost the events of 64 to 212 of these 640 quarantines (ADR-0129).
+    @Test func marksCopiesThatFinishAtOnce() async throws {
+        defer { cleanUp() }
+        let copies = (0..<128).map { copy in (0..<5).map { root.appending(path: "\(copy)-\($0).txt") } }
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for files in copies {
+                let io = BlockingIO()
+                group.addTask {
+                    try await io.run {
+                        for file in files {
+                            try Data().write(to: file)
+                            _ = try GuestFileQuarantine.system.start(at: file, for: file.path)
+                        }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        let incomplete = copies.joined().filter { !QuarantineReading.isFromAGuest($0) }
+        #expect(incomplete.isEmpty, "\(incomplete.count) of \(copies.joined().count) read back incomplete")
     }
 
     // The properties go where xattr -w fails.
@@ -63,7 +87,7 @@ import Testing
         chmod(file.path, 0o444)
         chmod(folder.path, 0o555)
 
-        let mark = try GuestFileQuarantine.oneAtATime.start(at: file, for: file.path)
+        let mark = try GuestFileQuarantine.system.start(at: file, for: file.path)
         try mark.apply(to: folder)
 
         #expect(QuarantineReading.isFromAGuest(file))
@@ -85,7 +109,7 @@ import Testing
             ], in: root)
         let copy = root.appending(path: "copy")
 
-        let sink = try HostFiles(quarantine: .oneAtATime).extractFromGuest(into: copy.path, .tree)
+        let sink = try HostFiles().extractFromGuest(into: copy.path, .tree)
         try await GuestCopyFixtures.send(stream, to: sink)
         _ = try await sink.finish()
 
@@ -163,7 +187,7 @@ import Testing
         try Data("#!/bin/sh\n".utf8).write(to: file)
         try GuestCopyFixtures.setAttribute("com.apple.quarantine", "01c2;00000000;Guest;", on: file)
 
-        _ = try GuestFileQuarantine.oneAtATime.start(at: file, for: file.path)
+        _ = try GuestFileQuarantine.system.start(at: file, for: file.path)
 
         #expect(QuarantineReading.isFromAGuest(file))
     }

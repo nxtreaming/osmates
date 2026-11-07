@@ -19,6 +19,17 @@
   only after it exited, a full pipe of them stopped bsdtar and the copy's write with it. The Mac's own packing, through
   the same `TarProcess`, stopped writing the same way on 1,500 items it could not read. A failure keeps the first
   64 KiB, read as UTF-8 with U+FFFD for bytes that are not, since bsdtar prints a guest's names as they are.
+  Amended by roadmap FX-161 (2026-11-08): point 3's properties are written one at a time in each process, through one
+  lock in `GuestFileQuarantine.system` that every copy goes through. Written on several threads of one process at once,
+  LaunchServices kept the attribute and lost the event: the account's quarantine database had no row with the
+  attribute's event identifier, and the properties read back, in that process and in a new one, as
+  `LSQuarantineEventIdentifier`, `LSQuarantineIsOwnedByCurrentUser` and `LSQuarantineTimeStamp` alone, still so 5 s
+  later. The item stayed quarantined, without OSMates as its agent. The probe, `docs/spikes/probes/quarantine-threads`,
+  lost 8 to 142 of 320 writes in each of four runs on 2026-11-07 and 37 of 27,444 in 23 runs on 2026-11-08; with a lock
+  around its writes and its reads still at once, 0 of 12,640, and four processes at once, each with its own lock, 0 of
+  320 each. One at a time is also quicker: 2,400 writes took 4.3 s, against 7.7 s at once. Evidence:
+  `GuestFileQuarantineTests.marksCopiesThatFinishAtOnce`, 128 copies of five files, each on a queue of its own, which
+  lost 64 to 212 of 640 in each of 7 runs without the lock and none with it.
 - Date: 2026-10-31
 - Evidence: `GuestFileQuarantineTests`, `HostFilesFromGuestTests`, `PipeDrainTests`, `HostPathTests`,
   `JobQueueTests` (`pullsAFileAndAFolder`, `aPullWhereNoQuarantineIsKeptFails`, `runsInAThrowawayCloneAndDeletesIt`, the

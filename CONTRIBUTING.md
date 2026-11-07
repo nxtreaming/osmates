@@ -356,7 +356,8 @@ the macOS base when `OSMATES_MACOS_BASE` names one; `docs/spikes/probes/fx04-dis
 Virtualization.framework's USB discs and saved memory
 ([ADR-0152](docs/adr/0152-a-disc-goes-in-and-out-while-the-machine-runs.md)).
 The tests of `GuestFileQuarantine` and `HostFilesFromGuest`, and the integration suites that copy from guests, add rows
-to your account's quarantine events database, one per copy, as downloads do
+to your account's quarantine events database, one per copy, as downloads do, 640 of them for
+`marksCopiesThatFinishAtOnce`
 ([ADR-0129](docs/adr/0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md)).
 
 `OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
