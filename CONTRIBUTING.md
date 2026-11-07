@@ -677,7 +677,7 @@ Look:
 | An error or a warning as a `Label` with `xmark.octagon.fill` or `exclamationmark.triangle.fill` in `.multicolor`, the text in the normal color, or `ExplanationView` | Color as the only signal |
 | Two facts as title and subtitle, three as title, subtitle and a trailing value, or `LabeledContent` rows | Facts joined with a middle dot or a dash |
 | State as a word with its SF Symbol from `OSMatesInterface` (`MachineStatusLabel`) | Capsule badges, colored dots, a filled circle for running |
-| System sizes: `.presentationSizing(.fitted)` or `.form`, `.defaultSize` for a window | `.frame(width:)` with a number on a sheet or a window |
+| System sizes: `.presentationSizing(.fitted)` with a minimum and an ideal size, `.defaultSize` for a window | `.frame(width:)` with a number on a sheet or a window; `.presentationSizing(.form)`, a fixed 470 x 400 on macOS 27 |
 | Exact text (commands, keys, JSON) as selectable `.monospaced()` text in a form row, or a `GroupBox` for a block | Code on a rounded fill |
 | Empty, failed and unavailable states as `ContentUnavailableView`, each with its action | A blank table, or "None" after a failed read |
 | Content images at fit size or the system icon size | Placeholders and spinners drawn in shapes |
@@ -721,10 +721,10 @@ Enforcement:
   color literals, drawn shapes, corner radii, shadows, gradients, fixed font sizes, fixed widths, an em dash or a
   middle dot in a string, and a status word written outside `OSMatesInterface` fail, and so does a key the code uses
   that its catalog lacks, an interpolation of a type the check can't tell matching any format specifier
-  (`scripts/test-check-interface.sh`). Today's offenders are allowed one line each in
-  `scripts/check-interface/allow/part-NN.txt`, the list of the UI-17 part that rewrites their file, which that part
-  deletes when it lands; `permanent.txt` keeps the measured exceptions that stay, none today: the agent's pointer, the
-  one drawing no system control replaces, shapes its name's material with a mask image. `--list` prints every offender.
+  (`scripts/test-check-interface.sh`). An offender that stays takes one line in
+  `scripts/check-interface/allow/permanent.txt`, which holds the measured exceptions, none today: the agent's pointer,
+  the one drawing no system control replaces, shapes its name's material with a mask image. UI-17's per-part lists are
+  gone with their parts. `--list` prints every offender.
 - A pull request that changes what a person sees carries before and after images. A view in `OSMatesInterface` has a
   suite in `Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift` over fixture models: `make screenshots`
   writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in
