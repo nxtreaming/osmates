@@ -95,7 +95,7 @@ public enum NetworkActivityWords {
     public static func allowMessage(machine: String) -> String {
         String(
             localized:
-                "OSMates adds this rule to the allowed destinations of “\(machine)”. It applies at once, and Machine Settings lists it.",
+                "OSMates adds this rule to the allowed destinations of “\(machine)”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only.",
             bundle: .module)
     }
 }
