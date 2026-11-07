@@ -12,6 +12,9 @@
         }
       }
     },
+    "%@ Network Activity" : {
+
+    },
     "%@ Settings" : {
       "comment" : "A machine's Settings window, by its name"
     },
@@ -209,6 +212,9 @@
     "A folder or disk file of another app's Windows, Linux or macOS machine" : {
 
     },
+    "A limit was reached" : {
+
+    },
     "A machine from another app keeps its own system, account and disks." : {
 
     },
@@ -219,6 +225,9 @@
 
     },
     "A restore image you downloaded" : {
+
+    },
+    "A rule allows it" : {
 
     },
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
@@ -233,13 +242,41 @@
     "Add Key…" : {
 
     },
+    "Add a rule that lets the selected destination through" : {
+
+    },
     "Agent" : {
 
     },
     "Agents" : {
 
     },
+    "All" : {
+
+    },
     "All Machines" : {
+
+    },
+    "Allow" : {
+
+    },
+    "Allow %@ to %@?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ to %2$@?"
+          }
+        }
+      }
+    },
+    "Allow every port of %@?" : {
+
+    },
+    "Allowed" : {
+
+    },
+    "Allow…" : {
 
     },
     "An IPSW older than macOS 27 asks for these in Setup Assistant." : {
@@ -315,7 +352,7 @@
     "Capture Keyboard" : {
 
     },
-    "Capture or release the keyboard. Choose Machine > Release Keyboard to release it." : {
+    "Capture or release the keyboard. Choose I/O > Release Keyboard to release it." : {
 
     },
     "Capture or release the keyboard. Press ⌃⌥ to release it." : {
@@ -351,13 +388,13 @@
     "Checking “%@”…" : {
 
     },
-    "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse." : {
+    "Choose I/O > Capture Pointer (⌃⌘P) for games that read the mouse." : {
 
     },
-    "Choose Machine > Release Keyboard to release the keyboard" : {
+    "Choose I/O > Release Keyboard to release the keyboard" : {
 
     },
-    "Choose Machine > Release Pointer to release the pointer" : {
+    "Choose I/O > Release Pointer to release the pointer" : {
 
     },
     "Choose a System" : {
@@ -399,7 +436,7 @@
     "Click in the window to type in “%@”." : {
 
     },
-    "Click the display to send keys to the machine. Choose Machine > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
+    "Click the display to send keys to the machine. Choose I/O > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
 
     },
     "Click the display to send keys to the machine. Press Control-Option to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control." : {
@@ -475,6 +512,9 @@
 
     },
     "Delete…" : {
+
+    },
+    "Destination" : {
 
     },
     "Did Not Shut Down" : {
@@ -682,6 +722,9 @@
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
 
     },
+    "Its network access changed" : {
+
+    },
     "Its network is off until OSMates restarts it. Programs in it quit." : {
 
     },
@@ -815,6 +858,9 @@
     "Network Blocked" : {
 
     },
+    "Network access is open" : {
+
+    },
     "Network off until you choose Machine > Restart" : {
 
     },
@@ -842,6 +888,9 @@
     "No Network" : {
 
     },
+    "No Traffic Yet" : {
+
+    },
     "No display driver took %@ yet (%@). The machine gets it when its driver starts next." : {
       "localizations" : {
         "en" : {
@@ -851,6 +900,12 @@
           }
         }
       }
+    },
+    "No refusals are recorded in the machine’s recent traffic." : {
+
+    },
+    "No rule allows it" : {
+
     },
     "None" : {
 
@@ -870,6 +925,9 @@
     "Not shared with the Mac" : {
 
     },
+    "Nothing Refused" : {
+
+    },
     "Nothing is saved first." : {
 
     },
@@ -885,6 +943,12 @@
     "OSMates Isn’t Running" : {
 
     },
+    "OSMates adds this rule to the allowed destinations of “%@”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only." : {
+
+    },
+    "OSMates cannot read where the connection goes" : {
+
+    },
     "OSMates can’t save the current state first, because %@." : {
 
     },
@@ -895,6 +959,9 @@
 
     },
     "OSMates could not measure the space it needs: %@" : {
+
+    },
+    "OSMates did not resolve the name to that address" : {
 
     },
     "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
@@ -913,6 +980,9 @@
 
     },
     "OSMates saves the machine as it is first." : {
+
+    },
+    "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
@@ -1008,6 +1078,9 @@
     "Pointer of “%@”" : {
 
     },
+    "Port" : {
+
+    },
     "Power" : {
 
     },
@@ -1042,6 +1115,9 @@
 
     },
     "Ready for %@" : {
+
+    },
+    "Reason" : {
 
     },
     "Recorded" : {
@@ -1081,6 +1157,9 @@
 
     },
     "Restart “%@” to limit its network?" : {
+
+    },
+    "Result" : {
 
     },
     "Resume" : {
@@ -1156,6 +1235,9 @@
 
     },
     "Sharing" : {
+
+    },
+    "Show" : {
 
     },
     "Show Agent Activity" : {
@@ -1299,6 +1381,9 @@
     "System Volume" : {
 
     },
+    "TCP %@" : {
+
+    },
     "Take Control" : {
 
     },
@@ -1356,6 +1441,15 @@
     "The account signs in with these SSH keys; it has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
 
     },
+    "The address is not the name’s" : {
+
+    },
+    "The answer named an address on a private network" : {
+
+    },
+    "The connection names no server" : {
+
+    },
     "The disk can grow past the %@ free on the volume." : {
 
     },
@@ -1394,6 +1488,9 @@
     "The first one that signs in" : {
 
     },
+    "The frame failed a link-layer check" : {
+
+    },
     "The gzip file cannot be read: %@." : {
 
     },
@@ -1430,6 +1527,9 @@
     "The machine is paused and can’t write what it holds, so its disks are saved as after a power cut." : {
 
     },
+    "The machine sent from an address that is not its own" : {
+
+    },
     "The machine starts with %@." : {
 
     },
@@ -1437,6 +1537,18 @@
 
     },
     "The machine writes what it holds to its disks first, and reverting to it starts it again." : {
+
+    },
+    "The machine’s network access is blocked" : {
+
+    },
+    "The name is answered on the machine’s network" : {
+
+    },
+    "The name it sent is not allowed or not at that address" : {
+
+    },
+    "The network is off" : {
 
     },
     "The newest macOS this Mac runs: %@ (%@)" : {
@@ -1501,6 +1613,9 @@
     "This Mac has too little room for the disk to grow." : {
 
     },
+    "This Mac is reached only through rules for it" : {
+
+    },
     "This Mac's Keyboards (%@)" : {
 
     },
@@ -1532,6 +1647,9 @@
 
     },
     "This Mac’s Screen (%@)" : {
+
+    },
+    "This Mac’s loopback is never reached" : {
 
     },
     "This file" : {
@@ -1576,7 +1694,13 @@
     "This system needs at least %lld CPUs." : {
 
     },
+    "Time" : {
+
+    },
     "Time Zone" : {
+
+    },
+    "Traffic Not Shown" : {
 
     },
     "Try Again" : {
@@ -1589,6 +1713,9 @@
 
     },
     "Turns on SSH, which Open in Terminal and the command line use." : {
+
+    },
+    "UDP %@" : {
 
     },
     "US comes first, so that OSMates can type the password at the sign-in screen." : {
@@ -1608,6 +1735,9 @@
 
     },
     "Undo Session" : {
+
+    },
+    "Unknown" : {
 
     },
     "Unknown system" : {
@@ -1709,6 +1839,9 @@
     "What Stays Behind" : {
 
     },
+    "What the machine reaches for shows here as it happens." : {
+
+    },
     "Windows" : {
 
     },
@@ -1796,6 +1929,9 @@
     "text" : {
       "comment" : "A clipboard part inside a list"
     },
+    "this Mac" : {
+
+    },
     "“%@” Is Stopped" : {
 
     },
@@ -1827,10 +1963,10 @@
     "“%@” opens once you go back or close this form." : {
 
     },
-    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
+    "⌘Space and Mission Control stay with the Mac. I/O > Keyboard Shortcuts > Allow System Shortcuts…" : {
 
     },
-    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…" : {
+    "⌘Tab, ⌘Space and Mission Control stay with the Mac. I/O > Keyboard Shortcuts > Allow System Shortcuts…" : {
 
     }
   },
