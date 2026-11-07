@@ -74,12 +74,6 @@ public struct Acknowledgments: Sendable {
             Section(usages)
         }
 
-        func matches(_ query: String) -> Bool {
-            [name, version ?? "", license, copyright ?? ""].contains {
-                $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-            }
-        }
-
         static func byName(_ lhs: Component, _ rhs: Component) -> Bool {
             switch lhs.name.localizedStandardCompare(rhs.name) {
             case .orderedAscending: true
@@ -186,12 +180,10 @@ public struct Acknowledgments: Sendable {
         }
     }
 
-    // Name, version, license and copyright are searched; an empty query finds everything.
-    public func groups(matching query: String = "") -> [Group] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let found = query.isEmpty ? components : components.filter { $0.matches(query) }
-        return Section.allCases.compactMap { section in
-            let members = found.filter { $0.section == section }.sorted(by: Component.byName)
+    // The search is the app's (AcknowledgmentsModel).
+    public func groups() -> [Group] {
+        Section.allCases.compactMap { section in
+            let members = components.filter { $0.section == section }.sorted(by: Component.byName)
             return members.isEmpty ? nil : Group(section: section, components: members)
         }
     }

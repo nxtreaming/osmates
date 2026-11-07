@@ -72,7 +72,7 @@ let package = Package(
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(
             name: "OSMatesInterface",
-            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesPresentation"],
+            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesPresentation", "OSMatesSBOM"],
             resources: [.process("Resources")]),
         .target(name: "OSMatesSSH", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesSBOM", dependencies: ["OSMatesDomain"]),
@@ -164,7 +164,7 @@ let package = Package(
         // Its screenshot suites write PNGs only when OSMATES_SCREENSHOTS names a folder, as `make screenshots` does.
         .testTarget(
             name: "OSMatesInterfaceTests",
-            dependencies: ["OSMatesInterface", "OSMatesDomain", "OSMatesPresentation", "OSMatesTesting"]),
+            dependencies: ["OSMatesInterface", "OSMatesDomain", "OSMatesPresentation", "OSMatesSBOM", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesGuestAgentTests",
             dependencies: ["OSMatesGuestAgent", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),

@@ -2,7 +2,7 @@ import OSMatesPresentation
 import XCTest
 
 // Help > Acknowledgments and the About panel's credits, from the build's SPDX document (ADR-0087); Help > Known
-// Issues and the About panel's version (ADR-0092).
+// Issues and the About panel's version (ADR-0092). The library is Window > Library, ⌘0 (ADR-0155 point 2).
 final class AcknowledgmentsUITests: UITestCase {
     private var app: XCUIApplication!
 
@@ -46,7 +46,7 @@ final class AcknowledgmentsUITests: UITestCase {
         XCTAssertTrue(windows.firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(windows.count, 1)
 
-        windowMenuItem("OSMates").click()
+        windowMenuItem("Library").click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 5) { self.app.windows.firstMatch.identifier == "library" },
             "\(app.windows.firstMatch.identifier) is in front")
@@ -93,6 +93,38 @@ final class AcknowledgmentsUITests: UITestCase {
         let notice = window.textViews["notice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertTrue((notice.value as? String)?.contains("As a special exception to GPLv3") == true)
+    }
+
+    // Each word in any field, in any order; Find (⌘F) goes to the search field (design 3.1, 4.19).
+    @MainActor
+    func testFindSearchesWordByWord() {
+        let window = openAcknowledgments()
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("zissimopoulos winfsp")
+
+        let sidebar = window.outlines["acknowledgments.list"]
+        XCTAssertTrue(row("WinFsp", in: sidebar).waitForExistence(timeout: 5), "\(texts(of: sidebar))")
+        XCTAssertFalse(row("Sparkle", in: sidebar).exists)
+        XCTAssertTrue(sidebar.staticTexts["Windows Answer Disc"].exists)
+    }
+
+    // The facts are a form's rows, each selectable, above the notice.
+    @MainActor
+    func testTheDetailIsAFormAboveTheNotice() throws {
+        let window = openAcknowledgments()
+        let search = window.searchFields.firstMatch
+        search.click()
+        search.typeText("sparkle")
+        row("Sparkle", in: window.outlines["acknowledgments.list"]).click()
+
+        for label in ["Version", "License", "Copyright", "Used In"] {
+            XCTAssertTrue(window.staticTexts[label].waitForExistence(timeout: 5), label)
+        }
+        XCTAssertTrue(window.staticTexts["license"].exists)
+        let notice = window.textViews["notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue(notice.frame.minY >= window.staticTexts["license"].frame.maxY, "the notice is under the facts")
+        try UITestSupport.audit(app, window: window)
     }
 
     @MainActor

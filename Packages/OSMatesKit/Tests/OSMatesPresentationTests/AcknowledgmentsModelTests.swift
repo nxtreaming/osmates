@@ -32,7 +32,7 @@ import Testing
                     licenseDeclared: "Apache-2.0"),
                 .init(
                     spdxID: "SPDXRef-Component-sparkle", name: "Sparkle", versionInfo: "2.10.0",
-                    licenseDeclared: "MIT"),
+                    licenseDeclared: "MIT", copyrightText: "Copyright (c) 2006-2013 Andy Matuschak"),
             ],
             files: [openSSL, sparkle],
             relationships: [
@@ -76,6 +76,24 @@ import Testing
 
         model.query = "OPENSSL"
         #expect(model.selected?.name == "OpenSSL libcrypto")
+    }
+
+    // Each word in the name, version, license or copyright, in any order, as Finder compares them (design 3.1).
+    @Test func searchesWordByWord() {
+        let model = AcknowledgmentsModel(folder: folder)
+        model.load()
+        let names = { (query: String) in
+            model.query = query
+            return model.groups.flatMap(\.components).map(\.name)
+        }
+
+        #expect(names("OPENSSL") == ["OpenSSL libcrypto"])
+        #expect(names("3.5.9 apache") == ["OpenSSL libcrypto"])
+        #expect(names("libcrypto openssl") == ["OpenSSL libcrypto"])
+        #expect(names("spärkle mit") == ["Sparkle"])
+        #expect(names("andy") == ["Sparkle"])
+        #expect(names("sparkle apache").isEmpty)
+        #expect(names("  ") == ["OpenSSL libcrypto", "Sparkle"])
     }
 
     @Test func loadsTheSelectedComponentsNotices() async {
