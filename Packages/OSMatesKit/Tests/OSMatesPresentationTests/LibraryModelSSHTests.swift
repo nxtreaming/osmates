@@ -30,7 +30,8 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    @Test func vsCodeAsksForTheIncludeFirst() async throws {
+    // VS Code's Remote-SSH reads ~/.ssh/config: it waits for ssh by name, which Settings turns on (ADR-0056).
+    @Test func vsCodeWaitsForSSHByName() async throws {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
@@ -38,15 +39,13 @@ extension LibraryModelTests {
         let dev = try #require(item(model, "dev"))
 
         await model.openSSH(dev, in: .vsCode)
-        #expect(model.sshSetupRequest?.app == .vsCode && model.sshSetupRequest?.machine == dev.id)
-        #expect(ssh.editors.isEmpty && service.calls("sshEndpoint") == 0)
+        #expect(ssh.editors.isEmpty && ssh.installs == 0 && service.calls("sshEndpoint") == 0)
 
-        await model.confirmSSHSetup()
-
-        #expect(ssh.installs == 1 && model.isSSHConfigured && model.sshSetupRequest == nil)
-        #expect(ssh.editors.map(\.host) == ["dev"] && ssh.editors.map(\.home) == ["/home/dat"])
+        await model.setSSHConfigured(true)
         await model.openSSH(dev, in: .vsCode)
-        #expect(ssh.installs == 1 && ssh.editors.count == 2)
+
+        #expect(ssh.installs == 1 && model.isSSHConfigured)
+        #expect(ssh.editors.map(\.host) == ["dev"] && ssh.editors.map(\.home) == ["/home/dat"])
         running.cancel()
     }
 
@@ -56,16 +55,13 @@ extension LibraryModelTests {
         let running = try await run(model)
         try await until { item(model, "dev")?.state == .running }
         let dev = try #require(item(model, "dev"))
-        ssh.setInstallFailure(TestFailure())
         await model.openSSH(dev, in: .vsCode)
-        await model.confirmSSHSetup()
-        #expect(model.failure?.action == .sshSetup && ssh.editors.isEmpty)
+        #expect(ssh.editors.isEmpty)
 
         ssh.addByHand()
         await model.openSSH(dev, in: .vsCode)
 
-        #expect(model.sshSetupRequest == nil && ssh.installs == 0)
-        #expect(ssh.editors.map(\.host) == ["dev"])
+        #expect(ssh.installs == 0 && ssh.editors.map(\.host) == ["dev"])
         #expect(model.isSSHConfigured && model.sshCommand(of: dev) == "ssh dev")
         running.cancel()
     }
@@ -146,31 +142,30 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    @Test func anIncludeThatCannotBeAddedHasAnAlertOfItsOwn() async throws {
+    @Test func anIncludeThatCannotBeAddedSaysSoInSettings() async throws {
         _ = try await runSSHMachine()
         let model = makeModel()
         let running = try await run(model)
         try await until { item(model, "dev")?.state == .running }
         ssh.setInstallFailure(TestFailure())
 
-        model.requestSSHSetup()
-        await model.confirmSSHSetup()
+        await model.setSSHConfigured(true)
 
-        #expect(model.failure?.action == .sshSetup)
+        #expect(model.sshSettingsFailure != nil && model.failure == nil)
         #expect(!model.isSSHConfigured && ssh.installs == 0)
         running.cancel()
     }
 
-    @Test func showsTheLinesOfTheFileItMakes() async throws {
+    @Test func knowsWhenItMakesTheFile() async throws {
         let model = makeModel()
         let running = try await run(model)
         try await until { model.isLoaded }
-        #expect(!model.sshMakesConfigFile && model.sshIncludeLines == SSHRecorder.includeLines)
+        #expect(!model.sshMakesConfigFile)
 
         ssh.removeFile()
-        model.requestSSHSetup()
+        await model.refreshSSH()
 
-        #expect(model.sshMakesConfigFile && model.sshIncludeLines == SSHRecorder.createdLines)
+        #expect(model.sshMakesConfigFile)
         running.cancel()
     }
 }

@@ -1,131 +1,24 @@
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import OSMatesXPC
 import SwiftUI
 import UniformTypeIdentifiers
 
-// A machine being made: what it does now, and Stop, Resume and Delete.
-struct CreationDetailView: View {
+// A machine being made, over the library model; the app runs the panels its file needs (ADR-0122, ADR-0155).
+struct LibraryCreationDetail: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(\.openURL) private var openURL
     let item: LibraryEntry
     @State private var choosesFile = false
 
     var body: some View {
-        Form {
-            Section {
-                if item.showsLiveScreen {
-                    ThumbnailView(item: item, thumbnail: model.thumbnails[item.id], maxPixelSize: 960)
-                        .frame(maxWidth: 560)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                LabeledContent("System", readable: item.systemTitle ?? CreationText.system(item.system))
-                if let progress = item.progress {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let fraction = progress.fraction {
-                            ProgressView(value: fraction)
-                        } else {
-                            ProgressView()
-                                .progressViewStyle(.linear)
-                        }
-                        Text(CreationText.progress(progress, system: item.system))
-                        if let started = item.creation?.startedAt {
-                            Text("Started \(started, style: .relative) ago")
-                                .font(.callout)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("creation.progress")
-                }
-                if let reason = item.installationPause {
-                    Label(reason, systemImage: "pause.circle")
-                }
-                // The welcome's first machine (ADR-0106).
-                if item.canCancel, model.startsWhenCreated(item.name) {
-                    Label("Starts when it's ready, while OSMates is open.", systemImage: "play.circle")
-                        .accessibilityIdentifier("creation.startsWhenReady")
-                }
-                if case .interrupted(let interruption) = item.state {
-                    Label(CreationText.interruption(interruption), systemImage: "exclamationmark.triangle")
-                        .accessibilityIdentifier("creation.interruption")
-                }
-                if let refusal = model.droppedFileRefusal(of: item) {
-                    Label(refusal.description, systemImage: "exclamationmark.circle")
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("creation.droppedFile")
-                }
-            }
-            if let setup = item.creation?.windowsSetup {
-                WindowsSetupSection(setup: setup)
-            }
-            if let locale = item.creation?.macOSLocale {
-                MacOSLocaleSection(locale: locale)
-            }
-            if let request = item.creation?.request {
-                Section("Resources") {
-                    LabeledContent("CPUs", readable: request.cpuCount.formatted())
-                    LabeledContent("Memory", readable: CreationText.size(request.memorySize))
-                    LabeledContent("Disk", readable: CreationText.size(request.diskSize))
-                    LabeledContent("Display", readable: CreationText.display(item.display))
-                    if let url = item.creation?.request.imageURL {
-                        LabeledContent("Image") {
-                            Text(verbatim: ImageURL.shown(url))
-                                .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                        }
-                    } else if let file = item.creation?.installationFile {
-                        if item.creation?.request.image == MachineTemplate.linuxImage.id {
-                            LabeledContent("Image", readable: file.name)
-                        } else {
-                            LabeledContent("Installation File", readable: file.name)
-                        }
-                    }
-                }
-            }
-            Section {
-                HStack {
-                    if item.canCancel {
-                        Button("Stop Creating") { Task { await Confirmation.cancel(item, in: model) } }
-                            .accessibilityIdentifier("creation.stop")
-                    }
-                    // A refused file's creation waits for the right one, with the page to get it (ADR-0104).
-                    if let page = item.failurePage {
-                        Button("Open Download Page") { openURL(page.url) }
-                            .accessibilityIdentifier("creation.downloadPage")
-                    }
-                    if item.canResume {
-                        Button(item.needsInstallationFile ? "Choose the File and Resume…" : "Resume") {
-                            if item.needsInstallationFile {
-                                chooseFile()
-                            } else {
-                                Task { await model.resume(item) }
-                            }
-                        }
-                        .accessibilityIdentifier("creation.resume")
-                    }
-                    Spacer()
-                    if item.canDelete {
-                        Button("Delete…") { Task { await Confirmation.delete(item, in: model) } }
-                            .accessibilityIdentifier("creation.delete")
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        // Takes the drop before the library's, which would open a creator (ADR-0122).
-        .dropDestination(for: URL.self, isEnabled: item.needsInstallationFile) { urls, _ in
-            #if DEBUG
-                DropLog.took(urls, at: "creation.interruption")
-            #endif
-            guard let url = urls.first(where: \.isFileURL), let kind = item.neededFileKind else { return }
-            let dropped = ChosenFiles.opened(url, as: [kind])
-            Task { await model.resume(item, dropped: dropped) }
-        }
-        .dropConfiguration { _ in .oneFile }
-        .navigationTitle(item.name)
+        CreationDetail(
+            item, thumbnail: model.thumbnails[item.id], refusal: model.droppedFileRefusal(of: item),
+            startsWhenReady: model.startsWhenCreated(item.name), layoutNames: model.keyboardLayoutNames
+        )
+        .environment(\.overviewHandlers, handlers)
+        .task(id: item.id) { await model.loadKeyboardLayoutNames() }
         // A resume the library's alert asked for opens the panel here, and so does an import's without a source.
         .onChange(of: model.fileRequest, initial: true) { _, request in
             guard request == item.id else { return }
@@ -150,13 +43,26 @@ struct CreationDetailView: View {
         }
     }
 
-    // An import hands its source again from where it was kept, or asks for it in a panel (ADR-0117).
-    private func chooseFile() {
-        if item.neededFileKind == .machine {
-            Task { await model.resumeImport(item) }
-        } else {
-            choosesFile = true
-        }
+    private var handlers: OverviewHandlers {
+        OverviewHandlers(
+            chooseFile: { item in
+                // An import hands its source again from where it was kept, or asks for it in a panel (ADR-0117).
+                if item.neededFileKind == .machine {
+                    Task { await model.resumeImport(item) }
+                } else {
+                    choosesFile = true
+                }
+            },
+            dropFile: { url, item in
+                guard let kind = item.neededFileKind else { return }
+                let dropped = ChosenFiles.opened(url, as: [kind])
+                Task { await model.resume(item, dropped: dropped) }
+            },
+            tookDrop: { urls, target in
+                #if DEBUG
+                    DropLog.took(urls, at: target)
+                #endif
+            })
     }
 
     private var fileType: UTType {
@@ -231,53 +137,5 @@ extension DropConfiguration {
         var configuration = DropConfiguration(operation: .copy)
         configuration.acceptedItemCount = 1
         return configuration
-    }
-}
-
-// What a macOS set-up set or sets, with this Mac's names for its layouts and region (ADR-0125).
-struct MacOSLocaleSection: View {
-    @Environment(LibraryModel.self) private var library
-    let locale: MacOSLocale
-
-    var body: some View {
-        let names = library.keyboardLayoutNames
-        Section("Language & Region") {
-            LabeledContent(
-                "Languages", readable: locale.languages.map(CreationText.language).formatted(.list(type: .and)))
-            LabeledContent("Region", readable: CreationText.region(locale.locale))
-            LabeledContent("Time Zone", readable: locale.timeZone)
-            LabeledContent(
-                "Keyboard",
-                readable: locale.keyboardLayouts.map { names[$0] ?? $0 }.formatted(.list(type: .and)))
-            if let notSet = locale.notSet, !notSet.isEmpty {
-                Text(verbatim: CreationText.notSet(notSet, names: names))
-                    .font(.callout)
-            }
-        }
-        .task { await library.loadKeyboardLayoutNames() }
-    }
-}
-
-// What a Windows machine installs, as osmatesd resolved it when the creation began (ADR-0115).
-struct WindowsSetupSection: View {
-    let setup: WindowsSetup
-
-    var body: some View {
-        Section("Windows") {
-            LabeledContent("Edition", readable: setup.editionName)
-            if setup.isUpgrade {
-                Text("Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft's setup key.")
-                    .font(.callout)
-            }
-            LabeledContent("Language", readable: CreationText.language(setup.language))
-            LabeledContent("Region", readable: CreationText.region(setup.region))
-            LabeledContent(
-                "Keyboards",
-                readable: CreationText.keyboards(
-                    setup.keyboards.compactMap {
-                        WindowsKeyboards.keyboard(WindowsKeyboards.keyboardIdentifier(of: $0))
-                    }))
-            LabeledContent("Time Zone", readable: setup.timeZone)
-        }
     }
 }
