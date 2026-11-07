@@ -5,17 +5,15 @@ import OSMatesDomain
 public enum SidebarItem: Hashable, Sendable {
     case machine(VirtualMachineID)
     case permissions, activity, recordings
-    // The apps agents connect through, until Settings > Agents takes them.
-    case apps
     case remoteMac(RemoteDeviceID)
 
     // What the window's one search field filters (probe P2).
     public enum Scope: Hashable, Sendable {
-        case machines, permissions, activity, recordings, apps
+        case machines, permissions, activity, recordings
     }
 
     // The Agents section, in the sidebar's order.
-    public static let agents: [SidebarItem] = [.permissions, .activity, .recordings, .apps]
+    public static let agents: [SidebarItem] = [.permissions, .activity, .recordings]
 
     public var scope: Scope {
         switch self {
@@ -23,7 +21,6 @@ public enum SidebarItem: Hashable, Sendable {
         case .permissions: .permissions
         case .activity: .activity
         case .recordings: .recordings
-        case .apps: .apps
         }
     }
 
@@ -45,7 +42,6 @@ extension SidebarItem: RawRepresentable {
         case ("permissions", 1): self = .permissions
         case ("activity", 1): self = .activity
         case ("recordings", 1): self = .recordings
-        case ("apps", 1): self = .apps
         default: return nil
         }
     }
@@ -57,7 +53,6 @@ extension SidebarItem: RawRepresentable {
         case .permissions: "permissions"
         case .activity: "activity"
         case .recordings: "recordings"
-        case .apps: "apps"
         }
     }
 }

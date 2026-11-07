@@ -189,7 +189,9 @@ public enum PairingEnd: String, Codable, Hashable, Sendable, CaseIterable {
         case .tooManyTries: "The code was wrong 5 times, so the window closed. Open it again to try once more."
         case .expired: "Nobody paired within 5 minutes, so the window closed."
         case .closed: "The window was closed."
-        case .nobodyAsked: "No Mac has connected yet: choose this Mac in Connect to Mac... on the other Mac first."
+        case .nobodyAsked:
+            "No Mac has connected yet: on the other Mac, choose Connect to a Mac... in Settings > Remote and pick "
+                + "this Mac first."
         case .busy: "Another Mac is pairing with this one. Try again once it is done."
         }
     }

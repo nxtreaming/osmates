@@ -189,8 +189,7 @@ struct OnboardingScreenshots {
 // None is the owner's: the account is alex, the machines are named after their system.
 @MainActor
 enum OnboardingFixtures {
-    static let links = WelcomeLinks(
-        agentsGuide: URL(filePath: "/"), privacyPolicy: URL(filePath: "/"), termsOfService: URL(filePath: "/"))
+    static let links = WelcomeLinks(privacyPolicy: URL(filePath: "/"), termsOfService: URL(filePath: "/"))
 
     static func ssh() -> SSHSetup {
         SSHSetup(
@@ -265,7 +264,7 @@ enum OnboardingFixtures {
         func view() -> some View {
             WelcomeView(
                 icon: NSWorkspace.shared.icon(for: .applicationBundle), links: OnboardingFixtures.links,
-                chooseAnotherSystem: {}
+                chooseAnotherSystem: {}, connectAgent: {}
             ) {
                 Button {
                 } label: {

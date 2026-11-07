@@ -8,12 +8,13 @@ import Testing
 @Suite struct SidebarItemTests {
     @Test func everyItemKeepsItsRawValue() throws {
         let items: [SidebarItem] = [
-            .machine(VirtualMachineID()), .permissions, .activity, .recordings, .apps, .remoteMac(RemoteDeviceID()),
+            .machine(VirtualMachineID()), .permissions, .activity, .recordings, .remoteMac(RemoteDeviceID()),
         ]
         for item in items {
             #expect(SidebarItem(rawValue: item.rawValue) == item)
         }
-        for stored in ["", "machine:", "machine:ubuntu", "remote-mac:studio", "agents", "activity:extra"] {
+        // Apps left the sidebar for Settings > Agents.
+        for stored in ["", "machine:", "machine:ubuntu", "remote-mac:studio", "agents", "activity:extra", "apps"] {
             #expect(SidebarItem(rawValue: stored) == nil, "\(stored)")
         }
     }
@@ -22,7 +23,7 @@ import Testing
         #expect(SidebarItem.machine(VirtualMachineID()).scope == .machines)
         #expect(SidebarItem.remoteMac(RemoteDeviceID()).scope == .machines)
         #expect(SidebarItem.activity.scope == .activity && SidebarItem.recordings.scope == .recordings)
-        #expect(SidebarItem.permissions.scope == .permissions && SidebarItem.apps.scope == .apps)
+        #expect(SidebarItem.permissions.scope == .permissions)
     }
 
     // Temporary and Not in Library are sections of their own, not capsules on the rows (A-D15).
@@ -45,7 +46,7 @@ import Testing
         #expect(sections.machines.map(\.name) == ["dev", "web"])
         #expect(sections.temporary.map(\.name) == ["dev-clone"])
         #expect(sections.notInLibrary.map(\.name) == ["ci"])
-        #expect(sections.agents == [.permissions, .activity, .recordings, .apps])
+        #expect(sections.agents == [.permissions, .activity, .recordings])
         #expect(sections.waitingQuestions == 2 && sections.remoteMacs.isEmpty)
         #expect(Set(sections.entries.map(\.name)) == ["dev", "dev-clone", "ci", "web"])
     }
@@ -158,8 +159,9 @@ extension LibraryModelTests {
 
         navigation.selection = .permissions
         #expect(navigation.destinationSearch == "claude")
-        navigation.selection = .apps
-        #expect(navigation.destinationSearch.isEmpty, "Permissions' words do not filter Apps")
+        navigation.selection = .activity
+        #expect(navigation.destinationSearch.isEmpty, "Permissions' words do not filter Activity")
+        navigation.selection = .permissions
         navigation.destinationSearch = "cursor"
         navigation.selection = .machine(try #require(item(model, "dev")?.id))
         #expect(navigation.destinationSearch.isEmpty)

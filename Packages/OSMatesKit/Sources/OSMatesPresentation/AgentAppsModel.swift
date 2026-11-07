@@ -37,10 +37,21 @@ public final class AgentAppsModel {
         }
     }
 
+    // What an apply did, which the pane announces: each its own, so a second Connect of one app is announced too.
+    public struct Done: Identifiable, Sendable {
+        public let id = UUID()
+        public var app: AgentApp
+        public var action: Action
+
+        public init(app: AgentApp, action: Action) {
+            self.app = app
+            self.action = action
+        }
+    }
+
     public private(set) var apps: [AgentApp] = []
     public var sheet: Sheet?
-    // What the last apply did, which the window announces.
-    public private(set) var result: (app: AgentApp, action: Action)?
+    public private(set) var done: Done?
     @ObservationIgnored private let setup: AgentAppsSetup
     @ObservationIgnored private var applying: Task<Void, any Error>?
 
@@ -52,25 +63,15 @@ public final class AgentAppsModel {
         setup.canRegister
     }
 
-    public var onMac: [AgentApp] {
-        apps.filter(\.isOnMac)
-    }
-
-    public var notFound: [AgentApp] {
-        apps.filter { !$0.isOnMac }
-    }
-
-    // The library's search, by the name the row shows.
-    public func apps(matching search: String) -> [AgentApp] {
-        let query = SearchQuery(search)
-        return apps.filter { query.matches([$0.name]) }
+    public func apps(_ installed: AgentApp.Installed) -> [AgentApp] {
+        apps.filter { $0.installed == installed }
     }
 
     public var canConnect: Bool {
         setup.canRegister && sheet == nil
     }
 
-    // Read again when the section appears and when the app becomes active: the person may have changed a file.
+    // Read again when the pane appears and when the app becomes active: the person may have changed a file.
     public func refresh() async {
         let setup = setup
         apps = await Task.detached { setup.apps() }.value
@@ -108,7 +109,7 @@ public final class AgentAppsModel {
             try await task.value
             applying = nil
             guard sheet?.id == current.id else { return }
-            result = (current.app, current.action)
+            done = Done(app: current.app, action: current.action)
             sheet = nil
             await refresh()
         } catch is CancellationError {

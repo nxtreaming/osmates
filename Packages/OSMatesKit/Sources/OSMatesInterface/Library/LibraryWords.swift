@@ -16,7 +16,6 @@ public enum LibraryWords {
         case .permissions: String(localized: "Permissions", bundle: .module)
         case .activity: String(localized: "Activity", bundle: .module)
         case .recordings: String(localized: "Recordings", bundle: .module)
-        case .apps: String(localized: "Apps", bundle: .module)
         case .remoteMac(let id): remoteMacs.first { $0.id == id }?.name
         }
     }
@@ -27,7 +26,6 @@ public enum LibraryWords {
         case .permissions: "person.badge.key"
         case .activity: "list.bullet.rectangle"
         case .recordings: "record.circle"
-        case .apps: "puzzlepiece.extension"
         case .remoteMac: "macmini"
         }
     }
@@ -81,7 +79,6 @@ public enum LibraryWords {
         case .permissions: String(localized: "Search Permissions", bundle: .module)
         case .activity: String(localized: "Search Activity", bundle: .module)
         case .recordings: String(localized: "Search Recordings", bundle: .module)
-        case .apps: String(localized: "Search Apps", bundle: .module)
         }
     }
 

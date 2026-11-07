@@ -30,11 +30,18 @@ public struct AgentAppsSetup: Sendable {
 
 // A client `osmates mcp install` knows, and how it is registered here.
 public struct AgentApp: Identifiable, Hashable, Sendable {
+    // Unknown while its settings can't be read.
+    public enum Installed: Hashable, Sendable {
+        case yes, no, unknown
+    }
+
     public enum State: Hashable, Sendable {
         case notConnected
         case connected(AgentProfile)
         // An entry runs another copy of OSMates, or a command OSMates cannot read as a profile.
         case connectedToAnother
+        // Its files say different things, each in `files`, as Xcode's two assistants can.
+        case mixed
         // Its settings cannot be read, with why.
         case unreadable(String)
     }
@@ -43,38 +50,78 @@ public struct AgentApp: Identifiable, Hashable, Sendable {
         case newSession, restart, reloadThenStart
     }
 
+    // One of its settings files, which Show in Finder reveals, and what OSMates' entry there says.
+    public struct File: Hashable, Sendable {
+        public var url: URL
+        // With `~` for the home, as the Connect sheet names it.
+        public var path: String
+        public var state: State
+
+        public init(url: URL, path: String, state: State = .notConnected) {
+            self.url = url
+            self.path = path
+            self.state = state
+        }
+    }
+
+    // OSMates' entry in one file: the program it runs, nil when osmates can't read a command from it, and the profile
+    // its arguments give.
+    public struct Entry: Hashable, Sendable {
+        public var program: String?
+        public var profile: AgentProfile?
+
+        public init(program: String?, profile: AgentProfile?) {
+            self.program = program
+            self.profile = profile
+        }
+    }
+
     public var id: String
     public var name: String
-    public var isOnMac: Bool
+    public var installed: Installed
+    // Its files' state, or mixed when they differ.
     public var state: State
-    // Its settings files, which Show in Finder reveals.
-    public var files: [URL]
+    public var files: [File]
     // Environment variables that can move its files, which an app opened from the Finder does not have.
     public var locatedBy: [String]
     public var nextStep: NextStep
 
     public init(
-        id: String, name: String, isOnMac: Bool, state: State, files: [URL], locatedBy: [String] = [],
-        nextStep: NextStep
+        id: String, name: String, installed: Installed, files: [File], locatedBy: [String] = [], nextStep: NextStep
     ) {
         self.id = id
         self.name = name
-        self.isOnMac = isOnMac
-        self.state = state
+        self.installed = installed
+        state = Self.state(of: files)
         self.files = files
         self.locatedBy = locatedBy
         self.nextStep = nextStep
     }
 
+    // What a file's entry says to this app, whose osmates is `osmates`.
+    public static func state(of entry: Entry?, osmates: String) -> State {
+        guard let entry else { return .notConnected }
+        guard entry.program == osmates, let profile = entry.profile else { return .connectedToAnother }
+        return .connected(profile)
+    }
+
+    static func state(of files: [File]) -> State {
+        guard let first = files.first?.state else { return .notConnected }
+        return files.allSatisfy { $0.state == first } ? first : .mixed
+    }
+
     public var isConnected: Bool {
         switch state {
-        case .connected, .connectedToAnother: true
+        case .connected, .connectedToAnother, .mixed: true
         case .notConnected, .unreadable: false
         }
     }
 
+    // The tools a Change… starts from: the first file's that this app's osmates serves.
     public var profile: AgentProfile? {
-        if case .connected(let profile) = state { profile } else { nil }
+        files.lazy.compactMap { file in
+            if case .connected(let profile) = file.state { profile } else { nil }
+        }.first
     }
 }
 

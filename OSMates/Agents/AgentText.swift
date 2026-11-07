@@ -43,37 +43,4 @@ enum AgentText {
         case .readOnly: String(localized: "Read Only")
         }
     }
-
-    static func profileDetail(_ profile: AgentProfile) -> String {
-        switch profile {
-        case .full: String(localized: "Uses machines, and creates, clones, deletes and runs throwaway ones.")
-        case .operator: String(localized: "Uses the machines there are, without creating or deleting any.")
-        case .readOnly: String(localized: "Looks at machines and reads their files, without changing anything.")
-        }
-    }
-
-    static func state(_ state: AgentApp.State) -> String {
-        switch state {
-        case .notConnected: String(localized: "Not Connected")
-        case .connected(let profile): String(localized: "Connected with \(Self.profile(profile)) tools")
-        case .connectedToAnother: String(localized: "Connected to Another Copy of OSMates")
-        case .unreadable: String(localized: "Settings Can’t Be Read")
-        }
-    }
-
-    static func nextStep(_ step: AgentApp.NextStep, app: String) -> String {
-        switch step {
-        case .newSession: String(localized: "Then start a new \(app) session.")
-        case .restart: String(localized: "Then restart \(app).")
-        case .reloadThenStart: String(localized: "Then reload \(app) and start osmates in its list of MCP servers.")
-        }
-    }
-
-    static func done(_ action: AgentAppsModel.Action, app: AgentApp) -> String {
-        switch action {
-        case .connect: String(localized: "Connected \(app.name). \(nextStep(app.nextStep, app: app.name))")
-        case .change: String(localized: "Changed \(app.name). \(nextStep(app.nextStep, app: app.name))")
-        case .disconnect: String(localized: "Disconnected \(app.name). \(nextStep(app.nextStep, app: app.name))")
-        }
-    }
 }

@@ -20,8 +20,6 @@ struct LibraryDestination: View {
             LibraryActivity()
         case .destination(.recordings):
             LibraryRecordings()
-        case .destination(.apps):
-            AppsView()
         default:
             EmptyView()
         }

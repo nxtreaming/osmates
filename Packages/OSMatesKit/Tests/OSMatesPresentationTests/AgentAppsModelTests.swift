@@ -4,7 +4,7 @@ import OSMatesPresentation
 import Synchronization
 import Testing
 
-// The Apps section over a setup that records what the sheet planned and applied (ADR-0107 point 2).
+// Settings > Agents over a setup that records what the sheet planned and applied (ADR-0107 point 2).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct AgentAppsModelTests {
     final class Clients: Sendable {
@@ -72,12 +72,17 @@ import Testing
         }
     }
 
-    static func app(_ id: String, onMac: Bool = true, state: AgentApp.State = .notConnected, locatedBy: [String] = [])
-        -> AgentApp
-    {
+    static func app(
+        _ id: String, installed: AgentApp.Installed = .yes, state: AgentApp.State = .notConnected,
+        locatedBy: [String] = []
+    ) -> AgentApp {
         AgentApp(
-            id: id, name: id.capitalized, isOnMac: onMac, state: state,
-            files: [URL(filePath: "/Users/dat/.\(id)/mcp.json")], locatedBy: locatedBy, nextStep: .restart)
+            id: id, name: id.capitalized, installed: installed, files: [file(".\(id)/mcp.json", state)],
+            locatedBy: locatedBy, nextStep: .restart)
+    }
+
+    static func file(_ path: String, _ state: AgentApp.State) -> AgentApp.File {
+        AgentApp.File(url: URL(filePath: "/Users/alex/\(path)"), path: "~/\(path)", state: state)
     }
 
     let clients = Clients()
@@ -88,26 +93,18 @@ import Testing
         return model
     }
 
-    @Test func groupsFoundAppsFirst() async {
+    // inv-c: an app whose settings can't be read is neither on this Mac nor not found.
+    @Test func groupsAppsByWhetherTheyAreOnThisMac() async {
         clients.state.withLock {
-            $0.apps = [Self.app("codex", onMac: false), Self.app("cursor"), Self.app("zed", onMac: false)]
+            $0.apps = [
+                Self.app("codex", installed: .no), Self.app("cursor"), Self.app("zed", installed: .no),
+                Self.app("hermes", installed: .unknown, state: .unreadable("line 3: a value was expected.")),
+            ]
         }
         let model = await model()
-        #expect(model.onMac.map(\.id) == ["cursor"])
-        #expect(model.notFound.map(\.id) == ["codex", "zed"])
-    }
-
-    // The library's search field over Apps, by the name a row shows (ADR-0155).
-    @Test func theSearchFindsAppsByName() async {
-        clients.state.withLock {
-            $0.apps = [Self.app("codex", onMac: false), Self.app("cursor"), Self.app("zed", onMac: false)]
-        }
-        let model = await model()
-
-        #expect(model.apps(matching: "").map(\.id) == ["codex", "cursor", "zed"])
-        #expect(model.apps(matching: "CUR").map(\.id) == ["cursor"])
-        #expect(model.apps(matching: "c").map(\.id) == ["codex", "cursor"])
-        #expect(model.apps(matching: "cursor zed").isEmpty)
+        #expect(model.apps(.yes).map(\.id) == ["cursor"])
+        #expect(model.apps(.no).map(\.id) == ["codex", "zed"])
+        #expect(model.apps(.unknown).map(\.id) == ["hermes"])
     }
 
     @Test func statesOfEachRegistration() async {
@@ -121,6 +118,38 @@ import Testing
         #expect(model.apps[1].profile == .readOnly)
     }
 
+    // OSMates' entry is this app's only when it runs this app's osmates with a profile osmates reads.
+    @Test func aFilesEntrySaysWhoItConnects() {
+        let osmates = "/Applications/OSMates.app/Contents/Helpers/osmates"
+        #expect(AgentApp.state(of: nil, osmates: osmates) == .notConnected)
+        #expect(
+            AgentApp.state(of: AgentApp.Entry(program: osmates, profile: .operator), osmates: osmates)
+                == .connected(.operator))
+        #expect(
+            AgentApp.state(of: AgentApp.Entry(program: "/opt/homebrew/bin/osmates", profile: .full), osmates: osmates)
+                == .connectedToAnother)
+        #expect(
+            AgentApp.state(of: AgentApp.Entry(program: osmates, profile: nil), osmates: osmates) == .connectedToAnother)
+        #expect(AgentApp.state(of: AgentApp.Entry(program: nil, profile: nil), osmates: osmates) == .connectedToAnother)
+    }
+
+    // inv-c: Xcode's two files, one connected, are each listed, and Change… starts from the connected one's tools.
+    @Test func filesThatDisagreeAreMixed() {
+        let xcode = AgentApp(
+            id: "xcode", name: "Xcode", installed: .yes,
+            files: [
+                Self.file("Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig/.claude.json", .notConnected),
+                Self.file("Library/Developer/Xcode/CodingAssistant/codex/config.toml", .connected(.readOnly)),
+            ], nextStep: .restart)
+        #expect(xcode.state == .mixed && xcode.isConnected && xcode.profile == .readOnly)
+        #expect(xcode.files.map(\.state) == [.notConnected, .connected(.readOnly)])
+
+        let agreeing = AgentApp(
+            id: "xcode", name: "Xcode", installed: .yes,
+            files: [Self.file("a.json", .connected(.full)), Self.file("b.toml", .connected(.full))], nextStep: .restart)
+        #expect(agreeing.state == .connected(.full))
+    }
+
     @Test func connectPlansThenApplies() async throws {
         clients.state.withLock { $0.apps = [Self.app("cursor")] }
         let model = await model()
@@ -132,8 +161,23 @@ import Testing
         await model.apply()
         #expect(model.sheet == nil)
         #expect(clients.state.withLock { $0.applied.map(\.profile) } == [.full])
-        #expect(model.result?.action == .connect)
+        #expect(model.done?.action == .connect)
         #expect(clients.state.withLock { $0.listings } == 2)
+    }
+
+    // inv-c: a second apply of the same app is announced too.
+    @Test func eachApplyIsItsOwn() async throws {
+        clients.state.withLock { $0.apps = [Self.app("cursor")] }
+        let model = await model()
+        await model.connect(model.apps[0])
+        await model.apply()
+        let first = try #require(model.done)
+        await model.change(model.apps[0])
+        await model.choose(.readOnly)
+        await model.apply()
+        let second = try #require(model.done)
+        #expect(first.id != second.id && first.app.id == second.app.id)
+        #expect(first.action == .connect && second.action == .change)
     }
 
     @Test func changeShowsOnlyTheArguments() async throws {

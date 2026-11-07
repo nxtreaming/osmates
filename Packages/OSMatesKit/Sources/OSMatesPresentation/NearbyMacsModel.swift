@@ -1,7 +1,7 @@
 import OSMatesApplication
 import Observation
 
-// The Macs Connect to Mac... offers, as the local network announces them while the sheet shows (ADR-0151 point 10).
+// The Macs Connect to a Mac... offers, as the local network announces them while the sheet shows (ADR-0151 point 10).
 @MainActor
 @Observable
 public final class NearbyMacsModel {

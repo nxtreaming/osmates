@@ -375,11 +375,8 @@ struct OSMatesApp: App {
                     .environment(questions)
                     .environment(update)
                     .environment(reports)
-                    .environment(pairing)
-                    .environment(nearbyMacs)
                     .environment(remoteMacs)
                     .environment(betaConnection)
-                    .environment(agentApps)
                     .environment(permissions)
                     .environment(activity)
                     .environment(recordings)
@@ -459,6 +456,8 @@ struct OSMatesApp: App {
                 .environment(reports)
                 .environment(remote)
                 .environment(pairing)
+                .environment(nearbyMacs)
+                .environment(agentApps)
                 .environment(betaConnection)
         }
     }

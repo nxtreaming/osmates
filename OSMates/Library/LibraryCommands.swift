@@ -10,8 +10,6 @@ struct LibraryFocus {
     var handlers: LibraryHandlers
     var newMachine: () -> Void
     var open: () -> Void
-    // Pairs with another of the person's Macs (ADR-0151 point 4).
-    var connectToMac: () -> Void
 }
 
 extension FocusedValues {
@@ -30,9 +28,6 @@ struct LibraryCommands: Commands {
                 .disabled(library?.handlers.isAvailable != true)
             Button(LibraryWords.open) { library?.open() }
                 .keyboardShortcut("o")
-                .disabled(library?.handlers.isAvailable != true)
-            Divider()
-            Button("Connect to Mac…") { library?.connectToMac() }
                 .disabled(library?.handlers.isAvailable != true)
         }
         CommandGroup(after: .textEditing) {

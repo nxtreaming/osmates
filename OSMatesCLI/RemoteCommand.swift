@@ -296,8 +296,8 @@ struct RemoteCommand: AsyncParsableCommand {
             var status = try await service.openPairingWindow()
             let until = status.expires.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
             print(
-                "Pairing is open\(until). On the other Mac, choose File > Connect to Mac... and pick this Mac, or run "
-                    + "`osmates remote pair --to <this Mac's name or address>`.")
+                "Pairing is open\(until). On the other Mac, choose Connect to a Mac... in Settings > Remote and pick "
+                    + "this Mac, or run `osmates remote pair --to <this Mac's name or address>`.")
             while true {
                 if let fingerprint = status.askingFingerprint, let name = status.askingName {
                     print(
