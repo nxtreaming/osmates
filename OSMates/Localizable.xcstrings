@@ -86,24 +86,8 @@
     "%@'s current build" : {
 
     },
-    "%@, always" : {
-
-    },
-    "%@, for its session" : {
-
-    },
     "%@, paused" : {
 
-    },
-    "%@, until %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@, until %2$@"
-          }
-        }
-      }
     },
     "%@, used by “%@”" : {
       "localizations" : {
@@ -125,25 +109,13 @@
         }
       }
     },
-    "%@; asks again first" : {
-
-    },
     "%lld agents ask for permission…" : {
-
-    },
-    "%lld more waiting" : {
 
     },
     "%lld sessions now" : {
 
     },
-    "24 Hours counts from now. A session that runs keeps only what is ticked." : {
-
-    },
     "6 digits" : {
-
-    },
-    "A client over HTTP with a token you made" : {
 
     },
     "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
@@ -158,15 +130,6 @@
     "Acknowledgments" : {
 
     },
-    "Actions" : {
-
-    },
-    "Actions for %@" : {
-
-    },
-    "Add Folder…" : {
-
-    },
     "Added: %@" : {
 
     },
@@ -179,93 +142,10 @@
     "After an update, the keychain asks before OSMates uses this Mac's key. Choose Allow…, then Always Allow in the keychain's dialog: your paired Macs stay paired." : {
 
     },
-    "Agent" : {
-
-    },
-    "Allow" : {
-
-    },
-    "Allow %@ to copy a file from this Mac to “%@”?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow %1$@ to copy a file from this Mac to “%2$@”?"
-          }
-        }
-      }
-    },
-    "Allow %@ to copy a file from “%@” to this Mac?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow %1$@ to copy a file from “%2$@” to this Mac?"
-          }
-        }
-      }
-    },
-    "Allow %@ to create machines?" : {
-
-    },
-    "Allow %@ to delete “%@”?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow %1$@ to delete “%2$@”?"
-          }
-        }
-      }
-    },
-    "Allow %@ to forward this Mac's ports to “%@”?" : {
-
-    },
-    "Allow %@ to read a file on this Mac?" : {
-
-    },
-    "Allow %@ to use “%@” again?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow %1$@ to use “%2$@” again?"
-          }
-        }
-      }
-    },
-    "Allow %@ to use “%@”?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Allow %1$@ to use “%2$@”?"
-          }
-        }
-      }
-    },
-    "Allow an Agent" : {
-
-    },
-    "Allow an Agent…" : {
-
-    },
-    "Allow an agent’s program to use a machine before it asks" : {
-
-    },
-    "Allow on Another Machine…" : {
+    "Agent Question" : {
 
     },
     "Allow…" : {
-
-    },
-    "Always" : {
-
-    },
-    "An app may run OSMates through a helper that OSMates knows by its own signature. Such an agent is best allowed by picking it here once it has asked." : {
-
-    },
-    "Answer…" : {
 
     },
     "Apps" : {
@@ -317,9 +197,6 @@
     "Choose" : {
 
     },
-    "Choose Program…" : {
-
-    },
     "Choose an ISO or CDR image for the DVD drive of “%@”." : {
 
     },
@@ -331,22 +208,6 @@
     },
     "Choose the machine's folder, or one of its disk files." : {
 
-    },
-    "Choose the program that runs OSMates’ MCP server." : {
-
-    },
-    "Choose…" : {
-
-    },
-    "Cloned it from %@: may %@, what it may do there" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Cloned it from %1$@: may %2$@, what it may do there"
-          }
-        }
-      }
     },
     "Code" : {
 
@@ -394,39 +255,13 @@
     "Converting the disk, %@" : {
 
     },
-    "Copies in “%@”" : {
-
-    },
     "Copy" : {
 
-    },
-    "Copy %@ from this Mac to “%@”" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Copy %1$@ from this Mac to “%2$@”"
-          }
-        }
-      }
-    },
-    "Copy %@ from “%@” to %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Copy %1$@ from “%2$@” to %3$@"
-          }
-        }
-      }
     },
     "Copy Header" : {
 
     },
     "Copy Token" : {
-
-    },
-    "Copy files between it and this Mac" : {
 
     },
     "Copy it now: OSMates keeps only a hash of it and can't show it again." : {
@@ -439,15 +274,6 @@
 
     },
     "Create a machine from this file" : {
-
-    },
-    "Create machines" : {
-
-    },
-    "Delete" : {
-
-    },
-    "Delete “%@”" : {
 
     },
     "Deletes %@, %@’s copy of OSMates’ tools." : {
@@ -507,15 +333,6 @@
     "Downloading, %@" : {
 
     },
-    "Duration" : {
-
-    },
-    "Edit What the Agent May Do" : {
-
-    },
-    "Edit…" : {
-
-    },
     "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents' sessions here end now, with their hold on machines." : {
 
     },
@@ -535,30 +352,6 @@
 
     },
     "Finishing" : {
-
-    },
-    "First Seen" : {
-
-    },
-    "Folders Whose Copies Don’t Ask" : {
-
-    },
-    "For 24 Hours" : {
-
-    },
-    "For This Session" : {
-
-    },
-    "Forward this Mac's ports to it, and change its network" : {
-
-    },
-    "Forward this Mac's ports to “%@”" : {
-
-    },
-    "From this Mac" : {
-
-    },
-    "From “%@”" : {
 
     },
     "Full" : {
@@ -610,15 +403,6 @@
     "It Didn't" : {
 
     },
-    "It asks to install a machine from %@. The machine gets what the file holds." : {
-
-    },
-    "It may" : {
-
-    },
-    "It may do nothing on any machine until you allow it again. A session that runs asks first." : {
-
-    },
     "It reaches none of this Mac’s services." : {
       "extractionState" : "manual"
     },
@@ -637,26 +421,10 @@
     "Its key is %@; the other Mac shows this Mac's beside the code." : {
 
     },
-    "Its session on “%@” was ended. It can use “%@” as before once you allow it." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Its session on “%1$@” was ended. It can use “%2$@” as before once you allow it."
-          }
-        }
-      }
-    },
-    "Its signature does not name who made it, so it can be allowed for 24 hours at most." : {
-
-    },
     "Keep the pairing only if it did: then this Mac reaches its machines." : {
 
     },
     "Known Issues" : {
-
-    },
-    "Last Seen" : {
 
     },
     "Let your other Macs connect" : {
@@ -698,9 +466,6 @@
     "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can't reach it." : {
 
     },
-    "Made this machine: may %@ while it may create machines" : {
-
-    },
     "Make Token" : {
 
     },
@@ -716,19 +481,10 @@
     "New Device Key…" : {
 
     },
-    "New Machines" : {
-
-    },
     "New Token…" : {
 
     },
     "No Acknowledgments" : {
-
-    },
-    "No Agent Has Used OSMates" : {
-
-    },
-    "No Agent Selected" : {
 
     },
     "No Component Selected" : {
@@ -755,15 +511,6 @@
     "Not Found" : {
 
     },
-    "Not identified" : {
-
-    },
-    "Not signed" : {
-
-    },
-    "Nothing allowed" : {
-
-    },
     "Notice" : {
 
     },
@@ -782,9 +529,6 @@
     "OSMates can’t reach its background service" : {
 
     },
-    "OSMates could not tell which program it is, so it can be allowed for this session only." : {
-
-    },
     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
 
     },
@@ -794,9 +538,6 @@
     "On This Mac" : {
 
     },
-    "On new machines it may only create, clone and run throwaway machines." : {
-
-    },
     "On the answer disc of new Windows machines" : {
 
     },
@@ -804,9 +545,6 @@
 
     },
     "On the other Mac, choose File > Connect to Mac… and type the code it shows here. macOS asks once whether OSMates may use the local network." : {
-
-    },
-    "On “%@”" : {
 
     },
     "Open" : {
@@ -819,9 +557,6 @@
 
     },
     "Or a name or address" : {
-
-    },
-    "Organization" : {
 
     },
     "Pair" : {
@@ -845,31 +580,10 @@
     "Pause" : {
 
     },
-    "Permissions" : {
-
-    },
     "Preparing" : {
 
     },
-    "Profile" : {
-
-    },
-    "Program" : {
-
-    },
-    "Programs in the machine" : {
-
-    },
-    "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the guest serves there. Only this Mac reaches these ports." : {
-
-    },
-    "Read %@ on this Mac" : {
-
-    },
     "Read Only" : {
-
-    },
-    "Read and write its files" : {
 
     },
     "Reading the machine" : {
@@ -881,16 +595,7 @@
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
-    "Remove" : {
-
-    },
     "Removed: %@" : {
-
-    },
-    "Reports Itself As" : {
-
-    },
-    "Reports itself as %@." : {
 
     },
     "Resume" : {
@@ -902,34 +607,13 @@
     "Revoke" : {
 
     },
-    "Revoke Everything" : {
-
-    },
-    "Revoke Everything…" : {
-
-    },
-    "Revoke everything %@ may do?" : {
-
-    },
     "Revoke the token “%@”?" : {
 
     },
     "Revoke…" : {
 
     },
-    "Run programs as an account that is not an administrator" : {
-
-    },
-    "Run programs as an administrator or the system" : {
-
-    },
-    "Run programs as an administrator, “%@” or the system" : {
-
-    },
     "Save" : {
-
-    },
-    "See its screen, state and logs" : {
 
     },
     "Select a component to see its license and notices." : {
@@ -941,16 +625,7 @@
     "Settings Can’t Be Read" : {
 
     },
-    "Show %@" : {
-
-    },
-    "Show Inspector" : {
-
-    },
     "Show Library" : {
-
-    },
-    "Show New Machines" : {
 
     },
     "Show Window" : {
@@ -962,28 +637,10 @@
     "Shut Down" : {
 
     },
-    "Signature" : {
-
-    },
-    "Signed By" : {
-
-    },
-    "Signed by Apple" : {
-
-    },
-    "Signed by its developer" : {
-
-    },
-    "Signed without a developer’s certificate" : {
-
-    },
     "Source" : {
 
     },
     "Start" : {
-
-    },
-    "Start, stop, clone and delete it, and grow its disk" : {
 
     },
     "Starting" : {
@@ -1004,9 +661,6 @@
     "Take Control" : {
 
     },
-    "Take and revert snapshots" : {
-
-    },
     "That isn't the code. %lld tries left." : {
 
     },
@@ -1014,9 +668,6 @@
 
     },
     "The agent on %@ could not be changed" : {
-
-    },
-    "The agent's profile did not change" : {
 
     },
     "The agent's session on %@ could not be undone" : {
@@ -1046,9 +697,6 @@
     "The file is copied to %@ first." : {
 
     },
-    "The first time an agent uses a machine, OSMates asks you. Allow one ahead with Allow an Agent…." : {
-
-    },
     "The guest lacked %@, so its set-up left them." : {
 
     },
@@ -1065,12 +713,6 @@
 
     },
     "The new device key couldn't be made." : {
-
-    },
-    "The permission was not revoked" : {
-
-    },
-    "The profile bounds every session of this agent, whatever it is allowed. Without one it has Full." : {
 
     },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
@@ -1094,9 +736,6 @@
     "Then start a new %@ session." : {
 
     },
-    "This Copy Only" : {
-
-    },
     "This Mac connects to it at %@" : {
 
     },
@@ -1115,12 +754,6 @@
     "This Network couldn't change." : {
 
     },
-    "To this Mac" : {
-
-    },
-    "To “%@”" : {
-
-    },
     "Token “%@”" : {
 
     },
@@ -1131,12 +764,6 @@
 
     },
     "Try Again" : {
-
-    },
-    "Type and click" : {
-
-    },
-    "Type and click as “%@”, an administrator" : {
 
     },
     "Type the code “%@” shows." : {
@@ -1163,12 +790,6 @@
     "Unpair…" : {
 
     },
-    "Use “%@”" : {
-
-    },
-    "Use “%@” again" : {
-
-    },
     "Used in" : {
 
     },
@@ -1178,13 +799,7 @@
     "Uses the machines there are, without creating or deleting any." : {
 
     },
-    "Uses the osmates agent commands." : {
-
-    },
     "Verifying the image" : {
-
-    },
-    "Waiting for You" : {
 
     },
     "Waiting for a macOS machine to stop" : {
@@ -1202,12 +817,6 @@
     "Welcome to OSMates" : {
 
     },
-    "What it may do here lasts for its session; Save keeps it for the time chosen." : {
-
-    },
-    "What the agent may do did not change" : {
-
-    },
     "When it starts: %@" : {
       "extractionState" : "manual"
     },
@@ -1217,25 +826,13 @@
     "Windows Answer Disc" : {
 
     },
-    "an unidentified program" : {
-
-    },
-    "copy with this Mac" : {
-
-    },
     "expires %@" : {
-
-    },
-    "forward ports" : {
 
     },
     "keyboard %@" : {
 
     },
     "last used %@" : {
-
-    },
-    "localhost:%@ on this Mac to %@ in the guest" : {
 
     },
     "login window language %@" : {
@@ -1247,28 +844,7 @@
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
       "extractionState" : "manual"
     },
-    "nothing" : {
-
-    },
     "osmates-remoted isn't running yet." : {
-
-    },
-    "read and write files" : {
-
-    },
-    "run programs" : {
-
-    },
-    "run programs as an administrator" : {
-
-    },
-    "see" : {
-
-    },
-    "snapshots" : {
-
-    },
-    "start, stop, clone and delete" : {
 
     },
     "studio.local, 100.64.0.2 or [fd7a::2]:7331" : {
@@ -1276,61 +852,6 @@
     },
     "time zone %@" : {
 
-    },
-    "token “%@”" : {
-
-    },
-    "type and click" : {
-
-    },
-    "“%@”" : {
-
-    },
-    "“%@” (unverified)" : {
-
-    },
-    "“%@” and its disk are deleted. This cannot be undone." : {
-
-    },
-    "“%@” by %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” by %2$@"
-          }
-        }
-      }
-    },
-    "“%@” shares “%@” (%@, read and write) with this Mac. Undo Agent Session does not restore it." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” shares “%2$@” (%3$@, read and write) with this Mac. Undo Agent Session does not restore it."
-          }
-        }
-      }
-    },
-    "“%@” shares “%@” (%@, read-only) with this Mac. Undo Agent Session does not restore it." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@” shares “%2$@” (%3$@, read-only) with this Mac. Undo Agent Session does not restore it."
-          }
-        }
-      }
-    },
-    "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "“%1$@”, its disk and its %2$lld snapshots are deleted. This cannot be undone."
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

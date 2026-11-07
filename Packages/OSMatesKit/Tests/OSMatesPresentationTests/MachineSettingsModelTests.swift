@@ -384,15 +384,16 @@ import Testing
         #expect(agents.rows(on: machine.id).map(\.scopes) == [[.observe]])
         #expect(agents.creator(of: machine.id)?.client == client.key)
         var editor = agents.editor(target: .machine(machine.id))
-        editor.client = .known(client)
+        editor.client = client
         editor = agents.loaded(editor)
         editor.set(.input, true)
-        #expect(await agents.save(editor))
+        #expect(await agents.save(&editor))
+        // Only what changed is sent (ADR-0155 point 11).
         #expect(
             access.grants == [
                 GrantRequest(
-                    client: client.key, target: .machine(machine.id.description), scopes: [.observe, .input],
-                    duration: .day, replacing: true)
+                    client: client.key, target: .machine(machine.id.description), scopes: [.input], duration: .day,
+                    replacing: false)
             ])
     }
 

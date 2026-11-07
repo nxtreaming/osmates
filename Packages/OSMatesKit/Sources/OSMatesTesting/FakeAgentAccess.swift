@@ -3,7 +3,8 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// Records the grants and revokes the app sent, which fail on demand.
+// Records the grants and revokes the app sent, which fail on demand. A revoke changes what it lists, as osmatesd's
+// does, folders going with copies; a grant does not.
 public final class FakeAgentAccess: AgentAccessService, Sendable {
     private struct State {
         var permissions = AgentPermissions()
@@ -11,6 +12,9 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
         var revokes: [RevokeRequest] = []
         var profiles: [ClientProfileRequest] = []
         var failure: ServiceError?
+        var grantFailure: ServiceError?
+        var holdsReads = false
+        var heldReads: [CheckedContinuation<Void, Never>] = []
     }
 
     private let state = Mutex(State())
@@ -41,8 +45,39 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
         state.withLock { $0.failure = error }
     }
 
+    // Only grants fail, so a Save's revoke goes through and its grant does not.
+    public func failGrants(_ error: ServiceError?) {
+        state.withLock { $0.grantFailure = error }
+    }
+
+    // While true, a read waits until `releaseRead()`; reads already waiting go on waiting once it is false.
+    public var holdsReads: Bool {
+        get { state.withLock { $0.holdsReads } }
+        set { state.withLock { $0.holdsReads = newValue } }
+    }
+
+    public var heldReads: Int {
+        state.withLock { $0.heldReads.count }
+    }
+
+    // The read that waited longest goes on.
+    public func releaseRead() {
+        let held = state.withLock { $0.heldReads.isEmpty ? nil : $0.heldReads.removeFirst() }
+        held?.resume()
+    }
+
     public func permissions() async throws -> AgentPermissions {
-        try state.withLock { state in
+        await withCheckedContinuation { continuation in
+            let goesOn = state.withLock { state in
+                guard state.holdsReads else { return true }
+                state.heldReads.append(continuation)
+                return false
+            }
+            if goesOn {
+                continuation.resume()
+            }
+        }
+        return try state.withLock { state in
             if let failure = state.failure { throw failure }
             return state.permissions
         }
@@ -50,7 +85,7 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
 
     public func grant(_ request: GrantRequest) async throws -> PermissionGrant {
         try state.withLock { state in
-            if let failure = state.failure { throw failure }
+            if let failure = state.failure ?? state.grantFailure { throw failure }
             state.grants.append(request)
             return PermissionGrant(clientKey: request.client, target: .newMachines, scopes: request.scopes)
         }
@@ -60,7 +95,28 @@ public final class FakeAgentAccess: AgentAccessService, Sendable {
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             state.revokes.append(request)
-            return 1
+            var count = 0
+            for index in state.permissions.grants.indices
+            where Self.matches(state.permissions.grants[index], request) {
+                state.permissions.grants[index].scopes =
+                    request.scopes.isEmpty ? [] : state.permissions.grants[index].scopes.subtracting(request.scopes)
+                if !state.permissions.grants[index].scopes.contains(.hostTransfer) {
+                    state.permissions.grants[index].folders = []
+                }
+                count += 1
+            }
+            state.permissions.grants.removeAll { $0.scopes.isEmpty && !$0.needsConfirmation }
+            return count
+        }
+    }
+
+    private static func matches(_ grant: PermissionGrant, _ request: RevokeRequest) -> Bool {
+        guard grant.clientKey == request.client else { return false }
+        guard request.scopes.isEmpty || !grant.scopes.isDisjoint(with: request.scopes) else { return false }
+        switch (request.target, grant.target) {
+        case (.everything, _), (.newMachines, .newMachines): return true
+        case (.machine(let id), .machine(let machine)): return machine.description == id
+        default: return false
         }
     }
 

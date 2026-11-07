@@ -4,11 +4,11 @@ import OSMatesPlatform
 import OSMatesPresentation
 import UserNotifications
 
-// In front means OSMates is active with the library shown, not minimized. A question that comes while OSMates is active
-// without the library in front opens the library with its sheet; while OSMates is not active it bounces its Dock icon
-// once and posts a notification whose only action is Don't Allow, and a click on it opens the question's link in this
-// copy. Only the sheet allows (ADR-0077 point 7, ADR-0111). It goes to its machine's thread, or the agents' (ADR-0110
-// point 10). A paired Mac's question does the same through that Mac's link and sheet (ADR-0151 point 7).
+// In front means OSMates is active with the Agent Question window on screen. A question that comes while OSMates is
+// active otherwise opens its link, which opens or restores the window; while OSMates is not active it bounces its Dock
+// icon once and posts a notification whose only action is Don't Allow, and a click on it opens the question's link in
+// this copy. Only the window allows (ADR-0077 point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread,
+// or the agents' (ADR-0110 point 10). A paired Mac's question does the same through that Mac's link (ADR-0151 point 7).
 @MainActor
 final class ApprovalNotifier {
     nonisolated static let identifier = "approval"

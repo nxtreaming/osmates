@@ -3,10 +3,39 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// One editor and one request: Save replaces the client's grants on its target (ADR-0107 points 3 to 6).
+// Permissions: each agent with its grants by target and the machines it made, read again while it shows, and one editor
+// whose Save sends only what changed (ADR-0107 points 3 to 6, ADR-0155 point 11).
 @MainActor
 @Observable
 public final class PermissionsModel {
+    public struct Timing: Sendable {
+        // How often Permissions reads osmatesd again while it shows, for a change from the command line.
+        public var refresh: Duration
+
+        public init(refresh: Duration = .seconds(5)) {
+            self.refresh = refresh
+        }
+    }
+
+    // How long a scope lasts on a target: the longest of the grants that give it.
+    public enum Lasting: Hashable, Sendable, Comparable {
+        case session
+        case until(Date)
+        case always
+
+        init(_ grant: PermissionGrant) {
+            self = grant.session != nil ? .session : grant.expiresAt.map(Lasting.until) ?? .always
+        }
+
+        public var duration: GrantDuration {
+            switch self {
+            case .session: .session
+            case .until: .day
+            case .always: .always
+            }
+        }
+    }
+
     // What a client may do on one target, its grants joined.
     public struct TargetRow: Identifiable, Hashable, Sendable {
         public var client: String
@@ -18,8 +47,19 @@ public final class PermissionsModel {
         public var duration: GrantDuration
         // After End Session or Undo, nothing is given until the person allows it again.
         public var asksAgain: Bool
+        // Each scope's own time, which differs when the grants here last differently.
+        public var lasting: [AgentScope: Lasting]
+        // The bound on every session of the client, when it is below Full (ADR-0143).
+        public var limit: AgentProfile?
+        // False where a machine the agent made gets its access and no grant is left: nothing to revoke, only Allow….
+        public var hasGrants = true
 
         public var id: String { "\(client)|\(target)" }
+
+        // Two 24 Hours grants made at different times end at different times.
+        public var isMixed: Bool {
+            Set(lasting.values).count > 1
+        }
     }
 
     public struct ClientGroup: Identifiable, Hashable, Sendable {
@@ -30,10 +70,18 @@ public final class PermissionsModel {
         public var id: String { known.client.key }
     }
 
+    // A row of the list: a question, a grant, a machine the agent made, or an agent with nothing allowed.
+    public enum Selection: Hashable, Sendable {
+        case question(WaitingQuestion.ID)
+        case grant(client: String, target: PermissionTarget)
+        case creator(VirtualMachineID)
+        case agent(String)
+    }
+
     // A change that failed, which the window's alert words as a RecoverableFailure (ADR-0104).
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
-            case save, revoke, profile
+            case save, revoke
         }
 
         public let id = UUID()
@@ -43,57 +91,110 @@ public final class PermissionsModel {
 
     public private(set) var permissions = AgentPermissions()
     public private(set) var isLoaded = false
-    // Why the last load failed, which the section shows with Try Again.
+    // Why the last read failed: with Try Again before the first, and above the rows it left after.
     public private(set) var problem: (any Error)?
     public var failure: Failure?
+    // The Machine picker's choice; nil is every machine.
+    public var machine: VirtualMachineID?
     @ObservationIgnored private let access: any AgentAccessService
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let timing: Timing
+    @ObservationIgnored private var reads = 0
 
-    public init(access: any AgentAccessService, now: @escaping @Sendable () -> Date = { .now }) {
+    public init(
+        access: any AgentAccessService, now: @escaping @Sendable () -> Date = { .now }, timing: Timing = Timing()
+    ) {
         self.access = access
         self.now = now
+        self.timing = timing
     }
 
     public func load() async {
+        _ = try? await read()
+    }
+
+    // The list takes only the latest read, so a slow one never puts back what a later one replaced; the caller gets
+    // what it read either way. Ended grants go here, so a grant that ends while the list shows goes at the next read.
+    private func read() async throws -> AgentPermissions {
+        reads += 1
+        let read = reads
         do {
-            permissions = try await access.permissions()
-            problem = nil
-            isLoaded = true
+            var permissions = try await access.permissions()
+            let now = now()
+            permissions.grants.removeAll { $0.isExpired(at: now) }
+            guard read == reads else { return permissions }
+            // A read each few seconds changes nothing the list shows most of the time.
+            if permissions != self.permissions {
+                self.permissions = permissions
+            }
+            if problem != nil {
+                problem = nil
+            }
+            if !isLoaded {
+                isLoaded = true
+            }
+            return permissions
         } catch {
-            problem = error
+            if read == reads {
+                problem = error
+            }
+            throw error
         }
     }
 
-    public var questions: [ApprovalRequest] {
-        permissions.questions
+    // While Permissions shows: a read now and one each `timing.refresh`, so a grant made on the command line or in
+    // another window shows; the view reads again at once when a question comes or goes.
+    public func follow() async {
+        while !Task.isCancelled {
+            await load()
+            try? await Task.sleep(for: timing.refresh)
+        }
     }
 
     // Each client by its signature, with its grants by target and the machines it made.
     public var groups: [ClientGroup] {
         permissions.clients.map { known in
             ClientGroup(
-                known: known, targets: rows(of: known.client.key),
+                known: known, targets: listed(of: known.client.key),
                 created: permissions.creatorAccess.filter { $0.client == known.client.key })
         }
     }
 
-    // The library's search matches an agent's name and developer, and the machine a question or a row names.
-    public func questions(matching search: String) -> [ApprovalRequest] {
-        let query = SearchQuery(search)
-        return questions.filter { query.matches(Self.words(of: $0.client) + [Self.machineName(of: $0.subject)]) }
-    }
-
-    // An agent the search names keeps every row, and one without rows its empty group.
+    // The search matches an agent's name and developer, and the machine a row names; an agent the search names keeps
+    // every row, and one without rows its empty group. The Machine picker keeps the rows of its machine alone.
     public func groups(matching search: String) -> [ClientGroup] {
         let query = SearchQuery(search)
-        guard !query.isEmpty else { return groups }
+        guard !query.isEmpty || machine != nil else { return groups }
         return groups.compactMap { group in
             let agent = Self.words(of: group.known.client)
             var found = group
-            found.targets = group.targets.filter { query.matches(agent + [machineName(of: $0.target)]) }
-            found.created = group.created.filter { query.matches(agent + [name(of: $0.machine)]) }
-            return found.targets.isEmpty && found.created.isEmpty && !query.matches(agent) ? nil : found
+            found.targets = group.targets.filter {
+                shows($0.target) && query.matches(agent + [machineName(of: $0.target)])
+            }
+            found.created = group.created.filter {
+                shows(.machine($0.machine)) && query.matches(agent + [name(of: $0.machine)])
+            }
+            let keepsEmpty = machine == nil && !query.isEmpty && query.matches(agent)
+            return found.targets.isEmpty && found.created.isEmpty && !keepsEmpty ? nil : found
         }
+    }
+
+    // The questions that wait, by the same search and machine; a paired Mac's machines are not this Mac's.
+    public func waiting(_ questions: [WaitingQuestion], matching search: String) -> [WaitingQuestion] {
+        let query = SearchQuery(search)
+        return questions.filter { waiting in
+            if let machine {
+                guard waiting.mac == nil, waiting.question.subject.target == .machine(machine) else { return false }
+            }
+            return query.matches(
+                Self.words(of: waiting.question.client) + [
+                    Self.machineName(of: waiting.question.subject), waiting.macName,
+                ])
+        }
+    }
+
+    private func shows(_ target: PermissionTarget) -> Bool {
+        machine.map { target == .machine($0) } ?? true
     }
 
     private func machineName(of target: PermissionTarget) -> String? {
@@ -114,12 +215,49 @@ public final class PermissionsModel {
         }
     }
 
+    // The Machine picker's choices: the library's machines, then the others osmatesd names.
+    public func machineFilter(
+        library: [(id: VirtualMachineID, name: String)], temporary: Set<VirtualMachineID> = []
+    ) -> MachineFilter {
+        let listed = Set(library.map(\.id))
+        let others = permissions.machineNames.filter { !listed.contains($0.key) }.map {
+            AuditedMachine(id: $0.key, names: [$0.value], isEphemeral: temporary.contains($0.key))
+        }
+        return MachineFilter(library: library, audited: others)
+    }
+
     public func client(_ key: String) -> AgentClient? {
         permissions.clients.first { $0.client.key == key }?.client
     }
 
+    public func known(_ key: String) -> KnownClient? {
+        permissions.clients.first { $0.client.key == key }
+    }
+
     public func name(of machine: VirtualMachineID) -> String? {
         permissions.machineNames[machine]
+    }
+
+    // The agent a row belongs to, which the inspector shows and the Agent menu acts on.
+    public func agent(of selection: Selection?, among questions: [WaitingQuestion]) -> AgentClient? {
+        switch selection {
+        case .question(let id)?: questions.first { $0.id == id }?.question.client
+        case .grant(let key, _)?, .agent(let key)?: client(key)
+        case .creator(let machine)?: creator(of: machine).flatMap { client($0.client) }
+        case nil: nil
+        }
+    }
+
+    // This Mac's record of a row's agent. A paired Mac's question may name a client with the same key here, whose
+    // Access Limit and dates are this Mac's, not that Mac's (ADR-0151 point 7).
+    public func known(of selection: Selection?, among questions: [WaitingQuestion]) -> KnownClient? {
+        if case .question(let id)? = selection, questions.first(where: { $0.id == id })?.mac != nil { return nil }
+        return agent(of: selection, among: questions).flatMap { known($0.key) }
+    }
+
+    public func row(_ selection: Selection?) -> TargetRow? {
+        guard case .grant(let key, let target)? = selection else { return nil }
+        return listed(of: key).first { $0.target == target }
     }
 
     // The clients that may use a machine, by grant, and what its creator may do. Programs in the machine have a
@@ -154,27 +292,75 @@ public final class PermissionsModel {
         }
     }
 
-    // The person's bound on every session of the client; nil until they set one, which bounds as full (ADR-0143).
+    // The person's bound on every session of the client; nil until they set one, which bounds as Full. The app shows it
+    // and `osmates agents profile` changes it (ADR-0143, ADR-0155 point 17).
     public func profile(of client: String) -> AgentProfile? {
-        permissions.clients.first { $0.client.key == client }?.profile
+        known(client)?.profile
     }
 
-    public func setProfile(_ profile: AgentProfile, of client: String) async {
-        do {
-            permissions = try await access.setClientProfile(ClientProfileRequest(client: client, profile: profile))
-        } catch {
-            failure = Failure(action: .profile, error: error)
-        }
+    // The bound when it holds the client below Full.
+    public func limit(of client: String) -> AgentProfile? {
+        profile(of: client).flatMap { $0 < .full ? $0 : nil }
     }
 
     public func creator(of machine: VirtualMachineID) -> CreatorAccess? {
         permissions.creatorAccess.first { $0.machine == machine }
     }
 
+    // Where a made machine's access comes from: what the agent may do on the origin, or on new machines.
+    public static func source(of made: CreatorAccess) -> PermissionTarget {
+        made.origin.map(PermissionTarget.machine) ?? .newMachines
+    }
+
+    // Where a creator row's link goes: the agent's row on the source, which allows nothing when no grant is left there;
+    // on a clone of a machine the agent made and holds no grant on, that machine's creator row. Nil once the origin is
+    // gone, which gives the clone nothing.
+    public func selection(sourceOf made: CreatorAccess) -> Selection? {
+        selection(sourceOf: made, among: rows(of: made.client))
+    }
+
+    private func selection(sourceOf made: CreatorAccess, among rows: [TargetRow]) -> Selection? {
+        let target = Self.source(of: made)
+        if case .machine(let origin) = target {
+            guard name(of: origin) != nil else { return nil }
+            if !rows.contains(where: { $0.target == target }), creator(of: origin)?.client == made.client {
+                return .creator(origin)
+            }
+        }
+        return .grant(client: made.client, target: target)
+    }
+
+    // Show Permissions of a creator row. The Machine picker goes back to every machine, and the search is cleared, when
+    // either would hide the row.
+    public func reveal(sourceOf made: CreatorAccess, search: inout String) -> Selection? {
+        guard let selection = selection(sourceOf: made) else { return nil }
+        if !lists(selection, matching: search) {
+            machine = nil
+        }
+        if !lists(selection, matching: search) {
+            search = ""
+        }
+        return selection
+    }
+
+    private func lists(_ selection: Selection, matching search: String) -> Bool {
+        let groups = groups(matching: search)
+        switch selection {
+        case .grant(let client, let target):
+            return groups.contains { $0.id == client && $0.targets.contains { $0.target == target } }
+        case .creator(let machine):
+            return groups.contains { $0.created.contains { $0.machine == machine } }
+        case .agent(let client):
+            return groups.contains { $0.id == client }
+        case .question:
+            return true
+        }
+    }
+
     // An expired 24 Hours grant gives nothing, so it shows nowhere.
-    private func current(of client: String) -> [PermissionGrant] {
+    private func current(of client: String, in permissions: AgentPermissions? = nil) -> [PermissionGrant] {
         let now = now()
-        return permissions.grants.filter { $0.clientKey == client && !$0.isExpired(at: now) }
+        return (permissions ?? self.permissions).grants.filter { $0.clientKey == client && !$0.isExpired(at: now) }
     }
 
     private func rows(of client: String) -> [TargetRow] {
@@ -183,6 +369,7 @@ public final class PermissionsModel {
         for grant in grants where !targets.contains(grant.target) {
             targets.append(grant.target)
         }
+        let limit = limit(of: client)
         return targets.map { target in
             let joined = grants.filter { $0.target == target }
             let giving = joined.filter { !$0.scopes.isEmpty }
@@ -190,8 +377,35 @@ public final class PermissionsModel {
                 client: client, target: target, scopes: Self.union(joined.map(\.scopes)),
                 folders: joined.flatMap(\.folders), until: joined.compactMap(\.expiresAt).min(),
                 duration: Self.longest((giving.isEmpty ? joined : giving).map(\.duration)),
-                asksAgain: joined.contains(where: \.needsConfirmation))
+                asksAgain: joined.contains(where: \.needsConfirmation), lasting: Self.lasting(of: giving),
+                limit: limit)
         }
+    }
+
+    // Permissions' rows of a client: its grants, and each source of a machine it made that has none left, so a creator
+    // row's link always has a row to select. A machine's Settings lists grants only.
+    private func listed(of client: String) -> [TargetRow] {
+        var rows = rows(of: client)
+        for made in permissions.creatorAccess where made.client == client {
+            guard case .grant(_, let target)? = selection(sourceOf: made, among: rows),
+                !rows.contains(where: { $0.target == target })
+            else { continue }
+            rows.append(
+                TargetRow(
+                    client: client, target: target, scopes: [], folders: [], until: nil, duration: .always,
+                    asksAgain: false, lasting: [:], limit: nil, hasGrants: false))
+        }
+        return rows
+    }
+
+    static func lasting(of grants: [PermissionGrant]) -> [AgentScope: Lasting] {
+        var lasting: [AgentScope: Lasting] = [:]
+        for grant in grants {
+            for scope in grant.scopes {
+                lasting[scope] = max(lasting[scope] ?? .session, Lasting(grant))
+            }
+        }
+        return lasting
     }
 
     private static func union(_ sets: [Set<AgentScope>]) -> Set<AgentScope> {
@@ -204,37 +418,52 @@ public final class PermissionsModel {
 
     // MARK: - The editor
 
+    // The agents Allow an Agent… offers: those that can keep a grant past their session. Programs in a machine have a
+    // switch in its settings instead (ADR-0131).
+    public var editableClients: [KnownClient] {
+        permissions.clients.filter { $0.client.kind != .guest && !GrantEditor.durations(of: $0.client).isEmpty }
+    }
+
+    // The machines the editor offers, in the library's order.
+    public var machines: [(id: VirtualMachineID, name: String)] {
+        MachineOrder.sorted(permissions.machineNames.map { (id: $0.key, name: $0.value) }, name: \.name, id: \.id)
+    }
+
     // Allow an Agent… with the client or the machine to pick, or Edit… of a client's grants on a target.
     public func editor(for client: AgentClient? = nil, target: PermissionTarget? = nil) -> GrantEditor {
-        let editor = GrantEditor(
-            client: client.map { .known($0) }, target: target, picksClient: client == nil || target == nil)
+        let editor = GrantEditor(client: client, target: target, picksClient: client == nil || target == nil)
         return loaded(editor)
     }
 
-    // The editor once its client and machine are known: it starts from the union of what that client has there, so
-    // Save, which replaces it, keeps what stays ticked. End Session's markers, which give nothing, count for no
-    // duration.
+    // The editor once its client and machine are known: it starts from what that client has there, each scope with
+    // its own time. End Session's markers, which give nothing, count for no duration.
     public func loaded(_ editor: GrantEditor) -> GrantEditor {
+        loaded(editor, from: nil)
+    }
+
+    private func loaded(_ editor: GrantEditor, from permissions: AgentPermissions?) -> GrantEditor {
         var editor = editor
-        guard case .known(let client)? = editor.client, let target = editor.target else {
-            editor.reset(start: nil, sessionOnly: false)
+        guard let client = editor.client, let target = editor.target else {
+            editor.reset(start: nil, lasting: [:], sessionOnly: false)
             return editor
         }
-        let grants = current(of: client.key).filter { $0.target == target }
+        let grants = current(of: client.key, in: permissions).filter { $0.target == target }
         guard !grants.isEmpty else {
-            editor.reset(start: nil, sessionOnly: false)
+            editor.reset(start: nil, lasting: [:], sessionOnly: false)
             return editor
         }
-        let durations = grants.filter { !$0.scopes.isEmpty }.map(\.duration)
+        let giving = grants.filter { !$0.scopes.isEmpty }
+        let durations = giving.map(\.duration)
         let longest: GrantDuration =
             durations.contains(.always) ? .always : durations.contains(.day) ? .day : Self.offered(client.kind)
-        let duration = client.kind.durations.contains(longest) ? longest : Self.offered(client.kind)
+        let duration = GrantEditor.durations(of: client).contains(longest) ? longest : Self.offered(client.kind)
         var folders: [FolderAllowance] = []
-        for folder in grants.flatMap(\.folders) where !folders.contains(folder) {
+        for folder in grants.flatMap(\.folders) where !folders.contains(where: { $0.path == folder.path }) {
             folders.append(folder)
         }
         editor.reset(
             start: GrantEditor.Values(scopes: Self.union(grants.map(\.scopes)), folders: folders, duration: duration),
+            lasting: Self.lasting(of: giving),
             sessionOnly: !durations.isEmpty && durations.allSatisfy { $0 == .session })
         return editor
     }
@@ -243,24 +472,48 @@ public final class PermissionsModel {
         kind.durations.contains(.always) ? .always : .day
     }
 
-    // One request: the client's grants on the target replaced, or revoked when nothing is ticked. A client with
-    // nothing there, or a program only osmatesd knows by its signature, is added to.
+    // What changed, in a request or a few: scopes unticked are revoked and scopes ticked added, so what the client got
+    // elsewhere while the sheet was open stays. A Save that replaces every grant there, or copies with their folders,
+    // first reads osmatesd again and stops if they changed since the sheet opened (A-R04). A failure stays on the
+    // editor, which the sheet shows.
     @discardableResult
-    public func save(_ editor: GrantEditor) async -> Bool {
-        guard editor.canSave, let client = editor.client?.reference, let target = editor.target else { return false }
+    public func save(_ editor: inout GrantEditor) async -> Bool {
+        guard editor.canSave, let client = editor.client, let target = editor.target else { return false }
+        editor.problem = nil
+        var sent = 0
         do {
-            if editor.revokes {
-                _ = try await access.revoke(RevokeRequest(client: client, target: Self.revokeTarget(target)))
-            } else {
-                _ = try await access.grant(
-                    GrantRequest(
-                        client: client, target: Self.grantTarget(target), scopes: editor.values.scopes,
-                        folders: editor.values.folders, duration: editor.values.duration, replacing: !editor.isNew))
+            if editor.replaces || editor.refolds {
+                // Its own read, which a refresh that started later keeps out of the list but not out of this check.
+                let fresh = loaded(GrantEditor(client: client, target: target), from: try await read())
+                if fresh.start != editor.start || fresh.lasting != editor.lasting {
+                    editor.rebase(on: fresh)
+                    editor.problem = .changedElsewhere
+                    return false
+                }
+            }
+            for change in editor.changes {
+                switch change {
+                case .grant(let scopes, let folders, let duration, let replacing):
+                    _ = try await access.grant(
+                        GrantRequest(
+                            client: client.key, target: Self.grantTarget(target), scopes: scopes, folders: folders,
+                            duration: duration, replacing: replacing))
+                case .revoke(let scopes):
+                    _ = try await access.revoke(
+                        RevokeRequest(client: client.key, target: Self.revokeTarget(target), scopes: scopes))
+                }
+                sent += 1
             }
             await load()
             return true
         } catch {
-            failure = Failure(action: .save, error: error)
+            editor.problem = .refused(Explanation(error))
+            // A revoke that went through before the grant failed is what the next Save starts from.
+            if sent > 0, let fresh = try? await read() {
+                editor.rebase(on: loaded(GrantEditor(client: client, target: target), from: fresh))
+            } else {
+                await load()
+            }
             return false
         }
     }
@@ -300,23 +553,6 @@ public final class PermissionsModel {
 
 // Allow an Agent…, Edit… and a machine's pane share it (ADR-0107 point 4).
 public struct GrantEditor: Hashable, Sendable {
-    public enum Client: Hashable, Sendable {
-        case known(AgentClient)
-        // A program the person chose by its path, whose signature osmatesd reads.
-        case program(String)
-
-        var reference: String {
-            switch self {
-            case .known(let client): client.key
-            case .program(let path): path
-            }
-        }
-
-        public var kind: AgentClient.Kind? {
-            if case .known(let client) = self { client.kind } else { nil }
-        }
-    }
-
     public struct Values: Hashable, Sendable {
         public var scopes: Set<AgentScope>
         public var folders: [FolderAllowance]
@@ -329,8 +565,21 @@ public struct GrantEditor: Hashable, Sendable {
         }
     }
 
-    public var client: Client? {
+    // A request Save sends.
+    public enum Change: Hashable, Sendable {
+        case grant(Set<AgentScope>, folders: [FolderAllowance], duration: GrantDuration, replacing: Bool)
+        case revoke(Set<AgentScope>)
+    }
+
+    public enum Problem: Hashable, Sendable {
+        // What the client may do there changed since the sheet opened; the sheet now starts from it.
+        case changedElsewhere
+        case refused(Explanation)
+    }
+
+    public var client: AgentClient? {
         didSet {
+            let durations = Self.durations(of: client)
             if !durations.contains(values.duration), let longest = durations.last {
                 values.duration = longest
             }
@@ -347,43 +596,82 @@ public struct GrantEditor: Hashable, Sendable {
     public var values: Values
     // What the client has on the target now; nil for one it has nothing on.
     public private(set) var start: Values?
+    // Each scope's own time there now.
+    public private(set) var lasting: [AgentScope: PermissionsModel.Lasting]
     // Its grants there are session grants, which Save turns into 24 Hours or Always.
     public private(set) var sessionOnly: Bool
     // Allow an Agent…: the person picks the client, and the machine unless a machine's pane fixed it.
     public let picksClient: Bool
+    public var problem: Problem?
 
     public init(
-        client: Client?, target: PermissionTarget?, start: Values? = nil, sessionOnly: Bool = false,
+        client: AgentClient?, target: PermissionTarget?, start: Values? = nil, sessionOnly: Bool = false,
         picksClient: Bool = false
     ) {
         self.client = client
         self.target = target
         self.start = start
+        lasting = [:]
         self.sessionOnly = sessionOnly
         self.picksClient = picksClient
         values = start ?? Self.fresh(client: client, target: target)
     }
 
-    private static func fresh(client: Client?, target: PermissionTarget?) -> Values {
+    private static func fresh(client: AgentClient?, target: PermissionTarget?) -> Values {
         Values(
             scopes: target == .newMachines ? [.lifecycle] : [],
-            duration: client?.kind.map(PermissionsModel.offered) ?? .day)
+            duration: client.map { PermissionsModel.offered($0.kind) } ?? .day)
     }
 
     // What the client has on the target, which the values become; values the person ticked for a client with nothing
     // there stay.
-    mutating func reset(start: Values?, sessionOnly: Bool) {
+    mutating func reset(start: Values?, lasting: [AgentScope: PermissionsModel.Lasting], sessionOnly: Bool) {
         if let start {
             values = start
         } else if self.start != nil {
             values = Self.fresh(client: client, target: target)
         }
         self.start = start
+        self.lasting = lasting
         self.sessionOnly = sessionOnly
+    }
+
+    // What osmatesd has now becomes what Save compares with, the person's own changes made again on it: after a change
+    // elsewhere, and after a Save that went through in part.
+    mutating func rebase(on fresh: GrantEditor) {
+        let before = start?.scopes ?? []
+        let removed = before.subtracting(values.scopes)
+        var added = values.scopes.subtracting(before)
+        // Copies with other folders stay ticked, whatever a Save that went through in part revoked.
+        let copies = refolds ? copiesDuration : nil
+        if copies != nil {
+            added.insert(.hostTransfer)
+        }
+        let now = fresh.start?.scopes ?? []
+        values.scopes = now.subtracting(removed).union(added).intersection(offeredScopes)
+        if values.folders == start?.folders ?? [] {
+            values.folders = values.scopes.contains(.hostTransfer) ? fresh.start?.folders ?? [] : []
+        }
+        if let start, values.duration == start.duration, let fresh = fresh.start {
+            values.duration = fresh.duration
+        }
+        // Copies revoked are now ticked anew, which the duration is for, so they keep the time they had.
+        if let copies, !now.contains(.hostTransfer), added == [.hostTransfer] {
+            values.duration = copies
+        }
+        start = fresh.start
+        lasting = fresh.lasting
+        sessionOnly = fresh.sessionOnly
     }
 
     public var isNew: Bool {
         start == nil
+    }
+
+    // Its scopes there last differently, so each shows its own time and the duration is for what is ticked now. Two
+    // 24 Hours grants made at different times end at different times.
+    public var isMixed: Bool {
+        Set(lasting.values).count > 1
     }
 
     // New machines take lifecycle only; a scope a target cannot take is not offered.
@@ -391,14 +679,82 @@ public struct GrantEditor: Hashable, Sendable {
         target == .newMachines ? [.lifecycle] : AgentScope.allCases
     }
 
-    // As the client's signature allows; a program chosen by its path may have any, which osmatesd checks.
+    // As the client's signature allows, never for a session: only a question names one.
     public var durations: [GrantDuration] {
-        (client?.kind?.durations ?? [.day, .always]).filter { $0 != .session }
+        Self.durations(of: client)
+    }
+
+    static func durations(of client: AgentClient?) -> [GrantDuration] {
+        (client?.kind.durations ?? [.day, .always]).filter { $0 != .session }
+    }
+
+    // Save gives every scope ticked the chosen time in place of every grant there: for a duration chosen while they
+    // last alike, and for session grants.
+    public var replaces: Bool {
+        guard let start, !values.scopes.isEmpty else { return false }
+        return sessionOnly || (!isMixed && values.duration != start.duration)
+    }
+
+    // Copies stay ticked with other folders: Save revokes copies there, which takes their folders, and gives them again
+    // with these. What else it may do there keeps its own time.
+    public var refolds: Bool {
+        guard let start, !replaces else { return false }
+        return start.scopes.contains(.hostTransfer) && values.scopes.contains(.hostTransfer)
+            && values.folders != start.folders
+    }
+
+    // Copies given again keep their kind of time, so 24 Hours never becomes Always; it counts from the Save.
+    public var copiesDuration: GrantDuration {
+        guard let kept = lasting[.hostTransfer]?.duration, durations.contains(kept) else { return values.duration }
+        return kept
+    }
+
+    public var changes: [Change] {
+        guard let start else {
+            guard !values.scopes.isEmpty else { return [] }
+            return [
+                .grant(values.scopes, folders: folders(for: values.scopes), duration: values.duration, replacing: false)
+            ]
+        }
+        // The scopes the sheet saw, so one given elsewhere while it was open stays.
+        if values.scopes.isEmpty {
+            return start.scopes.isEmpty ? [] : [.revoke(start.scopes)]
+        }
+        if replaces {
+            return [
+                .grant(values.scopes, folders: folders(for: values.scopes), duration: values.duration, replacing: true)
+            ]
+        }
+        var removed = start.scopes.subtracting(values.scopes)
+        var added = values.scopes.subtracting(start.scopes)
+        var copies: Change?
+        if refolds {
+            removed.insert(.hostTransfer)
+            if copiesDuration == values.duration {
+                added.insert(.hostTransfer)
+            } else {
+                copies = .grant([.hostTransfer], folders: values.folders, duration: copiesDuration, replacing: false)
+            }
+        }
+        var changes: [Change] = []
+        if !removed.isEmpty {
+            changes.append(.revoke(removed))
+        }
+        if !added.isEmpty {
+            changes.append(.grant(added, folders: folders(for: added), duration: values.duration, replacing: false))
+        }
+        if let copies {
+            changes.append(copies)
+        }
+        return changes
+    }
+
+    private func folders(for scopes: Set<AgentScope>) -> [FolderAllowance] {
+        scopes.contains(.hostTransfer) ? values.folders : []
     }
 
     public var hasChanges: Bool {
-        guard let start else { return true }
-        return values != start || sessionOnly
+        !changes.isEmpty
     }
 
     // Nothing ticked on an existing grant is Revoke.
@@ -407,8 +763,7 @@ public struct GrantEditor: Hashable, Sendable {
     }
 
     public var canSave: Bool {
-        guard client != nil, target != nil, hasChanges else { return false }
-        return revokes || !values.scopes.isEmpty
+        client != nil && target != nil && !durations.isEmpty && hasChanges
     }
 
     public mutating func set(_ scope: AgentScope, _ isOn: Bool) {
@@ -421,5 +776,20 @@ public struct GrantEditor: Hashable, Sendable {
                 values.folders = []
             }
         }
+    }
+
+    // A folder once: by its path, which identifies its row.
+    public mutating func add(folder path: String) {
+        guard !values.folders.contains(where: { $0.path == path }) else { return }
+        values.folders.append(FolderAllowance(path: path, readOnly: true))
+    }
+
+    public mutating func remove(folder path: String) {
+        values.folders.removeAll { $0.path == path }
+    }
+
+    public mutating func setReadOnly(_ readOnly: Bool, folder path: String) {
+        guard let index = values.folders.firstIndex(where: { $0.path == path }) else { return }
+        values.folders[index].readOnly = readOnly
     }
 }

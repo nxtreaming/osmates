@@ -53,3 +53,9 @@ final class WindowVisibilityView: NSView {
         changed(window?.occlusionState.contains(.visible) == true)
     }
 }
+
+extension View {
+    public func trackingWindowVisibility(_ isVisible: Binding<Bool>) -> some View {
+        background(WindowVisibility(isVisible: isVisible))
+    }
+}

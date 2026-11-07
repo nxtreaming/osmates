@@ -255,8 +255,8 @@ final class MenuBarUITests: UITestCase {
             })
         UITestSupport.openMenuBarExtra(app)
         questionItem.click()
-        XCTAssertTrue(app.descendants(matching: .any)["approval.sheet"].waitForExistence(timeout: 10))
-        app.buttons["approval.deny"].click()
+        XCTAssertTrue(app.descendants(matching: .any)["question.window"].waitForExistence(timeout: 10))
+        app.buttons["question.deny"].click()
 
         closeLibrary()
         let menu = UITestSupport.openMenuBarExtra(app)
@@ -279,9 +279,9 @@ final class MenuBarUITests: UITestCase {
 
         let library = app.descendants(matching: .any)["library.sidebar"]
         XCTAssertTrue(
-            app.descendants(matching: .any)["approval.sheet"].waitForExistence(timeout: 5),
+            app.descendants(matching: .any)["question.window"].waitForExistence(timeout: 5),
             "library shown: \(library.exists), app state \(app.state.rawValue)")
-        app.buttons["approval.deny"].click()
+        app.buttons["question.deny"].click()
     }
 
     // A paired Mac's question's notification opens its link, which brings the library back as a question's own link
