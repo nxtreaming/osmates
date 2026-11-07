@@ -34,7 +34,10 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     public var intact: Bool
     // The trail's own lines: the call's, its result's and its job end's.
     public var lines: [String]
-    // What search reads, lowercased.
+    // What the Action and From columns show, which search and sort read too.
+    public var action = ""
+    public var from = ""
+    // What search reads: the shown words and the records' own.
     public var words: String
 
     public var isProblem: Bool {
@@ -61,8 +64,6 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
     // The table's sort keys.
     public var sortTime: Date { time ?? .distantPast }
     public var sortMachine: String { machine?.name ?? machine?.id?.description ?? "" }
-    public var sortFrom: String { actor?.client ?? actor?.kind.rawValue ?? "" }
-    public var sortAction: String { tool?.name ?? op ?? "" }
     public var sortOutcome: Int {
         switch outcome {
         case .ok: 0
@@ -77,7 +78,7 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
         }
     }
 
-    init(file: String, line: Int, text: String) {
+    init(file: String, line: Int, text: String, words shown: Words = .raw) {
         id = "\(file):\(line)"
         self.file = file
         self.line = line
@@ -85,10 +86,12 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
         outcome = .unreadable
         intact = false
         lines = [text]
-        words = "\(file) \(line)".lowercased()
+        words = ""
+        show(shown)
+        words += " \(file) \(line)"
     }
 
-    init(file: String, line: Int, text: String, parsed: AuditParsedLine) {
+    init(file: String, line: Int, text: String, parsed: AuditParsedLine, words shown: Words = .raw) {
         let record = parsed.record
         id = "\(file):\(line)"
         self.file = file
@@ -121,7 +124,14 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
             } else {
                 record.outcome.map(Self.outcome)
             }
-        words = Self.words(of: record)
+        show(shown)
+        words += " " + Self.words(of: record)
+    }
+
+    private mutating func show(_ shown: Words) {
+        action = shown.action(self)
+        from = shown.from(actor)
+        words = action + " " + from
     }
 
     static func outcome(_ outcome: AuditOutcome) -> Outcome {
@@ -156,7 +166,25 @@ public struct ActivityRow: Identifiable, Hashable, Sendable {
         parts += [record.outcome?.result.rawValue, record.outcome?.error, record.outcome?.reason]
         parts += [record.outcome?.operation, record.outcome?.text, record.job?.description]
         parts += record.detail.values.map(\.flatText)
-        return parts.compactMap(\.self).joined(separator: " ").lowercased()
+        return parts.compactMap(\.self).joined(separator: " ")
+    }
+}
+
+extension ActivityRow {
+    // The views' words for a row, from their String Catalog; without them, the trail's own names.
+    public struct Words: Sendable {
+        public var action: @Sendable (ActivityRow) -> String
+        public var from: @Sendable (AuditActor?) -> String
+
+        public init(
+            action: @escaping @Sendable (ActivityRow) -> String, from: @escaping @Sendable (AuditActor?) -> String
+        ) {
+            self.action = action
+            self.from = from
+        }
+
+        public static let raw = Words(
+            action: { $0.tool?.name ?? $0.op ?? "" }, from: { $0?.client ?? $0?.kind.rawValue ?? "" })
     }
 }
 
@@ -226,10 +254,18 @@ public struct ActivityFilter: Hashable, Sendable {
 
     public init() {}
 
+    // Navigating here for a machine keeps the range and starts the rest afresh (design 4.7).
+    public func navigated(to machine: Machine?) -> ActivityFilter {
+        var filter = ActivityFilter()
+        filter.range = range
+        filter.machine = machine
+        return filter
+    }
+
     // The search split into its words once, not for each row.
     struct Matcher: Sendable {
         let filter: ActivityFilter
-        let words: [Substring]
+        let query: SearchQuery
 
         func matches(_ row: ActivityRow) -> Bool {
             if let machine = filter.machine, !machine.matches(row.machine) { return false }
@@ -242,12 +278,12 @@ public struct ActivityFilter: Hashable, Sendable {
             case .osmates: guard row.actor?.kind == .osmatesd else { return false }
             case .client(let name): guard row.isAgent, row.actor?.client == name else { return false }
             }
-            return words.allSatisfy { row.words.contains($0) }
+            return query.matches([row.words])
         }
     }
 
     func matcher() -> Matcher {
-        Matcher(filter: self, words: search.lowercased().split(whereSeparator: \.isWhitespace))
+        Matcher(filter: self, query: SearchQuery(search))
     }
 }
 
@@ -264,6 +300,11 @@ actor ActivityLoader {
         var isTailFull: Bool
         // Higher in a later batch, which holds all that an earlier one of its range did.
         var revision: Int
+        // The newest record read that may change the Machine picker's machines: a file's start, a machine made or
+        // deleted.
+        var machineChange: UInt64
+        // The newest record read.
+        var newest: UInt64
     }
 
     private enum Position {
@@ -275,6 +316,7 @@ actor ActivityLoader {
 
     private let audit: any AuditService
     private let paging: ActivityModel.Paging
+    private let words: ActivityRow.Words
     private var since: Date?
     private var before: AuditCursor?
     private var end: AuditCursor?
@@ -289,10 +331,13 @@ actor ActivityLoader {
     // A page that comes back after a new start belongs to the old range, and is dropped.
     private var generation = 0
     private var revision = 0
+    private var machineChange: UInt64 = 0
+    private var newest: UInt64 = 0
 
-    init(audit: any AuditService, paging: ActivityModel.Paging) {
+    init(audit: any AuditService, paging: ActivityModel.Paging, words: ActivityRow.Words) {
         self.audit = audit
         self.paging = paging
+        self.words = words
     }
 
     var hasMore: Bool {
@@ -361,7 +406,8 @@ actor ActivityLoader {
         return Batch(
             rows: fresh.reversed() + history, records: records, hasMore: hasMore,
             isCapped: !reachedStart && records >= paging.maximumRecords,
-            isTailFull: fresh.count >= paging.maximumRecords, revision: revision)
+            isTailFull: fresh.count >= paging.maximumRecords, revision: revision, machineChange: machineChange,
+            newest: newest)
     }
 
     // Read back in time, a result comes before its call; read forward, after it.
@@ -370,10 +416,14 @@ actor ActivityLoader {
             records += 1
         }
         guard case .success(let parsed) = AuditLine.parse(Data(entry.text.utf8)) else {
-            add(ActivityRow(file: entry.file, line: entry.line, text: entry.text), backward: backward)
+            add(ActivityRow(file: entry.file, line: entry.line, text: entry.text, words: words), backward: backward)
             return
         }
         let record = parsed.record
+        newest = max(newest, record.seq)
+        if record.type == .file || (record.type == .event && ["created", "deleted"].contains(record.op)) {
+            machineChange = max(machineChange, record.seq)
+        }
         if let ref = record.ref, record.type == .result || record.type == .job {
             switch calls[ref] {
             case .history(let index):
@@ -383,11 +433,13 @@ actor ActivityLoader {
             case nil where backward:
                 waiting[ref, default: []].append((entry.text, parsed, entry.file, entry.line))
             case nil:
-                add(ActivityRow(file: entry.file, line: entry.line, text: entry.text, parsed: parsed), backward: false)
+                add(
+                    ActivityRow(file: entry.file, line: entry.line, text: entry.text, parsed: parsed, words: words),
+                    backward: false)
             }
             return
         }
-        var row = ActivityRow(file: entry.file, line: entry.line, text: entry.text, parsed: parsed)
+        var row = ActivityRow(file: entry.file, line: entry.line, text: entry.text, parsed: parsed, words: words)
         if record.type == .call {
             for found in (waiting.removeValue(forKey: record.seq) ?? []).reversed() {
                 row.join(found.text, found.parsed)
@@ -411,22 +463,17 @@ actor ActivityLoader {
 
     private func settle() {
         for found in waiting.values.flatMap(\.self).sorted(by: { $0.parsed.record.seq > $1.parsed.record.seq }) {
-            history.append(ActivityRow(file: found.file, line: found.line, text: found.text, parsed: found.parsed))
+            history.append(
+                ActivityRow(file: found.file, line: found.line, text: found.text, parsed: found.parsed, words: words))
         }
         waiting = [:]
     }
 }
 
-// Filtering and sorting run off the main actor; only the newest listing shows (ADR-0107 points 7 and 9).
+// Filtering and sorting run off the main actor; only the newest listing shows (ADR-0107 point 7).
 @MainActor
 @Observable
 public final class ActivityModel {
-    public enum Verification {
-        case checking
-        case done(AuditVerification)
-        case failed(any Error)
-    }
-
     public struct Timing: Sendable {
         public var tail: Duration
         public var retry: Duration
@@ -482,18 +529,22 @@ public final class ActivityModel {
     public var newestListing: Int { asked }
     public private(set) var isLoading = false
     public private(set) var records = 0
+    // Rows loaded before the filters: none means the range holds no activity.
+    public private(set) var loadedRows = 0
     public private(set) var hasMore = false
     // 100,000 records read and the range holds more.
     public private(set) var isCapped = false
     public private(set) var isLoaded = false
     public private(set) var problem: (any Error)?
-    // The library's machines, by identifier, for the Machine menu.
+    // The library's machines, by identifier, and every machine the trail knows, for the Machine picker.
     public private(set) var library: [(id: VirtualMachineID, name: String)] = []
-    public var verification: Verification?
+    public private(set) var audited: [AuditedMachine] = []
+    // The last read of the trail's machines failed; the picker keeps those read before.
+    public private(set) var machinesProblem: (any Error)?
     @ObservationIgnored private var all: [ActivityRow] = []
     @ObservationIgnored private let loader: ActivityLoader
     @ObservationIgnored private let audit: any AuditService
-    @ObservationIgnored private let machines: any VirtualMachineService
+    @ObservationIgnored private let machineService: any VirtualMachineService
     @ObservationIgnored private let recordingService: any RecordingService
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private let paging: Paging
@@ -505,18 +556,36 @@ public final class ActivityModel {
     // The listing last asked for, and the task that makes it.
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var making: Task<Void, Never>?
+    // Activity showed, so the picker wants the trail's machines.
+    @ObservationIgnored private var machinesWanted = false
+    @ObservationIgnored private var machinesHeld = MachinesHeld.nothing
+    @ObservationIgnored private var machinesRead: Task<Void, Never>?
+    // The newest record loaded that may change the picker's machines, the newest loaded, and the first page's newest.
+    @ObservationIgnored private var machineChange: UInt64 = 0
+    @ObservationIgnored private var newestRecord: UInt64?
+    @ObservationIgnored private var firstPageNewest: UInt64?
 
+    // The trail the picker's machines were read from.
+    private enum MachinesHeld {
+        case nothing
+        // Read before any page: Activity starts both at once, so it holds what the first page reads.
+        case firstPage
+        case upTo(UInt64)
+    }
+
+    // `words` are the views' words for a row's Action and From, which search and sort read too.
     public init(
         audit: any AuditService, machines: any VirtualMachineService, recordings: any RecordingService,
-        timing: Timing = Timing(), paging: Paging = Paging(), now: @escaping @Sendable () -> Date = { .now }
+        timing: Timing = Timing(), paging: Paging = Paging(), words: ActivityRow.Words = .raw,
+        now: @escaping @Sendable () -> Date = { .now }
     ) {
         self.audit = audit
-        self.machines = machines
+        machineService = machines
         recordingService = recordings
         self.timing = timing
         self.paging = paging
         self.now = now
-        loader = ActivityLoader(audit: audit, paging: paging)
+        loader = ActivityLoader(audit: audit, paging: paging, words: words)
     }
 
     // The range's first page, then more while fewer than `wanted` rows match.
@@ -526,18 +595,15 @@ public final class ActivityModel {
         isLoading = true
         recordingList = nil
         do {
-            library = (try? await machines.virtualMachines().map { ($0.id, $0.name) }) ?? library
-            if var machine = filter.machine, let id = machine.id {
-                machine.names.formUnion(library.filter { $0.id == id }.map(\.name))
-                if machine != filter.machine {
-                    filter.machine = machine
-                }
-            }
+            await readLibrary()
             let batch = try await loader.start(since: filter.range.start(now: now()))
             guard current == generation else { return }
             await take(batch)
             problem = nil
             isLoaded = true
+            if machinesProblem != nil {
+                Task { await readMachines() }
+            }
             try await fill(current)
         } catch is CancellationError {
             return
@@ -547,6 +613,17 @@ public final class ActivityModel {
         }
         if current == generation {
             isLoading = false
+        }
+    }
+
+    // A machine a link asked for before the library was read takes its name once it is.
+    private func readLibrary() async {
+        library = (try? await machineService.virtualMachines().map { ($0.id, $0.name) }) ?? library
+        if var machine = filter.machine, let id = machine.id {
+            machine.names.formUnion(library.filter { $0.id == id }.map(\.name))
+            if machine != filter.machine {
+                filter.machine = machine
+            }
         }
     }
 
@@ -634,9 +711,23 @@ public final class ActivityModel {
 
     // A batch that comes back after a later one, as the tail's after a page loaded while it waited, is dropped.
     private func take(_ batch: ActivityLoader.Batch) async {
+        if firstPageNewest == nil {
+            firstPageNewest = batch.newest
+            if case .firstPage = machinesHeld {
+                machinesHeld = .upTo(batch.newest)
+            }
+        }
+        newestRecord = max(newestRecord ?? 0, batch.newest)
+        if batch.machineChange > machineChange {
+            machineChange = batch.machineChange
+            if machinesWanted, machinesStale {
+                Task { await readMachines() }
+            }
+        }
         guard batch.revision > shownRevision else { return }
         shownRevision = batch.revision
         all = batch.rows
+        loadedRows = batch.rows.count
         records = batch.records
         hasMore = batch.hasMore
         isCapped = batch.isCapped
@@ -648,12 +739,11 @@ public final class ActivityModel {
     private func publish() {
         asked += 1
         let generation = asked
-        let (all, filter, sort, shown) = (all, filter, sort, listing)
-        let library = Set(library.map(\.id))
+        let (all, filter, sort, shown, today) = (all, filter, sort, listing, now())
         making?.cancel()
         making = Task {
             let made = await ActivityListing.make(
-                from: all, filter: filter, sort: sort, library: library, after: shown, generation: generation)
+                from: all, filter: filter, sort: sort, today: today, after: shown, generation: generation)
             if let made, generation == asked {
                 listing = made
             }
@@ -667,49 +757,108 @@ public final class ActivityModel {
         }
     }
 
-    // MARK: - The Machine and From menus
-
-    // Machines in loaded rows that the library no longer has.
-    public var goneMachines: [ActivityFilter.Machine] { listing.goneMachines }
-
-    // Other Machine…: every machine of the trail, newest first, read only when the sheet opens.
-    public func otherMachines() async throws -> [AuditedMachine] {
-        try await audit.auditMachines().reversed()
+    // Midnight or a time zone change: every row's time reads against the new day, though no row changed.
+    public func dayChanged() {
+        guard !Calendar.current.isDate(now(), inSameDayAs: listing.today) else { return }
+        publish()
     }
 
-    // The agents' clients in loaded rows.
-    public var clients: [String] { listing.clients }
+    // MARK: - The Machine picker and From menu
+
+    // Every machine the trail knows, whatever the range and the pages loaded (design 4.7): read once Activity shows,
+    // and again once a page or the tail reads a file's start or a machine made or deleted newer than the trail the
+    // last read held. A failed read keeps the machines read before, and is tried again with the next such record, a
+    // load or Try Again.
+    public func readMachines() async {
+        machinesWanted = true
+        if machinesRead == nil, machinesStale {
+            machinesRead = Task {
+                await readStaleMachines()
+                machinesRead = nil
+            }
+        }
+        await machinesRead?.value
+    }
+
+    private var machinesStale: Bool {
+        switch machinesHeld {
+        case .nothing: true
+        case .firstPage: false
+        case .upTo(let seq): machineChange > seq
+        }
+    }
+
+    private func readStaleMachines() async {
+        while machinesStale {
+            let start = newestRecord
+            await readLibrary()
+            do {
+                audited = try await audit.auditMachines()
+            } catch {
+                machinesProblem = error
+                return
+            }
+            machinesProblem = nil
+            machinesHeld = (start ?? firstPageNewest).map(MachinesHeld.upTo) ?? .firstPage
+        }
+    }
+
+    public var machines: MachineFilter {
+        MachineFilter(library: library, audited: audited)
+    }
+
+    // A filter by a machine the picker no longer lists stays chosen until the person changes it; one by names alone,
+    // as a record without an identifier gives, shows the machine the picker knows by one of them, or else the name.
+    public var machineChoice: MachineFilter.Choice {
+        get {
+            guard let machine = filter.machine else { return .all }
+            guard let id = machine.id ?? known(named: machine.names)?.id else {
+                return machine.names.sorted().first.map(MachineFilter.Choice.named) ?? .all
+            }
+            let choice = machines.choice(for: id)
+            guard case .machine(var shown) = choice, shown.names.isEmpty else { return choice }
+            shown.names = machine.names.sorted()
+            return .machine(shown)
+        }
+        set {
+            switch newValue {
+            case .all: filter.machine = nil
+            case .machine(let machine): show(machine: machine.id, names: Set(machine.names))
+            case .named(let name): show(machine: nil, names: [name])
+            }
+        }
+    }
+
+    // The agents' clients in loaded rows, by the first record of each.
+    public var clients: [AuditActor] { listing.clients }
 
     public func show(machine id: VirtualMachineID?, names: Set<String>) {
         filter.machine = ActivityFilter.Machine(id: id, names: names)
     }
 
-    // One machine as a link or a menu asks for it, by its identifier and its name in the library, which a load that
-    // has not ended yet adds.
-    public func show(machine id: VirtualMachineID?) {
-        guard let id else {
-            filter.machine = nil
+    // A row's machine, with every name the trail and the library know for it.
+    public func show(_ machine: AuditMachine) {
+        let names = Set(machine.name.map { [$0] } ?? [])
+        let id = machine.id ?? known(named: names)?.id
+        guard let id, case .machine(let known) = machines.choice(for: id) else {
+            show(machine: id, names: names)
             return
         }
-        show(machine: id, names: Set(library.filter { $0.id == id }.map(\.name)))
+        show(machine: id, names: names.union(known.names))
     }
 
-    // MARK: - Verify Trail…
-
-    public func verify() async {
-        verification = .checking
-        do {
-            let result = try await audit.verifyAudit()
-            if case .checking = verification {
-                verification = .done(result)
-            }
-        } catch is CancellationError {
-            verification = nil
-        } catch {
-            if case .checking = verification {
-                verification = .failed(error)
-            }
+    private func known(named names: Set<String>) -> MachineFilter.Machine? {
+        for case .machine(let machine) in machines.choices where !names.isDisjoint(with: machine.names) {
+            return machine
         }
+        return nil
+    }
+
+    // A menu, a link or another window asked for this machine's records, or every machine's (design 4.7).
+    public func navigate(to id: VirtualMachineID?) {
+        let names: Set<String> =
+            if case .machine(let known) = id.map(machines.choice(for:)) { Set(known.names) } else { [] }
+        filter = filter.navigated(to: id.map { ActivityFilter.Machine(id: $0, names: names) })
     }
 
     // MARK: - Show in Recording
@@ -724,5 +873,17 @@ public final class ActivityModel {
             summary.session == session && (machine.id.map { $0 == summary.machine } ?? (machine.name == summary.name))
                 && summary.opened <= time && (summary.closed.map { time <= $0 } ?? true)
         }
+    }
+
+    // The recording's step that holds the row's record, as the recording numbers its steps.
+    public func step(of row: ActivityRow, in recording: RecordingID) async -> Int? {
+        guard let seq = row.seq,
+            let export = try? await RecordingTrajectory(recordings: recordingService, audit: audit).build(
+                recording, paths: .relative)
+        else { return nil }
+        return export.document.steps.first { step in
+            let extra = step.extra?.osmates
+            return extra?.seq == seq || extra?.requests?.contains { $0.seq == seq } == true
+        }?.stepID
     }
 }

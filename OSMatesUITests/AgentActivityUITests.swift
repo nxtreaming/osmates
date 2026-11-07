@@ -1,8 +1,9 @@
 import Foundation
 import XCTest
 
-// Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, the trail
-// verified, and an idle open section that costs osmatesd nothing (ADR-0107 points 7 and 9).
+// Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, All Sessions,
+// navigation that keeps the range, and an idle open section that costs osmatesd nothing (ADR-0107 point 7, design
+// 4.7).
 final class AgentActivityUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -43,7 +44,7 @@ final class AgentActivityUITests: UITestCase {
         try session.call("screen_capture", ["vm": name])
         let start = Date.now
         try session.call("input_actions", ["vm": name, "actions": [["action": "mouse_move", "x": 10, "y": 10]]])
-        let row = table.cells.containing(UITestSupport.texts("==", "input_actions")).firstMatch
+        let row = table.cells.containing(UITestSupport.texts("==", Self.input)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 3), "the tail shows the call within 3 seconds")
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 3.5)
 
@@ -51,7 +52,7 @@ final class AgentActivityUITests: UITestCase {
         app.typeKey(",", modifierFlags: .command)
         XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
         try session.call("input_actions", ["vm": name, "actions": [["action": "mouse_move", "x": 20, "y": 20]]])
-        let calls = table.cells.containing(UITestSupport.texts("==", "input_actions"))
+        let calls = table.cells.containing(UITestSupport.texts("==", Self.input))
         XCTAssertTrue(
             calls.element(boundBy: 1).waitForExistence(timeout: 3), "the tail runs on with another window in front")
         app.typeKey("w", modifierFlags: .command)
@@ -67,27 +68,21 @@ final class AgentActivityUITests: UITestCase {
 
         let otherRow = table.cells.containing(UITestSupport.texts("==", other)).firstMatch
         XCTAssertTrue(otherRow.waitForExistence(timeout: 10))
-        // The menu button's own item: the status item's menu lists the machine too.
-        let machines = window.menuButtons["agents.activity.machine"]
-        machines.click()
-        machines.menuItems[name].click()
+        UITestSupport.choose(name, in: UITestSupport.activityMachine(in: window))
         XCTAssertTrue(otherRow.waitForNonExistence(timeout: 5), "the other machine's call goes")
         XCTAssertTrue(row.exists, "the machine's own call stays")
 
         // The runner's CLI names an agent client; a person's own shell would read "You, on the command line".
         let command = table.cells.containing(UITestSupport.texts("ENDSWITH", ", on the command line")).firstMatch
         XCTAssertTrue(command.waitForExistence(timeout: 10), "vm start, from the command line")
-        let from = window.menuButtons["agents.activity.from"]
-        from.click()
-        from.menuItems["Agents"].click()
+        let from = UITestSupport.activityFrom(in: window)
+        UITestSupport.choose("Agents", in: from)
         XCTAssertTrue(command.waitForExistence(timeout: 5), "the runner's command stays with the agents")
         XCTAssertTrue(row.exists, "the agent's call stays")
-        from.click()
-        from.menuItems["You"].click()
+        UITestSupport.choose("You", in: from)
         XCTAssertTrue(command.waitForNonExistence(timeout: 5), "the runner's command is not yours")
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the agent's call is not yours")
-        from.click()
-        from.menuItems["Agents"].click()
+        UITestSupport.choose("Agents", in: from)
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         let search = window.searchFields.firstMatch
         search.click()
@@ -99,35 +94,115 @@ final class AgentActivityUITests: UITestCase {
         try UITestSupport.audit(app)
     }
 
-    // The CLI confirms the trail has the deleted machine whatever the sheet's accessibility shows.
-    @MainActor
-    func testKeepsADeletedMachine() throws {
-        let name = try machine()
-        try UITestSupport.osmates("vm", "info", name)
-        UITestSupport.remove(name)
-        made.removeAll { $0 == name }
-        XCTAssertTrue(try UITestSupport.osmates("audit", "machines", "--json").contains("\"\(name)\""))
-        let window = UITestSupport.openAgents(app, section: "activity")
-        _ = table()
-        let machines = window.menuButtons["agents.activity.machine"]
-        machines.click()
-        XCTAssertTrue(machines.menuItems["\(name) (deleted)"].waitForExistence(timeout: 10))
-        machines.menuItems["Other Machine…"].click()
-        let sheet = app.sheets.firstMatch
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        let deleted = sheet.cells.containing(UITestSupport.texts("==", name)).firstMatch
-        XCTAssertTrue(deleted.waitForExistence(timeout: 20))
-        try UITestSupport.audit(app)
-        sheet.buttons["Cancel"].click()
-    }
+    // The Action column's words for the calls these tests make.
+    static let input = "Use the keyboard and pointer"
 
     @MainActor
-    func testVerifiesTheTrail() throws {
+    private func trailFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "activity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    // A throwaway clone deleted two days ago, whose records lie under 1,500 of today's: the picker lists it though no
+    // loaded row names it, and its records show once the range reaches them.
+    @MainActor
+    func testKeepsADeletedMachine() throws {
+        app.terminate()
+        app = UITestSupport.launch(trail: try trailFolder(), rows: 1_500, deleted: "fixture-clone")
         let window = UITestSupport.openAgents(app, section: "activity")
-        window.buttons["agents.activity.verify"].click()
-        XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 120))
+        let table = table()
+        let clone = table.cells.containing(UITestSupport.texts("==", "fixture-clone")).firstMatch
+        XCTAssertTrue(
+            table.cells.containing(UITestSupport.texts("==", "fixture-a")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(clone.exists, "Today holds none of its records")
+
+        let machines = UITestSupport.activityMachine(in: window)
+        XCTAssertTrue(machines.waitForExistence(timeout: 10))
+        machines.click()
+        XCTAssertTrue(machines.menuItems["Deleted"].waitForExistence(timeout: 20), "the picker's Deleted header")
+        machines.menuItems["fixture-clone"].click()
+        XCTAssertEqual(UITestSupport.chosen(in: machines), "fixture-clone")
+        // Today's other rows are loaded, so the filter finds no result rather than an empty range.
+        XCTAssertTrue(
+            app.descendants(matching: .any)["agents.activity.noResults"].waitForExistence(timeout: 20),
+            "nothing of it today")
+        XCTAssertFalse(clone.exists)
+
+        UITestSupport.choose("All", in: UITestSupport.activityRange(in: window))
+        XCTAssertTrue(clone.waitForExistence(timeout: 30), "its records, past the first page")
+        XCTAssertTrue(table.cells.containing(UITestSupport.texts("==", "Created")).firstMatch.exists)
+        XCTAssertTrue(table.cells.containing(UITestSupport.texts("==", "Deleted")).firstMatch.exists)
+        XCTAssertEqual(UITestSupport.chosen(in: machines), "fixture-clone", "the range keeps the machine")
         try UITestSupport.audit(app)
-        app.sheets.firstMatch.buttons["Done"].click()
+    }
+
+    // Show This Session narrows to one session; All Sessions clears that alone.
+    @MainActor
+    func testAllSessionsClearsTheSessionAlone() throws {
+        app.terminate()
+        app = UITestSupport.launch(trail: try trailFolder(), rows: 30)
+        let window = UITestSupport.openAgents(app, section: "activity")
+        let table = table()
+        let problems = window.checkBoxes["agents.activity.problems"]
+        problems.click()
+        XCTAssertEqual(problems.value as? Int, 1)
+        let search = window.searchFields.firstMatch
+        search.click()
+        UITestSupport.paste("refused", into: search)
+        // Calls 9 and 19 of the Debug trail: an agent's session and a command's.
+        let agent = table.cells.containing(UITestSupport.texts("==", "claude-code")).firstMatch
+        let command = table.cells.containing(UITestSupport.texts("==", "codex, on the command line")).firstMatch
+        XCTAssertTrue(agent.waitForExistence(timeout: 20))
+        XCTAssertTrue(command.waitForExistence(timeout: 10))
+
+        agent.rightClick()
+        app.menuItems["Show This Session"].click()
+        let allSessions = window.buttons["agents.activity.allSessions"]
+        XCTAssertTrue(allSessions.waitForExistence(timeout: 10), "All Sessions shows with a session filter")
+        XCTAssertTrue(command.waitForNonExistence(timeout: 10), "another session's call goes")
+        XCTAssertTrue(agent.exists)
+
+        allSessions.click()
+        XCTAssertTrue(allSessions.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(command.waitForExistence(timeout: 10), "every session's calls again")
+        XCTAssertEqual(problems.value as? Int, 1, "Problems Only stays")
+        XCTAssertEqual(UITestSupport.searchText(search), "refused", "the search stays")
+        XCTAssertEqual(UITestSupport.chosen(in: UITestSupport.activityRange(in: window)), "Today")
+        XCTAssertEqual(UITestSupport.chosen(in: UITestSupport.activityMachine(in: window)), "All Machines")
+        try UITestSupport.audit(app)
+    }
+
+    // Machine > Show Agent Activity keeps the range the person chose and starts the rest afresh for the machine.
+    @MainActor
+    func testNavigationKeepsTheRange() throws {
+        let name = try machine()
+        let window = UITestSupport.openAgents(app, section: "activity")
+        _ = table()
+        UITestSupport.choose("Last 7 Days", in: UITestSupport.activityRange(in: window))
+        UITestSupport.choose("Agents", in: UITestSupport.activityFrom(in: window))
+        let problems = window.checkBoxes["agents.activity.problems"]
+        problems.click()
+        let search = window.searchFields.firstMatch
+        search.click()
+        UITestSupport.paste("vm_info", into: search)
+
+        let row = app.row(name)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.click()
+        let menu = app.menuBars.menuBarItems["Machine"]
+        menu.click()
+        menu.menuItems["Show Agent Activity"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("activity", in: self.app).isSelected })
+        _ = table()
+        XCTAssertEqual(UITestSupport.chosen(in: UITestSupport.activityRange(in: window)), "Last 7 Days")
+        XCTAssertEqual(UITestSupport.chosen(in: UITestSupport.activityMachine(in: window)), name)
+        XCTAssertEqual(UITestSupport.chosen(in: UITestSupport.activityFrom(in: window)), "Everyone")
+        XCTAssertEqual(problems.value as? Int, 0)
+        XCTAssertEqual(UITestSupport.searchText(window.searchFields.firstMatch), "")
+        try UITestSupport.audit(app)
     }
 
     // TestActivityJournal's lines, by the app's clock in seconds since 1970.
@@ -150,8 +225,6 @@ final class AgentActivityUITests: UITestCase {
             var generation: Int
             var rows: Int
             var isLoading: Bool
-            // 0 for none, 1 checking, 2 done, 3 failed.
-            var verification: Int
         }
 
         // What the table held once it had laid out and drawn a listing, its visible cells reading the listing's rows.
@@ -194,12 +267,11 @@ final class AgentActivityUITests: UITestCase {
                     if let time = number(1), let event = number(2), let generation = number(3) {
                         actions.append(Action(time: time, event: event, generation: Int(generation)))
                     }
-                case ("shown", 7):
+                case ("shown", 6):
                     if let time = number(1), let generation = number(2), let rows = number(3) {
                         shown.append(
-                            Shown(
-                                time: time, generation: Int(generation), rows: Int(rows), isLoading: fields[5] == "1",
-                                verification: Int(fields[6]) ?? 0))
+                            Shown(time: time, generation: Int(generation), rows: Int(rows), isLoading: fields[5] == "1")
+                        )
                     }
                 case ("table", 5):
                     if let time = number(1), let generation = number(2), let rows = number(3) {
@@ -246,11 +318,10 @@ final class AgentActivityUITests: UITestCase {
         let window = UITestSupport.openAgents(app, section: "activity")
         let table = table()
         let rows = { (text: String) in table.cells.containing(UITestSupport.texts("==", text)).firstMatch }
-        let calls = table.cells.containing(UITestSupport.texts("==", "input_actions"))
+        let calls = table.cells.containing(UITestSupport.texts("==", Self.input))
         let search = window.searchFields.firstMatch
         func searchText() -> String {
-            let value = search.value as? String ?? ""
-            return value == search.placeholderValue ? "" : value
+            UITestSupport.searchText(search)
         }
         func clearSearch() {
             search.click()
@@ -320,22 +391,22 @@ final class AgentActivityUITests: UITestCase {
         measure(
             "Problems Only off", change: { problems.click() },
             shows: { problems.value as? Int == 0 && rows("OK").exists })
-        let machines = window.menuButtons["agents.activity.machine"]
+        let machines = UITestSupport.activityMachine(in: window)
         machines.click()
         measure(
-            "one machine", change: { machines.menuItems["fixture-a (deleted)"].click() },
+            "one machine", change: { machines.menuItems["fixture-a"].click() },
             shows: { rows("fixture-a").exists && !rows("fixture-b").exists })
         machines.click()
         measure(
             "all machines", change: { machines.menuItems["All Machines"].click() },
             shows: { rows("fixture-b").exists })
-        let from = window.menuButtons["agents.activity.from"]
+        let from = UITestSupport.activityFrom(in: window)
         from.click()
         measure(
-            "one client", change: { from.menuItems["“codex”"].click() },
-            shows: { rows("“codex”, on the command line").exists && !rows("“claude-code”").exists })
+            "one client", change: { from.menuItems["codex"].click() },
+            shows: { rows("codex, on the command line").exists && !rows("claude-code").exists })
         from.click()
-        measure("everyone", change: { from.menuItems["Everyone"].click() }, shows: { rows("“claude-code”").exists })
+        measure("everyone", change: { from.menuItems["Everyone"].click() }, shows: { rows("claude-code").exists })
 
         // Each tail call from its trail line to the table drawn with it, over 30 seconds.
         var last: Int?
@@ -373,46 +444,20 @@ final class AgentActivityUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { searchText().isEmpty })
         XCTAssertTrue(calls.element(boundBy: 1).waitForExistence(timeout: 10))
 
-        // Queried only once the check ended: the runner's queries would take the main thread themselves.
-        let verifying = Date.now.timeIntervalSince1970
-        window.buttons["agents.activity.verify"].click()
-        XCTContext.runActivity(named: "the trail verified") { activity in
-            var ended: Journal.Shown?
-            _ = UITestSupport.waitUntil(timeout: 120) {
-                ended = Journal(file).shown.first { $0.time >= verifying && $0.verification >= 2 }
-                return ended != nil
-            }
-            let journal = Journal(file)
-            let start = journal.actions.first { $0.time >= verifying }?.time ?? verifying
-            let end = (ended?.time ?? Date.now.timeIntervalSince1970) + bound
-            _ = UITestSupport.waitUntil(timeout: 30) { Journal(file).probes.contains { $0.asked > end } }
-            let held = Journal(file).held(from: start, to: end)
-            attach(
-                "the main thread answered within " + (held.map { "\(Int($0 * 1000)) ms" } ?? "no probe"), to: activity)
-            XCTAssertEqual(ended?.verification, 2, "the trail verified within 120 s")
-            XCTAssertLessThan(held ?? .infinity, stall, "verifying held the main thread \(held ?? .infinity) s")
-            XCTAssertTrue(app.descendants(matching: .any)["agents.verify.noProblem"].waitForExistence(timeout: 10))
-        }
-        app.sheets.firstMatch.buttons["Done"].click()
-        let verification = app.descendants(matching: .any)["agents.verify"].firstMatch
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !verification.exists })
-
         machines.click()
-        machines.menuItems["Other Machine…"].click()
-        let sheet = app.sheets.firstMatch
-        let other = sheet.cells.containing(UITestSupport.texts("==", "fixture-b")).firstMatch
-        XCTAssertTrue(other.waitForExistence(timeout: 20))
-        other.click()
         measure(
-            "another machine's records", change: { sheet.buttons["Show"].click() },
+            "another machine's records", change: { machines.menuItems["fixture-b"].click() },
             shows: { rows("fixture-b").exists && !rows("fixture-a").exists })
         let header = table.buttons.matching(UITestSupport.texts("==", "Action")).firstMatch
         measure(
             "a column sort", change: { header.click() },
             shows: { rows("fixture-b").exists })
         // The range's load reads its first page again; the change is shown once that page is and the load ended.
-        let range = window.popUpButtons["agents.activity.range"]
-        let reading = window.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Reading the trail")).firstMatch
+        let range = UITestSupport.activityRange(in: window)
+        let reading = window.descendants(matching: .any).matching(
+            UITestSupport.texts("BEGINSWITH", "Reading the trail")
+        )
+        .firstMatch
         range.click()
         measure(
             "a new range", change: { range.menuItems["Last Hour"].click() },

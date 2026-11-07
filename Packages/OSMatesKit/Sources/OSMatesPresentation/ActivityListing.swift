@@ -22,8 +22,8 @@ public struct ActivitySort: Hashable, Sendable {
             switch key {
             case .time: Self.compare(first.sortTime, second.sortTime)
             case .machine: first.sortMachine.localizedStandardCompare(second.sortMachine)
-            case .from: first.sortFrom.localizedStandardCompare(second.sortFrom)
-            case .action: first.sortAction.localizedStandardCompare(second.sortAction)
+            case .from: first.from.localizedStandardCompare(second.from)
+            case .action: first.action.localizedStandardCompare(second.action)
             case .outcome: Self.compare(first.sortOutcome, second.sortOutcome)
             }
         return ascending ? order == .orderedAscending : order == .orderedDescending
@@ -44,18 +44,19 @@ public struct ActivityListing: Sendable {
     }
 
     public let rows: [ActivityRow]
+    // The day the Time column reads rows against: a new one changes every row.
+    public let today: Date
     // Higher for each listing made; the table shows a listing once.
     public let generation: Int
     // How the rows differ from those of the listing of generation `after`, shown when this one was made.
     public let change: Change
     public let after: Int
-    // The agents' clients and the machines the library no longer has, in every loaded row, for the toolbar's menus.
-    public let clients: [String]
-    public let goneMachines: [ActivityFilter.Machine]
+    // The agents' clients in every loaded row, by the first record of each, for the From menu.
+    public let clients: [AuditActor]
     private let positions: [ActivityRow.ID: Int]
 
     public static let empty = ActivityListing(
-        rows: [], generation: 0, change: .rows, after: 0, clients: [], goneMachines: [], positions: [:])
+        rows: [], today: .distantPast, generation: 0, change: .rows, after: 0, clients: [], positions: [:])
 
     public func index(of id: ActivityRow.ID) -> Int? {
         positions[id]
@@ -68,8 +69,8 @@ public struct ActivityListing: Sendable {
     // Nil once a later listing was asked for, which this one's work would only delay.
     @concurrent
     static func make(
-        from all: [ActivityRow], filter: ActivityFilter, sort: ActivitySort, library: Set<VirtualMachineID>,
-        after shown: ActivityListing, generation: Int
+        from all: [ActivityRow], filter: ActivityFilter, sort: ActivitySort, today: Date, after shown: ActivityListing,
+        generation: Int
     ) async -> ActivityListing? {
         let matcher = filter.matcher()
         var matching: [ActivityRow] = []
@@ -89,42 +90,27 @@ public struct ActivityListing: Sendable {
             positions[row.id] = index
         }
         return ActivityListing(
-            rows: matching, generation: generation, change: change(from: shown.rows, to: matching),
-            after: shown.generation, clients: clients(in: all), goneMachines: goneMachines(in: all, library: library),
+            rows: matching, today: today, generation: generation,
+            change: change(from: shown, to: matching, today: today), after: shown.generation, clients: clients(in: all),
             positions: positions)
     }
 
-    private static func change(from shown: [ActivityRow], to rows: [ActivityRow]) -> Change {
-        guard shown.count == rows.count, zip(shown, rows).allSatisfy({ $0.id == $1.id }) else { return .rows }
-        return .contents(IndexSet(rows.indices.filter { shown[$0] != rows[$0] }))
+    private static func change(from shown: ActivityListing, to rows: [ActivityRow], today: Date) -> Change {
+        guard shown.rows.count == rows.count, zip(shown.rows, rows).allSatisfy({ $0.id == $1.id }) else {
+            return .rows
+        }
+        guard Calendar.current.isDate(today, inSameDayAs: shown.today) else { return .contents(IndexSet(rows.indices)) }
+        return .contents(IndexSet(rows.indices.filter { shown.rows[$0] != rows[$0] }))
     }
 
-    private static func clients(in rows: [ActivityRow]) -> [String] {
-        var seen: [String] = []
+    private static func clients(in rows: [ActivityRow]) -> [AuditActor] {
+        var seen: [AuditActor] = []
         var known: Set<String> = []
         for row in rows where row.isAgent {
-            if let client = row.actor?.client, known.insert(client).inserted {
-                seen.append(client)
+            if let actor = row.actor, let client = actor.client, known.insert(client).inserted {
+                seen.append(actor)
             }
         }
         return seen
-    }
-
-    private static func goneMachines(in rows: [ActivityRow], library: Set<VirtualMachineID>)
-        -> [ActivityFilter.Machine]
-    {
-        var found: [VirtualMachineID: Set<String>] = [:]
-        var order: [VirtualMachineID] = []
-        for row in rows {
-            guard let id = row.machine?.id, !library.contains(id) else { continue }
-            if found[id] == nil {
-                order.append(id)
-                found[id] = []
-            }
-            if let name = row.machine?.name {
-                found[id]?.insert(name)
-            }
-        }
-        return order.map { ActivityFilter.Machine(id: $0, names: found[$0] ?? []) }
     }
 }

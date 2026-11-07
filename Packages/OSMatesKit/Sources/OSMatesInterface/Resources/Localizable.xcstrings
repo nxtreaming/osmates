@@ -12,6 +12,9 @@
         }
       }
     },
+    "%@ (unverified)" : {
+
+    },
     "%@ Network Activity" : {
 
     },
@@ -20,6 +23,16 @@
     },
     "%@ Windows sees the same PC, which its activation follows." : {
 
+    },
+    "%@ by %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ by %2$@"
+          }
+        }
+      }
     },
     "%@ cannot be written: %@. It continues by itself once it can. Force Stop is in the Machine menu." : {
       "localizations" : {
@@ -58,6 +71,9 @@
           }
         }
       }
+    },
+    "%@ was not exported" : {
+
     },
     "%@ × %@" : {
       "localizations" : {
@@ -116,6 +132,9 @@
 
     },
     "%@, from Pro" : {
+
+    },
+    "%@, on the command line" : {
 
     },
     "%@, to the Mac, %@" : {
@@ -188,6 +207,9 @@
         }
       }
     },
+    "%lld lines of the recording could not be read." : {
+
+    },
     "%lld machines" : {
       "comment" : "How many machines a paired Mac has",
       "localizations" : {
@@ -223,6 +245,16 @@
     },
     "%lld snapshots" : {
 
+    },
+    "%lld steps and %lld files are in %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld steps and %2$lld files are in %3$@."
+          }
+        }
+      }
     },
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
@@ -270,6 +302,18 @@
     "A new machine's disk has at most %@." : {
 
     },
+    "A paired Mac" : {
+
+    },
+    "A program in the machine" : {
+
+    },
+    "A program in the machine asked" : {
+
+    },
+    "A program in the machine, as “%@”" : {
+
+    },
     "A restore image you downloaded" : {
 
     },
@@ -285,7 +329,16 @@
     "Account" : {
 
     },
+    "Act on a control" : {
+
+    },
+    "Action" : {
+
+    },
     "Activity" : {
+
+    },
+    "Activity Can’t Be Read" : {
 
     },
     "Add Key…" : {
@@ -315,6 +368,9 @@
     "All Machines" : {
 
     },
+    "All Sessions" : {
+
+    },
     "Allow" : {
 
     },
@@ -329,6 +385,12 @@
       }
     },
     "Allow OSMates Agent in the machine’s %@. Its clones keep it." : {
+
+    },
+    "Allow a paired Mac’s key" : {
+
+    },
+    "Allow an agent" : {
 
     },
     "Allow every port of %@?" : {
@@ -352,7 +414,13 @@
     "An image without cloud-init needs a display to sign in." : {
 
     },
+    "An unidentified program" : {
+
+    },
     "Another snapshot of “%@” has this name." : {
+
+    },
+    "Answer a question" : {
 
     },
     "Apple did not answer" : {
@@ -365,6 +433,9 @@
 
     },
     "Asked" : {
+
+    },
+    "Asked For" : {
 
     },
     "Asked for by %@ in the machine" : {
@@ -433,10 +504,19 @@
     "CPUs" : {
 
     },
+    "Call" : {
+
+    },
+    "Can suspend changed" : {
+
+    },
     "Cancel" : {
 
     },
     "Cancel Start" : {
+
+    },
+    "Cancel a job" : {
 
     },
     "Cancelled" : {
@@ -460,10 +540,31 @@
     "Capture the Screen" : {
 
     },
+    "Capture the screen" : {
+
+    },
     "Change Anyway" : {
 
     },
     "Change Disc…" : {
+
+    },
+    "Change Remote settings" : {
+
+    },
+    "Change a setting" : {
+
+    },
+    "Change a snapshot" : {
+
+    },
+    "Change an agent’s access limit" : {
+
+    },
+    "Change backups of machines" : {
+
+    },
+    "Change port forwards" : {
 
     },
     "Change the machine’s settings" : {
@@ -478,10 +579,19 @@
     "Changes apply from the machine’s next start." : {
 
     },
+    "Check a file" : {
+
+    },
+    "Check who is signed in" : {
+
+    },
     "Checking the file…" : {
 
     },
     "Checking the image…" : {
+
+    },
+    "Checking the video…" : {
 
     },
     "Checking “%@”…" : {
@@ -547,6 +657,9 @@
     "Click to type" : {
 
     },
+    "Clone" : {
+
+    },
     "Cloned From" : {
 
     },
@@ -565,6 +678,9 @@
     "Compact Disk…" : {
 
     },
+    "Compact the disk" : {
+
+    },
     "Compact the disk of “%@”?" : {
 
     },
@@ -572,6 +688,12 @@
 
     },
     "Connect" : {
+
+    },
+    "Connect to a Mac" : {
+
+    },
+    "Connect with ssh" : {
 
     },
     "Contents" : {
@@ -592,10 +714,28 @@
     "Copy" : {
 
     },
+    "Copy Records" : {
+
+    },
+    "Copy files" : {
+
+    },
+    "Copy from this Mac" : {
+
+    },
+    "Copy in a workspace" : {
+
+    },
     "Copy it, to paste it in a terminal" : {
 
     },
     "Copy the Workspace" : {
+
+    },
+    "Copy to the clipboard" : {
+
+    },
+    "Copy to this Mac" : {
 
     },
     "Copying" : {
@@ -631,6 +771,12 @@
     "Creation Stopped" : {
 
     },
+    "Creation started" : {
+
+    },
+    "Creation stopped" : {
+
+    },
     "Daily" : {
 
     },
@@ -644,6 +790,9 @@
 
     },
     "Delete Machine…" : {
+
+    },
+    "Delete a snapshot" : {
 
     },
     "Delete the machine and its snapshots" : {
@@ -730,19 +879,49 @@
     "End the agent’s session on this machine" : {
 
     },
+    "Ended Because" : {
+
+    },
+    "Engine" : {
+
+    },
     "Enter a key for this edition in Settings > System > Activation once Windows runs." : {
 
     },
     "Enter the product key you have for this edition." : {
 
     },
+    "Error" : {
+
+    },
+    "Event" : {
+
+    },
+    "Everyone" : {
+
+    },
     "Export Disk…" : {
+
+    },
+    "Export the disk" : {
+
+    },
+    "Exported %@" : {
+
+    },
+    "Exported %@ with problems" : {
+
+    },
+    "Export…" : {
 
     },
     "Failed" : {
 
     },
     "Failed: %@" : {
+
+    },
+    "File" : {
 
     },
     "Files" : {
@@ -754,6 +933,9 @@
     "First Start" : {
 
     },
+    "Follow a job" : {
+
+    },
     "Force Stop" : {
 
     },
@@ -761,6 +943,15 @@
 
     },
     "Force “%@” to stop?" : {
+
+    },
+    "Forget a paired Mac" : {
+
+    },
+    "Forward ports" : {
+
+    },
+    "From" : {
 
     },
     "From %@" : {
@@ -790,6 +981,12 @@
     "GB" : {
 
     },
+    "Gap" : {
+
+    },
+    "Gave the machine back" : {
+
+    },
     "Give a URL without a user name or password." : {
 
     },
@@ -800,6 +997,9 @@
 
     },
     "Give sha256:<hex>, sha512:<hex>, a 64- or 128-digit digest, or the https URL of a checksum file." : {
+
+    },
+    "Give the machine back" : {
 
     },
     "Give the machine back to the agent" : {
@@ -815,6 +1015,9 @@
 
     },
     "Grow Disk…" : {
+
+    },
+    "Grow the disk" : {
 
     },
     "Grow the disk of “%@” to %@?" : {
@@ -842,6 +1045,9 @@
     "Hardware" : {
 
     },
+    "Has" : {
+
+    },
     "Headless server, reached over SSH" : {
 
     },
@@ -860,6 +1066,9 @@
     "Hourly snapshot" : {
 
     },
+    "Identifier" : {
+
+    },
     "Identity" : {
 
     },
@@ -873,6 +1082,9 @@
 
     },
     "Import" : {
+
+    },
+    "Import a machine" : {
 
     },
     "Include Memory" : {
@@ -900,6 +1112,9 @@
 
     },
     "Installing Windows Drivers" : {
+
+    },
+    "Installing Windows drivers" : {
 
     },
     "Installing macOS" : {
@@ -938,10 +1153,16 @@
     "It is starting." : {
 
     },
+    "It is still recording." : {
+
+    },
     "It needs %@ free while it works and takes several minutes." : {
 
     },
     "It passed its budget. Shut it down and start it again to give the memory back." : {
+
+    },
+    "It reached a day or 10,000 calls, and the next recording went on." : {
 
     },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
@@ -1016,10 +1237,19 @@
     "Its spec file keeps no disc: change it while the machine runs." : {
 
     },
+    "Its system stopped with an error" : {
+
+    },
     "Its workspace’s changes come out when it shuts down after a start, which then deletes it. Delete Machine… deletes them with it." : {
 
     },
     "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "JSON-RPC ID" : {
+
+    },
+    "Job" : {
 
     },
     "Keep" : {
@@ -1052,6 +1282,9 @@
     "Kept because %@." : {
 
     },
+    "Kept clone not yet seen" : {
+
+    },
     "Keyboard" : {
 
     },
@@ -1073,7 +1306,16 @@
     "Languages" : {
 
     },
+    "Last 30 Days" : {
+
+    },
+    "Last 7 Days" : {
+
+    },
     "Last Copy" : {
+
+    },
+    "Last Hour" : {
 
     },
     "Left out: %@. %@" : {
@@ -1082,6 +1324,22 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "Left out: %1$@. %2$@"
+          }
+        }
+      }
+    },
+    "Length" : {
+
+    },
+    "Line" : {
+
+    },
+    "Line %lld of %@ is no record" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Line %1$lld of %2$@ is no record"
           }
         }
       }
@@ -1099,6 +1357,18 @@
 
     },
     "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the machine." : {
+
+    },
+    "List events" : {
+
+    },
+    "List machines" : {
+
+    },
+    "List snapshots" : {
+
+    },
+    "List the screen’s controls" : {
 
     },
     "Loading Machines" : {
@@ -1134,6 +1404,9 @@
     "Machines on “%@”" : {
 
     },
+    "Make a Remote token" : {
+
+    },
     "Manual" : {
 
     },
@@ -1152,6 +1425,12 @@
     "Microphone" : {
 
     },
+    "Microphone changed" : {
+
+    },
+    "Mount shared folders again" : {
+
+    },
     "Mute" : {
 
     },
@@ -1159,6 +1438,9 @@
 
     },
     "Name" : {
+
+    },
+    "Narrow network access" : {
 
     },
     "Needed" : {
@@ -1170,7 +1452,16 @@
     "Network Blocked" : {
 
     },
+    "Network access blocked" : {
+
+    },
+    "Network access changed" : {
+
+    },
     "Network access is open" : {
+
+    },
+    "Network changed" : {
 
     },
     "Network off until you choose Machine > Restart" : {
@@ -1188,6 +1479,9 @@
     "New Snapshot" : {
 
     },
+    "No Activity" : {
+
+    },
     "No Display" : {
 
     },
@@ -1203,13 +1497,34 @@
     "No Network" : {
 
     },
+    "No Output" : {
+
+    },
+    "No Record Selected" : {
+
+    },
+    "No Recordings" : {
+
+    },
+    "No Results" : {
+
+    },
+    "No Screen" : {
+
+    },
     "No Snapshot Selected" : {
 
     },
     "No Snapshots" : {
 
     },
+    "No Step Selected" : {
+
+    },
     "No Traffic Yet" : {
+
+    },
+    "No Video" : {
 
     },
     "No display driver took %@ yet (%@). The machine gets it when its driver starts next." : {
@@ -1255,10 +1570,19 @@
     "Not shared with the Mac" : {
 
     },
+    "Not started at login" : {
+
+    },
     "Nothing Refused" : {
 
     },
     "Nothing is saved first." : {
+
+    },
+    "Nothing to Show" : {
+
+    },
+    "Nothing was recorded in this range. Choose a longer one to see more." : {
 
     },
     "Nothing, to the Mac, %@" : {
@@ -1270,7 +1594,13 @@
     "OK" : {
 
     },
+    "OSMates" : {
+
+    },
     "OSMates Isn’t Running" : {
+
+    },
+    "OSMates Remote" : {
 
     },
     "OSMates adds this rule to the allowed destinations of “%@”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only." : {
@@ -1321,7 +1651,13 @@
     "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
+    "OSMates stopped before it closed the recording." : {
+
+    },
     "OSMates stopped while it read “%@”. Resume, and choose the file again." : {
+
+    },
+    "OSMates stopped." : {
 
     },
     "OSMates’ Process" : {
@@ -1330,7 +1666,13 @@
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
 
     },
+    "OSMates’ own engine" : {
+
+    },
     "Off" : {
+
+    },
+    "Old snapshots deleted" : {
 
     },
     "On This Mac" : {
@@ -1348,16 +1690,28 @@
     "Only a machine from another app takes an identity." : {
 
     },
+    "Only the output’s start is shown." : {
+
+    },
+    "Open" : {
+
+    },
     "Open Download Page" : {
 
     },
     "Open Login Items Settings" : {
 
     },
+    "Open Machine Settings…" : {
+
+    },
     "Open Settings at ssh by Name" : {
 
     },
     "Open a Terminal window signed in to the machine" : {
+
+    },
+    "Open a connection in the machine" : {
 
     },
     "Open in Terminal" : {
@@ -1372,6 +1726,9 @@
     "Open…" : {
 
     },
+    "Operation" : {
+
+    },
     "Operator" : {
 
     },
@@ -1384,6 +1741,9 @@
     "Or set it up anew with cloud-init, as Linux from a Disk Image does." : {
 
     },
+    "Organization" : {
+
+    },
     "Origin" : {
 
     },
@@ -1393,7 +1753,16 @@
     "Other Disks" : {
 
     },
+    "Outcome" : {
+
+    },
+    "Output" : {
+
+    },
     "Overview" : {
+
+    },
+    "Pair with a Mac" : {
 
     },
     "Password" : {
@@ -1456,6 +1825,9 @@
     "Previous" : {
 
     },
+    "Problems Only" : {
+
+    },
     "Product Key" : {
 
     },
@@ -1471,10 +1843,43 @@
     "Quick Look" : {
 
     },
+    "Range" : {
+
+    },
     "Reach it by name with ssh" : {
 
     },
     "Read Only" : {
+
+    },
+    "Read a file" : {
+
+    },
+    "Read a job’s output" : {
+
+    },
+    "Read a snapshot’s screen" : {
+
+    },
+    "Read its details" : {
+
+    },
+    "Read its limits" : {
+
+    },
+    "Read logs" : {
+
+    },
+    "Read the clipboard" : {
+
+    },
+    "Read the screen’s text" : {
+
+    },
+    "Read the steps recorded since it opened" : {
+
+    },
+    "Read the system’s details" : {
 
     },
     "Reading the Machine" : {
@@ -1483,16 +1888,46 @@
     "Reading the machine…" : {
 
     },
+    "Reading the recording…" : {
+
+    },
+    "Reading the trail: %lld records" : {
+
+    },
     "Ready for %@" : {
 
     },
     "Reason" : {
 
     },
+    "Record" : {
+
+    },
     "Recorded" : {
 
     },
+    "Recording" : {
+
+    },
+    "Recording ended" : {
+
+    },
+    "Recording removed" : {
+
+    },
+    "Recording started" : {
+
+    },
+    "Recording was turned off." : {
+
+    },
     "Recordings" : {
+
+    },
+    "Recordings Can’t Be Read" : {
+
+    },
+    "Records could not be written" : {
 
     },
     "Refused" : {
@@ -1505,6 +1940,9 @@
 
     },
     "Register" : {
+
+    },
+    "Reload" : {
 
     },
     "Remote Login" : {
@@ -1522,7 +1960,19 @@
     "Rename…" : {
 
     },
+    "Renew a paired Mac’s key" : {
+
+    },
+    "Requests from the machine limited" : {
+
+    },
+    "Requests from the machine refused" : {
+
+    },
     "Required" : {
+
+    },
+    "Resize the display" : {
 
     },
     "Resources" : {
@@ -1537,6 +1987,9 @@
     "Restart “%@” to limit its network?" : {
 
     },
+    "Restarted by itself" : {
+
+    },
     "Result" : {
 
     },
@@ -1546,6 +1999,9 @@
     "Resume Agent" : {
 
     },
+    "Resume a creation" : {
+
+    },
     "Resume it first." : {
 
     },
@@ -1553,6 +2009,15 @@
 
     },
     "Resume it to reach it with ssh." : {
+
+    },
+    "Resumed from its saved memory" : {
+
+    },
+    "Retention" : {
+
+    },
+    "Retention removed a file" : {
 
     },
     "Retina" : {
@@ -1565,6 +2030,9 @@
 
     },
     "Revert" : {
+
+    },
+    "Revert to a snapshot" : {
 
     },
     "Revert “%@” to “%@”?" : {
@@ -1592,7 +2060,19 @@
     "Revert…" : {
 
     },
+    "Revoke a Remote token" : {
+
+    },
+    "Revoke an agent’s access" : {
+
+    },
     "Rosetta for Linux isn’t installed on this Mac." : {
+
+    },
+    "Run a program" : {
+
+    },
+    "Run in a throwaway clone" : {
 
     },
     "Run x86_64 Programs with Rosetta" : {
@@ -1622,6 +2102,9 @@
     "Save the machine’s memory on this Mac and turn it off" : {
 
     },
+    "Save the recording as a folder others can read" : {
+
+    },
     "Saved" : {
 
     },
@@ -1646,6 +2129,9 @@
     "Saved before undoing %@’s session" : {
 
     },
+    "Saved memory discarded" : {
+
+    },
     "Saving" : {
 
     },
@@ -1658,10 +2144,36 @@
     "Scheduled snapshot" : {
 
     },
+    "Screen" : {
+
+    },
     "Screen of %@" : {
 
     },
+    "Screen of step %lld, %lld by %lld pixels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen of step %1$lld, %2$lld by %3$lld pixels"
+          }
+        }
+      }
+    },
+    "Screen of step %lld, %lld by %lld pixels, unchanged since the step before" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Screen of step %1$lld, %2$lld by %3$lld pixels, unchanged since the step before"
+          }
+        }
+      }
+    },
     "Screen of “%@”" : {
+
+    },
+    "Screen, unchanged" : {
 
     },
     "Search Activity" : {
@@ -1685,7 +2197,19 @@
     "Send keys the Mac keeps for itself or lacks" : {
 
     },
+    "Session" : {
+
+    },
+    "Session ended" : {
+
+    },
+    "Session started" : {
+
+    },
     "Set Password…" : {
+
+    },
+    "Set the password" : {
 
     },
     "Setting Up the Desktop" : {
@@ -1715,13 +2239,34 @@
     "Show Snapshots" : {
 
     },
+    "Show This Machine’s Records" : {
+
+    },
+    "Show This Session" : {
+
+    },
     "Show Window" : {
+
+    },
+    "Show every session’s records again" : {
+
+    },
+    "Show in Finder" : {
 
     },
     "Show in Library" : {
 
     },
+    "Show in Recording" : {
+
+    },
+    "Show one machine’s recordings" : {
+
+    },
     "Show one machine’s records" : {
+
+    },
+    "Show refusals, questions, failures, changed lines and the trail’s gaps" : {
 
     },
     "Show the inspector" : {
@@ -1742,6 +2287,12 @@
     "Show the recordings of agents’ sessions on the machine" : {
 
     },
+    "Show the records of this span of time" : {
+
+    },
+    "Show the records of who did something" : {
+
+    },
     "Show what agents did on the machine" : {
 
     },
@@ -1752,6 +2303,9 @@
 
     },
     "Shut Down" : {
+
+    },
+    "Shut down" : {
 
     },
     "Shut down “%@” to change its disk size." : {
@@ -1772,10 +2326,16 @@
     "Sign In" : {
 
     },
+    "Sign in" : {
+
+    },
     "Sign in to Windows, open the OSMATES drive and run Install OSMates." : {
 
     },
     "Sign in to macOS, open My Shared Files and run OSMates Agent.pkg." : {
+
+    },
+    "Signal a program" : {
 
     },
     "Signs in by itself at the screen; the account has no password. OSMates also gives the machine a key of its own, for Open in Terminal and the command line." : {
@@ -1796,6 +2356,9 @@
     "Sound" : {
 
     },
+    "Span" : {
+
+    },
     "Start" : {
 
     },
@@ -1806,6 +2369,9 @@
 
     },
     "Start Without Network" : {
+
+    },
+    "Start a program" : {
 
     },
     "Start at Login" : {
@@ -1820,7 +2386,13 @@
     "Start once with the firmware’s display, without Windows’ display driver" : {
 
     },
+    "Start pairing" : {
+
+    },
     "Start the machine" : {
+
+    },
+    "Start the machines set to start at login" : {
 
     },
     "Start with Basic Display" : {
@@ -1830,6 +2402,9 @@
 
     },
     "Start “%@” from its disk?" : {
+
+    },
+    "Started" : {
 
     },
     "Started %@" : {
@@ -1847,10 +2422,22 @@
     "State" : {
 
     },
+    "State changed" : {
+
+    },
     "Status" : {
 
     },
     "Stays Behind" : {
+
+    },
+    "Step" : {
+
+    },
+    "Steps" : {
+
+    },
+    "Stop" : {
 
     },
     "Stop Creating" : {
@@ -1869,6 +2456,9 @@
 
     },
     "Stop installing macOS on “%@”?" : {
+
+    },
+    "Stop pairing" : {
 
     },
     "Stop setting up “%@”?" : {
@@ -1919,13 +2509,25 @@
     "Take Snapshot…" : {
 
     },
+    "Take a snapshot" : {
+
+    },
     "Take a snapshot of “%@”" : {
 
     },
     "Take a snapshot to save this machine as it is now." : {
 
     },
+    "Take or give back control" : {
+
+    },
     "Take the disc out of the machine’s drive" : {
+
+    },
+    "Take the machine" : {
+
+    },
+    "Take the workspace’s changes" : {
 
     },
     "Taken by you" : {
@@ -1940,6 +2542,9 @@
     "Temporary" : {
 
     },
+    "Text" : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
@@ -1947,6 +2552,9 @@
 
     },
     "The Mac plays nothing from this machine" : {
+
+    },
+    "The Machine menu lists only the library’s machines. %@" : {
 
     },
     "The Mac’s disk is full." : {
@@ -1961,6 +2569,9 @@
     "The OSMATES disc holds OSMates' agent and the preparation." : {
 
     },
+    "The Recording Can’t Be Read" : {
+
+    },
     "The TPM cannot save its state." : {
 
     },
@@ -1971,6 +2582,9 @@
 
     },
     "The address is not the name’s" : {
+
+    },
+    "The agent’s session ended." : {
 
     },
     "The answer named an address on a private network" : {
@@ -2083,6 +2697,9 @@
     "The machine stops at once, as a computer that loses power does. Unsaved work in it is lost." : {
 
     },
+    "The machine was deleted." : {
+
+    },
     "The machine writes what it holds to its disks first, and reverting to it starts it again." : {
 
     },
@@ -2117,6 +2734,16 @@
     "The passwords differ." : {
 
     },
+    "The screen is not a PNG of %lld by %lld pixels, so it is not shown." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The screen is not a PNG of %1$lld by %2$lld pixels, so it is not shown."
+          }
+        }
+      }
+    },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
@@ -2142,6 +2769,12 @@
 
     },
     "The system volume didn’t grow: %@." : {
+
+    },
+    "The trail began %@" : {
+
+    },
+    "The trajectory, its images, trees, casts and videos go into a new folder." : {
 
     },
     "These settings are for Windows machines." : {
@@ -2235,7 +2868,13 @@
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
 
     },
+    "This line’s hash does not match it: it was changed." : {
+
+    },
     "This machine has no display. Reach it with SSH." : {
+
+    },
+    "This range holds more than 100,000 records. Choose a shorter range to see the oldest." : {
 
     },
     "This run hears the Mac’s microphone until the machine stops" : {
@@ -2254,6 +2893,12 @@
 
     },
     "This session is recorded" : {
+
+    },
+    "This step has no screen." : {
+
+    },
+    "This step recorded no screen, video or output." : {
 
     },
     "This system cannot show that display." : {
@@ -2277,6 +2922,21 @@
     "Time Zone" : {
 
     },
+    "Today" : {
+
+    },
+    "Token %@" : {
+
+    },
+    "Took the machine" : {
+
+    },
+    "Tool" : {
+
+    },
+    "Tool or Event" : {
+
+    },
     "Total on This Mac" : {
 
     },
@@ -2292,10 +2952,19 @@
     "Turn On…" : {
 
     },
+    "Turn on Record Agent Sessions in a machine’s settings." : {
+
+    },
     "Turn the machine off at once, as a power cut does" : {
 
     },
     "Turns on SSH, which Open in Terminal and the command line use." : {
+
+    },
+    "Type a pairing code" : {
+
+    },
+    "Type text" : {
 
     },
     "UDP %@" : {
@@ -2318,6 +2987,9 @@
 
     },
     "Undo Session" : {
+
+    },
+    "Undo the agent’s session" : {
 
     },
     "Unknown" : {
@@ -2374,6 +3046,9 @@
     "Use the New Key" : {
 
     },
+    "Use the keyboard and pointer" : {
+
+    },
     "Use user-data of at most %@." : {
 
     },
@@ -2410,10 +3085,19 @@
     "Version %@ beta" : {
 
     },
+    "Video" : {
+
+    },
     "View" : {
 
     },
+    "Virtualization.framework" : {
+
+    },
     "Virtualization.framework holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
+
+    },
+    "Wait for the screen" : {
 
     },
     "Wait to Start" : {
@@ -2440,6 +3124,9 @@
     "What Stays Behind" : {
 
     },
+    "What agents and you do with machines shows here." : {
+
+    },
     "What it made so far is deleted. You can’t undo this." : {
 
     },
@@ -2459,6 +3146,9 @@
         }
       }
     },
+    "Who" : {
+
+    },
     "Windows" : {
 
     },
@@ -2469,6 +3159,9 @@
 
     },
     "Windows Drivers" : {
+
+    },
+    "Windows drivers installed" : {
 
     },
     "Windows grows C: to fill the disk at its next start." : {
@@ -2507,10 +3200,40 @@
     "Windows sees the same PC, which its activation follows." : {
 
     },
+    "Windows stopped with an error" : {
+
+    },
     "Windows takes a new scale the next time someone signs in." : {
 
     },
+    "Workspace changes taken" : {
+
+    },
+    "Workspace copied in" : {
+
+    },
+    "Workspace forgotten" : {
+
+    },
+    "Workspace kept" : {
+
+    },
+    "Write a file" : {
+
+    },
+    "Write the clipboard" : {
+
+    },
+    "Yesterday at %@" : {
+
+    },
+    "You" : {
+
+    },
     "You can’t undo this action." : {
+
+    },
+    "You gave the machine back" : {
 
     },
     "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
@@ -2519,7 +3242,25 @@
     "You have control. “%@” is paused." : {
 
     },
+    "You took control" : {
+
+    },
     "You took control at %@." : {
+
+    },
+    "You used the machine’s window" : {
+
+    },
+    "You, in OSMates" : {
+
+    },
+    "You, in the machine’s window" : {
+
+    },
+    "You, on %@" : {
+
+    },
+    "You, on the command line" : {
 
     },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
@@ -2567,6 +3308,9 @@
     "macOS needs Remote Login, in System Settings > General > Sharing in the machine, and before macOS 27 the guest agent from My Shared Files." : {
 
     },
+    "no" : {
+
+    },
     "ssh, scp and editors then reach it as %@." : {
 
     },
@@ -2580,6 +3324,9 @@
 
     },
     "time zone %@" : {
+
+    },
+    "yes" : {
 
     },
     "“%@” Is Stopped" : {

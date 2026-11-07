@@ -15,7 +15,7 @@ struct OutputTextView: NSViewRepresentable {
         view.usesFindBar = true
         view.isAutomaticLinkDetectionEnabled = false
         view.textContainerInset = NSSize(width: 6, height: 6)
-        view.setAccessibilityLabel(String(localized: "Output"))
+        view.setAccessibilityLabel(String(localized: "Output", bundle: .module))
         return scroll
     }
 

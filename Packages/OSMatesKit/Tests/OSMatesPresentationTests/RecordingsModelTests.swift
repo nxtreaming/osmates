@@ -6,7 +6,8 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// The Recordings list and Export…, over recordings as earlier sessions left them (ADR-0107 point 10).
+// The Recordings list, its stack and Export…, over recordings as earlier sessions left them (ADR-0107 point 10,
+// design 4.8).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct RecordingsModelTests {
     static let dev = RecordedMachine(
@@ -22,14 +23,16 @@ import Testing
     let auditStore = FakeAuditStore()
     let written = Written()
 
-    func seed(_ machine: RecordedMachine, client: String, at seconds: TimeInterval) throws -> RecordingID {
+    func seed(
+        _ machine: RecordedMachine, client: String, at seconds: TimeInterval, minutes: Double = 1, calls: Int = 0
+    ) throws -> RecordingID {
         let id = RecordingID()
         let date = Date(timeIntervalSince1970: seconds)
         let actor = AuditActor(kind: .agent, session: "500@\(Int(seconds))", client: client)
         let index =
             try RecordingIndexLine.open(at: date, seq: 1, by: actor, machine: machine).line
             + RecordingIndexLine.close(
-                at: date.addingTimeInterval(60), reason: .sessionEnded, calls: 0, files: 0, bytes: 0
+                at: date.addingTimeInterval(minutes * 60), reason: .sessionEnded, calls: calls, files: 0, bytes: 0
             )
             .line
         store.seed(id, machine: machine.id, files: [RecordingFiles.index: index])
@@ -70,6 +73,41 @@ import Testing
         #expect(model.visible.map(\.id) == [build])
         model.search = "\(dev.description)"
         #expect(model.visible.map(\.id) == [dev])
+        model.search = "claude dev"
+        #expect(model.visible.map(\.id) == [dev], "every word, in any field")
+    }
+
+    @Test func sortsByEachColumn() async throws {
+        let dev = try seed(Self.dev, client: "claude-code", at: 1_000, minutes: 30, calls: 3)
+        let build = try seed(Self.build, client: "codex", at: 2_000, minutes: 5, calls: 40)
+        let model = await model()
+        #expect(model.visible.map(\.id) == [build, dev], "newest first")
+        model.sortOrder = [KeyPathComparator(\.name)]
+        #expect(model.visible.map(\.id) == [build, dev])
+        model.sortOrder = [KeyPathComparator(\.agent, order: .reverse)]
+        #expect(model.visible.map(\.id) == [build, dev])
+        model.sortOrder = [KeyPathComparator(\.length)]
+        #expect(model.visible.map(\.id) == [build, dev])
+        model.sortOrder = [KeyPathComparator(\.steps)]
+        #expect(model.visible.map(\.id) == [dev, build])
+    }
+
+    // Navigating here for a machine shows the list filtered to it, without the recording open before or an older
+    // search; a recording opens alone, at its step.
+    @Test func takesWhatNavigationAsks() async throws {
+        let dev = try seed(Self.dev, client: "claude-code", at: 1_000)
+        _ = try seed(Self.build, client: "codex", at: 2_000)
+        let model = await model()
+        model.take(.recording(dev, step: 3))
+        #expect(model.path == [RecordingsModel.Opened(id: dev, step: 3)])
+        model.search = "codex"
+        let other = VirtualMachineID()
+        model.take(.machine(other), machineName: "fresh")
+        #expect(model.path.isEmpty && model.machine == other && model.search.isEmpty)
+        #expect(model.visible.isEmpty)
+        #expect(model.machines.map(\.name) == ["build", "dev", "fresh"], "one asked for without a recording too")
+        model.take(.machine(nil))
+        #expect(model.machine == nil && model.visible.count == 2)
     }
 
     @Test func exportsThroughTheWriterAndReportsProblems() async throws {

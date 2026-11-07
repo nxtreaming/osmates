@@ -3,14 +3,13 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// What a step of a recording has to show, in the step pane's order.
+// What a step of a recording has to show, in the step pane's order. The accessibility tree and the requests' details
+// stay in Export… and `osmates recordings show` (design 6, A10).
 public enum RecordingMedia: String, CaseIterable, Hashable, Sendable {
     case screen
     // The display's video at the step's time (ADR-0101 point 13).
     case video
     case output
-    case tree
-    case details
 }
 
 // Steps from the same trajectory as `osmates recordings show`; media read on demand (ADR-0107 points 10 to 12).
@@ -24,16 +23,11 @@ public final class RecordingModel {
         // The tool, or for a system step the event, such as controlStarted.
         public var name: String
         public var callID: String?
-        public var message: String
-        // The first request's, and its words as the trajectory has them.
+        // The first request's.
         public var result: AuditOutcome.Result?
-        public var outcome: String?
         public var screens: [String]
         public var unchanged: Bool
         public var casts: [String]
-        public var trees: [String]
-        public var pointer: [RecordedPointer]
-        public var requests: [TrajectoryRequest]
         public var media: [RecordingMedia]
     }
 
@@ -45,19 +39,6 @@ public final class RecordingModel {
 
     public enum OutputState: Sendable {
         case text(AsciicastText)
-        case unavailable(any Error)
-    }
-
-    // An element of the tree's outline, in preorder.
-    public struct TreeNode: Identifiable, Sendable {
-        public let id: Int
-        public let element: AccessibilityElement
-        public var children: [TreeNode]?
-    }
-
-    public enum TreeState: Sendable {
-        // Every string escaped.
-        case tree([TreeNode])
         case unavailable(any Error)
     }
 
@@ -130,7 +111,6 @@ public final class RecordingModel {
         let content = step.observation?.results.flatMap(\.content) ?? []
         let screens = content.compactMap(\.source?.path).map { relative($0, in: export.folder) }
         let casts = (extra?.casts ?? []).map { relative($0, in: export.folder) }
-        let trees = (extra?.trees ?? []).map { relative($0, in: export.folder) }
         let time = step.timestamp.flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
         var media: [RecordingMedia] = []
         if !screens.isEmpty {
@@ -142,17 +122,12 @@ public final class RecordingModel {
         if !casts.isEmpty {
             media.append(.output)
         }
-        if !trees.isEmpty {
-            media.append(.tree)
-        }
-        media.append(.details)
         let call = step.toolCalls?.first
         return Step(
             id: step.stepID, time: time, isSystem: step.source == .system,
-            name: call?.functionName ?? extra?.event ?? "", callID: call?.toolCallID, message: step.message,
-            result: extra?.requests?.first?.outcome?.result,
-            outcome: content.first { $0.type == .text }?.text, screens: screens, unchanged: extra?.unchanged == true,
-            casts: casts, trees: trees, pointer: extra?.pointer ?? [], requests: extra?.requests ?? [], media: media)
+            name: call?.functionName ?? extra?.event ?? "", callID: call?.toolCallID,
+            result: extra?.requests?.first?.outcome?.result, screens: screens, unchanged: extra?.unchanged == true,
+            casts: casts, media: media)
     }
 
     // A path in the recording's folder from the trajectory's absolute one.
@@ -197,54 +172,6 @@ public final class RecordingModel {
         case .success(let text): return .text(text)
         case .failure(let error): return .unavailable(error)
         }
-    }
-
-    // Held to the shape osmatesd let through when it was captured, as another process may have written the file.
-    public func tree(of step: Step) async -> TreeState? {
-        guard let file = step.trees.first, let export else { return nil }
-        guard let line = export.index.first(where: { $0.type == .tree && $0.file == file }) else {
-            return .unavailable(RecordingFileProblem.notInIndex(file))
-        }
-        let reader = reader
-        let read = await Task.detached {
-            Result {
-                let tree = try JSONDecoder().decode(
-                    AccessibilityTree.self, from: try reader.tree(line, in: export.folder))
-                try tree.validateOutline()
-                return Self.outline(of: tree.escaped())
-            }
-        }.value
-        switch read {
-        case .success(let nodes): return .tree(nodes)
-        case .failure(let error): return .unavailable(error)
-        }
-    }
-
-    // The flat preorder array as an outline by each element's depth, built without recursion.
-    nonisolated static func outline(of tree: AccessibilityTree) -> [TreeNode] {
-        var roots: [TreeNode] = []
-        var open: [TreeNode] = []
-        func closeLast() {
-            var node = open.removeLast()
-            if node.children?.isEmpty == true {
-                node.children = nil
-            }
-            if open.isEmpty {
-                roots.append(node)
-            } else {
-                open[open.count - 1].children?.append(node)
-            }
-        }
-        for (index, element) in tree.elements.enumerated() {
-            while open.count > max(element.depth, 0) {
-                closeLast()
-            }
-            open.append(TreeNode(id: index, element: element, children: []))
-        }
-        while !open.isEmpty {
-            closeLast()
-        }
-        return roots
     }
 
     // The video that covers the time, once it ended with a SHA-256, and the second the time is in it.

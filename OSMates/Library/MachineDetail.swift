@@ -6,8 +6,6 @@ import SwiftUI
 // A destination applies what LibraryNavigation asked of it once it shows (ADR-0155).
 struct LibraryDestination: View {
     @Environment(LibraryNavigation.self) private var navigation
-    @Environment(ActivityModel.self) private var activity
-    @Environment(RecordingsModel.self) private var recordings
     let detail: LibraryDetail
 
     var body: some View {
@@ -23,25 +21,9 @@ struct LibraryDestination: View {
                     _ = navigation.take(.permissions)
                 }
         case .destination(.activity):
-            ActivityView()
-                .onChange(of: navigation.requests[.activity], initial: true) {
-                    if case .machine(let machine) = navigation.take(.activity) {
-                        activity.show(machine: machine)
-                    }
-                }
+            LibraryActivity()
         case .destination(.recordings):
-            RecordingsView()
-                .onChange(of: navigation.requests[.recordings], initial: true) {
-                    switch navigation.take(.recordings) {
-                    case .machine(let machine):
-                        recordings.opened = nil
-                        recordings.machine = machine
-                    case .recording(let id, _):
-                        recordings.opened = id
-                    case nil:
-                        break
-                    }
-                }
+            LibraryRecordings()
         case .destination(.apps):
             AppsView()
         default:
