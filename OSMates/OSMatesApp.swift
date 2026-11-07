@@ -40,6 +40,7 @@ struct OSMatesApp: App {
     @State private var library: LibraryModel
     @State private var navigation: LibraryNavigation
     @State private var approvals: ApprovalModel
+    @State private var questions: AgentQuestions
     @State private var agentApps: AgentAppsModel
     @State private var permissions: PermissionsModel
     @State private var activity: ActivityModel
@@ -101,7 +102,6 @@ struct OSMatesApp: App {
             alerts: ApprovalModel.Alerts(
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
         notifications.approvals.approvals = approvals
-        notifications.approvals.isInFront = { library.isInFront }
         _approvals = State(initialValue: approvals)
         let notices = Self.notices(service: service, notifications: notifications, library: library)
         self.notices = notices
@@ -158,6 +158,10 @@ struct OSMatesApp: App {
                 withdraw: notifications.approvals.withdraw))
         notifications.approvals.remoteMacs = remoteMacs
         _remoteMacs = State(initialValue: remoteMacs)
+        let questions = AgentQuestions(approvals: approvals, remoteMacs: remoteMacs)
+        _questions = State(initialValue: questions)
+        // With the window on screen the new question shows in its count; else its link opens or restores the window.
+        notifications.approvals.isInFront = { NSApp.isActive && questions.isOnScreen }
         if !Self.runsCommand {
             remoteMacs.follow()
         }
@@ -368,6 +372,7 @@ struct OSMatesApp: App {
                     .environment(\.diagnostics, diagnostics)
                     .environment(\.notificationAuthorization, notifications.authorization)
                     .environment(approvals)
+                    .environment(questions)
                     .environment(update)
                     .environment(reports)
                     .environment(pairing)
@@ -378,23 +383,6 @@ struct OSMatesApp: App {
                     .environment(permissions)
                     .environment(activity)
                     .environment(recordings)
-                    .sheet(item: Binding(get: { approvals.current }, set: { _ in })) { question in
-                        ApprovalSheet(question: question)
-                            .environment(approvals)
-                            .id(question.id)
-                    }
-                    // A paired Mac's questions, as the same sheet titled with that Mac's name (ADR-0151 point 7).
-                    .sheet(
-                        item: Binding(
-                            get: { approvals.current == nil ? remoteMacs.current?.question : nil }, set: { _ in })
-                    ) {
-                        question in
-                        if let current = remoteMacs.current, let model = remoteMacs.approvals[current.mac.id] {
-                            ApprovalSheet(question: question, mac: current.mac.name)
-                                .environment(model)
-                                .id(question.id)
-                        }
-                    }
                     // An open Machine Settings window prefers its own link (ADR-0079 point 5).
                     .handlesExternalEvents(
                         preferring: [Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
@@ -412,6 +400,21 @@ struct OSMatesApp: App {
             HelpCommands(requests: requests)
             InspectorCommands()
         }
+
+        // A waiting question in a window of its own, so the library stays usable while it waits. Opened by the
+        // question's link, the notification, the menu bar extra or Answer…, never at launch; sized for the nine scopes
+        // and three folders, and it scrolls past them (ADR-0155 point 11, probe P7).
+        Window("Agent Question", id: AgentQuestionWindow.id) {
+            AgentQuestionWindow()
+                .environment(questions)
+        }
+        .defaultSize(width: AgentQuestionView.idealSize.width, height: AgentQuestionView.idealSize.height)
+        .windowResizability(.contentMinSize)
+        .defaultPosition(.center)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
 
         // Off until turned on (ADR-0111); macOS 27 names the status item by its image's label.
         MenuBarExtra(isInserted: menuBarExtraShown) {

@@ -3,8 +3,8 @@ import OSMatesApplication
 import OSMatesDomain
 import Observation
 
-// The questions osmatesd has for the person, which the app's sheet answers one at a time (ADR-0077 point 7). The app
-// tells the person through `Alerts` when it is not in front.
+// The questions osmatesd has for the person, which the Agent Question window answers one at a time (ADR-0077 point 7,
+// ADR-0155 point 11). The app tells the person through `Alerts` when it is not in front.
 @MainActor
 @Observable
 public final class ApprovalModel {
@@ -18,7 +18,7 @@ public final class ApprovalModel {
         }
     }
 
-    // What the app does beside the sheet: a notification whose only action is Don't Allow, and a bounce of its icon.
+    // What the app does beside the window: a notification whose only action is Don't Allow, and a bounce of its icon.
     public struct Alerts {
         public var announce: @MainActor (ApprovalRequest) -> Void
         public var withdraw: @MainActor (ApprovalID) -> Void
@@ -49,14 +49,9 @@ public final class ApprovalModel {
         self.timing = timing
     }
 
-    // The sheet's question.
+    // The question this Mac shows first.
     public var current: ApprovalRequest? {
         requested.flatMap { id in questions.first { $0.id == id } } ?? questions.first
-    }
-
-    // The others that wait, which the sheet counts.
-    public var waiting: Int {
-        max(0, questions.count - 1)
     }
 
     // Once for the app's life, in a task the model owns, also while no window shows (ADR-0111).
@@ -128,7 +123,7 @@ public final class ApprovalModel {
     }
 }
 
-// What the sheet says of the asking client beside its signature: what an MCP client reported, or that the session runs
+// What the window says of the asking client beside its signature: what an MCP client reported, or that the session runs
 // `osmates agent`, whose command line carries no name its program declares (ADR-0143 point 9).
 public enum ClientClaim: Hashable, Sendable {
     case reported(String)
@@ -144,7 +139,7 @@ extension ApprovalRequest {
     }
 }
 
-// What the sheet offers for a question: the scopes ticked to start with, the durations and the folder of a copy.
+// What the window offers for a question: the scopes ticked to start with, the durations and the folder of a copy.
 public struct ApprovalChoices: Hashable, Sendable {
     public var scopes: Set<AgentScope>
     public var duration: GrantDuration?

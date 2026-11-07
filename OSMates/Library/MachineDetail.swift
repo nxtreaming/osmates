@@ -15,11 +15,7 @@ struct LibraryDestination: View {
         case .creation(let entry):
             LibraryCreationDetail(item: entry)
         case .destination(.permissions):
-            PermissionsView()
-                .onChange(of: navigation.requests[.permissions], initial: true) {
-                    // Permissions has no machine filter yet: its request is dropped.
-                    _ = navigation.take(.permissions)
-                }
+            LibraryPermissions()
         case .destination(.activity):
             LibraryActivity()
         case .destination(.recordings):

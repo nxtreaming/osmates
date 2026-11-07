@@ -42,8 +42,8 @@ import Testing
             subject: .useAgain(machine: VirtualMachineID(), name: "dev"), createdAt: .now, state: state)
     }
 
-    // A command line carries no name its program declares, so the sheet says it runs the commands instead, even for a
-    // client that reported a name over MCP before (ADR-0143 point 9).
+    // A command line carries no name its program declares, so the window says it uses the command line instead, even
+    // for a client that reported a name over MCP before (ADR-0143 point 9).
     @Test func aCommandSessionSaysSo() {
         var question = Self.question(1)
         question.client.reportedName = "Claude Code"
@@ -70,7 +70,7 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
 
-        #expect(model.current?.id == first.id && model.waiting == 1)
+        #expect(model.current?.id == first.id && model.questions.count == 2)
         #expect(announced == [first.id, second.id])
         #expect(model.open(second.id.url))
         #expect(model.current?.id == second.id)
