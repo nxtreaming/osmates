@@ -63,6 +63,11 @@ public actor HostSleepFollower {
         log("Answered the Mac's sleep after \(milliseconds) ms: \(result)")
     }
 
+    // A wake under way that waits for the hold its sleep took, which tests look for.
+    var waitsForHold: Bool {
+        asleepSince == nil && hold != nil
+    }
+
     private func land(_ held: HostSleepHold) {
         landed = held
     }
@@ -70,13 +75,13 @@ public actor HostSleepFollower {
     // Once the hold was taken, never waiting for its report. A wake without a notice before it, as for a worker launched
     // during a dark wake, still sets the guest's clock.
     private func awoke() async {
+        let since = asleepSince.take()
         _ = await hold?.value
         hold = nil
         await runner.hostAwoke()
-        guard let since = asleepSince else {
+        guard let since else {
             return log("The Mac woke; nothing was held")
         }
-        asleepSince = nil
         let slept = (ContinuousClock.now - since.continuous) - (SuspendingClock.now - since.suspending)
         let seconds = Double(slept / .milliseconds(1)) / 1000
         log("The Mac woke after \(seconds.formatted(.number.precision(.fractionLength(1)))) s; released")

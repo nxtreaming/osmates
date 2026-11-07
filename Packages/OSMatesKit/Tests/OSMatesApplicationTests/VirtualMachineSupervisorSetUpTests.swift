@@ -146,9 +146,12 @@ extension VirtualMachineSupervisorTests {
         let setUp = try await setUpMacOS(id, in: restarted, launches: 1)
 
         #expect(setUp.installation?.setUpStep == .startingMacOS)
-        try await until { try await restarted.creations().isEmpty }
+        // The library drops the creation before osmatesd records the machine's creation.
+        try await until {
+            try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created
+        }
+        #expect(try await restarted.creations().isEmpty)
         #expect(await store.configurations[id]?.name == "mac")
-        #expect(try await restarted.events(after: nil, of: id.description, waiting: .zero).last?.kind == .created)
     }
 
     @Test func adoptsASetUpWorkerThatRejoins() async throws {

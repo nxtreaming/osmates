@@ -13,8 +13,9 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
         public var kept: Int
         // What a drain gives the calls running to answer, within the helper's 15 seconds after SIGTERM.
         public var settle: Duration
-        // The clock a session's idle time counts on, which tests move.
+        // The clock a session's idle time counts on, and the one a cut waits on, which tests move.
         var idleClock: @Sendable () -> ContinuousClock.Instant = { .now }
+        var cutClock: any Clock<Duration> = ContinuousClock()
 
         public init(
             idle: Duration = .seconds(30 * 60), cut: Duration = .seconds(120), kept: Int = 64 << 20,
@@ -191,6 +192,11 @@ public actor DeviceMCPSessions: DeviceSessionEndpoint {
 
     public var count: Int { sessions.count }
 
+    // The answers a cut session keeps for its command, which tests wait for.
+    func keptCount(of id: RemoteSessionID) async -> Int {
+        await sessions[id]?.keptCount ?? 0
+    }
+
     static let ended = DeviceRefusal(
         code: ServiceError.EncodedCase.remoteUnavailable.rawValue, message: "the session ended on the other Mac")
     static let idle = DeviceRefusal(
@@ -323,9 +329,9 @@ actor DeviceMCPSession {
 
     private func startCut() {
         cutTimer?.cancel()
-        let (limit, attachment) = (limits.cut, number)
+        let (limit, attachment, clock) = (limits.cut, number, limits.cutClock)
         cutTimer = Task { [weak self] in
-            try? await Task.sleep(for: limit)
+            try? await clock.sleep(for: limit)
             guard !Task.isCancelled else { return }
             await self?.cutEnded(attachment)
         }
@@ -433,4 +439,6 @@ actor DeviceMCPSession {
     func isIdle(for limit: Duration, at now: ContinuousClock.Instant) -> Bool {
         now - lastRequest >= limit
     }
+
+    var keptCount: Int { kept.count }
 }

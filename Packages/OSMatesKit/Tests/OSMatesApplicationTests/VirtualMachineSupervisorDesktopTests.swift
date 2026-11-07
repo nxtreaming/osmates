@@ -215,8 +215,9 @@ extension VirtualMachineSupervisorTests {
             store.setConsole(Self.desktopConsole("progress 40", "progress 100", "installed"), of: id)
             try await restarted.report(.stopped, detail: nil, for: id)
             launcher.exit(9)
-            try await until { await store.configurations[id] != nil }
-            #expect(try await events(of: id, in: restarted).last == .created)
+            // The library keeps the machine before osmatesd records its creation.
+            try await until { try await events(of: id, in: restarted).last == .created }
+            #expect(await store.configurations[id] != nil)
         case .failedLine:
             let started = ContinuousClock.now
             store.setConsole(Self.desktopConsole("progress 40", "failed sleep: exit 1"), of: id)

@@ -261,6 +261,8 @@ public final class FakeMachine: RunningMachine {
         var heldForSleep = false
         var canHoldForSleep = true
         var hostSleepHoldDelay = Duration.zero
+        var sleepHoldHold = Hold()
+        var sleepHoldsUnderWay = 0
         var sleepCalls: [String] = []
         var pauses: [String] = []
         var shutdownLifts: [Duration] = []
@@ -731,7 +733,7 @@ public final class FakeMachine: RunningMachine {
 
     // MARK: - The Mac's sleep (ADR-0109)
 
-    // "hold" and "release", as the runner asked, and "denied" for a hold the machine could not take.
+    // "release during a hold" is a release asked before the hold returned.
     public var sleepCalls: [String] {
         state.withLock { $0.sleepCalls }
     }
@@ -752,6 +754,15 @@ public final class FakeMachine: RunningMachine {
         set { state.withLock { $0.hostSleepHoldDelay = newValue } }
     }
 
+    // Holds wait after the machine reported them until released, ignoring cancellation too.
+    public func holdSleepHolds() {
+        state.withLock { $0.sleepHoldHold.isOn = true }
+    }
+
+    public func releaseSleepHolds() {
+        release(\.sleepHoldHold)
+    }
+
     public func holdForHostSleep() async -> Bool {
         let hold = state.withLock { state -> (reports: Bool, delay: Duration)? in
             guard state.canHoldForSleep else {
@@ -759,6 +770,7 @@ public final class FakeMachine: RunningMachine {
                 return nil
             }
             state.sleepCalls.append("hold")
+            state.sleepHoldsUnderWay += 1
             defer { state.heldForSleep = true }
             return (!state.heldForSleep && !state.pausedByPerson, state.hostSleepHoldDelay)
         }
@@ -769,12 +781,14 @@ public final class FakeMachine: RunningMachine {
         if hold.delay > .zero {
             await Task.detached { try? await Task.sleep(for: hold.delay) }.value
         }
+        await pass(\.sleepHoldHold)
+        state.withLock { $0.sleepHoldsUnderWay -= 1 }
         return true
     }
 
     public func releaseHostSleep() async {
         let resumes = state.withLock { state -> Bool in
-            state.sleepCalls.append("release")
+            state.sleepCalls.append(state.sleepHoldsUnderWay > 0 ? "release during a hold" : "release")
             defer { state.heldForSleep = false }
             return state.heldForSleep && !state.pausedByPerson
         }

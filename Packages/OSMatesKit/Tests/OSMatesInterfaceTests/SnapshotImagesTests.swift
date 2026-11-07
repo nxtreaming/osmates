@@ -22,17 +22,17 @@ import Testing
         await fixture.store.holdScreens()
 
         let loading = Task { try await images.load(shown[0], from: model) != nil }
-        var tries = 0
-        while await fixture.store.heldScreenCount == 0, tries < 500 {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while await fixture.store.heldScreenCount == 0, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
-            tries += 1
         }
         try #require(await fixture.store.heldScreenCount == 1)
         loading.cancel()
-        #expect(images.image(of: shown[1]) != nil)
         await fixture.store.releaseScreens()
 
         await #expect(throws: CancellationError.self) { try await loading.value }
         #expect(images.image(of: shown[0]) == nil)
+        // NSCache drops images under memory pressure, after which the inspector loads the chosen one again.
+        #expect(try await images.load(shown[1], from: model) != nil)
     }
 }

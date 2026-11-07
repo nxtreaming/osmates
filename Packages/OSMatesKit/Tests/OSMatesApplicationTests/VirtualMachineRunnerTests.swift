@@ -791,8 +791,7 @@ import Testing
 
         machine.emit(.resumed)
         machine.emit(.paused(Self.volumeFull))
-        await shutDown.value
-        await run.value
+        await ended(shutDown, run, machine)
 
         let states = coordinator.reportedStates
         let afterStop = states.drop { $0 != .stopping }
@@ -801,26 +800,34 @@ import Testing
         #expect(coordinator.reports.last == .init(state: .stopped, detail: Self.turnedOffWhilePaused))
     }
 
-    // The agent's answer is not waited for, and the power button is not pressed (ADR-0049).
+    // The agent's time and the guest's grace outlast the suite's limit, so only the pause ends the stop (ADR-0049).
     @Test func stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked() async throws {
-        let (runner, machine, run, coordinator) = try await runningMachine(heartbeatTimeout: .seconds(10))
+        let (runner, machine, run, coordinator) = try await runningMachine(heartbeatTimeout: .seconds(3600))
         try await eventually { await runner.agentStatus().guest != nil }
         machine.guest.powerOffOutcome = .hangs
-        let started = ContinuousClock.now
-        let shutDown = Task { await runner.shutDown() }
+        let shutDown = Task { await runner.shutDown(timeout: .seconds(3600)) }
         try await eventually { machine.guest.powerOffs == 1 }
 
         machine.emit(.paused(Self.volumeFull))
-        await shutDown.value
-        await run.value
+        await ended(shutDown, run, machine)
 
-        #expect(ContinuousClock.now - started < .seconds(5), "without the 10 seconds the agent gets to answer")
         #expect(machine.stopRequests == 0)
         #expect(
             coordinator.reports.suffix(2) == [
                 .init(state: .stopping, detail: "Asking the guest agent to shut the guest down."),
                 .init(state: .stopped, detail: Self.turnedOffWhilePaused),
             ])
+    }
+
+    // No cancel reaches the runner's stop task, so the time limit disconnects the agent and stops the machine.
+    func ended(_ shutDown: Task<Void, Never>, _ run: Task<Void, Never>, _ machine: FakeMachine) async {
+        await withTaskCancellationHandler {
+            await shutDown.value
+            await run.value
+        } onCancel: {
+            machine.guest.disconnect()
+            machine.finish(with: .stopped)
+        }
     }
 
     @Test func cannotBeControlledBeforeTheMachineRuns() async {

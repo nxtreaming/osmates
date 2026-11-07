@@ -1,8 +1,9 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 @Suite(.timeLimit(.minutes(1))) struct VirtualMachineSupervisorTests {
     let networks = FakeNetworkProvider()
@@ -31,25 +32,26 @@ import Testing
         recordRetention: Duration = .seconds(3600),
         sshAddressWait: Duration = .milliseconds(300), launcher: FakeWorkerLauncher? = nil,
         suspensions: FakeSuspensionStore? = nil, agentHintDelay: Duration = .seconds(180),
-        signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500)
+        signInVerification: Duration = .seconds(1), signInFocus: Duration = .milliseconds(500),
+        startClock: any Clock<Duration> = SuspendingClock()
     ) -> VirtualMachineSupervisor {
-        VirtualMachineSupervisor(
+        var timing = VirtualMachineSupervisor.Timing(
+            setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
+            signInVerification: signInVerification,
+            rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
+            installTimeout: installTimeout, setUpTimeout: setUpTimeout,
+            desktopSetUpTimeout: desktopSetUpTimeout, workerExit: workerExit,
+            powerOffTimeout: powerOffTimeout,
+            forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
+            sshAddressWait: sshAddressWait,
+            sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
+            recordRetention: recordRetention, signInFocus: signInFocus,
+            signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay)
+        timing.startClock = startClock
+        return VirtualMachineSupervisor(
             networks: networks, launcher: launcher ?? self.launcher, library: library, hostNetwork: FakeHostNetwork(),
             processes: processes,
-            processIdentifier: 100, version: "1.0",
-            timing: VirtualMachineSupervisor.Timing(
-                setupBootTimeout: setupBootTimeout, signInSettle: .milliseconds(100), signInQuiet: .milliseconds(1),
-                signInVerification: signInVerification,
-                rejoinGrace: rejoinGrace, thumbnailReuse: thumbnailReuse, finalThumbnail: finalThumbnail,
-                installTimeout: installTimeout, setUpTimeout: setUpTimeout,
-                desktopSetUpTimeout: desktopSetUpTimeout, workerExit: workerExit,
-                powerOffTimeout: powerOffTimeout,
-                forceQuitTimeout: forceQuitTimeout, stopTimeout: stopTimeout, turnOffWait: turnOffWait,
-                sshAddressWait: sshAddressWait,
-                sshAccess: SSHAccess.Timing(hostKeyWait: .milliseconds(100), poll: .milliseconds(10)),
-                recordRetention: recordRetention, signInFocus: signInFocus,
-                signInFocusRound: .milliseconds(20), agentHintDelay: agentHintDelay),
-            suspensions: suspensions)
+            processIdentifier: 100, version: "1.0", timing: timing, suspensions: suspensions)
     }
 
     // The library's, the image cache's, the folder of OSMates' ssh_config (ADR-0056) and of spec files' machines' disc
@@ -480,13 +482,41 @@ import Testing
         await #expect(throws: ServiceError.displayUnavailable(spec.id)) { try await supervisor.screenshot(of: spec.id) }
     }
 
+    // The request waits out the start's 30 seconds on a clock only the test moves.
     @Test func aStartingMachineCannotBeControlledYet() async throws {
-        let supervisor = makeSupervisor()
+        let clock = ManualClock()
+        let supervisor = makeSupervisor(startClock: clock)
         var spec = Fixtures.spec()
         spec.display = DisplaySpec(width: 1024, height: 768)
         _ = try await supervisor.start(spec)
 
-        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await supervisor.screenshot(of: spec.id) }
+        let screenshot = Task { [spec] in try await supervisor.screenshot(of: spec.id) }
+        defer { screenshot.cancel() }
+        try await Self.looksAgain(at: clock)
+        clock.advance(by: VirtualMachineSupervisor.startTimeout - .milliseconds(1))
+        try await Self.looksAgain(at: clock)
+        clock.advance(by: .milliseconds(1))
+
+        await #expect(throws: ServiceError.workerNotReady(spec.id)) { try await Self.value(of: screenshot) }
+    }
+
+    // A task's value, which the test's time limit ends by cancelling the task, as awaiting it alone would not.
+    static func value<Value: Sendable>(of task: Task<Value, any Error>) async throws -> Value {
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    // A wait looked at the clock twice more, so it has seen where the clock last moved to.
+    static func looksAgain(at clock: ManualClock) async throws {
+        let before = clock.looks
+        let deadline = ContinuousClock.now + .seconds(30)
+        while clock.looks < before + 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(clock.looks >= before + 2)
     }
 
     // MARK: - Guest agent
@@ -752,7 +782,8 @@ extension VirtualMachineSupervisorTests {
 extension VirtualMachineSupervisorTests {
     func launchedWorker(by launcher: FakeWorkerLauncher? = nil) async throws -> VirtualMachineID {
         let launcher = launcher ?? self.launcher
-        for _ in 0..<200 where launcher.launched.isEmpty {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while launcher.launched.isEmpty, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         return try #require(launcher.launched.last)

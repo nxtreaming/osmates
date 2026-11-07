@@ -556,14 +556,22 @@ mod tests {
         }
     }
 
+    // The accepted end keeps the closed listener's port bound, so no other socket is given it while the probe runs.
+    fn closed_port(ip: IpAddr) -> io::Result<(SocketAddr, [TcpStream; 2])> {
+        let listener = TcpListener::bind((ip, 0))?;
+        let closed = listener.local_addr()?;
+        let client = TcpStream::connect(closed)?;
+        let (server, _) = listener.accept()?;
+        drop(listener);
+        Ok((closed, [client, server]))
+    }
+
     #[test]
     fn connects_to_a_listener_and_is_refused_by_a_closed_port() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let open = listener.local_addr().unwrap().to_string();
-        let closed = {
-            let other = TcpListener::bind("127.0.0.1:0").unwrap();
-            other.local_addr().unwrap().to_string()
-        };
+        let (closed, _held) = closed_port(Ipv4Addr::LOCALHOST.into()).unwrap();
+        let closed = closed.to_string();
         let check = check(params(&[&open, &closed], 1000)).unwrap();
         assert_eq!(check.results[0].target, open);
         assert_eq!(check.results[0].outcome, Outcome::Connected);
@@ -572,24 +580,20 @@ mod tests {
         assert!(check.lookups.is_empty());
     }
 
+    // The probe's own limit is the bound: a refusal that waited for the SYN to go again would time out.
     #[test]
     fn a_closed_loopback_port_is_refused_at_once() {
-        for address in ["127.0.0.1:0", "[::1]:0"] {
-            let Ok(listener) = TcpListener::bind(address) else {
+        for ip in [
+            IpAddr::from(Ipv4Addr::LOCALHOST),
+            IpAddr::from(Ipv6Addr::LOCALHOST),
+        ] {
+            let Ok((closed, _held)) = closed_port(ip) else {
                 continue;
             };
-            let closed = listener.local_addr().unwrap();
-            drop(listener);
-            let started = Instant::now();
             assert_eq!(
-                connect(closed, Duration::from_secs(5)),
+                connect(closed, Duration::from_millis(500)),
                 (Outcome::Refused, None),
                 "{closed}"
-            );
-            assert!(
-                started.elapsed() < Duration::from_millis(500),
-                "{closed}: {:?}",
-                started.elapsed()
             );
         }
     }
