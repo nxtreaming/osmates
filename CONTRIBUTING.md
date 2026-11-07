@@ -1032,6 +1032,12 @@ detached worktree of this tree with `ProcessorModel.standard` edited, by
 - GitHub Actions has started no job since about 2026-10-11. Until it does, run `make check` on your Mac before a
   merge; its `::notice` lines stand in for CI's, and a release comes from `make release` on a Mac.
 
+## Developer Certificate of Origin
+
+Every commit carries a `Signed-off-by:` line with your name and email, which `git commit -s` adds. With it, you certify
+the [Developer Certificate of Origin 1.1](https://developercertificate.org) for that commit. A pull request with a
+commit that lacks it is not merged. `git rebase --signoff origin/main` adds the line to every commit of a branch.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the project's

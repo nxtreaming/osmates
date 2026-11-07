@@ -1,0 +1,27 @@
+name: Feature request
+description: Something OSMates could do that it doesn't yet.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [what isn't there yet](https://osmates.com/docs/not-yet) first.
+  - type: textarea
+    id: task
+    attributes:
+      label: What do you want to do?
+      description: The task, and where OSMates gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How it could work, in the app, with `osmates` or over MCP.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do today
+      description: Optional. A workaround, if you have one.

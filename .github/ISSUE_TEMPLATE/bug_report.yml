@@ -1,0 +1,70 @@
+name: Bug report
+description: Something in OSMates doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [known issues](https://osmates.com/docs/known-issues) first.
+
+        Found a security problem? Email security@osmates.com instead. Issues are public.
+  - type: input
+    id: version
+    attributes:
+      label: OSMates version
+      description: OSMates > About OSMates, or `osmates --version`.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu > About This Mac.
+      placeholder: "27.1"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model and chip
+      description: Apple menu > About This Mac.
+      placeholder: "MacBook Air 13-inch, M4, 2025"
+    validations:
+      required: true
+  - type: input
+    id: guest
+    attributes:
+      label: Guest system
+      description: If a machine is involved, the system it runs and its version.
+      placeholder: "Windows 11 Pro 25H2"
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Optional. Help > Collect Diagnostics… in the app, or `osmates diagnostics`, saves a zip of OSMates' logs and
+        reports. Hide personal details is on by default, but this issue is public: look through the archive before
+        you attach it.
