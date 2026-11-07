@@ -1,6 +1,7 @@
 import XCTest
 
-// Runs only while Local and This Network are off, and puts back only what it changed (ADR-0150, ADR-0151).
+// Settings > Remote: This Mac, This Network, both ends of a pairing and the tokens. Runs only while Local and This
+// Network are off, and puts back only what it changed (ADR-0150, ADR-0151, ADR-0155).
 final class RemoteSettingsUITests: UITestCase {
     private var app: XCUIApplication?
     private var tokenID: String?
@@ -37,13 +38,10 @@ final class RemoteSettingsUITests: UITestCase {
     func testLocalAndATokenThatShowsOnce() throws {
         let app = UITestSupport.launch()
         self.app = app
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["Remote"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["Remote"].click()
+        let settings = SettingsUITestSupport.open("Remote", in: app)
         let toggle = app.descendants(matching: .any)["settings.remote.local"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? Int, 0, "off by default")
-        let settings = app.windows.containing(.any, identifier: "settings.remote.local").firstMatch
 
         UITestSupport.reveal(toggle, in: settings)
         turnedLocalOn = true
@@ -57,7 +55,7 @@ final class RemoteSettingsUITests: UITestCase {
             "http://127.0.0.1:7330/mcp")
 
         let name = UITestSupport.uniqueName("ui-token")
-        app.descendants(matching: .any)["settings.remote.newToken"].firstMatch.click()
+        SettingsUITestSupport.click("settings.remote.newToken", in: app)
         let field = app.textFields["settings.remote.tokenName"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.click()
@@ -68,7 +66,11 @@ final class RemoteSettingsUITests: UITestCase {
         let id = try XCTUnwrap(Self.tokenID(named: name))
         tokenID = id
         XCTAssertTrue(UITestSupport.text(of: secret).hasPrefix("osm_"))
+        let row = app.descendants(matching: .any)["settings.remote.token.\(id)"].firstMatch
         app.buttons["settings.remote.done"].firstMatch.click()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            row.staticTexts.matching(UITestSupport.texts("CONTAINS", "\u{00B7}")).count, 0, "one fact a line")
 
         let revoke = app.buttons["settings.remote.revoke.\(id)"].firstMatch
         XCTAssertTrue(revoke.waitForExistence(timeout: 5))
@@ -90,14 +92,12 @@ final class RemoteSettingsUITests: UITestCase {
     func testTurningOnEachPartShowsItsState() throws {
         let app = UITestSupport.launch()
         self.app = app
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["Remote"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["Remote"].click()
+        let settings = SettingsUITestSupport.open("Remote", in: app)
         let toggle = app.descendants(matching: .any)["settings.remote.network"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertEqual(toggle.value as? Int, 0, "off by default")
-        let settings = app.windows.containing(.any, identifier: "settings.remote.network").firstMatch
         XCTAssertFalse(app.buttons["settings.remote.pair"].firstMatch.isEnabled, "Pair a Mac… waits for This Network")
+        XCTAssertTrue(app.buttons["settings.remote.connect"].firstMatch.isEnabled, "Connect to a Mac… does not")
 
         UITestSupport.reveal(toggle, in: settings)
         turnedNetworkOn = true
@@ -117,5 +117,30 @@ final class RemoteSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 20) {
                 (try? UITestSupport.osmates("remote", "status"))?.contains("This Network is off") ?? false
             })
+    }
+
+    // Connect to a Mac… left the File menu for this pane; the pairing help says which Mac does what (inv-c).
+    @MainActor
+    func testConnectToAMacIsInRemote() throws {
+        let app = UITestSupport.launch()
+        self.app = app
+        XCTAssertTrue(UITestSupport.library(of: app).waitForExistence(timeout: 30))
+        app.menuBars.menuBarItems["File"].click()
+        XCTAssertFalse(app.menuItems["Connect to Mac…"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+
+        let settings = SettingsUITestSupport.open("Remote", in: app)
+        let help = app.descendants(matching: .any)["settings.remote.pairingHelp"].firstMatch
+        XCTAssertTrue(help.waitForExistence(timeout: 10))
+        let words = UITestSupport.text(of: help)
+        XCTAssertTrue(words.contains("Connect to a Mac…") && words.contains("type here the code it shows"), words)
+        try UITestSupport.audit(app, window: settings)
+        SettingsUITestSupport.click("settings.remote.connect", in: app)
+        XCTAssertTrue(app.textFields["connect.address"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["connect.connect"].firstMatch.isEnabled, "nothing chosen or typed yet")
+        app.buttons["connect.close"].firstMatch.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { !app.descendants(matching: .any)["connect.sheet"].firstMatch.exists }
+        )
     }
 }

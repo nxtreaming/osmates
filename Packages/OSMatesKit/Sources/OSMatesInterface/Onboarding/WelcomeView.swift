@@ -19,18 +19,21 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
     private let icon: NSImage
     private let links: WelcomeLinks
     private let chooseAnotherSystem: () -> Void
+    private let connectAgent: () -> Void
     private let serviceActions: () -> ServiceActions
     private let betaConnection: (BetaModel) -> BetaConnection
 
-    // `icon` at the size the system gives it; the service's buttons and the beta's connection are the app's.
+    // `icon` at the size the system gives it; the service's buttons, the beta's connection and Settings > Agents are the
+    // app's.
     public init(
         icon: NSImage, links: WelcomeLinks, chooseAnotherSystem: @escaping () -> Void,
-        @ViewBuilder serviceActions: @escaping () -> ServiceActions,
+        connectAgent: @escaping () -> Void, @ViewBuilder serviceActions: @escaping () -> ServiceActions,
         @ViewBuilder betaConnection: @escaping (BetaModel) -> BetaConnection
     ) {
         self.icon = icon
         self.links = links
         self.chooseAnotherSystem = chooseAnotherSystem
+        self.connectAgent = connectAgent
         self.serviceActions = serviceActions
         self.betaConnection = betaConnection
     }
@@ -180,10 +183,11 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
             Text(
                 "Agents use machines through the osmates command. OSMates asks you before an agent touches a machine.",
                 bundle: .module)
-            Link(destination: links.agentsGuide) {
-                Text("Connect an Agent", bundle: .module)
+            Button(action: connectAgent) {
+                Text("Connect an Agent…", bundle: .module)
             }
-            .accessibilityIdentifier("welcome.agentsGuide")
+            .help(Text("Open Settings > Agents", bundle: .module))
+            .accessibilityIdentifier("welcome.connectAgent")
         } header: {
             Text("Agents", bundle: .module)
         }
@@ -316,12 +320,10 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
 }
 
 public struct WelcomeLinks: Sendable {
-    public var agentsGuide: URL
     public var privacyPolicy: URL
     public var termsOfService: URL
 
-    public init(agentsGuide: URL, privacyPolicy: URL, termsOfService: URL) {
-        self.agentsGuide = agentsGuide
+    public init(privacyPolicy: URL, termsOfService: URL) {
         self.privacyPolicy = privacyPolicy
         self.termsOfService = termsOfService
     }

@@ -1,7 +1,7 @@
 import XCTest
 
-// The Settings window's panes in order, the tab it kept, General's background service and the Agents tab, which holds
-// the library's Apps until Settings > Agents takes them (ADR-0141, ADR-0155).
+// The Settings window's panes in order, the tab it kept, General's background service and the Agents tab with the apps
+// agents connect through (ADR-0141, ADR-0155).
 final class SettingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL?
@@ -105,26 +105,5 @@ final class SettingsUITests: UITestCase {
         XCTAssertTrue(apps.staticTexts["On This Mac"].exists || apps.staticTexts["Not Found"].exists)
         XCTAssertFalse(element("settings.menuBarExtra").exists, "General's switches are not on Agents")
         try UITestSupport.audit(app, window: window)
-    }
-
-    // The library's search filters its own Apps, never the Agents tab, which has no search field.
-    @MainActor
-    func testTheLibrarySearchLeavesAgentsAlone() throws {
-        try launchWithClientHome()
-        let row = UITestSupport.sidebarRow("apps", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.click()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.click()
-        search.typeText("zzz-no-such-app")
-        let noResults = UITestSupport.texts("BEGINSWITH", "No Results")
-        XCTAssertTrue(app.staticTexts.matching(noResults).firstMatch.waitForExistence(timeout: 5))
-
-        let window = SettingsUITestSupport.open("Agents", in: app)
-
-        XCTAssertTrue(window.descendants(matching: .any)["agents.apps"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(window.staticTexts.matching(noResults).firstMatch.exists)
-        XCTAssertEqual(search.value as? String, "zzz-no-such-app", "the library keeps its search")
     }
 }

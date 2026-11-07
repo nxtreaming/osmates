@@ -195,10 +195,62 @@ public actor FakeRemoteDeviceService: RemoteDeviceService {
     public private(set) var keyAsks: [DeviceKeyRequest.Action] = []
     // What the next ask of the device key comes to; a new key drops every pairing.
     public var keyOutcome: DeviceKeyOutcome = .ready(DeviceFingerprint(spki: Data("this Mac".utf8)))
+    public private(set) var closes = 0
     private var code = "123456"
+    // Opens, typed codes and closes that wait for `release()`, nil while each answers at once.
+    private var held: [CheckedContinuation<Void, Never>]?
+    // Status asks that wait for `answerStatus(_:)`, cancelled or not, nil while each answers by itself.
+    private var heldStatuses: [CheckedContinuation<PairingStatus, any Error>]?
 
     public init(devices: RemoteDevices = RemoteDevices(thisMac: nil, paired: [], reached: [])) {
         self.devices = devices
+    }
+
+    // From now on an open, a typed code or a close answers only at `release()`, as an osmatesd that answers late.
+    public func hold() {
+        held = held ?? []
+    }
+
+    public var waiting: Int {
+        held?.count ?? 0
+    }
+
+    public func release() {
+        let waiting = held ?? []
+        held = nil
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    private func answerWhenReleased() async {
+        guard held != nil else { return }
+        await withCheckedContinuation { held?.append($0) }
+    }
+
+    // From now on a status ask waits for the test's answer, as a long poll osmatesd answers late.
+    public func holdStatuses() {
+        heldStatuses = heldStatuses ?? []
+    }
+
+    public var waitingStatuses: Int {
+        heldStatuses?.count ?? 0
+    }
+
+    // The oldest waiting ask gets `answer`.
+    public func answerStatus(_ answer: Result<PairingStatus, ServiceError>) {
+        guard let first = heldStatuses?.first else { return }
+        heldStatuses?.removeFirst()
+        first.resume(with: answer)
+    }
+
+    // Every waiting ask gets the window as it is, and asks answer by themselves again.
+    public func releaseStatuses() {
+        let waiting = heldStatuses ?? []
+        heldStatuses = nil
+        for continuation in waiting {
+            continuation.resume(returning: status)
+        }
     }
 
     // A Mac connected inside the window and shows `code`.
@@ -225,12 +277,16 @@ public actor FakeRemoteDeviceService: RemoteDeviceService {
     }
 
     public func openPairingWindow() async throws -> PairingStatus {
+        await answerWhenReleased()
         status = PairingStatus(
             open: true, expires: .now.addingTimeInterval(PairingWindow.length), sequence: status.sequence + 1)
         return status
     }
 
     public func pairingStatus(after sequence: UInt64?, waiting wait: Duration) async throws -> PairingStatus {
+        if heldStatuses != nil {
+            return try await withCheckedThrowingContinuation { heldStatuses?.append($0) }
+        }
         let deadline = ContinuousClock.now + wait
         while sequence == status.sequence, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(5))
@@ -239,6 +295,7 @@ public actor FakeRemoteDeviceService: RemoteDeviceService {
     }
 
     public func typePairingCode(_ typed: String) async throws -> PairingTyped {
+        await answerWhenReleased()
         self.typed.append(typed)
         guard let name = status.askingName, let fingerprint = status.askingFingerprint else {
             return .ended(.nobodyAsked)
@@ -258,6 +315,8 @@ public actor FakeRemoteDeviceService: RemoteDeviceService {
     }
 
     public func closePairingWindow() async throws {
+        await answerWhenReleased()
+        closes += 1
         status.open = false
         status.ended = status.ended ?? .closed
         status.sequence += 1

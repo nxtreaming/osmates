@@ -199,11 +199,35 @@ public actor FakeRemoteService: RemoteService {
     public private(set) var tokens: [RemoteToken] = []
     public var connections: [RemoteConnection] = []
     public var failure: ServiceError?
+    // A revoke's alone, as an osmatesd that couldn't save the tokens.
+    public private(set) var revokeFailure: ServiceError?
+    // Tokens made that answer only at `releaseCreates()`, nil while each answers at once.
+    private var heldCreates: [CheckedContinuation<Void, Never>]?
 
     public init() {}
 
+    public func holdCreates() {
+        heldCreates = heldCreates ?? []
+    }
+
+    public var waitingCreates: Int {
+        heldCreates?.count ?? 0
+    }
+
+    public func releaseCreates() {
+        let waiting = heldCreates ?? []
+        heldCreates = nil
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     public func failing(_ error: ServiceError?) {
         failure = error
+    }
+
+    public func failingRevokes(_ error: ServiceError?) {
+        revokeFailure = error
     }
 
     public func connect(_ connection: RemoteConnection) {
@@ -252,6 +276,9 @@ public actor FakeRemoteService: RemoteService {
     }
 
     public func createRemoteToken(_ request: RemoteTokenRequest) async throws -> RemoteTokenCreated {
+        if heldCreates != nil {
+            await withCheckedContinuation { heldCreates?.append($0) }
+        }
         if let failure { throw failure }
         do {
             try request.check(against: tokens)
@@ -265,7 +292,7 @@ public actor FakeRemoteService: RemoteService {
     }
 
     public func revokeRemoteToken(_ name: String) async throws {
-        if let failure { throw failure }
+        if let failure = failure ?? revokeFailure { throw failure }
         guard let index = tokens.firstIndex(where: { $0.id.rawValue == name || $0.name == name }) else {
             throw ServiceError.invalidInput(RemoteTokenProblem.noSuchToken(name).description)
         }

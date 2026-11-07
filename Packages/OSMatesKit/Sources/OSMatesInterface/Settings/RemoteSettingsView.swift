@@ -1,0 +1,345 @@
+import AppKit
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// This Mac (ADR-0150), This Network, the paired Macs with both ends of a pairing (ADR-0151), and the tokens. Each
+// switch sends only itself (ADR-0150 point 6).
+public struct RemoteSettingsView: View {
+    @Environment(RemoteSettingsModel.self) private var model
+    @Environment(PairingModel.self) private var pairing
+    @Environment(LibraryModel.self) private var library
+    @State private var isMakingToken = false
+    @State private var isPairing = false
+    @State private var isConnecting = false
+    @State private var revoking: RemoteToken?
+    @State private var unpairing: DeviceReference?
+    @State private var isMakingKey = false
+
+    public init() {}
+
+    public var body: some View {
+        Form {
+            if let problem = model.problem {
+                Section {
+                    ExplanationView(Explanation(problem))
+                        .accessibilityIdentifier("settings.remote.problem")
+                    Button {
+                        Task { await model.reload() }
+                    } label: {
+                        Text("Try Again", bundle: .module)
+                    }
+                }
+            }
+            thisMac
+            thisNetwork
+            pairedMacs
+            tokens
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $isMakingToken, onDismiss: model.forgetCreated) {
+            NewTokenSheet()
+                .environment(model)
+        }
+        .sheet(isPresented: $isPairing, onDismiss: pairingClosed) {
+            PairingSheet()
+                .environment(pairing)
+        }
+        // Any close, Escape among them, ends the attempt and its connection.
+        .sheet(isPresented: $isConnecting, onDismiss: connectingClosed) {
+            ConnectToMacSheet()
+        }
+        .confirmationDialog(
+            Text("Unpair “\(unpairing?.name ?? "")”?", bundle: .module),
+            isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                if let mac = unpairing {
+                    Task { await model.unpair(mac.id) }
+                }
+            } label: {
+                Text("Unpair", bundle: .module)
+            }
+        } message: {
+            Text(
+                "If it connects to this Mac, its connections and its agents’ sessions here end now, with their hold on machines and what you allowed them. Pair again to connect.",
+                bundle: .module)
+        }
+        .confirmationDialog(
+            Text("Make a new key for this Mac?", bundle: .module), isPresented: $isMakingKey,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                Task { await model.newKey() }
+            } label: {
+                Text("New Device Key", bundle: .module)
+            }
+        } message: {
+            Text(
+                "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents’ sessions here end now, with their hold on machines.",
+                bundle: .module)
+        }
+        .confirmationDialog(
+            Text("Revoke the token “\(revoking?.name ?? "")”?", bundle: .module),
+            isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                if let token = revoking {
+                    Task { await model.revoke(token) }
+                }
+            } label: {
+                Text("Revoke", bundle: .module)
+            }
+        } message: {
+            Text(
+                "Its clients’ sessions end now, with their hold on machines. A client needs a new token to connect again.",
+                bundle: .module)
+        }
+        .alert(
+            isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
+            error: model.failure.map {
+                RecoverableFailure(title: RemoteWords.failure($0.action), error: $0.error, performing: [])
+            }
+        ) { _ in
+            Button(role: .cancel) {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+            .keyboardShortcut(.defaultAction)
+        } message: { failure in
+            Text(verbatim: failure.recoverySuggestion ?? "")
+        }
+        .task { await model.follow() }
+    }
+
+    private var thisMac: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.isLocalOn }, set: { on in Task { await model.setLocal(on) } })) {
+                Text("Serve MCP over HTTP on this Mac", bundle: .module)
+                Text(
+                    "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can’t reach it.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+            .accessibilityIdentifier("settings.remote.local")
+            CopyableRow(label: Text("URL", bundle: .module), text: model.url, identifier: "settings.remote.url")
+                .disabled(!model.isLocalOn)
+            if model.isHelperMissing {
+                Warning(Text("osmates-remoted isn’t running yet.", bundle: .module))
+                    .accessibilityIdentifier("settings.remote.helperMissing")
+            }
+            if model.isLocalOn, !keepsMacAwake {
+                Text(
+                    "No running machine keeps your Mac awake, so it can sleep while no client sends requests.",
+                    bundle: .module
+                )
+                .accessibilityIdentifier("settings.remote.mayStopForSleep")
+            }
+        } header: {
+            Text("This Mac", bundle: .module)
+        } footer: {
+            Text(
+                "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+        }
+    }
+
+    private var thisNetwork: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.isNetworkOn }, set: { on in Task { await model.setNetwork(on) } })) {
+                Text("Let your other Macs connect", bundle: .module)
+                Text(
+                    "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can’t reach it.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+            .accessibilityIdentifier("settings.remote.network")
+            if model.isNetworkOn {
+                ValueRow(RemoteWords.networkState(of: model), identifier: "settings.remote.networkState") {
+                    Text("Status", bundle: .module)
+                }
+            }
+            if let fingerprint = model.fingerprint {
+                LabeledContent {
+                    Text(verbatim: fingerprint.short)
+                        .font(.body.monospaced())
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("settings.remote.fingerprint")
+                } label: {
+                    Text("This Mac’s Key", bundle: .module)
+                }
+            }
+            // Also from a dial with This Network off: the keychain asks again after a rebuild (FX-128).
+            if let problem = model.keyProblem {
+                Warning(Text(verbatim: RemoteWords.keyAdvice(problem)))
+                    .accessibilityIdentifier("settings.remote.keyProblem")
+                HStack {
+                    if model.isAskingForKey {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Spacer()
+                    if model.offersNewKey {
+                        Button {
+                            isMakingKey = true
+                        } label: {
+                            Text("New Device Key…", bundle: .module)
+                        }
+                        .accessibilityIdentifier("settings.remote.newKey")
+                    }
+                    if model.offersAllow {
+                        Button {
+                            Task { await model.allowKey() }
+                        } label: {
+                            Text("Allow…", bundle: .module)
+                        }
+                        .accessibilityIdentifier("settings.remote.allowKey")
+                    }
+                }
+                .disabled(model.isAskingForKey)
+            }
+        } header: {
+            Text("This Network", bundle: .module)
+        } footer: {
+            Text("macOS asks once whether OSMates may use the local network.", bundle: .module)
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private var pairedMacs: some View {
+        Section {
+            if model.devices.paired.isEmpty, model.devices.reached.isEmpty {
+                Text("No Mac is paired yet.", bundle: .module)
+            }
+            ForEach(model.devices.paired) { mac in
+                PairedRow(name: mac.name, detail: RemoteWords.paired(mac)) {
+                    unpairing = mac.reference
+                }
+                .accessibilityIdentifier("settings.remote.paired.\(mac.id)")
+            }
+            ForEach(model.devices.reached) { mac in
+                PairedRow(name: mac.name, detail: RemoteWords.reached(mac)) {
+                    unpairing = DeviceReference(id: mac.id, name: mac.name, fingerprint: mac.fingerprint)
+                }
+                .accessibilityIdentifier("settings.remote.reached.\(mac.id)")
+            }
+            HStack {
+                Spacer()
+                Button {
+                    isConnecting = true
+                } label: {
+                    Text("Connect to a Mac…", bundle: .module)
+                }
+                .disabled(model.status == nil)
+                .help(Text("Pair with a Mac that has Pair a Mac… open", bundle: .module))
+                .accessibilityIdentifier("settings.remote.connect")
+                Button {
+                    isPairing = true
+                    Task { await pairing.openWindow() }
+                } label: {
+                    Text("Pair a Mac…", bundle: .module)
+                }
+                .disabled(!model.isNetworkOn)
+                .help(Text("Let a Mac that chooses Connect to a Mac… pair with this one", bundle: .module))
+                .accessibilityIdentifier("settings.remote.pair")
+            }
+        } header: {
+            Text("Paired Macs", bundle: .module)
+        } footer: {
+            Text(
+                "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("settings.remote.pairingHelp")
+        }
+    }
+
+    private var tokens: some View {
+        Section {
+            if model.tokens.isEmpty {
+                Text("No token yet.", bundle: .module)
+            }
+            ForEach(model.tokens) { token in
+                LabeledContent {
+                    Button {
+                        revoking = token
+                    } label: {
+                        Text("Revoke…", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.remote.revoke.\(token.id)")
+                } label: {
+                    Text(verbatim: token.name)
+                    Text(verbatim: RemoteWords.token(token, sessions: model.connections(of: token).count))
+                        .foregroundStyle(.primary)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("settings.remote.token.\(token.id)")
+            }
+            HStack {
+                Spacer()
+                Button {
+                    isMakingToken = true
+                } label: {
+                    Text("New Token…", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.remote.newToken")
+            }
+        } header: {
+            Text("Tokens", bundle: .module)
+        }
+    }
+
+    // A machine set to keep the Mac awake runs (ADR-0150 point 10).
+    private var keepsMacAwake: Bool {
+        library.items.contains { item in
+            guard case .running = item.state else { return false }
+            return item.configuration?.keepsMacAwake == true
+        }
+    }
+
+    private func pairingClosed() {
+        Task {
+            await pairing.closeWindow()
+            await model.reload()
+        }
+    }
+
+    private func connectingClosed() {
+        pairing.leave()
+        Task { await model.reload() }
+    }
+}
+
+private struct PairedRow: View {
+    let name: String
+    let detail: String
+    let unpair: () -> Void
+
+    var body: some View {
+        LabeledContent {
+            Button(action: unpair) {
+                Text("Unpair…", bundle: .module)
+            }
+        } label: {
+            Text(verbatim: name)
+            Text(verbatim: detail)
+                .foregroundStyle(.primary)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+@MainActor
+func copyToPasteboard(_ text: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(text, forType: .string)
+}

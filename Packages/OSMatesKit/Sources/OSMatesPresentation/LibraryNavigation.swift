@@ -24,7 +24,7 @@ public final class LibraryNavigation {
     public let library: LibraryModel
     public var machineView: MachineView = .overview
     public var isInspectorShown = true
-    // For Permissions and Apps, whose models keep no search of their own.
+    // For Permissions, whose model keeps no search of its own.
     public var destinationSearch = ""
     public private(set) var requests: [SidebarItem: Request] = [:]
 
@@ -68,9 +68,7 @@ public final class LibraryNavigation {
             show(machine: id)
             return
         }
-        if item != .apps {
-            requests[item] = .machine(machine)
-        }
+        requests[item] = .machine(machine)
         selection = item
     }
 

@@ -184,9 +184,10 @@ final class LibraryUITests: UITestCase {
         for header in ["Machines", "Not in Library", "Agents"] {
             XCTAssertTrue(sidebar.staticTexts[header].exists, "\(header) is a section of the sidebar")
         }
-        for destination in ["permissions", "activity", "recordings", "apps"] {
+        for destination in ["permissions", "activity", "recordings"] {
             XCTAssertTrue(UITestSupport.sidebarRow(destination, in: app).exists, destination)
         }
+        XCTAssertFalse(UITestSupport.sidebarRow("apps", in: app).exists, "Apps is in Settings > Agents")
         XCTAssertFalse(sidebar.staticTexts["Temporary"].exists, "no throwaway clone, no section")
     }
 

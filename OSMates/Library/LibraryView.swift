@@ -27,7 +27,6 @@ struct LibraryView: View {
     @AppStorage(LibraryNavigation.machineViewKey) private var storedView = LibraryNavigation.MachineView.overview
     @AppStorage(LibraryNavigation.inspectorKey) private var storedInspector = true
     @State private var showsCreator = false
-    @State private var connectingToMac = false
     @State private var diagnostics: DiagnosticsModel?
     // The sheet that takes the welcome's place once it has gone: one sheet at a time (ADR-0106).
     @State private var afterWelcome: AfterWelcome?
@@ -74,9 +73,6 @@ struct LibraryView: View {
         .accessibilityDropPoint(.center, description: Text("Create a machine from this file"))
         .sheet(isPresented: $showsCreator, onDismiss: creatorDismissed) {
             MachineCreatorSheet()
-        }
-        .sheet(isPresented: $connectingToMac) {
-            ConnectToMacSheet()
         }
         .sheet(isPresented: Binding(get: { update.isSheetShown }, set: { if !$0 { update.later() } })) {
             UpdateSheet()
@@ -133,8 +129,7 @@ struct LibraryView: View {
         .focusedSceneValue(
             \.library,
             LibraryFocus(
-                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile,
-                connectToMac: { connectingToMac = true })
+                model: model, navigation: navigation, handlers: handlers, newMachine: newMachine, open: chooseFile)
         )
         .onOpenURL { open($0) }
         // A deleted machine's Settings window forgets its last pane (ADR-0079).
@@ -166,7 +161,7 @@ struct LibraryView: View {
             switch left {
             case .activity: activity.filter.search = ""
             case .recordings: recordings.search = ""
-            case .machines, .permissions, .apps: break
+            case .machines, .permissions: break
             }
         }
         .onChange(of: navigation.machineView) { _, view in
@@ -207,7 +202,7 @@ struct LibraryView: View {
         case .machines: Bindable(model).searchText
         case .activity: Bindable(activity).filter.search
         case .recordings: Bindable(recordings).search
-        case .permissions, .apps: Bindable(navigation).destinationSearch
+        case .permissions: Bindable(navigation).destinationSearch
         }
     }
 

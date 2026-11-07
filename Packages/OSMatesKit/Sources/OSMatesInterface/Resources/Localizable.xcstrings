@@ -24,6 +24,9 @@
     "%@ Windows sees the same PC, which its activation follows." : {
 
     },
+    "%@ already uses these tools." : {
+
+    },
     "%@ also holds %@." : {
       "localizations" : {
         "en" : {
@@ -64,6 +67,9 @@
 
     },
     "%@ from an ISO File…" : {
+
+    },
+    "%@ has no entry for OSMates." : {
 
     },
     "%@ in OSMates %@" : {
@@ -121,8 +127,21 @@
     "%@ runs this copy. If you move OSMates, open it once and it fixes the link." : {
 
     },
+    "%@ tools" : {
+
+    },
     "%@ was not exported" : {
 
+    },
+    "%@ was not found in the folders its installers use. Connect %@ from Terminal, where your PATH finds it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ was not found in the folders its installers use. Connect %2$@ from Terminal, where your PATH finds it."
+          }
+        }
+      }
     },
     "%@ × %@" : {
       "localizations" : {
@@ -223,7 +242,20 @@
         }
       }
     },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
     "%@; OSMates checks that it starts once it is unpacked." : {
+
+    },
+    "%@’s copy of OSMates’ tools, which it makes again." : {
 
     },
     "%@’s session began at %@." : {
@@ -330,6 +362,9 @@
     "24 Hours counts from now. A session that runs keeps only what is ticked." : {
 
     },
+    "6 digits" : {
+
+    },
     "A URL and a checksum are for a disk image's URL." : {
 
     },
@@ -348,6 +383,9 @@
     "A client over HTTP with a token you made" : {
 
     },
+    "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
+
+    },
     "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
       "localizations" : {
         "en" : {
@@ -357,6 +395,9 @@
           }
         }
       }
+    },
+    "A file changed meanwhile, so nothing was written to it. This is the change now." : {
+
     },
     "A folder or disk file of another app's Windows, Linux or macOS machine" : {
 
@@ -470,6 +511,9 @@
     "Addresses" : {
 
     },
+    "Adds" : {
+
+    },
     "Adds two lines to the end of %@, after copying it to %@. Turn this off to remove exactly those lines." : {
       "localizations" : {
         "en" : {
@@ -480,7 +524,13 @@
         }
       }
     },
+    "After ^[%lld day](inflect: true)" : {
+
+    },
     "After a restart: %@" : {
+
+    },
+    "After an update, the keychain asks before OSMates uses this Mac’s key. Choose Allow…, then Always Allow in the keychain’s dialog: your paired Macs stay paired." : {
 
     },
     "Agent" : {
@@ -664,9 +714,6 @@
     "Applying…" : {
 
     },
-    "Apps" : {
-
-    },
     "Ask" : {
 
     },
@@ -817,6 +864,9 @@
     "Can’t check your beta access right now." : {
 
     },
+    "Can’t listen: %@" : {
+
+    },
     "Can’t reach osmates.com. Check your internet connection, then try again." : {
 
     },
@@ -833,6 +883,9 @@
 
     },
     "Capture the screen" : {
+
+    },
+    "Change %@’s Tools" : {
 
     },
     "Change Anyway" : {
@@ -867,6 +920,16 @@
     },
     "Changed" : {
 
+    },
+    "Changed %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Changed %1$@. %2$@"
+          }
+        }
+      }
     },
     "Changes apply at once." : {
 
@@ -985,6 +1048,9 @@
     "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
 
     },
+    "Code" : {
+
+    },
     "Collect Diagnostics" : {
 
     },
@@ -1012,10 +1078,16 @@
     "Connect" : {
 
     },
-    "Connect an Agent" : {
+    "Connect %@ to OSMates" : {
+
+    },
+    "Connect an Agent…" : {
 
     },
     "Connect to a Mac" : {
+
+    },
+    "Connect to a Mac…" : {
 
     },
     "Connect with ssh" : {
@@ -1024,10 +1096,35 @@
     "Connected" : {
 
     },
+    "Connected %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Connected %1$@. %2$@"
+          }
+        }
+      }
+    },
     "Connected as %@" : {
 
     },
+    "Connected in Some of Its Settings" : {
+
+    },
+    "Connected to Another Copy of OSMates" : {
+
+    },
+    "Connected with %@ tools" : {
+
+    },
+    "Connecting…" : {
+
+    },
     "Connection" : {
+
+    },
+    "Connects to this Mac" : {
 
     },
     "Connect…" : {
@@ -1077,7 +1174,13 @@
         }
       }
     },
+    "Copy Header" : {
+
+    },
     "Copy Records" : {
+
+    },
+    "Copy Token" : {
 
     },
     "Copy files" : {
@@ -1090,6 +1193,9 @@
 
     },
     "Copy in a workspace" : {
+
+    },
+    "Copy it now: OSMates keeps only a hash of it and can’t show it again." : {
 
     },
     "Copy it, to paste it in a terminal" : {
@@ -1194,6 +1300,9 @@
     "Deleted when it stops." : {
 
     },
+    "Deletes" : {
+
+    },
     "Delete…" : {
 
     },
@@ -1212,14 +1321,37 @@
     "Did Not Shut Down" : {
 
     },
+    "Did “%@” say it paired with “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Did “%1$@” say it paired with “%2$@”?"
+          }
+        }
+      }
+    },
     "Discard its saved memory and start it from its disk" : {
 
     },
     "Disconnect" : {
 
     },
+    "Disconnect %@ from OSMates" : {
+
+    },
     "Disconnect beta updates?" : {
 
+    },
+    "Disconnected %@. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnected %1$@. %2$@"
+          }
+        }
+      }
     },
     "Disconnect…" : {
 
@@ -1332,10 +1464,19 @@
     "Every packet of “%@” goes through OSMates, which is slower." : {
 
     },
+    "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents’ sessions here end now, with their hold on machines." : {
+
+    },
     "Every session of this agent stays within it, whatever it is allowed on a machine. Only OSMates’ command line changes it. The Tools choice in Settings > Agents is another thing: it only sets what the app’s own configuration offers." : {
 
     },
     "Everyone" : {
+
+    },
+    "Expires" : {
+
+    },
+    "Expires %@" : {
 
     },
     "Export Disk…" : {
@@ -1579,6 +1720,9 @@
     "Identity" : {
 
     },
+    "If it connects to this Mac, its connections and its agents’ sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
+
+    },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
 
     },
@@ -1587,6 +1731,16 @@
     },
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
 
+    },
+    "If you set %@ for %@, it reads its settings from another file. Connect it from Terminal instead." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "If you set %1$@ for %2$@, it reads its settings from another file. Connect it from Terminal instead."
+          }
+        }
+      }
     },
     "Image" : {
 
@@ -1637,6 +1791,12 @@
 
     },
     "Installing the Agent" : {
+
+    },
+    "It Did" : {
+
+    },
+    "It Didn’t" : {
 
     },
     "It asks to install a machine from %@. The machine gets what the file holds." : {
@@ -1738,6 +1898,12 @@
 
     },
     "It takes several minutes." : {
+
+    },
+    "Its Key" : {
+
+    },
+    "Its clients’ sessions end now, with their hold on machines. A client needs a new token to connect again." : {
 
     },
     "Its disc is changing." : {
@@ -1855,6 +2021,9 @@
     "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
 
     },
+    "Keep the pairing only if it did: then this Mac reaches its machines." : {
+
+    },
     "Keep “%@”" : {
 
     },
@@ -1868,6 +2037,9 @@
 
     },
     "Kept clone not yet seen" : {
+
+    },
+    "Key %@" : {
 
     },
     "Keyboard" : {
@@ -1912,6 +2084,9 @@
     "Last sent" : {
 
     },
+    "Last used %@" : {
+
+    },
     "Later" : {
 
     },
@@ -1929,6 +2104,12 @@
       }
     },
     "Length" : {
+
+    },
+    "Let a Mac that chooses Connect to a Mac… pair with this one" : {
+
+    },
+    "Let your other Macs connect" : {
 
     },
     "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to %@. Turning this off removes exactly those lines." : {
@@ -1986,6 +2167,9 @@
     "Listening" : {
 
     },
+    "Listening on port %@" : {
+
+    },
     "Listening, ^[%lld connection](inflect: true)" : {
 
     },
@@ -2007,6 +2191,9 @@
     "Look at it before you attach it to a GitHub issue." : {
 
     },
+    "Looking for Macs on this network…" : {
+
+    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
@@ -2014,6 +2201,12 @@
 
     },
     "MAC Address" : {
+
+    },
+    "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can’t reach it." : {
+
+    },
+    "MCP over HTTP couldn’t change." : {
 
     },
     "Mac CPU" : {
@@ -2049,16 +2242,28 @@
     "Machines on “%@”" : {
 
     },
+    "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can’t reach it." : {
+
+    },
     "Made by %@." : {
 
     },
+    "Make Token" : {
+
+    },
     "Make a Remote token" : {
+
+    },
+    "Make a new key for this Mac?" : {
 
     },
     "Makes %@ with two lines. Turning this off removes the file." : {
 
     },
     "Makes %@." : {
+
+    },
+    "Making the token" : {
 
     },
     "Manual" : {
@@ -2100,7 +2305,13 @@
     "Name" : {
 
     },
+    "Name or Address" : {
+
+    },
     "Narrow network access" : {
+
+    },
+    "Nearby" : {
 
     },
     "Needed" : {
@@ -2136,6 +2347,12 @@
     "Never in the Archive" : {
 
     },
+    "New Device Key" : {
+
+    },
+    "New Device Key…" : {
+
+    },
     "New Host-Only Network" : {
 
     },
@@ -2160,6 +2377,12 @@
     "New Snapshot" : {
 
     },
+    "New Token" : {
+
+    },
+    "New Token…" : {
+
+    },
     "No Activity" : {
 
     },
@@ -2176,6 +2399,9 @@
 
     },
     "No Internet Connection" : {
+
+    },
+    "No Mac is paired yet." : {
 
     },
     "No Machine Selected" : {
@@ -2245,6 +2471,12 @@
     "No rule allows it" : {
 
     },
+    "No running machine keeps your Mac awake, so it can sleep while no client sends requests." : {
+
+    },
+    "No token yet." : {
+
+    },
     "None" : {
 
     },
@@ -2258,6 +2490,9 @@
 
     },
     "Not Connected" : {
+
+    },
+    "Not Found" : {
 
     },
     "Not Now" : {
@@ -2405,6 +2640,9 @@
     "OSMates can’t save the current state first, because the disk is nearly full." : {
 
     },
+    "OSMates can’t tell whether these apps are on this Mac until it can read their settings." : {
+
+    },
     "OSMates could not measure the space it needs: %@" : {
 
     },
@@ -2428,6 +2666,9 @@
 
     },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
+
+    },
+    "OSMates found none of these apps on this Mac." : {
 
     },
     "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
@@ -2455,6 +2696,9 @@
 
     },
     "OSMates runs from a disk image or a read-only volume. Move OSMates to the Applications folder and open it from there." : {
+
+    },
+    "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
 
     },
     "OSMates saves the disk first." : {
@@ -2514,6 +2758,12 @@
     "On new machines it may only create, clone and run throwaway machines." : {
 
     },
+    "On the Mac you pick, Pair a Mac… must be open in Settings > Remote. Type its name or address when it isn’t listed, such as one your VPN gives it." : {
+
+    },
+    "On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac." : {
+
+    },
     "On “%@”" : {
 
     },
@@ -2530,6 +2780,12 @@
 
     },
     "Only %@ would stay free after the copy. How few pieces the disk ends in depends on the free space, so it may stay fragmented." : {
+
+    },
+    "Only OSMates’ entry changes." : {
+
+    },
+    "Only OSMates’ entry changes. The file is copied to %@ first." : {
 
     },
     "Only a machine from another app brings other disks." : {
@@ -2556,6 +2812,9 @@
     "Open Machine Settings…" : {
 
     },
+    "Open Settings > Agents" : {
+
+    },
     "Open Settings at ssh by Name" : {
 
     },
@@ -2572,6 +2831,9 @@
 
     },
     "Open the machine in VS Code over SSH" : {
+
+    },
+    "Opening the pairing window…" : {
 
     },
     "Open…" : {
@@ -2622,7 +2884,28 @@
     "Package Registries" : {
 
     },
+    "Pair" : {
+
+    },
+    "Pair a Mac" : {
+
+    },
+    "Pair a Mac…" : {
+
+    },
     "Pair with a Mac" : {
+
+    },
+    "Pair with a Mac that has Pair a Mac… open" : {
+
+    },
+    "Paired Macs" : {
+
+    },
+    "Paired with “%@”. Confirm on it that this Mac said so." : {
+
+    },
+    "Paired with “%@”. Its machines show under Remote Macs in the library." : {
 
     },
     "Panic and memory reports" : {
@@ -2826,6 +3109,9 @@
     "Reading the recording…" : {
 
     },
+    "Reading the settings" : {
+
+    },
     "Reading the trail: %lld records" : {
 
     },
@@ -2911,6 +3197,12 @@
 
     },
     "Remove Shared Folder" : {
+
+    },
+    "Removes" : {
+
+    },
+    "Removes OSMates’ entry from %@’s settings." : {
 
     },
     "Rename" : {
@@ -3059,6 +3351,12 @@
 
     },
     "Revoke everything %@ may do?" : {
+
+    },
+    "Revoke the token “%@”?" : {
+
+    },
+    "Revoke…" : {
 
     },
     "Root and administrators in “%@” run osmates-agent host, and so can agents allowed to run programs as an administrator in it. A revert saves “%@” first as its snapshot policy says." : {
@@ -3214,9 +3512,6 @@
     "Search Activity" : {
 
     },
-    "Search Apps" : {
-
-    },
     "Search Machines" : {
 
     },
@@ -3244,6 +3539,9 @@
     "Sent" : {
 
     },
+    "Serve MCP over HTTP on this Mac" : {
+
+    },
     "Session" : {
 
     },
@@ -3263,6 +3561,9 @@
 
     },
     "Settings" : {
+
+    },
+    "Settings Can’t Be Read" : {
 
     },
     "Share of the machine’s CPU time it did not spend waiting, over the last 5 seconds." : {
@@ -3667,7 +3968,13 @@
     "Text" : {
 
     },
+    "That isn’t the code. ^[%lld try](inflect: true) left." : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
+
+    },
+    "The Mac couldn’t be unpaired." : {
 
     },
     "The Mac is asleep." : {
@@ -3718,7 +4025,13 @@
     "The browser couldn’t sign in: %@" : {
 
     },
+    "The client it is for" : {
+
+    },
     "The connection names no server" : {
+
+    },
+    "The device key couldn’t be read." : {
 
     },
     "The disk can grow past the %@ free on the volume." : {
@@ -3780,6 +4093,9 @@
     "The keychain refused the connection: %@" : {
 
     },
+    "The keychain was told not to give this Mac’s key to OSMates. Choose Allow… to be asked again, or make a new key, which every paired Mac pairs with again." : {
+
+    },
     "The last %lld days" : {
 
     },
@@ -3787,6 +4103,9 @@
 
     },
     "The last hour" : {
+
+    },
+    "The login keychain doesn’t read this Mac’s key. A new key works once every paired Mac pairs again." : {
 
     },
     "The machine changes to %@ once its OSMates agent answers." : {
@@ -3870,6 +4189,9 @@
     "The network is off" : {
 
     },
+    "The new device key couldn’t be made." : {
+
+    },
     "The newest macOS this Mac runs: %@ (%@)" : {
       "localizations" : {
         "en" : {
@@ -3879,6 +4201,9 @@
           }
         }
       }
+    },
+    "The other Mac shows this Mac’s key beside the code." : {
+
     },
     "The passwords differ." : {
 
@@ -3929,10 +4254,28 @@
     "The system volume didn’t grow: %@." : {
 
     },
+    "The token couldn’t be made." : {
+
+    },
+    "The token couldn’t be revoked." : {
+
+    },
     "The trail began %@" : {
 
     },
     "The trajectory, its images, trees, casts and videos go into a new folder." : {
+
+    },
+    "Then OSMates Runs" : {
+
+    },
+    "Then reload %@ and start osmates in its list of MCP servers." : {
+
+    },
+    "Then restart %@." : {
+
+    },
+    "Then start a new %@ session." : {
 
     },
     "These settings are for Windows machines." : {
@@ -3954,6 +4297,9 @@
 
     },
     "This Mac" : {
+
+    },
+    "This Mac connects to it at %@" : {
 
     },
     "This Mac doesn’t support Rosetta for Linux." : {
@@ -3993,6 +4339,9 @@
     "This Mac lacks the layout, so OSMates pastes text there." : {
 
     },
+    "This Mac waits until %@." : {
+
+    },
     "This Mac's Keyboards (%@)" : {
 
     },
@@ -4023,10 +4372,22 @@
     "This Mac's region format." : {
 
     },
+    "This Mac’s Key" : {
+
+    },
     "This Mac’s Screen (%@)" : {
 
     },
+    "This Mac’s key is gone from the login keychain. A new key works once every paired Mac pairs again." : {
+
+    },
     "This Mac’s loopback is never reached" : {
+
+    },
+    "This Network" : {
+
+    },
+    "This Network couldn’t change." : {
 
     },
     "This beta gets the betas that come after it." : {
@@ -4113,6 +4474,9 @@
     "To This Mac" : {
 
     },
+    "To pair, choose Pair a Mac… here. On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac, then type here the code it shows. Pair a Mac… needs This Network on." : {
+
+    },
     "To “%@”" : {
 
     },
@@ -4120,6 +4484,12 @@
 
     },
     "Token %@" : {
+
+    },
+    "Token “%@”" : {
+
+    },
+    "Tokens" : {
 
     },
     "Too many tries. Wait a minute, then try again." : {
@@ -4132,6 +4502,9 @@
 
     },
     "Tool or Event" : {
+
+    },
+    "Tools" : {
 
     },
     "Total on This Mac" : {
@@ -4173,7 +4546,16 @@
     "Type text" : {
 
     },
+    "Type the code “%@” shows." : {
+
+    },
+    "Type this code on “%@”." : {
+
+    },
     "UDP %@" : {
+
+    },
+    "URL" : {
 
     },
     "US comes first, so that OSMates can type the password at the sign-in screen." : {
@@ -4211,6 +4593,15 @@
 
     },
     "Unpacking" : {
+
+    },
+    "Unpair" : {
+
+    },
+    "Unpair “%@”?" : {
+
+    },
+    "Unpair…" : {
 
     },
     "Unreadable" : {
@@ -4364,6 +4755,9 @@
 
     },
     "Waiting for the agent in the machine" : {
+
+    },
+    "Waiting for this Mac’s key" : {
 
     },
     "Waiting for your answer to macOS" : {
@@ -4536,6 +4930,9 @@
     "Writing the archive…" : {
 
     },
+    "Writing the settings" : {
+
+    },
     "Yesterday at %@" : {
 
     },
@@ -4615,6 +5012,9 @@
     "^[%lld recording](inflect: true)" : {
 
     },
+    "^[%lld session](inflect: true) now" : {
+
+    },
     "a machine’s Virtualization service" : {
 
     },
@@ -4661,6 +5061,9 @@
     "macOS" : {
 
     },
+    "macOS asks once whether OSMates may use the local network." : {
+
+    },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
 
     },
@@ -4701,6 +5104,9 @@
 
     },
     "osmates in Terminal" : {
+
+    },
+    "osmates-remoted isn’t running yet." : {
 
     },
     "osmates.com can’t reach Discord right now. Try again later." : {
@@ -4828,6 +5234,9 @@
 
     },
     "“%@” opens once you go back or close this form." : {
+
+    },
+    "“%@” shows this Mac’s key beside where you type the code." : {
 
     },
     "“%@” was not reverted" : {

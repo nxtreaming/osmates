@@ -1,9 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%@ already uses these tools." : {
-
-    },
     "%@ asks for permission" : {
 
     },
@@ -50,35 +47,12 @@
     "%@ could not start" : {
 
     },
-    "%@ has no entry for OSMates." : {
-
-    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ of %2$@"
-          }
-        }
-      }
-    },
-    "%@ was not found in the folders its installers use. Connect %@ from Terminal, where your PATH finds it:" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ was not found in the folders its installers use. Connect %2$@ from Terminal, where your PATH finds it:"
-          }
-        }
-      }
-    },
-    "%@ · key %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · key %2$@"
           }
         }
       }
@@ -112,43 +86,16 @@
     "%lld agents ask for permission…" : {
 
     },
-    "%lld sessions now" : {
-
-    },
-    "6 digits" : {
-
-    },
-    "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
-
-    },
-    "A file changed meanwhile, so nothing was written to it. This is the change now." : {
-
-    },
     "About OSMates" : {
 
     },
     "Acknowledgments" : {
 
     },
-    "Added: %@" : {
-
-    },
-    "After %lld days" : {
-
-    },
     "After a restart: %@" : {
       "extractionState" : "manual"
     },
-    "After an update, the keychain asks before OSMates uses this Mac's key. Choose Allow…, then Always Allow in the keychain's dialog: your paired Macs stay paired." : {
-
-    },
     "Agent Question" : {
-
-    },
-    "Allow…" : {
-
-    },
-    "Apps" : {
 
     },
     "Built into OSMates" : {
@@ -163,9 +110,6 @@
     "Built into the guest agent for macOS" : {
 
     },
-    "Can't listen: %@" : {
-
-    },
     "Cancel" : {
 
     },
@@ -173,22 +117,6 @@
 
     },
     "Change" : {
-
-    },
-    "Change %@’s Tools" : {
-
-    },
-    "Changed %@. %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Changed %1$@. %2$@"
-          }
-        }
-      }
-    },
-    "Change…" : {
 
     },
     "Check for Updates…" : {
@@ -203,68 +131,13 @@
     "Choose an ISO or IPSW file, a disk image, or another app’s machine." : {
 
     },
-    "Choose the Mac to pair with. It needs Pair a Mac… open in Settings > Remote." : {
-
-    },
     "Choose the machine's folder, or one of its disk files." : {
-
-    },
-    "Code" : {
 
     },
     "Collect Diagnostics…" : {
 
     },
-    "Connect" : {
-
-    },
-    "Connect %@ to OSMates" : {
-
-    },
-    "Connect to Mac" : {
-
-    },
-    "Connect to Mac…" : {
-
-    },
-    "Connected %@. %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Connected %1$@. %2$@"
-          }
-        }
-      }
-    },
-    "Connected to Another Copy of OSMates" : {
-
-    },
-    "Connected with %@ tools" : {
-
-    },
-    "Connecting…" : {
-
-    },
-    "Connects to this Mac" : {
-
-    },
-    "Connect…" : {
-
-    },
     "Converting the disk, %@" : {
-
-    },
-    "Copy" : {
-
-    },
-    "Copy Header" : {
-
-    },
-    "Copy Token" : {
-
-    },
-    "Copy it now: OSMates keeps only a hash of it and can't show it again." : {
 
     },
     "Copying the installation file, %@" : {
@@ -274,48 +147,6 @@
 
     },
     "Create a machine from this file" : {
-
-    },
-    "Deletes %@, %@’s copy of OSMates’ tools." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Deletes %1$@, %2$@’s copy of OSMates’ tools."
-          }
-        }
-      }
-    },
-    "Did “%@” say it paired with “%@”?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Did “%1$@” say it paired with “%2$@”?"
-          }
-        }
-      }
-    },
-    "Disconnect" : {
-
-    },
-    "Disconnect %@ from OSMates" : {
-
-    },
-    "Disconnected %@. %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Disconnected %1$@. %2$@"
-          }
-        }
-      }
-    },
-    "Disconnect…" : {
-
-    },
-    "Done" : {
 
     },
     "Don’t Allow" : {
@@ -331,12 +162,6 @@
 
     },
     "Downloading, %@" : {
-
-    },
-    "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents' sessions here end now, with their hold on machines." : {
-
-    },
-    "Expires" : {
 
     },
     "Find" : {
@@ -359,19 +184,6 @@
     },
     "Guest Agents" : {
 
-    },
-    "If it connects to this Mac, its connections and its agents' sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
-
-    },
-    "If you set %@ for %@, it reads its settings from another file. Connect it from Terminal instead:" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "If you set %1$@ for %2$@, it reads its settings from another file. Connect it from Terminal instead:"
-          }
-        }
-      }
     },
     "In the notice" : {
 
@@ -397,12 +209,6 @@
     "Installing the guest agent" : {
 
     },
-    "It Did" : {
-
-    },
-    "It Didn't" : {
-
-    },
     "It reaches none of this Mac’s services." : {
       "extractionState" : "manual"
     },
@@ -412,22 +218,7 @@
     "It reaches this Mac’s services at every address but loopback." : {
       "extractionState" : "manual"
     },
-    "Its clients' sessions end now, with their hold on machines. A client needs a new token to connect again." : {
-
-    },
-    "Its key is %@." : {
-
-    },
-    "Its key is %@; the other Mac shows this Mac's beside the code." : {
-
-    },
-    "Keep the pairing only if it did: then this Mac reaches its machines." : {
-
-    },
     "Known Issues" : {
-
-    },
-    "Let your other Macs connect" : {
 
     },
     "Library" : {
@@ -439,19 +230,7 @@
     "Linux" : {
 
     },
-    "Listening on port %@" : {
-
-    },
     "Loaded by OSMates as a framework" : {
-
-    },
-    "Looks at machines and reads their files, without changing anything." : {
-
-    },
-    "MCP clients on this Mac connect with a token you make. Nothing listens on another address, so your machines and other computers can't reach it." : {
-
-    },
-    "MCP over HTTP couldn't change." : {
 
     },
     "Machine" : {
@@ -463,52 +242,16 @@
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
 
     },
-    "Macs you pair with this one see its machines and answer its questions, on the same network or through your own VPN. Your machines can't reach it." : {
-
-    },
-    "Make Token" : {
-
-    },
-    "Make a new key for this Mac?" : {
-
-    },
-    "Name" : {
-
-    },
-    "New Device Key" : {
-
-    },
-    "New Device Key…" : {
-
-    },
-    "New Token…" : {
-
-    },
     "No Acknowledgments" : {
 
     },
     "No Component Selected" : {
 
     },
-    "No Mac is paired yet." : {
-
-    },
     "No Machines Running" : {
 
     },
     "No Notice" : {
-
-    },
-    "No running machine keeps your Mac awake, so it can sleep while no client sends requests." : {
-
-    },
-    "No token yet." : {
-
-    },
-    "Not Connected" : {
-
-    },
-    "Not Found" : {
 
     },
     "Notice" : {
@@ -529,22 +272,10 @@
     "OSMates can’t reach its background service" : {
 
     },
-    "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
-
-    },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
 
     },
-    "On This Mac" : {
-
-    },
     "On the answer disc of new Windows machines" : {
-
-    },
-    "On the other Mac, choose File > Connect to Mac… and pick this Mac." : {
-
-    },
-    "On the other Mac, choose File > Connect to Mac… and type the code it shows here. macOS asks once whether OSMates may use the local network." : {
 
     },
     "Open" : {
@@ -554,27 +285,6 @@
 
     },
     "Operator" : {
-
-    },
-    "Or a name or address" : {
-
-    },
-    "Pair" : {
-
-    },
-    "Pair a Mac" : {
-
-    },
-    "Pair a Mac…" : {
-
-    },
-    "Paired Macs" : {
-
-    },
-    "Paired with “%@”. Confirm on it that this Mac said so." : {
-
-    },
-    "Paired with “%@”. Its machines show under Remote Macs." : {
 
     },
     "Pause" : {
@@ -595,34 +305,13 @@
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
-    "Removed: %@" : {
-
-    },
     "Resume" : {
 
     },
     "Resume Agent" : {
 
     },
-    "Revoke" : {
-
-    },
-    "Revoke the token “%@”?" : {
-
-    },
-    "Revoke…" : {
-
-    },
-    "Save" : {
-
-    },
     "Select a component to see its license and notices." : {
-
-    },
-    "Serve MCP over HTTP on this Mac" : {
-
-    },
-    "Settings Can’t Be Read" : {
 
     },
     "Show Library" : {
@@ -643,13 +332,7 @@
     "Start" : {
 
     },
-    "Starting" : {
-
-    },
     "Starting macOS for the first time" : {
-
-    },
-    "Status" : {
 
     },
     "Stopping the installation" : {
@@ -661,12 +344,6 @@
     "Take Control" : {
 
     },
-    "That isn't the code. %lld tries left." : {
-
-    },
-    "The Mac couldn't be unpaired." : {
-
-    },
     "The agent on %@ could not be changed" : {
 
     },
@@ -676,25 +353,16 @@
     "The background service does not answer yet." : {
 
     },
-    "The client it is for" : {
-
-    },
     "The creation of %@ could not resume" : {
 
     },
     "The creation of %@ could not stop" : {
 
     },
-    "The device key couldn't be read." : {
-
-    },
     "The disc of %@ could not change" : {
 
     },
     "The disk of %@ could not be compacted" : {
-
-    },
-    "The file is copied to %@ first." : {
 
     },
     "The guest lacked %@, so its set-up left them." : {
@@ -706,73 +374,10 @@
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
 
     },
-    "The keychain was told not to give this Mac's key to OSMates. Choose Allow… to be asked again, or make a new key, which every paired Mac pairs with again." : {
-
-    },
-    "The login keychain doesn't read this Mac's key. A new key works once every paired Mac pairs again." : {
-
-    },
-    "The new device key couldn't be made." : {
-
-    },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
-    "The token couldn't be made." : {
-
-    },
-    "The token couldn't be revoked." : {
-
-    },
-    "Then OSMates runs:" : {
-
-    },
-    "Then reload %@ and start osmates in its list of MCP servers." : {
-
-    },
-    "Then restart %@." : {
-
-    },
-    "Then start a new %@ session." : {
-
-    },
-    "This Mac connects to it at %@" : {
-
-    },
-    "This Mac waits until %@." : {
-
-    },
-    "This Mac's Key" : {
-
-    },
-    "This Mac's key is gone from the login keychain. A new key works once every paired Mac pairs again." : {
-
-    },
-    "This Network" : {
-
-    },
-    "This Network couldn't change." : {
-
-    },
-    "Token “%@”" : {
-
-    },
-    "Tokens" : {
-
-    },
-    "Tools" : {
-
-    },
     "Try Again" : {
-
-    },
-    "Type the code “%@” shows." : {
-
-    },
-    "Type this code on “%@”:" : {
-
-    },
-    "URL" : {
 
     },
     "Unknown system" : {
@@ -781,22 +386,7 @@
     "Unpacking the image" : {
 
     },
-    "Unpair" : {
-
-    },
-    "Unpair “%@”?" : {
-
-    },
-    "Unpair…" : {
-
-    },
     "Used in" : {
-
-    },
-    "Uses machines, and creates, clones, deletes and runs throwaway ones." : {
-
-    },
-    "Uses the machines there are, without creating or deleting any." : {
 
     },
     "Verifying the image" : {
@@ -806,9 +396,6 @@
 
     },
     "Waiting for the background service…" : {
-
-    },
-    "Waiting for this Mac's key" : {
 
     },
     "Website" : {
@@ -826,13 +413,7 @@
     "Windows Answer Disc" : {
 
     },
-    "expires %@" : {
-
-    },
     "keyboard %@" : {
-
-    },
-    "last used %@" : {
 
     },
     "login window language %@" : {
@@ -843,12 +424,6 @@
     },
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
       "extractionState" : "manual"
-    },
-    "osmates-remoted isn't running yet." : {
-
-    },
-    "studio.local, 100.64.0.2 or [fd7a::2]:7331" : {
-
     },
     "time zone %@" : {
 

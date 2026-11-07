@@ -4,15 +4,10 @@ import OSMatesPresentation
 import SwiftUI
 import UserNotifications
 
-// The app's Settings: OSMatesInterface's panes, with the service's buttons the welcome and the library share, and the
-// library's Apps in Agents until Settings > Agents takes them (ADR-0155).
+// The app's Settings: OSMatesInterface's panes, with the service's buttons the welcome and the library share
+// (ADR-0155).
 struct SettingsView: View {
     @AppStorage(SettingsPane.storageKey) private var pane = SettingsPane.general
-    // The app's scene passes no AgentAppsModel to Settings yet: the library's Apps keep their own.
-    @State private var agentApps = AgentAppsModel(
-        setup: AgentAppsFactory.setup(
-            osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
-            canRegister: !OSMatesApp.launchAgent.isOnReadOnlyVolume))
     @State private var notificationsAreOff = false
 
     var body: some View {
@@ -22,11 +17,7 @@ struct SettingsView: View {
                     ServiceRegistrationButtons()
                 }
             }
-            tab(.agents) {
-                AppsView(followsLibrarySearch: false)
-                    .environment(agentApps)
-                    .frame(minHeight: 320, idealHeight: 420)
-            }
+            tab(.agents) { AgentsSettingsView() }
             tab(.commandLine) { CommandLineSettingsView() }
             tab(.remote) { RemoteSettingsView() }
             tab(.updates) { UpdatesSettingsView() }

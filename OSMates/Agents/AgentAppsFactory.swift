@@ -30,26 +30,31 @@ enum AgentAppsFactory {
         return (FileManager.default.homeDirectoryForCurrentUser, nil)
     }
 
+    // A client whose files can't be read may or may not be on this Mac.
     nonisolated private static func apps(_ registrar: ClientRegistrar, osmates: String) -> [AgentApp] {
         registrar.clients.map { client in
-            let status = Result { try registrar.status(of: client) }
+            let installed: AgentApp.Installed
+            let files: [AgentApp.File]
+            do {
+                let status = try registrar.status(of: client)
+                installed = status.isInstalled ? .yes : .no
+                files = client.configurationFiles.map { file in
+                    let entry = status.registrations.first { $0.file == file }.map { registration in
+                        AgentApp.Entry(program: registration.command?.path, profile: registration.command?.profile)
+                    }
+                    return AgentApp.File(
+                        url: file, path: registrar.display(file), state: AgentApp.state(of: entry, osmates: osmates))
+                }
+            } catch {
+                installed = .unknown
+                let reason = Explanation(error).description
+                files = client.configurationFiles.map { file in
+                    AgentApp.File(url: file, path: registrar.display(file), state: .unreadable(reason))
+                }
+            }
             return AgentApp(
-                id: client.id, name: client.name, isOnMac: (try? status.get().isInstalled) == true,
-                state: state(status, osmates: osmates), files: client.configurationFiles,
-                locatedBy: client.locatedBy, nextStep: nextStep(client.nextStep))
-        }
-    }
-
-    nonisolated private static func state(_ status: Result<ClientStatus, any Error>, osmates: String) -> AgentApp.State
-    {
-        switch status {
-        case .failure(let error):
-            return .unreadable(Explanation(error).description)
-        case .success(let status) where status.registrations.isEmpty:
-            return .notConnected
-        case .success(let status):
-            let mine = status.registrations.first { $0.command?.path == osmates }
-            return mine?.command?.profile.map(AgentApp.State.connected) ?? .connectedToAnother
+                id: client.id, name: client.name, installed: installed, files: files, locatedBy: client.locatedBy,
+                nextStep: nextStep(client.nextStep))
         }
     }
 
