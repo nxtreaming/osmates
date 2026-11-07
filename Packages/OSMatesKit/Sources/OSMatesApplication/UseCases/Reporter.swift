@@ -111,10 +111,12 @@ public actor Reporter {
         return Status(lastSent: state.lastSent, waiting: waits ? state.waiting : nil)
     }
 
-    public func listing() -> Listing {
+    // An outbox that can't be read, a folder or one of its reports, throws, so Show Reports says so instead of showing
+    // none.
+    public func listing() throws -> Listing {
         Listing(
-            waiting: ((try? outbox.pending()) ?? []).sorted { $0.date > $1.date },
-            sent: ((try? outbox.sent()) ?? []).sorted { $0.date > $1.date })
+            waiting: try outbox.pending().sorted { $0.date > $1.date },
+            sent: try outbox.sent().sorted { $0.date > $1.date })
     }
 
     // A profile that forces AllowsReports to false turns both switches off for good: once it goes, they stay off until

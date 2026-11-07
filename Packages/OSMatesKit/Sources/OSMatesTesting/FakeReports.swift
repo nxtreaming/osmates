@@ -10,11 +10,18 @@ public final class FakeReportOutbox: ReportOutbox {
         var sent: [UUID: OutboxReport] = [:]
         var state: ReporterState?
         var writes = 0
+        var readFailure: (any Error & Sendable)?
     }
 
     private let box = Mutex(State())
 
     public init() {}
+
+    // What listing the waiting and the sent reports throws, as a folder that can't be read does.
+    public var readFailure: (any Error & Sendable)? {
+        get { box.withLock { $0.readFailure } }
+        set { box.withLock { $0.readFailure = newValue } }
+    }
 
     // Adds, removes, moves, clears and state saves.
     public var writes: Int {
@@ -26,7 +33,10 @@ public final class FakeReportOutbox: ReportOutbox {
     }
 
     public func pending() throws -> [OutboxReport] {
-        box.withLock { Array($0.pending.values).sorted { $0.date < $1.date } }
+        try box.withLock { state in
+            if let failure = state.readFailure { throw failure }
+            return Array(state.pending.values).sorted { $0.date < $1.date }
+        }
     }
 
     public func contains(id: UUID) throws -> Bool {
@@ -65,7 +75,10 @@ public final class FakeReportOutbox: ReportOutbox {
     }
 
     public func sent() throws -> [OutboxReport] {
-        box.withLock { Array($0.sent.values).sorted { $0.date < $1.date } }
+        try box.withLock { state in
+            if let failure = state.readFailure { throw failure }
+            return Array(state.sent.values).sorted { $0.date < $1.date }
+        }
     }
 
     public func state() throws -> ReporterState {

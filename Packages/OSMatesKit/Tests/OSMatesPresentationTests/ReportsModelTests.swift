@@ -133,4 +133,21 @@ import Testing
         #expect(model.sentRows.map(\.subject) == [.usage(try #require(ReportDay.interval("2026-11-02")).start)])
         #expect(model.waitingRows.first { $0.id == crash.id }?.json == String(decoding: crash.data, as: UTF8.self))
     }
+
+    // A folder that can't be read says so, and its rows are unknown, not none (ADR-0126 point 12).
+    @Test func aListingThatFailsSaysSoInsteadOfNone() async throws {
+        try outbox.add(try Self.envelope(.crash))
+        let model = model()
+        await model.reload()
+        #expect(model.waitingRows.count == 1 && model.listingFailure == nil)
+
+        outbox.readFailure = CocoaError(.fileReadNoPermission)
+        await model.reload()
+        #expect(model.waitingRows.isEmpty && model.sentRows.isEmpty)
+        #expect(model.listingFailure != nil)
+
+        outbox.readFailure = nil
+        await model.reload()
+        #expect(model.waitingRows.count == 1 && model.listingFailure == nil)
+    }
 }
