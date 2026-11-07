@@ -53,16 +53,6 @@
     "%@ has no entry for OSMates." : {
 
     },
-    "%@ in OSMates %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ in OSMates %2$@"
-          }
-        }
-      }
-    },
     "%@ of %@" : {
       "localizations" : {
         "en" : {
@@ -137,9 +127,6 @@
     "About OSMates" : {
 
     },
-    "Accept the rules in the OSMates Discord server to get beta updates." : {
-
-    },
     "Acknowledgments" : {
 
     },
@@ -158,28 +145,10 @@
     "Agent Question" : {
 
     },
-    "Agent activity" : {
-
-    },
     "Allow…" : {
 
     },
     "Apps" : {
-
-    },
-    "Asking osmatesd…" : {
-
-    },
-    "Attach it to an issue on GitHub; check what it holds first." : {
-
-    },
-    "Beta updates come to a Mac connected with your Discord account." : {
-
-    },
-    "Beta updates: connected" : {
-
-    },
-    "Beta updates: connected as %@" : {
 
     },
     "Built into OSMates" : {
@@ -194,22 +163,13 @@
     "Built into the guest agent for macOS" : {
 
     },
-    "Can't check your beta access right now." : {
-
-    },
     "Can't listen: %@" : {
-
-    },
-    "Can't reach osmates.com. Check your internet connection, then try again." : {
 
     },
     "Cancel" : {
 
     },
     "Cancel Start" : {
-
-    },
-    "Cancelling…" : {
 
     },
     "Change" : {
@@ -234,9 +194,6 @@
     "Check for Updates…" : {
 
     },
-    "Checking beta updates…" : {
-
-    },
     "Choose" : {
 
     },
@@ -256,9 +213,6 @@
 
     },
     "Collect Diagnostics…" : {
-
-    },
-    "Collect diagnostics to attach to an issue" : {
 
     },
     "Connect" : {
@@ -317,9 +271,6 @@
 
     },
     "Copyright" : {
-
-    },
-    "Crash and resource reports" : {
 
     },
     "Create a machine from this file" : {
@@ -382,22 +333,13 @@
     "Downloading, %@" : {
 
     },
-    "Ended" : {
-
-    },
     "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents' sessions here end now, with their hold on machines." : {
 
     },
     "Expires" : {
 
     },
-    "Failed" : {
-
-    },
     "Find" : {
-
-    },
-    "Finish Update" : {
 
     },
     "Finish Update…" : {
@@ -412,25 +354,10 @@
     "Finishing" : {
 
     },
-    "Finishing the Update" : {
-
-    },
     "Full" : {
 
     },
-    "General" : {
-
-    },
-    "Goes on after the update" : {
-
-    },
     "Guest Agents" : {
-
-    },
-    "Guest logs" : {
-
-    },
-    "Hide personal details" : {
 
     },
     "If it connects to this Mac, its connections and its agents' sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
@@ -500,9 +427,6 @@
     "Known Issues" : {
 
     },
-    "Later" : {
-
-    },
     "Let your other Macs connect" : {
 
     },
@@ -521,9 +445,6 @@
     "Loaded by OSMates as a framework" : {
 
     },
-    "Logs from" : {
-
-    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
@@ -539,12 +460,6 @@
     "Machine Settings" : {
 
     },
-    "Machines" : {
-
-    },
-    "Machines and Jobs" : {
-
-    },
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
 
     },
@@ -558,9 +473,6 @@
 
     },
     "Name" : {
-
-    },
-    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords." : {
 
     },
     "New Device Key" : {
@@ -593,9 +505,6 @@
     "No token yet." : {
 
     },
-    "None" : {
-
-    },
     "Not Connected" : {
 
     },
@@ -611,26 +520,10 @@
     "OSMates" : {
 
     },
-    "OSMates %@ is installed, and version %@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "OSMates %1$@ is installed, and version %2$@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished."
-          }
-        }
-      }
-    },
     "OSMates Help" : {
 
     },
     "OSMates Is Not Running" : {
-
-    },
-    "OSMates Needs Your Approval" : {
-
-    },
-    "OSMates Was Updated" : {
 
     },
     "OSMates can’t reach its background service" : {
@@ -640,12 +533,6 @@
 
     },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
-
-    },
-    "OSMates was updated. Choose what happens to what still runs." : {
-
-    },
-    "OSMates’ logs" : {
 
     },
     "On This Mac" : {
@@ -690,16 +577,10 @@
     "Paired with “%@”. Its machines show under Remote Macs." : {
 
     },
-    "Panic and memory reports" : {
-
-    },
     "Pause" : {
 
     },
     "Preparing" : {
-
-    },
-    "Privacy" : {
 
     },
     "Read Only" : {
@@ -712,9 +593,6 @@
 
     },
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
-
-    },
-    "Remote" : {
 
     },
     "Removed: %@" : {
@@ -738,19 +616,6 @@
     "Save" : {
 
     },
-    "Saved %@, %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Saved %1$@, %2$@"
-          }
-        }
-      }
-    },
-    "Save…" : {
-
-    },
     "Select a component to see its license and notices." : {
 
     },
@@ -770,12 +635,6 @@
 
     },
     "Shut Down" : {
-
-    },
-    "Shut down" : {
-
-    },
-    "Shutting down…" : {
 
     },
     "Source" : {
@@ -799,12 +658,6 @@
     "Suspend" : {
 
     },
-    "Suspended" : {
-
-    },
-    "Suspending…" : {
-
-    },
     "Take Control" : {
 
     },
@@ -814,9 +667,6 @@
     "The Mac couldn't be unpaired." : {
 
     },
-    "The Update Is Not Finished" : {
-
-    },
     "The agent on %@ could not be changed" : {
 
     },
@@ -824,9 +674,6 @@
 
     },
     "The background service does not answer yet." : {
-
-    },
-    "The browser couldn't sign in: %@" : {
 
     },
     "The client it is for" : {
@@ -859,19 +706,7 @@
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
 
     },
-    "The keychain refused the connection: %@" : {
-
-    },
     "The keychain was told not to give this Mac's key to OSMates. Choose Allow… to be asked again, or make a new key, which every paired Mac pairs with again." : {
-
-    },
-    "The last %lld days" : {
-
-    },
-    "The last %lld hours" : {
-
-    },
-    "The last hour" : {
 
     },
     "The login keychain doesn't read this Mac's key. A new key works once every paired Mac pairs again." : {
@@ -881,9 +716,6 @@
 
     },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
-
-    },
-    "The sign-in took too long. Try again." : {
 
     },
     "The token couldn't be made." : {
@@ -902,9 +734,6 @@
 
     },
     "Then start a new %@ session." : {
-
-    },
-    "This Discord account isn't a beta tester, or hasn't accepted the server's rules yet." : {
 
     },
     "This Mac connects to it at %@" : {
@@ -929,9 +758,6 @@
 
     },
     "Tokens" : {
-
-    },
-    "Too many tries. Wait a minute, then try again." : {
 
     },
     "Tools" : {
@@ -964,9 +790,6 @@
     "Unpair…" : {
 
     },
-    "Updates" : {
-
-    },
     "Used in" : {
 
     },
@@ -977,9 +800,6 @@
 
     },
     "Verifying the image" : {
-
-    },
-    "Wait" : {
 
     },
     "Waiting for a macOS machine to stop" : {
@@ -997,12 +817,6 @@
     "Welcome to OSMates" : {
 
     },
-    "What goes in" : {
-
-    },
-    "What happens" : {
-
-    },
     "When it starts: %@" : {
       "extractionState" : "manual"
     },
@@ -1010,15 +824,6 @@
 
     },
     "Windows Answer Disc" : {
-
-    },
-    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
-
-    },
-    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
-
-    },
-    "Your beta access ended." : {
 
     },
     "expires %@" : {
@@ -1040,12 +845,6 @@
       "extractionState" : "manual"
     },
     "osmates-remoted isn't running yet." : {
-
-    },
-    "osmates.com can't reach Discord right now. Try again later." : {
-
-    },
-    "osmates.com's answer doesn't match this sign-in. Try again." : {
 
     },
     "studio.local, 100.64.0.2 or [fd7a::2]:7331" : {
