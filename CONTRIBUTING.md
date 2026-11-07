@@ -92,7 +92,8 @@ machine network's `.1`, its LAN address and the wildcard at 11 ports from a rand
 Linux guest sends raw frames to them as root; the Windows step connects with `TcpClient`. Only the test process judges
 what arrived
 ([ADR-0153](docs/adr/0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)). `forwardsThroughMCP`
-answers OSMates' question in the sheet when the terminal is trusted for Accessibility; otherwise it records a known
+opens the question's link, as the notification's click does, and answers it in the Agent Question window when the
+terminal is trusted for Accessibility; otherwise it records a known
 issue, the person's check, and adds the forwards from the command line. `OSMATES_MACOS_MACHINE=<machine>` adds
 `IntegrationTests.MacOSForwards`, which forwards ports 12222 and 15310/udp to a macOS machine with Remote Login, and
 stops the machine again when it started it ([ADR-0084](docs/adr/0084-port-forwards-through-the-guest-agent.md)).
@@ -519,9 +520,10 @@ library's tests, for `src/lib.rs`, read the fuzz corpus from the checkout and ru
 
 Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
 --for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also
-answers OSMates' questions in the app's sheet and presses the lease's controls through Accessibility; allow the
-terminal that runs `make integration` in Privacy & Security > Device Control and Data Access, or those tests are off
-and the sheet is checked by hand ([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
+opens each question's link, as the notification's click does, answers it in the Agent Question window and presses the
+lease's controls through Accessibility; allow the terminal that runs `make integration` in Privacy & Security > Device
+Control and Data Access, or those tests are off and the window is checked by hand
+([ADR-0077](docs/adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
 moves the real pointer and clicks a machine's window through the window server, on whatever is in front there: run it
 only at an otherwise idle Mac. `make contract` allows each client by its program the same way.
 `IntegrationTests.Audit` reads OSMates' audit trail and checks copies of its files in a temporary folder; it never

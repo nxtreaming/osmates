@@ -3,8 +3,9 @@ import OSMatesApplication
 import OSMatesDomain
 import XCTest
 
-// Permissions: allowed ahead, edited and revoked with one editor and one request, what a creator may do shown, and a
-// question answered from its row (ADR-0107 points 3 to 5).
+// Permissions: allowed ahead, edited and revoked with one editor that sends what changed, the agent's actions from any
+// row, a creator row's link to its source, the Machine picker and the read-only Access Limit (ADR-0107 points 3 to 5,
+// ADR-0155 point 11).
 final class AgentPermissionsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -14,6 +15,7 @@ final class AgentPermissionsUITests: UITestCase {
     }
 
     override func tearDown() async throws {
+        _ = try? UITestSupport.osmates("agents", "profile", UITestSupport.runner, "full")
         _ = try? UITestSupport.osmates("agents", "revoke", UITestSupport.runner)
         for name in made.reversed() {
             UITestSupport.remove(name)
@@ -29,15 +31,6 @@ final class AgentPermissionsUITests: UITestCase {
         return name
     }
 
-    // The runner's grants, as `osmates agents list --json` gives them.
-    private func grants(on machine: String) throws -> [PermissionGrant] {
-        let permissions = try JSONDecoder.iso8601.decode(
-            AgentPermissions.self, from: Data(UITestSupport.osmates("agents", "list", "--json").utf8))
-        let id = permissions.machineNames.first { $0.value == machine }?.key
-        let runner = permissions.clients.filter { $0.client.executable == UITestSupport.runner }.map(\.client.key)
-        return permissions.grants.filter { runner.contains($0.clientKey) && $0.target == id.map { .machine($0) } }
-    }
-
     // The grant editor, not the Open panel's window or another sheet.
     @MainActor
     private func editor() -> XCUIElement {
@@ -47,26 +40,41 @@ final class AgentPermissionsUITests: UITestCase {
     }
 
     @MainActor
+    private func row(in window: XCUIElement) -> XCUIElement {
+        let row = window.descendants(matching: .any)["agents.permissions.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        return row
+    }
+
+    // Choose Program… is cut (A8): the runner is an agent OSMates saw, which the Agent pop-up lists.
+    @MainActor
     func testAllowsAheadEditsAndRevokes() throws {
         let name = try machine()
+        let other = try machine()
+        try UITestSupport.osmates(
+            "agents", "allow", UITestSupport.runner, "--vm", other, "--scope", "observe", "--for", "24h")
+        let runner = try XCTUnwrap(UITestSupport.runnerClient())
         let window = UITestSupport.openAgents(app, section: "permissions")
         window.buttons["agents.permissions.allow"].click()
         var sheet = editor()
-        sheet.buttons["grant.chooseProgram"].click()
-        // The editor runs the Open panel as its own window, not as a second sheet.
-        try UITestSupport.choose(URL(filePath: UITestSupport.runner), in: app)
-        let target = sheet.popUpButtons["grant.target"]
-        XCTAssertTrue(target.waitForExistence(timeout: 5))
-        target.click()
-        target.menuItems[name].click()
+        XCTAssertFalse(sheet.buttons["grant.chooseProgram"].exists, "Choose Program… is cut")
+        UITestSupport.choose(containing: runner.name, in: sheet.popUpButtons["grant.client"])
+        UITestSupport.choose(containing: name, in: sheet.popUpButtons["grant.target"])
         sheet.checkBoxes["scope.observe"].click()
         try UITestSupport.audit(app)
+        // Return never grants (probe P5).
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(sheet.exists)
+        XCTAssertTrue(try UITestSupport.runnerGrants(on: name).isEmpty)
         sheet.buttons["grant.save"].click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.grants(on: name))?.isEmpty == false })
-        XCTAssertEqual(try grants(on: name).map(\.scopes), [[.observe]])
-        XCTAssertEqual(try grants(on: name).first?.duration, .day, "the runner is signed ad hoc")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? UITestSupport.runnerGrants(on: name))?.isEmpty == false })
+        XCTAssertEqual(try UITestSupport.runnerGrants(on: name).map(\.scopes), [[.observe]])
+        XCTAssertEqual(try UITestSupport.runnerGrants(on: name).first?.duration, .day, "the runner is signed ad hoc")
 
-        let row = window.descendants(matching: .any)["agents.permissions.row"].firstMatch
+        let row = window.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "agents.permissions.row", name)
+        ).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.click()
         window.buttons["agents.permissions.edit"].click()
@@ -75,7 +83,10 @@ final class AgentPermissionsUITests: UITestCase {
         sheet.checkBoxes["scope.input"].click()
         sheet.buttons["grant.save"].click()
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { (try? self.grants(on: name))?.map(\.scopes) == [[.input]] })
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? UITestSupport.runnerGrants(on: name))?.map(\.scopes) == [[.input]]
+            })
+        XCTAssertEqual(try UITestSupport.runnerGrants(on: other).map(\.scopes), [[.observe]], "the other stays")
 
         row.click()
         window.buttons["agents.permissions.edit"].click()
@@ -83,12 +94,27 @@ final class AgentPermissionsUITests: UITestCase {
         sheet.checkBoxes["scope.input"].click()
         XCTAssertEqual(sheet.buttons["grant.save"].label, "Revoke")
         sheet.buttons["grant.save"].click()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.grants(on: name))?.isEmpty == true })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? UITestSupport.runnerGrants(on: name))?.isEmpty == true })
     }
 
-    // A clone the runner's client made through MCP shows what that gives it, without Edit or Revoke.
+    // A grant made on the command line shows while Permissions is open, without a click.
     @MainActor
-    func testShowsWhatACreatorMay() throws {
+    func testAGrantFromTheCommandLineShowsWhilePermissionsIsOpen() throws {
+        let name = try machine()
+        let window = UITestSupport.openAgents(app, section: "permissions")
+        try UITestSupport.osmates(
+            "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
+        let row = window.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "agents.permissions.row", name)
+        ).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+    }
+
+    // A clone the runner's client made through MCP shows what that gives it, without Edit or Revoke; its link selects
+    // the row it comes from, also once no grant is left there, and its menu has the agent's actions.
+    @MainActor
+    func testShowsWhatACreatorMayAndWhereItComesFrom() throws {
         let name = try machine()
         let clone = UITestSupport.uniqueName()
         made.append(clone)
@@ -102,22 +128,72 @@ final class AgentPermissionsUITests: UITestCase {
         creator.click()
         XCTAssertFalse(window.buttons["agents.permissions.edit"].isEnabled)
         XCTAssertFalse(window.buttons["agents.permissions.revoke"].isEnabled)
+        XCTAssertTrue(window.menuButtons["agents.permissions.agent"].isEnabled, "the agent's actions stay reachable")
         try UITestSupport.audit(app)
+
+        creator.buttons["agents.permissions.source"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.buttons["agents.permissions.edit"].isEnabled })
+
+        creator.rightClick()
+        XCTAssertTrue(window.menuItems["agents.permissions.revokeEverything"].waitForExistence(timeout: 5))
+        window.menuItems["agents.permissions.revokeEverything"].click()
+        let revoke = app.buttons["Revoke Everything"].firstMatch
+        XCTAssertTrue(revoke.waitForExistence(timeout: 5))
+        revoke.click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? UITestSupport.runnerGrants(on: name))?.isEmpty == true })
+
+        // With no grant left on the source, its row says so, the link still selects it, and it offers Allow….
+        let source = window.descendants(matching: .any)["agents.permissions.unallowed"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        creator.click()
+        creator.buttons["agents.permissions.source"].click()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { window.buttons["agents.permissions.edit"].isEnabled })
+        XCTAssertFalse(window.buttons["agents.permissions.revoke"].isEnabled, "nothing there to revoke")
+        try UITestSupport.audit(app)
+        source.buttons["agents.permissions.allowSource"].click()
+        let sheet = editor()
+        XCTAssertEqual(sheet.buttons["grant.save"].label, "Allow")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 
+    // The toolbar's Machine picker keeps one machine's rows; another machine's row goes.
     @MainActor
-    func testAnswerBringsTheQuestionsSheet() throws {
+    func testTheMachinePickerKeepsOneMachine() throws {
         let name = try machine()
         let other = try machine()
-        let session = try UITestSupport.mcpSession(on: name)
-        defer { session.end() }
-        _ = try session.start("vm_info", ["vm": other])
+        for machine in [name, other] {
+            try UITestSupport.osmates(
+                "agents", "allow", UITestSupport.runner, "--vm", machine, "--scope", "observe", "--for", "24h")
+        }
         let window = UITestSupport.openAgents(app, section: "permissions")
-        let answer = window.buttons["agents.permissions.answer"].firstMatch
-        XCTAssertTrue(answer.waitForExistence(timeout: 20))
-        answer.click()
-        XCTAssertTrue(app.descendants(matching: .any)["approval.sheet"].waitForExistence(timeout: 10))
-        app.buttons["approval.deny"].click()
+        let rows = { (machine: String) in
+            window.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "agents.permissions.row", "“\(machine)”"))
+        }
+        XCTAssertTrue(rows(name).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(rows(other).firstMatch.waitForExistence(timeout: 10))
+        UITestSupport.choose(containing: name, in: window.popUpButtons["library.machineFilter"])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { rows(other).count == 0 }, "the other machine's row goes")
+        XCTAssertTrue(rows(name).firstMatch.exists, "the chosen machine's row stays")
+    }
+
+    // The Access Limit the command line set shows read only in the inspector and on the agent's rows (A9).
+    @MainActor
+    func testTheInspectorShowsTheAccessLimit() throws {
+        let name = try machine()
+        try UITestSupport.osmates(
+            "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
+        try UITestSupport.osmates("agents", "profile", UITestSupport.runner, "operator")
+        let window = UITestSupport.openAgents(app, section: "permissions")
+        let row = row(in: window)
+        XCTAssertTrue(row.label.contains("Limited by Operator"), row.label)
+        row.click()
+        let limit = window.descendants(matching: .any)["agents.permissions.limit"].firstMatch
+        XCTAssertTrue(limit.waitForExistence(timeout: 10), "the inspector shows (⌃⌘I)")
+        XCTAssertTrue(UITestSupport.text(of: limit).contains("Operator"))
+        XCTAssertFalse(window.popUpButtons["agents.permissions.profile"].exists, "no editor (A9)")
     }
 }
 

@@ -30,13 +30,13 @@ final class MCPSession {
     private var nextID = 1
 
     // Every scope unless the test leaves some out, as one without `exec_admin` meets a question at its first program
-    // run as root (ADR-0111).
-    init(cli: URL, allowedOn machine: String, scopes: [AgentScope] = AgentScope.allCases) throws {
+    // run as root (ADR-0111). With `mac`, the session is on that paired Mac, which asks there (ADR-0151).
+    init(cli: URL, allowedOn machine: String, scopes: [AgentScope] = AgentScope.allCases, mac: String? = nil) throws {
         try UITestSupport.osmates(
             "agents", "allow", Bundle.main.executablePath ?? CommandLine.arguments[0], "--vm", machine, "--scope",
             scopes.map(\.rawValue).joined(separator: ","), "--for", "24h")
         process.executableURL = cli
-        process.arguments = ["mcp"]
+        process.arguments = ["mcp"] + (mac.map { ["--mac", $0] } ?? [])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -124,7 +124,9 @@ final class MCPSession {
 }
 
 extension UITestSupport {
-    static func mcpSession(on machine: String, scopes: [AgentScope] = AgentScope.allCases) throws -> MCPSession {
-        try MCPSession(cli: cli, allowedOn: machine, scopes: scopes)
+    static func mcpSession(
+        on machine: String, scopes: [AgentScope] = AgentScope.allCases, mac: String? = nil
+    ) throws -> MCPSession {
+        try MCPSession(cli: cli, allowedOn: machine, scopes: scopes, mac: mac)
     }
 }

@@ -245,8 +245,8 @@ extension IntegrationTests {
             #expect(try environment.info(of: clone).configuration?.forwards == nil)
         }
 
-        // ADR-0077: an agent needs scope network; the person answers each addition in OSMates' sheet, which the test
-        // presses through Accessibility when it may.
+        // ADR-0077: an agent needs scope network; the person answers each addition in the Agent Question window, which
+        // the test opens by the question's link and presses through Accessibility when it may.
         @Test(.timeLimit(.minutes(15))) func forwardsThroughMCP() async throws {
             let environment = try #require(environment)
             let name = try machine("dv01-mcp", in: environment)
@@ -267,8 +267,9 @@ extension IntegrationTests {
                 text(try session.call("vm_forward", ["vm": name, "add": ["18004:8000", "15301:5300/udp"]]))
             }
             if Accessibility.isTrusted {
+                try #require(try await environment.openQuestion() != nil)
                 let allow = try #require(
-                    try await Accessibility.waitForElement("approval.allow", in: "com.osmates.OSMates"))
+                    try await Accessibility.waitForElement("question.allow", in: "com.osmates.OSMates"))
                 #expect(Accessibility.press(allow))
             }
             let answered = try await call.value

@@ -28,8 +28,8 @@ extension IntegrationTests {
             _ = try? environment.run(environment.cli, "agents", "revoke", IntegrationEnvironment.runner)
         }
 
-        // The question's sheet names the runner by its signature; For 24 Hours and Allow, then after a revocation
-        // Don't Allow, and no second sheet at once.
+        // The Agent Question window, opened by the question's link as the notification's click opens it, names the
+        // runner by its signature; For 24 Hours and Allow, then after a revocation Don't Allow, and the window goes.
         @Test(.enabled(if: Accessibility.isTrusted), .timeLimit(.minutes(10)))
         func aNewClientIsAskedOnTheMac() async throws {
             let environment = try #require(environment)
@@ -44,23 +44,27 @@ extension IntegrationTests {
 
             let asked = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(text(asked).contains("asking the person on the Mac"), "\(text(asked))")
-            let title = try #require(try await Accessibility.waitForElement("approval.title", in: Self.app))
+            try #require(try await environment.openQuestion() != nil)
+            let title = try #require(try await Accessibility.waitForElement("question.title", in: Self.app))
             let words = try #require(Accessibility.value(of: title))
             #expect(words.contains(runner.name), "\(words)")
-            let duration = try #require(try await Accessibility.waitForElement("approval.duration", in: Self.app))
+            let duration = try #require(try await Accessibility.waitForElement("question.duration", in: Self.app))
             #expect(try await Accessibility.choose("For 24 Hours", in: duration))
-            let allow = try #require(try await Accessibility.waitForElement("approval.allow", in: Self.app))
+            let allow = try #require(try await Accessibility.waitForElement("question.allow", in: Self.app))
             #expect(Accessibility.press(allow))
             let captured = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(captured["isError"] == nil, "\(text(captured))")
 
             revoke(environment)
-            _ = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
-            let deny = try #require(try await Accessibility.waitForElement("approval.deny", in: Self.app))
+            let asking = Task.detached { _ = try session.call("screen_capture", ["vm": name, "max_long_edge": 256]) }
+            try #require(try await environment.openQuestion() != nil)
+            let deny = try #require(try await Accessibility.waitForElement("question.deny", in: Self.app))
             #expect(Accessibility.press(deny))
+            try await asking.value
             let refused = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(text(refused).contains("did not allow"), "\(text(refused))")
-            #expect(try await Accessibility.waitForElement("approval.sheet", in: Self.app, timeout: .seconds(3)) == nil)
+            #expect(
+                try await Accessibility.waitForElement("question.window", in: Self.app, timeout: .seconds(3)) == nil)
         }
 
         @Test(.enabled(if: Accessibility.isTrusted), .timeLimit(.minutes(10)))
@@ -84,18 +88,20 @@ extension IntegrationTests {
                     ])["isError"] == nil
             }
 
-            // This Copy Only is the sheet's first choice.
+            // This Copy Only is the window's first choice.
             let first = Task { try pull("one.txt") }
-            let thisOnce = try #require(try await Accessibility.waitForElement("approval.allow", in: Self.app))
+            try #require(try await environment.openQuestion() != nil)
+            let thisOnce = try #require(try await Accessibility.waitForElement("question.allow", in: Self.app))
             #expect(Accessibility.press(thisOnce))
             #expect(try await first.value)
 
             let second = Task { try pull("two.txt") }
-            let deny = try #require(try await Accessibility.waitForElement("approval.deny", in: Self.app))
+            try #require(try await environment.openQuestion() != nil)
+            let deny = try #require(try await Accessibility.waitForElement("question.deny", in: Self.app))
             #expect(Accessibility.press(deny))
             #expect(try await second.value == false, "each copy asks")
 
-            // The sheet's folder choice gives the same grant as the command line.
+            // The window's folder choice gives the same grant as the command line.
             try environment.allowAgents(on: name, scopes: [.hostTransfer], folders: [folder])
             #expect(try pull("three.txt"))
             let outside = environment.workDirectory.appending(path: "safety-outside.txt")
