@@ -37,6 +37,19 @@
         }
       }
     },
+    "%@ asks for permission on “%@”…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ asks for permission on “%2$@”…"
+          }
+        }
+      }
+    },
+    "%@ asks for permission…" : {
+
+    },
     "%@ by %@" : {
       "localizations" : {
         "en" : {
@@ -258,6 +271,9 @@
     "%@’s copy of OSMates’ tools, which it makes again." : {
 
     },
+    "%@’s current build" : {
+
+    },
     "%@’s session began at %@." : {
       "localizations" : {
         "en" : {
@@ -342,6 +358,9 @@
           }
         }
       }
+    },
+    "%lld questions are waiting…" : {
+
     },
     "%lld snapshots" : {
 
@@ -825,6 +844,18 @@
         }
       }
     },
+    "Built into OSMates" : {
+
+    },
+    "Built into the guest agent for Linux" : {
+
+    },
+    "Built into the guest agent for Windows" : {
+
+    },
+    "Built into the guest agent for macOS" : {
+
+    },
     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent." : {
 
     },
@@ -1225,6 +1256,9 @@
     "Copying to the machine %@" : {
 
     },
+    "Copyright" : {
+
+    },
     "Crash and resource reports" : {
 
     },
@@ -1395,6 +1429,12 @@
     "Downloaded" : {
 
     },
+    "Downloaded on First Use" : {
+
+    },
+    "Downloaded when a machine first needs it" : {
+
+    },
     "Downloading" : {
 
     },
@@ -1513,6 +1553,9 @@
 
     },
     "Finish Updating OSMates" : {
+
+    },
+    "Finish Updating OSMates…" : {
 
     },
     "Finishing" : {
@@ -1678,6 +1721,9 @@
     "Guest Agent Not Installed" : {
 
     },
+    "Guest Agents" : {
+
+    },
     "Guest CPU" : {
 
     },
@@ -1754,10 +1800,16 @@
     "Import a machine" : {
 
     },
+    "In the notice" : {
+
+    },
     "Include Memory" : {
 
     },
     "Include beta versions" : {
+
+    },
+    "Included in OSMates" : {
 
     },
     "Insert Disc…" : {
@@ -2118,6 +2170,9 @@
     "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file." : {
 
     },
+    "License" : {
+
+    },
     "Limited by %@" : {
 
     },
@@ -2176,6 +2231,9 @@
     "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open." : {
 
     },
+    "Loaded by OSMates as a framework" : {
+
+    },
     "Loading Machines" : {
 
     },
@@ -2183,6 +2241,9 @@
 
     },
     "Loading Settings" : {
+
+    },
+    "Loading the Notice" : {
 
     },
     "Logs from" : {
@@ -2383,6 +2444,9 @@
     "New Token…" : {
 
     },
+    "No Acknowledgments" : {
+
+    },
     "No Activity" : {
 
     },
@@ -2393,6 +2457,9 @@
 
     },
     "No Agent Selected" : {
+
+    },
+    "No Component Selected" : {
 
     },
     "No Display" : {
@@ -2410,7 +2477,13 @@
     "No Machines" : {
 
     },
+    "No Machines Running" : {
+
+    },
     "No Network" : {
+
+    },
+    "No Notice" : {
 
     },
     "No Output" : {
@@ -2555,6 +2628,9 @@
     "Nothing, to the machine, %@" : {
 
     },
+    "Notice" : {
+
+    },
     "Notifications" : {
 
     },
@@ -2616,6 +2692,9 @@
 
     },
     "OSMates cannot read where the connection goes" : {
+
+    },
+    "OSMates can’t reach its background service" : {
 
     },
     "OSMates can’t read the recordings of “%@”: %@" : {
@@ -2759,6 +2838,9 @@
 
     },
     "On the Mac you pick, Pair a Mac… must be open in Settings > Remote. Type its name or address when it isn’t listed, such as one your VPN gives it." : {
+
+    },
+    "On the answer disc of new Windows machines" : {
 
     },
     "On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac." : {
@@ -3512,6 +3594,9 @@
     "Search Activity" : {
 
     },
+    "Search Components" : {
+
+    },
     "Search Machines" : {
 
     },
@@ -3522,6 +3607,9 @@
 
     },
     "See its screen, state and logs" : {
+
+    },
+    "Select a component to see its license and notices." : {
 
     },
     "Send Keys" : {
@@ -3594,6 +3682,9 @@
 
     },
     "Show Images" : {
+
+    },
+    "Show Library" : {
 
     },
     "Show New Machines Permissions" : {
@@ -3753,6 +3844,9 @@
 
     },
     "Sound" : {
+
+    },
+    "Source" : {
 
     },
     "Span" : {
@@ -4682,6 +4776,9 @@
     "Use “%@” again" : {
 
     },
+    "Used In" : {
+
+    },
     "User" : {
 
     },
@@ -4757,6 +4854,9 @@
     "Waiting for the agent in the machine" : {
 
     },
+    "Waiting for the background service…" : {
+
+    },
     "Waiting for this Mac’s key" : {
 
     },
@@ -4764,6 +4864,9 @@
 
     },
     "Waiting to Start" : {
+
+    },
+    "Website" : {
 
     },
     "Welcome to OSMates" : {
@@ -4853,6 +4956,9 @@
 
     },
     "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft’s setup key." : {
+
+    },
+    "Windows Answer Disc" : {
 
     },
     "Windows Drivers" : {
