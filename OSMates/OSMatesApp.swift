@@ -116,7 +116,8 @@ struct OSMatesApp: App {
                     canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
         _permissions = State(initialValue: PermissionsModel(access: service))
         let activity = ActivityModel(
-            audit: Self.activityTrail(service: service), machines: service, recordings: service)
+            audit: Self.activityTrail(service: service), machines: service, recordings: service,
+            words: ActivityWords.rowWords)
         #if DEBUG
             TestActivityJournal.shared?.watchChanges(of: activity)
         #endif

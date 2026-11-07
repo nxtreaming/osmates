@@ -24,15 +24,29 @@ public final class RecordingsModel {
         public var error: any Error
     }
 
+    // A recording pushed on the list, at a step when one was asked for.
+    public struct Opened: Hashable, Sendable {
+        public var id: RecordingID
+        public var step: Int?
+
+        public init(id: RecordingID, step: Int? = nil) {
+            self.id = id
+            self.step = step
+        }
+    }
+
     public private(set) var recordings: [RecordingSummary] = []
     public private(set) var isLoaded = false
     public private(set) var problem: (any Error)?
     public var machine: VirtualMachineID?
     public var search = ""
-    // The recording open in the section, which Back closes.
-    public var opened: RecordingID?
+    public var sortOrder = [KeyPathComparator(\RecordingSummary.opened, order: .reverse)]
+    // What the stack shows above the list; empty shows the list.
+    public var path: [Opened] = []
     public var exported: Exported?
     public var failure: Failure?
+    // The name of a machine asked for that has no recording yet, which the picker shows.
+    @ObservationIgnored private var askedName: (id: VirtualMachineID, name: String)?
     @ObservationIgnored private let service: any RecordingService
     @ObservationIgnored private let audit: any AuditService
     @ObservationIgnored private let write: @Sendable (RecordingExport, URL) async throws -> [String]
@@ -57,25 +71,39 @@ public final class RecordingsModel {
         }
     }
 
-    public var visible: [RecordingSummary] {
-        let words = search.lowercased().split(whereSeparator: \.isWhitespace)
-        return recordings.filter { summary in
-            guard machine.map({ $0 == summary.machine }) ?? true else { return false }
-            let text = [summary.name, summary.client ?? "", summary.session ?? "", summary.id.description]
-                .joined(separator: " ").lowercased()
-            return words.allSatisfy { text.contains($0) }
+    // Navigating here for a machine shows the list again, filtered to it, without an older search; a recording opens
+    // alone on the stack, at its step (design 4.7, 4.8).
+    public func take(_ request: LibraryNavigation.Request, machineName: String? = nil) {
+        switch request {
+        case .machine(let id):
+            path = []
+            machine = id
+            search = ""
+            askedName = id.flatMap { id in machineName.map { (id, $0) } }
+        case .recording(let id, let step):
+            path = [Opened(id: id, step: step)]
         }
     }
 
-    // The machines with a recording, for the Machine filter.
+    public var visible: [RecordingSummary] {
+        let query = SearchQuery(search)
+        return recordings.filter { summary in
+            guard machine.map({ $0 == summary.machine }) ?? true else { return false }
+            return query.matches([summary.name, summary.client, summary.session, summary.id.description])
+        }
+        .sorted(using: sortOrder)
+    }
+
+    // The machines with a recording in natural order, and one asked for that has none, for the Machine filter.
     public var machines: [(id: VirtualMachineID, name: String)] {
         var seen: [VirtualMachineID: String] = [:]
-        var order: [VirtualMachineID] = []
         for summary in recordings where seen[summary.machine] == nil {
             seen[summary.machine] = summary.name
-            order.append(summary.machine)
         }
-        return order.map { ($0, seen[$0] ?? "") }
+        if let machine, seen[machine] == nil {
+            seen[machine] = askedName.flatMap { $0.id == machine ? $0.name : nil } ?? machine.description
+        }
+        return MachineOrder.sorted(seen.map { (id: $0.key, name: $0.value) }, name: \.name, id: \.id)
     }
 
     public func recording(_ id: RecordingID) -> RecordingSummary? {
@@ -94,4 +122,14 @@ public final class RecordingsModel {
             failure = Failure(recording: id, error: error)
         }
     }
+}
+
+// The list's columns sort by these.
+extension RecordingSummary {
+    public var agent: String { client ?? "" }
+
+    // An open recording is the longest.
+    public var length: TimeInterval { (closed ?? .distantFuture).timeIntervalSince(opened) }
+
+    public var steps: Int { calls ?? -1 }
 }

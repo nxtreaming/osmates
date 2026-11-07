@@ -42,6 +42,13 @@ public enum LibraryWords {
         }
     }
 
+    public static func engine(_ engine: VirtualMachineEngineKind) -> String {
+        switch engine {
+        case .virtualization: String(localized: "Virtualization.framework", bundle: .module)
+        case .hypervisor: String(localized: "OSMates’ own engine", bundle: .module)
+        }
+    }
+
     // No vendor's logo: a symbol for the kind of system, and a window for a machine with a display.
     public static func symbolName(of entry: LibraryEntry) -> String {
         switch entry.system {

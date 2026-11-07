@@ -34,6 +34,8 @@ public struct MachineFilter: Hashable, Sendable {
     public enum Choice: Hashable, Sendable, Identifiable {
         case all
         case machine(Machine)
+        // A machine the trail names but never identified, as a request for one that did not exist.
+        case named(String)
 
         public var id: VirtualMachineID? {
             if case .machine(let machine) = self { machine.id } else { nil }

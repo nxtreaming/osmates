@@ -28,10 +28,16 @@ public struct MachineFilterPicker: View {
                     }
                 }
             }
-            // A machine the trail no longer lists stays chosen until the person changes it.
-            if case .machine(let chosen) = selection, !filter.choices.contains(selection) {
+            // A machine the trail no longer lists, or knows only by a name, stays chosen until the person changes it.
+            switch selection {
+            case .machine(let chosen) where !filter.choices.contains(selection):
                 Text(verbatim: chosen.name)
                     .tag(selection)
+            case .named(let name):
+                Text(verbatim: name)
+                    .tag(selection)
+            case .all, .machine:
+                EmptyView()
             }
         }
         .help(MachineFilterWords.help)

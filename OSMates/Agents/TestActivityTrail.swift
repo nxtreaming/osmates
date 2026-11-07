@@ -10,11 +10,23 @@
     import Synchronization
 
     // `rows` calls, the oldest vm_needle, then `tail` calls a second named "tail-<n>", n counting on from `rows`.
+    // With `deleted`, a throwaway clone of that name made, used and deleted two days before comes first.
     final class TestActivityTrail: AuditService {
         static let folderKey = "TestActivityTrail"
         static let rowsKey = "TestActivityRows"
         static let tailKey = "TestActivityTail"
+        static let deletedKey = "TestActivityDeleted"
         nonisolated static let machines = ["fixture-a", "fixture-b", "fixture-c"]
+
+        // The trail's time while it writes what happened before; unset, now.
+        nonisolated private final class Past: Sendable {
+            private let set = Mutex<Date?>(nil)
+
+            var date: Date? {
+                get { set.withLock { $0 } }
+                set { set.withLock { $0 = newValue } }
+            }
+        }
 
         private final class Heads: AuditHeads {
             private let heads = Mutex<[AuditHead]>([])
@@ -37,21 +49,26 @@
             TestActivityJournal.shared?.watchMainThread()
             return TestActivityTrail(
                 folder: URL(filePath: path, directoryHint: .isDirectory), rows: defaults.integer(forKey: rowsKey),
-                tail: defaults.integer(forKey: tailKey))
+                tail: defaults.integer(forKey: tailKey), deleted: defaults.string(forKey: deletedKey))
         }
 
-        private init(folder: URL, rows: Int, tail: Int) {
+        private init(folder: URL, rows: Int, tail: Int, deleted: String?) {
             let store = FileAuditStore(folder: folder)
             let heads = Heads()
+            let past = Past()
             let trail = AuditTrail(
                 store: store, heads: heads,
                 identity: AuditTrail.Identity(
-                    build: "test", version: "test", processIdentifier: getpid(), account: NSUserName()))
+                    build: "test", version: "test", processIdentifier: getpid(), account: NSUserName()),
+                now: { past.date ?? .now })
             reader = AuditReader(store: store, heads: heads, snapshot: { await trail.snapshot() })
             let isEmpty = (try? store.fileNames().isEmpty) ?? true
             let ids = Self.machines.map { _ in VirtualMachineID() }
             ready = Task {
                 await trail.open()
+                if isEmpty, let deleted {
+                    await Self.clone(deleted, made: .now.addingTimeInterval(-2 * 24 * 60 * 60), past: past, in: trail)
+                }
                 if isEmpty {
                     for index in 0..<rows {
                         await Self.call(
@@ -71,6 +88,41 @@
                         index += 1
                     }
                 }
+            }
+        }
+
+        // Made by an agent, which ran a program in it, then deleted, each a minute apart.
+        @concurrent
+        private nonisolated static func clone(
+            _ name: String, made: Date, past: Past, in trail: AuditTrail
+        ) async {
+            let configuration = MachineConfiguration(
+                name: name, cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30, network: nil,
+                account: GuestAccount(user: "alex"), isEphemeral: true)
+            let machine = AuditMachine(id: configuration.id, name: name)
+            trail.note(
+                .event(
+                    VirtualMachineEvent(sequence: 1, machine: configuration.id, name: name, date: made, kind: .created),
+                    configuration))
+            await written(1, in: trail)
+            past.date = made.addingTimeInterval(60)
+            let ticket = try? await trail.begin(
+                AuditCall(op: "exec", machine: machine), by: actors[0], tool: AuditToolCall(name: "vm_exec", call: "0"))
+            await trail.end(ticket, .ok, detail: [:])
+            trail.note(
+                .event(
+                    VirtualMachineEvent(
+                        sequence: 2, machine: configuration.id, name: name, date: made.addingTimeInterval(120),
+                        kind: .deleted), nil))
+            await written(4, in: trail)
+            past.date = nil
+        }
+
+        // Until `records` more than the file's first are written: a note is written on a task of its own.
+        private nonisolated static func written(_ records: UInt64, in trail: AuditTrail) async {
+            for _ in 0..<500 {
+                if (await trail.snapshot().head?.seq ?? 0) > records { return }
+                try? await Task.sleep(for: .milliseconds(5))
             }
         }
 
@@ -177,15 +229,12 @@
             var rows: Int
             var newest: String
             var isLoading: Bool
-            var verification: Int
         }
 
         // Once the update that showed it is done.
         func shown(_ shown: Shown) {
             DispatchQueue.main.async {
-                self.write(
-                    "shown", Self.now, shown.generation, shown.rows, shown.newest, shown.isLoading ? 1 : 0,
-                    shown.verification)
+                self.write("shown", Self.now, shown.generation, shown.rows, shown.newest, shown.isLoading ? 1 : 0)
             }
         }
 
@@ -238,10 +287,9 @@
             return true
         }
 
-        // ActivityView's changes and its Verify Trail… request, while the journal is on.
+        // ActivityView's changes, while the journal is on.
         struct Probe: ViewModifier {
             let model: ActivityModel
-            let verifyAsked: Bool
 
             @ViewBuilder
             func body(content: Content) -> some View {
@@ -249,12 +297,6 @@
                     content
                         .onChange(of: shown, initial: true) { _, shown in
                             journal.shown(shown)
-                        }
-                        .onChange(of: verifyAsked) { _, asked in
-                            if asked {
-                                let (time, event) = TestActivityJournal.action()
-                                journal.write("action", time, event, model.newestListing)
-                            }
                         }
                 } else {
                     content
@@ -264,16 +306,7 @@
             private var shown: Shown {
                 Shown(
                     generation: model.listing.generation, rows: model.rows.count,
-                    newest: model.rows.first?.tool?.call ?? "-", isLoading: model.isLoading, verification: verification)
-            }
-
-            private var verification: Int {
-                switch model.verification {
-                case nil: 0
-                case .checking: 1
-                case .done: 2
-                case .failed: 3
-                }
+                    newest: model.rows.first?.tool?.call ?? "-", isLoading: model.isLoading)
             }
         }
     }

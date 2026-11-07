@@ -310,41 +310,14 @@ struct ActivityTableTimingTests {
         #expect((delays.max() ?? 0) < Self.shown, "a tail call showed after \(Self.ms(delays.max() ?? 0))")
         tail.cancel()
 
-        // The sheet shows at once, and the main thread stays free until the whole trail is checked.
-        var verifying: Task<Void, Never>?
-        let verifyStart = try await step(
-            "Verify Trail", { verifying = Task { await model.verify() } }, until: { model.verification != nil })
-        var verified: Double?
-        while verified == nil, MainThreadProbe.now < verifyStart + 60 {
-            update()
-            if case .checking? = model.verification {
-                try await Task.sleep(for: .milliseconds(5))
-            } else {
-                verified = MainThreadProbe.now
-            }
-        }
-        if verified == nil {
-            verifying?.cancel()
-        }
-        await verifying?.value
-        switch model.verification {
-        case .done(let result)?:
-            #expect(result.problems.isEmpty, "the trail has problems: \(result.problems)")
-        case .failed(let error)?:
-            Issue.record("Verify Trail failed: \(error)")
-        default:
-            Issue.record("the trail was not verified within 60 s")
-        }
-        let verifyEnd = verified ?? MainThreadProbe.now
-        let verifyHeld = try await measure("verifying", from: verifyStart, to: verifyEnd)
-        report.append("the trail verified after \(Self.ms(verifyEnd - verifyStart)), " + Self.words(verifyHeld))
         try await step(
             "a column sort", { table.tableView.sortDescriptors = [NSSortDescriptor(key: "action", ascending: true)] },
             until: { model.sort == ActivitySort(.action, ascending: true) })
         try await step("newest first again", { model.sort = .newestFirst }, until: { true })
-        let other = try #require(try await model.otherMachines().first { $0.id == ids[1] })
+        await model.readMachines()
+        let other = try #require(model.machines.choices.first { $0.id == ids[1] })
         try await step(
-            "another machine's records", { model.show(machine: other.id, names: Set(other.names)) },
+            "another machine's records", { model.machineChoice = other },
             until: { model.rows.allSatisfy { $0.machine?.id == ids[1] } })
         // The range's load shows the machine's calls of the last hour and no older one.
         let lastHour = Set(
