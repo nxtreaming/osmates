@@ -66,16 +66,6 @@
     "%@ has no entry for OSMates." : {
 
     },
-    "%@ in OSMates %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ in OSMates %2$@"
-          }
-        }
-      }
-    },
     "%@ is for an OSMates that is no longer at %@. Turn this on to use this copy." : {
       "localizations" : {
         "en" : {
@@ -174,16 +164,6 @@
         }
       }
     },
-    "%@: %@ without a desktop, reached from Terminal or by agents. %lld CPUs, %@ memory, %@ disk." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@: %2$@ without a desktop, reached from Terminal or by agents. %3$lld CPUs, %4$@ memory, %5$@ disk."
-          }
-        }
-      }
-    },
     "%@; asks again first" : {
 
     },
@@ -260,12 +240,6 @@
     "Agent" : {
 
     },
-    "Agent activity" : {
-
-    },
-    "Agents" : {
-
-    },
     "Allow" : {
 
     },
@@ -328,9 +302,6 @@
         }
       }
     },
-    "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
-
-    },
     "Allow an Agent" : {
 
     },
@@ -364,12 +335,6 @@
     "Ask" : {
 
     },
-    "Asking osmatesd…" : {
-
-    },
-    "Attach it to an issue on GitHub; check what it holds first." : {
-
-    },
     "Back up machines with Time Machine" : {
 
     },
@@ -377,12 +342,6 @@
 
     },
     "Backups" : {
-
-    },
-    "Beta Updates" : {
-
-    },
-    "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
 
     },
     "Beta updates come to a Mac connected with your Discord account." : {
@@ -424,9 +383,6 @@
     "Cancel Start" : {
 
     },
-    "Cancelling…" : {
-
-    },
     "Change" : {
 
     },
@@ -458,13 +414,7 @@
     "Checking beta updates…" : {
 
     },
-    "Checking the room the machine needs…" : {
-
-    },
     "Choose" : {
-
-    },
-    "Choose Another System…" : {
 
     },
     "Choose Program…" : {
@@ -504,9 +454,6 @@
     "Collect Diagnostics…" : {
 
     },
-    "Collect diagnostics to attach to an issue" : {
-
-    },
     "Command Line" : {
 
     },
@@ -514,9 +461,6 @@
 
     },
     "Connect %@ to OSMates" : {
-
-    },
-    "Connect an Agent" : {
 
     },
     "Connect to Mac" : {
@@ -597,13 +541,7 @@
     "Copyright" : {
 
     },
-    "Crash and resource reports" : {
-
-    },
     "Crash in %@" : {
-
-    },
-    "Create Debian Machine" : {
 
     },
     "Create a machine from this file" : {
@@ -687,22 +625,13 @@
     "Edit…" : {
 
     },
-    "Ended" : {
-
-    },
     "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents' sessions here end now, with their hold on machines." : {
 
     },
     "Expires" : {
 
     },
-    "Failed" : {
-
-    },
     "Find" : {
-
-    },
-    "Finish Update" : {
 
     },
     "Finish Update…" : {
@@ -715,9 +644,6 @@
 
     },
     "Finishing" : {
-
-    },
-    "Finishing the Update" : {
 
     },
     "First Seen" : {
@@ -753,16 +679,7 @@
     "General" : {
 
     },
-    "Goes on after the update" : {
-
-    },
     "Guest Agents" : {
-
-    },
-    "Guest logs" : {
-
-    },
-    "Hide personal details" : {
 
     },
     "If it connects to this Mac, its connections and its agents' sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
@@ -832,21 +749,8 @@
     "It reaches this Mac’s services at every address but loopback." : {
       "extractionState" : "manual"
     },
-    "It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
-
-    },
     "Its clients' sessions end now, with their hold on machines. A client needs a new token to connect again." : {
 
-    },
-    "Its image is about %@ and unpacks to about %@. OSMates downloads it when you create the machine, and starts the machine once it's ready." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Its image is about %1$@ and unpacks to about %2$@. OSMates downloads it when you create the machine, and starts the machine once it's ready."
-          }
-        }
-      }
     },
     "Its key is %@." : {
 
@@ -882,9 +786,6 @@
     "Last sent" : {
 
     },
-    "Later" : {
-
-    },
     "Let your other Macs connect" : {
 
     },
@@ -915,9 +816,6 @@
     "Loaded by OSMates as a framework" : {
 
     },
-    "Logs from" : {
-
-    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
@@ -934,9 +832,6 @@
 
     },
     "Machines" : {
-
-    },
-    "Machines and Jobs" : {
 
     },
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
@@ -966,13 +861,7 @@
     "Name" : {
 
     },
-    "Needs the background service." : {
-
-    },
     "Never" : {
-
-    },
-    "Never in the archive: images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords." : {
 
     },
     "New Device Key" : {
@@ -1029,9 +918,6 @@
     "Not Found" : {
 
     },
-    "Not Now" : {
-
-    },
     "Not identified" : {
 
     },
@@ -1062,16 +948,6 @@
     "OSMates" : {
 
     },
-    "OSMates %@ at %@ runs the service. Open that copy to finish its update." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "OSMates %1$@ at %2$@ runs the service. Open that copy to finish its update."
-          }
-        }
-      }
-    },
     "OSMates %@ at %@ runs the service. Turn this on in that copy." : {
       "localizations" : {
         "en" : {
@@ -1082,26 +958,10 @@
         }
       }
     },
-    "OSMates %@ is installed, and version %@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "OSMates %1$@ is installed, and version %2$@ still runs these machines and jobs. Choose what happens to each; the machines you suspend or shut down come back once the update is finished."
-          }
-        }
-      }
-    },
     "OSMates Help" : {
 
     },
     "OSMates Is Not Running" : {
-
-    },
-    "OSMates Needs Your Approval" : {
-
-    },
-    "OSMates Was Updated" : {
 
     },
     "OSMates can’t reach its background service" : {
@@ -1110,16 +970,7 @@
     "OSMates could not tell which program it is, so it can be allowed for this session only." : {
 
     },
-    "OSMates ends what you chose, then starts its new service and brings the machines back." : {
-
-    },
-    "OSMates goes online for updates and for the systems you install." : {
-
-    },
     "OSMates is open from a disk image or a temporary copy, so it can't link osmates. Move OSMates to the Applications folder and open it from there." : {
-
-    },
-    "OSMates runs from a disk image or a read-only volume, so it does not finish the update. Move OSMates to the Applications folder and open it from there." : {
 
     },
     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
@@ -1129,12 +980,6 @@
 
     },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
-
-    },
-    "OSMates was updated. Choose what happens to what still runs." : {
-
-    },
-    "OSMates’ logs" : {
 
     },
     "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
@@ -1162,9 +1007,6 @@
 
     },
     "Open" : {
-
-    },
-    "Open Login Items Settings" : {
 
     },
     "Open in Terminal" : {
@@ -1195,9 +1037,6 @@
 
     },
     "Paired with “%@”. Its machines show under Remote Macs." : {
-
-    },
-    "Panic and memory reports" : {
 
     },
     "Pause" : {
@@ -1251,16 +1090,7 @@
     "Register" : {
 
     },
-    "Register OSMates' background service, which runs your machines while OSMates is closed." : {
-
-    },
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
-
-    },
-    "Register the background service to create a machine." : {
-
-    },
-    "Relaunch" : {
 
     },
     "Remote" : {
@@ -1314,9 +1144,6 @@
     "Revoke…" : {
 
     },
-    "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
-
-    },
     "Run programs as an account that is not an administrator" : {
 
     },
@@ -1336,19 +1163,6 @@
 
     },
     "Save" : {
-
-    },
-    "Saved %@, %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Saved %1$@, %2$@"
-          }
-        }
-      }
-    },
-    "Save…" : {
 
     },
     "See its screen, state and logs" : {
@@ -1399,12 +1213,6 @@
     "Shut Down" : {
 
     },
-    "Shut down" : {
-
-    },
-    "Shutting down…" : {
-
-    },
     "Signature" : {
 
     },
@@ -1435,9 +1243,6 @@
     "Starting macOS for the first time" : {
 
     },
-    "Starting the background service…" : {
-
-    },
     "Status" : {
 
     },
@@ -1447,28 +1252,16 @@
     "Suspend" : {
 
     },
-    "Suspended" : {
-
-    },
-    "Suspending…" : {
-
-    },
     "Take Control" : {
 
     },
     "Take and revert snapshots" : {
 
     },
-    "Terms of Service" : {
-
-    },
     "That isn't the code. %lld tries left." : {
 
     },
     "The Mac couldn't be unpaired." : {
-
-    },
-    "The Update Is Not Finished" : {
 
     },
     "The agent on %@ could not be changed" : {
@@ -1523,15 +1316,6 @@
 
     },
     "The keychain was told not to give this Mac's key to OSMates. Choose Allow… to be asked again, or make a new key, which every paired Mac pairs with again." : {
-
-    },
-    "The last %lld days" : {
-
-    },
-    "The last %lld hours" : {
-
-    },
-    "The last hour" : {
 
     },
     "The login keychain doesn't read this Mac's key. A new key works once every paired Mac pairs again." : {
@@ -1601,12 +1385,6 @@
 
     },
     "This build doesn't send reports." : {
-
-    },
-    "This build never checks for updates." : {
-
-    },
-    "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
 
     },
     "To this Mac" : {
@@ -1693,16 +1471,10 @@
     "Uses the osmates agent commands." : {
 
     },
-    "Using an AI agent? It connects through the osmates command and asks you on this Mac the first time it uses a machine." : {
-
-    },
     "Verifying the image" : {
 
     },
     "Version" : {
-
-    },
-    "Wait" : {
 
     },
     "Waiting" : {
@@ -1727,15 +1499,6 @@
 
     },
     "Welcome to OSMates" : {
-
-    },
-    "What OSMates Sends" : {
-
-    },
-    "What goes in" : {
-
-    },
-    "What happens" : {
 
     },
     "What it may do here lasts for its session; Save keeps it for the time chosen." : {
@@ -1765,15 +1528,6 @@
     "You made this link. Remove it with sudo rm %@." : {
 
     },
-    "Your First Machine" : {
-
-    },
-    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
-
-    },
-    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are. osmatesd does not answer, so the names of machines and guests are not known and stay." : {
-
-    },
     "Your beta access ended." : {
 
     },
@@ -1786,9 +1540,6 @@
           }
         }
       }
-    },
-    "Your machines run in OSMates' background service, which keeps them running after you quit OSMates. Settings > General turns it off." : {
-
     },
     "Your organization turned reports off for this Mac." : {
 

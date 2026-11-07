@@ -62,6 +62,17 @@ import Testing
         #expect(model.isSheetShown)
     }
 
+    // A notification's or the menu's link with nothing to finish opens no empty sheet; the first pending check does.
+    @Test func aLinkWithNothingToFinishOpensNothing() async {
+        let model = model()
+
+        model.change()
+        #expect(!model.isSheetShown)
+
+        await model.check()
+        #expect(model.isSheetShown && model.canFinish)
+    }
+
     @Test func rowsOfferTheirChoicesWithReasons() async {
         var refused = Self.machine
         refused.refusal = "it is still starting"
@@ -179,6 +190,37 @@ import Testing
 
         #expect(announced.withLock { $0 }.map(\.detail) == ["Its disk is missing."])
         #expect(model.situation.isFinished && !model.showsPending && model.failure == nil)
+    }
+
+    // B-D19: a machine that does not come back is told of once in each update, also in a later update of this launch.
+    @Test func eachUpdateAnnouncesItsOwnProblems() async {
+        let announced = Mutex<[UpdateModel.Problem]>([])
+        service.onDrain { plan in
+            var ready = plan
+            ready.phase = .ready
+            ready.items = []
+            return ready
+        }
+        let service = service
+        agent.onRegister {
+            service.set(
+                identity: ServiceIdentity(
+                    build: FakeInstalledApp.b, application: "/Applications/OSMates.app", processIdentifier: 600,
+                    phase: .serving))
+            service.set(bringBack: [BringBack(name: "debian", step: .failed, detail: "Its disk is missing.")])
+        }
+        let model = model { problem in announced.withLock { $0.append(problem) } }
+        for _ in 0..<2 {
+            service.set(
+                identity: ServiceIdentity(
+                    build: FakeInstalledApp.a, application: "/Applications/OSMates.app", processIdentifier: 512,
+                    phase: .outdated))
+            service.set(plan: UpdatePlan(phase: .outdated, room: 100 << 30, items: [Self.machine]))
+            await model.check()
+            await model.finish()
+        }
+
+        #expect(announced.withLock { $0 }.map(\.machine) == ["debian", "debian"])
     }
 
     // ADR-0111: a notification's click opens the update's sheet through the app's scheme, and only that link does.

@@ -1,8 +1,9 @@
 import Foundation
 import XCTest
 
-// ADR-0093 point 17: the sheet's rows and choices, Return and Escape, and the library's pending view, against the
-// Debug build's TestUpdatePlan, a plan file the app serves as an earlier osmatesd; a drain writes its choices beside it.
+// ADR-0093 point 17, design 4.16: the sheet's table of rows and choices, Return and Escape, and the library's pending
+// view with the same rows read only, against the Debug build's TestUpdatePlan, a plan file the app serves as an earlier
+// osmatesd; a drain writes its choices beside it.
 final class UpdateSheetUITests: UITestCase {
     private var app: XCUIApplication!
     private var folder: URL!
@@ -46,14 +47,20 @@ final class UpdateSheetUITests: UITestCase {
     @MainActor
     func testShowsOneRowPerItemWithItsChoices() throws {
         XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 20))
-        for id in [Self.machine, Self.refused, Self.job] {
-            XCTAssertTrue(element("update.row.\(id)").exists, id)
+        XCTAssertTrue(element("update.rows").exists)
+        let names = [Self.machine: "ui-debian", Self.refused: "ui-fedora", Self.job: "vm exec ui-debian"]
+        for (id, name) in names {
+            XCTAssertEqual(UITestSupport.text(of: element("update.name.\(id)")), name, id)
         }
+        XCTAssertEqual(UITestSupport.text(of: element("update.state.\(Self.machine)")), "Running")
+        XCTAssertEqual(UITestSupport.text(of: element("update.state.\(Self.job)")), "running on ui-debian")
         XCTAssertEqual(element("update.choice.\(Self.machine)").value as? String, "Suspend")
         XCTAssertEqual(element("update.choice.\(Self.refused)").value as? String, "Wait")
-        XCTAssertTrue(
-            element("update.row.\(Self.refused)").staticTexts["It cannot be suspended: it is still starting."].exists)
+        XCTAssertEqual(
+            UITestSupport.text(of: element("update.note.\(Self.refused)")),
+            "It cannot be suspended: it is still starting.")
         XCTAssertEqual(element("update.choice.\(Self.job)").value as? String, "Wait")
+        XCTAssertTrue(element("update.finish").isEnabled)
     }
 
     @MainActor
@@ -78,10 +85,26 @@ final class UpdateSheetUITests: UITestCase {
             XCTAssertTrue(
                 library.contains(frame), "\(identifier) at \(frame) is not inside the library window at \(library)")
         }
+        XCTAssertTrue(element("update.name.\(Self.machine)").exists, "the same rows")
+        XCTAssertFalse(element("update.choice.\(Self.machine)").exists, "read only")
         let again = element("update.finishLater")
         XCTAssertTrue(again.exists && again.isEnabled)
         again.click()
         XCTAssertTrue(element("update.sheet").waitForExistence(timeout: 10))
+    }
+
+    // inv-c: the update's link with nothing to finish opens no empty sheet.
+    @MainActor
+    func testTheLinkWithNothingToFinishOpensNothing() throws {
+        app.terminate()
+        app = UITestSupport.application()
+        app.launch()
+        XCTAssertTrue(app.buttons["toolbar.newMachine"].waitForExistence(timeout: 30))
+
+        try UITestSupport.open(try XCTUnwrap(URL(string: "osmates://update")))
+
+        XCTAssertFalse(element("update.sheet").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("update.pending").exists)
     }
 
     @MainActor

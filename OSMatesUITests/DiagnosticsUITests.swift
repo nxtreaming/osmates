@@ -3,9 +3,10 @@ import OSMatesDomain
 import OSMatesTesting
 import XCTest
 
-// Help > Collect Diagnostics… and `osmates diagnostics` make the same archive (ADR-0100 points 1 and 14). In Debug
-// builds both read their report folders from OSMATES_TEST_DIAGNOSTIC_REPORTS, here the anonymized reports of macOS
-// 27.0.1, the panic of 2026-10-26 among them.
+// Help > Collect Diagnostics… and `osmates diagnostics` make the same archive (ADR-0100 points 1 and 14); the sheet
+// chooses, collects and says what it saved in one form (design 4.17). In Debug builds both read their report folders
+// from OSMATES_TEST_DIAGNOSTIC_REPORTS, here the anonymized reports of macOS 27.0.1, the panic of 2026-10-26 among
+// them.
 final class DiagnosticsUITests: UITestCase {
     static let variable = "OSMATES_TEST_DIAGNOSTIC_REPORTS"
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -69,15 +70,23 @@ final class DiagnosticsUITests: UITestCase {
     }
 
     @MainActor
+    private func revealed(_ identifier: String) -> XCUIElement {
+        let element = element(identifier)
+        UITestSupport.reveal(element, in: app.sheets.firstMatch)
+        return element
+    }
+
+    @MainActor
     func testSheetListsWhatGoesIn() {
         openSheet()
         for part in ["logs", "reports", "panics", "machines", "guest", "audit"] {
-            XCTAssertTrue(element("diagnostics.part.\(part)").exists, part)
+            XCTAssertTrue(revealed("diagnostics.part.\(part)").exists, part)
         }
         XCTAssertEqual(element("diagnostics.part.audit").value as? Int, 0, "agent activity is off")
-        XCTAssertEqual(element("diagnostics.part.logs").value as? Int, 1)
-        XCTAssertEqual(element("diagnostics.hidePersonalDetails").value as? Int, 1)
-        XCTAssertTrue(element("diagnostics.never").exists)
+        XCTAssertEqual(revealed("diagnostics.part.logs").value as? Int, 1)
+        XCTAssertEqual(revealed("diagnostics.hidePersonalDetails").value as? Int, 1)
+        XCTAssertTrue(revealed("diagnostics.never").exists)
+        XCTAssertTrue(app.sheets.firstMatch.frame.contains(element("diagnostics.save").frame), "below the form")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(element("diagnostics.sheet").waitForNonExistence(timeout: 5), "Esc cancels")
         openSheet()
@@ -110,6 +119,8 @@ final class DiagnosticsUITests: UITestCase {
         let first = try Data(contentsOf: file)
         XCTAssertFalse(try ZipReader(first).entries.isEmpty)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(UITestSupport.text(of: element("diagnostics.saved")), "diagnostics.zip")
+        XCTAssertTrue(app.staticTexts["Look at it before you attach it to a GitHub issue."].exists)
         XCTAssertTrue(element("diagnostics.showInFinder").exists)
         element("diagnostics.done").click()
         XCTAssertTrue(element("diagnostics.sheet").waitForNonExistence(timeout: 5))
@@ -120,6 +131,30 @@ final class DiagnosticsUITests: UITestCase {
         XCTAssertNotEqual(first, second, "the new archive, of a later time")
         XCTAssertNotNil(try ZipReader(second).text("manifest.json"))
         element("diagnostics.done").click()
+    }
+
+    static func manifest(_ zip: ZipReader) throws -> [String: Any] {
+        let text = try XCTUnwrap(zip.text("manifest.json"))
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    }
+
+    // Logs from asks for the window's plan, and the archive is of that window.
+    @MainActor
+    func testTheChosenWindowIsTheArchives() throws {
+        let target = folder.appending(path: "window")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        openSheet()
+        let window = element("diagnostics.window")
+        XCTAssertEqual(window.value as? String, "The last 24 hours")
+        window.click()
+        app.menuItems["The last hour"].click()
+        XCTAssertEqual(window.value as? String, "The last hour")
+        XCTAssertTrue(element("diagnostics.part.logs").isEnabled)
+        try save(into: target)
+        element("diagnostics.done").click()
+        let zip = try ZipReader(try Data(contentsOf: target.appending(path: "diagnostics.zip")))
+        let request = try XCTUnwrap(try Self.manifest(zip)["request"] as? [String: Any])
+        XCTAssertEqual(request["windowSeconds"] as? Int, 3600)
     }
 
     @MainActor
@@ -145,19 +180,15 @@ final class DiagnosticsUITests: UITestCase {
         let file = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: commandLine.path).first)
         let fromCommandLine = try ZipReader(try Data(contentsOf: commandLine.appending(path: file)))
 
-        func manifest(_ zip: ZipReader) throws -> [String: Any] {
-            let text = try XCTUnwrap(zip.text("manifest.json"))
-            return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        }
         func entries(_ zip: ZipReader) throws -> [String] {
-            try XCTUnwrap(try manifest(zip)["entries"] as? [[String: Any]]).compactMap { entry in
+            try XCTUnwrap(try Self.manifest(zip)["entries"] as? [[String: Any]]).compactMap { entry in
                 guard let path = entry["path"] as? String else { return nil }
                 return path + " " + ((entry["part"] as? String) ?? "-")
             }
         }
         XCTAssertEqual(try entries(fromApp), try entries(fromCommandLine))
-        let appRequest = try XCTUnwrap(try manifest(fromApp)["request"] as? [String: Any])
-        let commandLineRequest = try XCTUnwrap(try manifest(fromCommandLine)["request"] as? [String: Any])
+        let appRequest = try XCTUnwrap(try Self.manifest(fromApp)["request"] as? [String: Any])
+        let commandLineRequest = try XCTUnwrap(try Self.manifest(fromCommandLine)["request"] as? [String: Any])
         XCTAssertEqual(appRequest["parts"] as? [String], commandLineRequest["parts"] as? [String])
         let versions = try XCTUnwrap(fromApp.text("versions.json"))
         XCTAssertEqual(versions, try XCTUnwrap(fromCommandLine.text("versions.json")))
@@ -190,5 +221,16 @@ final class DiagnosticsUITests: UITestCase {
         UITestSupport.reveal(element("diagnostics.never"), in: app.sheets.firstMatch)
         try UITestSupport.audit(app)
         app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // The saved form, with what was left out when anything was, passes too.
+    @MainActor
+    func testTheSavedSheetPassesTheAccessibilityAudit() throws {
+        let target = folder.appending(path: "audited")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        openSheet()
+        try save(into: target)
+        try UITestSupport.audit(app)
+        element("diagnostics.done").click()
     }
 }

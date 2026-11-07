@@ -114,6 +114,26 @@ import Testing
         #expect(WelcomePreference(suite: suite).isPending)
     }
 
+    // Design 2.5: the first run's own registration shows no service part; a problem or an undone registration does.
+    @Test func showsTheServiceOnlyWhenItNeedsThePerson() {
+        defer { removeSuite() }
+        #expect(!welcome(registration(FakeLaunchAgentControl(status: .enabled))).showsService)
+        #expect(welcome(registration(FakeLaunchAgentControl(status: .requiresApproval))).showsService)
+        #expect(welcome(registration(readOnly: true)).showsService)
+        #expect(
+            welcome(registration(FakeLaunchAgentControl(status: .notRegistered, registeredBuild: "x"))).showsService)
+    }
+
+    @Test func anotherSystemWaitsForTheService() async {
+        defer { removeSuite() }
+        let welcome = welcome()
+        #expect(!welcome.canChooseAnotherSystem)
+
+        #expect(await library.load())
+
+        #expect(welcome.canChooseAnotherSystem)
+    }
+
     // MARK: - The first machine before the click
 
     @Test func waitsForTheServiceThenOffersDebianWithItsOwnFigures() async throws {
