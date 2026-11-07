@@ -51,6 +51,16 @@ extension VirtualMachineSupervisorTests {
         return (creation, id)
     }
 
+    // No cancel reaches the creation's own task, so the time limit lets the worker exit.
+    func end<Value: Sendable>(of creation: Task<Value, any Error>, worker: Int32 = 9) async throws -> Value {
+        try await withTaskCancellationHandler {
+            try await creation.value
+        } onCancel: { [launcher] in
+            creation.cancel()
+            launcher.exit(worker)
+        }
+    }
+
     func events(of id: VirtualMachineID, in supervisor: VirtualMachineSupervisor) async throws
         -> [VirtualMachineEvent.Kind]
     {
@@ -110,7 +120,7 @@ extension VirtualMachineSupervisorTests {
 
         creation.cancel()
 
-        await #expect(throws: CancellationError.self) { try await creation.value }
+        await #expect(throws: CancellationError.self) { try await end(of: creation) }
         #expect(control.powerOffCount == 1)
         #expect(control.stopCount == 0 && launcher.forceTerminated.isEmpty)
         #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
@@ -121,18 +131,19 @@ extension VirtualMachineSupervisorTests {
         #expect(try await events(of: id, in: supervisor).last == .deleted)
     }
 
+    // The worker exits at the power-off; a wait for any bound would outlast the suite's limit.
     @Test func cancellingAMacOSInstallAfterItsCheckInDiscardsItAtOnce() async throws {
-        let supervisor = makeSupervisor()
+        let supervisor = makeSupervisor(
+            workerExit: .seconds(3600), powerOffTimeout: .seconds(3600), forceQuitTimeout: .seconds(3600),
+            stopTimeout: .seconds(3600), turnOffWait: .seconds(3600))
         exitsOnPowerOff()
         let creation = Task { try await supervisor.createMachine(Self.macRequest) }
         let id = try await launchedWorker()
         _ = try await supervisor.checkIn(id, worker: 9, control: control)
-        let cancelled = ContinuousClock.now
 
         creation.cancel()
 
-        await #expect(throws: CancellationError.self) { try await creation.value }
-        #expect(ContinuousClock.now - cancelled < .seconds(1))
+        await #expect(throws: CancellationError.self) { try await end(of: creation) }
         #expect(await store.records.isEmpty)
         #expect(await store.staged.isEmpty)
         #expect(await store.configurations.isEmpty)

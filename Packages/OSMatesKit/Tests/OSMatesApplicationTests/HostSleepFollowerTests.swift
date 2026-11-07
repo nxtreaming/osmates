@@ -32,20 +32,21 @@ import Testing
         await run.value
     }
 
+    // Only the limit can answer here, and it can answer before the hold reaches the machine.
     @Test func answersAfterTheLimit() async throws {
         let (machine, run) = try await world.run()
-        machine.hostSleepHoldDelay = .seconds(5)
-        let follower = world.follow(answerLimit: .milliseconds(100))
+        machine.holdSleepHolds()
+        let (follower, following) = world.following(answerLimit: .milliseconds(100))
 
-        let asked = ContinuousClock.now
         await world.hostSleep.sleep()
 
-        #expect(ContinuousClock.now - asked < .seconds(3))
+        try await eventually { machine.sleepCalls == ["hold"] }
         world.hostSleep.wake()
-        // The release waits for the hold, which ignores cancellation.
+        try await eventually { await follower.waitsForHold }
+        #expect(machine.sleepCalls == ["hold"])
+        machine.releaseSleepHolds()
         try await eventually { machine.sleepCalls == ["hold", "release"] }
-        #expect(ContinuousClock.now - asked >= .seconds(5))
-        follower.cancel()
+        following.cancel()
         machine.finish(with: .stopped)
         await run.value
     }
@@ -99,29 +100,28 @@ import Testing
         await run.value
     }
 
+    // The limit outlasts the suite's.
     @Test func answersAtOnceWithoutAMachine() async throws {
-        let follower = world.follow()
+        let follower = world.follow(answerLimit: .seconds(3600))
 
-        let asked = ContinuousClock.now
         await world.hostSleep.sleep()
 
-        #expect(ContinuousClock.now - asked < .seconds(3), "not the 5 s limit")
         world.hostSleep.wake()
         follower.cancel()
     }
 
+    // A second hold would last until the test lets it go, and the limit outlasts the suite's.
     @Test func answersASecondSleepAtOnce() async throws {
         let (machine, run) = try await world.run()
-        machine.hostSleepHoldDelay = .seconds(6)
-        let follower = world.follow(answerLimit: .seconds(3))
+        let follower = world.follow(answerLimit: .seconds(3600))
 
         await world.hostSleep.sleep()
-        let asked = ContinuousClock.now
+        machine.holdSleepHolds()
         await world.hostSleep.sleep()
 
-        #expect(ContinuousClock.now - asked < .seconds(2), "not the 3 s limit")
         #expect(world.hostSleep.readyCount == 2)
         world.hostSleep.wake()
+        machine.releaseSleepHolds()
         try await eventually { machine.sleepCalls == ["hold", "release"] }
         follower.cancel()
         machine.finish(with: .stopped)

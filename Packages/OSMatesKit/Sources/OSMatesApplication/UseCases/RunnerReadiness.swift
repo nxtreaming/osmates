@@ -128,9 +128,9 @@ extension VirtualMachineRunner {
         if case .failed(let error) = set {
             setError = error
         }
-        let sent = Date.now
+        let sent = timing.hostTime()
         let info = try? await Self.withTimeout(timing.heartbeatTimeout) { try await agent.info() }
-        let received = Date.now
+        let received = timing.hostTime()
         guard info != nil || setError != nil else { return }
         let clock = GuestReadinessCheck.clock(
             guestTime: info?.time, sentAt: sent, receivedAt: received, setError: setError)

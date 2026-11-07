@@ -68,8 +68,12 @@ struct HostSleepWorld {
 
     // The follower answers the sleep, as the worker's does.
     func follow(answerLimit: Duration = .seconds(5)) -> Task<Void, Never> {
+        following(answerLimit: answerLimit).run
+    }
+
+    func following(answerLimit: Duration) -> (follower: HostSleepFollower, run: Task<Void, Never>) {
         let follower = HostSleepFollower(sleep: hostSleep, runner: runner, answerLimit: answerLimit)
-        return Task { await follower.run() }
+        return (follower, Task { await follower.run() })
     }
 
     func networks() -> [GuestNetwork] {

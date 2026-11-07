@@ -14,17 +14,20 @@ import Testing
 
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, addressWithin: Duration = .seconds(5),
-        readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero
+        readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
+        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil
     ) -> VirtualMachineRunner {
-        VirtualMachineRunner(
+        var timing = VirtualMachineRunner.Timing(
+            guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20), heartbeatTimeout: heartbeatTimeout,
+            addressWithin: addressWithin, addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
+            readinessRecheck: readinessRecheck, probeTimeout: .milliseconds(100), startNetworkWindow: startNetworkWindow
+        )
+        if let macTime {
+            timing.hostTime = { macTime }
+        }
+        return VirtualMachineRunner(
             id: spec.id, worker: 77, coordinator: coordinator, engine: engine, hostNetwork: host,
-            retryDelays: [.milliseconds(20)],
-            timing: VirtualMachineRunner.Timing(
-                guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20),
-                heartbeatTimeout: .milliseconds(500), addressWithin: addressWithin, addressPoll: .milliseconds(10),
-                addressRecheck: .milliseconds(20), readinessRecheck: readinessRecheck,
-                probeTimeout: .milliseconds(100), startNetworkWindow: startNetworkWindow),
-            guestAgents: .success(FakeGuestAgent.packages))
+            retryDelays: [.milliseconds(20)], timing: timing, guestAgents: .success(FakeGuestAgent.packages))
     }
 
     func eventually(_ condition: () async -> Bool) async throws {
@@ -46,13 +49,14 @@ import Testing
     func running(
         _ spec: VirtualMachineSpec? = nil, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
+        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck,
-            startNetworkWindow: startNetworkWindow)
+            startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout, macTime: macTime)
         engine.prepareGuest = start
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -197,14 +201,19 @@ import Testing
         await run.value
     }
 
+    // The Mac's time stands still, so the read-back's round trip adds nothing; the read waits as long as the suite does.
     @Test func aClockTheGuestMovesAfterTheSetDrifts() async throws {
-        let (runner, machine, run, coordinator) = try await running { $0.clockOffset = .seconds(3) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let (runner, machine, run, coordinator) = try await running(heartbeatTimeout: .seconds(3600), macTime: now) {
+            $0.macTime = { now }
+            $0.clockOffset = .seconds(3)
+        }
         try await eventually { await runner.agentStatus().readiness != nil }
         guard case .drifted(let offset?, let reason, nil)? = clocks(coordinator).first else {
             Issue.record("\(clocks(coordinator))")
             return
         }
-        #expect(abs(offset - 3000) < 500)
+        #expect(offset == 3000)
         #expect(reason.contains("time service"))
         let warning = try #require(await runner.agentStatus().readiness?.warning)
         #expect(warning.description.contains("the guest's clock: 3.0 s off"))

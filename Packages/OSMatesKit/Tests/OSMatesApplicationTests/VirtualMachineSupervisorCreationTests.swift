@@ -7,7 +7,8 @@ import Testing
 // Creations, the library's listing and thumbnails (ADR-0047).
 extension VirtualMachineSupervisorTests {
     func until(_ condition: () async throws -> Bool) async throws {
-        for _ in 0..<300 where !(try await condition()) {
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !(try await condition()), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await condition())

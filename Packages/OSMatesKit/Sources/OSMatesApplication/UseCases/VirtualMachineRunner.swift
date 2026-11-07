@@ -96,6 +96,8 @@ public actor VirtualMachineRunner {
         public var discGuestWait: Duration
         // The clock WinFsp's tries count the guest's time on, which tests move.
         var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
+        // The Mac's time a read-back of the guest's clock brackets, which tests fix.
+        var hostTime: @Sendable () -> Date = { .now }
 
         public init(
             guestAgentWait: Duration = .seconds(60), heartbeatInterval: Duration = .seconds(2),

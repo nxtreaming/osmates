@@ -163,6 +163,8 @@ public actor VirtualMachineSupervisor {
         // The time leases expire at, and the clock the lease watch sleeps on between sweeps, which tests replace.
         var leaseTime: @Sendable () -> Date = { .now }
         var leaseWatchClock: any Clock<Duration> = ContinuousClock()
+        // The clock a request's wait for a machine that is starting counts on, which tests move.
+        var startClock: any Clock<Duration> = SuspendingClock()
 
         public init(
             setupBootTimeout: Duration = .seconds(60), signInSettle: Duration = .seconds(10),
@@ -598,11 +600,7 @@ public actor VirtualMachineSupervisor {
     private func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl
     {
-        let deadline = SuspendingClock.now + Self.startTimeout
-        while records[id]?.status.state == .starting, SuspendingClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(100))
-            reapExitedWorkers()
-        }
+        try await waitWhileStarting(id, on: timing.startClock)
         do {
             return try runningMachine(id, allowingPaused: allowingPaused)
         } catch ServiceError.unknownMachine(let unknown) {
@@ -636,6 +634,14 @@ public actor VirtualMachineSupervisor {
     }
 
     static let startTimeout = Duration.seconds(30)
+
+    private func waitWhileStarting(_ id: VirtualMachineID, on clock: some Clock<Duration>) async throws {
+        let deadline = clock.now.advanced(by: Self.startTimeout)
+        while records[id]?.status.state == .starting, clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            reapExitedWorkers()
+        }
+    }
 
     private func controllableMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl

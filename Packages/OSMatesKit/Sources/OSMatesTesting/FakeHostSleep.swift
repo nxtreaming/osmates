@@ -16,16 +16,24 @@ public final class FakeHostSleep: HostSleep {
         answers.withLock { $0 }
     }
 
-    // Returns once the follower answered; a second answer to the same sleep does nothing.
+    // Also returns on cancellation, as by a test's time limit.
     public func sleep() async {
-        await withCheckedContinuation { (answered: CheckedContinuation<Void, Never>) in
-            let waiting = Locked<CheckedContinuation<Void, Never>?>(answered)
-            continuation.yield(
-                .willSleep { [weak self] in
-                    guard let answered = waiting.withLock({ $0.take() }) else { return }
-                    self?.answers.withLock { $0 += 1 }
-                    answered.resume()
-                })
+        let waiting = Locked<CheckedContinuation<Void, Never>?>(nil)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (answered: CheckedContinuation<Void, Never>) in
+                waiting.withLock { $0 = answered }
+                continuation.yield(
+                    .willSleep { [weak self] in
+                        guard let answered = waiting.withLock({ $0.take() }) else { return }
+                        self?.answers.withLock { $0 += 1 }
+                        answered.resume()
+                    })
+                if Task.isCancelled {
+                    waiting.withLock { $0.take() }?.resume()
+                }
+            }
+        } onCancel: {
+            waiting.withLock { $0.take() }?.resume()
         }
     }
 

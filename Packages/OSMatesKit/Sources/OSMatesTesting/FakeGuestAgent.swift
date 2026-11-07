@@ -41,7 +41,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case refused(String)
         // The agent answers -32007, as Linux's does.
         case unavailable
-        // No answer until the request is given up.
+        // No answer until the request is given up, or until `disconnect()` closes the connection.
         case hangs
         // The agent says yes, and the guest keeps running.
         case ignored
@@ -135,6 +135,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var mostDiskGrowthsInFlight = 0
         var powerOffOutcome = PowerOffOutcome.powersOff
         var powerOffs = 0
+        var hungPowerOffs: [UUID: CheckedContinuation<Void, Never>] = [:]
         var whenPoweredOff: (@Sendable (Duration) -> Void)?
         var clipboard = FakeClipboard()
         var displays: [DisplaySpec] = []
@@ -177,6 +178,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var replaysFresh = true
         var addresses = FakeGuestAgent.info.addresses
         var clockOffset = Duration.zero
+        var macTime: @Sendable () -> Date = { .now }
         var probeOutcome = NetworkProbe.Outcome.connected
         var holdsNetworkChecks = false
         var lookups = [NameLookup(server: "192.168.64.1", outcome: .answered, rcode: 0)]
@@ -366,7 +368,14 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     }
 
     public func disconnect() {
-        state.withLock { $0.connected = false }
+        let hung = state.withLock { state in
+            state.connected = false
+            defer { state.hungPowerOffs = [:] }
+            return Array(state.hungPowerOffs.values)
+        }
+        for powerOff in hung {
+            powerOff.resume()
+        }
     }
 
     public func reconnect() {
@@ -984,14 +993,15 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         try await answer("guest/info")
         var info = Self.info
         let offset: Duration
-        (info.hostname, info.sharesRoot, info.addresses, info.operatingSystem, info.kernel, offset) = state.withLock {
-            state in
-            (
-                state.hostname, state.sharesRoot, state.addresses, state.operatingSystem, state.kernel,
-                state.clockOffset
-            )
-        }
-        info.time = Date.now.addingTimeInterval(offset / .seconds(1))
+        let macTime: @Sendable () -> Date
+        (info.hostname, info.sharesRoot, info.addresses, info.operatingSystem, info.kernel, offset, macTime) =
+            state.withLock { state in
+                (
+                    state.hostname, state.sharesRoot, state.addresses, state.operatingSystem, state.kernel,
+                    state.clockOffset, state.macTime
+                )
+            }
+        info.time = macTime().addingTimeInterval(offset / .seconds(1))
         return info
     }
 
@@ -999,6 +1009,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var clockOffset: Duration {
         get { state.withLock { $0.clockOffset } }
         set { state.withLock { $0.clockOffset = newValue } }
+    }
+
+    // The Mac's time the guest's clock runs `clockOffset` from, which a test fixes.
+    public var macTime: @Sendable () -> Date {
+        get { state.withLock { $0.macTime } }
+        set { state.withLock { $0.macTime = newValue } }
     }
 
     // MARK: - Network checks (ADR-0078)
@@ -1666,7 +1682,21 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         case .unavailable:
             throw ServiceError.guestFeatureUnavailable("the agent leaves Linux's shutdown to the power button")
         case .hangs:
-            try await Task.sleep(for: .seconds(3600))
+            let token = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let waits = state.withLock { state in
+                        let waits = state.connected && !Task.isCancelled
+                        if waits { state.hungPowerOffs[token] = continuation }
+                        return waits
+                    }
+                    if !waits { continuation.resume() }
+                }
+            } onCancel: {
+                state.withLock { $0.hungPowerOffs.removeValue(forKey: token) }?.resume()
+            }
+            try Task.checkCancellation()
+            try checkConnected()
         case .ignored:
             break
         case .powersOffUnanswered:
