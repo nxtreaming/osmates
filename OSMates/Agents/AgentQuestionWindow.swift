@@ -2,8 +2,9 @@ import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
-// The question that comes first, titled with it; closing the window answers nothing, and it closes itself once no
-// question waits (ADR-0077 point 7, ADR-0111 point 5, ADR-0155 point 11).
+// The question that comes first, titled with it, with why a Don't Allow from its notification was not taken; closing
+// the window answers nothing, and it closes itself once no question waits (ADR-0077 point 7, ADR-0111 point 5,
+// ADR-0155 point 11).
 struct AgentQuestionWindow: View {
     static let id = "agent-question"
     // Both this Mac's and a paired Mac's question links have it.
@@ -17,7 +18,8 @@ struct AgentQuestionWindow: View {
     var body: some View {
         Group {
             if let current = questions.current {
-                AgentQuestionView(current, others: questions.others) { answer in
+                let refusal = questions.refusals[current.id]
+                AgentQuestionView(current, others: questions.others, refusal: refusal) { answer in
                     try await questions.answer(current, with: answer)
                 }
                 .id(current.id)

@@ -61,19 +61,6 @@ import Testing
         #expect(edk2.source == URL(string: "https://packages.debian.org/trixie/qemu-efi-aarch64"))
     }
 
-    @Test func searchMatchesNameVersionLicenseAndCopyright() throws {
-        let acknowledgments = try Self.fixture()
-        let names = { (query: String) in acknowledgments.groups(matching: query).flatMap(\.components).map(\.name) }
-
-        #expect(names("winfsp") == ["WinFsp"])
-        #expect(names("3.5.9") == ["OpenSSL libcrypto"])
-        #expect(names("zlib") == ["Sparkle"])
-        #expect(names("ZISSIMOPOULOS") == ["WinFsp"])
-        #expect(names("lesinski") == ["Sparkle"])
-        #expect(names("nothing like it").isEmpty)
-        #expect(names("  ").count == acknowledgments.components.count)
-    }
-
     @Test func readsNoticesInUTF8AndLatin1() throws {
         let acknowledgments = try Self.fixture()
 

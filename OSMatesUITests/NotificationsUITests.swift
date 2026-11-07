@@ -3,8 +3,8 @@ import OSMatesDomain
 import XCTest
 
 // osmatesd's notices as the app posts, skips and withdraws them, replayed from a fixture in place of osmatesd and read
-// from the app's notice log rather than from Notification Center (ADR-0110 point 17). Needs OSMates allowed to notify
-// and no Focus while it runs.
+// from the app's notice log rather than from Notification Center (ADR-0110 point 17). Titles are in sentence case
+// (ADR-0155 point 16). Needs OSMates allowed to notify and no Focus while it runs.
 final class NotificationsUITests: UITestCase {
     // As TestNoticeFixture reads it.
     struct Step: Encodable {
@@ -149,7 +149,7 @@ final class NotificationsUITests: UITestCase {
         try open("finder")
 
         let ready = try XCTUnwrap(line("post", .ready(id)))
-        XCTAssertEqual(ready.title, "\(name) Is Ready")
+        XCTAssertEqual(ready.title, "\(name) is ready")
         XCTAssertEqual(ready.thread, "machine-\(id)")
         XCTAssertEqual(ready.level, "active")
         XCTAssertEqual(ready.category, "notice.start")
@@ -182,7 +182,7 @@ final class NotificationsUITests: UITestCase {
         bringFinderForward()
         try open("finder")
         let posted = try XCTUnwrap(line("post", later))
-        XCTAssertEqual(posted.title, "\(name) Is Not Responding")
+        XCTAssertEqual(posted.title, "\(name) isn’t responding")
         XCTAssertEqual(posted.actions?.isEmpty, true)
         try open("withdraw")
         XCTAssertNotNil(line("withdraw", later))
@@ -206,7 +206,7 @@ final class NotificationsUITests: UITestCase {
         try open("finder")
 
         let stopped = try XCTUnwrap(line("post", .creation(id)))
-        XCTAssertEqual(stopped.title, "Creating win11 Stopped")
+        XCTAssertEqual(stopped.title, "Creating win11 stopped")
         XCTAssertEqual(stopped.category, "notice.resume.page")
         XCTAssertEqual(stopped.actions?.map(\.title), ["Resume", "Open Download Page"])
         XCTAssertEqual(stopped.actions?.map(\.foreground), [false, false])
@@ -257,6 +257,25 @@ final class NotificationsUITests: UITestCase {
             "in front: \(UITestSupport.frontmostProcess().map(String.init) ?? "none"), the worker: \(worker)")
     }
 
+    // A notice's action acts on the machine the notice is about by its ID, whatever name it was posted with (B-D31).
+    @MainActor
+    func testANoticesStartFindsItsMachineByID() throws {
+        let (name, id) = try machine()
+        try launch([
+            Step(
+                waitsFor: gate("finder"),
+                notice: Self.notice(.ready(id), .ready(machine: id, name: "\(name)-renamed", kind: .downloaded))),
+            Step(waitsFor: gate("start"), respond: Response(id: .ready(id), action: "start")),
+        ])
+        bringFinderForward()
+        try open("finder")
+        XCTAssertEqual(try XCTUnwrap(line("post", .ready(id))).title, "\(name)-renamed is ready")
+        activateAsAClickDoes()
+        try open("start")
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 120) { UITestSupport.status(of: name)?.state == .running })
+    }
+
     // Notification Center's windows are no API: the banner is looked for, and the test skips when none shows.
     @MainActor
     func testTheBannerShowsInNotificationCenter() throws {
@@ -270,7 +289,7 @@ final class NotificationsUITests: UITestCase {
         XCTAssertNotNil(line("post", .room))
 
         let center = XCUIApplication(bundleIdentifier: "com.apple.notificationcenterui")
-        let banner = center.staticTexts["Macintosh HD Is Almost Full"]
+        let banner = center.staticTexts["Macintosh HD is almost full"]
         guard banner.waitForExistence(timeout: 10) else {
             throw XCTSkip("No banner showed within 10 seconds: OSMates may not be allowed to notify, or a Focus is on.")
         }

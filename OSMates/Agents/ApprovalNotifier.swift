@@ -1,14 +1,17 @@
 import AppKit
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPlatform
 import OSMatesPresentation
 import UserNotifications
+import os
 
 // In front means OSMates is active with the Agent Question window on screen. A question that comes while OSMates is
 // active otherwise opens its link, which opens or restores the window; while OSMates is not active it bounces its Dock
 // icon once and posts a notification whose only action is Don't Allow, and a click on it opens the question's link in
-// this copy. Only the window allows (ADR-0077 point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread,
-// or the agents' (ADR-0110 point 10). A paired Mac's question does the same through that Mac's link (ADR-0151 point 7).
+// this copy. Only the window allows, and it shows why a Don't Allow from the notification was not taken (ADR-0077
+// point 7, ADR-0111, ADR-0155 point 11). It goes to its machine's thread, or the agents' (ADR-0110 point 10). A paired
+// Mac's question does the same through that Mac's link (ADR-0151 point 7).
 @MainActor
 final class ApprovalNotifier {
     nonisolated static let identifier = "approval"
@@ -18,13 +21,13 @@ final class ApprovalNotifier {
         intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])
     static let deny = "deny"
 
-    weak var approvals: ApprovalModel?
-    weak var remoteMacs: RemoteMacsModel?
+    weak var questions: AgentQuestions?
     var isInFront: @MainActor () -> Bool = { false }
-    private let authorization: NotificationAuthorization
+    private let posts: NotificationPosts
+    private let logger = Logger(subsystem: "com.osmates.OSMates", category: "notifications")
 
     init(authorization: NotificationAuthorization) {
-        self.authorization = authorization
+        posts = NotificationPosts(retryingAfter: NotificationRequests.retry) { await authorization.ask() }
     }
 
     static func thread(of question: ApprovalRequest) -> String {
@@ -32,82 +35,72 @@ final class ApprovalNotifier {
     }
 
     func announce(_ question: ApprovalRequest, on mac: RemoteDeviceID, named name: String) {
-        if isInFront() {
-            return
-        }
         let link = RemoteApprovalLink(mac: mac, question: question.id)
-        if NSApp.isActive {
-            AppLinkOpener.open(link.url, in: Bundle.main.bundleURL)
-            return
-        }
-        NSApp.requestUserAttention(.informationalRequest)
-        let content = UNMutableNotificationContent()
-        content.title = String(localized: "\(AgentText.name(question.client)) asks for permission on “\(name)”")
-        content.body = AgentText.summary(question.subject)
-        content.threadIdentifier = mac.description
-        content.interruptionLevel = .active
-        content.categoryIdentifier = Self.identifier
-        content.userInfo = ["approval": question.id.description, "mac": mac.description]
-        post(UNNotificationRequest(identifier: question.id.description, content: content, trigger: nil))
+        announce(
+            question, link: link.url,
+            title: String(localized: "\(AgentWords.name(question.client)) asks for permission on “\(name)”"),
+            thread: mac.description, info: ["approval": question.id.description, "mac": mac.description])
     }
 
     func announce(_ question: ApprovalRequest) {
+        announce(
+            question, link: question.id.url,
+            title: String(localized: "\(AgentWords.name(question.client)) asks for permission"),
+            thread: Self.thread(of: question), info: ["approval": question.id.description])
+    }
+
+    private func announce(
+        _ question: ApprovalRequest, link: URL, title: String, thread: String, info: [String: String]
+    ) {
         if isInFront() {
             return
         }
         if NSApp.isActive {
-            AppLinkOpener.open(question.id.url, in: Bundle.main.bundleURL)
+            AppLinkOpener.open(link, in: Bundle.main.bundleURL)
             return
         }
         NSApp.requestUserAttention(.informationalRequest)
         let content = UNMutableNotificationContent()
-        content.title = String(localized: "\(AgentText.name(question.client)) asks for permission")
-        content.body = AgentText.summary(question.subject)
-        content.threadIdentifier = Self.thread(of: question)
+        content.title = title
+        content.body = AgentWords.summary(question.subject)
+        content.threadIdentifier = thread
         content.interruptionLevel = .active
         content.categoryIdentifier = Self.identifier
-        content.userInfo = ["approval": question.id.description]
-        post(UNNotificationRequest(identifier: question.id.description, content: content, trigger: nil))
-    }
-
-    private func post(_ request: UNNotificationRequest) {
+        content.userInfo = info
+        let request = UNNotificationRequest(identifier: question.id.description, content: content, trigger: nil)
         #if DEBUG
             NoticeLog.write("post", id: request.identifier, content: request.content, actions: Self.category.actions)
         #endif
-        Task {
-            await authorization.ask()
-            try? await UNUserNotificationCenter.current().add(request)
-        }
+        NotificationRequests.post(request, in: posts, logger: logger)
     }
 
     func withdraw(_ id: ApprovalID) {
+        posts.withdraw(id.description)
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [id.description])
         center.removePendingNotificationRequests(withIdentifiers: [id.description])
     }
 
+    // A click opens the question; Don't Allow answers it, and one osmatesd or the paired Mac did not take opens the
+    // question with why (B-D21).
     func respond(to action: String, info: [String: String]) {
         guard let text = info["approval"], let id = ApprovalID(text) else { return }
+        let link: URL
         if let mac = info["mac"] {
-            guard let mac = RemoteDeviceID(mac), let remoteMacs else { return }
-            respond(to: action, link: RemoteApprovalLink(mac: mac, question: id), of: remoteMacs)
-            return
-        }
-        guard let approvals else { return }
-        if action == Self.deny {
-            Task { try? await approvals.answer(id, with: .deny) }
+            guard let mac = RemoteDeviceID(mac) else { return }
+            link = RemoteApprovalLink(mac: mac, question: id).url
         } else {
-            NSApp.unhide(nil)
-            AppLinkOpener.open(id.url, in: Bundle.main.bundleURL)
+            link = id.url
+        }
+        guard action == Self.deny else { return open(link) }
+        Task {
+            guard let questions, await !questions.deny(link) else { return }
+            open(link)
         }
     }
 
-    private func respond(to action: String, link: RemoteApprovalLink, of remoteMacs: RemoteMacsModel) {
-        if action == Self.deny {
-            Task { try? await remoteMacs.deny(link) }
-        } else {
-            NSApp.unhide(nil)
-            AppLinkOpener.open(link.url, in: Bundle.main.bundleURL)
-        }
+    private func open(_ link: URL) {
+        NSApp.unhide(nil)
+        AppLinkOpener.open(link, in: Bundle.main.bundleURL)
     }
 }

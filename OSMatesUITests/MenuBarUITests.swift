@@ -3,9 +3,10 @@ import OSMatesDomain
 import OSMatesPresentation
 import XCTest
 
-// ADR-0111: the menu bar extra against the build's daemon. Each test runs at most one machine, which it makes with the
-// CLI and deletes; the Windows test clones the stopped machine OSMATES_UITEST_WINDOWS_MACHINE names. The menu shows
-// what the library had when it opened, so a test opens it again after each change.
+// ADR-0111, ADR-0155: the menu bar extra against the build's daemon. Each test runs at most one machine, which it makes
+// with the CLI and deletes; the Windows test clones the stopped machine OSMATES_UITEST_WINDOWS_MACHINE names. The menu
+// shows what the library had when it opened, so a test opens it again after each change. Its identifiers name a
+// machine by its ID (B-D28).
 final class MenuBarUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -38,6 +39,11 @@ final class MenuBarUITests: UITestCase {
         UITestSupport.status(of: name)?.state
     }
 
+    // What the menu's identifiers name the machine by, which a rename keeps.
+    private func id(of name: String) -> String {
+        UITestSupport.status(of: name)?.id.description ?? name
+    }
+
     // The Machine menu and the Agents window's menus share titles, so only under `menu`.
     @MainActor
     private func item(_ identifier: String, title: String, in menu: XCUIElement) -> XCUIElement {
@@ -61,7 +67,7 @@ final class MenuBarUITests: UITestCase {
     @MainActor
     private func openMachine(_ name: String) -> XCUIElement? {
         let menu = UITestSupport.openMenuBarExtra(app)
-        let machine = item("menuBar.machine.\(name)", title: name, in: menu)
+        let machine = item("menuBar.machine.\(id(of: name))", title: name, in: menu)
         guard machine.waitForExistence(timeout: 2) else { return nil }
         machine.hover()
         return machine
@@ -72,7 +78,7 @@ final class MenuBarUITests: UITestCase {
     private func offers(_ kind: String, _ title: String, on name: String) -> Bool {
         defer { closeMenu() }
         guard let machine = openMachine(name) else { return false }
-        return item("menuBar.\(kind).\(name)", title: title, in: machine).waitForExistence(timeout: 2)
+        return item("menuBar.\(kind).\(id(of: name))", title: title, in: machine).waitForExistence(timeout: 2)
     }
 
     @MainActor
@@ -81,7 +87,7 @@ final class MenuBarUITests: UITestCase {
             XCTFail("\(name) is not listed")
             return
         }
-        let action = item("menuBar.\(kind).\(name)", title: title, in: machine)
+        let action = item("menuBar.\(kind).\(id(of: name))", title: title, in: machine)
         XCTAssertTrue(action.waitForExistence(timeout: 5), "\(title) on \(name)")
         action.click()
     }
@@ -93,16 +99,24 @@ final class MenuBarUITests: UITestCase {
         let start = item("menuBar.startMenu", title: "Start", in: menu)
         XCTAssertTrue(start.waitForExistence(timeout: 5), "the Start submenu")
         start.hover()
-        return item("menuBar.start.\(name)", title: name, in: start)
+        return item("menuBar.start.\(id(of: name))", title: name, in: start)
+    }
+
+    // The submenu's first line, the machine's phase, then a line for each of its overlays.
+    @MainActor
+    private func lines(of name: String) -> [String]? {
+        defer { closeMenu() }
+        guard let machine = openMachine(name) else { return nil }
+        let id = id(of: name)
+        let status = machine.menuItems["menuBar.status.\(id)"].firstMatch
+        guard status.waitForExistence(timeout: 2) else { return nil }
+        let details = machine.menuItems.matching(identifier: "menuBar.detail.\(id)").allElementsBoundByIndex
+        return ([status] + details).map { $0.title.isEmpty ? $0.label : $0.title }
     }
 
     @MainActor
     private func status(of name: String) -> String? {
-        defer { closeMenu() }
-        guard let machine = openMachine(name) else { return nil }
-        let line = machine.menuItems["menuBar.status.\(name)"].firstMatch
-        guard line.waitForExistence(timeout: 2) else { return nil }
-        return line.title.isEmpty ? line.label : line.title
+        lines(of: name)?.first
     }
 
     // Finder in front, as the person works in another app.
@@ -113,11 +127,13 @@ final class MenuBarUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { finder.state == .runningForeground })
     }
 
+    // "Claude Code asks for permission…" for one question, "2 questions are waiting…" for more (design 7.2).
     @MainActor
     private var questionItem: XCUIElement {
         app.menuItems.matching(
             NSPredicate(
-                format: "identifier == %@ OR title ENDSWITH %@", "menuBar.question", "for permission…"
+                format: "identifier == %@ OR title ENDSWITH %@ OR title ENDSWITH %@", "menuBar.question",
+                "for permission…", "are waiting…"
             )
         ).firstMatch
     }
@@ -190,8 +206,42 @@ final class MenuBarUITests: UITestCase {
         choose("shutDown", "Shut Down", on: name)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .stopped })
         let menu = UITestSupport.openMenuBarExtra(app)
-        XCTAssertFalse(item("menuBar.machine.\(name)", title: name, in: menu).waitForExistence(timeout: 2))
+        XCTAssertFalse(item("menuBar.machine.\(id(of: name))", title: name, in: menu).waitForExistence(timeout: 2))
         closeMenu()
+    }
+
+    // The engine's End Agent Session, in the agent's group with Take Control (ADR-0155 point 6).
+    @MainActor
+    func testEndsAnAgentsSession() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        let agent = try UITestSupport.mcpSession(on: name)
+        defer { agent.end() }
+        let click: [String: Any] = ["vm": name, "actions": [["action": "left_click", "coordinate": [600, 500]]]]
+        XCTAssertFalse(try agent.answer("input_actions", click).isError)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { self.offers("endAgentSession", "End Agent Session", on: name) })
+
+        choose("endAgentSession", "End Agent Session", on: name)
+
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.status(of: name)?.control == nil })
+        XCTAssertFalse(offers("endAgentSession", "End Agent Session", on: name))
+        XCTAssertFalse(offers("takeControl", "Take Control", on: name))
+    }
+
+    // A paused machine's first line says what holds it; the agent and the microphone have lines of their own.
+    @MainActor
+    func testAPausedMachinesLinesSayWhatHoldsIt() throws {
+        launch()
+        let name = try machine()
+        try UITestSupport.osmates("vm", "start", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.state(of: name) == .running })
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name) == "Running" })
+
+        try UITestSupport.osmates("vm", "pause", name)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.status(of: name) == "Paused" })
+        XCTAssertTrue(offers("resume", "Resume", on: name))
     }
 
     // ADR-0074: with Finder in front, the extra makes OSMates active, then the worker's window comes forward and takes
@@ -217,7 +267,10 @@ final class MenuBarUITests: UITestCase {
         let click: [String: Any] = ["vm": name, "actions": [["action": "left_click", "coordinate": [600, 500]]]]
         XCTAssertFalse(try agent.answer("input_actions", click).isError)
         bringFinderForward()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.status(of: name)?.contains("used by") == true })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) {
+                self.lines(of: name)?.contains { $0.hasSuffix("is using it") } == true
+            })
 
         choose("takeControl", "Take Control", on: name)
         XCTAssertTrue(
@@ -264,9 +317,10 @@ final class MenuBarUITests: UITestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.sidebar"].waitForExistence(timeout: 5))
     }
 
-    // In front means active with the library shown: active without it, a question opens the library (ADR-0077).
+    // In front means active with the Agent Question window shown: active without it, a question opens that window
+    // (ADR-0077, ADR-0155 point 11).
     @MainActor
-    func testAQuestionWithTheLibraryClosedShowsItsSheet() throws {
+    func testAQuestionWithTheLibraryClosedOpensItsWindow() throws {
         launch()
         let name = try machine()
         let other = try machine()
@@ -284,8 +338,42 @@ final class MenuBarUITests: UITestCase {
         app.buttons["question.deny"].click()
     }
 
-    // A paired Mac's question's notification opens its link, which brings the library back as a question's own link
-    // does; the question comes forward when that Mac has it open (ADR-0151 point 7, RemoteMacsModelTests).
+    // Every question that waits counts, and the item opens the Agent Question window at the first; the window says how
+    // many more wait (design 7.2, ADR-0155 point 11).
+    @MainActor
+    func testTwoQuestionsSayHowManyWait() throws {
+        launch()
+        let name = try machine()
+        let other = try machine()
+        let third = try machine()
+        let first = try UITestSupport.mcpSession(on: name)
+        defer { first.end() }
+        let second = try UITestSupport.mcpSession(on: other)
+        defer { second.end() }
+        bringFinderForward()
+
+        _ = try first.start("vm_info", ["vm": third])
+        _ = try second.start("vm_info", ["vm": name])
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                UITestSupport.openMenuBarExtra(self.app)
+                defer { self.closeMenu() }
+                return self.questionItem.waitForExistence(timeout: 1)
+                    && self.questionItem.title == "2 questions are waiting…"
+            })
+        UITestSupport.openMenuBarExtra(app)
+        questionItem.click()
+        XCTAssertTrue(app.descendants(matching: .any)["question.window"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["question.waiting"].exists, "1 more waiting")
+        app.buttons["question.deny"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { !self.app.descendants(matching: .any)["question.waiting"].exists })
+        app.buttons["question.deny"].click()
+    }
+
+    // A paired Mac's question's link that no question matches brings the library back; one that matches opens the
+    // Agent Question window (ADR-0151 point 7, AgentQuestionsTests).
     @MainActor
     func testAPairedMacsQuestionsLinkWithTheLibraryClosedOpensTheLibrary() throws {
         launch()

@@ -127,18 +127,19 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    // Titles in title case without ending punctuation, as the HIG has them.
+    // The event with the machine's name, in sentence case without ending punctuation, as the app's notifications word
+    // themselves (ADR-0155 point 16).
     public var title: String {
         switch subject {
-        case .ready(_, let name, _): "\(name) Is Ready"
-        case .creationStopped(_, let name, _): "Creating \(name) Stopped"
-        case .notResponding(_, let name, _, _): "\(name) Is Not Responding"
-        case .roomRunningLow(let volume, _): "\(volume) Is Almost Full"
+        case .ready(_, let name, _): "\(name) is ready"
+        case .creationStopped(_, let name, _): "Creating \(name) stopped"
+        case .notResponding(_, let name, _, _): "\(name) isn’t responding"
+        case .roomRunningLow(let volume, _): "\(volume) is almost full"
         case .pausedForRoom(_, let names, _, _):
-            names.count == 1 ? "\(names[0]) Paused for Disk Space" : "\(names.count) Machines Paused for Disk Space"
+            names.count == 1 ? "\(names[0]) paused for disk space" : "\(names.count) machines paused for disk space"
         case .diffTaken(_, let name, _, _, _): name
-        case .notStartedAtLogin(_, let name, _): "\(name) Did Not Start at Login"
-        case .overMemoryBudget(_, let name, _): "\(name) Uses Too Much Memory"
+        case .notStartedAtLogin(_, let name, _): "\(name) didn’t start at login"
+        case .overMemoryBudget(_, let name, _): "\(name) uses too much memory"
         }
     }
 

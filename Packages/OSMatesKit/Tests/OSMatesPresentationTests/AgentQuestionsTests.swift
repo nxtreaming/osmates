@@ -92,4 +92,37 @@ import Testing
         try await answering.value
         #expect(questions.current == nil && questions.others == 0)
     }
+
+    // Don't Allow from a notification answers by its link with no window open; one the Mac that asked did not take is
+    // kept with why for the window, until the window answers (B-D21).
+    @Test func aNotificationsDontAllowThatFailsWaitsInTheWindowWithWhy() async throws {
+        let (questions, local) = try await questions()
+        let mine = ApprovalModelTests.question(1)
+        questions.approvals.take([mine])
+        let paired = ApprovalModelTests.question(2)
+        channel.deliver(DeviceFrames.encode(DeviceEvent.questions([paired])))
+        try await eventually { questions.all.count == 2 }
+
+        #expect(await questions.deny(mine.id.url))
+        #expect(local.answers.withLock { $0.map(\.0) } == [mine.id] && questions.refusals.isEmpty)
+
+        let unpaired = RemoteApprovalLink(mac: RemoteDeviceID(), question: paired.id)
+        #expect(await !questions.deny(unpaired.url))
+        #expect(questions.refusals[WaitingQuestion.id(paired.id, mac: unpaired.mac)] != nil)
+
+        let link = RemoteApprovalLink(mac: RemoteMacsModelTests.studio.id, question: paired.id)
+        let denying = Task { await questions.deny(link.url) }
+        try await eventually { channel.sent.count == 1 }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.answered(paired.id, failure: "osmatesd did not answer")))
+        #expect(await !denying.value)
+        let waiting = try #require(questions.current)
+        #expect(waiting.question.id == paired.id)
+        #expect(questions.refusals[waiting.id]?.description.contains("osmatesd did not answer") == true)
+
+        let answering = Task { try await questions.answer(waiting, with: .deny) }
+        try await eventually { questions.refusals[waiting.id] == nil && channel.sent.count == 2 }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.answered(paired.id, failure: nil)))
+        try await answering.value
+        #expect(questions.current == nil)
+    }
 }

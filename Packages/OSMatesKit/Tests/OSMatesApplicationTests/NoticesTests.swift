@@ -159,7 +159,7 @@ import Testing
         #expect(seen.count == 2)
         #expect(
             seen.first?.actions == [.resumeCreation(name: "win11", file: .iso), .openPage(.windowsArm64Download)])
-        #expect(seen.first?.title == "Creating win11 Stopped" && seen.first?.body == failure.description)
+        #expect(seen.first?.title == "Creating win11 stopped" && seen.first?.body == failure.description)
         #expect(seen.last?.actions == [.resumeCreation(name: "mac", file: nil)])
         #expect(seen.last?.body == CreationInterruption.installerStopped.description)
 
@@ -252,7 +252,7 @@ import Testing
 
         #expect(ContinuousClock.now - noted >= Self.short.hangWait)
         #expect(seen.first?.subject == .notResponding(machine: id, name: "dev", hasDisplay: true, worker: 77))
-        #expect(seen.first?.title == "dev Is Not Responding")
+        #expect(seen.first?.title == "dev isn’t responding")
     }
 
     @Test func aDetailChangeKeepsTheWait() async throws {
@@ -425,7 +425,7 @@ import Testing
         defer { running.cancel() }
 
         try await eventually { seen.count == 1 }
-        #expect(seen.first?.id == .room && seen.first?.title == "Macintosh HD Is Almost Full")
+        #expect(seen.first?.id == .room && seen.first?.title == "Macintosh HD is almost full")
         #expect(
             seen.first?.subject == .roomRunningLow(volume: "Macintosh HD", free: UInt64(13.9 * Double(Self.gibibyte))))
 
@@ -466,7 +466,7 @@ import Testing
         defer { other.cancel() }
         try await full.eventually { full.seen.count == 1 }
         #expect(full.seen.first?.body.hasSuffix("once there is room.") == true)
-        #expect(full.seen.first?.title == "dev Paused for Disk Space")
+        #expect(full.seen.first?.title == "dev paused for disk space")
     }
 
     // A Force Quit of the worker ends a machine paused for room without a running state between.
@@ -479,7 +479,7 @@ import Testing
         let (notices, running) = makeNotices()
         defer { running.cancel() }
         try await eventually { seen.count == 1 }
-        #expect(seen.first?.title == "dev Paused for Disk Space")
+        #expect(seen.first?.title == "dev paused for disk space")
 
         source.set([NoticeMachine]())
         note(notices, .state(.stopped, detail: nil), id, "dev")
@@ -781,7 +781,7 @@ import Testing
 
         let room = try #require(try await current(notices).first { $0.id == .room })
         #expect(room.sequence > taken.sequence && !room.isHandled)
-        #expect(room.title == "dev Paused for Disk Space")
+        #expect(room.title == "dev paused for disk space")
         await notices.handleNotice(.room, sequence: room.sequence)
         #expect(try await current(notices).first { $0.id == .room }?.isHandled == true)
     }

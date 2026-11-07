@@ -43,8 +43,16 @@ public final class AcknowledgmentsModel {
         }
     }
 
+    // Each word of the search in a component's name, version, license or copyright (design 3.1).
     public var groups: [Acknowledgments.Group] {
-        acknowledgments?.groups(matching: query) ?? []
+        let search = SearchQuery(query)
+        return (acknowledgments?.groups() ?? []).compactMap { group in
+            var group = group
+            group.components = group.components.filter {
+                search.matches([$0.name, $0.version, $0.license, $0.copyright])
+            }
+            return group.components.isEmpty ? nil : group
+        }
     }
 
     // The selection, while the search shows it.

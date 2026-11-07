@@ -23,9 +23,10 @@ struct NoticeTextView: NSViewRepresentable {
             textView.isEditable = false
             textView.isSelectable = true
             textView.drawsBackground = false
-            textView.textContainerInset = NSSize(width: 0, height: 4)
+            // Its text starts where the form's rows above it do.
+            textView.textContainerInset = NSSize(width: 20, height: 12)
             textView.setAccessibilityIdentifier("notice")
-            textView.setAccessibilityLabel(String(localized: "Notice"))
+            textView.setAccessibilityLabel(String(localized: "Notice", bundle: .module))
         }
         return scrollView
     }

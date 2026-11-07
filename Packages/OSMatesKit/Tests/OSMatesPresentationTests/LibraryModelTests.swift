@@ -366,8 +366,8 @@ import Testing
         running.cancel()
     }
 
-    // A window osmatesd does not reach still comes forward, and waits for a click (ADR-0074).
-    @Test func showWindowThatOsmatesdRefusesStillShows() async throws {
+    // B-D17: the person's Show Window that osmatesd refused is the library's alert, and no worker comes forward.
+    @Test func aRefusedShowWindowIsTheLibrarysFailure() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         try await runMachine(desk)
         let model = makeModel()
@@ -378,7 +378,30 @@ import Testing
         await model.showWindow(of: try #require(item(model, "desk")))
 
         #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
-        #expect(activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)])
+        #expect(activation.broughtForward.isEmpty)
+        let failure = try #require(model.failure)
+        #expect(failure.action == .showWindow && failure.machine == "desk")
+        #expect(failure.error as? ServiceError == .workerNotReady(desk.id))
+        #expect(model.selection == desk.id)
+        running.cancel()
+    }
+
+    // The window of a start from here that osmatesd does not reach still comes forward and waits for a click
+    // (ADR-0074 point 8); the start did what it was asked.
+    @Test func aStartsWindowThatOsmatesdRefusesStillComesForward() async throws {
+        let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
+        let model = makeModel()
+        let running = try await run(model)
+        activation.isActive = true
+        service.refusesWindowShows = true
+
+        await model.start(try #require(item(model, "desk")))
+        _ = try await supervisor.checkIn(desk.id, worker: 7, control: control)
+        try await supervisor.report(.running, detail: nil, for: desk.id)
+
+        try await until { activation.broughtForward == [LibraryModel.WindowRequest(machine: desk.id, worker: 7)] }
+        #expect(service.calls("showWindow") == 1 && control.windowShows == 0)
+        #expect(model.failure == nil)
         running.cancel()
     }
 
@@ -584,7 +607,7 @@ import Testing
             win, dropped: OpenedFile(name: "Windows 11", content: .machine(try machineSource(), location)))
         // The fakes import at once, and the machine that joins the library forgets its creation's source.
         let resumed = try await jobs.jobs()
-        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == creation.name)
+        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == creation.id.description)
         #expect(sources.keeps.last == location)
         for job in resumed {
             try? await jobs.cancelJob(job.id)
@@ -647,7 +670,7 @@ import Testing
         await model.resume(win, dropped: OpenedFile(name: "Win11_Arm64.iso", content: .installationFile(iso, .iso)))
 
         let resumed = try await jobs.jobs()
-        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == "win")
+        #expect(resumed.map(\.kind) == [.resumeCreation] && resumed.first?.machine == win.id.description)
         #expect(model.droppedFileRefusal(of: win) == nil)
         for job in resumed {
             try? await jobs.cancelJob(job.id)

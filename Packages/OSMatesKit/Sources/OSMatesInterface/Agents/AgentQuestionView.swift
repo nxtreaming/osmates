@@ -13,16 +13,20 @@ public struct AgentQuestionView: View {
 
     private let waiting: WaitingQuestion
     private let others: Int
+    // Why Don't Allow from the question's notification was not taken, until this window answers (B-D21).
+    private let refusal: Explanation?
     private let answer: @MainActor (ApprovalAnswer) async throws -> Void
     @State private var choices: ApprovalChoices
     @State private var isAnswering = false
     @State private var failure: Explanation?
 
     public init(
-        _ waiting: WaitingQuestion, others: Int, answer: @escaping @MainActor (ApprovalAnswer) async throws -> Void
+        _ waiting: WaitingQuestion, others: Int, refusal: Explanation? = nil,
+        answer: @escaping @MainActor (ApprovalAnswer) async throws -> Void
     ) {
         self.waiting = waiting
         self.others = others
+        self.refusal = refusal
         self.answer = answer
         _choices = State(initialValue: ApprovalChoices(for: waiting.question))
     }
@@ -42,7 +46,7 @@ public struct AgentQuestionView: View {
             .formStyle(.grouped)
             Divider()
             // Under the form and above the buttons, so it shows however far the form scrolled.
-            if let failure {
+            if let failure = failure ?? refusal {
                 ExplanationView(failure)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding([.horizontal, .top])

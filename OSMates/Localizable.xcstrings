@@ -14,9 +14,6 @@
         }
       }
     },
-    "%@ asks for permission…" : {
-
-    },
     "%@ could not be created" : {
 
     },
@@ -57,9 +54,6 @@
         }
       }
     },
-    "%@'s current build" : {
-
-    },
     "%@, paused" : {
 
     },
@@ -83,9 +77,6 @@
         }
       }
     },
-    "%lld agents ask for permission…" : {
-
-    },
     "About OSMates" : {
 
     },
@@ -98,22 +89,7 @@
     "Agent Question" : {
 
     },
-    "Built into OSMates" : {
-
-    },
-    "Built into the guest agent for Linux" : {
-
-    },
-    "Built into the guest agent for Windows" : {
-
-    },
-    "Built into the guest agent for macOS" : {
-
-    },
     "Cancel" : {
-
-    },
-    "Cancel Start" : {
 
     },
     "Change" : {
@@ -143,19 +119,10 @@
     "Copying the installation file, %@" : {
 
     },
-    "Copyright" : {
-
-    },
     "Create a machine from this file" : {
 
     },
     "Don’t Allow" : {
-
-    },
-    "Downloaded on First Use" : {
-
-    },
-    "Downloaded when a machine first needs it" : {
 
     },
     "Downloading" : {
@@ -170,25 +137,10 @@
     "Finish Update…" : {
 
     },
-    "Finish Updating OSMates" : {
-
-    },
-    "Finish Updating OSMates…" : {
+    "Finish updating OSMates" : {
 
     },
     "Finishing" : {
-
-    },
-    "Full" : {
-
-    },
-    "Guest Agents" : {
-
-    },
-    "In the notice" : {
-
-    },
-    "Included in OSMates" : {
 
     },
     "Insert" : {
@@ -224,13 +176,7 @@
     "Library" : {
 
     },
-    "License" : {
-
-    },
     "Linux" : {
-
-    },
-    "Loaded by OSMates as a framework" : {
 
     },
     "Machine" : {
@@ -240,21 +186,6 @@
 
     },
     "Machines or jobs still run in the earlier OSMates. Choose what happens to them." : {
-
-    },
-    "No Acknowledgments" : {
-
-    },
-    "No Component Selected" : {
-
-    },
-    "No Machines Running" : {
-
-    },
-    "No Notice" : {
-
-    },
-    "Notice" : {
 
     },
     "OK" : {
@@ -269,31 +200,13 @@
     "OSMates Is Not Running" : {
 
     },
-    "OSMates can’t reach its background service" : {
-
-    },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
-
-    },
-    "On the answer disc of new Windows machines" : {
 
     },
     "Open" : {
 
     },
-    "Open in Terminal" : {
-
-    },
-    "Operator" : {
-
-    },
-    "Pause" : {
-
-    },
     "Preparing" : {
-
-    },
-    "Read Only" : {
 
     },
     "Reading the machine" : {
@@ -305,43 +218,13 @@
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
-    "Resume" : {
-
-    },
-    "Resume Agent" : {
-
-    },
-    "Select a component to see its license and notices." : {
-
-    },
-    "Show Library" : {
-
-    },
-    "Show Window" : {
-
-    },
     "Show in Finder" : {
-
-    },
-    "Shut Down" : {
-
-    },
-    "Source" : {
-
-    },
-    "Start" : {
 
     },
     "Starting macOS for the first time" : {
 
     },
     "Stopping the installation" : {
-
-    },
-    "Suspend" : {
-
-    },
-    "Take Control" : {
 
     },
     "The agent on %@ could not be changed" : {
@@ -377,6 +260,9 @@
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
+    "The window of %@ could not be shown" : {
+
+    },
     "Try Again" : {
 
     },
@@ -386,19 +272,10 @@
     "Unpacking the image" : {
 
     },
-    "Used in" : {
-
-    },
     "Verifying the image" : {
 
     },
     "Waiting for a macOS machine to stop" : {
-
-    },
-    "Waiting for the background service…" : {
-
-    },
-    "Website" : {
 
     },
     "Welcome to OSMates" : {
@@ -408,9 +285,6 @@
       "extractionState" : "manual"
     },
     "Windows" : {
-
-    },
-    "Windows Answer Disc" : {
 
     },
     "keyboard %@" : {

@@ -1,10 +1,12 @@
 import AppKit
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 import UserNotifications
+import os
 
-// osmatesd's notices in the notification center: their content, their fixed categories and what a response does
-// (ADR-0110 points 10 and 11).
+// osmatesd's notices in the notification center: their content, their fixed categories and what a response does, on
+// the machine the notice is about whatever its name is now (ADR-0110 points 10 and 11, B-D31).
 @MainActor
 final class NoticeNotifications {
     // A fixed set, registered at the app's start with the others: the center replaces its categories whole.
@@ -18,12 +20,11 @@ final class NoticeNotifications {
     private static func action(_ action: NoticeAction) -> UNNotificationAction {
         let (title, symbol) =
             switch action {
-            case .start:
-                (RecoveryText.title(of: .start(machine: "", withoutNetwork: false, queue: false)), "play.fill")
-            case .resume: (RecoveryText.title(of: .resumeCreation(name: "", file: nil)), "arrow.clockwise")
+            case .start: (RecoveryAction.start(machine: "", withoutNetwork: false, queue: false).title(), "play.fill")
+            case .resume: (RecoveryAction.resumeCreation(name: "", file: nil).title(), "arrow.clockwise")
             case .resumeFile:
-                (RecoveryText.title(of: .resumeCreation(name: "", file: .iso), needsFile: true), "arrow.clockwise")
-            case .page: (RecoveryText.title(of: .openPage(.windowsArm64Download)), "safari")
+                (RecoveryAction.resumeCreation(name: "", file: .iso).title(needsFile: true), "arrow.clockwise")
+            case .page: (RecoveryAction.openPage(.windowsArm64Download).title(), "safari")
             }
         return UNNotificationAction(
             identifier: action.rawValue, title: title, options: bringsForward(action) ? [.foreground] : [],
@@ -56,6 +57,7 @@ final class NoticeNotifications {
     weak var library: LibraryModel?
     private let authorization: NotificationAuthorization
     private let diffs: WorkspaceNotifications
+    private let logger = Logger(subsystem: "com.osmates.OSMates", category: "notifications")
 
     init(authorization: NotificationAuthorization, diffs: WorkspaceNotifications) {
         self.authorization = authorization
@@ -73,8 +75,8 @@ final class NoticeNotifications {
                 actions: Self.categories.union([WorkspaceNotifications.category])
                     .first { $0.identifier == content.categoryIdentifier }?.actions ?? [])
         #endif
-        try? await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: notice.id.rawValue, content: content, trigger: nil))
+        await NotificationRequests.add(
+            UNNotificationRequest(identifier: notice.id.rawValue, content: content, trigger: nil), logger: logger)
     }
 
     func skipped(_ notice: Notice) {
@@ -129,13 +131,12 @@ final class NoticeNotifications {
             NSWorkspace.shared.open(link.url)
             return
         }
+        guard let machine = notice.machine else { return }
         if Self.bringsForward(offered) {
             await bringForward()
         }
         guard let library, await library.waitUntilLoaded(within: .seconds(30)) else { return }
-        if let page = await library.perform(recovery) {
-            NSWorkspace.shared.open(page)
-        }
+        await library.perform(recovery, onMachine: machine)
     }
 
     // The person asked for it: a hidden launch's windows show, and a machine's window may come forward (ADR-0074).

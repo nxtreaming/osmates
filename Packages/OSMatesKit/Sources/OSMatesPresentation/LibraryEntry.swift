@@ -175,12 +175,6 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var canResumeMachine: Bool { isPaused && actions.allows(.resume) }
     public var canSuspend: Bool { actions.allows(.suspend) }
 
-    // Why the host holds a paused machine, which Resume does not lift.
-    public var hostHold: String? {
-        guard case .paused(let detail) = state, let reason = condition.hostHold else { return nil }
-        return detail ?? reason.description
-    }
-
     public var canShutDown: Bool { actions.allows(.shutDown) }
     public var canRestart: Bool { actions.allows(.restart) }
     public var canTakeControl: Bool { actions.allows(.takeControl) }

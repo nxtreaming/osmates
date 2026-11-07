@@ -62,6 +62,8 @@ public final class LibraryModel {
         case ssh, renewHostKey
         // Inserting, changing or ejecting a disc (ADR-0152).
         case disc
+        // Showing a machine's window that osmatesd could not have its worker show (B-D17).
+        case showWindow
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -456,7 +458,7 @@ public final class LibraryModel {
             if windowsToShow.contains(item.id), item.canShowWindow, item.worker != nil {
                 windowsToShow.remove(item.id)
                 // Apart from the listing, which a worker slow to answer would hold up.
-                Task { await showWindow(of: item) }
+                Task { await bringForward(item, reporting: false) }
             } else if windowsToShow.contains(item.id), item.state.isOver {
                 windowsToShow.remove(item.id)
             }
@@ -628,11 +630,12 @@ public final class LibraryModel {
         await start(item, options: StartOptions(basicDisplay: true))
     }
 
-    // A start that waits in line opens its window in the background, when its turn comes (ADR-0074, ADR-0104).
+    // A start that waits in line opens its window in the background, when its turn comes (ADR-0074, ADR-0104). By ID:
+    // the listing may still have a name the machine gave up since.
     private func start(_ item: LibraryEntry, options: StartOptions) async {
         guard item.canStart else { return }
         do {
-            let status = try await service.startMachine(named: item.name, options: options)
+            let status = try await service.startMachine(named: item.id.description, options: options)
             if item.hasDisplay, status.macOSWait == nil {
                 windowsToShow.insert(item.id)
             }
@@ -668,7 +671,17 @@ public final class LibraryModel {
     // What the library does for a failure's action; a page to open comes back for the view, which confirms a
     // destructive action before it asks (ADR-0104).
     public func perform(_ action: RecoveryAction, for failure: Failure? = nil) async -> URL? {
-        let item = action.machineName.flatMap { name in items.first { $0.name == name } }
+        await perform(action, on: action.machineName.flatMap { name in items.first { $0.name == name } }, failure)
+    }
+
+    // A notice's action, on the machine the notice is about whatever its name is now, and on none that took its name
+    // since (ADR-0110 point 11, B-D31).
+    @discardableResult
+    public func perform(_ action: RecoveryAction, onMachine id: VirtualMachineID) async -> URL? {
+        await perform(action, on: item(id), nil)
+    }
+
+    private func perform(_ action: RecoveryAction, on item: LibraryEntry?, _ failure: Failure?) async -> URL? {
         switch action {
         case .start(_, let withoutNetwork, let queue):
             if let item {
@@ -747,11 +760,25 @@ public final class LibraryModel {
     }
 
     // Only while OSMates is the app in use: a window never takes the focus from another app. osmatesd tells the worker
-    // first, so that its window takes the keys when it becomes active; one it does not reach waits for a click. Its
-    // answer can take seconds, in which the person may go to another app (ADR-0074, ADR-0111).
+    // first, so that its window takes the keys when it becomes active. Its answer can take seconds, in which the person
+    // may go to another app (ADR-0074, ADR-0111).
     public func showWindow(of item: LibraryEntry) async {
+        await bringForward(item, reporting: true)
+    }
+
+    // The person's Show Window that osmatesd refused yields nothing: it is the library's alert on the machine, selected
+    // (B-D17, B-D18). The window of a start from here still comes forward and waits for a click (ADR-0074 point 8).
+    private func bringForward(_ item: LibraryEntry, reporting: Bool) async {
         guard activation.isActive(), item.canShowWindow, let worker = item.worker else { return }
-        try? await service.showWindow(of: item.id)
+        do {
+            try await service.showWindow(of: item.id)
+        } catch {
+            if reporting {
+                fail(.showWindow, item, error)
+                selection = item.id
+                return
+            }
+        }
         guard activation.isActive() else { return }
         activation.bringForward(WindowRequest(machine: item.id, worker: worker))
     }
@@ -837,7 +864,7 @@ public final class LibraryModel {
         droppedFileRefusals[item.id] = nil
         guard item.canResume else { return }
         do {
-            follow(try await jobs.startJob(.resumeCreation(item.name), media: media), .resume)
+            follow(try await jobs.startJob(.resumeCreation(item.id.description), media: media), .resume, of: item.name)
             try await reloadListing()
         } catch {
             fail(.resume, item, error)
@@ -1098,7 +1125,7 @@ public final class LibraryModel {
     public func creationStarted(_ job: JobStatus, importedFrom location: URL? = nil) async {
         pendingSelection = job.machine
         pendingImportSources[job.machine] = location
-        follow(job, .create)
+        follow(job, .create, of: job.machine)
         try? await reloadListing()
     }
 
@@ -1115,21 +1142,21 @@ public final class LibraryModel {
 
     // A creation's job is followed until its creation runs: osmatesd can refuse it before, for its name or the space
     // it needs, and then lists nothing that would say so.
-    private func follow(_ job: JobStatus, _ action: Action) {
+    private func follow(_ job: JobStatus, _ action: Action, of name: String) {
         Task {
             while true {
                 guard let status = try? await jobs.job(job.id, waiting: timing.creationPoll) else { return }
                 if items.contains(where: { $0.state.job == job.id }) { return }
                 guard status.state.isFinal else { continue }
                 if let failure = status.failure {
-                    report(action, machine: job.machine, error: failure)
+                    report(action, machine: name, error: failure)
                 }
                 if status.state != .succeeded {
-                    if pendingSelection == job.machine {
+                    if pendingSelection == name {
                         pendingSelection = nil
                     }
-                    startsOnceCreated[job.machine] = nil
-                    pendingImportSources[job.machine] = nil
+                    startsOnceCreated[name] = nil
+                    pendingImportSources[name] = nil
                 }
                 return
             }
