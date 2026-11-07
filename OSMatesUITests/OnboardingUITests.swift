@@ -3,9 +3,9 @@ import OSMatesDomain
 import OSMatesPresentation
 import XCTest
 
-// The first launch: osmatesd registered without a click, one welcome sheet, a Debian machine in one click, and a copy
-// on a disk image that registers nothing (ADR-0106). Each test puts the person's WelcomeShown back, and the build
-// `make uitest` registered.
+// The first launch: osmatesd registered without a click, one welcome sheet whose background service part shows only a
+// problem, a Debian machine in one click, and a copy on a disk image that registers nothing (ADR-0106, design 4.15).
+// Each test puts the person's WelcomeShown back, and the build `make uitest` registered.
 final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -42,6 +42,14 @@ final class OnboardingUITests: UITestCase {
     @MainActor
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    // The sheet's form scrolls; its buttons stay below it.
+    @MainActor
+    private func revealed(_ identifier: String) -> XCUIElement {
+        let element = element(identifier)
+        UITestSupport.reveal(element, in: app.sheets.firstMatch)
+        return element
     }
 
     // `osmates status`'s process, or nil while osmatesd does not answer.
@@ -90,10 +98,10 @@ final class OnboardingUITests: UITestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.daemonProcess() != nil }, "osmatesd without a click")
         XCTAssertFalse(app.buttons["library.register"].exists)
-        let running = app.staticTexts.containing(
-            UITestSupport.texts("CONTAINS", "keeps them running after you quit OSMates")
-        ).firstMatch
-        XCTAssertTrue(running.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { !self.element("welcome.service").exists },
+            "a registered service shows no part of its own")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.element("welcome.machineName").exists })
         XCTAssertNotNil(recordedBuild())
 
         app.typeKey(",", modifierFlags: .command)
@@ -119,9 +127,8 @@ final class OnboardingUITests: UITestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         let create = element("welcome.create")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { create.isEnabled })
-        let offer = app.staticTexts.containing(UITestSupport.texts("CONTAINS", "without a desktop")).firstMatch
-        let words = UITestSupport.text(of: offer)
-        let name = try XCTUnwrap(words.firstMatch(of: #/^([a-z0-9-]+): /#).map { String($0.output.1) }, words)
+        let name = UITestSupport.text(of: element("welcome.machineName"))
+        XCTAssertNotNil(name.wholeMatch(of: #/[a-z0-9-]+/#), name)
         made.append(name)
 
         let clicked = Date.now
@@ -183,6 +190,7 @@ final class OnboardingUITests: UITestCase {
             UITestSupport.texts("CONTAINS", "Move OSMates to the Applications folder")
         ).firstMatch
         XCTAssertTrue(copy.descendants(matching: .any)["welcome.sheet"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(copy.descendants(matching: .any)["welcome.service"].firstMatch.exists)
         XCTAssertTrue(words.waitForExistence(timeout: 10))
         let create = copy.descendants(matching: .any)["welcome.create"].firstMatch
         XCTAssertTrue(!create.exists || !create.isEnabled)
@@ -205,7 +213,9 @@ final class OnboardingUITests: UITestCase {
         help("Welcome to OSMates")
 
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        closeTheWelcome()
+        XCTAssertFalse(element("welcome.service").exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Escape closes it")
         XCTAssertEqual(daemonProcess(), daemon, "a reopen registers nothing again")
     }
 
@@ -236,20 +246,26 @@ final class OnboardingUITests: UITestCase {
         XCTAssertFalse(sheet.waitForExistence(timeout: 5))
     }
 
-    // The links are there, not followed: no browser opens. A Debug build has no Sparkle.
+    // The links are there, not followed: no browser opens. A Debug build has no Sparkle. The buttons stay in the sheet
+    // while its form scrolls to the privacy part's links.
     @MainActor
     func testLinksSwitchAndAudit() throws {
         app.launch()
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        try UITestSupport.audit(app)
 
-        for link in ["welcome.agentsGuide", "welcome.privacy", "welcome.terms"] {
-            XCTAssertTrue(element(link).exists, link)
+        let shown = [
+            "welcome.agentsGuide", "welcome.noUpdates", "welcome.noReports", "welcome.privacy", "welcome.terms",
+        ]
+        for identifier in shown {
+            XCTAssertTrue(revealed(identifier).exists, identifier)
         }
-        XCTAssertTrue(app.staticTexts["This build never checks for updates."].exists)
+        XCTAssertEqual(UITestSupport.text(of: element("welcome.noUpdates")), "This build never checks for updates.")
         XCTAssertFalse(element("welcome.updates").exists)
-        XCTAssertTrue(element("welcome.noReports").exists, "a Debug build has no OSMatesReportsURL")
-        XCTAssertFalse(element("welcome.crashReports").exists)
+        XCTAssertFalse(element("welcome.crashReports").exists, "a Debug build has no OSMatesReportsURL")
         XCTAssertFalse(element("welcome.beta").exists, "a build of another channel has no beta connection")
+        let frame = app.sheets.firstMatch.frame
+        XCTAssertTrue(frame.contains(element("welcome.create").frame))
         try UITestSupport.audit(app)
         closeTheWelcome()
     }
@@ -267,8 +283,8 @@ final class OnboardingUITests: UITestCase {
         app.launchArguments += ["-TestReportsFolder", folder.path]
         app.launch()
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertEqual(element("welcome.crashReports").value as? Int, 0)
-        XCTAssertEqual(element("welcome.usageStatistics").value as? Int, 0)
+        XCTAssertEqual(revealed("welcome.crashReports").value as? Int, 0)
+        XCTAssertEqual(revealed("welcome.usageStatistics").value as? Int, 0)
         XCTAssertFalse(element("welcome.noReports").exists)
         closeTheWelcome()
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Reports").path))
@@ -277,7 +293,8 @@ final class OnboardingUITests: UITestCase {
         }
     }
 
-    // With osmates.com in a folder a Debug build is a beta (ADR-0154).
+    // With osmates.com in a folder a Debug build is a beta (ADR-0154): its connection is in the updates part, its
+    // request for crash reports in the privacy part.
     @MainActor
     func testABetaConnectsFromTheWelcome() throws {
         let beta = FileManager.default.temporaryDirectory.appending(path: "welcome-beta-\(UUID().uuidString)")
@@ -292,10 +309,11 @@ final class OnboardingUITests: UITestCase {
         app.launchArguments += ["-TestBetaFolder", beta.path, "-TestReportsFolder", reports.path]
         app.launch()
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        XCTAssertTrue(element("welcome.betaCrashReports").exists)
-        XCTAssertEqual(element("welcome.crashReports").value as? Int, 0)
+        XCTAssertTrue(revealed("welcome.betaCrashReports").exists)
+        XCTAssertEqual(revealed("welcome.crashReports").value as? Int, 0)
         let connect = element("welcome.beta.connect")
         XCTAssertTrue(connect.waitForExistence(timeout: 10))
+        UITestSupport.reveal(connect, in: app.sheets.firstMatch)
         try UITestSupport.audit(app)
 
         try Data(#"{"name":"tester","access":"active"}"#.utf8).write(to: beta.appending(path: "me.json"))
