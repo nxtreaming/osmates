@@ -57,6 +57,7 @@ enum PersonActivation {
 @MainActor
 struct MenuBarActions {
     let library: LibraryModel
+    let questions: AgentQuestions
     let openWindow: OpenWindowAction
 
     func perform(_ action: MenuBarContent.Action, on item: LibraryEntry) async {
@@ -65,6 +66,13 @@ struct MenuBarActions {
         }
         guard await MenuBarContent.perform(action, on: item, in: library) != nil else { return }
         await showLibrary()
+    }
+
+    // This Mac's question or a paired Mac's, first in the Agent Question window (ADR-0155 point 11).
+    func answer(_ question: WaitingQuestion) async {
+        _ = await PersonActivation.activate()
+        questions.show(question)
+        openWindow(id: AgentQuestionWindow.id)
     }
 
     func showLibrary() async {

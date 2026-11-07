@@ -3,34 +3,36 @@ import OSMatesDomain
 
 // What the menu bar extra lists: the agents' questions, this Mac's and its paired Macs', each machine a worker runs or
 // is on its way to run, with its actions from the engine, and the library's machines that can start (ADR-0111,
-// ADR-0151 point 7).
+// ADR-0151 point 7, ADR-0155).
 public struct MenuBarContent: Hashable, Sendable {
     public enum Service: Hashable, Sendable {
         case ready, loading, unavailable, updating
     }
 
-    public enum Indicator: Hashable, Sendable {
-        case running, paused, starting, stopping, microphone
-    }
-
-    // What the extra performs, in the engine's order; Start is a Start submenu's item. The engine's End Agent Session
-    // waits for the extra's menu to name it.
-    public enum Action: Hashable, Sendable {
-        case showWindow, openTerminal, takeControl, resumeAgent, pause, resume, suspend, cancelStart, shutDown, start
+    // What the extra performs, in the engine's order; Start is a Start submenu's item.
+    public enum Action: Hashable, Sendable, CaseIterable {
+        case showWindow, openTerminal, takeControl, resumeAgent, endAgentSession, pause, resume, suspend, cancelStart
+        case shutDown, start
 
         init?(_ action: MachineAction) {
-            switch action {
-            case .showWindow: self = .showWindow
-            case .openTerminal: self = .openTerminal
-            case .takeControl: self = .takeControl
-            case .resumeAgent: self = .resumeAgent
-            case .pause: self = .pause
-            case .resume: self = .resume
-            case .suspend: self = .suspend
-            case .cancelStart: self = .cancelStart
-            case .shutDown: self = .shutDown
-            case .start: self = .start
-            default: return nil
+            guard let found = Self.allCases.first(where: { $0.machineAction == action }) else { return nil }
+            self = found
+        }
+
+        // Its title and symbol are the engine's action's.
+        public var machineAction: MachineAction {
+            switch self {
+            case .showWindow: .showWindow
+            case .openTerminal: .openTerminal
+            case .takeControl: .takeControl
+            case .resumeAgent: .resumeAgent
+            case .endAgentSession: .endAgentSession
+            case .pause: .pause
+            case .resume: .resume
+            case .suspend: .suspend
+            case .cancelStart: .cancelStart
+            case .shutDown: .shutDown
+            case .start: .start
             }
         }
     }
@@ -38,34 +40,27 @@ public struct MenuBarContent: Hashable, Sendable {
     public struct Row: Identifiable, Hashable, Sendable {
         public var item: LibraryEntry
         public var status: MachineStatus
-        public var indicator: Indicator
-        public var hostHold: String?
-        public var usesMicrophone: Bool
-        public var actions: [Action]
+        // The engine's groups, which separators part.
+        public var groups: [[Action]]
 
         public var id: VirtualMachineID { item.id }
+
+        public var actions: [Action] { Array(groups.joined()) }
+
+        // Control Center names OSMates for every worker; the extra names the machine (ADR-0099 point 10).
+        public var usesMicrophone: Bool { status.overlays.contains(.microphone) }
 
         init(_ item: LibraryEntry) {
             self.item = item
             status = item.status
-            usesMicrophone = status.overlays.contains(.microphone)
-            hostHold = item.hostHold
-            indicator =
-                if usesMicrophone {
-                    .microphone
-                } else {
-                    switch status.phase {
-                    case .running: .running
-                    case .paused: .paused
-                    case .stopping: .stopping
-                    default: .starting
-                    }
-                }
-            actions = item.actions.items(in: .menuBarExtra).joined().compactMap { Action($0.action) }
+            groups = item.actions.items(in: .menuBarExtra)
+                .map { group in group.compactMap { Action($0.action) } }
+                .filter { !$0.isEmpty }
         }
     }
 
-    // An agent's question, which its item opens: this Mac's by its link, a paired Mac's by that Mac's.
+    // A question as AgentQuestions orders them and the library's badge counts them: this Mac's by its link, a paired
+    // Mac's by that Mac's.
     public struct Question: Hashable, Sendable {
         public var request: ApprovalRequest
         public var mac: RemoteDeviceID?
@@ -80,9 +75,9 @@ public struct MenuBarContent: Hashable, Sendable {
         }
     }
 
-    // The question the item names and opens, the one the library's sheet shows first, and how many wait in all.
+    // The question the item names and opens, the one the Agent Question window shows first, and how many wait in all.
     public struct Questions: Hashable, Sendable {
-        public var first: Question
+        public var first: WaitingQuestion
         public var count: Int
     }
 
@@ -92,9 +87,9 @@ public struct MenuBarContent: Hashable, Sendable {
     public var questions: Questions?
 
     // Nothing is listed while osmatesd has not answered, cannot be reached or is of another build. `questions` are in
-    // the order the library's sheet shows them.
+    // the order the Agent Question window shows them.
     public init(
-        items: [LibraryEntry], isLoaded: Bool, isUnreachable: Bool, isUpdating: Bool, questions: [Question] = []
+        items: [LibraryEntry], isLoaded: Bool, isUnreachable: Bool, isUpdating: Bool, questions: [WaitingQuestion] = []
     ) {
         self.questions = questions.first.map { Questions(first: $0, count: questions.count) }
         service =
@@ -117,7 +112,7 @@ public struct MenuBarContent: Hashable, Sendable {
         startable = ordered.filter { $0.condition.origin == .library && $0.canStart }
     }
 
-    // This Mac's questions first, its sheet's own first, then each paired Mac's, as the library shows them.
+    // This Mac's questions first, the one its link asked for first, then each paired Mac's, as the library counts them.
     @MainActor
     public static func questions(of approvals: ApprovalModel, _ remoteMacs: RemoteMacsModel) -> [Question] {
         let local = approvals.current.map { current in [current] + approvals.questions.filter { $0.id != current.id } }
@@ -129,8 +124,8 @@ public struct MenuBarContent: Hashable, Sendable {
             + remote.filter { $0 != remoteFirst }
     }
 
-    // The new failure the action left, which the library's alert shows on its machine; one that stood before is not
-    // the action's.
+    // The new failure the action left, which the library's alert shows on its machine, selected, with a search that
+    // hid it cleared (B-D18); one that stood before is not the action's.
     @MainActor
     public static func perform(_ action: Action, on item: LibraryEntry, in model: LibraryModel) async
         -> LibraryModel.Failure?
@@ -141,6 +136,7 @@ public struct MenuBarContent: Hashable, Sendable {
         case .openTerminal: await model.openSSH(item, in: .terminal)
         case .takeControl: await model.takeControl(of: item)
         case .resumeAgent: await model.resumeAgent(of: item)
+        case .endAgentSession: await model.endAgentSession(of: item)
         case .pause: await model.pause(item)
         case .resume: await model.resumeMachine(item)
         case .suspend: await model.suspend(item)

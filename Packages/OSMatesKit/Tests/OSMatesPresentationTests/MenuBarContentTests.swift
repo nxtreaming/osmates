@@ -109,25 +109,27 @@ import Testing
 
     @Test func pausesAndResumesOnlyWhatThePersonCanLift() throws {
         let running = try row(Machine(name: "desk", state: .running))
-        #expect(running.actions.contains(.pause) && !running.actions.contains(.resume) && running.hostHold == nil)
+        #expect(
+            running.actions.contains(.pause) && !running.actions.contains(.resume) && running.status.phase == .running)
         let paused = try row(Machine(name: "desk", state: .paused, pause: .person))
-        #expect(paused.actions.contains(.resume) && !paused.actions.contains(.pause) && paused.hostHold == nil)
+        #expect(paused.actions.contains(.resume) && !paused.actions.contains(.pause))
+        #expect(paused.status.phase == .paused(.person))
         for hold in [Self.full, Self.room, Self.tpm] {
             let held = try row(Machine(name: "desk", state: .paused, pause: hold))
             #expect(!held.actions.contains(.pause) && !held.actions.contains(.resume), "\(hold)")
-            #expect(held.hostHold == hold.description)
-            #expect(held.indicator == .paused)
+            #expect(held.status.phase == .paused(hold))
         }
         let stopping = try row(Machine(name: "desk", state: .stopping))
         #expect(!stopping.actions.contains(.pause) && !stopping.actions.contains(.resume))
-        #expect(stopping.indicator == .stopping)
+        #expect(stopping.status.phase == .stopping)
     }
 
     // Only a full wake shows the menu; snapshots and suspends stay the person's (ADR-0109).
     @Test func resumesAndShutsDownAMachineHeldWhileTheMacSleeps() throws {
         let held = try row(Machine(name: "desk", state: .paused, pause: .hostAsleep, canSuspend: true))
         #expect(held.actions == [.showWindow, .resume, .shutDown])
-        #expect(held.hostHold == nil && held.indicator == .paused)
+        #expect(held.groups == [[.showWindow], [.resume, .shutDown]])
+        #expect(held.status.phase == .paused(.hostAsleep))
     }
 
     // The worker's answer, with the window's rule on the state (ADR-0064).
@@ -165,7 +167,7 @@ import Testing
         let waiting = try row(
             Machine(name: "mac", state: .starting, wait: MacOSWait(running: ["mac1", "mac2"], place: 1)))
         #expect(waiting.actions == [.cancelStart])
-        #expect(waiting.indicator == .starting)
+        #expect(waiting.status.phase == .waitingToStart)
         #expect(try row(Machine(name: "mac", state: .starting)).actions.isEmpty)
     }
 
@@ -178,12 +180,19 @@ import Testing
         #expect(taken.actions.contains(.resumeAgent) && !taken.actions.contains(.takeControl))
         let none = try row(Machine(name: "desk", state: .running))
         #expect(!none.actions.contains(.takeControl) && !none.actions.contains(.resumeAgent))
+        #expect(driven.actions.contains(.endAgentSession) && taken.actions.contains(.endAgentSession))
+        #expect(!none.actions.contains(.endAgentSession))
     }
 
     @Test func ordersTheActions() throws {
         let driving = ControlSummary(holder: "“claude-code”", name: "claude-code", isPaused: false)
         let row = try row(Machine(name: "desk", state: .running, canSuspend: true, control: driving))
-        #expect(row.actions == [.showWindow, .openTerminal, .takeControl, .pause, .suspend, .shutDown])
+        #expect(
+            row.groups == [
+                [.showWindow, .openTerminal], [.takeControl, .endAgentSession, .pause, .suspend, .shutDown],
+            ])
+        // The extra performs every action its placement holds.
+        #expect(row.actions.map(\.machineAction) == row.item.actions.items(in: .menuBarExtra).joined().map(\.action))
     }
 
     // Control Center names OSMates for every worker; the extra names the machine (ADR-0099 point 10).
@@ -192,12 +201,12 @@ import Testing
         items[0].microphone = .live
         let live = try #require(
             MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
-        #expect(live.indicator == .microphone && live.usesMicrophone)
+        #expect(live.usesMicrophone && live.status.phase == .running)
         for state in [MicrophoneState.off, .idle, .asking, .denied, .heldForAgent, .unavailable, nil] {
             items[0].microphone = state
             let row = try #require(
                 MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
-            #expect(row.indicator == .running && !row.usesMicrophone, "\(String(describing: state))")
+            #expect(!row.usesMicrophone, "\(String(describing: state))")
         }
     }
 
@@ -208,7 +217,7 @@ import Testing
             items[0].microphone = state
             let row = try #require(
                 MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
-            #expect(row.indicator == .microphone && row.usesMicrophone, "\(state)")
+            #expect(row.usesMicrophone, "\(state)")
         }
     }
 
@@ -218,7 +227,7 @@ import Testing
             items[0].microphone = state
             let row = try #require(
                 MenuBarContent(items: items, isLoaded: true, isUnreachable: false, isUpdating: false).running.first)
-            #expect(row.indicator == .running && !row.usesMicrophone, "\(state)")
+            #expect(!row.usesMicrophone, "\(state)")
         }
     }
 
@@ -235,7 +244,8 @@ import Testing
     }
 }
 
-// ADR-0151 point 7: a paired Mac's questions count with this Mac's, and the item opens the one the library shows first.
+// ADR-0151 point 7: a paired Mac's questions count with this Mac's, and the item opens the one the Agent Question
+// window shows first.
 extension MenuBarContentTests {
     static let studio = RemoteDeviceID()
 
@@ -246,7 +256,7 @@ extension MenuBarContentTests {
             subject: .useAgain(machine: VirtualMachineID(), name: "dev"), createdAt: .now, state: .pending)
     }
 
-    func content(questions: [MenuBarContent.Question], isUnreachable: Bool = false) -> MenuBarContent {
+    func content(questions: [WaitingQuestion], isUnreachable: Bool = false) -> MenuBarContent {
         MenuBarContent(items: [], isLoaded: true, isUnreachable: isUnreachable, isUpdating: false, questions: questions)
     }
 
@@ -258,15 +268,17 @@ extension MenuBarContentTests {
         let mine = [Self.question(1), Self.question(2)]
         let theirs = Self.question(3)
         let questions = try #require(
-            content(questions: mine.map { .init($0) } + [.init(theirs, mac: Self.studio)]).questions)
+            content(questions: mine.map { .init($0) } + [.init(theirs, mac: Self.studio, macName: "Mac mini")])
+                .questions)
         #expect(questions.count == 3)
-        #expect(questions.first.request.id == mine[0].id && questions.first.link == mine[0].id.url)
+        #expect(questions.first.question.id == mine[0].id && questions.first.link == mine[0].id.url)
     }
 
     @Test func aPairedMacsQuestionOpensThroughThatMac() throws {
         let theirs = Self.question(3)
-        let questions = try #require(content(questions: [.init(theirs, mac: Self.studio)]).questions)
-        #expect(questions.count == 1)
+        let questions = try #require(
+            content(questions: [.init(theirs, mac: Self.studio, macName: "Mac mini")]).questions)
+        #expect(questions.count == 1 && questions.first.macName == "Mac mini")
         #expect(questions.first.link == RemoteApprovalLink(mac: Self.studio, question: theirs.id).url)
     }
 

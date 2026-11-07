@@ -167,10 +167,10 @@ extension LibraryModelTests {
 
         try await supervisor.record(.microphone(.live), for: win.id)
         try await until { item(model, "win")?.microphone == .live }
-        #expect(menu(model).running.first?.indicator == .microphone)
+        #expect(menu(model).running.first?.usesMicrophone == true)
         try await supervisor.record(.microphone(.heldForAgent), for: win.id)
         try await until { item(model, "win")?.microphone == .heldForAgent }
-        #expect(menu(model).running.first?.indicator == .running)
+        #expect(menu(model).running.first?.usesMicrophone == false)
 
         try await supervisor.report(.stopped, detail: nil, for: win.id)
         try await until { item(model, "win")?.state == .stopped }
@@ -216,7 +216,7 @@ extension LibraryModelTests {
         try await until { item(model, "mac")?.microphone == .untilStop }
 
         #expect(service.calls("info") == 1)
-        #expect(menu(model).running.first?.indicator == .microphone)
+        #expect(menu(model).running.first?.usesMicrophone == true)
         running.cancel()
     }
 
@@ -366,6 +366,86 @@ extension LibraryModelTests {
         model.selection = nil
         #expect(await MenuBarContent.perform(.pause, on: try #require(item(model, "desk")), in: model) == nil)
         #expect(model.failure?.id == stale.id && model.selection == nil)
+        running.cancel()
+    }
+
+    // The engine's End Agent Session, which the extra left out until UI-17's part 17 (ADR-0155 point 6).
+    @Test func endsTheAgentsSession() async throws {
+        let desk = try await machine("desk", display: Self.desk)
+        try await runMachine(desk)
+        _ = try await lease(on: desk)
+        let model = makeModel()
+        let running = try await run(model)
+        try await until { menu(model).running.first?.actions.contains(.endAgentSession) == true }
+
+        #expect(await MenuBarContent.perform(.endAgentSession, on: try #require(item(model, "desk")), in: model) == nil)
+
+        #expect(try await supervisor.info(of: "desk").control == nil)
+        try await until { menu(model).running.first?.actions.contains(.endAgentSession) == false }
+        running.cancel()
+    }
+
+    // A failure selects its machine, so a search that hides it goes and the library's alert names what shows (B-D18).
+    @Test func aFailureOnAMachineTheSearchHidesClearsTheSearch() async throws {
+        _ = try await macOS("mac1")
+        _ = try await macOS("mac2")
+        _ = try await macOS("mac3")
+        try await runMachine(try await macOS("mac4"), worker: 7)
+        try await runMachine(try await macOS("mac5"), worker: 8)
+        let model = makeModel()
+        let running = try await run(model)
+        model.searchText = "mac1"
+        let mac3 = try #require(menu(model).startable.first { $0.name == "mac3" })
+        #expect(!model.visibleItems.contains { $0.id == mac3.id })
+
+        let failure = try #require(await MenuBarContent.perform(.start, on: mac3, in: model))
+
+        #expect(failure.machine == "mac3" && model.selection == mac3.id)
+        #expect(model.searchText.isEmpty && model.visibleItems.contains { $0.id == mac3.id })
+        running.cancel()
+    }
+
+    // B-D17: a Show Window osmatesd refused comes back to the extra, which opens the library on its alert.
+    @Test func aRefusedShowWindowFromTheMenuIsItsFailure() async throws {
+        _ = try await machine("lab")
+        let desk = try await machine("desk", display: Self.desk)
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.searchText = "lab"
+        model.selection = try #require(item(model, "lab")).id
+        activation.isActive = true
+        service.refusesWindowShows = true
+
+        let shown = try #require(item(model, "desk"))
+        let failure = try #require(await MenuBarContent.perform(.showWindow, on: shown, in: model))
+
+        #expect(failure.action == .showWindow && failure.machine == "desk")
+        #expect(failure.id == model.failure?.id)
+        #expect(model.selection == desk.id)
+        #expect(model.searchText.isEmpty && model.visibleItems.contains { $0.id == desk.id })
+        #expect(activation.broughtForward.isEmpty)
+        running.cancel()
+    }
+
+    // The extra had returned before the person's click; the failure still selects its machine for the library.
+    @Test func aRefusedShowWindowAfterTheClickSelectsItsMachine() async throws {
+        _ = try await machine("lab")
+        let desk = try await machine("desk", display: Self.desk)
+        try await runMachine(desk)
+        let model = makeModel()
+        let running = try await run(model)
+        model.searchText = "lab"
+
+        #expect(await MenuBarContent.perform(.showWindow, on: try #require(item(model, "desk")), in: model) == nil)
+        service.refusesWindowShows = true
+        activation.isActive = true
+        await model.appBecameActive()
+
+        let failure = try #require(model.failure)
+        #expect(failure.action == .showWindow && failure.machine == "desk")
+        #expect(model.selection == desk.id && model.searchText.isEmpty)
+        #expect(activation.broughtForward.isEmpty)
         running.cancel()
     }
 
