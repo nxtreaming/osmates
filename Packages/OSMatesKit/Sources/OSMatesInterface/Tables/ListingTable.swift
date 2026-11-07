@@ -300,7 +300,7 @@ public final class ListingTable: NSObject {
         case .symbol(let symbol, let text, let isProblem):
             let view = reused(Self.symbolCell) { Self.makeCell(Self.symbolCell, symbol: true) }
             view.textField?.stringValue = text
-            view.textField?.textColor = isProblem ? .systemRed : .labelColor
+            view.textField?.textColor = .labelColor
             view.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             view.imageView?.contentTintColor = isProblem ? .systemRed : .labelColor
             return view
