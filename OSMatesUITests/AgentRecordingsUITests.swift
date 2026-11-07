@@ -1,8 +1,9 @@
 import Foundation
 import XCTest
 
-// Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, and an
-// export as the command line writes it (ADR-0107 points 10 to 12).
+// Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, an
+// export as the command line writes it, a recording pushed on the list and left by navigation, and Activity's Show in
+// Recording at the call's step (ADR-0107 points 10 to 12, design 4.8).
 final class AgentRecordingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -22,8 +23,13 @@ final class AgentRecordingsUITests: UITestCase {
         await app?.terminate()
     }
 
+    // The Steps column's words for the calls these tests make.
+    static let capture = "Capture the screen"
+    static let input = "Use the keyboard and pointer"
+    static let exec = "Run a program"
+
     @MainActor
-    func testShowsStepsScreensAndOutput() throws {
+    private func recordedSession() throws -> String {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try UITestSupport.createMachine(name, display: true)
@@ -35,13 +41,23 @@ final class AgentRecordingsUITests: UITestCase {
         try session.call(
             "vm_exec", ["vm": name, "argv": ["/bin/sh", "-c", #"printf 'hello \033[31mred\033[0m\n'"#]])
         session.end()
+        return name
+    }
 
+    @MainActor
+    private func showRecordings(of name: String) {
         let row = app.row(name)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.click()
         let menu = app.menuBars.menuBarItems["Machine"]
         menu.click()
         menu.menuItems["Show Recordings"].click()
+    }
+
+    @MainActor
+    func testShowsStepsScreensAndOutput() throws {
+        let name = try recordedSession()
+        showRecordings(of: name)
         // macOS 27 shows a SwiftUI Table as an outline.
         let recordings = app.outlines["agents.recordings.table"]
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
@@ -49,13 +65,22 @@ final class AgentRecordingsUITests: UITestCase {
         recordings.outlineRows.firstMatch.doubleClick()
 
         let steps = app.outlines["agents.recording.steps"]
-        XCTAssertTrue(steps.waitForExistence(timeout: 20))
+        XCTAssertTrue(steps.waitForExistence(timeout: 20), "the recording is pushed on the list")
+        XCTAssertFalse(recordings.exists)
         let shown = try UITestSupport.osmates("recordings", "show", recordingID(name))
-        for tool in ["screen_capture", "input_actions", "vm_exec"] {
-            XCTAssertTrue(steps.staticTexts[tool].exists, tool)
+        for (tool, words) in [("screen_capture", Self.capture), ("input_actions", Self.input), ("vm_exec", Self.exec)] {
+            XCTAssertTrue(steps.staticTexts[words].exists, words)
             XCTAssertTrue(shown.contains(tool), tool)
         }
-        steps.staticTexts["screen_capture"].click()
+        let header = app.descendants(matching: .any)["agents.recording.header"]
+        XCTAssertTrue(header.exists)
+        for words in [name, "Linux", "Virtualization.framework"] {
+            XCTAssertTrue(
+                header.descendants(matching: .any).matching(UITestSupport.texts("==", words)).firstMatch.exists, words)
+        }
+        XCTAssertFalse(app.radioButtons["Tree"].exists, "the Tree tab is cut")
+        XCTAssertFalse(app.radioButtons["Details"].exists, "the Details tab is cut")
+        steps.staticTexts[Self.capture].click()
         let screen = app.images["agents.recording.screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
         screen.click()
@@ -65,7 +90,7 @@ final class AgentRecordingsUITests: UITestCase {
                 .waitForExistence(timeout: 10))
         app.typeKey(" ", modifierFlags: [])
 
-        steps.staticTexts["vm_exec"].click()
+        steps.staticTexts[Self.exec].click()
         app.radioButtons["Output"].click()
         let output = app.textViews["agents.recording.output"]
         XCTAssertTrue(output.waitForExistence(timeout: 10))
@@ -91,6 +116,62 @@ final class AgentRecordingsUITests: UITestCase {
             let command = try FileManager.default.contentsOfDirectory(atPath: cli.appending(path: sub).path).sorted()
             XCTAssertEqual(app, command, sub)
         }
+        // The export's alert: Escape is its OK.
+        app.typeKey(.escape, modifierFlags: [])
+
+        // The system's back button returns to the list.
+        let back = app.toolbars.buttons.matching(UITestSupport.texts("==", "Back")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.click()
+        XCTAssertTrue(recordings.waitForExistence(timeout: 10))
+    }
+
+    // Show Recordings for a machine leaves a recording open earlier for the list filtered to that machine.
+    @MainActor
+    func testNavigationLeavesAnOpenRecording() throws {
+        let name = try recordedSession()
+        let other = UITestSupport.uniqueName()
+        made.append(other)
+        try UITestSupport.createMachine(other)
+        try UITestSupport.osmates("vm", "stop", name)
+        showRecordings(of: name)
+        let recordings = app.outlines["agents.recordings.table"]
+        XCTAssertTrue(recordings.waitForExistence(timeout: 10))
+        recordings.outlineRows.firstMatch.doubleClick()
+        XCTAssertTrue(app.outlines["agents.recording.steps"].waitForExistence(timeout: 20))
+
+        showRecordings(of: other)
+        XCTAssertTrue(recordings.waitForExistence(timeout: 10), "the list, not the recording open before")
+        XCTAssertEqual(app.popUpButtons["agents.recordings.machine"].value as? String, other)
+        XCTAssertTrue(
+            app.descendants(matching: .any)["agents.recordings.empty"].waitForExistence(timeout: 10),
+            "no recording of the other machine")
+        try UITestSupport.audit(app)
+    }
+
+    // Activity's inspector opens the recording at the step of the selected call.
+    @MainActor
+    func testShowInRecordingOpensTheCallsStep() throws {
+        let name = try recordedSession()
+        let window = UITestSupport.openAgents(app, section: "activity")
+        let table = UITestSupport.activityTable(of: app, timeout: 20)
+        let search = window.searchFields.firstMatch
+        search.click()
+        UITestSupport.paste("vm_exec \(name)", into: search)
+        let call = table.cells.containing(UITestSupport.texts("==", Self.exec)).firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: 20))
+        call.click()
+        let show = app.buttons["agents.activity.showInRecording"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("recordings", in: self.app).isSelected })
+        let steps = app.outlines["agents.recording.steps"]
+        XCTAssertTrue(steps.waitForExistence(timeout: 20))
+        let selected = steps.outlineRows.matching(NSPredicate(format: "isSelected == true")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 10))
+        XCTAssertTrue(selected.staticTexts[Self.exec].exists, "the call's step is selected")
     }
 
     private func recordingID(_ machine: String) throws -> String {
