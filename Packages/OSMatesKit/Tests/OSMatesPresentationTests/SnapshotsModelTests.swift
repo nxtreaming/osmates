@@ -5,7 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// The Snapshots window's model over the real supervisor and job queue with fakes (ADR-0079).
+// The Snapshots view's model over the real supervisor and job queue with fakes (ADR-0079, ADR-0155 point 10).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct SnapshotsModelTests {
     let launcher = FakeWorkerLauncher()
@@ -16,6 +16,8 @@ import Testing
     let supervisor: VirtualMachineSupervisor
     let jobs: JobQueue
     let service: ForwardingService
+    let files = FakeHostFileSystem()
+    static let quickLookFolder = URL(filePath: "/tmp/OSMates/Snapshot Screens", directoryHint: .isDirectory)
 
     init() {
         library = .fake(store: store)
@@ -40,7 +42,7 @@ import Testing
 
     func model(_ machine: MachineConfiguration) async throws -> SnapshotsModel {
         let model = SnapshotsModel(
-            machine: machine.id, service: service, jobs: jobs,
+            machine: machine.id, service: service, jobs: jobs, files: files, quickLookFolder: Self.quickLookFolder,
             timing: SnapshotsModel.Timing(eventWait: .milliseconds(100), jobWait: .seconds(5), retry: .milliseconds(20))
         )
         #expect(await model.load())
@@ -114,16 +116,20 @@ import Testing
         #expect(model.snapshots.map(\.record.name) == ["new"])
     }
 
+    func memory(of model: SnapshotsModel) -> MachineActions.SnapshotMemory {
+        MachineActions(model.condition).snapshotMemory
+    }
+
     @Test func memoryIsOnForRunningMachinesOnBothEngines() async throws {
         let machine = try await machine()
         var model = try await model(machine)
-        #expect(!model.takeOptions.canIncludeMemory && !model.takeOptions.includesMemoryByDefault)
+        #expect(!memory(of: model).canInclude && !memory(of: model).includesByDefault)
 
         try await run(machine)
         model = try await self.model(machine)
         // The engine saves memory too since WE-03 (ADR-0064): only a stopped machine has none.
-        #expect(model.takeOptions.canIncludeMemory && model.takeOptions.includesMemoryByDefault)
-        #expect(model.takeOptions.memorySize == 2 << 30)
+        #expect(memory(of: model).canInclude && memory(of: model).includesByDefault)
+        #expect(model.memorySize == 2 << 30)
     }
 
     // ADR-0064: a suspended machine's snapshot clones the memory of its suspension.
@@ -135,7 +141,7 @@ import Testing
         let model = try await model(machine)
 
         #expect(model.state == .suspended)
-        #expect(model.takeOptions.canIncludeMemory && model.takeOptions.includesMemoryByDefault)
+        #expect(memory(of: model).canInclude && memory(of: model).includesByDefault)
     }
 
     @Test func revertAlertSaysWhatIsLostAndWhatIsSaved() async throws {
@@ -147,7 +153,7 @@ import Testing
 
         #expect(plan.machine == "dev" && plan.target == snapshot)
         #expect(plan.afterwards == .staysStopped && plan.savedFirst == .disk(runningWorkIsLost: false))
-        #expect(plan.hardware == nil && plan.undoes == nil)
+        #expect(plan.hardware == nil)
     }
 
     @Test func revertAlertNamesHardwareThatChanges() async throws {
@@ -223,6 +229,22 @@ import Testing
         #expect(plan.savedFirst == .nothing(full) && !plan.revertIsDefault)
     }
 
+    // The inspector's line follows the machine: a disk snapshot restarts a running one and leaves a stopped one off.
+    @Test func whatARevertDoesFollowsTheMachine() async throws {
+        let machine = try await machine()
+        let disk = try await supervisor.createSnapshot(of: "dev", named: "cold", includingMemory: false)
+        let stopped = try await model(machine)
+        #expect(stopped.afterwards(reverting: disk) == .staysStopped)
+        var memory = disk
+        memory.includesMemory = true
+        #expect(stopped.afterwards(reverting: memory) == .resumes)
+
+        try await run(machine)
+        let running = try await model(machine)
+        #expect(running.afterwards(reverting: disk) == .restarts)
+        #expect(running.afterwards(reverting: memory) == .resumes)
+    }
+
     @Test func revertDefaultButtonOnlyWithASnapshotBefore() async throws {
         let machine = try await machine()
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
@@ -234,65 +256,6 @@ import Testing
         let plan = try #require(try await model(machine).revertPlan(for: snapshot))
 
         #expect(plan.savedFirst == .notAsked && !plan.revertIsDefault)
-    }
-
-    func sessionMark(_ client: String) -> AgentSessionMark {
-        AgentSessionMark(
-            clientKey: client, clientName: client,
-            session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)),
-            startedAt: .now)
-    }
-
-    // Undo Agent Session goes to the newest session snapshot, which stays the way back after an undo
-    // (ADR-0077 point 10), and saves the machine first.
-    @Test func undoTargetsTheNewestSession() async throws {
-        let machine = try await machine()
-        _ = try await supervisor.takeSnapshot(
-            of: machine, origin: .agentSession(sessionMark("codex")), includingMemory: false)
-        try await Task.sleep(for: .seconds(1))
-        let newest = try await supervisor.takeSnapshot(
-            of: machine, origin: .agentSession(sessionMark("claude-code")), includingMemory: false)
-        let model = try await model(machine)
-
-        let target = try #require(model.undoTarget)
-        #expect(target.id == newest.id && target.session?.clientName == "claude-code")
-        #expect(model.revertPlan(for: target, undoing: true)?.undoes?.clientName == "claude-code")
-        #expect(model.revertPlan(for: target)?.undoes == nil)
-
-        var asked: [UUID] = []
-        await model.undoAgentSession { plan in
-            asked.append(plan.target.id)
-            return true
-        }
-
-        #expect(asked == [newest.id])
-        #expect(model.failure == nil)
-        #expect(model.undoTarget?.id == newest.id)
-        #expect(model.snapshots.first?.record.name == "Before undoing claude-code session")
-    }
-
-    // claude-code's session snapshot is taken while the question about codex's is open (ADR-0077 point 10).
-    @Test(arguments: [true, false]) func aSessionSnapshotReplacedAfterTheQuestionIsAskedAboutAgain(confirms: Bool)
-        async throws
-    {
-        let machine = try await machine()
-        let confirmed = try await supervisor.takeSnapshot(
-            of: machine, origin: .agentSession(sessionMark("codex")), includingMemory: false)
-        let model = try await model(machine)
-        var asked: [SnapshotRecord] = []
-
-        await model.undoAgentSession { plan in
-            asked.append(plan.target)
-            guard asked.count == 1 else { return confirms }
-            _ = try? await supervisor.takeSnapshot(
-                of: machine, origin: .agentSession(sessionMark("claude-code")), includingMemory: false)
-            return true
-        }
-
-        #expect(asked.map { $0.session?.clientName } == ["codex", "claude-code"])
-        #expect(asked.first?.id == confirmed.id && model.failure == nil)
-        let reverts = await store.reverts.map(\.snapshot)
-        #expect(reverts == (confirms ? asked.suffix(1).map(\.id) : []))
     }
 
     @Test func deleteAlertSaysWhatItFrees() async throws {
@@ -327,6 +290,216 @@ import Testing
         #expect(!(await model.rename(try #require(model.details(of: first.id)?.record), to: "b")))
         #expect(model.failure?.action == .rename)
         #expect(model.isNameInUse("b") && !model.isNameInUse("a"))
+        #expect(!model.isNameInUse("c", besides: first.id), "its own name is no other's")
+    }
+
+    // MARK: - The engine's Take Snapshot (A-D03, A-R13)
+
+    // Same rule as the library and the window.
+    @Test func takeSnapshotFollowsTheEngine() async throws {
+        var machine = try await machine()
+        #expect(try await model(machine).canTakeSnapshot)
+
+        try await run(machine)
+        let full = PauseReason.volumeFull(path: "/Volumes/Data/disk.img")
+        try await supervisor.report(.paused, detail: full.description, pauseReason: full, for: machine.id)
+        let held = try await model(machine)
+        #expect(!held.canTakeSnapshot)
+        #expect(MachineActions(held.condition).item(.takeSnapshot).refusal == .heldByHost(full))
+
+        launcher.exit(9)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+        machine.isEphemeral = true
+        try await store.update(machine)
+        let temporary = try await model(machine)
+        #expect(temporary.condition.origin == .temporary && !temporary.canTakeSnapshot)
+    }
+
+    @Test func noSecondSnapshotWhileOneIsTaken() async throws {
+        let machine = try await machine()
+        let model = try await model(machine)
+        await store.holdStaging()
+
+        let taking = Task { await model.takeSnapshot(named: "first", includingMemory: false) }
+        try await until { await store.heldStagingCount == 1 }
+        #expect(model.pending != nil && !model.canTakeSnapshot && !model.canRevert)
+        await store.releaseStaging()
+        await taking.value
+
+        #expect(model.canTakeSnapshot && model.canRevert)
+    }
+
+    // MARK: - Selection, order and the table's generation
+
+    // One snapshot is chosen, and a deleted one is chosen no more (A-D02).
+    @Test func aDeletedSnapshotIsNoLongerChosen() async throws {
+        let machine = try await machine()
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let model = try await model(machine)
+        model.selection = snapshot.id
+        #expect(model.selected?.id == snapshot.id)
+
+        await model.delete(snapshot)
+
+        #expect(model.selection == nil && model.selected == nil)
+    }
+
+    @Test func sortsByEachColumnAndTiesKeepTheNewestFirst() async throws {
+        let machine = try await machine()
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let records = [
+            SnapshotRecord(
+                name: "b", createdAt: at, includesMemory: false, hardware: machine.hardware, isKept: true),
+            SnapshotRecord(
+                name: "a", createdAt: at.addingTimeInterval(60), includesMemory: false, isCrashConsistent: true,
+                origin: .schedule(.daily), hardware: machine.hardware),
+            SnapshotRecord(
+                name: "C", createdAt: at.addingTimeInterval(120), includesMemory: true, origin: .guest(account: "alex"),
+                hardware: machine.hardware, networkPath: .direct),
+        ]
+        for record in records {
+            try await store.commitSnapshot(record, screen: nil, of: machine.id)
+        }
+        // b takes the most and C the least.
+        let spaces = records.enumerated().map { index, record in
+            SnapshotSpace(id: record.id, usage: SpaceUsage(logical: 4, allocated: UInt64(3 - index)))
+        }
+        await store.setSpace(
+            MachineSpace(bundle: SpaceUsage(logical: 9, allocated: 9), snapshots: spaces), of: machine.id)
+        let model = try await model(machine)
+        func names(_ key: SnapshotSort.Key, ascending: Bool) -> [String] {
+            model.sort = SnapshotSort(key, ascending: ascending)
+            return model.rows.map(\.record.name)
+        }
+
+        #expect(model.sort == .newestFirst && model.rows.map(\.record.name) == ["C", "a", "b"])
+        #expect(names(.created, ascending: true) == ["b", "a", "C"])
+        #expect(names(.name, ascending: true) == ["a", "b", "C"])
+        #expect(names(.name, ascending: false) == ["C", "b", "a"])
+        #expect(names(.contents, ascending: true) == ["C", "b", "a"])
+        #expect(names(.origin, ascending: true) == ["b", "a", "C"])
+        #expect(names(.size, ascending: false) == ["b", "a", "C"])
+        #expect(names(.kept, ascending: false) == ["b", "C", "a"])
+    }
+
+    // The table reloads when the rows, their order or the snapshot being taken change, and not otherwise.
+    @Test func theGenerationMovesWithWhatTheTableShows() async throws {
+        let machine = try await machine()
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let model = try await model(machine)
+        var generation = model.generation
+
+        model.selection = snapshot.id
+        #expect(model.generation == generation, "a choice is the table's own")
+        model.sort = SnapshotSort(.name, ascending: true)
+        #expect(model.generation > generation)
+        generation = model.generation
+        model.sort = SnapshotSort(.name, ascending: true)
+        #expect(model.generation == generation)
+
+        await model.setKept(snapshot, true)
+        #expect(model.generation > generation && model.rows.first?.record.isKept == true)
+    }
+
+    // A refused change reloads the row, whose checkbox shows the snapshot as it is.
+    @Test func aRefusedKeepPutsTheCheckboxBack() async throws {
+        let machine = try await machine()
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        let model = try await model(machine)
+        let generation = model.generation
+        try await supervisor.deleteSnapshot(snapshot.id.uuidString, of: "dev")
+
+        await model.setKept(snapshot, true)
+
+        #expect(model.failure?.action == .keep)
+        #expect(model.generation > generation)
+    }
+
+    // MARK: - Quick Look (A-D20)
+
+    @Test func quickLookCopiesTheScreenUnderItsNameAndRemovesItWhenClosed() async throws {
+        let machine = try await machine()
+        try await store.saveThumbnail(FakeMachineControl.png, for: machine.id)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "before: a/b", includingMemory: false)
+        let model = try await model(machine)
+
+        let copy = try #require(await model.quickLookCopy(of: snapshot.id))
+
+        let folder = Self.quickLookFolder.appending(path: copy.deletingLastPathComponent().lastPathComponent)
+        #expect(copy == folder.appending(path: "before- a-b.png"))
+        #expect(files[file: copy.path(percentEncoded: false)] == FakeMachineControl.png)
+        model.closeQuickLook()
+        #expect(files[file: copy.path(percentEncoded: false)] == nil)
+        #expect(files.removed == [folder.path(percentEncoded: false)])
+    }
+
+    // Leaving the view while the screen loads: no copy is made, and the view shows none.
+    @Test func aCloseWhileTheScreenLoadsLeavesNoCopy() async throws {
+        let machine = try await machine()
+        try await store.saveThumbnail(FakeMachineControl.png, for: machine.id)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: false)
+        let model = try await model(machine)
+        await store.holdScreens()
+
+        let copying = Task { await model.quickLookCopy(of: snapshot.id) }
+        try await until { await store.heldScreenCount == 1 }
+        model.closeQuickLook()
+        await store.releaseScreens()
+
+        #expect(await copying.value == nil)
+        #expect(try files.contents(of: Self.quickLookFolder.path(percentEncoded: false)).isEmpty)
+        #expect(model.failure == nil)
+    }
+
+    // Leaving the view while the copy is written: the copy goes once written, without an alert.
+    @Test func aCloseWhileTheCopyIsWrittenRemovesIt() async throws {
+        let machine = try await machine()
+        try await store.saveThumbnail(FakeMachineControl.png, for: machine.id)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: false)
+        let model = try await model(machine)
+        files.holdWrites()
+
+        let copying = Task { await model.quickLookCopy(of: snapshot.id) }
+        try await until { files.heldWrites == 1 }
+        model.closeQuickLook()
+        files.releaseWrites()
+
+        #expect(await copying.value == nil)
+        #expect(try files.contents(of: Self.quickLookFolder.path(percentEncoded: false)).isEmpty)
+        #expect(files.removed.count == 1)
+        #expect(model.failure == nil)
+    }
+
+    // A second request overtakes the first, whose copy goes, and keeps its own until Quick Look closes.
+    @Test func aLaterRequestKeepsItsCopyWhenAnEarlierOneEnds() async throws {
+        let machine = try await machine()
+        try await store.saveThumbnail(FakeMachineControl.png, for: machine.id)
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "warm", includingMemory: false)
+        let model = try await model(machine)
+        files.holdWrites()
+        let first = Task { await model.quickLookCopy(of: snapshot.id) }
+        try await until { files.heldWrites == 1 }
+
+        let second = Task { await model.quickLookCopy(of: snapshot.id) }
+        try await until { files.heldWrites == 2 }
+        files.releaseWrites()
+
+        #expect(await first.value == nil)
+        let copy = try #require(await second.value)
+        #expect(files[file: copy.path(percentEncoded: false)] == FakeMachineControl.png)
+        #expect(
+            try files.contents(of: Self.quickLookFolder.path(percentEncoded: false)) == [
+                copy.deletingLastPathComponent().lastPathComponent
+            ])
+    }
+
+    @Test func aSnapshotWithoutAScreenHasNoQuickLook() async throws {
+        let machine = try await machine()
+        let snapshot = try await supervisor.createSnapshot(of: "dev", named: "dark", includingMemory: false)
+        let model = try await model(machine)
+
+        #expect(await model.quickLookCopy(of: snapshot.id) == nil)
+        #expect(model.failure == nil)
     }
 
     // MARK: - Deleted machines and osmatesd's restarts
@@ -349,7 +522,7 @@ import Testing
         let machine = try await machine()
         try await supervisor.deleteMachine(named: "dev")
         let model = SnapshotsModel(
-            machine: machine.id, service: service, jobs: jobs,
+            machine: machine.id, service: service, jobs: jobs, files: files, quickLookFolder: Self.quickLookFolder,
             timing: SnapshotsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)))
 
         await model.run()

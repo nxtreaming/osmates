@@ -542,8 +542,27 @@ public actor FakeMachineStore: MachineStore {
         snapshotRecords[id]?[index] = record
     }
 
+    private var holdsScreens = false
+    private var heldScreens: [CheckedContinuation<Void, Never>] = []
+
+    // Reads of a snapshot's screen wait until `releaseScreens()`.
+    public func holdScreens() {
+        holdsScreens = true
+    }
+
+    public func releaseScreens() {
+        holdsScreens = false
+        for read in heldScreens { read.resume() }
+        heldScreens = []
+    }
+
+    public var heldScreenCount: Int { heldScreens.count }
+
     public func snapshotScreen(_ snapshot: UUID, of id: VirtualMachineID) async throws -> Data? {
-        screens[snapshot]
+        if holdsScreens {
+            await withCheckedContinuation { heldScreens.append($0) }
+        }
+        return screens[snapshot]
     }
 
     public func details(of record: SnapshotRecord, of id: VirtualMachineID, includingReclaimableBytes: Bool) async
