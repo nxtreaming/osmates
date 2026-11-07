@@ -211,6 +211,16 @@
         }
       }
     },
+    "%lld processors and %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld processors and %2$@"
+          }
+        }
+      }
+    },
     "%lld snapshots" : {
 
     },
@@ -254,6 +264,9 @@
     "A machine or a creation has this name." : {
 
     },
+    "A name has at most %lld characters." : {
+
+    },
     "A new machine's disk has at most %@." : {
 
     },
@@ -288,6 +301,9 @@
 
     },
     "Agent" : {
+
+    },
+    "Agent Session" : {
 
     },
     "Agents" : {
@@ -351,13 +367,42 @@
     "Asked" : {
 
     },
+    "Asked for by %@ in the machine" : {
+
+    },
     "Asking Apple for the newest macOS…" : {
+
+    },
+    "Automatic Snapshots…" : {
 
     },
     "Available" : {
 
     },
     "Basic Display" : {
+
+    },
+    "Before %@’s session, %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Before %1$@’s session, %2$@ to %3$@"
+          }
+        }
+      }
+    },
+    "Before %@’s session, since %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Before %1$@’s session, since %2$@"
+          }
+        }
+      }
+    },
+    "Before Revert" : {
 
     },
     "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
@@ -484,6 +529,9 @@
     "Choose the machine's folder, or one of its disk files." : {
 
     },
+    "Choose when OSMates takes snapshots by itself" : {
+
+    },
     "Choose…" : {
 
     },
@@ -524,6 +572,9 @@
 
     },
     "Connect" : {
+
+    },
+    "Contents" : {
 
     },
     "Continue" : {
@@ -580,6 +631,12 @@
     "Creation Stopped" : {
 
     },
+    "Daily" : {
+
+    },
+    "Daily snapshot" : {
+
+    },
     "Date and Time" : {
 
     },
@@ -604,6 +661,9 @@
     "Delete…" : {
 
     },
+    "Deleting It Frees" : {
+
+    },
     "Destination" : {
 
     },
@@ -625,7 +685,13 @@
     "Disk Image" : {
 
     },
+    "Disk, as after a power cut" : {
+
+    },
     "Display" : {
+
+    },
+    "Don’t Keep" : {
 
     },
     "Download from Microsoft" : {
@@ -677,6 +743,9 @@
 
     },
     "Failed: %@" : {
+
+    },
+    "Files" : {
 
     },
     "Finishing" : {
@@ -785,10 +854,19 @@
     "Host Name" : {
 
     },
+    "Hourly" : {
+
+    },
+    "Hourly snapshot" : {
+
+    },
     "Identity" : {
 
     },
     "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
+
+    },
+    "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost." : {
 
     },
     "Image" : {
@@ -944,6 +1022,9 @@
     "It’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too." : {
 
     },
+    "Keep" : {
+
+    },
     "Keep Its Identifier" : {
 
     },
@@ -959,7 +1040,13 @@
     "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
 
     },
+    "Keep “%@”" : {
+
+    },
     "Keeping the Mac awake now" : {
+
+    },
+    "Kept" : {
 
     },
     "Kept because %@." : {
@@ -1047,10 +1134,16 @@
     "Machines on “%@”" : {
 
     },
+    "Manual" : {
+
+    },
     "Measuring the space it needs…" : {
 
     },
     "Memory" : {
+
+    },
+    "Memory and disk" : {
 
     },
     "Memory in Use" : {
@@ -1092,6 +1185,9 @@
     "New Size" : {
 
     },
+    "New Snapshot" : {
+
+    },
     "No Display" : {
 
     },
@@ -1105,6 +1201,12 @@
 
     },
     "No Network" : {
+
+    },
+    "No Snapshot Selected" : {
+
+    },
+    "No Snapshots" : {
 
     },
     "No Traffic Yet" : {
@@ -1357,10 +1459,16 @@
     "Product Key" : {
 
     },
+    "Program in the Machine" : {
+
+    },
     "Public Keys" : {
 
     },
     "Put a disc image in the machine’s drive" : {
+
+    },
+    "Quick Look" : {
 
     },
     "Reach it by name with ssh" : {
@@ -1405,6 +1513,15 @@
     "Remote Macs" : {
 
     },
+    "Rename" : {
+
+    },
+    "Rename “%@”" : {
+
+    },
+    "Rename…" : {
+
+    },
     "Required" : {
 
     },
@@ -1441,10 +1558,38 @@
     "Retina" : {
 
     },
+    "Return the machine to the selected snapshot" : {
+
+    },
     "Return the machine to where it was before the agent’s session" : {
 
     },
+    "Revert" : {
+
+    },
+    "Revert “%@” to “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Revert “%1$@” to “%2$@”?"
+          }
+        }
+      }
+    },
+    "Reverting" : {
+
+    },
+    "Reverting to it puts back the snapshot’s disk, and the machine stays stopped." : {
+
+    },
+    "Reverting to it restarts the machine from the snapshot’s disk." : {
+
+    },
     "Reverting to it returns the machine to this moment, with its apps open." : {
+
+    },
+    "Revert…" : {
 
     },
     "Rosetta for Linux isn’t installed on this Mac." : {
@@ -1486,10 +1631,37 @@
     "Saved Memory" : {
 
     },
+    "Saved before OSMates %@ first started it" : {
+
+    },
+    "Saved before OSMates installed Windows drivers %@" : {
+
+    },
+    "Saved before a program in the machine reverted to %@" : {
+
+    },
+    "Saved before reverting to “%@”" : {
+
+    },
+    "Saved before undoing %@’s session" : {
+
+    },
+    "Saving" : {
+
+    },
     "Saving Memory" : {
 
     },
+    "Scheduled" : {
+
+    },
+    "Scheduled snapshot" : {
+
+    },
     "Screen of %@" : {
+
+    },
+    "Screen of “%@”" : {
 
     },
     "Search Activity" : {
@@ -1750,7 +1922,13 @@
     "Take a snapshot of “%@”" : {
 
     },
+    "Take a snapshot to save this machine as it is now." : {
+
+    },
     "Take the disc out of the machine’s drive" : {
+
+    },
+    "Taken by you" : {
 
     },
     "Taking Snapshot" : {
@@ -1842,6 +2020,9 @@
     "The frame failed a link-layer check" : {
 
     },
+    "The guest agent did not write the machine’s cached data out first, so it holds only what was on the disk, as after a power cut." : {
+
+    },
     "The gzip file cannot be read: %@." : {
 
     },
@@ -1885,6 +2066,12 @@
 
     },
     "The machine lacked %@, so its set-up left them." : {
+
+    },
+    "The machine restarts from the snapshot’s disk." : {
+
+    },
+    "The machine resumes where it was then." : {
 
     },
     "The machine sent from an address that is not its own" : {
@@ -1934,6 +2121,21 @@
 
     },
     "The setting did not change." : {
+
+    },
+    "The snapshot did not change" : {
+
+    },
+    "The snapshot of “%@” was not taken" : {
+
+    },
+    "The snapshot was not deleted" : {
+
+    },
+    "The snapshot was not renamed" : {
+
+    },
+    "The snapshot’s screen could not be shown" : {
 
     },
     "The system volume didn’t grow yet: %@. It tries again at the next start." : {
@@ -2025,6 +2227,9 @@
 
     },
     "This file" : {
+
+    },
+    "This frees about %@. You can’t undo this action." : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {
@@ -2128,6 +2333,9 @@
 
     },
     "Unreadable" : {
+
+    },
+    "Update" : {
 
     },
     "Updating to %@" : {
@@ -2238,6 +2446,19 @@
     "What the machine reaches for shows here as it happens." : {
 
     },
+    "What the snapshot’s files take on this Mac, blocks they share with the machine’s disk included." : {
+
+    },
+    "What “%@” wrote since %@ is lost." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "What “%1$@” wrote since %2$@ is lost."
+          }
+        }
+      }
+    },
     "Windows" : {
 
     },
@@ -2245,6 +2466,9 @@
 
     },
     "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft’s setup key." : {
+
+    },
+    "Windows Drivers" : {
 
     },
     "Windows grows C: to fill the disk at its next start." : {
@@ -2284,6 +2508,9 @@
 
     },
     "Windows takes a new scale the next time someone signs in." : {
+
+    },
+    "You can’t undo this action." : {
 
     },
     "You have control. “%@” is done; this clone is deleted when you resume the agent or close the window." : {
@@ -2361,6 +2588,26 @@
     "“%@” Is Suspended" : {
 
     },
+    "“%@” goes back to %@, and the processor name “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” goes back to %2$@, and the processor name “%3$@”."
+          }
+        }
+      }
+    },
+    "“%@” goes back to %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” goes back to %2$@."
+          }
+        }
+      }
+    },
     "“%@” is suspended. Resume it to change its display." : {
 
     },
@@ -2384,6 +2631,9 @@
 
     },
     "“%@” opens once you go back or close this form." : {
+
+    },
+    "“%@” was not reverted" : {
 
     },
     "“%@”, snapshot “%@”" : {
