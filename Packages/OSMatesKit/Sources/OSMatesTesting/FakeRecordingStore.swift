@@ -10,6 +10,7 @@ public final class FakeRecordingStore: RecordingStore, Sendable {
         var files: [String: Data] = [:]
         var modified: [String: Date] = [:]
         var failure: (reason: String, files: String)?
+        var listingFailure: String?
         var room: UInt64? = 1 << 40
         var prepared = 0
     }
@@ -26,6 +27,11 @@ public final class FakeRecordingStore: RecordingStore, Sendable {
     // Writes fail with this reason, to the files whose path starts with `files`, or every one; nil lets them go again.
     public func fail(_ reason: String?, files: String = "") {
         state.withLock { $0.failure = reason.map { ($0, files) } }
+    }
+
+    // The listing fails with this reason; nil lets it go again.
+    public func failListing(_ reason: String?) {
+        state.withLock { $0.listingFailure = reason }
     }
 
     public func setRoom(_ bytes: UInt64?) {
@@ -98,7 +104,8 @@ public final class FakeRecordingStore: RecordingStore, Sendable {
     }
 
     public func list() throws -> [StoredRecording] {
-        state.withLock { state in
+        if let reason = state.withLock({ $0.listingFailure }) { throw Failure(description: reason) }
+        return state.withLock { state in
             state.folders.sorted().compactMap { folder -> StoredRecording? in
                 let parts = folder.split(separator: "/").map(String.init)
                 guard parts.count == 2, let machine = VirtualMachineID(parts[0]), let id = RecordingID(parts[1])
