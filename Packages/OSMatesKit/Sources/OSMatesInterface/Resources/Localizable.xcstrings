@@ -53,6 +53,16 @@
     "%@ from an ISO File…" : {
 
     },
+    "%@ in OSMates %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in OSMates %2$@"
+          }
+        }
+      }
+    },
     "%@ is paused" : {
 
     },
@@ -160,6 +170,9 @@
     "%@, with your product key" : {
 
     },
+    "%@, without a desktop" : {
+
+    },
     "%@. %@" : {
       "comment" : "A clause without its period, then a sentence",
       "localizations" : {
@@ -203,6 +216,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld CPUs, %@ memory, %@ disk" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld CPUs, %2$@ memory, %3$@ disk"
           }
         }
       }
@@ -332,6 +355,16 @@
     "A temporary machine takes no automatic snapshots." : {
 
     },
+    "About %@, %@ unpacked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "About %1$@, %2$@ unpacked"
+          }
+        }
+      }
+    },
     "Accessibility" : {
 
     },
@@ -383,7 +416,13 @@
     "Agent Session" : {
 
     },
+    "Agent activity" : {
+
+    },
     "Agents" : {
+
+    },
+    "Agents use machines through the osmates command. OSMates asks you before an agent touches a machine." : {
 
     },
     "All" : {
@@ -409,6 +448,9 @@
       }
     },
     "Allow OSMates Agent in the machine’s %@. Its clones keep it." : {
+
+    },
+    "Allow OSMates in System Settings > General > Login Items & Extensions. Your machines come back once it runs." : {
 
     },
     "Allow a paired Mac’s key" : {
@@ -447,6 +489,9 @@
     "An unidentified program" : {
 
     },
+    "Another OSMates Runs the Service" : {
+
+    },
     "Another snapshot of “%@” has this name." : {
 
     },
@@ -477,6 +522,9 @@
     "Asking Apple for the newest macOS…" : {
 
     },
+    "Asking the background service…" : {
+
+    },
     "Automatic Snapshots" : {
 
     },
@@ -487,6 +535,9 @@
 
     },
     "Available" : {
+
+    },
+    "Background Service" : {
 
     },
     "Basic Display" : {
@@ -516,6 +567,9 @@
 
     },
     "Before Reverting" : {
+
+    },
+    "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
 
     },
     "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
@@ -565,6 +619,9 @@
 
     },
     "Cancelled" : {
+
+    },
+    "Cancelling" : {
 
     },
     "Can’t Reach %@" : {
@@ -624,7 +681,13 @@
     "Changes apply from the machine’s next start." : {
 
     },
+    "Change…" : {
+
+    },
     "Check a file" : {
+
+    },
+    "Check for updates automatically" : {
 
     },
     "Check who is signed in" : {
@@ -636,10 +699,16 @@
     "Checking the image…" : {
 
     },
+    "Checking the room the machine needs…" : {
+
+    },
     "Checking the video…" : {
 
     },
     "Checking “%@”…" : {
+
+    },
+    "Choose Another System…" : {
 
     },
     "Choose I/O > Capture Pointer (⌃⌘P) for games that read the mouse." : {
@@ -717,6 +786,9 @@
     "Closing the lid, choosing Sleep from the Apple menu or a low battery still puts the Mac to sleep. The machine then pauses, and continues when the Mac wakes. The display still turns off." : {
 
     },
+    "Collect Diagnostics" : {
+
+    },
     "Command" : {
 
     },
@@ -736,6 +808,9 @@
 
     },
     "Connect" : {
+
+    },
+    "Connect an Agent" : {
 
     },
     "Connect to a Mac" : {
@@ -804,7 +879,13 @@
     "Copying to the machine %@" : {
 
     },
+    "Crash and resource reports" : {
+
+    },
     "Create" : {
+
+    },
+    "Create Debian Machine" : {
 
     },
     "Create a machine" : {
@@ -870,6 +951,9 @@
     "Destination" : {
 
     },
+    "Diagnostics Saved" : {
+
+    },
     "Did Not Shut Down" : {
 
     },
@@ -894,7 +978,13 @@
     "Display" : {
 
     },
+    "Done" : {
+
+    },
     "Don’t Keep" : {
+
+    },
+    "Download" : {
 
     },
     "Download from Microsoft" : {
@@ -931,6 +1021,9 @@
 
     },
     "End the agent’s session on this machine" : {
+
+    },
+    "Ended" : {
 
     },
     "Ended Because" : {
@@ -990,7 +1083,22 @@
     "Files" : {
 
     },
+    "Finish Update" : {
+
+    },
+    "Finish Update…" : {
+
+    },
+    "Finish Updating OSMates" : {
+
+    },
     "Finishing" : {
+
+    },
+    "Finishing the Update" : {
+
+    },
+    "First Machine" : {
 
     },
     "First Start" : {
@@ -1077,6 +1185,9 @@
     "Go on creating the machine" : {
 
     },
+    "Goes on after the update" : {
+
+    },
     "Grow" : {
 
     },
@@ -1108,6 +1219,9 @@
     "Guest CPU" : {
 
     },
+    "Guest logs" : {
+
+    },
     "Hardware" : {
 
     },
@@ -1118,6 +1232,9 @@
 
     },
     "Held while an agent drives the machine" : {
+
+    },
+    "Hide personal details" : {
 
     },
     "Hide the inspector" : {
@@ -1151,6 +1268,9 @@
 
     },
     "Image" : {
+
+    },
+    "Images of any kind, disks, memory, TPM and NVRAM, clipboard and typed text, workspace and share contents, keys, tokens and passwords." : {
 
     },
     "Import" : {
@@ -1408,6 +1528,12 @@
     "Last Hour" : {
 
     },
+    "Later" : {
+
+    },
+    "Left Out" : {
+
+    },
     "Left out: %@. %@" : {
       "localizations" : {
         "en" : {
@@ -1473,6 +1599,12 @@
     "Loading Settings" : {
 
     },
+    "Logs from" : {
+
+    },
+    "Look at it before you attach it to a GitHub issue." : {
+
+    },
     "Looks at machines and reads their files, without changing anything." : {
 
     },
@@ -1498,6 +1630,9 @@
 
     },
     "Machines" : {
+
+    },
+    "Machines and Jobs" : {
 
     },
     "Machines on it lose their connection for a few seconds, and get new addresses, when OSMates’ background service restarts." : {
@@ -1582,6 +1717,9 @@
 
     },
     "Never" : {
+
+    },
+    "Never in the Archive" : {
 
     },
     "New Host-Only Network" : {
@@ -1684,6 +1822,9 @@
     "Not Connected" : {
 
     },
+    "Not Now" : {
+
+    },
     "Not available: %@" : {
 
     },
@@ -1726,10 +1867,39 @@
     "OSMates" : {
 
     },
+    "OSMates %@ at %@ runs the service. Open that copy to finish its update." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ at %2$@ runs the service. Open that copy to finish its update."
+          }
+        }
+      }
+    },
+    "OSMates %@ is installed, and version %@ still runs these machines and jobs. The machines you suspend or shut down come back once the update is finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ is installed, and version %2$@ still runs these machines and jobs. The machines you suspend or shut down come back once the update is finished."
+          }
+        }
+      }
+    },
+    "OSMates Can’t Finish the Update Here" : {
+
+    },
     "OSMates Isn’t Running" : {
 
     },
+    "OSMates Needs Your Approval" : {
+
+    },
     "OSMates Remote" : {
+
+    },
+    "OSMates Was Updated" : {
 
     },
     "OSMates adds this rule to the allowed destinations of “%@”, which Machine Settings lists. It applies while Network Access is Allowed Destinations Only." : {
@@ -1763,6 +1933,9 @@
     "OSMates could not measure the space it needs: %@" : {
 
     },
+    "OSMates couldn’t save “%@”." : {
+
+    },
     "OSMates deletes ^[%lld automatic snapshot](inflect: true) of “%@” now. You can’t undo this action." : {
       "localizations" : {
         "en" : {
@@ -1774,6 +1947,12 @@
       }
     },
     "OSMates did not resolve the name to that address" : {
+
+    },
+    "OSMates ends what you chose, then starts its new service and brings the machines back." : {
+
+    },
+    "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
     "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
@@ -1792,6 +1971,9 @@
 
     },
     "OSMates rewrites the disk image in larger pieces, so snapshots and clones pause it for less time." : {
+
+    },
+    "OSMates runs from a disk image or a read-only volume. Move OSMates to the Applications folder and open it from there." : {
 
     },
     "OSMates saves the disk first." : {
@@ -1815,6 +1997,9 @@
     "OSMates stopped." : {
 
     },
+    "OSMates was updated. Choose what happens to what still runs." : {
+
+    },
     "OSMatesWorker may ask for access to a folder you add." : {
 
     },
@@ -1822,6 +2007,9 @@
 
     },
     "OSMates’ login item isn’t registered, so “%@” won’t start at login." : {
+
+    },
+    "OSMates’ logs" : {
 
     },
     "OSMates’ own engine" : {
@@ -1837,6 +2025,9 @@
 
     },
     "Once it runs" : {
+
+    },
+    "One archive of text on this Mac, to attach to an issue on GitHub." : {
 
     },
     "One snapshot" : {
@@ -1938,6 +2129,9 @@
     "Pair with a Mac" : {
 
     },
+    "Panic and memory reports" : {
+
+    },
     "Password" : {
 
     },
@@ -2002,6 +2196,12 @@
 
     },
     "Previous" : {
+
+    },
+    "Privacy" : {
+
+    },
+    "Privacy Policy" : {
 
     },
     "Problems Only" : {
@@ -2070,7 +2270,22 @@
     "Read the system’s details" : {
 
     },
+    "Reading OSMates’ logs…" : {
+
+    },
+    "Reading agent activity…" : {
+
+    },
+    "Reading reports…" : {
+
+    },
     "Reading the Machine" : {
+
+    },
+    "Reading the guest logs of “%@”…" : {
+
+    },
+    "Reading the machines…" : {
 
     },
     "Reading the machine…" : {
@@ -2131,6 +2346,15 @@
 
     },
     "Register" : {
+
+    },
+    "Register OSMates’ background service, which runs your machines while OSMates is closed." : {
+
+    },
+    "Register the background service to create a machine." : {
+
+    },
+    "Relaunch" : {
 
     },
     "Reload" : {
@@ -2282,6 +2506,9 @@
     "Rosetta for Linux isn’t installed on this Mac." : {
 
     },
+    "Run Linux, macOS and Windows machines on this Mac, for you and your AI agents." : {
+
+    },
     "Run a program" : {
 
     },
@@ -2343,6 +2570,9 @@
 
     },
     "Saved memory discarded" : {
+
+    },
+    "Save…" : {
 
     },
     "Saving" : {
@@ -2413,7 +2643,13 @@
     "Send Keys" : {
 
     },
+    "Send crash reports" : {
+
+    },
     "Send keys the Mac keeps for itself or lacks" : {
+
+    },
+    "Send usage statistics" : {
 
     },
     "Session" : {
@@ -2650,6 +2886,9 @@
     "Starting" : {
 
     },
+    "Starting the background service…" : {
+
+    },
     "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
 
     },
@@ -2722,6 +2961,9 @@
     "Suspended" : {
 
     },
+    "Suspending" : {
+
+    },
     "System" : {
 
     },
@@ -2785,6 +3027,9 @@
     "Temporary" : {
 
     },
+    "Terms of Service" : {
+
+    },
     "Text" : {
 
     },
@@ -2816,6 +3061,9 @@
 
     },
     "The TPM cannot save its state." : {
+
+    },
+    "The Update Is Not Finished" : {
 
     },
     "The account cannot be root." : {
@@ -2889,6 +3137,15 @@
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
 
     },
+    "The last %lld days" : {
+
+    },
+    "The last %lld hours" : {
+
+    },
+    "The last hour" : {
+
+    },
     "The machine changes to %@ once its OSMates agent answers." : {
 
     },
@@ -2926,6 +3183,9 @@
 
     },
     "The machine lacked %@, so its set-up left them." : {
+
+    },
+    "The machine needs the background service." : {
 
     },
     "The machine restarts from the snapshot’s disk." : {
@@ -3108,6 +3368,15 @@
     "This Mac’s loopback is never reached" : {
 
     },
+    "This build doesn’t send reports." : {
+
+    },
+    "This build never checks for updates." : {
+
+    },
+    "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
+
+    },
     "This file" : {
 
     },
@@ -3262,6 +3531,9 @@
     "Update" : {
 
     },
+    "Updates" : {
+
+    },
     "Updating to %@" : {
 
     },
@@ -3349,6 +3621,9 @@
     "Virtualization.framework holds the machine’s memory in a process of its own, which Activity Monitor lists by the machine’s name." : {
 
     },
+    "Wait" : {
+
+    },
     "Wait for the screen" : {
 
     },
@@ -3373,10 +3648,22 @@
     "Waiting to Start" : {
 
     },
+    "Welcome to OSMates" : {
+
+    },
+    "What Goes In" : {
+
+    },
+    "What Happens" : {
+
+    },
     "What Stays Behind" : {
 
     },
     "What agents and you do with machines shows here." : {
+
+    },
+    "What happens to %@" : {
 
     },
     "What it made so far is deleted. You can’t undo this." : {
@@ -3494,6 +3781,9 @@
     "Write the clipboard" : {
 
     },
+    "Writing the archive…" : {
+
+    },
     "Yesterday at %@" : {
 
     },
@@ -3510,6 +3800,9 @@
 
     },
     "You have control. “%@” is paused." : {
+
+    },
+    "You reach it from Terminal, and agents can use it. OSMates downloads its image when you create it, and starts it once it’s ready." : {
 
     },
     "You took control" : {
@@ -3531,6 +3824,15 @@
 
     },
     "You, on the command line" : {
+
+    },
+    "Your account, Mac and machine names, folders and public addresses are replaced; secrets always are." : {
+
+    },
+    "Your account, Mac names, folders and public addresses are replaced; secrets always are. Machine names couldn’t be read, so they may stay in the archive." : {
+
+    },
+    "Your organization turned reports off for this Mac." : {
 
     },
     "^[%lld recording](inflect: true)" : {
