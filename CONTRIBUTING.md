@@ -995,7 +995,7 @@ in with Discord in the guest's browser; without it the suite stops before Check 
 With `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it
 runs, and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
 `OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS
-base as its account, with its `~/.zprofile` and `~/.local` moved aside, turns on Settings > General > Command Line's two
+base as its account, with its `~/.zprofile` and `~/.local` moved aside, turns on Settings > Command Line's two
 switches, runs `osmates` by name in a new Terminal window, moves the app to `~/Applications` and opens it again, then
 turns both switches off; `OSMATES_HOMEBREW_PKG`, Homebrew's signed installer package, adds `installsWithHomebrew`, which
 installs Homebrew on another clone, then the release through a local tap with its cask, and zaps it

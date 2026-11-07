@@ -6,12 +6,15 @@ import SwiftUI
 struct AppsView: View {
     @Environment(AgentAppsModel.self) private var model
     @Environment(LibraryNavigation.self) private var navigation
+    // Settings > Agents has no search field, so the library's query must not hide its apps.
+    var followsLibrarySearch = true
 
     var body: some View {
-        let shown = model.apps(matching: navigation.destinationSearch)
+        let search = followsLibrarySearch ? navigation.destinationSearch : ""
+        let shown = model.apps(matching: search)
         Group {
             if shown.isEmpty, !model.apps.isEmpty {
-                ContentUnavailableView.search(text: navigation.destinationSearch)
+                ContentUnavailableView.search(text: search)
             } else {
                 List {
                     if !model.canRegister {

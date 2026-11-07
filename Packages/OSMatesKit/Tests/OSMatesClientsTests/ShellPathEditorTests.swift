@@ -21,7 +21,7 @@ import Testing
     }
 
     var zprofile: URL { home.appending(path: ".zprofile") }
-    let marker = "# OSMates: Settings > General > Command Line removes these two lines."
+    let marker = "# OSMates: Settings > Command Line removes these two lines."
     let line = #"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac"#
 
     func write(_ text: String, to file: URL? = nil, mode: Int = 0o644) throws {
@@ -83,7 +83,7 @@ import Testing
 
         try editor.apply(plan)
 
-        let made = "# OSMates made this file; Settings > General > Command Line removes these two lines and it."
+        let made = "# OSMates made this file; Settings > Command Line removes these two lines and it."
         #expect(try contents() == made + "\n" + line + "\n")
         #expect(editor.status() == .installed(madeFile: true))
         #expect(
@@ -98,7 +98,7 @@ import Testing
 
         #expect(
             try contents(file)
-                == "# OSMates made this file; Settings > General > Command Line removes it.\n"
+                == "# OSMates made this file; Settings > Command Line removes it.\n"
                 + "fish_add_path --path --append ~/.local/bin\n")
         try uninstall(fish)
         #expect(!FileManager.default.fileExists(atPath: file.path))
