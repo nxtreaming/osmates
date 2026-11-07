@@ -58,6 +58,7 @@ public final class UpdateModel {
     public var isSheetShown = false
     private var shownThisLaunch = false
     private var choices: [String: UpdateChoice] = [:]
+    // By name, as osmatesd keeps a bring back's machines.
     private var announced: Set<String> = []
     private let transition: UpdateTransition
     private let relaunchApp: @MainActor () -> Void
@@ -73,9 +74,11 @@ public final class UpdateModel {
         self.announce = announce
     }
 
-    // At launch and each time the app becomes active.
+    // At launch and each time the app becomes active. A check or a finish is a run of its own, which announces a
+    // machine once (B-D19).
     public func check() async {
         guard !isFinishing else { return }
+        announced = []
         show(await transition.check())
         hasChecked = true
     }
@@ -145,7 +148,9 @@ public final class UpdateModel {
         isSheetShown = false
     }
 
+    // A link or a menu with nothing to finish opens nothing.
     public func change() {
+        guard canFinish else { return }
         isSheetShown = true
     }
 
@@ -170,6 +175,7 @@ public final class UpdateModel {
         isFinishing = true
         isSheetShown = false
         failure = nil
+        announced = []
         let chosen = Dictionary(uniqueKeysWithValues: rows.compactMap { row in row.choice.map { (row.id, $0) } })
         let result: UpdateSituation
         do {

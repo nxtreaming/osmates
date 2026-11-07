@@ -108,6 +108,16 @@ public final class WelcomeModel {
 
     public var createsByDefault: Bool { library.isEmpty }
 
+    // A problem, or a registration the person undid; the first run registers by itself (design 2.5).
+    public var showsService: Bool {
+        registration.problem != nil || (!registration.isEnabled && !registration.isRegistering)
+    }
+
+    // The creator needs osmatesd's answer.
+    public var canChooseAnotherSystem: Bool {
+        library.status != nil && !isCreating
+    }
+
     public var updateChecksAvailable: Bool { updates != nil }
 
     // Written as it changes, as Settings > Updates does.
