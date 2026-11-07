@@ -135,9 +135,12 @@ import Testing
         #expect(lines.ended.withLock { $0.first??.code } == "remoteUnavailable")
     }
 
-    // A cut keeps the session and what it answered meanwhile; the same command takes it back.
+    // The 2 minutes count on a clock only the test moves.
     @Test func aCutSessionKeepsItsAnswersForTheCommandWithin2Minutes() async throws {
-        let sessions = sessions(DeviceMCPSessions.Limits(cut: .milliseconds(300)))
+        let clock = ManualClock()
+        var limits = DeviceMCPSessions.Limits()
+        limits.cutClock = clock
+        let sessions = sessions(limits)
         let first = Lines()
         let attachment = try await sessions.open(Self.hello, device: Self.device, address: "a")
         let id = attachment.session
@@ -146,7 +149,7 @@ import Testing
         try await eventually { first.ids == [1] }
         await sessions.cut(attachment)
         await sessions.receive(Self.request(2, "tools/list"), on: attachment)
-        try await Task.sleep(for: .milliseconds(50))
+        try await eventually { await sessions.keptCount(of: id) == 1 }
 
         let other = AgentClient(key: "cdhash:cd", kind: .adHoc, name: "other")
         await #expect(throws: ServiceError.self) {
@@ -161,6 +164,10 @@ import Testing
         #expect(opener.opened.count == 1 && opener.ended.isEmpty)
 
         await sessions.cut(again)
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: limits.cut - .milliseconds(1))
+        #expect(clock.sleepers == 1 && opener.ended.isEmpty)
+        clock.advance(by: .milliseconds(1))
         try await eventually { opener.ended == [id] }
         await #expect(throws: ServiceError.self) {
             _ = try await sessions.open(resuming(id), device: Self.device, address: "c")
@@ -232,7 +239,10 @@ import Testing
 
     @Test func aCutThatRunsOutEndsTheSessionWithoutWaitingForItsCalls() async throws {
         let toolbox = HeldToolbox()
-        let sessions = sessions(DeviceMCPSessions.Limits(cut: .milliseconds(100)), toolbox: toolbox)
+        let clock = ManualClock()
+        var limits = DeviceMCPSessions.Limits()
+        limits.cutClock = clock
+        let sessions = sessions(limits, toolbox: toolbox)
         let lines = Lines()
         let attachment = try await sessions.open(Self.hello, device: Self.device, address: "a")
         await sessions.attach(attachment, peer: lines.peer)
@@ -240,6 +250,8 @@ import Testing
         await sessions.receive(Self.held(2), on: attachment)
         try await eventually { toolbox.calls == 1 }
         await sessions.cut(attachment)
+        try await eventually { clock.sleepers == 1 }
+        clock.advance(by: limits.cut)
         try await eventually { opener.ended == [attachment.session] && toolbox.endings == ["cancelled"] }
     }
 
