@@ -27,7 +27,7 @@ struct AgentQuestionWindow: View {
             }
         }
         // A minimized window shows nothing, so a new question's link brings it back.
-        .background(WindowVisibility(isVisible: $isVisible))
+        .trackingWindowVisibility($isVisible)
         .onChange(of: isVisible, initial: true) { questions.isOnScreen = isVisible }
         .onDisappear { questions.isOnScreen = false }
         .onChange(of: questions.current == nil, initial: true) { _, answered in
