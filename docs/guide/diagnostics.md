@@ -1,6 +1,6 @@
 # Report a problem
 
-During the private beta, report problems in the `#beta-feedback` forum of the OSMates Discord server. Every tester can read the forum, so don't attach a diagnostics archive there: keep it on your Mac until we ask for it in your post, and we'll say how to send it privately. The archive holds what we ask for first: OSMates' logs, crash and panic reports, and versions. It's one zip of text files, at most 20 MiB.
+During the private beta, report problems in the `#osmates-feedback` forum on Discord. Every tester can read the forum, so don't attach a diagnostics archive there: keep it on your Mac until we ask for it in your post, and we'll say how to send it privately. The archive holds what we ask for first: OSMates' logs, crash and panic reports, and versions. It's one zip of text files, at most 20 MiB.
 
 ## Collect diagnostics in the app
 

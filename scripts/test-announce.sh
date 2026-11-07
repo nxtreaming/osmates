@@ -55,6 +55,7 @@ notes 0.2.0 <<'EOF'
 - @everyone and <@123> stay plain text.
 EOF
 printed="$(announce --print 0.2.0)"
+[[ "$(jq -r .username <<<"$printed")" == OSMates ]] || fail "the post is not named OSMates: $printed"
 [[ "$(jq -r .content <<<"$printed")" == "OSMates 0.2.0 is out." ]] || fail "the line is $(jq .content <<<"$printed")"
 [[ "$(jq -r '.embeds[0].title' <<<"$printed")" == "OSMates 0.2.0" ]] || fail "the title is wrong: $printed"
 [[ "$(jq -r '.embeds[0].url' <<<"$printed")" == https://osmates.com/beta ]] || fail "the embed links elsewhere: $printed"
@@ -112,7 +113,7 @@ grep -q secret-token "$FAKE_CURL_FOLDER/arguments" && fail "the webhook is on cu
 grep -qx "Content-Type: application/json" "$FAKE_CURL_FOLDER/headers" || fail "the body is not sent as JSON"
 [[ "$(jq -S . "$FAKE_CURL_FOLDER/body")" == "$(jq -S . <<<"$(announce --print 0.2.0)")" ]] ||
     fail "the body is not the printed message"
-[[ "$output" == "Posted OSMates 0.2.0 to #releases." ]] || fail "the post says $output"
+[[ "$output" == "Posted OSMates 0.2.0 to #osmates-releases." ]] || fail "the post says $output"
 
 # Run as a program, as make announce runs it, on a Mac for the first release and in the release workflow after.
 mkdir -p "$WORK/root/scripts"
@@ -123,7 +124,7 @@ output="$("$WORK/root/scripts/announce.sh" 0.2.0)" || fail "the program without 
     fail "the program without a webhook says $output"
 output="$(DISCORD_RELEASES_WEBHOOK="$WEBHOOK" "$WORK/root/scripts/announce.sh" 0.2.0)" ||
     fail "the program's post failed: $output"
-[[ "$output" == "Posted OSMates 0.2.0 to #releases." ]] || fail "the program's post says $output"
+[[ "$output" == "Posted OSMates 0.2.0 to #osmates-releases." ]] || fail "the program's post says $output"
 [[ "$(jq -S . "$FAKE_CURL_FOLDER/body")" == "$(jq -S . <<<"$(announce --print 0.2.0)")" ]] ||
     fail "the program posted another message"
 

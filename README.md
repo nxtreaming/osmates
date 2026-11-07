@@ -66,7 +66,7 @@ make cask-check     # the Homebrew cask through brew style, brew audit and livec
 make release VERSION=0.2.0 CHANNEL=beta  # a notarized beta of this commit, with its appcast; see CONTRIBUTING
 make sbom DMG=<image>                    # a disk image's SPDX document, with WinFsp's source beside it
 make publish VERSION=0.2.0               # uploads that release to the bucket behind OSMATES_DOWNLOADS
-make announce VERSION=0.2.0              # posts its notes to #releases in the OSMates Discord
+make announce VERSION=0.2.0              # posts its notes to #osmates-releases on Discord
 make clean          # removes .build, the package's build folder, libtpms and the agent's target folder
 ```
 

@@ -53,7 +53,7 @@ import Testing
         #expect(SettingsWords.access(.connected(BetaMembership(name: "alex", access: .active))) == nil)
         #expect(
             SettingsWords.access(.connected(BetaMembership(name: "alex", access: .rules)))
-                == "Accept the rules in the OSMates Discord server to get beta updates.")
+                == "Accept the Discord server’s rules to get beta updates.")
         #expect(SettingsWords.access(.ended) == "Your beta access ended.")
         #expect(SettingsWords.access(.notConnected) == nil)
     }

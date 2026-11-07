@@ -852,7 +852,7 @@ before it publishes, delete its tag before you tag that version again. The same 
 ```sh
 make release VERSION=0.2.0 [CHANNEL=beta]   # .build/release/0.2.0: the notarized DMG, its checks, dSYMs, appcast
 make publish VERSION=0.2.0                  # uploads feed/ to the bucket behind OSMATES_DOWNLOADS
-make announce VERSION=0.2.0                 # posts docs/releases/0.2.0.md to #releases, or skips without the webhook
+make announce VERSION=0.2.0                 # posts docs/releases/0.2.0.md to #osmates-releases, or skips without the webhook
 make sbom DMG=<image>                       # a disk image's SPDX document and WinFsp's source beside it, by hand
 ```
 
@@ -920,8 +920,8 @@ release made again needs a new `MARKETING_VERSION`. The workflow takes the same 
 `DEVELOPER_ID_P12` (one `.p12` with both identities, base64) and `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_API_KEY_P8` (the
 `.p8`, base64), `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID`, `SPARKLE_PRIVATE_KEY` (what
 `generate_keys --account osmates -x <file>` writes), and the four `R2_` values, which the job that reads the tag gets
-too. `make announce` posts to `#releases` in the OSMates Discord through the secret `DISCORD_RELEASES_WEBHOOK`, the
-channel's webhook URL: a line naming the version, then one embed with `docs/releases/<version>.md`, cut before a
+too. `make announce` posts to `#osmates-releases` on Discord through the secret `DISCORD_RELEASES_WEBHOOK`, the
+channel's webhook URL, as OSMates: a line naming the version, then one embed with `docs/releases/<version>.md`, cut before a
 heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to `https://osmates.com/beta`,
 with no mentions. Without the secret it says it skips. The URL reaches `curl` only through a config on a pipe, and a
 post Discord refuses fails the step without failing the release; run `make announce` again. `scripts/test-announce.sh`

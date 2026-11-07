@@ -38,7 +38,7 @@ message() {
     description="${notes:+$notes$'\n\n'}$MORE"
     jq -n --arg content "OSMates $VERSION is out." --arg title "OSMates $VERSION" --arg url "$BETA_PAGE" \
         --arg description "$description" \
-        '{content: $content, embeds: [{title: $title, url: $url, description: $description}],
+        '{username: "OSMates", content: $content, embeds: [{title: $title, url: $url, description: $description}],
           allowed_mentions: {parse: []}}'
 }
 
@@ -66,7 +66,7 @@ main() {
     VERSION="$1"
     [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$VERSION is not three integers, such as 0.2.0"
     if [[ "$print" == false && -z "${DISCORD_RELEASES_WEBHOOK:-}" ]]; then
-        echo "DISCORD_RELEASES_WEBHOOK is unset: OSMates $VERSION is not posted to #releases."
+        echo "DISCORD_RELEASES_WEBHOOK is unset: OSMates $VERSION is not posted to #osmates-releases."
         return 0
     fi
     notes="$ROOT/docs/releases/$VERSION.md"
@@ -77,7 +77,7 @@ main() {
         return 0
     fi
     post "$payload"
-    echo "Posted OSMates $VERSION to #releases."
+    echo "Posted OSMates $VERSION to #osmates-releases."
 }
 
 # Sourced, it only defines the steps, for a test with another ROOT.
