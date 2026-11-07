@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesPlatform
 import OSMatesPresentation
 
-// Settings > General > Command Line, which a Debug UI test points at a home of its own with zsh (ADR-0127 point 12).
+// Settings > Command Line, which a Debug UI test points at a home of its own with zsh (ADR-0127 point 12).
 enum CommandLineFactory {
     static func setup(app: URL, readOnly: Bool) -> CommandLineSetup {
         let (linker, editor, repairs) = adapters()

@@ -41,11 +41,11 @@ struct LibraryMachineOverview: View {
     }
 }
 
-// Settings > General keeps ssh by Name, with what it writes to ~/.ssh/config (ADR-0056).
+// Settings > Command Line keeps ssh by Name, with what it writes to ~/.ssh/config (ADR-0056).
 @MainActor
 enum SSHByName {
     static func show(with openSettings: OpenSettingsAction) {
-        UserDefaults.standard.set(SettingsPane.general.rawValue, forKey: SettingsPane.storageKey)
+        UserDefaults.standard.set(SettingsPane.commandLine.rawValue, forKey: SettingsPane.storageKey)
         openSettings()
     }
 }

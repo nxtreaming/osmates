@@ -32,10 +32,10 @@ public struct ShellPathEditor: Sendable {
         case unreadable(String)
     }
 
-    static let marker = "# OSMates: Settings > General > Command Line removes these two lines."
+    static let marker = "# OSMates: Settings > Command Line removes these two lines."
     static let creatingMarker =
-        "# OSMates made this file; Settings > General > Command Line removes these two lines and it."
-    static let fishCreatingMarker = "# OSMates made this file; Settings > General > Command Line removes it."
+        "# OSMates made this file; Settings > Command Line removes these two lines and it."
+    static let fishCreatingMarker = "# OSMates made this file; Settings > Command Line removes it."
     // Last, so it shadows no command, and once, so that a nested login shell does not add it again.
     static let pathLine =
         #"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac"#

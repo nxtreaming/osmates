@@ -51,23 +51,19 @@ final class BackupsUITests: UITestCase {
 
         let app = UITestSupport.launch()
         self.app = app
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["General"].click()
-        let toggle = app.descendants(matching: .any)["settings.backUpMachines"].firstMatch
+        SettingsUITestSupport.open("General", in: app)
+        let toggle = SettingsUITestSupport.element("settings.backUpMachines", in: app)
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { toggle.isEnabled }, "enabled once osmatesd answers")
         XCTAssertEqual(toggle.value as? Int, 0, "off by default")
-        let settings = app.windows.containing(.any, identifier: "settings.backUpMachines").firstMatch
 
-        UITestSupport.reveal(toggle, in: settings)
-        toggle.click()
+        SettingsUITestSupport.click("settings.backUpMachines", in: app)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? Self.isExcluded(bundle)) == false })
         XCTAssertFalse(try Self.isExcluded(bundle + "/disk.img"))
         XCTAssertTrue(try UITestSupport.osmates("status").contains("Time Machine: machines are backed up."))
+        XCTAssertFalse(SettingsUITestSupport.element("settings.backupsFailure", in: app).exists)
 
-        UITestSupport.reveal(toggle, in: settings)
-        toggle.click()
+        SettingsUITestSupport.click("settings.backUpMachines", in: app)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? Self.isExcluded(bundle)) == true })
         XCTAssertTrue(try UITestSupport.osmates("status").contains("Time Machine: machines are left out."))
     }

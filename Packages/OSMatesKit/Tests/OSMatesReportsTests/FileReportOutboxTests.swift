@@ -127,6 +127,63 @@ import Testing
         #expect(done && read.value?.pending == [report] && read.value?.state == false)
     }
 
+    func file(_ prefix: String, in subfolder: String) throws -> String {
+        let at = folder.appending(path: "Reports/\(subfolder)")
+        let name = try #require(
+            try FileManager.default.contentsOfDirectory(atPath: at.path).first { $0.hasPrefix(prefix) })
+        return at.appending(path: name).path
+    }
+
+    // A report that can't be read fails the listing it is in, beside readable ones, until it can be read again; root
+    // reads any file (ADR-0126 point 12).
+    @Test(.enabled(if: getuid() != 0)) func aReportThatCannotBeReadFailsItsListing() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let crash = report(.crash, at: date)
+        let hang = report(.hang, at: date.addingTimeInterval(1))
+        let usage = report(.usage, at: date.addingTimeInterval(2))
+        for report in [crash, hang, usage] {
+            try outbox.add(report)
+        }
+        try outbox.markSent(usage.id, at: date.addingTimeInterval(3))
+        let waiting = try file("hang-", in: "outbox")
+        let sent = try file("usage-", in: "sent")
+        #expect(chmod(waiting, 0) == 0 && chmod(sent, 0) == 0)
+        defer {
+            chmod(waiting, 0o600)
+            chmod(sent, 0o600)
+        }
+
+        #expect(throws: POSIXError(.EACCES)) { try outbox.pending() }
+        #expect(throws: POSIXError(.EACCES)) { try outbox.sent() }
+        #expect(try outbox.contains(id: hang.id))
+
+        #expect(chmod(waiting, 0o600) == 0 && chmod(sent, 0o600) == 0)
+        #expect(try outbox.pending().map(\.id) == [crash.id, hang.id])
+        #expect(try outbox.sent().map(\.id) == [usage.id])
+    }
+
+    // What Show Reports lists through the Reporter: the failure, then both reports once the file can be read.
+    @Test(.enabled(if: getuid() != 0)) func theReporterListsAgainOnceTheReportCanBeRead() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let crash = report(.crash, at: date)
+        let hang = report(.hang, at: date.addingTimeInterval(1))
+        try outbox.add(crash)
+        try outbox.add(hang)
+        let waiting = try file("crash-", in: "outbox")
+        #expect(chmod(waiting, 0) == 0)
+        defer { chmod(waiting, 0o600) }
+        let reporter = Reporter(
+            switches: FakeReportSwitches(), outbox: outbox, transport: FakeReportTransport(),
+            reports: FakeDiagnosticReports(), host: FakeHostFacts(), library: { LibraryListing() },
+            audit: FakeAuditService(), hangs: FakeHangReports(), app: ReportApp(version: "0.1.0", channel: .release),
+            clock: ManualClock(), now: { [date] in date })
+
+        await #expect(throws: POSIXError(.EACCES)) { try await reporter.listing() }
+
+        #expect(chmod(waiting, 0o600) == 0)
+        #expect(try await reporter.listing().waiting.map(\.id) == [hang.id, crash.id])
+    }
+
     @Test func readsNoLinkAndCutsALargeFile() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let outboxFolder = folder.appending(path: "Reports/outbox")

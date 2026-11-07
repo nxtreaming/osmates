@@ -24,6 +24,16 @@
     "%@ Windows sees the same PC, which its activation follows." : {
 
     },
+    "%@ also holds %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ also holds %2$@."
+          }
+        }
+      }
+    },
     "%@ by %@" : {
       "localizations" : {
         "en" : {
@@ -44,6 +54,9 @@
         }
       }
     },
+    "%@ can’t be changed, so add these lines to it yourself:" : {
+
+    },
     "%@ desktop that signs in by itself, for agents and you" : {
 
     },
@@ -63,6 +76,19 @@
         }
       }
     },
+    "%@ is for an OSMates that is no longer at %@. Turn this on to use this copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is for an OSMates that is no longer at %2$@. Turn this on to use this copy."
+          }
+        }
+      }
+    },
+    "%@ is not a link OSMates made, so OSMates leaves it alone." : {
+
+    },
     "%@ is paused" : {
 
     },
@@ -81,6 +107,19 @@
           }
         }
       }
+    },
+    "%@ runs OSMates %@ at %@. Turn this on to use this copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ runs OSMates %2$@ at %3$@. Turn this on to use this copy."
+          }
+        }
+      }
+    },
+    "%@ runs this copy. If you move OSMates, open it once and it fixes the link." : {
+
     },
     "%@ was not exported" : {
 
@@ -322,6 +361,9 @@
     "A machine or a creation has this name." : {
 
     },
+    "A machine’s window stopped responding for %@ seconds" : {
+
+    },
     "A name allows TCP 80 and 443, an address range every port. Add ports after a colon." : {
 
     },
@@ -365,6 +407,9 @@
         }
       }
     },
+    "Accept the rules in the OSMates Discord server to get beta updates." : {
+
+    },
     "Accessibility" : {
 
     },
@@ -384,6 +429,9 @@
 
     },
     "Add" : {
+
+    },
+    "Add %@ to the PATH" : {
 
     },
     "Add Destination" : {
@@ -406,6 +454,16 @@
     },
     "Addresses" : {
 
+    },
+    "Adds two lines to the end of %@, after copying it to %@. Turn this off to remove exactly those lines." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Adds two lines to the end of %1$@, after copying it to %2$@. Turn this off to remove exactly those lines."
+          }
+        }
+      }
     },
     "After a restart: %@" : {
 
@@ -480,6 +538,9 @@
     "An agent" : {
 
     },
+    "An agent made it." : {
+
+    },
     "An arm64 cloud image in qcow2, RAW or ASIF" : {
 
     },
@@ -505,6 +566,9 @@
 
     },
     "Apps" : {
+
+    },
+    "Ask" : {
 
     },
     "Ask the machine’s system to shut down" : {
@@ -537,7 +601,13 @@
     "Available" : {
 
     },
+    "Back up machines with Time Machine" : {
+
+    },
     "Background Service" : {
+
+    },
+    "Backups" : {
 
     },
     "Basic Display" : {
@@ -569,7 +639,16 @@
     "Before Reverting" : {
 
     },
+    "Beta Updates" : {
+
+    },
     "Beta testers: please turn on Send crash reports, so every crash you hit reaches us." : {
+
+    },
+    "Beta updates come to a Mac connected with your Discord account." : {
+
+    },
+    "Betas come before a release, to try what it changes." : {
 
     },
     "Between “%@” and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor." : {
@@ -627,7 +706,16 @@
     "Can’t Reach %@" : {
 
     },
+    "Can’t Read Reports" : {
+
+    },
     "Can’t be reached" : {
+
+    },
+    "Can’t check your beta access right now." : {
+
+    },
+    "Can’t reach osmates.com. Check your internet connection, then try again." : {
 
     },
     "Capture Keyboard" : {
@@ -684,6 +772,9 @@
     "Change…" : {
 
     },
+    "Check Now" : {
+
+    },
     "Check a file" : {
 
     },
@@ -691,6 +782,9 @@
 
     },
     "Check who is signed in" : {
+
+    },
+    "Checking beta access…" : {
 
     },
     "Checking the file…" : {
@@ -792,6 +886,9 @@
     "Command" : {
 
     },
+    "Command Line" : {
+
+    },
     "Compact" : {
 
     },
@@ -819,7 +916,16 @@
     "Connect with ssh" : {
 
     },
+    "Connected" : {
+
+    },
+    "Connected as %@" : {
+
+    },
     "Connection" : {
+
+    },
+    "Connect…" : {
 
     },
     "Contents" : {
@@ -880,6 +986,9 @@
 
     },
     "Crash and resource reports" : {
+
+    },
+    "Crash in %@" : {
 
     },
     "Create" : {
@@ -951,6 +1060,9 @@
     "Destination" : {
 
     },
+    "Details" : {
+
+    },
     "Diagnostics Saved" : {
 
     },
@@ -958,6 +1070,15 @@
 
     },
     "Discard its saved memory and start it from its disk" : {
+
+    },
+    "Disconnect" : {
+
+    },
+    "Disconnect beta updates?" : {
+
+    },
+    "Disconnect…" : {
 
     },
     "Discs" : {
@@ -985,6 +1106,9 @@
 
     },
     "Download" : {
+
+    },
+    "Download and install updates automatically" : {
 
     },
     "Download from Microsoft" : {
@@ -1134,6 +1258,9 @@
     "From Another App…" : {
 
     },
+    "From Homebrew, which removes it with OSMates:" : {
+
+    },
     "From the next start: muted, microphone off" : {
 
     },
@@ -1156,6 +1283,9 @@
 
     },
     "Gave the machine back" : {
+
+    },
+    "General" : {
 
     },
     "GitHub" : {
@@ -1282,6 +1412,9 @@
     "Include Memory" : {
 
     },
+    "Include beta versions" : {
+
+    },
     "Insert Disc…" : {
 
     },
@@ -1348,6 +1481,9 @@
     "It is still recording." : {
 
     },
+    "It is this Mac’s name, or localhost." : {
+
+    },
     "It needs %@ free while it works and takes several minutes." : {
 
     },
@@ -1367,6 +1503,9 @@
 
     },
     "It reaches this Mac’s services at every address but loopback." : {
+
+    },
+    "It runs your machines, also after you quit OSMates." : {
 
     },
     "It starts without a window, or continues where it was suspended. After the Mac restarts, it starts once someone logs in. With FileVault on, macOS can’t log in by itself, so after a power loss the Mac waits at its login screen until someone does." : {
@@ -1528,6 +1667,12 @@
     "Last Hour" : {
 
     },
+    "Last checked" : {
+
+    },
+    "Last sent" : {
+
+    },
     "Later" : {
 
     },
@@ -1547,6 +1692,12 @@
     "Length" : {
 
     },
+    "Lets ssh, scp and editors reach machines by name: adds two lines at the top of ~/.ssh/config, after copying it to %@. Turning this off removes exactly those lines." : {
+
+    },
+    "Lets ssh, scp and editors reach machines by name: makes ~/.ssh/config with two lines. Turning this off removes the file." : {
+
+    },
     "Line" : {
 
     },
@@ -1559,6 +1710,9 @@
           }
         }
       }
+    },
+    "Links %@ to this copy of OSMates. Updates keep the link working." : {
+
     },
     "Linux" : {
 
@@ -1591,6 +1745,9 @@
 
     },
     "Listening, ^[%lld connection](inflect: true)" : {
+
+    },
+    "Lists the machines that run, with quick actions. While it shows, closing the library keeps OSMates open." : {
 
     },
     "Loading Machines" : {
@@ -1650,6 +1807,12 @@
     "Make a Remote token" : {
 
     },
+    "Makes %@ with two lines. Turning this off removes the file." : {
+
+    },
+    "Makes %@." : {
+
+    },
     "Manual" : {
 
     },
@@ -1663,6 +1826,9 @@
 
     },
     "Memory in Use" : {
+
+    },
+    "Menu Bar" : {
 
     },
     "Microphone" : {
@@ -1770,6 +1936,12 @@
     "No Recordings" : {
 
     },
+    "No Report Selected" : {
+
+    },
+    "No Reports" : {
+
+    },
     "No Results" : {
 
     },
@@ -1800,6 +1972,9 @@
           }
         }
       }
+    },
+    "No machine can start until you register it again here. OSMates doesn’t register it by itself." : {
+
     },
     "No refusals are recorded in the machine’s recent traffic." : {
 
@@ -1837,6 +2012,15 @@
     "Not listening: %@" : {
 
     },
+    "Not registered" : {
+
+    },
+    "Not sent yet: osmates.com can’t be reached. OSMates tries again tomorrow." : {
+
+    },
+    "Not sent yet: osmates.com doesn’t take reports yet. OSMates keeps the newest and tries again tomorrow." : {
+
+    },
     "Not shared with the Mac" : {
 
     },
@@ -1847,6 +2031,9 @@
 
     },
     "Nothing is saved first." : {
+
+    },
+    "Nothing sent yet" : {
 
     },
     "Nothing to Show" : {
@@ -1861,6 +2048,12 @@
     "Nothing, to the machine, %@" : {
 
     },
+    "Notifications" : {
+
+    },
+    "Notifications are off for OSMates. Turn them on in System Settings > Notifications." : {
+
+    },
     "OK" : {
 
     },
@@ -1873,6 +2066,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "OSMates %1$@ at %2$@ runs the service. Open that copy to finish its update."
+          }
+        }
+      }
+    },
+    "OSMates %@ at %@ runs the service. Turn this on in that copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OSMates %1$@ at %2$@ runs the service. Turn this on in that copy."
           }
         }
       }
@@ -1955,6 +2158,9 @@
     "OSMates goes online for updates and for the systems you install. It sends crash reports and usage statistics only if you turn them on, here or in Settings > Privacy." : {
 
     },
+    "OSMates is open from a disk image or a temporary copy, so it can’t link osmates. Move OSMates to the Applications folder and open it from there." : {
+
+    },
     "OSMates isn’t running, so these settings are the last it gave, and they can’t change until it answers again." : {
 
     },
@@ -1991,6 +2197,9 @@
     "OSMates stopped before it closed the recording." : {
 
     },
+    "OSMates stopped responding for %@ seconds" : {
+
+    },
     "OSMates stopped while it read “%@”. Resume, and choose the file again." : {
 
     },
@@ -2018,10 +2227,16 @@
     "Off" : {
 
     },
+    "Off: machine bundles stay out of Time Machine. Their disks are large and change while machines run. Snapshots stay on this Mac and do not replace a backup. On includes every machine." : {
+
+    },
     "Old snapshots deleted" : {
 
     },
     "On This Mac" : {
+
+    },
+    "Once a day: versions, the Mac’s model and memory, and counts of machines, starts and crashes." : {
 
     },
     "Once it runs" : {
@@ -2207,6 +2422,9 @@
     "Problems Only" : {
 
     },
+    "Process ID" : {
+
+    },
     "Product Key" : {
 
     },
@@ -2228,10 +2446,16 @@
     "Quick Look" : {
 
     },
+    "Quitting OSMates from its library stops no machine. Quitting a machine, with ⌘Q in its window or from its Dock icon, does what you choose here. Logging out or restarting the Mac never asks: it suspends machines that can be suspended, unless you choose Shut Down." : {
+
+    },
     "Range" : {
 
     },
     "Reach it by name with ssh" : {
+
+    },
+    "Reached with .osmates" : {
 
     },
     "Read Only" : {
@@ -2360,6 +2584,9 @@
     "Reload" : {
 
     },
+    "Remote" : {
+
+    },
     "Remote Login" : {
 
     },
@@ -2385,6 +2612,18 @@
 
     },
     "Renew a paired Mac’s key" : {
+
+    },
+    "Report" : {
+
+    },
+    "Reports" : {
+
+    },
+    "Reports appear here before and after OSMates sends them." : {
+
+    },
+    "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn’t sent." : {
 
     },
     "Requests from the machine limited" : {
@@ -2521,10 +2760,16 @@
     "Running" : {
 
     },
+    "Running Networks" : {
+
+    },
     "Runs OSMates %@; suspend or quit it to finish the update" : {
 
     },
     "Runs from a spec file. Start it again from its file or its window." : {
+
+    },
+    "SSH" : {
 
     },
     "SSH Command" : {
@@ -2652,6 +2897,9 @@
     "Send usage statistics" : {
 
     },
+    "Sent" : {
+
+    },
     "Session" : {
 
     },
@@ -2700,10 +2948,16 @@
     "Show Images" : {
 
     },
+    "Show OSMates in the menu bar" : {
+
+    },
     "Show Permissions for This Machine" : {
 
     },
     "Show Recordings" : {
+
+    },
+    "Show Reports…" : {
 
     },
     "Show Snapshots" : {
@@ -3081,6 +3335,9 @@
     "The answer named an address on a private network" : {
 
     },
+    "The browser couldn’t sign in: %@" : {
+
+    },
     "The connection names no server" : {
 
     },
@@ -3135,6 +3392,9 @@
 
     },
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
+
+    },
+    "The keychain refused the connection: %@" : {
 
     },
     "The last %lld days" : {
@@ -3256,6 +3516,9 @@
     "The setting did not change." : {
 
     },
+    "The sign-in took too long. Try again." : {
+
+    },
     "The snapshot did not change" : {
 
     },
@@ -3289,6 +3552,9 @@
     "These settings are for macOS and Windows machines." : {
 
     },
+    "This Discord account isn’t a beta tester, or hasn’t accepted the server’s rules yet." : {
+
+    },
     "This ISO holds %@." : {
 
     },
@@ -3299,6 +3565,9 @@
 
     },
     "This Mac doesn’t support Rosetta for Linux." : {
+
+    },
+    "This Mac gets no beta update until you connect it again." : {
 
     },
     "This Mac gives a machine at most %@ of memory." : {
@@ -3368,7 +3637,13 @@
     "This Mac’s loopback is never reached" : {
 
     },
+    "This beta gets the betas that come after it." : {
+
+    },
     "This build doesn’t send reports." : {
+
+    },
+    "This build doesn’t update itself. Updates come to the copy of OSMates downloaded from osmates.com." : {
 
     },
     "This build never checks for updates." : {
@@ -3449,6 +3724,9 @@
     "Token %@" : {
 
     },
+    "Too many tries. Wait a minute, then try again." : {
+
+    },
     "Took the machine" : {
 
     },
@@ -3471,6 +3749,9 @@
 
     },
     "Turn On…" : {
+
+    },
+    "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
 
     },
     "Turn on Record Agent Sessions in a machine’s settings." : {
@@ -3528,16 +3809,31 @@
     "Unreadable" : {
 
     },
+    "Unregister" : {
+
+    },
+    "Unregister the background service?" : {
+
+    },
+    "Unregister…" : {
+
+    },
     "Update" : {
 
     },
     "Updates" : {
 
     },
+    "Updates couldn’t start: %@" : {
+
+    },
     "Updating to %@" : {
 
     },
     "Usage" : {
+
+    },
+    "Usage for %@" : {
 
     },
     "Use 1 to 32 letters, digits, dots, underscores and hyphens, not starting with a hyphen." : {
@@ -3606,6 +3902,9 @@
     "Verifying" : {
 
     },
+    "Version" : {
+
+    },
     "Version %@ beta" : {
 
     },
@@ -3634,6 +3933,9 @@
 
     },
     "Waiting for %@ to unlock the screen" : {
+
+    },
+    "Waiting for approval in Login Items" : {
 
     },
     "Waiting for someone to sign in" : {
@@ -3688,7 +3990,13 @@
         }
       }
     },
+    "When an OSMates program crashes or the app stops responding." : {
+
+    },
     "When it starts: %@" : {
+
+    },
+    "When you quit a machine" : {
 
     },
     "Which agents may use “%@”, and what each may do, are in the library’s Permissions." : {
@@ -3790,6 +4098,9 @@
     "You" : {
 
     },
+    "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
+
+    },
     "You can’t undo this action." : {
 
     },
@@ -3800,6 +4111,9 @@
 
     },
     "You have control. “%@” is paused." : {
+
+    },
+    "You made this link, so remove it yourself:" : {
 
     },
     "You reach it from Terminal, and agents can use it. OSMates downloads its image when you create it, and starts it once it’s ready." : {
@@ -3832,10 +4146,32 @@
     "Your account, Mac names, folders and public addresses are replaced; secrets always are. Machine names couldn’t be read, so they may stay in the archive." : {
 
     },
+    "Your beta access ended." : {
+
+    },
+    "Your login shell, %@, is not one OSMates edits. Add %@ to its PATH yourself." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your login shell, %1$@, is not one OSMates edits. Add %2$@ to its PATH yourself."
+          }
+        }
+      }
+    },
     "Your organization turned reports off for this Mac." : {
 
     },
+    "Your ssh configuration has %@." : {
+
+    },
+    "Your ssh configuration or this Mac already uses these machines’ names." : {
+
+    },
     "^[%lld recording](inflect: true)" : {
+
+    },
+    "a machine’s Virtualization service" : {
 
     },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
@@ -3863,6 +4199,9 @@
 
     },
     "macOS denied the microphone: allow OSMates in System Settings > Privacy & Security > Microphone" : {
+
+    },
+    "macOS didn’t unregister it: %@" : {
 
     },
     "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
@@ -3893,6 +4232,18 @@
 
     },
     "no" : {
+
+    },
+    "osmates in Terminal" : {
+
+    },
+    "osmates.com can’t reach Discord right now. Try again later." : {
+
+    },
+    "osmates.com’s answer doesn’t match this sign-in. Try again." : {
+
+    },
+    "ssh by Name" : {
 
     },
     "ssh, scp and editors then reach it as %@." : {

@@ -75,16 +75,24 @@ final class ReportsUITests: UITestCase {
         XCTAssertTrue(element("settings.reports.crash").waitForExistence(timeout: 10))
     }
 
+    // The outbox folder of the test's own, which the listing then can't read.
+    private func makeOutboxUnreadable() throws {
+        let outbox = folder.appending(path: "Reports/outbox")
+        try FileManager.default.createDirectory(at: outbox, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: outbox.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: outbox.path)
+        }
+    }
+
     @MainActor
     private func element(_ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any)[identifier].firstMatch
+        SettingsUITestSupport.element(identifier, in: app)
     }
 
     @MainActor
     private func click(_ identifier: String) {
-        let control = element(identifier)
-        UITestSupport.reveal(control, in: app.windows.containing(.any, identifier: identifier).firstMatch)
-        control.click()
+        SettingsUITestSupport.click(identifier, in: app)
     }
 
     private var posted: [URL] {
@@ -103,9 +111,10 @@ final class ReportsUITests: UITestCase {
         let row = element("reports.row")
         guard row.waitForExistence(timeout: 10) else { return "" }
         row.click()
-        let json = element("reports.json").staticTexts.firstMatch
+        // A read-only text view, whose value is its text.
+        let json = element("reports.json")
         XCTAssertTrue(json.waitForExistence(timeout: 10))
-        return UITestSupport.text(of: json)
+        return json.value as? String ?? ""
     }
 
     @MainActor
@@ -149,7 +158,7 @@ final class ReportsUITests: UITestCase {
         click("settings.reports.crash")
         let waiting = element("settings.reports.waiting")
         XCTAssertTrue(waiting.waitForExistence(timeout: 30))
-        XCTAssertTrue(UITestSupport.text(of: waiting).contains("osmates.com doesn't take reports yet"))
+        XCTAssertTrue(UITestSupport.text(of: waiting).contains("osmates.com doesn’t take reports yet"))
         XCTAssertEqual(outbox.count, 1)
         XCTAssertTrue(posted.isEmpty)
     }
@@ -163,7 +172,52 @@ final class ReportsUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.outbox.isEmpty })
         click("settings.reports.show")
         XCTAssertTrue(element("reports.sheet").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("reports.empty").waitForExistence(timeout: 10), "No Reports")
         XCTAssertFalse(element("reports.row").exists)
+    }
+
+    // Edit > Find opens the report's find bar, which takes what to look for in the JSON.
+    @MainActor
+    func testFindSearchesTheReport() {
+        launch(accepts: "none")
+        click("settings.reports.crash")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !self.outbox.isEmpty })
+        let json = showReports()
+        XCTAssertTrue(json.contains("\"kind\":\"crash\""), json)
+        let edit = app.menuBarItems["Edit"]
+        edit.click()
+        XCTAssertTrue(edit.menuItems["Find"].isEnabled, "Find is on while a report shows")
+        app.typeKey(.escape, modifierFlags: [])
+
+        app.typeKey("f", modifierFlags: .command)
+
+        let field = element("reports.sheet").searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the find bar opens")
+        XCTAssertEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true)
+        field.typeText("crash")
+        field.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(field.value as? String, "crash")
+        XCTAssertTrue(element("reports.sheet").exists, "Return finds, it doesn't close the sheet")
+    }
+
+    // A folder that can't be read says so, with Try Again, instead of No Reports.
+    @MainActor
+    func testAnUnreadableFolderSaysSo() throws {
+        try makeOutboxUnreadable()
+        launch(accepts: "none")
+        click("settings.reports.show")
+        XCTAssertTrue(element("reports.sheet").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("reports.failure").waitForExistence(timeout: 10))
+        XCTAssertFalse(element("reports.empty").exists)
+        XCTAssertTrue(app.staticTexts.containing(UITestSupport.texts("==", "Can’t Read Reports")).firstMatch.exists)
+        XCTAssertTrue(element("reports.tryAgain").exists)
+
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o700], ofItemAtPath: folder.appending(path: "Reports/outbox").path)
+        element("reports.tryAgain").click()
+        XCTAssertTrue(element("reports.empty").waitForExistence(timeout: 10))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { !self.element("reports.sheet").exists }, "Escape closes it")
     }
 
     @MainActor

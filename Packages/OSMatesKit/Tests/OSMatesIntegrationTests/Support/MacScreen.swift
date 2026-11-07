@@ -144,21 +144,25 @@ struct MacScreen {
         try vm("click", "\(line.x + line.width / 2)", "\(line.y + line.height / 2)")
     }
 
-    // The switch at the end of the row that `text` names, on or off, clicked in its middle. The screenshot goes with
-    // the test.
+    // The switch at the end of the row that `text` names, on or off, clicked in its middle.
     func clickSwitch(inRowOf text: String) throws {
         let line = try #require(MacSwitch.row(named: text, in: try lines()), "\(text) in \(textOrError())")
+        guard let point = try switchCentre(inRowOf: line) else {
+            Issue.record("No switch right of \(text) at (\(line.x + line.width), \(line.y)) or below it")
+            return
+        }
+        try vm("click", "\(point.x)", "\(point.y)")
+    }
+
+    // The screenshot it looked in goes with the test.
+    func switchCentre(inRowOf line: ScreenText) throws -> DisplayPoint? {
         let file = environment.workDirectory.appending(path: "\(machine)-switch.png")
         defer { try? FileManager.default.removeItem(at: file) }
         try vm("screenshot", "--output", file.path)
         let data = try Data(contentsOf: file)
         Attachment.record(data, named: "\(machine)-switch.png")
         let pixels = try #require(ScreenPixels(png: data), "the screenshot \(machine)-switch.png")
-        guard let point = MacSwitch.centre(inRowOf: line, in: pixels) else {
-            Issue.record("No switch right of \(text) at (\(line.x + line.width), \(line.y)) or below it")
-            return
-        }
-        try vm("click", "\(point.x)", "\(point.y)")
+        return MacSwitch.centre(inRowOf: line, in: pixels)
     }
 
     // macOS asks for the account's password before a privacy setting changes; keys before the field shows are lost.

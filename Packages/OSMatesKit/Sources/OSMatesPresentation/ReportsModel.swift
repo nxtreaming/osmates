@@ -39,6 +39,8 @@ public final class ReportsModel {
     public private(set) var waiting: ReportWaiting?
     public private(set) var waitingRows: [Row] = []
     public private(set) var sentRows: [Row] = []
+    // Why the outbox couldn't be read, in the system's words: its rows are then unknown, not none.
+    public private(set) var listingFailure: String?
     @ObservationIgnored private let switches: any ReportSwitches
     @ObservationIgnored private let reporter: Reporter?
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -84,9 +86,16 @@ public final class ReportsModel {
         let status = await reporter.status()
         lastSent = status.lastSent
         waiting = status.waiting
-        let listing = await reporter.listing()
-        waitingRows = listing.waiting.map(Self.row)
-        sentRows = listing.sent.map(Self.row)
+        do {
+            let listing = try await reporter.listing()
+            waitingRows = listing.waiting.map(Self.row)
+            sentRows = listing.sent.map(Self.row)
+            listingFailure = nil
+        } catch {
+            waitingRows = []
+            sentRows = []
+            listingFailure = error.localizedDescription
+        }
     }
 
     // A profile that turns reports off turns the switches off for good, as the Reporter does, which catches a profile

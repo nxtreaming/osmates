@@ -8,7 +8,7 @@ extension IntegrationTests.ReleaseInstall {
     static let homebrewPackage = IntegrationEnvironment.setting("OSMATES_HOMEBREW_PKG").map { URL(filePath: $0) }
     static let command = "\(installed)/Contents/Helpers/osmates"
     static let madeFile = [
-        "# OSMates made this file; Settings > General > Command Line removes these two lines and it.",
+        "# OSMates made this file; Settings > Command Line removes these two lines and it.",
         #"case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac"#,
     ]
     static let brewEnvironment = "HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1"
@@ -168,8 +168,21 @@ extension IntegrationTests.ReleaseInstall {
 
         try await guest.opensCommandLineSettings(until: "/opt/homebrew/bin/osmates")
         let settings = try guest.screen.lines()
-        #expect(settings.contains { $0.text.contains("From Homebrew") }, "\(guest.screen.textOrError())")
-        #expect(!settings.contains { $0.text == "osmates in Terminal" }, "switches beside Homebrew's link")
+        // By letters alone: Vision can drop a dot, read the two hyphens as one dash or join the title and the link.
+        let row = try #require(
+            settings.first { Self.letters($0.text).hasPrefix("osmatesinTerminal") }, "\(guest.screen.textOrError())")
+        let owner = try #require(
+            settings.first { $0.text.contains("From Homebrew") }, "\(guest.screen.textOrError())")
+        #expect(
+            settings.contains { $0.text.contains("/opt/homebrew/bin/osmates") && abs($0.y - row.y) < row.height },
+            "Homebrew's link beside its title: \(guest.screen.textOrError())")
+        #expect(
+            settings.contains { Self.letters($0.text).contains("brewuninstallcaskosmates") },
+            "the uninstall command: \(guest.screen.textOrError())")
+        // Below the row, the finder can take the Copy button for a switch.
+        if let found = try guest.screen.switchCentre(inRowOf: row) {
+            #expect(found.y > owner.y + owner.height, "a switch in Homebrew's row at \(found)")
+        }
         try await guest.screen.key("cmd+w", to: "OSMates")
         let status = try guest.loginShell("osmates status")
         #expect(status.status == 0 && status.output.contains("osmatesd \(version), pid"), "osmates status: \(status)")
@@ -188,6 +201,10 @@ extension IntegrationTests.ReleaseInstall {
         let left = try guest.root("find \(home)/Library -iname '*osmates*' 2>/dev/null | sort").split(separator: "\n")
             .map(String.init).filter { !$0.hasPrefix(library) }
         #expect(left.isEmpty, "the zap left \(left)")
+    }
+
+    static func letters(_ text: String) -> String {
+        String(text.unicodeScalars.filter(CharacterSet.alphanumerics.contains))
     }
 
     // A stopped clone of the macOS base, started, as the base's account (ADR-0112).
@@ -259,25 +276,16 @@ extension IntegrationTests.ReleaseInstall.Guest {
         }.joined(separator: ", ")
     }
 
-    // Settings > General, scrolled down to the Command Line section.
+    // Settings > Command Line, which shows the link and the PATH at its top.
     func opensCommandLineSettings(until text: String = "osmates in Terminal") async throws {
         try await screen.key("cmd+comma", to: "OSMates")
         #expect(
-            try await screen.shows(timeout: .seconds(30)) { $0.contains { $0.text == "General" } },
+            try await screen.shows(timeout: .seconds(30)) { $0.contains { $0.text == "Command Line" } },
             "Settings: \(screen.textOrError())")
-        try screen.clicks("General")
-        var form: [ScreenText] = []
+        try screen.clicks("Command Line")
         #expect(
-            try await screen.shows(timeout: .seconds(30)) { lines in
-                form = lines
-                return lines.contains { $0.text == "Background Service" }
-            }, "the General pane: \(screen.textOrError())")
-        guard !form.contains(where: { $0.text.contains(text) }) else { return }
-        let anchor = try screen.centre(of: "Background Service", in: form)
-        let turns = try await screen.scrolls(at: anchor, "--dy", "10") { lines in
-            lines.contains { $0.text.contains(text) }
-        }
-        #expect(turns != nil, "Command Line in Settings: \(screen.textOrError())")
+            try await screen.shows(timeout: .seconds(30)) { lines in lines.contains { $0.text.contains(text) } },
+            "the Command Line pane: \(screen.textOrError())")
     }
 
     // When Homebrew refuses the file:// URL, the release's cask with the disk image already in Homebrew's cache.

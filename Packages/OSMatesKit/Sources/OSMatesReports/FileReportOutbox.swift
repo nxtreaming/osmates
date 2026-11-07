@@ -116,14 +116,23 @@ public struct FileReportOutbox: ReportOutbox {
         }
     }
 
-    // A file past 64 KiB is read to one byte past, which its check refuses; a link or a file that cannot be read is
-    // not one of the outbox's.
+    // A file past 64 KiB is read to one byte past, which its check refuses. A link, anything but a regular file and a
+    // file gone since the listing are not the outbox's; a regular file that can't be read throws, as a folder that
+    // can't be listed does, so Show Reports says so instead of leaving it out (ADR-0126 point 12).
     private func reports(in folder: URL) throws -> [OutboxReport] {
         try files(in: folder).compactMap { file in
-            guard let data = try? Self.read(file.url, limit: ReportLimits.maximumBytes + 1) else { return nil }
-            return OutboxReport(id: file.id, kind: file.kind, date: file.date, data: data)
+            let data: Data?
+            do {
+                data = try Self.read(file.url, limit: ReportLimits.maximumBytes + 1)
+            } catch let error as POSIXError where Self.refusals.contains(error.code) {
+                return nil
+            }
+            return data.map { OutboxReport(id: file.id, kind: file.kind, date: file.date, data: $0) }
         }.sorted { $0.date < $1.date }
     }
+
+    // open's for a link under O_NOFOLLOW and for a socket, and read's for anything else but a regular file.
+    private static let refusals: Set<POSIXErrorCode> = [.ELOOP, .EOPNOTSUPP, .EFTYPE]
 
     // Nil for no file; a link or anything but a regular file is refused. Opened without blocking, as a FIFO's open
     // waits for a writer.
