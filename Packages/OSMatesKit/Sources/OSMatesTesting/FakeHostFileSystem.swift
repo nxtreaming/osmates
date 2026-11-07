@@ -139,7 +139,43 @@ public final class FakeHostFileSystem: HostFileSystem {
     }
 
     public func createFile(_ path: String) throws -> any HostByteSink {
-        Sink { [weak self] data in self?[file: path] = data }
+        Sink(
+            waits: { [weak self] in await self?.waitToWrite() }, done: { [weak self] data in self?[file: path] = data })
+    }
+
+    private let writes = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // Writes to the files `createFile` makes wait until `releaseWrites()`.
+    public func holdWrites() {
+        writes.withLock { $0.holds = true }
+    }
+
+    public var heldWrites: Int {
+        writes.withLock { $0.waiting.count }
+    }
+
+    public func releaseWrites() {
+        let waiting = writes.withLock { state in
+            state.holds = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for write in waiting {
+            write.resume()
+        }
+    }
+
+    private func waitToWrite() async {
+        await withCheckedContinuation { continuation in
+            let held = writes.withLock { state in
+                guard state.holds else { return false }
+                state.waiting.append(continuation)
+                return true
+            }
+            if !held {
+                continuation.resume()
+            }
+        }
     }
 
     public func extractFromGuest(into folder: String, _ unpacking: GuestUnpacking) throws -> any HostByteSink {
@@ -373,13 +409,16 @@ public final class FakeHostFileSystem: HostFileSystem {
 
     private final class Sink: HostByteSink {
         private let written = Mutex(Data())
+        private let waits: @Sendable () async -> Void
         private let done: @Sendable (Data) throws -> Void
 
-        init(done: @escaping @Sendable (Data) throws -> Void) {
+        init(waits: @escaping @Sendable () async -> Void = {}, done: @escaping @Sendable (Data) throws -> Void) {
+            self.waits = waits
             self.done = done
         }
 
         func write(_ data: Data) async throws {
+            await waits()
             written.withLock { $0.append(data) }
         }
 

@@ -36,16 +36,6 @@
     "%@ can't be changed, so add these lines to it yourself:" : {
 
     },
-    "%@ changed %@ at %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ changed %2$@ at %3$@."
-          }
-        }
-      }
-    },
     "%@ could not be created" : {
 
     },
@@ -75,36 +65,6 @@
     },
     "%@ could not start" : {
 
-    },
-    "%@ goes back to %@, and the processor name “%@”." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ goes back to %2$@, and the processor name “%3$@”."
-          }
-        }
-      }
-    },
-    "%@ goes back to %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ goes back to %2$@."
-          }
-        }
-      }
-    },
-    "%@ has been changing %@ since %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ has been changing %2$@ since %3$@."
-          }
-        }
-      }
     },
     "%@ has no entry for OSMates." : {
 
@@ -171,9 +131,6 @@
         }
       }
     },
-    "%@ was not reverted" : {
-
-    },
     "%@ · key %@" : {
       "localizations" : {
         "en" : {
@@ -239,16 +196,6 @@
     "%@; asks again first" : {
 
     },
-    "%@’s disks return to %@. Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@’s disks return to %2$@. Changes since then are lost, yours included. If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost too. Copies on this Mac stay as they are."
-          }
-        }
-      }
-    },
     "%@’s network turns off now. Allowed Destinations Only takes effect when OSMates restarts %@; restarting from inside %@ does not apply it. Programs in %@ quit as it shuts down. %@" : {
       "localizations" : {
         "en" : {
@@ -280,16 +227,6 @@
     },
     "%lld of each kind" : {
 
-    },
-    "%lld processors and %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld processors and %2$@"
-          }
-        }
-      }
     },
     "%lld records could not be written from %@ to %@: %@." : {
       "localizations" : {
@@ -524,9 +461,6 @@
     "An app may run OSMates through a helper that OSMates knows by its own signature. Such an agent is best allowed by picking it here once it has asked." : {
 
     },
-    "Another snapshot of %@ has this name." : {
-
-    },
     "Answer…" : {
 
     },
@@ -543,9 +477,6 @@
 
     },
     "Asked For" : {
-
-    },
-    "Asked for by %@ in the machine" : {
 
     },
     "Asking osmatesd…" : {
@@ -574,26 +505,6 @@
     },
     "Backups" : {
 
-    },
-    "Before %@’s session, %@ to %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Before %1$@’s session, %2$@ to %3$@"
-          }
-        }
-      }
-    },
-    "Before %@’s session, since %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Before %1$@’s session, since %2$@"
-          }
-        }
-      }
     },
     "Before reverting" : {
 
@@ -881,12 +792,6 @@
     "Created" : {
 
     },
-    "Daily snapshot" : {
-
-    },
-    "Date and time" : {
-
-    },
     "Delete" : {
 
     },
@@ -894,9 +799,6 @@
 
     },
     "Delete “%@”" : {
-
-    },
-    "Delete “%@”?" : {
 
     },
     "Deleted" : {
@@ -911,9 +813,6 @@
           }
         }
       }
-    },
-    "Delete…" : {
-
     },
     "Destination" : {
 
@@ -950,16 +849,10 @@
     "Disconnect…" : {
 
     },
-    "Disk" : {
-
-    },
     "Done" : {
 
     },
     "Don’t Allow" : {
-
-    },
-    "Don’t Keep" : {
 
     },
     "Download and install updates automatically" : {
@@ -1029,9 +922,6 @@
     "Failed" : {
 
     },
-    "Files: %@" : {
-
-    },
     "Find" : {
 
     },
@@ -1072,9 +962,6 @@
 
     },
     "Forwarded Ports" : {
-
-    },
-    "Frees about %@" : {
 
     },
     "From" : {
@@ -1122,16 +1009,10 @@
     "Host-only" : {
 
     },
-    "Hourly snapshot" : {
-
-    },
     "Identifier" : {
 
     },
     "If it connects to this Mac, its connections and its agents' sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
-
-    },
-    "If it’s running, it’s turned off without shutting down, and writes to shared folders it hadn’t finished are lost." : {
 
     },
     "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders." : {
@@ -1154,9 +1035,6 @@
 
     },
     "Include memory" : {
-
-    },
-    "Include memory, so the machine resumes where it was (%@)" : {
 
     },
     "Included in OSMates" : {
@@ -1261,9 +1139,6 @@
 
     },
     "Keep the pairing only if it did: then this Mac reaches its machines." : {
-
-    },
-    "Kept" : {
 
     },
     "Known Issues" : {
@@ -1402,15 +1277,6 @@
     "Makes %@." : {
 
     },
-    "Memory (%@) and disk" : {
-
-    },
-    "Memory and disk" : {
-
-    },
-    "Memory is saved only while the machine runs or is suspended." : {
-
-    },
     "Menu Bar" : {
 
     },
@@ -1456,9 +1322,6 @@
     "New Token…" : {
 
     },
-    "New snapshot" : {
-
-    },
     "No Acknowledgments" : {
 
     },
@@ -1499,9 +1362,6 @@
 
     },
     "No Screen" : {
-
-    },
-    "No Snapshots" : {
 
     },
     "No Step Selected" : {
@@ -1556,9 +1416,6 @@
 
     },
     "Nothing allowed" : {
-
-    },
-    "Nothing is saved first." : {
 
     },
     "Nothing sent yet" : {
@@ -1621,15 +1478,6 @@
     "OSMates can’t reach its background service" : {
 
     },
-    "OSMates can’t save the current state first, because %@." : {
-
-    },
-    "OSMates can’t save the current state first, because the disk is full." : {
-
-    },
-    "OSMates can’t save the current state first, because the disk is nearly full." : {
-
-    },
     "OSMates could not tell which program it is, so it can be allowed for this session only." : {
 
     },
@@ -1649,15 +1497,6 @@
 
     },
     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
-
-    },
-    "OSMates saves the disk first." : {
-
-    },
-    "OSMates saves the disk first. Unsaved work in open apps is lost." : {
-
-    },
-    "OSMates saves the machine as it is first." : {
 
     },
     "OSMates stopped before it closed the recording." : {
@@ -1927,9 +1766,6 @@
     "Removed: %@" : {
 
     },
-    "Rename" : {
-
-    },
     "Report" : {
 
     },
@@ -1991,25 +1827,6 @@
           }
         }
       }
-    },
-    "Return the machine to the selected snapshot" : {
-
-    },
-    "Revert" : {
-
-    },
-    "Revert %@ to “%@”?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Revert %1$@ to “%2$@”?"
-          }
-        }
-      }
-    },
-    "Revert…" : {
-
     },
     "Revoke" : {
 
@@ -2073,31 +1890,7 @@
         }
       }
     },
-    "Saved before OSMates %@ first started it" : {
-
-    },
-    "Saved before OSMates installed Windows drivers %@" : {
-
-    },
-    "Saved before a program in the machine reverted to %@" : {
-
-    },
-    "Saved before reverting to “%@”" : {
-
-    },
-    "Saved before undoing %@’s session" : {
-
-    },
     "Save…" : {
-
-    },
-    "Saving memory and disk…" : {
-
-    },
-    "Saving the disk…" : {
-
-    },
-    "Scheduled snapshot" : {
 
     },
     "Screen" : {
@@ -2267,9 +2060,6 @@
     "Size" : {
 
     },
-    "Snapshots" : {
-
-    },
     "Source" : {
 
     },
@@ -2324,21 +2114,6 @@
     "Take Control" : {
 
     },
-    "Take Snapshot" : {
-
-    },
-    "Take Snapshot…" : {
-
-    },
-    "Take a snapshot of %@" : {
-
-    },
-    "Take a snapshot of the machine" : {
-
-    },
-    "Take a snapshot to return the machine to this moment later." : {
-
-    },
     "Take and revert snapshots" : {
 
     },
@@ -2370,9 +2145,6 @@
 
     },
     "The agent’s session ended." : {
-
-    },
-    "The agent’s session on %@ was not undone" : {
 
     },
     "The background service does not answer yet." : {
@@ -2435,12 +2207,6 @@
     "The login keychain doesn't read this Mac's key. A new key works once every paired Mac pairs again." : {
 
     },
-    "The machine restarts from the snapshot’s disk." : {
-
-    },
-    "The machine resumes where it was then." : {
-
-    },
     "The machine was deleted." : {
 
     },
@@ -2467,21 +2233,6 @@
 
     },
     "The sign-in took too long. Try again." : {
-
-    },
-    "The snapshot did not change" : {
-
-    },
-    "The snapshot of %@ was not taken" : {
-
-    },
-    "The snapshot was not deleted" : {
-
-    },
-    "The snapshot was not renamed" : {
-
-    },
-    "The snapshot’s screen could not be shown" : {
 
     },
     "The token couldn't be made." : {
@@ -2548,9 +2299,6 @@
 
     },
     "This copy of OSMates was replaced while it ran. Relaunch to use the new one." : {
-
-    },
-    "This frees about %@. You can’t undo this action." : {
 
     },
     "This line’s hash does not match it: it was changed." : {
@@ -2623,22 +2371,6 @@
 
     },
     "URL" : {
-
-    },
-    "Undo %@’s session on %@?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Undo %1$@’s session on %2$@?"
-          }
-        }
-      }
-    },
-    "Undo Session" : {
-
-    },
-    "Undo Session…" : {
 
     },
     "Unknown system" : {
@@ -2737,16 +2469,6 @@
     "Welcome to OSMates" : {
 
     },
-    "What %@ wrote since %@ is lost." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "What %1$@ wrote since %2$@ is lost."
-          }
-        }
-      }
-    },
     "What OSMates Sends" : {
 
     },
@@ -2760,9 +2482,6 @@
 
     },
     "What the agent may do did not change" : {
-
-    },
-    "What the snapshot’s files take on this Mac, blocks they share with the machine’s disk included." : {
 
     },
     "When an OSMates program crashes or the app stops responding." : {
@@ -2790,12 +2509,6 @@
 
     },
     "You added the Include to ~/.ssh/config yourself, so remove it there to turn this off." : {
-
-    },
-    "You can take the undo back from the snapshot it saves." : {
-
-    },
-    "You can’t undo this action." : {
 
     },
     "You gave the machine back" : {

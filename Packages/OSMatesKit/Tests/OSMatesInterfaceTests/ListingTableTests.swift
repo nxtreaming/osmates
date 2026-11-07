@@ -1,8 +1,9 @@
 import AppKit
-import OSMatesPlatform
 import Testing
 
-// The Activity table's NSTableView (ADR-0107 point 7).
+@testable import OSMatesInterface
+
+// The Activity and Snapshots tables' NSTableView (ADR-0107 point 7, ADR-0155 point 10).
 @MainActor
 @Suite struct ListingTableTests {
     let table = ListingTable(
@@ -28,6 +29,10 @@ import Testing
                 cell: { index, column in column == "name" ? .text(ids[index]) : .text(state) },
                 label: { "\(ids[$0]), \(state)" }))
         window.layoutIfNeeded()
+    }
+
+    func view(row: Int, column: Int) -> NSView? {
+        table.tableView.view(atColumn: column, row: row, makeIfNecessary: false)
     }
 
     func text(row: Int, column: Int) -> String? {
@@ -119,7 +124,7 @@ import Testing
         table.menuNeedsUpdate(menu)
         #expect(menu.items.map(\.title) == ["State"])
         let item = try #require(menu.items.first)
-        _ = (item.target as? NSObject)?.perform(try #require(item.action), with: item)
+        _ = (item.target as? NSObject)?.perform(item.action, with: item)
         #expect(table.tableView.tableColumns.first { $0.identifier.rawValue == "state" }?.isHidden == true)
     }
 
@@ -128,5 +133,117 @@ import Testing
         #expect(table.tableView.rowView(atRow: 1, makeIfNecessary: false)?.accessibilityLabel() == "beta, ok")
         let name = table.tableView.tableColumns[0]
         #expect(table.tableView(table.tableView, typeSelectStringFor: name, row: 0) == "alpha")
+    }
+
+    // #187's narrow window kept 800 points of columns and hid the last behind the scroller.
+    @Test func columnsShareANarrowWidthDownToTheirMinimums() {
+        let wide = ListingTable(
+            columns: [
+                ListingTable.Column(id: "name", title: "Name", minimumWidth: 80, width: 400),
+                ListingTable.Column(id: "state", title: "State", minimumWidth: 60, width: 400),
+            ],
+            sortedBy: "name", ascending: true, autosaveName: nil)
+        window.contentView = wide.scrollView
+        wide.show(
+            ListingTable.Rows(
+                generation: 1, count: 1, changed: nil, id: { _ in "a" }, index: { _ in 0 },
+                cell: { _, _ in .text("a") },
+                label: { _ in "a" }))
+        window.layoutIfNeeded()
+
+        let columns = wide.tableView.tableColumns
+        #expect(columns.allSatisfy { $0.resizingMask.contains(.autoresizingMask) })
+        #expect(columns.allSatisfy { $0.width >= $0.minWidth })
+        let last = wide.tableView.rect(ofColumn: columns.count - 1)
+        #expect(last.maxX <= wide.scrollView.contentView.bounds.maxX + 1, "\(last)")
+    }
+
+    // Return and a double-click open a row, Delete and Space go to the owner, and a row that may not be chosen is not.
+    @Test func keysGoToTheSelectedRow() throws {
+        var heard: [String] = []
+        table.opened = { heard.append("open \($0)") }
+        table.deleted = { heard.append("delete \($0)") }
+        table.previewed = { heard.append("preview \($0)") }
+        show(["a", "b"], generation: 1)
+        table.tableView.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+
+        for key in ["\r", "\u{7F}", " ", "x"] {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key,
+                    isARepeat: false, keyCode: 0))
+            table.tableView.keyDown(with: event)
+        }
+
+        #expect(heard == ["open 1", "delete 1", "preview 1"])
+        #expect(table.tableView.validateUserInterfaceItem(menuItem(#selector(NSText.delete(_:)))))
+    }
+
+    @Test func withoutAnOwnerTheKeysAndEditDeleteStayTheTables() {
+        show(["a"], generation: 1)
+        table.tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+
+        #expect(!table.tableView.validateUserInterfaceItem(menuItem(#selector(NSText.delete(_:)))))
+    }
+
+    @Test func aRowThatMayNotBeChosenIsNot() {
+        var chosen: [String?] = []
+        table.selected = { chosen.append($0) }
+        table.show(
+            ListingTable.Rows(
+                generation: 1, count: 2, changed: nil, id: { ["pending", "a"][$0] },
+                index: { ["pending", "a"].firstIndex(of: $0) }, cell: { _, _ in .progress("Saving") },
+                label: { _ in "" }, isSelectable: { $0 > 0 }))
+        window.layoutIfNeeded()
+
+        #expect(!table.tableView(table.tableView, shouldSelectRow: 0))
+        #expect(table.tableView(table.tableView, shouldSelectRow: 1))
+    }
+
+    // A checkbox names its row for VoiceOver, and its click says which row and column, and to what.
+    @Test func aCheckboxReportsItsRowAndValue() throws {
+        var toggles: [String] = []
+        table.toggled = { row, column, isOn in toggles.append("\(row) \(column) \(isOn)") }
+        let ids = ["a", "b"]
+        table.show(
+            ListingTable.Rows(
+                generation: 1, count: 2, changed: nil, id: { ids[$0] }, index: { ids.firstIndex(of: $0) },
+                cell: { row, column in
+                    column == "state" ? .toggle(isOn: row == 0, label: "Keep \(ids[row])") : .text(ids[row])
+                },
+                label: { ids[$0] }, value: { $0 == 1 ? "as after a power cut" : nil },
+                help: { _, column in column == "name" ? "the name" : nil }))
+        window.layoutIfNeeded()
+
+        let checkbox = try #require(view(row: 1, column: 1)?.subviews.compactMap { $0 as? NSButton }.first)
+        #expect(checkbox.accessibilityLabel() == "Keep b" && checkbox.state == .off)
+        checkbox.performClick(nil)
+        #expect(toggles == ["1 state true"])
+        #expect(
+            table.tableView.rowView(atRow: 1, makeIfNecessary: false)?.accessibilityValue() as? String
+                == "as after a power cut")
+        #expect(view(row: 0, column: 0)?.toolTip == "the name")
+    }
+
+    // An item that is off shows disabled: the menu does not enable it by itself.
+    @Test func aMenuItemThatIsOffShowsDisabled() throws {
+        table.menu = { _ in
+            [[ListingTable.MenuItem("Revert…", isEnabled: false) {}], [ListingTable.MenuItem("Delete…") {}]]
+        }
+        show(["a"], generation: 1)
+        #expect(table.tableView.menu?.autoenablesItems == false)
+
+        let items = table.menuItems(forRow: 0)
+
+        let entries = items.filter { !$0.isSeparatorItem }
+        #expect(items.count == 3 && items[1].isSeparatorItem)
+        #expect(entries.map(\.title) == ["Revert…", "Delete…"])
+        #expect(entries.map(\.isEnabled) == [false, true])
+        #expect(table.menuItems(forRow: 1).isEmpty)
+    }
+
+    private func menuItem(_ action: Selector) -> NSMenuItem {
+        NSMenuItem(title: "", action: action, keyEquivalent: "")
     }
 }

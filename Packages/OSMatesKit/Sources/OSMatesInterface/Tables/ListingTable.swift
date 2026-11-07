@@ -1,6 +1,6 @@
 import AppKit
 
-// Rows known by identity, reloaded without animation, keeping the selected and top rows (ADR-0107 point 7).
+// SwiftUI `Table` stalled reversing its rows (ADR-0107 point 7, ADR-0155 point 10).
 @MainActor
 public final class ListingTable: NSObject {
     public struct Column: Sendable {
@@ -29,10 +29,15 @@ public final class ListingTable: NSObject {
         case text(String)
         // A symbol before its word, both red for a problem.
         case symbol(String, text: String, isProblem: Bool)
+        // A checkbox whose label names its row for VoiceOver, shown without it.
+        case toggle(isOn: Bool, label: String)
+        // Work under way: a spinner before its word.
+        case progress(String)
 
         public var text: String {
             switch self {
-            case .text(let text), .symbol(_, let text, _): text
+            case .text(let text), .symbol(_, let text, _), .progress(let text): text
+            case .toggle: ""
             }
         }
     }
@@ -46,12 +51,19 @@ public final class ListingTable: NSObject {
         public var id: (Int) -> String
         public var index: (String) -> Int?
         public var cell: (Int, _ column: String) -> Cell
-        // What VoiceOver reads for the row.
+        // What VoiceOver reads for the row, and after it.
         public var label: (Int) -> String
+        public var value: (Int) -> String?
+        // A cell's help tag.
+        public var help: (Int, _ column: String) -> String?
+        public var isSelectable: (Int) -> Bool
 
         public init(
             generation: Int, count: Int, changed: (after: Int, rows: IndexSet)?, id: @escaping (Int) -> String,
-            index: @escaping (String) -> Int?, cell: @escaping (Int, String) -> Cell, label: @escaping (Int) -> String
+            index: @escaping (String) -> Int?, cell: @escaping (Int, String) -> Cell, label: @escaping (Int) -> String,
+            value: @escaping (Int) -> String? = { _ in nil },
+            help: @escaping (Int, String) -> String? = { _, _ in nil },
+            isSelectable: @escaping (Int) -> Bool = { _ in true }
         ) {
             self.generation = generation
             self.count = count
@@ -60,6 +72,9 @@ public final class ListingTable: NSObject {
             self.index = index
             self.cell = cell
             self.label = label
+            self.value = value
+            self.help = help
+            self.isSelectable = isSelectable
         }
 
         @MainActor static let none = Rows(
@@ -69,15 +84,17 @@ public final class ListingTable: NSObject {
 
     public struct MenuItem {
         public var title: String
+        public var isEnabled: Bool
         public var perform: @MainActor () -> Void
 
-        public init(_ title: String, perform: @escaping @MainActor () -> Void) {
+        public init(_ title: String, isEnabled: Bool = true, perform: @escaping @MainActor () -> Void) {
             self.title = title
+            self.isEnabled = isEnabled
             self.perform = perform
         }
     }
 
-    public let scrollView = NSScrollView()
+    public let scrollView: NSScrollView = ListingScrollView()
     public let tableView: NSTableView = ListingTableView()
     // The person chose a row, or none.
     public var selected: (String?) -> Void = { _ in }
@@ -89,6 +106,14 @@ public final class ListingTable: NSObject {
     public var copied: (Int) -> String? = { _ in nil }
     // The context menu of a row.
     public var menu: (Int) -> [[MenuItem]] = { _ in [] }
+    // A row's checkbox was clicked, to this value.
+    public var toggled: (Int, _ column: String, Bool) -> Void = { _, _, _ in }
+    // Return or a double-click on a row.
+    public var opened: ((Int) -> Void)?
+    // The Delete key or Edit > Delete on the selected row.
+    public var deleted: ((Int) -> Void)?
+    // The Space bar on the selected row, which Quick Look takes in Finder.
+    public var previewed: ((Int) -> Void)?
 
     public var generation: Int { rows.generation }
 
@@ -99,6 +124,8 @@ public final class ListingTable: NSObject {
     private var adjusting = false
     private static let textCell = NSUserInterfaceItemIdentifier("listing.text")
     private static let symbolCell = NSUserInterfaceItemIdentifier("listing.symbol")
+    private static let toggleCell = NSUserInterfaceItemIdentifier("listing.toggle")
+    private static let progressCell = NSUserInterfaceItemIdentifier("listing.progress")
 
     public init(columns: [Column], sortedBy column: String, ascending: Bool, autosaveName: String?) {
         self.columns = columns
@@ -108,7 +135,8 @@ public final class ListingTable: NSObject {
             tableColumn.title = column.title
             tableColumn.minWidth = column.minimumWidth
             tableColumn.width = column.width
-            tableColumn.resizingMask = .userResizingMask
+            // Columns share a narrow window's width down to their minimums, so the last stays in view.
+            tableColumn.resizingMask = [.autoresizingMask, .userResizingMask]
             tableColumn.sortDescriptorPrototype = NSSortDescriptor(key: column.id, ascending: column.ascendingFirst)
             tableView.addTableColumn(tableColumn)
         }
@@ -123,9 +151,12 @@ public final class ListingTable: NSObject {
         tableView.sortDescriptors = [NSSortDescriptor(key: column, ascending: ascending)]
         tableView.dataSource = self
         tableView.delegate = self
+        tableView.target = self
+        tableView.doubleAction = #selector(doubleClicked)
         (tableView as? ListingTableView)?.listing = self
         let rowMenu = NSMenu()
         rowMenu.delegate = self
+        rowMenu.autoenablesItems = false
         tableView.menu = rowMenu
         let headerMenu = NSMenu()
         headerMenu.delegate = self
@@ -151,7 +182,7 @@ public final class ListingTable: NSObject {
             tableView.reloadData(forRowIndexes: changed.rows, columnIndexes: IndexSet(tableView.tableColumns.indices))
             tableView.enumerateAvailableRowViews { rowView, row in
                 if changed.rows.contains(row) {
-                    rowView.setAccessibilityLabel(rows.label(row))
+                    describe(rowView, row: row)
                 }
             }
             return
@@ -201,10 +232,45 @@ public final class ListingTable: NSObject {
         adjusting = false
     }
 
+    private func describe(_ rowView: NSTableRowView, row: Int) {
+        rowView.setAccessibilityLabel(rows.label(row))
+        rowView.setAccessibilityValue(rows.value(row))
+    }
+
     fileprivate func copySelection() {
         guard tableView.selectedRow >= 0, let text = copied(tableView.selectedRow) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    // What a key does on the selected row; false leaves the key to the table.
+    fileprivate func handle(_ key: Key) -> Bool {
+        let row = tableView.selectedRow
+        guard row >= 0, row < rows.count else { return false }
+        let action: ((Int) -> Void)? =
+            switch key {
+            case .open: opened
+            case .delete: deleted
+            case .preview: previewed
+            }
+        guard let action else { return false }
+        action(row)
+        return true
+    }
+
+    fileprivate func handles(_ key: Key) -> Bool {
+        guard tableView.selectedRow >= 0 else { return false }
+        switch key {
+        case .open: return opened != nil
+        case .delete: return deleted != nil
+        case .preview: return previewed != nil
+        }
+    }
+
+    @objc private func doubleClicked() {
+        let row = tableView.clickedRow
+        guard row >= 0, row < rows.count, rows.isSelectable(row) else { return }
+        opened?(row)
     }
 
     @objc private func performItem(_ item: NSMenuItem) {
@@ -214,44 +280,55 @@ public final class ListingTable: NSObject {
     @objc private func toggleColumn(_ item: NSMenuItem) {
         guard let column = item.representedObject as? NSTableColumn else { return }
         column.isHidden.toggle()
+        tableView.sizeToFit()
+    }
+
+    @objc fileprivate func checkboxClicked(_ checkbox: NSButton) {
+        let row = tableView.row(for: checkbox)
+        let column = tableView.column(for: checkbox)
+        guard row >= 0, row < rows.count, column >= 0 else { return }
+        toggled(row, tableView.tableColumns[column].identifier.rawValue, checkbox.state == .on)
     }
 
     private func cellView(_ cell: Cell) -> NSTableCellView {
         switch cell {
         case .text(let text):
-            let view =
-                tableView.makeView(withIdentifier: Self.textCell, owner: nil) as? NSTableCellView
-                ?? Self.makeCell(
-                    Self.textCell, symbol: false)
+            let view = reused(Self.textCell) { Self.makeCell(Self.textCell, symbol: false) }
             view.textField?.stringValue = text
             view.textField?.textColor = .labelColor
             return view
         case .symbol(let symbol, let text, let isProblem):
-            let view =
-                tableView.makeView(withIdentifier: Self.symbolCell, owner: nil) as? NSTableCellView
-                ?? Self.makeCell(
-                    Self.symbolCell, symbol: true)
+            let view = reused(Self.symbolCell) { Self.makeCell(Self.symbolCell, symbol: true) }
             view.textField?.stringValue = text
             view.textField?.textColor = isProblem ? .systemRed : .labelColor
             view.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             view.imageView?.contentTintColor = isProblem ? .systemRed : .labelColor
             return view
+        case .toggle(let isOn, let label):
+            let view = reused(Self.toggleCell) { self.makeToggleCell() }
+            let checkbox = view.subviews.compactMap { $0 as? NSButton }.first
+            checkbox?.state = isOn ? .on : .off
+            checkbox?.setAccessibilityLabel(label)
+            return view
+        case .progress(let text):
+            let view = reused(Self.progressCell) { Self.makeProgressCell() }
+            view.textField?.stringValue = text
+            view.subviews.compactMap { $0 as? NSProgressIndicator }.first?.startAnimation(nil)
+            return view
         }
+    }
+
+    private func reused(_ identifier: NSUserInterfaceItemIdentifier, _ make: () -> NSTableCellView)
+        -> NSTableCellView
+    {
+        tableView.makeView(withIdentifier: identifier, owner: nil) as? NSTableCellView ?? make()
     }
 
     private static func makeCell(_ identifier: NSUserInterfaceItemIdentifier, symbol: Bool) -> NSTableCellView {
         let view = NSTableCellView()
         view.identifier = identifier
-        let text = NSTextField(labelWithString: "")
-        text.lineBreakMode = .byTruncatingTail
-        text.translatesAutoresizingMaskIntoConstraints = false
-        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        view.addSubview(text)
-        view.textField = text
-        var constraints = [
-            text.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -2),
-            text.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-        ]
+        let text = label(in: view)
+        var constraints = [text.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -2)]
         if symbol {
             let image = NSImageView()
             image.translatesAutoresizingMaskIntoConstraints = false
@@ -270,6 +347,54 @@ public final class ListingTable: NSObject {
         NSLayoutConstraint.activate(constraints)
         return view
     }
+
+    private func makeToggleCell() -> NSTableCellView {
+        let view = NSTableCellView()
+        view.identifier = Self.toggleCell
+        let checkbox = NSButton(checkboxWithTitle: "", target: self, action: #selector(checkboxClicked))
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(checkbox)
+        NSLayoutConstraint.activate([
+            checkbox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            checkbox.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        return view
+    }
+
+    private static func makeProgressCell() -> NSTableCellView {
+        let view = NSTableCellView()
+        view.identifier = progressCell
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.setAccessibilityElement(false)
+        view.addSubview(spinner)
+        let text = label(in: view)
+        NSLayoutConstraint.activate([
+            spinner.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 2),
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            text.leadingAnchor.constraint(equalTo: spinner.trailingAnchor, constant: 6),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -2),
+        ])
+        return view
+    }
+
+    private static func label(in view: NSTableCellView) -> NSTextField {
+        let text = NSTextField(labelWithString: "")
+        text.lineBreakMode = .byTruncatingTail
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.addSubview(text)
+        view.textField = text
+        text.centerYAnchor.constraint(equalTo: view.centerYAnchor).isActive = true
+        return text
+    }
+
+    fileprivate enum Key {
+        case open, delete, preview
+    }
 }
 
 extension ListingTable: NSTableViewDataSource, NSTableViewDelegate {
@@ -279,12 +404,19 @@ extension ListingTable: NSTableViewDataSource, NSTableViewDelegate {
 
     public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let tableColumn else { return nil }
-        return cellView(rows.cell(row, tableColumn.identifier.rawValue))
+        let column = tableColumn.identifier.rawValue
+        let view = cellView(rows.cell(row, column))
+        view.toolTip = rows.help(row, column)
+        return view
     }
 
     public func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
-        rowView.setAccessibilityLabel(rows.label(row))
+        describe(rowView, row: row)
         rowShown(row)
+    }
+
+    public func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        row < rows.count && rows.isSelectable(row)
     }
 
     public func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int)
@@ -320,19 +452,28 @@ extension ListingTable: NSMenuDelegate {
             }
             return
         }
-        let row = tableView.clickedRow
-        guard row >= 0, row < rows.count else { return }
-        for (index, group) in self.menu(row).enumerated() {
+        for item in menuItems(forRow: tableView.clickedRow) {
+            menu.addItem(item)
+        }
+    }
+
+    // The clicked row's, which may not be the selected one; none outside the rows.
+    func menuItems(forRow row: Int) -> [NSMenuItem] {
+        guard row >= 0, row < rows.count else { return [] }
+        var items: [NSMenuItem] = []
+        for (index, group) in menu(row).enumerated() {
             if index > 0 {
-                menu.addItem(.separator())
+                items.append(.separator())
             }
             for entry in group {
                 let item = NSMenuItem(title: entry.title, action: #selector(performItem), keyEquivalent: "")
                 item.target = self
+                item.isEnabled = entry.isEnabled
                 item.representedObject = MenuAction(entry.perform)
-                menu.addItem(item)
+                items.append(item)
             }
         }
+        return items
     }
 }
 
@@ -344,7 +485,19 @@ private final class MenuAction: NSObject {
     }
 }
 
-// Edit > Copy reaches the table as the first responder.
+// AppKit resizes columns with the window only once they fit, so they are fitted to the first width (#187).
+private final class ListingScrollView: NSScrollView {
+    private var fitted = false
+
+    override func tile() {
+        super.tile()
+        guard !fitted, contentView.bounds.width > 0, let table = documentView as? NSTableView else { return }
+        fitted = true
+        table.sizeToFit()
+    }
+}
+
+// Edit > Copy and Edit > Delete reach the table as the first responder, and so do Return, Delete and Space.
 private final class ListingTableView: NSTableView {
     weak var listing: ListingTable?
 
@@ -352,10 +505,36 @@ private final class ListingTableView: NSTableView {
         listing?.copySelection()
     }
 
+    @objc func delete(_ sender: Any?) {
+        _ = listing?.handle(.delete)
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(copy(_:)) {
             return selectedRow >= 0
         }
+        if item.action == #selector(delete(_:)) {
+            return listing?.handles(.delete) == true
+        }
         return super.validateUserInterfaceItem(item)
+    }
+
+    // Without Command, Option or Control: a shortcut with them is a menu's.
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        if modifiers.isEmpty, let key = Self.key(of: event), listing?.handle(key) == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    private static func key(of event: NSEvent) -> ListingTable.Key? {
+        guard let scalar = event.charactersIgnoringModifiers?.unicodeScalars.first else { return nil }
+        switch Int(scalar.value) {
+        case NSCarriageReturnCharacter, NSEnterCharacter: return .open
+        case NSDeleteCharacter, NSBackspaceCharacter, NSDeleteFunctionKey: return .delete
+        case 0x20: return .preview
+        default: return nil
+        }
     }
 }
