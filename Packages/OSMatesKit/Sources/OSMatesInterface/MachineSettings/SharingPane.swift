@@ -1,0 +1,159 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+import UniformTypeIdentifiers
+
+// The clipboard on Windows machines, and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
+// share's folder, so macOS may ask the person about OSMatesWorker.
+struct SharingPane: View {
+    @Bindable var model: MachineSettingsModel
+    @State private var showsImporter = false
+
+    var body: some View {
+        Form {
+            Section {
+                if model.offersClipboard, let machine = model.configuration {
+                    Picker(
+                        selection: Binding(
+                            get: { machine.clipboard },
+                            set: { sharing in Task { await model.setClipboard(sharing) } })
+                    ) {
+                        ForEach(ClipboardSharing.allCases, id: \.self) { sharing in
+                            Text(verbatim: sharing.title).tag(sharing)
+                        }
+                    } label: {
+                        Text("Clipboard", bundle: .module)
+                    }
+                    .accessibilityIdentifier("settings.clipboard")
+                    SettingProblem(model.error(of: .clipboard))
+                } else {
+                    Text("Windows machines share the clipboard with this Mac.", bundle: .module)
+                }
+            } header: {
+                Text("Clipboard", bundle: .module)
+            }
+            Section {
+                if model.offersShares {
+                    List(selection: $model.shareSelection) {
+                        ForEach(model.shares) { row in
+                            ShareRowView(row: row, model: model)
+                                .tag(row.id)
+                        }
+                    }
+                    .contextMenu(forSelectionType: MachineSettingsModel.ShareRow.ID.self) { ids in
+                        Button {
+                            model.shareSelection = ids.first
+                            Task { await model.removeSelectedShare() }
+                        } label: {
+                            Text("Remove", bundle: .module)
+                        }
+                        .disabled(ids.isEmpty)
+                    }
+                    .onDeleteCommand {
+                        Task { await model.removeSelectedShare() }
+                    }
+                    .frame(minHeight: 120)
+                    .accessibilityLabel(Text("Shared Folders", bundle: .module))
+                    HStack(spacing: 0) {
+                        Button {
+                            showsImporter = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel(Text("Add Shared Folder", bundle: .module))
+                        Button {
+                            Task { await model.removeSelectedShare() }
+                        } label: {
+                            Image(systemName: "minus")
+                        }
+                        .disabled(model.selectedShare == nil)
+                        .accessibilityLabel(Text("Remove Shared Folder", bundle: .module))
+                        Spacer()
+                    }
+                    .buttonStyle(.borderless)
+                    SettingProblem(model.error(of: .newShare))
+                } else {
+                    Text("Shared folders are for machines in the library.", bundle: .module)
+                }
+            } header: {
+                Text("Shared Folders", bundle: .module)
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("OSMatesWorker may ask for access to a folder you add.", bundle: .module)
+                    if model.error(of: .newShare) != nil {
+                        Text(
+                            "If macOS denied the folder, allow OSMatesWorker in System Settings > Privacy & Security > Files and Folders.",
+                            bundle: .module)
+                    }
+                }
+                .foregroundStyle(.primary)
+            }
+        }
+        .formStyle(.grouped)
+        .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.folder]) { result in
+            guard case .success(let folder) = result else { return }
+            Task { await model.addShare(folder: folder) }
+        }
+    }
+}
+
+// The share's name over its folder, and its Read Only switch named after it, which sends only the flag (A-R02).
+private struct ShareRowView: View {
+    let row: MachineSettingsModel.ShareRow
+    let model: MachineSettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: row.share.name)
+                    Text(
+                        verbatim: (row.share.folder.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+                    )
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                }
+                Spacer()
+                if row.id.name == model.addingShare?.name.lowercased() {
+                    ProgressView {
+                        Text("Adding…", bundle: .module)
+                    }
+                    .controlSize(.small)
+                } else if row.isApplying {
+                    ProgressView {
+                        Text("Applying…", bundle: .module)
+                    }
+                    .controlSize(.small)
+                } else {
+                    Toggle(
+                        isOn: Binding(
+                            get: { row.share.readOnly },
+                            set: { readOnly in Task { await model.setReadOnly(readOnly, of: row.share.name) } })
+                    ) {
+                        Text("Read Only", bundle: .module)
+                    }
+                    .accessibilityLabel(Text(verbatim: MachineSettingsWords.readOnly(of: row.share.name)))
+                }
+            }
+            if let problem = row.problem {
+                Label {
+                    Text(verbatim: problem)
+                } icon: {
+                    Image(systemName: "xmark.octagon.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                }
+            } else if let unmounted = row.unmounted {
+                Label {
+                    Text(verbatim: MachineSettingsWords.unmounted(unmounted))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                }
+            }
+            SettingProblem(model.error(of: .share(row.id.name)))
+        }
+    }
+}

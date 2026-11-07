@@ -15,6 +15,33 @@ enum MachineSettingsUITestSupport {
         return window
     }
 
+    // A new machine, started when asked, with its Settings window on `pane`; the test deletes it.
+    @MainActor
+    static func open(
+        _ pane: String, of name: String, running: Bool = false, in app: XCUIApplication
+    ) throws -> XCUIElement {
+        try UITestSupport.createMachine(name)
+        if running {
+            try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        }
+        let window = open(name, in: app)
+        window.pane(pane).click()
+        return window
+    }
+
+    // A pane's control below the fold is scrolled into view first.
+    @MainActor
+    static func click(_ element: XCUIElement, in window: XCUIElement) {
+        UITestSupport.reveal(element, in: window)
+        element.click()
+    }
+
+    @MainActor
+    static func egress(of name: String) throws -> EgressStatus {
+        try JSONDecoder().decode(
+            EgressStatus.self, from: Data(UITestSupport.osmates("vm", "egress", name, "--json").utf8))
+    }
+
     @MainActor
     static func element(_ identifier: String, in window: XCUIElement) -> XCUIElement {
         window.descendants(matching: .any)[identifier].firstMatch

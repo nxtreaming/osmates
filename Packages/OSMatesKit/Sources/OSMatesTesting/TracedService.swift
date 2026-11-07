@@ -39,6 +39,18 @@ public final class TracedService: VirtualMachineService {
     }
 
     private let changeAnswers = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+    private let settingChanges = Mutex<(changes: [MachineSettingChange], refusal: ServiceError?)>(([], nil))
+
+    // The settings changes asked for, in order, refused or not.
+    public var changes: [MachineSettingChange] {
+        settingChanges.withLock { $0.changes }
+    }
+
+    // What every settings change answers with, until nil, instead of reaching osmatesd.
+    public var changeRefusal: ServiceError? {
+        get { settingChanges.withLock { $0.refusal } }
+        set { settingChanges.withLock { $0.refusal = newValue } }
+    }
 
     // From now, osmatesd takes each `change` and its answer waits, as one that comes back after a later request.
     public func holdChangeAnswers() {
@@ -109,8 +121,14 @@ public final class TracedService: VirtualMachineService {
     }
     public func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
         let answer: Result<MachineInfo, any Error>
+        let refusal = settingChanges.withLock { state in
+            state.changes.append(change)
+            return state.refusal
+        }
         do {
-            answer = .success(try await current("change").change(change, of: machine))
+            let service = try await current("change")
+            if let refusal { throw refusal }
+            answer = .success(try await service.change(change, of: machine))
         } catch {
             answer = .failure(error)
         }

@@ -6,67 +6,79 @@ import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
-// The panes UI-17's part 9 has yet to move into OSMatesInterface are the app's (ADR-0079).
+// The app gives the window the screen it is on, the library it sends the person to, and the grant editor (ADR-0079).
 struct MachineSettingsWindow: View {
     static let id = "machine-settings"
 
     let machine: VirtualMachineID
     @Environment(\.daemon) private var daemon
     @Environment(WindowRequests.self) private var requests
+    @Environment(LibraryNavigation.self) private var navigation
     @Environment(ServiceRegistration.self) private var registration
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openWindow) private var openWindow
     @State private var model: MachineSettingsModel?
     @State private var screen = WindowScreenView.dimensions(of: NSScreen.main)
+    @State private var editing: EditorItem?
 
     var body: some View {
-        MachineSettingsView(model: model, host: MachineSettingsHost(screen: screen)) { pane, model in
-            switch pane {
-            case .network: NetworkPane(model: model)
-            case .sharing: SharingPane(model: model)
-            case .snapshots: SnapshotPolicyPane(model: model)
-            case .agents: AgentsPane(model: model)
-            case .hardware, .storage, .display, .sound, .power: EmptyView()
-            }
-        }
-        .background(WindowScreen(screen: $screen))
-        .task(id: machine) {
-            guard let daemon else { return }
-            let model = MachineSettingsModel(
-                machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
-                requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
-                registration: registration)
-            self.model = model
-            await model.run()
-            if model.isGone {
-                // Also over a sheet or an alert: nothing of a deleted machine is left to save.
-                withTransaction(\.dismissBehavior, .destructive) {
-                    dismissWindow(id: Self.id, value: machine)
+        MachineSettingsView(model: model, host: host)
+            .background(WindowScreen(screen: $screen))
+            .sheet(item: $editing) { item in
+                if let agents = model?.agents {
+                    GrantEditorSheet(model: agents, fixedTarget: true, editor: item.editor)
                 }
             }
-        }
-        .onChange(of: requests.panes) {
-            if let pane = requests.takePane(of: machine) {
-                model?.pane = pane
+            .task(id: machine) {
+                guard let daemon else { return }
+                let model = MachineSettingsModel(
+                    machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
+                    requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
+                    registration: registration)
+                self.model = model
+                await model.run()
+                if model.isGone {
+                    // Also over a sheet or an alert: nothing of a deleted machine is left to save.
+                    withTransaction(\.dismissBehavior, .destructive) {
+                        dismissWindow(id: Self.id, value: machine)
+                    }
+                }
             }
-        }
-        // Otherwise SwiftUI hands its links to the library window, which comes forward instead.
-        .handlesExternalEvents(preferring: [link], allowing: [link])
-        .onOpenURL { url in
-            guard let link = AppLink(url), link.machine == machine, case .settings(let pane) = link.destination else {
-                return
+            .onChange(of: requests.panes) {
+                if let pane = requests.takePane(of: machine) {
+                    model?.pane = pane
+                }
             }
-            if let pane {
-                requests.requestPane(pane, of: machine)
+            // Otherwise SwiftUI hands its links to the library window, which comes forward instead.
+            .handlesExternalEvents(preferring: [link], allowing: [link])
+            .onOpenURL { url in
+                guard let link = AppLink(url), link.machine == machine, case .settings(let pane) = link.destination
+                else {
+                    return
+                }
+                if let pane {
+                    requests.requestPane(pane, of: machine)
+                }
+                openWindow(id: Self.id, value: machine)
             }
-            openWindow(id: Self.id, value: machine)
-        }
     }
 
     private var link: String {
         AppLink(machine: machine, destination: .settings(pane: nil)).url.absoluteString
     }
 
+    private var host: MachineSettingsHost {
+        MachineSettingsHost(
+            screen: screen,
+            showInLibrary: { item, machine in
+                navigation.show(item, machine: machine)
+                openWindow(id: OSMatesApp.libraryWindow)
+            },
+            allowAgent: { machine in
+                guard let agents = model?.agents else { return }
+                editing = EditorItem(editor: agents.editor(target: .machine(machine)))
+            })
+    }
 }
 
 // The screen the view's window is on, again when the window moves to another or the screens change.

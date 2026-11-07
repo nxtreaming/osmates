@@ -13,7 +13,7 @@ import Testing
     func headless(_ name: String = "dev") async throws -> MachineConfiguration {
         let machine = try await world.supervisor.createMachine(
             MachineRequest(name: name, image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        _ = try await world.supervisor.change(.snapshotPolicy(.none), of: name)
+        _ = try await world.supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(.none)), of: name)
         return machine
     }
 

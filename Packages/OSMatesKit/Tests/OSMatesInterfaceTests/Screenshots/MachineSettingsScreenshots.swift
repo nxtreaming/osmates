@@ -78,9 +78,7 @@ struct MachineSettingsScreenshots {
         screen: MachineSettingsHost.Screen(width: 1512, height: 982, visibleWidth: 1512, visibleHeight: 945))
 
     func window(_ model: MachineSettingsModel?) -> some View {
-        MachineSettingsView(model: model, host: Self.host) { pane, _ in
-            Text(verbatim: "\(pane)")
-        }
+        MachineSettingsView(model: model, host: Self.host)
     }
 
     func shoot(_ model: MachineSettingsModel?, _ surface: String, _ state: String) async throws {

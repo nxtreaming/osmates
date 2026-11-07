@@ -35,8 +35,8 @@ extension VirtualMachineRunner {
         } catch {
             throw ServiceError.shareUnavailable(String(describing: error))
         }
-        if case .share(let share) = change,
-            let problem = statuses.first(where: { $0.share.name == share.name })?.problem
+        if let name = change.givenShare,
+            let problem = statuses.first(where: { $0.share.name.lowercased() == name.lowercased() })?.problem
         {
             shareStatuses = (try? await machine.setShares(current, outside: protected)) ?? shareStatuses
             throw ServiceError.shareUnavailable(problem)

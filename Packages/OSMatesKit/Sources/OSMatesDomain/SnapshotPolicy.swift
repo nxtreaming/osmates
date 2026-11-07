@@ -44,6 +44,48 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
     }
 }
 
+// The fields of a policy a change gives, which osmatesd sets on the policy it has, so a field changed elsewhere
+// meanwhile stays (ADR-0079).
+public struct SnapshotPolicyEdit: Codable, Hashable, Sendable {
+    public var beforeReverting: Bool?
+    public var schedule: SnapshotSchedule?
+    public var includesMemory: Bool?
+    public var keep: Int?
+
+    public init(
+        beforeReverting: Bool? = nil, schedule: SnapshotSchedule? = nil, includesMemory: Bool? = nil, keep: Int? = nil
+    ) {
+        self.beforeReverting = beforeReverting
+        self.schedule = schedule
+        self.includesMemory = includesMemory
+        self.keep = keep
+    }
+
+    // Every field: the policy as a whole.
+    public init(_ policy: SnapshotPolicy) {
+        self.init(
+            beforeReverting: policy.beforeReverting, schedule: policy.schedule, includesMemory: policy.includesMemory,
+            keep: policy.keep)
+    }
+
+    public var isEmpty: Bool {
+        self == SnapshotPolicyEdit()
+    }
+
+    public func applied(to policy: SnapshotPolicy) -> SnapshotPolicy {
+        var policy = policy
+        beforeReverting.map { policy.beforeReverting = $0 }
+        schedule.map { policy.schedule = $0 }
+        includesMemory.map { policy.includesMemory = $0 }
+        keep.map { policy.keep = $0 }
+        return policy
+    }
+
+    public func validate() throws {
+        if let keep, !SnapshotPolicy.keepRange.contains(keep) { throw SnapshotPolicyError.keepOutOfRange(keep) }
+    }
+}
+
 // What a revert saves before it puts a snapshot back, which osmatesd, the app, the worker and the CLI all say from
 // this one rule (ADR-0079).
 public enum SavedBeforeRevert: Hashable, Sendable {
@@ -92,6 +134,17 @@ extension SavedBeforeRevert: CustomStringConvertible {
         case .nothing(let reason): "OSMates can't save the current state first, because \(reason.cause)."
         case .notAsked: "Nothing is saved first."
         }
+    }
+}
+
+extension SnapshotPolicyEdit: CustomStringConvertible {
+    public var description: String {
+        [
+            beforeReverting.map { "before reverting \($0 ? "on" : "off")" },
+            schedule.map { "every \($0.rawValue)" },
+            includesMemory.map { "memory \($0 ? "on" : "off")" },
+            keep.map { "keep \($0)" },
+        ].compactMap(\.self).joined(separator: ", ")
     }
 }
 

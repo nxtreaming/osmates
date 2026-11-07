@@ -160,7 +160,7 @@ final class SnapshotsFixture {
     func turnOffSavingFirst() async throws {
         var policy = SnapshotPolicy.standard
         policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: machine.name)
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: machine.name)
     }
 
     // A snapshot being taken shows while its staging waits.

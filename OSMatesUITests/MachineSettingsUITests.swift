@@ -112,18 +112,25 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertEqual(memory.steppers.firstMatch.value as? String, "3 GB")
     }
 
+    // A named shared network says its machines get new addresses when OSMates' background service restarts.
     @MainActor
     func testSharedNetworkShowsTheRestartNote() throws {
-        let (_, window) = try settingsWindow()
+        let (name, window) = try settingsWindow()
         window.pane("Network").click()
-        let shared = window.radioButtons["Shared with other machines"]
+        let shared = window.radioButtons["Shared Network"]
         XCTAssertTrue(shared.waitForExistence(timeout: 5))
-        UITestSupport.reveal(shared, in: window)
-        shared.click()
+        MachineSettingsUITestSupport.click(shared, in: window)
 
         XCTAssertTrue(
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "new addresses")).firstMatch
                 .waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                if case .vmnet(let network, _, _)? = (try? self.configuration(of: name))??.network {
+                    return network.mode == .shared
+                }
+                return false
+            })
     }
 
     // ADR-0148: a host-only network says what it does not reach, and the restart note shows for it too.
@@ -131,10 +138,9 @@ final class MachineSettingsUITests: UITestCase {
     func testHostOnlySaysItHasNoInternet() throws {
         let (_, window) = try settingsWindow()
         window.pane("Network").click()
-        let hostOnly = window.radioButtons["Host-only"]
+        let hostOnly = window.radioButtons["Host-Only Network"]
         XCTAssertTrue(hostOnly.waitForExistence(timeout: 5))
-        UITestSupport.reveal(hostOnly, in: window)
-        hostOnly.click()
+        MachineSettingsUITestSupport.click(hostOnly, in: window)
 
         XCTAssertTrue(
             window.staticTexts.containing(UITestSupport.texts("CONTAINS", "not the internet")).firstMatch
@@ -144,6 +150,32 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(network.waitForExistence(timeout: 5), "the network's picker")
     }
 
+    // A-D17: a blank name leaves Create off and the sheet open; spaces around a name are no part of it.
+    @MainActor
+    func testNewNetworkRefusesABlankName() throws {
+        let (name, window) = try settingsWindow()
+        window.pane("Network").click()
+        MachineSettingsUITestSupport.click(window.radioButtons["Shared Network"], in: window)
+        let new = window.buttons["settings.network.new"]
+        XCTAssertTrue(new.waitForExistence(timeout: 10))
+        MachineSettingsUITestSupport.click(new, in: window)
+
+        let sheet = app.sheets.firstMatch
+        let field = sheet.textFields["settings.network.newName"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("   ")
+        XCTAssertFalse(sheet.buttons["Create"].isEnabled, "spaces name no network")
+        field.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(sheet.exists, "Return leaves the sheet open")
+        field.typeText("lab  ")
+        sheet.buttons["Create"].click()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                NetworkChoice((try? self.configuration(of: name))??.network) == .shared(name: "lab")
+            })
+        XCTAssertFalse(sheet.exists)
+    }
+
     @MainActor
     func testClosingAndReopeningRestoresTheLastPane() throws {
         let (name, window) = try settingsWindow()
@@ -151,7 +183,7 @@ final class MachineSettingsUITests: UITestCase {
         window.typeKey("w", modifierFlags: .command)
 
         let (_, reopened) = try settingsWindow(of: name)
-        XCTAssertTrue(reopened.radioButtons["Private (NAT)"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reopened.radioButtons["Shared with the Mac"].waitForExistence(timeout: 5))
     }
 
     // Linux machines on Virtualization.framework have no sound until LX-08 (ADR-0144).
@@ -194,12 +226,39 @@ final class MachineSettingsUITests: UITestCase {
         try UITestSupport.audit(app, window: window)
     }
 
+    // A-D09: Remove waits for a selected folder and its selection goes with the folder; Read Only names its folder
+    // and changes only that flag (A-R02).
     @MainActor
     func testSharingPaneNamesItsFolderList() throws {
-        let (_, window) = try settingsWindow()
+        let (name, window) = try settingsWindow()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "share-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try UITestSupport.osmates("vm", "set", name, "--share", "src=\(folder.path(percentEncoded: false))")
         window.pane("Sharing").click()
         XCTAssertTrue(window.buttons["Add Shared Folder"].waitForExistence(timeout: 5))
         XCTAssertTrue(window.outlines.matching(NSPredicate(format: "label == %@", "Shared Folders")).firstMatch.exists)
+        XCTAssertFalse(window.buttons["Remove Shared Folder"].isEnabled, "nothing is selected")
+
+        let readOnly = window.checkBoxes["Read Only for “src”"]
+        XCTAssertTrue(readOnly.waitForExistence(timeout: 10))
+        MachineSettingsUITestSupport.click(readOnly, in: window)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? self.configuration(of: name))??.shares.first?.readOnly == true
+            })
+        XCTAssertEqual(
+            try configuration(of: name)?.shares.first?.folder.standardizedFileURL, folder.standardizedFileURL)
+
+        let row = window.outlines.matching(NSPredicate(format: "label == %@", "Shared Folders")).firstMatch
+            .outlineRows.containing(UITestSupport.texts("==", "src")).firstMatch
+        MachineSettingsUITestSupport.click(row, in: window)
+        XCTAssertTrue(window.buttons["Remove Shared Folder"].isEnabled)
+        MachineSettingsUITestSupport.click(window.buttons["Remove Shared Folder"], in: window)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.shares.isEmpty == true })
+        XCTAssertFalse(window.buttons["Remove Shared Folder"].isEnabled, "the removed folder's selection went with it")
+        try UITestSupport.audit(app, window: window)
     }
 
     @MainActor
@@ -281,9 +340,9 @@ final class MachineSettingsUITests: UITestCase {
             headless.staticTexts["This machine has no display. Reach it with SSH."].waitForExistence(timeout: 5))
     }
 
-    // The Agents pane, which took the Recording pane's place, is reachable by keyboard: who may use the machine, Allow
-    // an Agent…, and the recording setting, off at first; Show Recordings waits for a recording (ADR-0101, ADR-0107
-    // point 6).
+    // The Agents pane is reachable by keyboard: the recording setting, off at first, Show Recordings, which opens the
+    // library's Recordings for the machine whether or not it has one (A-D14), and Allow an Agent… (ADR-0101,
+    // ADR-0107 point 6).
     @MainActor
     func testAgentsPane() throws {
         let (name, window) = try settingsWindow()
@@ -291,20 +350,18 @@ final class MachineSettingsUITests: UITestCase {
         for _ in 0..<7 {
             app.typeKey(.downArrow, modifierFlags: [])
         }
-        XCTAssertTrue(window.buttons["settings.agents.allow"].waitForExistence(timeout: 5))
-        XCTAssertTrue(
-            window.staticTexts["No agent may use this machine yet. The first time one asks, OSMates asks you."].exists)
         let picker = window.popUpButtons["settings.recording"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, "Off")
-        XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled)
+        XCTAssertTrue(window.buttons["settings.agents.allow"].exists)
+        XCTAssertFalse(
+            window.descendants(matching: .any)["settings.agents.row"].exists, "who may use it is Permissions'")
 
         UITestSupport.reveal(picker, in: window)
         picker.click()
         app.menuItems["Screens and Output"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .on })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens and output,"))
-        XCTAssertFalse(window.buttons["settings.showRecordings"].isEnabled, "no agent's session was recorded yet")
 
         UITestSupport.reveal(picker, in: window)
         picker.click()
@@ -313,14 +370,34 @@ final class MachineSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.recording == .video })
         XCTAssertTrue(try UITestSupport.osmates("vm", "info", name).contains("Recording: screens, output and video,"))
 
-        try UITestSupport.osmates(
-            "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
-        defer { _ = try? UITestSupport.osmates("agents", "revoke", UITestSupport.runner) }
-        window.outlines.firstMatch.click()
-        app.typeKey(.upArrow, modifierFlags: [])
-        app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertTrue(window.descendants(matching: .any)["settings.agents.row"].waitForExistence(timeout: 10))
+        let recordings = window.buttons["settings.showRecordings"]
+        XCTAssertTrue(recordings.isEnabled, "no recording yet is no reason to turn it off")
+        UITestSupport.reveal(recordings, in: window)
+        recordings.click()
+        _ = UITestSupport.library(of: app)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("recordings", in: self.app).isSelected })
+
+        let allow = window.buttons["settings.agents.allow"]
+        UITestSupport.reveal(allow, in: window)
+        allow.click()
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.buttons["grant.save"].waitForExistence(timeout: 5), "the shared editor")
+        sheet.buttons["Cancel"].click()
         try UITestSupport.audit(app, window: window)
+    }
+
+    // Show Permissions for This Machine opens the library's Permissions for the machine (ADR-0155).
+    @MainActor
+    func testShowPermissionsForThisMachine() throws {
+        let (_, window) = try settingsWindow()
+        window.pane("Agents").click()
+        let show = window.buttons["settings.agents.showPermissions"]
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        MachineSettingsUITestSupport.click(show, in: window)
+        _ = UITestSupport.library(of: app)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("permissions", in: self.app).isSelected })
     }
 
     // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
@@ -353,6 +430,60 @@ final class MachineSettingsUITests: UITestCase {
                 (try? UITestSupport.osmates("vm", "info", name))?.contains("may not ask") == true
             })
         try UITestSupport.audit(app, window: window)
+    }
+
+    // A-R01: lowering Keep asks first, and the answer writes only Keep, so a schedule set meanwhile stays.
+    @MainActor
+    func testLoweringKeepWritesOnlyKeep() throws {
+        let (name, window) = try settingsWindow()
+        try UITestSupport.osmates("snapshot", "create", name, "base")
+        for _ in 0..<3 {
+            try UITestSupport.osmates("snapshot", "revert", name, "base")
+        }
+        window.pane("Snapshots").click()
+        let keep = window.steppers["settings.keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        UITestSupport.reveal(keep, in: window)
+        // 5 to 4 and 4 to 3 keep the 3 saved before the reverts; 2 deletes one.
+        for keeps in [4, 3] {
+            keep.decrementArrows.firstMatch.click()
+            XCTAssertTrue(
+                UITestSupport.waitUntil(timeout: 10) {
+                    (try? self.configuration(of: name))??.snapshotPolicy.keep == keeps
+                })
+        }
+        keep.decrementArrows.firstMatch.click()
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.staticTexts["Keep 2 of each kind?"].waitForExistence(timeout: 5))
+        try UITestSupport.osmates("snapshot", "auto", name, "--every", "daily")
+        alert.buttons["Delete Snapshots"].click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.snapshotPolicy.keep == 2 })
+        XCTAssertEqual(try configuration(of: name)?.snapshotPolicy.schedule, .daily)
+        XCTAssertEqual(window.popUpButtons["settings.schedule"].value as? String, "Every Day")
+    }
+
+    // A-R01: While Running writes only the schedule, so a keep set meanwhile stays.
+    @MainActor
+    func testWhileRunningWritesOnlyTheSchedule() throws {
+        let (name, window) = try settingsWindow()
+        window.pane("Snapshots").click()
+        let schedule = window.popUpButtons["settings.schedule"]
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertEqual(schedule.value as? String, "Never")
+        try UITestSupport.osmates("snapshot", "auto", name, "--keep", "8")
+
+        UITestSupport.reveal(schedule, in: window)
+        schedule.click()
+        schedule.menuItems["Every Hour"].click()
+
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? self.configuration(of: name))??.snapshotPolicy.schedule == .hourly
+            })
+        XCTAssertEqual(try configuration(of: name)?.snapshotPolicy.keep, 8)
+        XCTAssertEqual(schedule.value as? String, "Every Hour")
     }
 
     // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps

@@ -28,7 +28,7 @@ import Testing
         var policy = SnapshotPolicy.standard
         policy.schedule = schedule
         policy.includesMemory = memory
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
         return machine
     }
 

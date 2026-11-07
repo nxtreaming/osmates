@@ -22,7 +22,7 @@ import Testing
 
     func linux(_ name: String = "dev", rosetta: Bool = true) async throws -> MachineConfiguration {
         _ = try await world.createMachine(name)
-        _ = try await world.supervisor.change(.snapshotPolicy(.none), of: name)
+        _ = try await world.supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(.none)), of: name)
         if rosetta {
             _ = try await world.supervisor.change(.rosetta(true), of: name)
         }

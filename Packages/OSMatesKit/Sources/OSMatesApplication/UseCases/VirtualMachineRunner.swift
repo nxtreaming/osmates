@@ -2720,7 +2720,7 @@ extension VirtualMachineRunner: MachineControl {
         guard let current = assignment else { throw ServiceError.workerNotReady(id) }
         switch change {
         case .clipboard(let sharing): await clipboardSync()?.apply(sharing)
-        case .share, .unshare:
+        case .share, .unshare, .shareReadOnly:
             try await applyShares(change, to: current.spec.shares ?? [], outside: current.protectedFolders)
         case .shortcuts(let profile):
             publish { $0.shortcuts = ShortcutProfile.effective(profile, for: current.spec.system) }

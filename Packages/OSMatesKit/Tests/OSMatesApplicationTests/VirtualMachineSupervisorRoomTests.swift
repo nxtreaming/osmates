@@ -78,7 +78,7 @@ extension VirtualMachineSupervisorTests {
     func revertingWithoutASnapshotFirst(_ supervisor: VirtualMachineSupervisor) async throws {
         var policy = SnapshotPolicy.standard
         policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
     }
 
     @Test func refusesARevertWhoseSnapshotFirstHasNoRoom() async throws {

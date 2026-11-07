@@ -251,7 +251,7 @@ import Testing
         #expect(try await model(machine).revertPlan(for: snapshot)?.revertIsDefault == true)
         var policy = SnapshotPolicy.standard
         policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
         let plan = try #require(try await model(machine).revertPlan(for: snapshot))
 

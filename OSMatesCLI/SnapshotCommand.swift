@@ -189,18 +189,16 @@ struct SnapshotCommand: AsyncParsableCommand {
 
         @OptionGroup var output: OutputOptions<SnapshotPolicy>
 
+        // Only the flags given go, so a field changed elsewhere meanwhile stays.
         func run() async throws {
             let service = makeService()
             guard var policy = try await service.info(of: machine).configuration?.snapshotPolicy else {
                 throw ValidationError("\(machine) is not a machine of the library.")
             }
-            let before = policy
-            beforeReverting.map { policy.beforeReverting = $0 }
-            every.map { policy.schedule = $0.schedule }
-            memory.map { policy.includesMemory = $0 }
-            keep.map { policy.keep = $0 }
-            if policy != before {
-                guard let changed = try await service.change(.snapshotPolicy(policy), of: machine).configuration
+            let edit = SnapshotPolicyEdit(
+                beforeReverting: beforeReverting, schedule: every?.schedule, includesMemory: memory, keep: keep)
+            if edit.applied(to: policy) != policy {
+                guard let changed = try await service.change(.snapshotPolicy(edit), of: machine).configuration
                 else { return }
                 policy = changed.snapshotPolicy
             }
