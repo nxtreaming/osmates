@@ -88,7 +88,7 @@ final class NetworkActivityUITests: MachineWindowUITestCase {
         XCTAssertTrue(window.sheets.buttons["Restart"].exists && window.sheets.buttons["Cancel"].exists)
         window.sheets.buttons["Restart Later"].click()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (try? self.egress())?.restartNeeded == true })
-        XCTAssertTrue(showsSubtitle("Network off until you choose Machine > Restart", within: 10))
+        XCTAssertTrue(showsSubtitle("Network Off Until Restart", within: 10))
         chooseMachineMenu("Restart")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 180) { (try? self.egress())?.run == .filtered })
         worker = XCUIApplication(url: Self.workerApp)
