@@ -56,7 +56,7 @@ public struct KeyRouter<Token> {
     public var system: GuestOperatingSystem?
     // ⌘V is Edit > Paste while the machine's clipboard carries to the guest (ADR-0045).
     public var pasteIsTheMacs: Bool
-    // ⌃⌘P is Machine > Capture Pointer, on windows that offer it (ADR-0113).
+    // ⌃⌘P is I/O > Capture Pointer, on windows that offer it (ADR-0113).
     public var capturePointerIsTheMacs = false
     // While the window holds the pointer for the relative mouse, Control goes at once and mouse motion spoils the
     // chord, so a game's Ctrl and Alt while the player looks around do not release.

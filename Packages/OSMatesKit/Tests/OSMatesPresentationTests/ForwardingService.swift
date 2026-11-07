@@ -92,6 +92,49 @@ final class ForwardingService: VirtualMachineService {
         }
     }
 
+    private let reads = Mutex<(holds: Int, waiting: [CheckedContinuation<Void, Never>])>((0, []))
+
+    // The next `count` reads of a machine are read now and answered only when released, after a later change.
+    func holdReads(_ count: Int) {
+        reads.withLock { $0.holds = count }
+    }
+
+    var heldReads: Int {
+        reads.withLock { $0.waiting.count }
+    }
+
+    func releaseReads() {
+        let waiting = reads.withLock { state in
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    private let changes = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    // Changes wait until they are released before they reach osmatesd.
+    func holdChanges() {
+        changes.withLock { $0.holds = true }
+    }
+
+    var heldChanges: Int {
+        changes.withLock { $0.waiting.count }
+    }
+
+    func releaseChanges() {
+        let waiting = changes.withLock { state in
+            state.holds = false
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     private let windowShows = Mutex<(holds: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
     private let refusesShows = Mutex(false)
 
@@ -157,10 +200,27 @@ final class ForwardingService: VirtualMachineService {
                 }
             }
         }
-        return try await current("info").info(of: machine, includingSpace: includingSpace)
+        let info = try await current("info").info(of: machine, includingSpace: includingSpace)
+        let holds = reads.withLock { state in
+            defer { state.holds = max(state.holds - 1, 0) }
+            return state.holds > 0
+        }
+        if holds {
+            await withCheckedContinuation { continuation in
+                reads.withLock { $0.waiting.append(continuation) }
+            }
+        }
+        return info
     }
     func change(_ change: MachineSettingChange, of machine: String) async throws -> MachineInfo {
-        try await current("change").change(change, of: machine)
+        await withCheckedContinuation { continuation in
+            let held = changes.withLock { state in
+                if state.holds { state.waiting.append(continuation) }
+                return state.holds
+            }
+            if !held { continuation.resume() }
+        }
+        return try await current("change").change(change, of: machine)
     }
     func remountShares(of machine: String) async throws -> ShareMount {
         try await current("remountShares").remountShares(of: machine)

@@ -243,13 +243,12 @@ import Testing
         #expect(!clone.canStartWithBasicDisplay)
     }
 
-    // The engine lets a shut-down machine take a snapshot without memory; the window's sheet asks for memory, so the
-    // window leaves that snapshot to the library.
+    // A shut-down machine's window takes a snapshot of its disks: its sheet reads the engine's snapshotMemory.
     @Test func startWhenStopped() {
         let stopped = commands(.stopped)
         #expect(stopped.primary == .start && stopped.canDoPrimary)
-        #expect(!stopped.canShutDown && !stopped.canForceStop && !stopped.canTakeSnapshot)
-        #expect(stopped.actions.allows(.takeSnapshot) && !stopped.actions.snapshotMemory.canInclude)
+        #expect(!stopped.canShutDown && !stopped.canForceStop && stopped.canTakeSnapshot)
+        #expect(!stopped.actions.snapshotMemory.canInclude)
         var clone = windows
         clone.origin = .library(isEphemeral: true)
         #expect(!commands(.stopped, traits: clone).canDoPrimary, "osmatesd deletes a throwaway clone")

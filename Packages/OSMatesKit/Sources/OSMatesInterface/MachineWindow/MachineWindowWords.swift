@@ -30,12 +30,12 @@ public enum MachineWindowWords {
         switch (cue, withChord) {
         case (.keyboard, true): String(localized: "Press ⌃⌥ to release the keyboard", bundle: .module)
         case (.keyboard, false):
-            String(localized: "Choose Machine > Release Keyboard to release the keyboard", bundle: .module)
+            String(localized: "Choose I/O > Release Keyboard to release the keyboard", bundle: .module)
         case (.pointer, true):
             String(
                 localized: "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard", bundle: .module)
         case (.pointer, false):
-            String(localized: "Choose Machine > Release Pointer to release the pointer", bundle: .module)
+            String(localized: "Choose I/O > Release Pointer to release the pointer", bundle: .module)
         case (.clickToType, _): String(localized: "Click to type", bundle: .module)
         }
     }
@@ -53,7 +53,7 @@ public enum MachineWindowWords {
             releasesWithChord
             ? String(localized: "Capture or release the keyboard. Press ⌃⌥ to release it.", bundle: .module)
             : String(
-                localized: "Capture or release the keyboard. Choose Machine > Release Keyboard to release it.",
+                localized: "Capture or release the keyboard. Choose I/O > Release Keyboard to release it.",
                 bundle: .module)
         return [release, self.staysWithMac(staysWithMac)].compactMap(\.self).joined(separator: " ")
     }
@@ -65,12 +65,12 @@ public enum MachineWindowWords {
         case .systemShortcuts:
             String(
                 localized:
-                    "⌘Tab, ⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…",
+                    "⌘Tab, ⌘Space and Mission Control stay with the Mac. I/O > Keyboard Shortcuts > Allow System Shortcuts…",
                 bundle: .module)
         case .allButCommandTab:
             String(
                 localized:
-                    "⌘Space and Mission Control stay with the Mac. Machine > Keyboard Shortcuts > Allow System Shortcuts…",
+                    "⌘Space and Mission Control stay with the Mac. I/O > Keyboard Shortcuts > Allow System Shortcuts…",
                 bundle: .module)
         }
     }
@@ -90,12 +90,12 @@ public enum MachineWindowWords {
                 bundle: .module)
             : String(
                 localized:
-                    "Click the display to send keys to the machine. Choose Machine > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control.",
+                    "Click the display to send keys to the machine. Choose I/O > Release Keyboard to release the keyboard. While an agent uses the machine, click, scroll or type in it to take control.",
                 bundle: .module)
         guard offersCapturePointer else { return help }
         return help + " "
             + String(
-                localized: "Choose Machine > Capture Pointer (⌃⌘P) for games that read the mouse.", bundle: .module)
+                localized: "Choose I/O > Capture Pointer (⌃⌘P) for games that read the mouse.", bundle: .module)
     }
 
     // The agent's lease, by the client's name from its signature (ADR-0077 point 12, ADR-0085).

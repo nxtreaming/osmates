@@ -80,7 +80,7 @@ public struct MachineTraits: Hashable, Sendable {
     }
 }
 
-// The window's toolbar, Machine menu and Dock menu, from the engine's rules (ADR-0048).
+// The window's toolbar, menus and Dock menu, from the engine's rules (ADR-0048).
 public struct MachineCommands: Hashable, Sendable {
     public enum Primary: Hashable, Sendable {
         // Also a suspended machine's, which resumes from its saved memory (ADR-0064).
@@ -114,13 +114,19 @@ public struct MachineCommands: Hashable, Sendable {
 
     // `isStarting`: a start from the window waits for the machine to run in a new worker.
     public init(_ report: MachineReport, traits: MachineTraits, isStarting: Bool = false) {
-        let actions = MachineActions(MachineCondition(report, traits: traits, isStarting: isStarting))
+        self.init(MachineCondition(report, traits: traits, isStarting: isStarting))
+    }
+
+    // The window's condition, with what the window itself knows: its start, its disc change and the disc osmatesd
+    // recorded since the run ended.
+    public init(_ condition: MachineCondition) {
+        let actions = MachineActions(condition)
         self.actions = actions
         let action = actions.resolve(.primary)
         primary =
             switch action {
             case .pause: .pause
-            case .resume where report.state == .paused: .resume
+            case .resume where condition.phase == .paused: .resume
             default: .start
             }
         canDoPrimary = actions.allows(action)
@@ -128,15 +134,15 @@ public struct MachineCommands: Hashable, Sendable {
         canRestart = actions.allows(.restart)
         canSuspend = actions.allows(.suspend)
         canForceStop = actions.allows(.forceStop)
-        // The window's sheet saves memory, which a stopped or failed machine has none of.
-        canTakeSnapshot = actions.allows(.takeSnapshot) && actions.snapshotMemory.canInclude
-        canSendKeys = report.state == .running
-        takesInput = report.state == .running
+        // The window's sheet reads the engine's snapshotMemory: a stopped machine's snapshot saves its disks only.
+        canTakeSnapshot = actions.allows(.takeSnapshot)
+        canSendKeys = condition.phase == .running
+        takesInput = condition.phase == .running
         canTakeControl = actions.allows(.takeControl)
         canResumeAgent = actions.allows(.resumeAgent)
         canEndAgentSession = actions.allows(.endAgentSession)
-        agentDrives = canTakeControl && report.state == .running
-        hasDiscDrive = actions.condition.hasDiscDrive
+        agentDrives = canTakeControl && condition.phase == .running
+        hasDiscDrive = condition.hasDiscDrive
         discBlock = actions.discBlock
     }
 }

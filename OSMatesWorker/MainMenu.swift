@@ -1,10 +1,17 @@
 import AppKit
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 
-// ⌘Q asks before it turns the machine off, and reaches the menu only while the keyboard is released (ADR-0048,
-// ADR-0091).
+// The machine's actions in Machine, from the engine; what the person's keyboard, pointer, discs, clipboard, sound and
+// network do in I/O, so that no menu runs past one screen. ⌘Q asks before it turns the machine off, and the menus are
+// reached only while the keyboard is released (ADR-0048, ADR-0091).
 enum MainMenu {
+    static let machineMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.machine")
+    static let clipboardMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.clipboard")
+    static let soundMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.sound")
+    static let guide = URL(string: "https://osmates.com/docs") ?? URL(filePath: "/")
+
     @MainActor
     static func make(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
         let menu = NSMenu()
@@ -12,11 +19,27 @@ enum MainMenu {
         menu.addItem(item(with: fileMenu()))
         menu.addItem(item(with: editMenu()))
         menu.addItem(item(with: viewMenu()))
-        menu.addItem(item(with: machineMenu(traits: traits, submenuDelegate: submenuDelegate)))
+        let machine = NSMenu(title: String(localized: "Machine"))
+        machine.identifier = machineMenu
+        machine.delegate = submenuDelegate
+        menu.addItem(item(with: machine))
+        menu.addItem(item(with: ioMenu(traits: traits, submenuDelegate: submenuDelegate)))
         let window = windowMenu()
         menu.addItem(item(with: window))
         NSApp.windowsMenu = window
+        let help = helpMenu()
+        menu.addItem(item(with: help))
+        NSApp.helpMenu = help
         return menu
+    }
+
+    // Built as it opens, and as a key equivalent is looked for, so that ⌘R is Start or Resume and never Pause. The
+    // window is the target, so the menu works while Network Activity is in front.
+    @MainActor
+    static func fillMachineMenu(_ menu: NSMenu, from commands: MachineCommands?, target: AnyObject?) {
+        menu.removeAllItems()
+        guard let commands else { return }
+        MachineMenus.fill(menu, from: commands.actions, placement: .machineWindowMenu, target: target)
     }
 
     private static func item(with submenu: NSMenu) -> NSMenuItem {
@@ -86,67 +109,24 @@ enum MainMenu {
         return menu
     }
 
+    // The window sets the capture items' titles as the keyboard and pointer are held, the Disc items' as a disc is in
+    // (ADR-0152), and checks the radio items as the machine's settings are.
     @MainActor
-    private static func machineMenu(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
-        let menu = NSMenu(title: String(localized: "Machine"))
-        add(String(localized: "Start"), #selector(MachineWindowController.startMachine(_:)), "r", to: menu)
-        // Shown in Start's place while Option is down (ADR-0114).
-        if traits.hasBasicDisplayStart {
+    private static func ioMenu(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {
+        let menu = NSMenu(title: String(localized: "I/O"))
+        add(
+            String(localized: "Capture Keyboard"), #selector(MachineWindowController.toggleKeyboardCapture(_:)),
+            to: menu)
+        if traits.capturesPointer {
             add(
-                String(localized: "Start with Basic Display"),
-                #selector(MachineWindowController.startMachineOnBasicDisplay(_:)), "r", [.command, .option], to: menu)
-            menu.items.last?.isAlternate = true
+                String(localized: "Capture Pointer"), #selector(MachineWindowController.togglePointerCapture(_:)), "p",
+                [.control, .command], to: menu)
         }
-        add(String(localized: "Pause"), #selector(MachineWindowController.pauseOrResume(_:)), to: menu)
-        add(String(localized: "Suspend"), #selector(MachineWindowController.suspendMachine(_:)), to: menu)
-        add(
-            String(localized: "Shut Down"), #selector(MachineWindowController.shutDownMachine(_:)), "r",
-            [.command, .shift], to: menu)
-        add(String(localized: "Force Stop…"), #selector(MachineWindowController.forceStopMachine(_:)), to: menu)
-        // No key equivalents, so the guest keeps its keys (ADR-0086).
-        add(String(localized: "Restart"), #selector(MachineWindowController.restartMachine(_:)), to: menu)
-        menu.addItem(item(with: networkAccessMenu()))
-        menu.addItem(.separator())
-        add(String(localized: "Take Snapshot…"), #selector(MachineWindowController.takeSnapshot(_:)), to: menu)
-        add(String(localized: "Show Snapshots"), #selector(MachineWindowController.showSnapshots(_:)), to: menu)
-        menu.addItem(.separator())
-        // The window sets their titles: Change Disc… with a disc in, Eject with its name (ADR-0152).
-        add(MachineText.insertDisc(changing: false), #selector(MachineWindowController.insertDisc(_:)), to: menu)
-        add(MachineText.eject(nil), #selector(MachineWindowController.ejectDisc(_:)), to: menu)
-        menu.addItem(.separator())
-        add(
-            String(localized: "Machine Settings…"), #selector(MachineWindowController.showMachineSettings(_:)),
-            to: menu)
-        add(
-            String(localized: "Show Agent Activity"), #selector(MachineWindowController.showAgentActivity(_:)),
-            to: menu)
-        add(String(localized: "Show Recordings"), #selector(MachineWindowController.showRecordings(_:)), to: menu)
-        menu.addItem(.separator())
-        add(String(localized: "Take Control"), #selector(MachineWindowController.takeControl(_:)), to: menu)
-        add(String(localized: "Resume Agent"), #selector(MachineWindowController.resumeAgent(_:)), to: menu)
-        add(String(localized: "End Agent Session"), #selector(MachineWindowController.endAgentSession(_:)), to: menu)
-        add(String(localized: "Undo Agent Session…"), #selector(MachineWindowController.undoAgentSession(_:)), to: menu)
         menu.addItem(.separator())
         let keys = NSMenuItem(title: String(localized: "Send Keys"), action: nil, keyEquivalent: "")
         keys.submenu = sendKeysMenu(traits: traits)
         menu.addItem(keys)
-        if traits.hasClipboard {
-            let clipboard = NSMenuItem(title: String(localized: "Clipboard"), action: nil, keyEquivalent: "")
-            let submenu = NSMenu(title: String(localized: "Clipboard"))
-            submenu.delegate = submenuDelegate
-            clipboard.submenu = submenu
-            menu.addItem(clipboard)
-        }
-        if traits.hasSound {
-            let sound = NSMenuItem(title: String(localized: "Sound"), action: nil, keyEquivalent: "")
-            let submenu = NSMenu(title: String(localized: "Sound"))
-            submenu.identifier = SoundToolbarItem.menuIdentifier
-            submenu.delegate = submenuDelegate
-            sound.submenu = submenu
-            menu.addItem(sound)
-        }
         if traits.hasShortcutStyles {
-            let shortcuts = NSMenuItem(title: MachineText.keyboardShortcuts, action: nil, keyEquivalent: "")
             let submenu = NSMenu(title: MachineText.keyboardShortcuts)
             for item in styleItems(system: traits.system) {
                 submenu.addItem(item)
@@ -156,22 +136,51 @@ enum MainMenu {
                 NSMenuItem(
                     title: MachineText.allowSystemShortcuts,
                     action: #selector(MachineWindowController.allowSystemShortcuts(_:)), keyEquivalent: ""))
-            shortcuts.submenu = submenu
-            menu.addItem(shortcuts)
+            menu.addItem(item(with: submenu))
         }
+        if traits.hasClipboard {
+            menu.addItem(item(with: delegated(String(localized: "Clipboard"), clipboardMenu, submenuDelegate)))
+        }
+        if traits.hasSound {
+            menu.addItem(item(with: delegated(String(localized: "Sound"), soundMenu, submenuDelegate)))
+        }
+        menu.addItem(item(with: discMenu()))
         menu.addItem(.separator())
-        add(
-            String(localized: "Capture Keyboard"), #selector(MachineWindowController.toggleKeyboardCapture(_:)),
-            to: menu)
-        if traits.capturesPointer {
-            add(
-                String(localized: "Capture Pointer"), #selector(MachineWindowController.togglePointerCapture(_:)), "p",
-                [.control, .command], to: menu)
+        menu.addItem(item(with: networkAccessMenu()))
+        return menu
+    }
+
+    // Filled by the window as it opens, the same way as the toolbar item's menu, and enabled by the machine's state
+    // rather than by validation.
+    private static func delegated(
+        _ title: String, _ identifier: NSUserInterfaceItemIdentifier, _ delegate: NSMenuDelegate
+    )
+        -> NSMenu
+    {
+        let menu = NSMenu(title: title)
+        menu.identifier = identifier
+        menu.delegate = delegate
+        menu.autoenablesItems = false
+        return menu
+    }
+
+    // The window titles them Change Disc… with a disc in, and Eject with its name (ADR-0152).
+    @MainActor
+    private static func discMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "Disc"))
+        for action in [MachineAction.insertDisc, .ejectDisc] {
+            let item = NSMenuItem(
+                title: action.title, action: #selector(MachineMenuActions.performMachineAction(_:)),
+                keyEquivalent: "")
+            item.representedObject = action.rawValue
+            item.toolTip = action.help
+            menu.addItem(item)
         }
         return menu
     }
 
-    // The three modes as radio items, the pane where the rules are, and what the filter decided.
+    // The three modes as radio items, the pane where the rules are, and what the filter decided. Choosing Allowed
+    // Destinations Only for a run on the direct path asks first, which costs it speed (ADR-0086 decision 6).
     @MainActor
     private static func networkAccessMenu() -> NSMenu {
         let menu = NSMenu(title: MachineText.networkAccess)
@@ -253,6 +262,13 @@ enum MainMenu {
         add(String(localized: "Zoom"), #selector(NSWindow.performZoom(_:)), to: menu)
         menu.addItem(.separator())
         add(String(localized: "Bring All to Front"), #selector(NSApplication.arrangeInFront(_:)), to: menu)
+        return menu
+    }
+
+    // The guide on the web, as the app's Help menu opens it (ADR-0087).
+    private static func helpMenu() -> NSMenu {
+        let menu = NSMenu(title: String(localized: "Help"))
+        add(String(localized: "OSMates Help"), #selector(WorkerAppDelegate.openGuide(_:)), "?", to: menu)
         return menu
     }
 }

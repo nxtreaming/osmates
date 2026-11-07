@@ -16,11 +16,6 @@ enum MachineText {
         }
     }
 
-    // Force Stop's alert, which warns while Windows works on its shutdown (ADR-0060).
-    static func forceStopWarning(_ warning: StopPolicy.ForceStopWarning) -> String {
-        ConfirmationWords.forceStopMessage(warning)
-    }
-
     static func quitTitle(_ question: QuitQuestion, machine: String) -> String {
         switch question {
         case .suspendOrShutDown: String(localized: "Suspend or shut down “\(machine)”?")
@@ -79,30 +74,17 @@ enum MachineText {
         String(localized: "“\(machine)” could not be suspended")
     }
 
-    // What Undo Agent Session saves first, by osmatesd's rule, as the app's alerts say it (ADR-0079).
-    static func savedFirst(_ saved: SavedBeforeRevert) -> String {
-        ConfirmationWords.savedFirst(saved)
-    }
-
-    // Machine > Insert Disc… or Change Disc…, and Eject “name”, or Eject with no disc in (ADR-0152).
+    // I/O > Disc's Insert Disc… or Change Disc…, and Eject “name”, or Eject with no disc in (ADR-0152).
     static func insertDisc(changing: Bool) -> String {
-        changing ? String(localized: "Change Disc…") : String(localized: "Insert Disc…")
+        changing ? String(localized: "Change Disc…") : MachineAction.insertDisc.title
     }
 
     static func eject(_ disc: String?) -> String {
-        disc.map { String(localized: "Eject “\($0)”") } ?? String(localized: "Eject")
+        disc.map { String(localized: "Eject “\($0)”") } ?? MachineAction.ejectDisc.title
     }
 
     static func discPanelMessage(machine: String) -> String {
         String(localized: "Choose an ISO or CDR image for the DVD drive of \(machine).")
-    }
-
-    static func primary(_ primary: MachineCommands.Primary) -> String {
-        switch primary {
-        case .start: MachineAction.start.title
-        case .pause: MachineAction.pause.title
-        case .resume: MachineAction.resume.title
-        }
     }
 
     static func captureItem(_ item: CaptureState.MenuItem) -> String {
@@ -173,18 +155,5 @@ enum MachineText {
         case (.pc, .windows): String(localized: "⌘ is the Windows key")
         case (.pc, _): String(localized: "⌘ is the Super key")
         }
-    }
-
-    // The shared sound words (ADR-0099, ADR-0144).
-    static func soundLines(_ report: SoundReport) -> [String] {
-        SoundWords.lines(report)
-    }
-
-    static func clipboard(_ sharing: ClipboardSharing) -> String {
-        sharing.title
-    }
-
-    static func clipboardLines(_ status: ClipboardStatus) -> [String] {
-        ClipboardWords.lines(status)
     }
 }
