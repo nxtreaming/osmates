@@ -429,6 +429,19 @@ import Testing
         #expect(otherBuild.osmatesd.contains("another build") && !otherBuild.namesKnown)
     }
 
+    // Status answers and the listing does not: no machine is named, so hiding cannot take their names out.
+    @Test func aListingThatFailsLeavesTheNamesUnknown() async throws {
+        _ = try await world()
+        service.delay("library", by: .seconds(30))
+        var bounds = Self.bounds
+        bounds.answer = .milliseconds(300)
+        let plan = await collector(bounds: bounds).plan(try request())
+        #expect(plan.osmatesd.answered && plan.machines.isEmpty && !plan.namesKnown)
+        let (_, manifest) = try await collect(try request(), bounds: bounds)
+        #expect(manifest.osmatesd.hasPrefix("answered") && !manifest.namesKnown)
+        #expect(manifest.leftOut.contains { $0.what == "the library" })
+    }
+
     @Test func replacesImageLinesAndCountsThem() async throws {
         _ = try await world()
         let (zip, manifest) = try await collect(try request())

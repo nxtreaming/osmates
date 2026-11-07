@@ -85,7 +85,10 @@ public struct DiagnosticsCollector: Sendable {
         let (answer, _) = await daemon()
         let facts = host.facts()
         var machines: [DiagnosticsPlan.Machine] = []
+        // Status alone names no machine, so hiding could not take their names out.
+        var listed = false
         if answer.answered, let listing = try? await ask({ [service] in try await service.library() }) {
+            listed = true
             machines = Self.libraryMachines(listing).map {
                 DiagnosticsPlan.Machine(id: $0.id, name: $0.status.name, runs: $0.status.state == .running)
             }
@@ -136,7 +139,7 @@ public struct DiagnosticsCollector: Sendable {
                 part: .audit, isAvailable: answer.answered,
                 detail: "what agents, the app and the command line did, from the audit trail",
                 reason: answer.answered ? nil : unanswered))
-        return DiagnosticsPlan(rows: rows, machines: machines, osmatesd: answer, namesKnown: answer.answered)
+        return DiagnosticsPlan(rows: rows, machines: machines, osmatesd: answer, namesKnown: listed)
     }
 
     // MARK: - The collection
@@ -216,6 +219,7 @@ public struct DiagnosticsCollector: Sendable {
         var leftOut: [DiagnosticsLeftOut] = []
 
         var answered: Bool { daemon.answered }
+        var namesKnown: Bool { listing != nil }
     }
 
     private func ask<T: Sendable>(
@@ -666,7 +670,7 @@ public struct DiagnosticsCollector: Sendable {
         }
         return RedactionTerms(
             host: host.personalTerms(), machines: machines, guestUsers: guestUsers, folders: folders,
-            snapshots: snapshots, namesKnown: gathered.answered)
+            snapshots: snapshots, namesKnown: gathered.namesKnown)
     }
 
     private struct Prepared {
@@ -804,7 +808,7 @@ public struct DiagnosticsCollector: Sendable {
             logsWholeSince: gathered.logsWholeSince, entries: entries, leftOut: leftOut,
             replaced: replaced.merging(memberReplaced, uniquingKeysWith: +),
             redacted: Dictionary(uniqueKeysWithValues: redaction.counts.map { ($0.key.rawValue, $0.value) }),
-            namesKnown: gathered.answered)
+            namesKnown: gathered.namesKnown)
         let manifestText = try DiagnosticsJSON.document(manifest, transform: strings)
         var archive = DiagnosticsArchive(folder: request.folderName, date: request.date, timeZone: request.timeZone)
         try archive.add(
