@@ -223,6 +223,30 @@ import Testing
         _ = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
     }
 
+    // Folders go with copies: copies allowed again reach only their own folders, and what else the grant gave stays.
+    @Test func revokingCopiesTakesTheirFolders() async throws {
+        let session = try await world.session()
+        let dev = try await world.facts(world.machine())
+        try await world.grant(
+            [.observe, .hostTransfer], on: .machine("dev"), for: .always,
+            folders: [FolderAllowance(path: "/Users/dat/Downloads", readOnly: false)])
+
+        _ = try await world.person.revoke(
+            RevokeRequest(client: "claude-code", target: .machine("dev"), scopes: [.hostTransfer]))
+        #expect(try await access.permissions().grants.map(\.folders) == [[]])
+        try await world.grant(
+            [.hostTransfer], on: .machine("dev"),
+            folders: [FolderAllowance(path: "/Users/dat/Documents", readOnly: false)])
+
+        try await access.authorize(.observe(dev), for: session, on: dev)
+        try await access.authorize(
+            .copy(.toMac, on: dev, host: "/Users/dat/Documents/a.txt", guest: "/tmp/a"), for: session, on: dev)
+        _ = try await world.ticket {
+            try await access.authorize(
+                .copy(.toMac, on: dev, host: "/Users/dat/Downloads/b.txt", guest: "/tmp/b"), for: session, on: dev)
+        }
+    }
+
     @Test func aCopyAsksEachTime() async throws {
         let session = try await world.session()
         let dev = try await world.facts(world.machine())

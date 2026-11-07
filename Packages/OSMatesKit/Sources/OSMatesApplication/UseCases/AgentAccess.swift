@@ -906,6 +906,10 @@ public actor AgentAccess {
                 guard !grant.scopes.isDisjoint(with: request.scopes) else { return false }
                 grant.scopes.subtract(request.scopes)
             }
+            // Folders are what copies may reach, so they go with copies, and copies allowed later reach only theirs.
+            if !grant.scopes.contains(.hostTransfer) {
+                grant.folders = []
+            }
             return true
         }
         var count = 0
