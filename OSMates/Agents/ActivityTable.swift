@@ -1,6 +1,6 @@
 import AppKit
 import OSMatesDomain
-import OSMatesPlatform
+import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
