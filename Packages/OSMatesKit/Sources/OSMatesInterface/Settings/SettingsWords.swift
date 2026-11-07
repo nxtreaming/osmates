@@ -88,7 +88,7 @@ enum SettingsWords {
             case .active: nil
             case .rules:
                 String(
-                    localized: "Accept the rules in the OSMates Discord server to get beta updates.", bundle: .module)
+                    localized: "Accept the Discord server’s rules to get beta updates.", bundle: .module)
             case .ended: String(localized: "Your beta access ended.", bundle: .module)
             case .unavailable: String(localized: "Can’t check your beta access right now.", bundle: .module)
             }

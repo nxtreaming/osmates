@@ -44,7 +44,7 @@ final class UpdatesUITests: UITestCase {
         XCTAssertTrue(status(is: "Connected as tester"))
         XCTAssertEqual(
             UITestSupport.text(of: element("settings.updates.beta.access")),
-            "Accept the rules in the OSMates Discord server to get beta updates.")
+            "Accept the Discord server’s rules to get beta updates.")
         XCTAssertFalse(element("settings.updates.betaVersions").exists, "a beta gets betas through its connection")
         try UITestSupport.audit(app, window: SettingsUITestSupport.window(of: app))
 

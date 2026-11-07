@@ -4,7 +4,7 @@ Download the disk image, drag OSMates to Applications and open it. Then add the 
 
 ## Download it
 
-Each release is a notarized disk image, `OSMates-<version>.dmg`. During the private beta, testers download it from [osmates.com/beta](https://osmates.com/beta) after signing in with Discord. A tester is a member of the OSMates Discord server with the Beta role who has accepted its rules. Invites go out by email.
+Each release is a notarized disk image, `OSMates-<version>.dmg`. During the private beta, testers download it from [osmates.com/beta](https://osmates.com/beta) after signing in with Discord. A tester has the OSMates Beta role in our Discord server and has accepted the server's rules. Invites go out by email.
 
 ## Open it the first time
 
@@ -75,9 +75,9 @@ During the private beta, a beta gets its updates from osmates.com, which answers
 
 Until you connect, OSMates can't check for updates, and Check for Updates… shows an error.
 
-A beta gets the betas that come after it, so Include beta versions shows on. If your access changes, Settings > Updates says so: accept the rules in the OSMates Discord server, your beta access ended, or it can't check right now. Disconnect forgets this Mac on osmates.com and on your Mac. If osmates.com no longer knows this Mac, Connect… shows again.
+A beta gets the betas that come after it, so Include beta versions shows on. If your access changes, Settings > Updates says so: accept the Discord server's rules, your beta access ended, or it can't check right now. Disconnect forgets this Mac on osmates.com and on your Mac. If osmates.com no longer knows this Mac, Connect… shows again.
 
-Report problems in the `#beta-feedback` forum of the OSMates Discord server. Each release's notes are posted in `#releases`.
+Report problems in the `#osmates-feedback` forum on Discord. Each release's notes are posted in `#osmates-releases`.
 
 ### When machines run
 
