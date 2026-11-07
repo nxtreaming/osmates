@@ -1,7 +1,9 @@
+import AppKit
 import Foundation
 import XCTest
 
-// In a home of the test's own, so that the person's ~/.local/bin and ~/.zprofile are never read (ADR-0127 point 4).
+// Settings > Command Line in a home of the test's own, so that the person's ~/.local/bin and ~/.zprofile are never read
+// (ADR-0127 point 4). ssh by Name is here too, read only: switching it writes the person's ~/.ssh/config (ADR-0056).
 final class CommandLineUITests: UITestCase {
     private var app: XCUIApplication!
     private var home: URL!
@@ -45,36 +47,35 @@ final class CommandLineUITests: UITestCase {
 
     @MainActor
     private func element(_ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any)[identifier].firstMatch
+        SettingsUITestSupport.element(identifier, in: app)
     }
 
     @MainActor
-    private func openGeneral() {
+    private func openCommandLine() {
         app.launch()
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["General"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["General"].click()
+        SettingsUITestSupport.open("Command Line", in: app)
         XCTAssertTrue(element("settings.commandLine").waitForExistence(timeout: 10))
     }
 
     @MainActor
     private func toggle(_ identifier: String) {
-        let toggle = element(identifier)
-        UITestSupport.reveal(toggle, in: app.windows.containing(.any, identifier: identifier).firstMatch)
-        toggle.click()
+        SettingsUITestSupport.click(identifier, in: app)
     }
 
     @MainActor
     func testTurnsBothOnAndOff() throws {
-        openGeneral()
+        openCommandLine()
         XCTAssertEqual(element("settings.commandLine").value as? Int, 0, "off in a new home")
 
         toggle("settings.commandLine")
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { self.linkTarget == self.helper }, "\(linkTarget ?? "none")")
         XCTAssertTrue(
-            app.staticTexts.containing(UITestSupport.texts("BEGINSWITH", "Turn on Add ~/.local/bin"))
-                .firstMatch.waitForExistence(timeout: 10), "the link asks for the PATH switch")
+            element("settings.commandLine.asksForThePath").waitForExistence(timeout: 10),
+            "the link asks for the PATH switch")
+        XCTAssertTrue(
+            UITestSupport.text(of: element("settings.commandLine.asksForThePath")).hasPrefix(
+                "Turn on Add ~/.local/bin"))
         XCTAssertNil(zprofileText, "the link switch writes no PATH line")
 
         toggle("settings.commandLinePath")
@@ -83,6 +84,7 @@ final class CommandLineUITests: UITestCase {
         XCTAssertEqual(lines.count, 2)
         XCTAssertTrue(lines[0].hasPrefix("# OSMates made this file;"), lines[0])
         XCTAssertTrue(lines[1].hasPrefix(#"case ":$PATH:" in *":$HOME/.local/bin:"*)"#), lines[1])
+        XCTAssertFalse(element("settings.commandLine.asksForThePath").exists)
 
         toggle("settings.commandLine")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.linkTarget == nil })
@@ -97,7 +99,7 @@ final class CommandLineUITests: UITestCase {
         let folder = home.appending(path: ".local/bin")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("#!/bin/sh\n".utf8).write(to: folder.appending(path: "claude"))
-        openGeneral()
+        openCommandLine()
 
         toggle("settings.commandLinePath")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.zprofileText != nil })
@@ -118,12 +120,51 @@ final class CommandLineUITests: UITestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "claude").path))
     }
 
+    // A startup file OSMates can't write shows its lines with Copy, which puts them on the pasteboard.
+    @MainActor
+    func testAFileThatCantBeChangedShowsItsLines() throws {
+        try Data("export EDITOR=vi\n".utf8).write(to: zprofile)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o444], ofItemAtPath: zprofile.path(percentEncoded: false))
+        openCommandLine()
+
+        toggle("settings.commandLinePath")
+
+        let lines = element("settings.commandLine.lines")
+        XCTAssertTrue(lines.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("settings.commandLine.readOnly").exists)
+        let shown = UITestSupport.text(of: lines)
+        XCTAssertTrue(shown.contains("$HOME/.local/bin"), shown)
+        toggle("settings.commandLine.lines.copy")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { NSPasteboard.general.string(forType: .string) == shown + "\n" })
+        XCTAssertEqual(zprofileText, "export EDITOR=vi\n", "the file stays as it was")
+    }
+
+    // The switch the Overview's Turn On… opens, which General no longer has.
+    @MainActor
+    func testSSHByNameIsHere() throws {
+        openCommandLine()
+        let ssh = element("settings.ssh")
+        XCTAssertTrue(ssh.waitForExistence(timeout: 10))
+        XCTAssertNotNil(ssh.value as? Int)
+        let words =
+            ssh.label + " "
+            + app.staticTexts.allElementsBoundByIndex.map(UITestSupport.text(of:))
+            .joined(separator: " ")
+        XCTAssertTrue(words.contains("~/.ssh/config"), "it says what it writes")
+
+        SettingsUITestSupport.open("General", in: app)
+        XCTAssertTrue(element("settings.menuBarExtra").waitForExistence(timeout: 10))
+        XCTAssertFalse(element("settings.ssh").exists)
+        XCTAssertFalse(element("settings.commandLine").exists)
+    }
+
     @MainActor
     func testPassesTheAccessibilityAudit() throws {
-        openGeneral()
+        openCommandLine()
         toggle("settings.commandLine")
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { self.linkTarget != nil })
-        try UITestSupport.audit(
-            app, window: app.windows.containing(.any, identifier: "settings.commandLine").firstMatch)
+        try UITestSupport.audit(app, window: SettingsUITestSupport.window(of: app))
     }
 }

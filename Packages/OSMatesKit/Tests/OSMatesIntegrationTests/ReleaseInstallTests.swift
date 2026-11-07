@@ -875,7 +875,7 @@ extension IntegrationTests {
                         + "waits 15 minutes.")
                 try #require(
                     try await screen.shows(timeout: .seconds(900)) {
-                        $0.contains { $0.text.contains("Beta updates: connected as") }
+                        $0.contains { $0.text.hasPrefix("Connected as ") }
                     }, "the beta's connection: \(screen.textOrError())")
                 try asUser("open -a \(ReleaseInstall.installed)")
                 try await screen.key("cmd+w", to: "OSMates")
