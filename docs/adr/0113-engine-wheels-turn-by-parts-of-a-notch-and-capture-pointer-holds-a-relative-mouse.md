@@ -29,6 +29,12 @@
     and digests after the help of `scroll_x` and `scroll_y`;
   - [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): `usb-hid` and `xhci` cover feature reports
     and the mouse.
+  - Point 8 is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 15): Capture Pointer and Release Pointer, with ⌃⌘P, are in the I/O menu beside
+    Capture Keyboard; while the pointer is held the window's subtitle says "Keep the mouse still and press ⌃⌥ to release
+    the pointer and keyboard". Evidence: `EngineMenuUITests.testTheIOMenuOffersThePointer`,
+    `MachineWindowSubtitleTests.saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus`.
 - Date: 2026-10-30
 - Evidence: `USBHIDDeviceTests`, `USBInputTests` (the wheel's, the mouse's, the pinch's and the release's tests among
   them), `XHCITests` (its tests in `XHCIIsochronousTests.swift` and `DeviceStateTests.swift` too),

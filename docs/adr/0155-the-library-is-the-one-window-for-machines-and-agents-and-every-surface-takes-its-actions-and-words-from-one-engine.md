@@ -5,27 +5,93 @@
   [ADR-0048](0048-the-machine-window.md), [ADR-0079](0079-snapshots-and-machine-settings.md),
   [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md),
   [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) and
-  [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md) point 5. Points 1 to 3 and 12 to 14
-  hold from part 4 on; each later point holds from the part that builds it (point 15), and a part's deviation goes in
-  its pull request until part 18 folds it in here.
+  [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md) point 5. Every point holds on main
+  from part 17 (2026-11-07). Part 18 (2026-11-08) folds in what parts 5 to 17 built differently from the design: the
+  points below say what was built, the consequences list each part's deviations, and each ADR a part changed carries
+  a note naming its part: [ADR-0043](0043-shared-folders.md), [ADR-0044](0044-display-follows-the-window.md),
+  [ADR-0045](0045-clipboard.md), ADR-0047, ADR-0048, [ADR-0054](0054-keyboard-shortcuts-and-layouts.md),
+  [ADR-0056](0056-ssh.md),
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md),
+  [ADR-0076](0076-processors-caches-and-activity.md), [ADR-0077](0077-agent-permissions-approvals-and-leases.md),
+  ADR-0079, [ADR-0085](0085-the-agents-pointer-and-taking-control.md),
+  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md),
+  [ADR-0087](0087-open-source-notices-and-sbom.md),
+  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md),
+  [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md), [ADR-0091](0091-quitting-a-machine-asks-first.md),
+  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md),
+  [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md),
+  [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md),
+  [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md),
+  [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md),
+  [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md),
+  [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md), ADR-0106, ADR-0107,
+  [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md), ADR-0111,
+  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md),
+  [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md),
+  [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md),
+  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md),
+  [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md),
+  [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md),
+  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md),
+  [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md),
+  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md),
+  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md),
+  [ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md),
+  [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md),
+  [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md),
+  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) and
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md).
 - Date: 2026-11-06
 - Evidence: the overhaul's probes P1 to P7 (2026-11-06, a scratch app on macOS 27 with the repository's Xcode: one
   search field re-scoped across five destinations, never two; ⌃⌘I from `InspectorCommands`; no Find item from
   `.searchable`; `@SceneStorage` not restored after a quit; a sidebar of 300 changing rows at 19 ms worst, a 200-row
   snapshot `Table` reversed at up to 745 ms; `.presentationSizing(.form)` a fixed 470 x 400; a `Window` for a question
-  that Escape answers Don't Allow). Part 4: `SidebarItemTests`, `LibraryModelTests` (`aSearchThatHidesTheSelectionDropsIt`,
-  `selectingAHiddenMachineClearsTheSearch`, `aStateTheSearchNoLongerMatchesDropsTheSelection`,
-  `theSearchMatchesTheRowsSystemWord`, `aDestinationReplacesTheMachineAndAMachineTheDestination`,
-  `aDestinationTakesWhatWasAskedOnce`, `anotherScopeClearsTheDestinationsSearch`,
-  `leavingTheMachinesClearsTheirSearch`, `choosingAMachineTheSearchFoundKeepsTheSearch`,
-  `aRequestBeforeTheLibraryOpensOutlastsWhatWasStored`, `theDetailFollowsOnePrecedence`,
-  `aLostConnectionAfterTheLoadShowsTheServiceUnavailable`, `aRowKeptAfterTheConnectionEndedStartsNothing`),
-  `PermissionsModelTests` (`theSearchFindsAgentsByNameDeveloperOrMachine`, `theSearchFindsQuestionsByAgentOrMachine`),
-  `AgentAppsModelTests` (`theSearchFindsAppsByName`), `LibraryWordsTests`, `AppLinkTests`
-  (`aMachineAloneSelectsItInTheLibrary`), `LibraryScreenshots`, and the UI tests `LibraryUITests`, `AppLinkUITests` and
-  `LibraryCommandsUITests`, which run in the overhaul's first owner session. Earlier parts: part 1's
+  that Escape answers Don't Allow). Part 4: `SidebarItemTests`, `LibraryModelTests`
+  (`aSearchThatHidesTheSelectionDropsIt`, `selectingAHiddenMachineClearsTheSearch`,
+  `aStateTheSearchNoLongerMatchesDropsTheSelection`, `theSearchMatchesTheRowsSystemWord`,
+  `aDestinationReplacesTheMachineAndAMachineTheDestination`, `aDestinationTakesWhatWasAskedOnce`,
+  `anotherScopeClearsTheDestinationsSearch`, `leavingTheMachinesClearsTheirSearch`,
+  `choosingAMachineTheSearchFoundKeepsTheSearch`, `aRequestBeforeTheLibraryOpensOutlastsWhatWasStored`,
+  `theDetailFollowsOnePrecedence`, `aLostConnectionAfterTheLoadShowsTheServiceUnavailable`,
+  `aRowKeptAfterTheConnectionEndedStartsNothing`), `PermissionsModelTests`
+  (`theSearchFindsAgentsByNameDeveloperOrMachine`, `theSearchFindsQuestionsByAgentMachineOrMac`), `LibraryWordsTests`,
+  `AppLinkTests` (`aMachineAloneSelectsItInTheLibrary`), `LibraryScreenshots`, and the UI tests `LibraryUITests`,
+  `AppLinkUITests` and `LibraryCommandsUITests`, which run in the overhaul's owner sessions. Earlier parts: part 1's
   `MachineActionsTests`, `ActionPlacementTests` and `SurfaceParityTests`; part 2's tests in
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10; part 3's in ADR-0047 point 2.
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10; part 3's in ADR-0047 point 2. Later parts, each
+  with its screenshot suite in `OSMatesInterfaceTests/Screenshots` and its UI tests: part 5 `MachineOverviewFactsTests`,
+  `OverviewWordsTests`, `LibraryModelTests` (`aFailedRefreshSaysTheDetailsMayBeOutOfDate`,
+  `aCompactionKeepsItsProgressUntilItsResultIsRead`, `vsCodeWaitsForSSHByName`), `MachineOverviewUITests`; part 6
+  `SnapshotsModelTests` (`quickLookCopiesTheScreenUnderItsNameAndRemovesItWhenClosed`,
+  `aRefusedKeepPutsTheCheckboxBack`, `sortsByEachColumnAndTiesKeepTheNewestFirst`, `takeSnapshotFollowsTheEngine`),
+  `SnapshotWordsTests`, `ListingTableTests`, `SnapshotBrowserUITests`; part 7 `MachineCreatorModelTests`
+  (`aKeyIsOneRowHoweverOftenItIsAdded`, `anotherImportSourceClearsThePassword`, `theFormStaysWhileCreateWaits`,
+  `noChoiceSendsAURLOrUserData`), `StagedFileTests`, `CreatorUITests`; part 8 `MachineSettingsModelTests`
+  (`twoFieldsAnsweredInReverseOrderKeepTheNewerValue`, `keepsTheLastSettingsWhileOsmatesdIsAway`,
+  `aGrowthWaitsForTheChangesBeforeIt`), `MachineSettingsUITests`; part 9 `MachineSettingsModelTests`
+  (`eachPolicyControlSendsItsOwnField`, `aRestartFollowsOnlyAPolicyOsmatesdTook`), `SnapshotPolicyEditTests`,
+  `MachineSettingsNetworkWordsTests`, `NetworkAccessUITests`; part 10 `PermissionsModelTests`
+  (`savingSendsOnlyWhatChanged`, `aLaterFailedReadKeepsTheRowsAndSaysSo`), `AgentQuestionsTests`
+  (`thisMacsQuestionsComeFirstUntilAnotherIsAskedFor`, `eachQuestionIsAnsweredWhereItWasAsked`), `AgentWordsTests`,
+  `AgentPermissionsUITests`, `AgentQuestionUITests`; part 11 `ActivityModelTests`
+  (`navigationKeepsTheRangeAndClearsTheRest`, `allSessionsKeepsTheOtherFilters`,
+  `thePickerListsADeletedCloneWhateverTheRangeAndPages`), `ActivityWordsTests`, `RecordingsModelTests`,
+  `AgentActivityUITests`, `AgentRecordingsUITests`; part 12 `SettingsWordsTests`
+  (`thePanesAreInTheirOrderAndAGoneOneOpensGeneral`), `ReportsModelTests.aListingThatFailsSaysSoInsteadOfNone`,
+  `ReportFinderTests`, `SettingsUITests`, `ReportsUITests`, `CommandLineUITests`; part 13 `AgentAppsModelTests`
+  (`groupsAppsByWhetherTheyAreOnThisMac`, `aFilesEntrySaysWhoItConnects`, `filesThatDisagreeAreMixed`,
+  `eachApplyIsItsOwn`), `PairingModelTests`, `RemoteSettingsModelTests`, `AgentsRemoteWordsTests`, `AgentAppsUITests`,
+  `RemoteSettingsUITests`, `PairingUITests`; part 14 `CaptureCueTests`, `FullScreenToolbarPreferenceTests`,
+  `MachineStatePageTests`, `MachineWindowSubtitleTests`, `DockTileTests`, `MachineWindowUITests`; part 15
+  `MachineWindowMenusTests`, `MachineActionsParityTests.theWindowTakesEverySnapshotTheEngineAllows`,
+  `NetworkActivityModelTests`, `SnapshotSheetModelTests`,
+  `MachineWindowModelTests.aQuitKeepsItsChoiceOnlyOnceTheMachineEnded`, `MachineWindowMenuUITests`,
+  `NetworkActivityUITests`, `QuitUITests`; part 16 `WelcomeModelTests`, `UpdateModelTests`, `DiagnosticsModelTests`,
+  `OnboardingWordsTests`, `DiagnosticsCollectorTests.aListingThatFailsLeavesTheNamesUnknown`, `OnboardingUITests`,
+  `UpdateSheetUITests`, `DiagnosticsUITests`; part 17 `MenuBarWordsTests`, `NotificationPostingTests`,
+  `AcknowledgmentsModelTests.searchesWordByWord`, `LibraryModelTests` (`aRefusedShowWindowIsTheLibrarysFailure`,
+  `aRefusedShowWindowFromTheMenuIsItsFailure`, `endsTheAgentsSession`), `MenuBarUITests`, `NotificationsUITests`,
+  `AcknowledgmentsUITests`. The UI tests run in the overhaul's third owner session, after part 18.
 
 ## Context
 
@@ -57,14 +123,15 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
    question locks nothing. Machine Settings stays a window per machine, titled "ubuntu Settings". The machine's
    window, AppKit in its worker, keeps its lifecycle and gets native chrome. Network Activity stays in the worker.
    Settings has General, Agents, Command Line, Remote, Updates and Privacy. Acknowledgments, the menu bar extra and
-   About stay. The library's sheets are the creator, the welcome, Finish Updating, Collect Diagnostics, Take Snapshot
-   and Rename Snapshot; the SSH setup sheet folds into Settings > Command Line and Connect to Mac into Settings >
-   Remote.
+   About stay. The library's sheets are the creator, the welcome, Finish Updating, Collect Diagnostics, Take Snapshot,
+   Rename Snapshot and Permissions' grant editor, which Machine Settings > Agents shows too; the SSH setup sheet folds
+   into Settings > Command Line and Connect to Mac into Settings > Remote > Connect to a Mac….
 2. **The library window.** `Window("Library", id: "library")`, `.defaultSize(width: 1040, height: 700)`, and ⌘0 on the
    scene, which the Window menu lists as Library and which brings it back while the menu bar extra keeps the app open.
    A two-column `NavigationSplitView`: no third column, since the data has no third level.
    - **Sidebar**: `List(selection:)` in the sidebar style, one `SidebarItem` per row: `.machine(id)`, `.permissions`,
-     `.activity`, `.recordings`, `.apps` (until Settings > Agents takes Apps) and `.remoteMac(id)`. Sections Machines
+     `.activity`, `.recordings` and `.remoteMac(id)`; Apps were a fifth row until part 13 moved them to Settings >
+     Agents. Sections Machines
      (library machines and creations), Temporary (throwaway clones, deleted when they stop), Not in Library (machines
      run from a spec file, which a stopped window starts again), Agents, and Remote Macs; Temporary, Not in Library and
      Remote Macs only while they have a row. The sections replace the Temporary and Not in Library capsules, so
@@ -79,12 +146,15 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
      machine, or drop an ISO or IPSW file here." and New Machine…), a search that hides every machine
      (`ContentUnavailableView.search`), and "No Machine Selected". A machine has two views, Overview and Snapshots; a
      machine from a spec file has only Overview. A paired Mac shows its machines read only.
-   - **Inspector**: `.inspector` on the destination's view, toggled by `InspectorCommands` (⌃⌘I), one visibility for the
-     window. Nothing the person needs to stay in control lives only there.
+   - **Inspector**: `.inspector` on the destination's view, toggled by `InspectorCommands` (⌃⌘I) and the toolbar's
+     Inspector button, one visibility for the window, for Overview, Permissions and Activity. The Snapshots view has
+     an Inspector button of its own in its toolbar over the same visibility, and Recordings has none. Nothing the
+     person needs to stay in control lives only there.
    - **Search**: one `.searchable` in the toolbar on the split view, its text and prompt following the selection:
-     "Search Machines" filters the sidebar (a machine and a paired Mac), Permissions, Activity, Recordings and Apps
-     filter their content: Permissions by an agent's name or developer and the machine a row or a question names, Apps
-     by name, each with `ContentUnavailableView.search` when nothing is left. Edit > Find (⌘F) focuses it, since `.searchable` adds no Find item (P2). A search that hides the
+     "Search Machines" filters the sidebar (a machine and a paired Mac), Permissions, Activity and Recordings filter
+     their content: Permissions by an agent's name or developer, the machine a row or a question names and the paired
+     Mac a question comes from, each with `ContentUnavailableView.search` when nothing is left. Edit > Find (⌘F)
+     focuses it, since `.searchable` adds no Find item (P2). A search that hides the
      selected machine drops the selection, and a machine the app selects, as a link or a failure does, clears a
      search that hides it, so the detail and the menus never act on a machine the sidebar does not show. Leaving a
      scope clears its text (P2), so a query that matches no machine never keeps the sidebar empty while the field
@@ -124,7 +194,10 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
    window's Show in Library; `/snapshots` selects it in its Snapshots view; `/activity` and `/recordings` select those
    destinations filtered to it; `/settings` opens Machine Settings as before. Machine Settings… is ⌥⌘, in the library
    and the machine's window. Notifications reveal their machine or open the Agent Question window or the update's
-   sheet.
+   sheet. A Show Window the person asks for, in the library or the menu bar extra, that osmatesd refuses is the
+   library's alert ("The window of <name> could not be shown"), with the machine selected and a search that hid it
+   cleared; only a start's own show still yields activation and lets the window wait for a click
+   ([ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 8).
 6. **One engine.** `MachineCondition` (one machine as the library's entry, the window's report or a paired Mac's row
    gives it), `MachineStatus`, `MachineActions` with each action's refusal, `ActionPlacement` (the order each surface
    shows and whether it hides or disables an action that is off: menus and toolbars disable, context menus and the
@@ -148,14 +221,29 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
    (not for a headless machine), Status with the explanation and its recovery buttons, Agent, Connect (addresses, the
    SSH command with Copy, Open in Terminal and VS Code, ssh by name's Turn On…), Usage while it runs, Storage in every
    state with compaction, and Discs. The inspector has the facts that rarely change, each `LabeledContent` selectable,
-   and Machine Settings… A failed refresh says "Some details may be out of date" with Try Again.
+   and Machine Settings…; while the machine runs its Language & Region rows are what the guest says. A failed refresh
+   says "Some details may be out of date" with Try Again. The views take values, `MachineOverviewFacts`
+   (`LibraryModel.overviewFacts(of:)`) and `OverviewHandlers`, so they draw off screen. ssh by name's Turn On… opens
+   Settings > Command Line at its switch, and Open in VS Code shows when VS Code is installed and stays disabled while
+   ssh by name is off, its help saying to turn that on first, since VS Code reaches the machine by name; the library's
+   sheet that added the Include is gone. Compacting keeps its progress until its result is read. A temporary machine
+   the library keeps after its run says why, and starts and takes discs as a stopped library machine does; its
+   workspace's changes come out when it next shuts down, which deletes it. Start at Login is in Machine Settings > Power
+   only.
 9. **A creation** shows a `Form`: system, a determinate `ProgressView` with the step, the live screen while it
    installs, its settings and its actions; a drop on the source row takes only the needed kind.
 10. **Snapshots view.** FX-135's `ListingTable` (P3: a SwiftUI `Table` stalled on a reversing sort): Name, Created,
     Contents (with "Disk, as after a power cut" for a crash-consistent snapshot), Origin, Size and a Keep checkbox,
     single selection, a pending row first; the inspector with the screen and the caveat; Quick Look on Space through
     `.quickLookPreview`, its temporary files removed; Rename… as a sheet; Delete… on the Delete key, while ⌘⌫ deletes
-    nothing in the table; "No Snapshots" with Take Snapshot…; Automatic Snapshots… to Machine Settings.
+    nothing in the table; "No Snapshots" with Take Snapshot…; Automatic Snapshots… to Machine Settings. As built (part
+    6): `ListingTable` lives in `OSMatesInterface/Tables`, its columns resize with the window and fit once to the first
+    width it gets; every column sorts, ties newest first. Return and a double-click open Rename…, which refuses a name
+    in use or past 100 characters; Space is Quick Look and ⌘C copies the name; a context menu acts on the row clicked,
+    selected or not. A Keep that osmatesd refuses puts the checkbox back. Quick Look's copy goes into a folder of the
+    app's temporary directory that the close of the preview, the view going away and the next launch empty. The
+    view's toolbar has Take Snapshot…, Revert… and an Inspector button of its own. The agent-session banner is gone:
+    Undo Agent Session… is in the Machine menu and Overview > Agent.
 11. **Agents.** Permissions: questions waiting, then a section per agent with its grants and creator rows, Allow an
     Agent…, Edit…, Revoke, the Machine picker and search; the inspector with the agent's identity and its Access Limit
     read only; live refresh and a failed load shown over stale rows; "No Agent Has Asked Yet". One grant editor sheet.
@@ -163,6 +251,32 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
     posts; closing it leaves the question waiting, Escape is Don't Allow, Return allows nothing. Activity keeps FX-135's
     table with Range, Machine (every machine the trail knows), From, Problems Only, search and All Sessions while a
     session filter is on. Recordings: a table, a pushed recording on a `NavigationStack`, Screen, Video and Output.
+    As built (parts 10, 11 and 17), the views in `OSMatesInterface/Agents`:
+    - Permissions lists "Waiting for You" first, this Mac's questions then its paired Macs' ("On “Mac mini”"), each
+      with Answer…, which opens the Agent Question window at it. A grant row says what the agent may do and until when,
+      "Partly until …" when its scopes end apart, and "Limited by Operator" while the agent's Access Limit is below
+      Full. A creator row's Show Permissions of “ubuntu”, or Show New Machines Permissions, selects the row its access
+      comes from and clears a filter that hides it. Allow on Another Machine… and Revoke Everything for … are in every
+      row's context menu and in the toolbar's Agent menu, beside the Machine picker, which takes the machine Machine
+      Settings > Agents asks for. It reads again every 5 seconds while it shows and whenever a question comes or goes;
+      a read that fails after the first keeps the rows under "Permissions May Be Out of Date" with Try Again.
+    - The grant editor is `.fitted` (ideal 520 x 620, at least 460 x 420). Save sends only what changed, reads the
+      grants again before it replaces any, and on a change made meanwhile puts the person's edit on what is there now
+      and asks to save again. While scopes end apart each shows its own end, and a duration chosen counts for what is
+      ticked now. Choose Program… is cut; `osmates agents allow <path>` allows a program not yet seen. Revoking copies
+      takes the grant's folders with them (`AgentAccess`), so copies allowed again reach only their own.
+    - The Agent Question window is a unique `Window`, 520 x 760 by default, `.contentMinSize`, centred, never
+      restored. A link, Answer…, the menu bar extra and a notification's click open it at their question, which comes
+      first, then this Mac's other questions, then its paired Macs'. Its title is the question. A Don't Allow from a
+      notification that osmatesd or the paired Mac did not take opens the window at that question with why.
+    - Activity keeps `ListingTable`. Action reads as words from `AuditActionWords` rather than tool names, From as the
+      client's signature names it, and Time as the time alone for today and with its day otherwise. The Machine
+      picker reads `auditMachines()` in the background once Activity shows and again after a machine is made,
+      whatever the range and pages. Asking for a machine's activity keeps the range and clears the session, From and
+      the search. A spinner in the toolbar, empty-state views and a one-line note under the table replace the footer.
+      Show in Recording opens the call's step.
+    - Recordings keeps a Machine picker of its own over Machine, Agent, Started, Length, Steps and Size; one Export…
+      serves the list and the open recording.
 12. **Context menus and menus.** A machine's context menu is the engine's `libraryContextMenu`, actions that are off
     left out; empty space has New Machine… and Open…. The app's menus: File New Machine… ⌘N, Open… ⌘O (an ISO, an
     IPSW, a disk image or another app's machine, into the creator; Import Machine… folds into it), Close ⌘W; Edit Find
@@ -177,18 +291,80 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
 14. **Remote Macs** show in the sidebar while one is paired; a paired Mac's machines are a read-only `Table` (Name,
     State in the shared words, Agent), and one that does not answer says "Can't Reach Mac mini" with the reason above
     what it last sent.
-15. **The other surfaces.** The creator is a sheet in two steps, Choose a System then a `Form`, `.fitted` (P5: `.form`
-    is a fixed 470 x 400), with one `ResourceField` for creator, import and Machine Settings and validation as labels
-    under their fields. Machine Settings is a `TabView` of nine panes, each a `Form`, each change sending one field,
-    run one at a time with an answer applied only when no later change waits. The machine's window: the subtitle
-    says the shared status word, the agent or the capture state, the capture notice's HUD goes (its words move to the
-    subtitle, an accessibility announcement and help tags), the agent's accessory is an `NSStackView` of standard
-    controls, paused and stopped are one state page in the display's place, the agent's pointer uses the accent color
-    and honours Reduce Motion, the menus split into Machine and I/O, and one Clipboard menu builder serves the toolbar
-    and the menu. Network Activity is a `Table` with a three-state Result and an Allow… sheet. Settings' panes are
-    regrouped (point 1). The menu bar extra is built from the engine and counts remote questions. The welcome, Finish
-    Updating and Collect Diagnostics are `Form`s without fixed sizes. Notifications keep their categories; an update
-    problem gets one without Finish Update. About shares one version formatter.
+15. **The other surfaces**, as built:
+    - **Creator** (part 7): a sheet in two steps, Choose a System (Linux, macOS, Windows and From Another App) then a
+      `Form`, `.fitted` with an ideal 580 x 640 and at least 520 x 460 (P5: `.form` is a fixed 470 x 400), Cancel,
+      Previous and Continue or Create in a row at the bottom. One `ResourceField` serves creator, import and Machine
+      Settings, and problems show as labels under their fields. Public Keys is a section of its own, where a key added
+      twice is one row; Password and Verify; another import source clears both passwords. While Create waits for the
+      background service, the fields, Previous, Cancel and closing wait too, and Create needs a storage estimate of the
+      form as it is. Save Preparation Disc… replaces a chosen file only once the disc is whole.
+    - **Machine Settings** (parts 8 and 9): a window per machine titled "ubuntu Settings", a `TabView` of nine panes,
+      each a `Form`. Every pane's change goes through one queue, one at a time in the person's order; an answer shows
+      only when no later change waits, and the window reads the machine again once the queue is empty. While osmatesd
+      does not answer, the panes keep its last values, disabled, under "OSMates Isn't Running". Hardware offers Shut
+      Down beside "Shut down “ubuntu” to change its hardware."; Storage's Grow Disk… asks in an alert and waits behind
+      earlier changes; Display lists the presets, This Mac's Screen and the machine's own size, and says when a running
+      guest has not shown the size asked. Network's Connection is Shared with the Mac, Shared Network or Host-Only
+      Network, a named one with New Network…, whose sheet takes a trimmed name the other kind does not use; Network
+      Access has Add Destination (a sheet whose Add needs a rule OSMates can read), Remove and the Delete key, and its
+      restart question runs only once osmatesd took the policy. Sharing's Read Only per folder sends only that flag;
+      Snapshots' controls send only their own field. Agents has no agent list: Record Agent Sessions, Recordings with
+      Show Recordings (on unless the read failed, where it says so), Programs in This Machine May Ask for Snapshots,
+      Reverts and Restarts, and Permissions with Allow an Agent… and Show Permissions for This Machine.
+    - **Machine window** (parts 14 and 15): while the machine holds the keyboard the subtitle says how to release it,
+      over any status: "Press ⌃⌥ to release the keyboard" (with the pointer, "Keep the mouse still and press ⌃⌥ to
+      release the pointer and keyboard"), and with VoiceOver on I/O > Release Keyboard, since VoiceOver keeps the chord.
+      Otherwise it says the shared status word when the machine does not simply run, else the agent, else "Click to
+      type" for a window the person has not come to; a copy joins as a second clause. VoiceOver
+      hears how to release at the first capture and after the person's release. The capture notice and the paused
+      overlay are gone, and only the agent's pointer is a child window. Paused, stopped, failed and suspended are one
+      state page in the display's place, window content, so Full Keyboard Access and VoiceOver reach it and
+      Virtualization.framework's screenshots and thumbnails of a paused machine show it: a paused page says why, with
+      Resume where the person can lift the pause; "“ubuntu” Is Stopped", Failed with why, or "“ubuntu” Is Suspended",
+      with Start or Resume as the default button and Cancel Start while a macOS start waits. The agent's accessory, an
+      `NSStackView` of standard controls, wraps its sentence; buttons that no longer fit stay in the Machine menu. The
+      agent's pointer uses the accent color with its name on a material, and honours Reduce Motion. The toolbar has
+      Start, Pause or Resume, Shut Down, Take Snapshot, Keys, Clipboard for Windows and Sound, and the palette Force
+      Stop, Restart and Capture Keyboard. Machine has the lifecycle (⌘R Start or Resume, never Pause; ⌥⌘R Start with
+      Basic Display as its Option alternate; ⇧⌘R Shut Down), Take Snapshot… and Show Snapshots, Machine Settings… ⌥⌘,,
+      Show in Library, Show Agent Activity and Show Recordings, and the agent's actions; I/O has Capture or Release
+      Keyboard, Capture Pointer (⌃⌘P), Send Keys, Keyboard Shortcuts, Clipboard, Sound, Disc and Network Access; Help
+      has OSMates Help. The Dock menu is the engine's: Start, Pause or Resume, Suspend, Shut Down and Take Snapshot….
+      Take Snapshot… opens `TakeSnapshotForm` in a sheet that follows the machine's state and saves only the disks of a
+      stopped machine. One builder makes the Clipboard menu and one the Sound menu for I/O and the toolbar alike.
+    - **Network Activity** (part 15): "ubuntu Network Activity", a SwiftUI `Table` (Time, Destination, Port, Result,
+      Reason) whose columns are kept and whose frame is kept per machine, Show All or Refused, a Result of Allowed,
+      Refused or Unknown, a selection that goes with its row, and Allow… (Return, or the context menu) opening a sheet
+      that says the rule, with Allow not the default button.
+    - **Settings** (parts 12 and 13): General, Agents, Command Line, Remote, Updates and Privacy, sized to the pane, at
+      least 480 points wide. General has Background Service's Status, Version, Details (Process ID, Running Networks)
+      and Unregister…, which asks; Command Line has osmates in Terminal, Add ~/.local/bin to the PATH and ssh by Name,
+      exact lines as form rows with Copy, since a group box clipped its last line; Updates has Beta Updates on a beta,
+      "Connected as <name>" with Disconnect…, which asks, and no Include beta versions; Privacy has Show Reports…
+      beside Last sent, a split view with Find over a read-only text that says Can't Read Reports with Try Again.
+      Agents lists apps under On This Mac, Settings Can't Be Read and Not Found, an app's files apart when they
+      disagree; the Connect sheet shows each file's Adds and Removes in monospaced text, Connect its default button,
+      Save and Disconnect never. Remote has This Mac, This Network, Paired Macs (Pair a Mac…, Connect to a Mac…) and
+      Tokens; its sheets ignore an answer that comes after they closed, though a code the host already took stays
+      paired until Unpair (ADR-0151), and a token made after its sheet closed is revoked.
+    - **Menu bar extra** (part 17): the questions line ("Claude Code asks for permission…" or "2 questions are
+      waiting…", this Mac's and paired Macs') opens the Agent Question window; Finish Updating OSMates…; the service
+      line; Running, a submenu per machine with its phase, a line per overlay and the engine's actions, End Agent
+      Session among them; Start; Show Library ⌘0. Identifiers name machines by ID.
+    - **Welcome, Finish Updating and Collect Diagnostics** (part 16): `Form`s in `.fitted` sheets with an ideal and a
+      minimum size each. The welcome's sections are First Machine (with Choose Another System…), Agents (Connect an
+      Agent… opens Settings > Agents), Updates (with Beta Updates on a beta) and Privacy, and Background Service only
+      while something needs the person. Finish Updating is a `Table` of Name, State and What Happens; the library's
+      pending view is a `ContentUnavailableView` with the same rows read only and its one action, and a link with
+      nothing to finish opens nothing. Collect Diagnostics keeps its machine by ID, drops a plan another choice
+      replaced, reads it again when Logs from changes, shows each step while it collects and lists what was left out
+      once saved.
+    - **Notifications and Acknowledgments** (part 17): titles in sentence case; a post that fails is logged and tried
+      once more, and a question's that waits is cancelled when the question goes; an update problem has a category of
+      its own without Finish Update…, its click opening the library; notices act on their machine by ID.
+      Acknowledgments searches word by word with ⌘F and shows a component's facts in a `Form` above its notice.
+      About shares one version formatter.
 16. **Conventions.** Secondary text with `.secondary`; errors and warnings as a `Label` with a symbol in the normal
     text color or `ExplanationView`, never red text alone; two or three facts as title, subtitle and value, or
     `LabeledContent`, never joined with a middle dot or a dash; state as a word with a symbol, no capsules or colored
@@ -202,15 +378,23 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
     `.keyboardShortcut(.defaultAction)` only on safe affirmative buttons, never Allow, Delete, Force Stop, Revoke,
     Disconnect or Undo Agent Session; Escape cancels every sheet. `scripts/check-interface.sh` in `make lint` enforces
     the visual rules, with one allow list per part that its part deletes, until only the agent's pointer is left.
-17. **Cut from the app for the first beta**, each still in osmatesd and on the command line, and each a "bring back"
-    task in the roadmap: Export Disk… (`osmates vm export`), a Linux image from a URL with a checksum, custom
-    cloud-init user-data, the processor name (`osmates vm set --processor-name`), a custom display size, Verify
-    Trail… (`osmates audit verify`), Choose Program… in the grant editor (`osmates agents allow` with a path), editing
-    an agent's Access Limit (`osmates agents profile`; read-only in the app), the recording's Tree and Details tabs
-    (`osmates recordings export`), and the power draw in Overview. MCP keeps what it had: `vm_create` takes the URL
-    with its checksum, the user-data and the display size, and `vm_info` the power draw. Verify Trail, the Access
-    Limit and grants stay the person's: osmatesd takes them from the app and the person's command line only, never
-    from an agent. Other Machine… is not cut: Activity's Machine picker lists every machine the trail knows.
+17. **Cut from the app for the first beta**, each still in osmatesd and each a "bring back" task in the roadmap. A
+    cut leaves the app only; what keeps each is the command line, and MCP only where an agent had it before:
+    - Export Disk…: `osmates vm export`. No MCP tool exports a disk.
+    - A Linux image from a URL with its checksum: `osmates vm create --image <URL> --checksum`, and `vm_create`'s
+      `image` and `checksum`.
+    - Custom cloud-init user-data: `osmates vm create --user-data`, and `vm_create`'s `user_data`.
+    - The processor name: `osmates vm set --processor-name`. Agents change no machine's settings
+      ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 11); `vm_info` reads it.
+    - A custom display size: `osmates vm resize <machine> <width>x<height>`, also for a stopped machine, and
+      `vm_resize`; `vm_create` takes a display size too.
+    - Verify Trail…: `osmates audit verify`. No MCP tool reads the trail.
+    - Choose Program… in the grant editor: `osmates agents allow <path>`. Grants are the person's: no MCP tool.
+    - Editing an agent's Access Limit: `osmates agents profile`; the app shows it read only. No MCP tool.
+    - The recording's Tree and Details tabs: the app's Export… and `osmates recordings export` write the trees and
+      the requests, and `osmates recordings show --json` prints each step's request. Agents read no recording.
+    - The power draw in Overview: `osmates vm info --json` and `vm_info`, as `activity.watts`.
+    Other Machine… is not cut: Activity's Machine picker lists every machine the trail knows.
 18. **Parts.** One pull request per part, eighteen in seven waves, at most four at once, with no hand-written file in
     two parts of a wave; only part 3 edits the roadmap, only this part the ADRs in its wave, only parts 4 and 18 the
     shared UI test support. A part merges after `make build`, the unit and package tests, `make lint` with the
@@ -219,11 +403,17 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
     unchanged, draws the before images, rewrites them and draws the after images with `make screenshots`, off screen
     in light and dark at 2x, over fixtures only; what does not draw off screen (title bar, toolbar, menus, a sheet's
     presentation, Liquid Glass behind other windows, a selected row's emphasis) is captured in an owner session.
+    Part 18 runs as two items side by side with disjoint files: one folds the deviations into the ADRs and rewrites
+    `docs/guide/`, the other audits accessibility and the keyboard over every window and owns the tests, the String
+    Catalogs and `scripts/check-interface*`.
 19. **Owner decisions kept.** The per-machine Dock tile stays, as the app icon with the machine's initials as SF Symbol
     letter tiles in a system color picked by the machine's ID, set through `NSApp.applicationIconImage`, redrawn when the
     appearance changes. Quick Look of a snapshot's screen stays. The Clipboard menu's last-copy lines stay, in
     localized phrases. In full screen while the machine holds the keyboard and pointer, the toolbar with the title and
-    the release subtitle stays shown, with a View menu item to turn it off.
+    the release subtitle stays shown, with a View menu item to turn it off. As built (part 14): View > Always Show
+    Toolbar in Full Screen, the worker's defaults key `AlwaysShowsToolbarInFullScreen`, on by default; turned off, the
+    toolbar goes for the session as before, and `autoHideToolbar` is never used. The guest keeps its size when capture
+    starts or ends.
 
 ## Consequences
 
@@ -247,15 +437,62 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
   becomes the Agent Question window.
 - [ADR-0111](0111-the-menu-bar-extra-lists-running-machines-while-osmates-runs.md) point 5: "the library in front"
   reads "OSMates active" for a question, which opens the Agent Question window.
-- The ten cuts leave the app for the beta and come back as roadmap tasks; the command line keeps each.
+- The ten cuts leave the app for the beta and come back as roadmap tasks; the command line keeps each, and MCP keeps
+  the four an agent had (point 17).
 - The UI tests run late: a failure an owner session finds goes to a fix of the part that owns it.
 - Part 4's own deviations from the design: the library's shell views (sidebar, rows, detail states, Remote Mac
   detail, Machine picker, toolbar) live in `OSMatesInterface/Library` so they draw off screen, while Overview,
   Snapshots and the Agents destinations stay the app's views until their parts move them; the Snapshots scene goes
-  with part 4, since nothing opens it any more; `AgentsSection` and `WindowRequests.requestAgents` stay for Machine
-  Settings > Agents until part 9, the library taking such a request; Permissions' and Apps' search text is kept by
-  `LibraryNavigation`, which their models filter by; the window's scene is titled Library, its title the selection's.
+  with part 4, since nothing opens it any more; `AgentsSection` and `WindowRequests.requestAgents` stayed for Machine
+  Settings > Agents until part 9 removed them; Permissions' search text is kept by `LibraryNavigation`, which its model
+  filters by (Apps' too, until part 13); the window's scene is titled Library, its title the selection's.
   The Agents destinations' views are the app's, so `make screenshots` cannot draw them: part 4's images of them come
   from those views copied unchanged into a scratch suite over fixtures, and parts 10, 11 and 13 draw them with `make
   screenshots` once they move them. A sidebar's text is vibrant, which only Core Animation's filters draw and a view's
   bitmap skips, so `LibraryScreenshots` hands the harness the settled layers as a `CARenderer` drew them.
+- Part 5's deviations: Overview, the creation's detail and the Info inspector take values (`MachineOverviewFacts`,
+  `OverviewHandlers`); the library's sheet that added the ssh Include is gone, Turn On… opened Settings > General
+  until part 12 moved ssh by Name to Command Line, and Open in VS Code is disabled until ssh by name is on; a stopped temporary
+  machine the library keeps still starts and takes discs, with why it was kept; the inspector's toggle is the shell's;
+  the engine keeps the export's state and action, in no placement; Start at Login left the library for Machine
+  Settings > Power; the inspector shows the guest's own locale while it runs.
+- Part 6's deviations: `ListingTable` rather than a SwiftUI `Table` (P3), moved from `OSMatesPlatform` to
+  `OSMatesInterface/Tables` so that a view's module imports no platform adapter; its columns resize and fit once; the
+  Snapshots view has an Inspector button of its own; a context menu acts on the row clicked. The agent-session
+  banner's evidence in [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10 moves to the library's
+  tests.
+- Part 7's deviations: `.fitted` at 580 x 640, at least 520 x 460, rather than `.form`, with the buttons in a row at
+  the bottom; `StagedFile` in `OSMatesPlatform` writes the preparation disc into a temporary replacement directory on
+  the chosen file's volume and moves it over that file once whole
+  ([ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md)).
+- Part 8's deviations: `ByteSizeInput` goes for `Formats.size(parsing:)`; the processor name and the custom display
+  size leave the app here; `NetworkActivityUITests` splits from `NetworkAccessUITests`.
+- Part 9's deviations: the domain changes too, `MachineSettingChange.snapshotPolicy` carrying a `SnapshotPolicyEdit`
+  of the fields given and a new `shareReadOnly`, and `osmates snapshot auto` sends only the flags it is given; the
+  Network Access picker's relay note is its help tag, not a footer; `MachineSettingsHost` hands the Agents pane what
+  selects a library destination for the machine and what opens the grant editor.
+- Part 10's deviations: the grant editor is `.fitted` and the Agent Question window `.defaultSize` with
+  `.contentMinSize` (P5, P7); a later failed read is a section over the stale rows; Save reads before it replaces and
+  rebases an edit on a change made elsewhere; scopes that end apart keep their own ends; paired Macs' questions are
+  under Waiting for You; revoking copies takes their folders in `AgentAccess`, an osmatesd change.
+- Part 11's deviations: Recordings keeps its own Machine picker; the app's composition root hands Activity the
+  catalog's action words, since `OSMatesInterface` has no `OSMatesPlatform` dependency; the app's hosts are in
+  `OSMates/Agents/AgentsDestinations.swift`.
+- Part 12's deviations: Settings is at least 480 and ideally 560 points wide; Agents hosted the old apps list until
+  part 13; exact lines are form rows with Copy, not a `GroupBox`; `Reporter.listing()` throws, so a failed read is
+  not "No Reports"; the shell's startup lines name Settings > Command Line.
+- Part 13's deviations: an app is on this Mac, not, or unknown while its settings cannot be read
+  (`AgentApp.State.mixed` when its files disagree); the welcome's Connect an Agent… is a button that opens Settings >
+  Agents, not a link to the guide.
+- Part 14's deviations: the paused page is window content, so Virtualization.framework's screenshots of a paused
+  machine show it rather than the guest's last frame; the release words follow the owner's "Press ⌃⌥ to release",
+  and name the I/O menu while VoiceOver runs, which keeps the chord; buttons that no longer fit beside the agent's
+  sentence stay in the Machine menu only.
+- Part 15's deviations: the window takes disk-only snapshots of a stopped library machine, the sheet reading the
+  engine's memory rule; Network Activity is a SwiftUI `Table`; a quit's remembered choice is kept only once the
+  machine ended.
+- Part 16's deviations: the welcome, Finish Updating and Collect Diagnostics are `.fitted` with a minimum and an
+  ideal size rather than `.form` (P5); each check or finish of an update announces its own failed restarts.
+- Part 17's deviations: a Show Window osmatesd refuses is the library's alert, which changes
+  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 8; the
+  Acknowledgments views move into `OSMatesInterface`; `AgentText` is deleted.

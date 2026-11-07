@@ -76,6 +76,19 @@
   its client (key, kind, name, organization, signer and reported name) and its profile instead of a token, and the
   next `osmatesd` ends one whose client it can't name rather than open it as another; its MCP handoff adds `replies`, the answers the command has not
   had yet, and its `unread` holds the lines that came while the session settled.
+  Points 17 and 18 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 16 and 17): the sheet's and the pending view's views, `FinishUpdatingView` and
+  `UpdatePendingView` with `UpdateWords`, live in `OSMatesInterface/Onboarding`. The sheet is a `.fitted` `Form` whose
+  items are a `Table` of Name, State in the shared status words and What Happens, with Later (Escape) and Finish Update,
+  the default only while it can finish. The library's pending view is a `ContentUnavailableView` with the situation's
+  title and words, the same rows read only, and its one action: Relaunch, Open Login Items Settings, Change… or Finish
+  Update…. An update's link with nothing to finish opens nothing, and each check or finish announces its own failed
+  restarts. A failed restart's notification has a category of its own, `update-problem`, without Finish Update…; its
+  click brings the library forward. The call to finish is titled "Finish updating OSMates". Evidence: `UpdateModelTests`
+  (`aLinkWithNothingToFinishOpensNothing`, `eachUpdateAnnouncesItsOwnProblems`), `OnboardingWordsTests`
+  (`rowsUseTheSharedStatusWords`, `eachSituationHasATitleAndASymbolTheSystemHas`), `OnboardingScreenshots`,
+  `UpdateSheetUITests.testTheLinkWithNothingToFinishOpensNothing`.
 - Date: 2026-10-27
 - Evidence: `AppBuildTests`, `AppSignatureTests` (`OSMatesSignatureProbe` run from `Contents/Helpers` of an ad hoc
   signed bundle, which is swapped with `renamex_np(RENAME_SWAP)` for another build and for a copy of the same build and

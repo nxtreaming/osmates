@@ -34,6 +34,11 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: the person asks for the same restart, `VirtualMachineSupervisor.restart(_:by:)`, through
   `osmates vm restart`, Machine > Restart and the library, which applies an allowlist that waits for it.
+  The app's part is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 9 and 10): Machine Settings > Agents' switch reads "Programs in This Machine May Ask
+  for Snapshots, Reverts and Restarts", and the library's Permissions, not an Agents window, lists the programs' grant.
+  Evidence: `MachineSettingsScreenshots`, `PermissionsModelTests`.
 - Date: 2026-10-31
 - Evidence: the agent's tests (`host::tests` queue and notice tests, `fuzzing::tests::replays_every_corpus` over
   `osmates-agent/fuzz/corpus/agent_host_request`, `host::listen_windows::tests` and

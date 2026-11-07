@@ -26,6 +26,15 @@
   components, linked into `osmates-remoted` alone.
   Amended by [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md) on 2026-11-05: the first DMG outside goes to the private beta's
   testers before the repository is public, and the SBOM's download locations are under `OSMATES_DOWNLOADS`.
+  Point 7 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 17): the window's views, `AcknowledgmentsView` and `NoticeTextView`, live in
+  `OSMatesInterface/Acknowledgments`. The search matches each word of the query, in any order, in
+  `AcknowledgmentsModel`, and the SBOM's `groups()` no longer searches; Edit > Find (⌘F) goes to the search field. The
+  detail is a `Form` of the component's facts above its notice, in a split the person resizes; the Window menu still
+  lists the window as it lists the library. Evidence: `AcknowledgmentsModelTests.searchesWordByWord`,
+  `MenuBarScreenshots.acknowledgments`, `AcknowledgmentsUITests` (`testFindSearchesWordByWord`,
+  `testTheDetailIsAFormAboveTheNotice`).
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,

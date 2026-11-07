@@ -32,6 +32,29 @@
   Point 5 is amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): "the library in front" reads "OSMates active" for an
   agent's question, which opens the Agent Question window instead of the library's sheet; Window > Library (⌘0) brings
   the library back while the extra keeps the app open.
+  Points 5, 6, 7, 11, 13 and 17 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 1, 10 and 17); the menu, `MenuBarMenu` with `MenuBarWords`, lives in
+  `OSMatesInterface/MenuBar` and takes its actions from the engine's `menuBarExtra` placement. Point 5: a question that
+  comes while OSMates is active opens the Agent Question window and makes it key; otherwise the Dock bounces once and
+  the notification posts, whose click opens that window. Point 6: a machine's symbol is the shared one of its phase
+  (`play.circle` while it runs, not a filled circle), or the microphone's while it records; inside, the first line is
+  the phase, a paused machine's saying what holds it, then a line for each overlay: the agent, the microphone,
+  installing updates. Point 7: Show Window and Open in Terminal where each applies; then Take Control or Resume Agent,
+  End Agent Session, Pause, Resume, Suspend, Cancel Start and Shut Down, each where the engine allows it. Show Library
+  at the end has ⌘0; the actions still have no key equivalents. Point 11: the questions line counts this Mac's and its
+  paired Macs' questions, "<agent> asks for permission…" for one, the agent as its signature names it, "… on “<Mac>”…"
+  for a paired Mac's, or "2 questions are waiting…", and opens the Agent Question window at the first, not the library.
+  Point 13: a Show Window the person asks for that osmatesd refuses is the library's alert, "The window of <name> could
+  not be shown", with its machine selected and a search that hid it cleared, and nothing comes forward
+  ([ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 8). Point 17:
+  the identifiers name a machine by its ID, which a rename keeps. Evidence: `MenuBarContentTests`
+  (`thisMacsQuestionComesFirstAndEveryOneCounts`, `collectsThisMacsQuestionsThenItsPairedMacs`,
+  `agentActionsFollowTheLease`, `ordersTheActions`), `MenuBarWordsTests` (`aMachinesFirstLineIsItsPhase`,
+  `oneQuestionNamesItsAgentAndMoreSayHowMany`), `LibraryModelTests` (`aRefusedShowWindowFromTheMenuIsItsFailure`,
+  `aRefusedShowWindowAfterTheClickSelectsItsMachine`, `aFailureOnAMachineTheSearchHidesClearsTheSearch`,
+  `endsTheAgentsSession`), `MenuBarScreenshots`; `MenuBarUITests` (`testAPausedMachinesLinesSayWhatHoldsIt`,
+  `testEndsAnAgentsSession`, `testTwoQuestionsSayHowManyWait`, `testAQuestionWithTheLibraryClosedOpensItsWindow`).
 - Date: 2026-10-29
 - Evidence: `MenuBarContentTests`, `MenuBarPreferenceTests`, the menu bar's tests of `LibraryModelTests`
   (`LibraryModelMenuBarTests.swift`) and its window tests, `ApprovalModelTests.followsOnce`,

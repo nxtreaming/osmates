@@ -42,6 +42,29 @@
 
   [ADR-0015](0015-linux-machines-from-cloud-images.md) point 9 stays: an open Linux machine on Virtualization.framework
   keeps the host's name servers in its seed.
+  Decisions 6 and 15 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 9 and 15). Decision 6: the question's words are `ConfirmationWords.networkRestart`,
+  shared by Machine Settings and the window: "Restart “dev” to limit its network?" with "Its network is off until
+  OSMates restarts it. Programs in it quit.", and Restart, Restart Later and Cancel; the cost in speed is the Network
+  Access picker's help tag, not a note under it. Machine Settings restarts the machine only once osmatesd took the
+  allowlist, and the window never limits a run's network without asking: while another sheet shows, the item is off and
+  changes nothing. The window's subtitle and the library say "Network Off Until Restart" alike. Decision 15: the
+  window's Network Access submenu, with Open, Allowed Destinations Only, Blocked, Edit Allowed Destinations… and Show
+  Network Activity, moves to the I/O menu; Restart stays in Machine. Network Activity, "dev Network Activity", is a
+  `Table` of Time, Destination, Port, Result and Reason, whose columns are kept, and its frame per machine, shown All or
+  Refused. Result is Allowed, Refused or Unknown, and a selection goes with its row. Allow…, on a refused row's context
+  menu or with Return, opens a sheet that names the rule ("Allow TCP 443 to api.example.com?") and says it applies while
+  Network Access is Allowed Destinations Only; Allow is not the default button, and a rule osmatesd refuses keeps the
+  sheet with why. Evidence: `MachineSettingsModelTests` (`aRestartFollowsOnlyAPolicyOsmatesdTook`,
+  `aRestartWaitsOnlyForADetachedRun`), `MachineSettingsNetworkWordsTests`
+  (`notesNameTheMachineInQuotesAndKeepTheRatioForTheHelpTag`, `aNetworkOffUntilRestartReadsAlikeEverywhere`),
+  `NetworkActivityModelTests` (`showsNamesAndFlowsNewestFirstWithAThirdResult`, `onlyARefusalHasARule`,
+  `refusedShowsOnlyRefusals`, `eachEmptyTableSaysWhy`, `allowAsksBeforeItAdds`, `aRefusedRuleKeepsTheSheetWithWhy`,
+  `theSelectionGoesWithItsRow`), `MachineWindowMenusTests.eachResultHasItsWordAndSymbol`; the UI tests
+  `NetworkAccessUITests.testAnAllowlistOnARunningMachineAsksFirstAndCancelChangesNothing` and `NetworkActivityUITests`
+  (`testAllowShowsTheRuleAndAddsItOnlyWhenAsked`, `testTheRefusedFilterClearsAHiddenSelection`,
+  `testAnAllowlistFromTheIOMenuAsksAndRestartLaterTurnsTheNetworkOff`).
 - Date: 2026-11-01; probes 2026-11-03; implemented 2026-11-03.
 - Evidence: probes P1 to P3 (`docs/spikes/probes/sf05-paths`, report
   [2026-11-03-sf05-paths](../spikes/2026-11-03-sf05-paths.md)); the unit plan: `EgressRuleTests`, `DomainPatternTests`,

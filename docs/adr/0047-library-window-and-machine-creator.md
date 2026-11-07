@@ -75,6 +75,8 @@
   [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
   on 2026-11-03: the creator's choice is From Another App…, whose form follows the system the survey found, and the
   Machine menu and the library's context menu have Export Disk…, a save panel with the format and the disk.
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  part 5 (2026-11-07) cut Export Disk… from the app again; `osmates vm export` keeps it, as ADR-0147's note says.
   Point 6 is amended by
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md) on
   2026-11-03: Restart for a running library machine, in the Machine menu and the context menu, and the detail's Network
@@ -109,6 +111,28 @@
   has the sections Machines, Temporary, Not in Library, Agents and Remote Macs, rows without a thumbnail or capsules,
   one search field in the toolbar that follows the selected destination, the engine's actions in the toolbar, the
   context menu and the Machine menu, File > Open…, and ⌘⌫ only while the sidebar or Overview has focus.
+  Point 2 is amended again by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 4 to 17): every view of the app and the worker now lives in `OSMatesInterface`, with
+  its words in that target's catalog; the app and the worker keep their scenes, windows, delegates and the hosts that
+  hand the views their models. `ListingTable` moves there too, to `OSMatesInterface/Tables` (part 6), so the target
+  depends on `OSMatesApplication`, `OSMatesDomain`, `OSMatesPresentation` and `OSMatesSBOM` and on no adapter, and
+  FX-135's note above no longer holds for it. Evidence: the screenshot suites of `OSMatesInterfaceTests/Screenshots`,
+  `ListingTableTests`.
+  Point 10 and ADR-0090's line above are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 7): the creator's first step lists its systems under Linux, macOS, Windows and From
+  Another App, and Linux from a Disk Image takes a file chosen or dropped only: the URL with its checksum and the User
+  Data row are cut from the app, and `osmates vm create --image <URL> --checksum`, `--user-data` and `vm_create` keep
+  both. The form's account has Password and Verify, and Linux a Public Keys section with Add Key…, where a key added
+  twice is one row. Its problems show as labels under their fields; the name is checked against the library as it
+  changes; Create needs a storage estimate of the form as it is, and while it waits for the background service the
+  fields, Previous, Cancel and closing wait too. The sheet is `.presentationSizing(.fitted)` with an ideal 580 x 640 and
+  at least 520 x 460, its buttons in a row at the bottom. Evidence: `MachineCreatorModelTests`
+  (`noChoiceSendsAURLOrUserData`, `aKeyIsOneRowHoweverOftenItIsAdded`, `aNameTakenElsewhereIsRefusedAtOnce`,
+  `createWaitsForAnEstimateOfTheFormAsItIs`, `theFormStaysWhileCreateWaits`), `CreatorScreenshots`, `CreatorUITests`
+  (`testListsEverySystemUnderItsSection`, `testShowsProblemsAsLabelsUnderTheirFields`, `testAKeyAddedTwiceIsOneRow`,
+  `testAWaitingCreateKeepsTheFormUntilItFails`).
 - Date: 2026-10-12
 - Evidence: roadmap FX-133: the full run of 2026-11-05 on main `f8bb158a` (macOS 27.0.1, 26A434; 77 failed, 80
   skipped, 69 of them behind one hung test's worker) and the runner's sample in its interrupt's tearDown wait; the

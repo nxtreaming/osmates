@@ -46,6 +46,12 @@
     on 2026-11-03: an imported Linux disk passes the same boot check, its boot entry only refused with the command to
     add the removable loader; `osmates-install` also runs from the OSMATES disc, finds its files beside itself when run
     by that name, and without an account name touches no account.
+  - Point 12's App line is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 7): Linux from a Disk Image takes a file, chosen or dropped, and no URL; the
+    checksum's Use button and the User Data row are cut from the app for the first beta, each a "bring back" task in the
+    roadmap. The CLI's `--image <URL> --checksum` and `--user-data` and MCP's `image`, `checksum` and `user_data` keep
+    them. Evidence: `MachineCreatorModelTests.noChoiceSendsAURLOrUserData`.
 - Date: 2026-10-27
 - Evidence:
   - Unit tests: `DiskImageFormatTests`, `EFIBootCheckTests` (disks built in memory: GPT, MBR, hybrid MBR, logical

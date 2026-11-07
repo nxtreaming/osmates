@@ -99,6 +99,49 @@
   Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the window's subtitle, agent accessory, paused and stopped page,
   menus (Machine and I/O) and toolbar items come from the shared engine and standard controls, the capture notice's HUD
   goes, and the toolbar stays in full screen while the machine holds the keyboard and pointer.
+  Points 2 to 4, 12, 14, 18 and 19 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 3, 14 and 15), and so is ADR-0086's line above. Point 2: while the machine holds the
+  keyboard or pointer the subtitle says how to release it, over any status; otherwise it says the shared status word when
+  the machine does not simply run (Stopped, not Shut Down; Failed, not Stopped), else the agent, else "Click to type"
+  for a window the person has not come to, with a copy joining as a second clause; the Dock menu is the engine's `dockMenu`: Start, Pause or
+  Resume, Suspend, Shut Down and Take Snapshot…. Point 3: the menus split so none runs past one screen. View adds Always
+  Show Toolbar in Full Screen. Machine is the engine's `machineWindowMenu` in groups: Start, Pause or Resume with ⌘R,
+  which never pauses, and Start with Basic Display (⌥⌘R) as its Option alternate, Suspend, Shut Down (⇧⌘R), Restart and
+  Force Stop…; Take Snapshot… and Show Snapshots; Machine Settings… (⌥⌘,); Show in Library, Show Agent Activity and Show
+  Recordings; Take Control, Resume Agent, End Agent Session and Undo Agent Session…. A new I/O menu holds the person's
+  input and the machine's devices: Capture or Release Keyboard, Capture Pointer (⌃⌘P), Send Keys, Keyboard Shortcuts,
+  Clipboard, Sound, Disc and Network Access, which ADR-0086 put in Machine. Help has OSMates Help (⌘?). Point 4: the
+  toolbar's items come from the engine's `machineWindowToolbar`: Start, Pause or Resume, Shut Down and Take Snapshot,
+  then Keys, Clipboard for Windows and Sound; Force Stop, Restart and Capture Keyboard are in the palette. Point 12:
+  full screen keeps the toolbar, with the title and subtitle, while View > Always Show Toolbar in Full Screen is on, the
+  worker's defaults key `AlwaysShowsToolbarInFullScreen`, on by default; turned off, the toolbar goes for the session as
+  before; `autoHideToolbar` is never used, and a capture or a release still never resizes the guest. Point 14: the sheet
+  is `TakeSnapshotForm` (Name, Include Memory) with Take Snapshot and Cancel, following the machine's state while it
+  shows; a stopped library machine's window takes a snapshot of its disks only, and a paused one without memory says its
+  disks are saved as after a power cut. Point 18: the capture notice and the paused overlay are gone, and only the
+  agent's pointer is a child window. Paused, stopped, failed and suspended are one state page in the display's place,
+  window content: a paused page says why, with Resume where the person can lift the pause, and Return resumes;
+  Virtualization.framework's screenshots and the library's thumbnails of a paused machine show the page, not the guest.
+  Point 19: while the keyboard is held the subtitle says "Press ⌃⌥ to release the keyboard", or with the pointer "Keep
+  the mouse still and press ⌃⌥ to release the pointer and keyboard"; while VoiceOver runs, which keeps that chord, it
+  and the display's help name I/O > Release Keyboard; VoiceOver hears it as an announcement at the first capture and
+  after the person's release, and the Capture Keyboard item's help says what stays with the Mac. A detached allowlist
+  run's subtitle says "Network Off Until Restart". Evidence: `MachineWindowSubtitleTests`
+  (`theStatusComesBeforeTheAgentAndTheAgentBeforeClickToType`, `saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus`,
+  `namesTheMenuWhileVoiceOverRuns`, `aCopyJoinsAsASecondClause`, `theNetworkShowsOnlyWithTheModelsNotice`),
+  `CaptureStateTests.announcesAtTheFirstCaptureAndAfterAPersonsRelease`, `FullScreenToolbarPreferenceTests`,
+  `MachineStatePageTests` (`thePersonsPauseHasResume`, `aFullDiskSaysWhyWithoutResume`),
+  `MachineWindowChromeViewsTests.theToolbarTakesTheEnginesActions`, `MachineWindowMenusTests`
+  (`theMachineMenuIsTheEnginesInItsGroups`, `theMachineMenuKeepsItsKeys`, `theDockMenuSaysWhatTheToolbarSays`),
+  `SnapshotSheetModelTests` (`readsTheEnginesMemory`, `followsTheMachine`),
+  `MachineActionsParityTests.theWindowTakesEverySnapshotTheEngineAllows`,
+  `MachineSettingsNetworkWordsTests.aNetworkOffUntilRestartReadsAlikeEverywhere`, `MachineWindowScreenshots`,
+  `MachineWindowMenusScreenshots`; the UI tests `VirtualizationWindowUITests`
+  (`testAPausedMachinesScreenshotShowsItsPage`, `testReturnResumesFromThePage`,
+  `testTheSubtitleSaysHowToReleaseWhileCaptured`),
+  `EngineWindowUITests.testViewMenuTurnsAlwaysShowToolbarInFullScreenOver` and `VirtualizationMenuUITests`
+  (`testCommandRResumesAndNeverPauses`, `testTheIOMenuHoldsTheWindowsInput`, `testShowInLibrarySelectsTheMachine`).
 - Date: 2026-10-12
 - Evidence: `KeyRouterTests`, `CaptureStateTests`, `FullScreenPresentationTests`, `MachineCommandsTests`,
   `StopPolicyTests`, `DisplayLayoutTests`, `DisplayWindowSizingTests`, `MachineWindowModelTests`, `PersonInputTests`,

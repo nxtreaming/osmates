@@ -162,11 +162,11 @@ OSMates listens on `127.0.0.1:7330` and not yet on IPv6's `::1`, which a machine
 
 Workaround: give the client `http://127.0.0.1:7330/mcp` ([Remote](remote.md)).
 
-## A paired Mac isn't listed in Connect to Mac…
+## A paired Mac isn't listed in Connect to a Mac…
 
-Connect to Mac… lists the Macs that announce OSMates on your local network, which needs macOS to let OSMates use the local network on both Macs, This Network on the other Mac, and both on the same network. A VPN doesn't carry these announcements.
+Connect to a Mac…, in Settings > Remote, lists the Macs that announce OSMates on your local network, which needs macOS to let OSMates use the local network on both Macs, This Network on the other Mac, and both on the same network. A VPN doesn't carry these announcements.
 
-Workaround: type the other Mac's name or address, such as the one your VPN gives it, in Connect to Mac… or `osmates remote pair --to`. If macOS asked and you didn't allow it, turn OSMates on in System Settings > Privacy & Security > Local Network.
+Workaround: type the other Mac's name or address, such as the one your VPN gives it, in Connect to a Mac… or `osmates remote pair --to`. If macOS asked and you didn't allow it, turn OSMates on in System Settings > Privacy & Security > Local Network.
 
 ## A paired Mac can't reach a host that sleeps or isn't logged in
 

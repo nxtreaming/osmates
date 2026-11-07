@@ -27,6 +27,12 @@
   switched just before can keep the earlier setting: with backups off until the next start, with them on until the
   next switch. `putsBundlesBackInBackups` and `keepsTheTrashOutOfBackups` read a folder switched back at each change
   of its attributes until it shows the last setting.
+  The library's figures are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 5 and 6): the detail's sizes are Overview > Storage (Disk, and Total on This Mac with
+  a help tag on shared blocks) and the Info inspector's Disk; the Snapshots window's are the Snapshots view's Size
+  column and inspector, which says what deleting the snapshot frees. Evidence: `OverviewWordsTests`,
+  `SnapshotWordsTests.deleteSaysWhatItFreesWhenKnown`.
 - Date: 2026-10-30
 - Evidence: `BundleSpaceTests` (`countsAllocatedAsDuDoes`, `countsLogicalAsTheSumOfSizes`, `givesEachSnapshotItsPart`,
   `skipsAnEntryThatWentAway`, `aSnapshotThatWentMidWalkLeavesTheRestCounted`, `anUnreadableFolderLeavesNoFigure`,

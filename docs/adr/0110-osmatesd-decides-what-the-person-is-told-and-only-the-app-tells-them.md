@@ -21,6 +21,20 @@
     machine whose worker stays over its memory budget, an agent's too, notifies as `memory-<id>` in its machine's
     thread, "<name> Uses Too Much Memory", without a sound or a button, always shows, and is withdrawn when the machine
     comes back within its budget, leaves running or paused, or is deleted.
+  - Points 1, 6 and 11 are amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 17). Point 6: titles are in sentence case, as the app's own notifications are:
+    "<name> is ready", "Creating <name> stopped", "<name> isn’t responding", "<volume> is almost full", "<name> paused
+    for disk space" or "<n> machines paused for disk space", and ADR-0123's and ADR-0149's "<name> didn’t start at
+    login" and "<name> uses too much memory". Point 1: a post the notification center refuses is logged with its
+    identifier and tried once more (`NotificationPosting` and `NotificationRequests`), and a question's post still
+    waiting when the question goes is cancelled. Point 11: a notice's actions find their machine or creation by its ID,
+    whatever name it has since. Evidence: `NoticeTests.titlesInTitleCaseWithoutEndingPunctuation`, which checks the
+    sentence-case titles under its old name, `NotificationPostingTests` (`postsOnceWhenTheCenterTakesIt`,
+    `asksOnceMoreAfterARefusal`, `reportsBothRefusalsAndStops`, `aWithdrawalBeforeItIsReadyPostsNothing`,
+    `aWithdrawalDuringTheWaitForTheSecondTryAsksNoMore`), `LibraryModelTests`
+    (`aNoticesActionTargetsItsMachineWhateverItsName`, `aNoticesResumeTargetsItsCreationWhateverTookItsName`),
+    `NotificationsUITests.testANoticesStartFindsItsMachineByID`.
 - Date: 2026-10-29
 - Evidence: `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`,
   `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`,

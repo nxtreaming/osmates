@@ -124,6 +124,31 @@
   Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17 part 4): the Snapshots window is gone; a machine's snapshots are its
   Snapshots view in the library, which `osmates://machine/<id>/snapshots` selects, and `osmates://machine/<id>` selects
   the machine. Machine Settings stays a window per machine, titled after it.
+  Points 4, 6, 8 and 9 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 6, 8, 9 and 15). Point 4: the library's Snapshots view, a `ListingTable` of Name,
+  Created, Contents, Origin, Size and Keep with an inspector for the screen, the files and the caveat, takes the
+  window's place: Take Snapshot… and Revert… in its toolbar, Revert…, Rename…, Keep or Don't Keep, Quick Look and
+  Delete… in a row's context menu, Return and a double-click open Rename… in a sheet, Space is Quick Look and the Delete
+  key Delete…; the banner is gone, Undo Agent Session… being in the Machine menu and Overview. The machine window's Take
+  Snapshot… now takes the disks of a stopped library machine too, its sheet reading the engine's memory rule. Point 6: a
+  share's Read Only changes through `shareReadOnly` ([ADR-0043](0043-shared-folders.md)), and the policy through
+  `snapshotPolicy(SnapshotPolicyEdit)`, which sets only the fields it names, so each control of the Snapshots pane sends
+  its own and lowering Keep, after its question, sends only Keep. Point 8: the window is titled "ubuntu Settings"; the
+  panes' changes run one at a time in the person's order, an answer showing only when no later change waits, and the
+  window reads the machine again once they are all answered; while osmatesd does not answer, the panes keep their last
+  values, disabled, with a notice. Hardware offers Shut Down while the machine runs. Display's Custom… and Hardware's
+  processor name are cut from the app ([ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md),
+  [ADR-0044](0044-display-follows-the-window.md)). Point 9: `osmates snapshot auto` sends only the flags it is given.
+  Evidence: `MachineSettingsModelTests` (`twoFieldsAnsweredInReverseOrderKeepTheNewerValue`,
+  `readsTheMachineOnceTheChangesAreAnswered`, `aChangeFromElsewhereShowsOnceTheWindowsChangesAreAnswered`,
+  `keepsTheLastSettingsWhileOsmatesdIsAway`, `offersShutDownWhereTheHardwareWaits`, `eachPolicyControlSendsItsOwnField`,
+  `theKeepQuestionSendsOnlyTheKeep`), `SnapshotPolicyEditTests`,
+  `VirtualMachineSupervisorTests.aPolicyChangeSetsOnlyItsFields`, `SnapshotsModelTests`, `SnapshotSheetModelTests`; the
+  UI tests `MachineSettingsUITests` (`testTitleNamesTheMachine`, `testHardwareWaitsForShutDownWhileRunning`,
+  `testLoweringKeepWritesOnlyKeep`, `testWhileRunningWritesOnlyTheSchedule`) and `SnapshotBrowserUITests`
+  (`testShowsEachSnapshotInTheTableColumns`, `testReturnRenamesInASheetThatRefusesANameInUse`,
+  `testTheDeleteKeyDeletesTheSnapshotWhileCommandDeleteIsOff`, `testSpaceShowsQuickLookAndItsCopyGoesWhenItCloses`).
 - Date: 2026-10-26
 - Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
   `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,

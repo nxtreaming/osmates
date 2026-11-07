@@ -12,6 +12,16 @@
   Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): type 4's
   maker, name, ID and speeds are the machine's processor; its cache handles, type 7 and the PPTT keep following the
   Mac's vCPU configuration.
+  Point 8 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 5): the library's Overview has a Usage section while the machine runs, Guest CPU and
+  Mac CPU every 5 seconds while the window is active, beside the memory OSMates takes for it
+  ([ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md)). The app
+  shows no Power: the watts stay in `vm info` and `vm_info`'s line and in `MachineInfo.activity.watts`, which
+  `vm info --json` and `vm_info`'s structured content carry. `LibraryUITests.testShowsTheActivityOfARunningEngineMachine`
+  is now `MachineOverviewUITests.testShowsTheUsageOfARunningEngineMachine`, which finds Guest CPU and Mac CPU and no
+  Power. Evidence: `LibraryModelTests.followsTheSelectedMachinesActivityWhileActive`,
+  `VirtualMachineToolboxTests.describesActivity` and that UI test.
 - Date: 2026-10-24
 - Evidence: `ACPITablesTests` (`describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`,
   `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`,

@@ -19,6 +19,16 @@
   - points 8, 9 and 11 of [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md), in place:
     `release.sh` has no downloads of its own and hands the cask its `OSMATES_DOWNLOADS`, and a release of the default
     channel has its feed at `<downloads>appcast.xml`, which the cask's livecheck reads.
+  - Points 8 and 9 are amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 parts 12 and 16), and point 9's words by the beta's channels (#213, 2026-11-08), as main
+    has them: on a beta build Settings > Updates shows no Include beta versions, only a Beta Updates section whose
+    footer says "This beta gets the betas that come after it."; the welcome's Updates section has the same part.
+    `BetaConnectionView` lives in `OSMatesInterface/Settings` with its words as form rows: "Connected as <name>" with
+    Disconnect…, which asks "Disconnect beta updates?" ("This Mac gets no beta update until you connect it again."), and
+    `rules` reads "Accept the Discord server's rules to get beta updates.". Evidence:
+    `SettingsWordsTests.theBetaConnectionSaysWhatToDo`, `AppSettingsScreenshots.updates`,
+    `UpdatesUITests.testDisconnectAsksFirst`.
 - Date: 2026-11-05
 - Evidence: `BetaTests` (RFC 7636's appendix B challenge, the callback's parse, the token's and name's checks, no
   description shows a secret), `BetaAccountTests` (the link with a fake browser and a fake osmates.com: the verifier of

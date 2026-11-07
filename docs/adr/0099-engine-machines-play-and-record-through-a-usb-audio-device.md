@@ -26,6 +26,12 @@
   macOS machines on Virtualization.framework take `mute` and `microphone` from their next start, without
   measures of the guest's sound; there the guest records silence under a lease because a run launched with a lease has
   no source and a run that records the Mac takes no lease.
+  The window's menu is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 15): Sound is in the I/O menu, I/O > Sound, built by the same `MachineMenus.fillSound`
+  as the toolbar's Sound item: Mute and Microphone, checked as the machine has them, then under Status what the Mac does
+  with each. Evidence: `MachineWindowMenusTests` (`soundChecksItsSwitchesAndSaysWhatTheMacDoes`,
+  `soundThatDoesNotChangeOnlyShows`), `EngineMenuUITests.testSoundMenuMutesTheMachine`.
 - Date: 2026-10-28
 - Evidence: `USBAudioDeviceTests`, `IsochronousScheduleTests`, `IsochronousSchedulerTests` (the thread's name and
   QoS, its start, its early wake for an earlier target only, its 50 ms rechecks while the guest's counter stands

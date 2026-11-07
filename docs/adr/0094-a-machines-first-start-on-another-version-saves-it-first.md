@@ -21,6 +21,11 @@
   [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)
   (2026-11-05): the earlier version's link is under `OSMATES_DOWNLOADS`, which a tester opens signed in at osmates.com
   while the beta is private.
+  Point 7 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 6): the Snapshots window is the library's Snapshots view, whose Origin column says
+  Update and whose inspector says "Saved before OSMates 0.3.0 first started it". Evidence:
+  `SnapshotWordsTests.eachOriginHasAColumnWordAndASentence`.
 - Date: 2026-10-28
 - Evidence: `SnapshotOriginTests`, `SnapshotPolicyTests`, `MachineConfigurationTests` (`buildBefore`),
   `AppBuildTests` (`isIdentical`), `MachineLibraryTests` (the build a creation, a clone, a start and a revert record),

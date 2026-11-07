@@ -33,6 +33,14 @@
   lands during its key-down, which may have reached the guest, and the call reports the key-down's error. Evidence:
   `VirtualMachineToolboxTests` (`aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo`,
   `aHoldWhoseKeyDownFailsStillSendsItsRelease`).
+  Points 1 and 8 and decision 2's amendment above are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 15): the window's Keyboard Shortcuts submenu, with Mac Style, PC Style and Allow
+  System Shortcuts…, and Capture Pointer (⌃⌘P) move from Machine to the new I/O menu, which holds the person's input;
+  the Keys toolbar menu still ends with the styles. Capture Keyboard's help tag and the announcement at a capture say
+  which system shortcuts stay with the Mac, the capture notice being gone (ADR-0048 point 19). Evidence:
+  `KeyboardShortcutsUITests.testSwitchingInIOKeyboardShortcutsTakesEffectAtTheNextPress`,
+  `MachineWindowSubtitleTests.theAnnouncementAndTheHelpTagSayWhatStaysWithTheMac`.
 - Date: 2026-10-14
 - Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
   `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,

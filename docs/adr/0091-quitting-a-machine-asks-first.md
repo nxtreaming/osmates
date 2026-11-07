@@ -16,6 +16,13 @@
     or follows the setting, and macOS's quit suspends a machine that can, or shuts it down under Shut Down.
   - Takes point 13 of [ADR-0079](0079-snapshots-and-machine-settings.md) into the refusal: a Linux machine whose saved
     memory would not load, or whose agent has not said yet, cannot suspend, and its question offers only Shut Down.
+  - Points 8 and 10 are amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 15): "Do not ask again" stores the choice only once the quit it chose ended the
+    machine; a suspend or a shutdown that fails leaves the machine running and the setting as it was, so the next quit
+    asks again. Point 3's pane is Settings > General > Machines, unchanged by part 12. Evidence:
+    `MachineWindowModelTests` (`aQuitKeepsItsChoiceOnlyOnceTheMachineEnded`, `theWorkerWaitsForTheQuitToKeepItsChoice`),
+    `EngineQuitUITests.testOnlyASuspendThatEndsKeepsTheChoice`.
 - Date: 2026-10-27
 - Evidence: `QuitPolicyTests`, `QuitPreferenceTests`, `QuitEventTests`, `VirtualMachineRunnerSuspendTests`
   (`aChosenSuspendThatFailsRunsOn`, `aChosenSuspendWhileUnableThrowsTheRefusal`, `aChosenSuspendJoinsOneUnderWay`,

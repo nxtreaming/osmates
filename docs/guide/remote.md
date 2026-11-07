@@ -11,7 +11,7 @@ Remote serves OSMates' MCP tools over HTTP on this Mac, and lets your Macs reach
 
 ## Turn it on
 
-In the app, choose OSMates > Settings, then Remote. Under On This Mac, turn on Serve MCP over HTTP on this Mac. From Terminal:
+In the app, choose OSMates > Settings…, then Remote. Under This Mac, turn on Serve MCP over HTTP on this Mac. The URL is there, with Copy. From Terminal:
 
 ```sh
 osmates remote set local on
@@ -22,7 +22,7 @@ osmates remote status
 
 ## Make a token
 
-In Settings > Remote, click New Token…, name it after the client it's for, and pick the tools it gets: Read Only, Operator or Full, as [profiles](agents.md#pick-a-profile) do. From Terminal:
+In Settings > Remote, under Tokens, click New Token…, name it after the client it's for, pick the tools it gets, Read Only, Operator or Full, as [profiles](agents.md#pick-a-profile) do, and when it expires, then Make Token. Copy Token and Copy Header copy it. From Terminal:
 
 ```sh
 osmates remote token create my-script --profile operator
@@ -69,7 +69,7 @@ An SDK's Streamable HTTP client takes the same URL and header. OSMates speaks MC
 
 ## What a client gets
 
-A client over HTTP gets the tools `osmates mcp` serves, with the token's profile. It's an agent like any other: OSMates asks you on your Mac before it uses a machine, it holds a machine while it drives, and Window > Agents and the activity show it by the token's name, with the name the client reports beside it.
+A client over HTTP gets the tools `osmates mcp` serves, with the token's profile. It's an agent like any other: OSMates asks you on your Mac before it uses a machine, it holds a machine while it drives, and Permissions and Activity in the library show it by the token's name, with the name the client reports beside it.
 
 - All of one token's requests that use MCP 2026-07-28 share one session, however the client connects, so two chats with the same token share the machine they drive and Undo Agent Session. Give each client its own token.
 - A client of an earlier MCP version gets a session for each `initialize`.
@@ -88,10 +88,12 @@ While a client sends requests, your Mac on power doesn't go to sleep on its own;
 
 Pairing lets two of your Macs reach each other. The Mac with the machines is the host; the other one connects to it.
 
-1. On the host, choose OSMates > Settings, then Remote. Under This Network, turn on Let your other Macs connect, then click Pair a Mac…. The host waits 5 minutes for a Mac.
-2. On the other Mac, choose File > Connect to Mac…. Pick the host from the list, or type its name or address: a name such as `studio.local`, an address on your network, or one your VPN gives it, such as `100.64.0.2` or `[fd7a:115c:a1e0::2]`. Click Connect.
-3. The other Mac shows six digits. Type them on the host, in the sheet Pair a Mac… opened. A wrong code gives you 5 tries.
-4. The host says it paired with the other Mac by its name. On the other Mac, click It Did if it said so.
+1. On the host, choose OSMates > Settings…, then Remote. Under This Network, turn on Let your other Macs connect, then under Paired Macs click Pair a Mac…. The host waits 5 minutes for a Mac.
+2. On the other Mac, open Settings > Remote too, and under Paired Macs click Connect to a Mac…. Pick the host from the Macs nearby, or type its name or address: a name such as `studio.local`, an address on your network, or one your VPN gives it, such as `100.64.0.2` or `[fd7a:115c:a1e0::2]`. Click Connect.
+3. The other Mac shows six digits. Type them on the host, in the sheet Pair a Mac… opened, and click Pair. A wrong code gives you 5 tries.
+4. The host says it paired with the other Mac by its name. On the other Mac, click It Did if it said so, or It Didn't.
+
+Closing either sheet ends the pairing, and the sheet ignores an answer that comes after it closed. Closing can't take back a code the host already took: if you clicked Pair before you closed the sheet, the host may keep the other Mac. Check Paired Macs on both Macs, and [unpair](#unpair-a-mac) a Mac you didn't mean to keep.
 
 Each Mac now keeps the other's key: they connect again without a code, and a Mac with another key can't take their place. Both Macs show the first digits of each key, in Settings > Remote and beside the code, if you want to compare them.
 
@@ -110,13 +112,13 @@ osmates remote pair --to studio.local
 
 which shows the code to type on the host, then asks you to confirm that the host said it paired. `osmates remote devices` lists the Macs that may connect to this one and those this one reaches, with their keys.
 
-The first time a Mac looks for others or connects to one on your network, macOS asks whether OSMates may find and connect to devices on your local network. Allow it on both Macs. Without it, Connect to Mac… lists nothing, and only an address your VPN routes still connects.
+The first time a Mac looks for others or connects to one on your network, macOS asks whether OSMates may find and connect to devices on your local network. Allow it on both Macs. Without it, Connect to a Mac… lists nothing, and only an address your VPN routes still connects.
 
 ## Use a paired Mac
 
-On the other Mac, the library's sidebar lists Remote Macs: each host, whether it can be reached now, and its machines with their state and the agent that drives one. They're read only here; open and drive them on the host.
+On the other Mac, the library's sidebar lists Remote Macs: each host, with how many machines it has, or that it can't be reached now. Select one to see its machines with their state and the agent that drives one; when it can't be reached, it says so and shows what it last sent. They're read only here; open and drive them on the host.
 
-When an agent on the host asks you something, the question comes to every paired Mac that has OSMates open, as the same sheet titled with the host's name, and as a notification. Click the notification to bring up its sheet, even with the library closed, or choose Don't Allow there. Answer it on whichever Mac you're at; the host records the answer by that Mac. This is how a host without a screen gets its answers. A question the host no longer has, as after a long time apart or the host's restart, leaves the sheet once the two Macs connect again.
+When an agent on the host asks you something, the question comes to every paired Mac that has OSMates open, in its Agent Question window, which says it's on the host, and as a notification. The library's Permissions lists it under Waiting for You after that Mac's own questions, and the [menu bar](app.md#use-the-menu-bar) counts it. Click the notification to open the window at the question, even with the library closed, or choose Don't Allow there. Answer it on whichever Mac you're at; the host records the answer by that Mac. This is how a host without a screen gets its answers. A question the host no longer has, as after a long time apart or the host's restart, goes once the two Macs connect again.
 
 ## Drive another Mac's machines from an agent
 
@@ -126,7 +128,7 @@ An agent on one Mac drives a paired Mac's machines with `osmates mcp --mac`, as 
 osmates mcp install claude-code --mac studio
 ```
 
-registers `osmates mcp --mac studio` beside the local server, under the name `osmates-studio`. Each time the agent starts it, the command is an agent session on the host: the host asks you before the agent uses a machine, holds the machine while it drives, and lists the session in Window > Agents and its activity as the agent's name on this Mac. `--profile` picks the tools as it does for `osmates mcp`, and the host's profile for that agent bounds it. [AI agents](agents.md#drive-another-macs-machines) has more.
+registers `osmates mcp --mac studio` beside the local server, under the name `osmates-studio`. Each time the agent starts it, the command is an agent session on the host: the host asks you before the agent uses a machine, holds the machine while it drives, and lists the session in its library's Activity as the agent's name on this Mac. `--profile` picks the tools as it does for `osmates mcp`, and the host's profile for that agent bounds it. [AI agents](agents.md#drive-another-macs-machines) has more.
 
 If the connection drops, the session waits 2 minutes on the host and the command takes it back, with the machine it held. When the agent quits, its session ends.
 

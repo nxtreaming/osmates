@@ -67,6 +67,11 @@
   Points 2 and 3 are amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: the actor `device` names a paired Mac by its id, name and
   fingerprint; a pairing, an unpairing and each paired Mac's connection are recorded so, never with a code or a
   nonce; and a device session's `session` record names the Mac.
+  The app's view is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 4 and 11): the trail shows in the library's Activity, not an Agents window
+  ([ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) point
+  7), and Verify Trail… is cut from the app; `osmates audit verify` keeps it.
 - Date: 2026-10-28
 - Evidence: `AuditLineTests`, `AuditChainTests` (`namesTheLargestSeqWithoutOverflow`), `AuditDetailTests`,
   `AuditRetentionTests`, `AuditToolCallTests`, `AuditActorTests`,

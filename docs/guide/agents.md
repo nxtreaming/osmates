@@ -4,7 +4,7 @@ Let your agent drive. It runs programs, moves files and reads the screen through
 
 ## Register OSMates with your agent
 
-The quickest way is in the app: choose Window > Agents, then Apps. Clients on your Mac come first. Connect… shows exactly what changes in the client's settings before it changes it, with the tools you pick, and Change… and Disconnect… do the same. Claude Code is connected through its `claude` command, which OSMates looks for on your PATH, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. If it isn't there, or you moved a client's settings with a variable such as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the sheet gives you the command to run in Terminal, with Copy.
+The quickest way is in the app: choose OSMates > Settings…, then Agents. The clients OSMates finds on your Mac are under On This Mac, the rest under Not Found; one whose settings OSMates can't read is under Settings Can't Be Read, with why. Connect… shows exactly what changes in each of the client's settings files, as the lines it Adds and Removes, with the tools you pick, before it changes anything, and Change… and Disconnect… do the same. Return connects, but never saves a change or disconnects. A client connected in only some of its files says so, file by file. Claude Code is connected through its `claude` command, which OSMates looks for on your PATH, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. If it isn't there, or you moved a client's settings with a variable such as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the sheet gives you the command to run in Terminal, with Copy.
 
 From Terminal:
 
@@ -50,7 +50,7 @@ osmates mcp install claude-code --mac studio
 osmates mcp install codex --mac studio --profile operator
 ```
 
-Each registers a server named `osmates-studio` beside `osmates`, so the agent has both. Each run of the command is an agent session on the other Mac, as a run of `osmates mcp` is one here: the other Mac asks you before the agent uses one of its machines, its grants and its profiles apply, and its Window > Agents shows the session as the agent's name on this Mac. Its questions come to this Mac too, while OSMates is open here.
+Each registers a server named `osmates-studio` beside `osmates`, so the agent has both. Each run of the command is an agent session on the other Mac, as a run of `osmates mcp` is one here: the other Mac asks you before the agent uses one of its machines, its grants and its profiles apply, and its Activity shows the session as the agent's name on this Mac. Its questions come to this Mac too, while OSMates is open here.
 
 Two Macs whose names differ only in case, spaces, punctuation or letters outside a to z would share a server name. OSMates doesn't let the second take the first's server: register it by its id from `osmates remote devices`, as in `--mac mac-3fa29c01b2d4`, and it gets a server name of its own.
 
@@ -68,7 +68,7 @@ Over another Mac, as over HTTP, OSMates doesn't open that Mac's files for the ag
 
 `full` is the default. `osmatesd` refuses what the profile leaves out, whatever you allowed. The [MCP tools](https://osmates.com/docs/mcp) reference lists the profiles of each tool.
 
-You can also give an agent's program a profile of its own, in Window > Agents > Permissions, where the inspector has a Profile menu, or from Terminal:
+You can also give an agent's program a profile of its own, its Access Limit, from Terminal. The inspector of the library's Permissions shows it, read only, and each of the agent's permissions says "Limited by" it while it's below Full:
 
 ```sh
 osmates agents profile ~/.local/bin/claude operator
@@ -78,7 +78,9 @@ It holds every session of that program from its next call: `osmates agent` comma
 
 ## Allow an agent
 
-An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on your Mac. The sheet names the agent's program by its signature. Hermes Agent shows as the Python it runs on.
+An agent can do nothing with a machine until you allow it. The first time it needs something, OSMates asks you on your Mac, in an Agent Question window of its own. The window names the agent's program by its signature; Hermes Agent shows as the Python it runs on. Allow answers; Don't Allow, or Escape, refuses. Return does neither.
+
+While OSMates is the app you're using, the window opens by itself. Otherwise the Dock icon bounces once and a notification posts; click it to open the window, or choose Don't Allow there. Closing the window leaves the question waiting: Permissions in the library, its count in the sidebar and the [menu bar](app.md#use-the-menu-bar) still have it. The library stays usable meanwhile, so you can look at what the agent did and may do first.
 
 These ask each time:
 
@@ -88,7 +90,14 @@ These ask each time:
 - a new forward of one of your Mac's ports;
 - deleting a machine the agent didn't make.
 
-You can also allow an agent ahead, change what it may do, or take it back. In the app, Window > Agents > Permissions lists each agent's program by its signature, the questions waiting for you, and what each agent may do on each machine. Allow an Agent… picks a program you've seen or one on disk, a machine and what it may do; if the agent may already do something there, it starts from that. Edit… changes one agent's permissions on one machine in one go, and unticking everything revokes them. A machine's own Settings window has the same in its Agents pane. From Terminal:
+You can also allow an agent ahead, change what it may do, or take it back. In the app, select Permissions in the library. Waiting for You lists the questions waiting, with Answer…, which opens the Agent Question window. Then each agent's program, by its signature, has a row for each machine it may use: what it may do there and until when, "Partly until" when some of it ends sooner. Permissions reads again by itself, so a change from the command line shows; when it can't, it says Permissions May Be Out of Date, with Try Again.
+
+- Allow an Agent… picks a program you've seen, a machine and what it may do; if the agent may already do something there, it starts from that. To allow a program that hasn't asked yet, run `osmates agents allow` with its path.
+- Edit… changes one agent's permissions on one machine, and unticking everything revokes them. Save sends only what you changed, so what the agent got elsewhere meanwhile stays; when a change made elsewhere touches the same permissions, the sheet shows them as they are now, with your changes on them, to save again. While some of what it may do ends sooner than the rest, each shows its own end, and the duration you pick is for what you tick now; changing the folders whose copies don't ask gives copies again, from when you save.
+- Revoke takes back one row. Control-click any row of an agent, or use the toolbar's Agent menu, for Allow on Another Machine… and Revoke Everything for that agent.
+- The Machine menu in the toolbar shows one machine's permissions and questions, and the search finds agents by name or developer, and machines by name.
+
+A machine's Settings window has Allow an Agent… for that machine in its Agents pane, and Show Permissions for This Machine. From Terminal:
 
 ```sh
 osmates agents list
@@ -97,13 +106,13 @@ osmates agents allow ~/.local/bin/claude --vm dev --scope observe --for always -
 osmates agents revoke claude-code --vm dev
 ```
 
-`allow` adds to what the agent may do there; with `--replace` it takes the place of everything the agent had on that machine, as Save in the app does.
+`allow` adds to what the agent may do there; with `--replace` it takes the place of everything the agent had on that machine. Revoking copies, the `host_transfer` scope, also takes back the folders whose copies didn't ask.
 
 A program signed by a developer team or by Apple can be allowed for good. Other programs get 24 hours at most, and one OSMates can't identify gets only its session.
 
-An agent that creates or clones a machine may use it without asking: everything but copies with your Mac and forwards on a machine it created, while it may still create machines, and on a clone what it may do on the original. Permissions and `osmates agents list` show it; you can't edit it, but taking back the agent's right to create machines, or its access to the original, ends it.
+An agent that creates or clones a machine may use it without asking: everything but copies with your Mac and forwards on a machine it created, while it may still create machines, and on a clone what it may do on the original. Permissions and `osmates agents list` show it; you can't edit it, but taking back the agent's right to create machines, or its access to the original, ends it. In Permissions, the row's Show Permissions of the original, or Show New Machines Permissions, takes you to the row it comes from.
 
-An agent that runs inside a machine can snapshot, revert and restart that machine once you turn on Programs in This Machine: see [From inside the machine](snapshots.md#from-inside-the-machine).
+An agent that runs inside a machine can snapshot, revert and restart that machine once you turn on Programs in This Machine May Ask for Snapshots, Reverts and Restarts: see [From inside the machine](snapshots.md#from-inside-the-machine).
 
 ## Let an agent use the command line
 
@@ -154,7 +163,12 @@ Click or scroll on the display, type while it has the keyboard, or choose Take C
 
 No agent drives a macOS machine while its run, or the run it resumes, records your Mac's microphone: turn the microphone off and restart the machine, or start a suspended one from its disk with `osmates vm stop <name> --discard` and then `osmates vm start <name>` ([macOS machines](macos.md#hear-and-record-sound)).
 
-Resume Agent gives the machine back. The library shows which agent uses each machine, with the same commands:
+Resume Agent gives the machine back. The library's Overview shows which agent uses the machine, since when and whether it's recorded, with Take Control or Resume Agent, End Agent Session, Undo Agent Session… and Show Agent Activity. The Machine menu, in the library and in the machine's window, has them all too. Elsewhere:
+
+- The library's toolbar has Take Control or Resume Agent.
+- A machine's Control-click menu in the sidebar and its submenu in the [menu bar](app.md#use-the-menu-bar) have Take Control or Resume Agent, and End Agent Session.
+
+From Terminal:
 
 ```sh
 osmates vm control dev --pause
@@ -162,7 +176,7 @@ osmates vm control dev --resume
 osmates vm undo-session dev
 ```
 
-Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. A running machine is turned off without shutting down and starts again, so writes to shared folders it hadn't finished are lost. Otherwise shared folders, copies on your Mac and what the guest sent over its network stay as they are.
+Undo Agent Session takes the machine's disks back to the snapshot its session began with. It asks first. A running machine is turned off without shutting down and starts again, so writes to shared folders it hadn't finished are lost. Otherwise shared folders, copies on your Mac and what the guest sent over its network stay as they are. If another session's snapshot became the latest after you were asked, or after `osmates vm undo-session` read it, nothing changes: the app asks again about that one, and the command says so; run it again.
 
 ## See what agents did
 
@@ -170,7 +184,15 @@ OSMates records each agent's calls in an audit trail on your Mac: the agent's na
 
 The trail keeps no passwords, typed or pasted text, clipboard contents or command arguments. A command shows as its program and how many arguments it had. A file copy shows its size and SHA-256.
 
-In the app, Window > Agents > Activity shows the trail newest first, and adds new records as they come while you can see some of the window, with another app in front too. It stops while the window is hidden or minimized and catches up when it shows again. Pick a range, a machine (deleted ones too), who did it, or Problems Only, and search the rows. Click a column's title to sort by it, and Control-click the titles to hide a column. Control-click a row to copy its records or to show only its session or its machine; Command-C copies the selected row's records too. Other Machine… lists the machines the trail knows, the most recently made first. The inspector shows a record's details and the session's recording, if there is one. Verify Trail… checks the trail. A machine's Show Agent Activity, in the library's Machine menu and in its window's, opens it for that machine.
+In the app, select Activity in the library. It shows the trail newest first, and adds new records as they come while you can see some of the window, with another app in front too. It stops while the window is hidden or minimized and catches up when it shows again. Each row says when, on which machine, who did it, what in words, and how it ended; today's rows show only the time.
+
+- The toolbar picks a Range, a Machine, From whom, and Problems Only, and the search field filters the rows. Machine lists every machine the trail knows: the library's, then Temporary, Not in Library and Deleted ones.
+- Click a column's title to sort by it, and Control-click the titles to hide a column.
+- Control-click a row to copy its records, or to show only its session or its machine. Command-C copies the selected row's records too. While you look at one session, All Sessions in the toolbar shows every session again and keeps your other filters.
+- The inspector shows a record's details, with Show This Session, Show in Recording, which opens the session's recording at that step, and Copy Records.
+- A machine's Show Agent Activity, in the library's Machine menu, its Overview and its window's Machine menu, opens Activity for that machine, keeping the range you picked.
+
+The app doesn't check the trail: `osmates audit verify` does.
 
 ```sh
 osmates audit show dev
@@ -188,7 +210,7 @@ osmates audit verify
 
 ## Record what agents do
 
-The audit trail says what an agent asked for. A recording shows what it saw and what its programs printed. Turn it on for a machine in its Settings window, Agents pane, or from the command line:
+The audit trail says what an agent asked for. A recording shows what it saw and what its programs printed. Turn it on for a machine with Record Agent Sessions in its Settings window's Agents pane, or from the command line:
 
 ```sh
 osmates vm set dev --record on
@@ -213,7 +235,7 @@ It keeps what the machine showed, typed text on screen included, but not what th
 - Recordings live in `~/Library/Application Support/OSMates/Recordings`, outside Time Machine, readable only by your account. Agents can't read them through OSMates; programs that run as you, an agent's shell included, can.
 - A recording is kept 14 days. Each keeps at most 1 GiB of screens and trees, 512 MiB of program output and 1 GiB of video, and all of them at most 10 GiB, the oldest going first. While your disk has less than 6 GiB free, OSMates writes no screens, trees, output or video.
 - Recording never stops an agent. If something can't be written, the recording says so and the agent goes on.
-- Window > Agents > Recordings lists them newest first. Open one to step through it: each tool call's screen, which Space shows in Quick Look, its program's output as plain text, the tree it read, and the video at that moment. Export… writes the same folder as `osmates recordings export`. To delete one, use Show in Finder.
+- The library's Recordings lists them newest first, with their machine, agent, start, length, steps and size, and a Machine menu and the search to narrow them. Open one, with Return or a double-click, to step through it, and the back button returns to the list: each step's Screen, which Space shows in Quick Look, its Video at that moment, and its program's Output as plain text. The trees an agent read and each call's request aren't shown in the app: Export… writes them with the rest, as `osmates recordings export` does, and `osmates recordings show` lists the steps. To delete a recording, use Show in Finder. With none yet, Open Machine Settings… takes you to the switch.
 - `osmates recordings export` writes an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory, with the screens, trees, casts and videos beside it, and checks each file against the recording and the recording against the audit trail. Other agent tools read that format.
 - A cast holds what the guest printed, which may hide terminal tricks. Play it in asciinema's web player rather than in your terminal.
 

@@ -32,6 +32,15 @@
   Points 1 and 3, and the choice of a caller per XPC session, are amended by
   [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md): an agent's session is one input
   caller across its XPC sessions, counted in flight across them, and that caller ends with the session.
+  Point 8 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 17), and its Evidence in place: a Show Window the person asks for, in the library or
+  the menu bar extra, that osmatesd refuses no longer yields: it is the library's alert, "The window of <name> could not
+  be shown", with the explanation, its machine selected and a search that hid it cleared, and nothing comes forward.
+  Only a start's own show still yields when osmatesd refuses it, and that window waits for a click.
+  `LibraryModelTests.showWindowThatOsmatesdRefusesStillShows` went with the old answer. Evidence: `LibraryModelTests`
+  (`aRefusedShowWindowIsTheLibrarysFailure`, `aStartsWindowThatOsmatesdRefusesStillComesForward`,
+  `aRefusedShowWindowFromTheMenuIsItsFailure`, `aRefusedShowWindowAfterTheClickSelectsItsMachine`).
 - Date: 2026-10-24
 - Evidence: `CallersHeldInputTests`, `VirtualMachineRunnerTests` (`letsGoOfACallersKeysAndButtonsWhenItsSessionEnds`,
   `keepsWhatAnotherCallerOrThePersonHolds`, `letsGoOnceTheCallersInputInFlightIsDone`,
@@ -44,7 +53,8 @@
   (`anUnattendedWindowOpensReleasedAndDropsKeys`, `theActivatingMouseDownLeavesTheWindowUnattended`,
   `aClickIntoTheKeyWindowsDisplayCaptures`, `aDisplayWithTheFocusHasThePersonsAttention`,
   `osmatesdsShowGivesTheDisplayTheFocusOnce`, `aStoppedWindowThePersonNeverCameToStillDropsKeys`),
-  `LibraryModelTests` (`showWindowAsksOsmatesdFirst`, `showWindowThatOsmatesdRefusesStillShows`,
+  `LibraryModelTests` (`showWindowAsksOsmatesdFirst`, `aRefusedShowWindowIsTheLibrarysFailure`,
+  `aStartsWindowThatOsmatesdRefusesStillComesForward`,
   `startShowsTheWindowOnlyWhileActive`), `MachineWindowModelTests` (`startsAStoppedMachineAndReturnsItsNewWorker`,
   `aStartFromAWindowThePersonNeverCameToShowsNoWindow`, `aStartHandsOverWhenTheWindowIsNotShown`),
   `USBHIDDeviceTests.getReportLeavesTheReportsQueued`, `RecordedInputTests`;

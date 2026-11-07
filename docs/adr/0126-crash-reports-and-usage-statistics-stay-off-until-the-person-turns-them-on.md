@@ -15,6 +15,16 @@
     `OSMatesReports`;
   - point 10 of [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the app also reads the
     trail to count a day's starts and failed starts, which leave the Mac only as counts.
+  - Point 12 is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 12): Show Reports… sits beside Last sent in Settings > Privacy and opens a `.fitted`
+    sheet, `ReportsSheet` in `OSMatesInterface/Settings`: a split view of the reports, Waiting and Sent, and the
+    selected one's JSON in a read-only, selectable text view with Find (⌘F), closed with Done or Escape.
+    `Reporter.listing()` throws, so a folder or a report it cannot read says Can't Read Reports with Try Again rather
+    than No Reports. Evidence: `ReportsModelTests.aListingThatFailsSaysSoInsteadOfNone`, `FileReportOutboxTests`
+    (`aReportThatCannotBeReadFailsItsListing`, `theReporterListsAgainOnceTheReportCanBeRead`),
+    `ReportFinderTests.findOpensTheReportsFindBar`, `AppSettingsScreenshots.reports`, `ReportsUITests`
+    (`testAnUnreadableFolderSaysSo`, `testFindSearchesTheReport`).
 - Date: 2026-11-01
 - Evidence: `CrashSummaryTests`, `HangSummaryTests`, `UsageDayTests`, `ReportEnvelopeTests`, the `crash-summary` fuzz
   target, `ReporterTests`, `FileReportOutboxTests`, `URLSessionReportTransportTests`, `DefaultsReportSwitchesTests`,

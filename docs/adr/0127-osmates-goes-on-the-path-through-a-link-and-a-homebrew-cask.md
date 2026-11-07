@@ -15,6 +15,15 @@
   (2026-11-05): `release.sh` has no downloads URL of its own and hands `cask.sh` its `OSMATES_DOWNLOADS`; a release of
   the default channel has its feed at `<downloads>appcast.xml`, which the cask's livecheck reads, and never
   osmates.com's gated routes.
+  Points 3 and 4 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 12): the section is a pane of its own, Settings > Command Line, with osmates in
+  Terminal, the PATH switch and, under SSH, ssh by Name; a line to add by hand is a form row with Copy, not a group box,
+  which clipped its last line. The startup files' markers name it: "# OSMates: Settings > Command Line removes these two
+  lines.", "# OSMates made this file; Settings > Command Line removes these two lines and it." and fish's "# OSMates
+  made this file; Settings > Command Line removes it.". Evidence: `ShellPathEditorTests`,
+  `AppSettingsScreenshots.commandLine`, `CommandLineUITests` (`testSSHByNameIsHere`,
+  `testAFileThatCantBeChangedShowsItsLines`).
 - Date: 2026-10-31
 - Evidence: `CommandLineStateTests`, `CommandLineLinkerTests` (with `aReplacedLinkIsNeverMissing`),
   `ShellPathEditorTests` (its `theLineAddsTheFolderOnceAtTheEnd` runs the line twice in `/bin/zsh -f` and

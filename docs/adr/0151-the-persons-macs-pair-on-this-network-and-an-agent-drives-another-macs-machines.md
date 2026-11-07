@@ -36,6 +36,27 @@
     `osmates-remoted`;
   - [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md): the fuzz targets `pairing-message` and
     `device-message`.
+  - Points 4, 7 and 10 are amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 parts 10 and 13): File > Connect to Mac… and the library's sheet are gone; the other
+    Mac's side is Settings > Remote > Paired Macs > Connect to a Mac…, beside Pair a Mac…, and both sheets live in
+    `OSMatesInterface/Settings` (`ConnectToMacSheet`, `PairingSheet`) with words that say which Mac shows the code and
+    which types it. Both ends ignore in the sheet an answer that comes after it closed: closing Connect to a Mac… ends the
+    attempt, and a confirmation that could not be sent says so. On the host, `PairingModel.closeWindow` waits for a
+    code already sent and closes the window after it, so a close ignores that code's answer but can't undo the pairing
+    it made: `RemoteSessions.typePairingCode` has saved the Mac, and only Unpair takes it off. The guide tells the person
+    to check Paired Macs. Remote's
+    sections are This Mac, This Network, Paired Macs and Tokens, a paired Mac's row saying which way it connects and its
+    key. Point 7: a paired Mac's question shows in the Agent Question window of the Mac the person is at, "On “Mac
+    mini”", listed under Permissions > Waiting for You after this Mac's own, and its notification's click opens that
+    window, not a sheet. Evidence: `PairingModelTests` (`aCloseBeforeTheWindowOpensClosesItOnceItOpens`,
+    `aLateOpenLeavesAWindowOpenedAgain`, `anOpenAfterACloseWaitsForTheClose`, `aCodeAnsweredAfterACloseChangesNothing`,
+    `aConfirmationThatIsNotSentSaysSo`, `aStatusAnsweredLateChangesNothing`),
+    `AgentsRemoteWordsTests.aPairedMacSaysWhichWayItConnectsAndItsKey`, `AgentQuestionsTests`,
+    `AgentsRemoteScreenshots`; the UI tests `RemoteSettingsUITests.testConnectToAMacIsInRemote`, `PairingUITests`
+    (`testConnectToAMacShowsTheCodeToTypeThere`, `testPairAMacTakesTheCodeTheOtherMacShows`,
+    `testEscapeEndsAPairingThatHasBegun`) and
+    `AgentQuestionUITests.testAPairedMacsQuestionWaitsWhileThePersonChecksActivityAndRevokes`.
 - Date: 2026-11-04
 - Evidence: `PairingTests` (`matchingCodesWhenNoOneIsInBetween`, `differentKeysOnEachSideGiveDifferentCodes`,
   `revealMustMatchTheCommit`, `hostNeedsTheTypedCodeOfTheOtherMac`, `windowClosesAfter5MinutesOr5Tries`,

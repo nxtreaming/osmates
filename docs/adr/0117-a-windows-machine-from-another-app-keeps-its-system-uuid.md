@@ -58,6 +58,20 @@
   `ImageChild` and `ASIFImage` could win back, so build times were not taken. `ImageChild` keeps posix_spawn. A later
   port keeps the manifest's own pipe with `F_SETNOSIGPIPE`: the package's input writing ends its caller with SIGPIPE
   when a child closes standard input early (swift-subprocess #367).
+  Points 1 and 13 and the ADR-0047 line above are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 4 and 7): File > Import Machine… folds into File > Open… (⌘O), whose one panel takes
+  an ISO or IPSW, a disk image or another app's machine and opens the creator of its kind, and the creator's choice is
+  From Another App…
+  ([ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)).
+  The form's Save Preparation Disc… writes the OSMATES disc into a temporary replacement directory on the chosen file's
+  volume (`itemReplacementDirectory`), through `StagedFile` in `OSMatesPlatform`, and moves it into place only once it
+  is whole: a write that fails or is cancelled leaves the chosen file as it was, and makes none where there was none.
+  `osmates vm import --preparation-disc` still opens its file with `O_TRUNC` and writes into it. Another import source
+  clears both password fields. Evidence:
+  `StagedFileTests` (`replacesTheChosenFileOnlyOnCommit`, `aDiscardedWriteLeavesTheChosenFile`,
+  `aDiscardWithoutAFileLeavesNone`, `createsTheFileWhereNoneWas`),
+  `MachineCreatorModelTests.anotherImportSourceClearsThePassword`, `LibraryCommandsUITests.testFileOpenAsksForAFile`.
 - Date: 2026-10-31; amended on 2026-11-01 after review: the drop goes through ADR-0122's router, a resume's source
   must read as the same machine, the kept source moved behind a port, and the points below marked so. Amended again on
   2026-11-01: what stayed behind is kept with the machine and said after the import too (point 16), and a machine's
