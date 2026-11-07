@@ -56,7 +56,28 @@ final class InstallUITests: UITestCase {
         XCTAssertTrue(UITestSupport.text(of: info).contains("copied first"), UITestSupport.text(of: info))
         CreatorUITestSupport.password(password, in: app)
         CreatorUITestSupport.create(machine, in: app, timeout: 60)
+        expectTheCreation(machine)
         return machine
+    }
+
+    // The library selects the creation: its step and how far it is, what it was asked for, and Stop Creating…
+    // (ADR-0155 point 9).
+    @MainActor
+    private func expectTheCreation(_ machine: String) {
+        let progress = app.descendants(matching: .any)["creation.progress"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 30), "the creation's detail")
+        XCTAssertTrue(app.buttons["creation.stop"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["creation.file"].firstMatch.exists, "its installation file")
+    }
+
+    // Once made, the machine's Overview says it is stopped, and its inspector names its system.
+    @MainActor
+    private func expectTheMachine(_ machine: String, system: String) {
+        app.row(machine).click()
+        let status = app.descendants(matching: .any)["overview.status"].firstMatch
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { UITestSupport.text(of: status) == "Stopped" })
+        let info = MachineOverviewUITestSupport.inspectorSystem(in: app)
+        XCTAssertTrue(UITestSupport.text(of: info).contains(system), UITestSupport.text(of: info))
     }
 
     @MainActor
@@ -67,6 +88,7 @@ final class InstallUITests: UITestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 3600) { UITestSupport.status(of: machine)?.state == .stopped })
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started), [])
+        expectTheMachine(machine, system: "Windows")
         try UITestSupport.osmates("vm", "start", machine, "--wait", "agent")
         XCTAssertTrue(try UITestSupport.osmates("vm", "sign-in", machine).hasPrefix("Verified"))
     }
@@ -79,6 +101,7 @@ final class InstallUITests: UITestCase {
 
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 2700) { UITestSupport.status(of: machine)?.state == .stopped })
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started), [])
+        expectTheMachine(machine, system: "macOS")
     }
 
     // WG-06: the ISO dragged from a Finder window onto the creator's file row is read as one chosen in the open panel:
@@ -115,6 +138,7 @@ final class InstallUITests: UITestCase {
             .click()
         CreatorUITestSupport.password("Osmates-UI-1", in: app)
         CreatorUITestSupport.create(machine, in: app, timeout: 60)
+        expectTheCreation(machine)
         XCTAssertEqual(try UITestSupport.privacyRequests(since: started), [])
     }
 }
