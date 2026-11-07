@@ -41,6 +41,45 @@ extension LibraryModelTests {
         running.cancel()
     }
 
+    // A notice's Start acts on its machine by ID: one renamed since starts, and one that took its name does not, also
+    // while the listing still has the old name (ADR-0110 point 11, B-D31).
+    @Test func aNoticesActionTargetsItsMachineWhateverItsName() async throws {
+        var dev = try await machine("dev")
+        let model = makeModel()
+        try await model.reloadListing()
+        let start = RecoveryAction.start(machine: "dev", withoutNetwork: false, queue: false)
+        dev.name = "dev-2"
+        try await store.update(dev)
+        _ = try await machine("dev")
+        #expect(item(model, "dev")?.id == dev.id, "the listing is from before")
+
+        await model.perform(start, onMachine: VirtualMachineID())
+        #expect(launcher.launched.isEmpty, "a machine no longer there")
+        await model.perform(start, onMachine: dev.id)
+
+        #expect(launcher.launched == [dev.id])
+    }
+
+    // Nor does a notice's Resume go to a creation that took the name of one deleted since it was listed.
+    @Test func aNoticesResumeTargetsItsCreationWhateverTookItsName() async throws {
+        let away = Explanation(problem: "The network went away.")
+        let cut = MachineCreation(request: request("cut"), failure: away)
+        await store.record(cut)
+        let model = makeModel()
+        try await model.reloadListing()
+        _ = await library.discardCreation(cut.id, removingPartial: true)
+        let taker = MachineCreation(request: request("cut"), failure: away)
+        await store.record(taker)
+        #expect(item(model, "cut")?.id == cut.id, "the listing is from before")
+
+        await model.perform(.resumeCreation(name: "cut", file: nil), onMachine: cut.id)
+
+        try await until { model.failure != nil }
+        #expect(model.failure?.action == .resume && model.failure?.machine == "cut")
+        #expect(try await library.creations().map(\.id) == [taker.id])
+        #expect(try await library.creations().first?.failure == away, "not resumed")
+    }
+
     @Test func aStartFromTheDiskDiscardsTheMemoryThenStarts() async throws {
         let dev = try await machine("dev")
         await store.suspend(

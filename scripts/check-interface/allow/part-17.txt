@@ -1,4 +1,0 @@
-# UI overhaul part 17: Menu bar extra, notifications, Acknowledgments.
-# Offenders of scripts/check-interface.sh in the files it rewrites, one line each, as of part 3; it deletes this file
-# when it lands.
-# None today.

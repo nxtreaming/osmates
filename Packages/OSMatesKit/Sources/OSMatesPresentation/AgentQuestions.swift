@@ -16,7 +16,11 @@ public struct WaitingQuestion: Identifiable, Hashable, Sendable {
     }
 
     public var id: String {
-        "\(mac?.description ?? "")/\(question.id)"
+        Self.id(question.id, mac: mac)
+    }
+
+    static func id(_ question: ApprovalID, mac: RemoteDeviceID?) -> String {
+        "\(mac?.description ?? "")/\(question)"
     }
 
     public var link: URL {
@@ -32,6 +36,9 @@ public final class AgentQuestions {
     public let remoteMacs: RemoteMacsModel
     // Some of the Agent Question window is on screen; a minimized one is not (ADR-0111 point 5).
     public var isOnScreen = false
+    // Why Don't Allow from a question's notification was not taken, which its window shows until the next answer
+    // (B-D21).
+    public private(set) var refusals: [WaitingQuestion.ID: Explanation] = [:]
     private var requested: WaitingQuestion.ID?
 
     public init(approvals: ApprovalModel, remoteMacs: RemoteMacsModel) {
@@ -86,6 +93,7 @@ public final class AgentQuestions {
 
     // Through the Mac that asked; a Mac no longer paired cannot be answered.
     public func answer(_ question: WaitingQuestion, with answer: ApprovalAnswer) async throws {
+        refusals[question.id] = nil
         if let mac = question.mac {
             guard let model = remoteMacs.approvals[mac] else {
                 throw ServiceError.remoteUnavailable("that Mac is no longer paired")
@@ -96,6 +104,30 @@ public final class AgentQuestions {
         }
         if requested == question.id {
             requested = nil
+        }
+    }
+
+    // Don't Allow from a question's notification, by its link, this Mac's or a paired Mac's, with no window open. One
+    // osmatesd or that Mac did not take is kept with why, for the window the caller opens then (B-D21).
+    public func deny(_ link: URL) async -> Bool {
+        let id: WaitingQuestion.ID
+        let send: @MainActor () async throws -> Void
+        if let question = ApprovalID(url: link) {
+            id = WaitingQuestion.id(question, mac: nil)
+            send = { [approvals] in try await approvals.answer(question, with: .deny) }
+        } else if let remote = RemoteApprovalLink(url: link) {
+            id = WaitingQuestion.id(remote.question, mac: remote.mac)
+            send = { [remoteMacs] in try await remoteMacs.deny(remote) }
+        } else {
+            return false
+        }
+        do {
+            try await send()
+            refusals[id] = nil
+            return true
+        } catch {
+            refusals[id] = Explanation(error)
+            return false
         }
     }
 }

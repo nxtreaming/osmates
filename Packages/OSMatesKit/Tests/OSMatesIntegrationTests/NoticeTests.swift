@@ -94,7 +94,7 @@ extension IntegrationTests {
             #expect((88...110).contains(due), "posted \(due) s after the second report")
             #expect((115...140).contains(post.date.timeIntervalSince(resumed)))
             #expect(post.hidden && !post.active, "osmatesd opened OSMates hidden and not in front")
-            #expect(post.title == "\(name) Is Not Responding")
+            #expect(post.title == "\(name) isn’t responding")
             #expect(post.body == "Its guest agent has not answered for 2 minutes and its screen has not changed.")
             #expect(post.thread == "machine-\(id)" && post.level == "active")
             #expect(post.actions?.isEmpty == true)
@@ -116,7 +116,7 @@ extension IntegrationTests {
                     lines(log, .room).contains { $0.event == "post" }
                 })
             let room = try #require(lines(log, .room).first { $0.event == "post" })
-            #expect(room.title?.hasSuffix(" Is Almost Full") == true)
+            #expect(room.title?.hasSuffix(" is almost full") == true)
             #expect(room.body?.hasPrefix("\(low.formatted(.byteCount(style: .file))) free") == true)
             #expect(room.sound == true && room.thread == "volume")
             try environment.writeDefault(Self.daemon, "TestLibraryFree", String(UInt64(20) << 30), integer: true)
@@ -148,7 +148,7 @@ extension IntegrationTests {
                     lines(log, .memory(id)).contains { $0.event == "post" }
                 })
             let memoryPost = try #require(lines(log, .memory(id)).first { $0.event == "post" })
-            #expect(memoryPost.title == "\(name) Uses Too Much Memory")
+            #expect(memoryPost.title == "\(name) uses too much memory")
             #expect(memoryPost.body?.hasSuffix(MachineMemory.giveItBack) == true, "\(memoryPost.body ?? "")")
             #expect(memoryPost.thread == "machine-\(id)" && memoryPost.sound != true)
             #expect(memoryPost.actions?.isEmpty == true)

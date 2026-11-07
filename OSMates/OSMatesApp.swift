@@ -101,7 +101,6 @@ struct OSMatesApp: App {
             access: service,
             alerts: ApprovalModel.Alerts(
                 announce: notifications.approvals.announce, withdraw: notifications.approvals.withdraw))
-        notifications.approvals.approvals = approvals
         _approvals = State(initialValue: approvals)
         let notices = Self.notices(service: service, notifications: notifications, library: library)
         self.notices = notices
@@ -156,10 +155,10 @@ struct OSMatesApp: App {
             alerts: RemoteMacsModel.Alerts(
                 announce: { notifications.approvals.announce($2, on: $0, named: $1) },
                 withdraw: notifications.approvals.withdraw))
-        notifications.approvals.remoteMacs = remoteMacs
         _remoteMacs = State(initialValue: remoteMacs)
         let questions = AgentQuestions(approvals: approvals, remoteMacs: remoteMacs)
         _questions = State(initialValue: questions)
+        notifications.approvals.questions = questions
         // With the window on screen the new question shows in its count; else its link opens or restores the window.
         notifications.approvals.isInFront = { NSApp.isActive && questions.isOnScreen }
         if !Self.runsCommand {
@@ -415,10 +414,10 @@ struct OSMatesApp: App {
 
         // Off until turned on (ADR-0111); macOS 27 names the status item by its image's label.
         MenuBarExtra(isInserted: menuBarExtraShown) {
-            MenuBarMenu()
+            MenuBarHost()
                 .environment(library)
                 .environment(navigation)
-                .environment(approvals)
+                .environment(questions)
                 .environment(update)
         } label: {
             Image("osmates.menubar", label: Text("OSMates"))

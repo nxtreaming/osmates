@@ -59,8 +59,8 @@ import Testing
         ]
         #expect(
             titles == [
-                "win11 Is Ready", "Creating win11 Stopped", "dev Is Not Responding", "Macintosh HD Is Almost Full",
-                "dev Paused for Disk Space", "2 Machines Paused for Disk Space",
+                "win11 is ready", "Creating win11 stopped", "dev isn’t responding", "Macintosh HD is almost full",
+                "dev paused for disk space", "2 machines paused for disk space",
             ])
         #expect(titles.allSatisfy { !$0.hasSuffix(".") })
     }
@@ -157,7 +157,7 @@ import Testing
         #expect(NoticeID.login(Self.machine).rawValue == "login-\(Self.machine)")
         #expect(login.isWithdrawable && !login.makesSound)
         #expect(login.thread == "machine-\(Self.machine)" && login.machine == Self.machine)
-        #expect(login.title == "dev Did Not Start at Login")
+        #expect(login.title == "dev didn’t start at login")
         #expect(login.body == "dev cannot start. Start it later.")
         #expect(login.actions == [.start(machine: "dev", withoutNetwork: false, queue: false)])
         #expect(login.category == "notice.start" && Notice.categories.contains(login.category))
@@ -175,7 +175,7 @@ import Testing
         let memory = notice(.overMemoryBudget(machine: Self.machine, name: "win", memory: Self.overMemory), id: id)
         #expect(id.rawValue == "memory-\(Self.machine)" && id.isWithdrawable && memory.isWithdrawable)
         #expect(memory.thread == "machine-\(Self.machine)" && memory.machine == Self.machine)
-        #expect(memory.title == "win Uses Too Much Memory")
+        #expect(memory.title == "win uses too much memory")
         #expect(memory.body == Self.overMemory.noticeBody)
         #expect(memory.body.hasSuffix(". Shut it down and start it again to give the memory back."))
         #expect(!memory.makesSound && memory.actions.isEmpty && memory.category == "notice")

@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import os
 
 // One request per launch for alerts and sounds, made in context: a Windows or macOS creation the person starts, an
 // agent's first question or the first notice. Not provisional: questions need banners (ADR-0110 point 12).
@@ -24,8 +25,14 @@ final class NotificationAuthorization {
         }
     }
 
+    // A refusal is the person's, which Settings > General words; an error is logged (B-D21).
     private nonisolated static func requestAuthorization() async {
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        do {
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        } catch {
+            Logger(subsystem: "com.osmates.OSMates", category: "notifications").error(
+                "Notifications were not authorized: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private nonisolated static func status() async -> UNAuthorizationStatus {
