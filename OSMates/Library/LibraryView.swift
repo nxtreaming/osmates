@@ -104,15 +104,6 @@ struct LibraryView: View {
                 welcome.reopen()
             }
         }
-        .onChange(of: requests.agents, initial: true) { _, asked in
-            guard asked != nil, let request = requests.takeAgents() else { return }
-            switch request.section {
-            case .apps: navigation.show(.apps)
-            case .permissions: navigation.show(.permissions, machine: request.machine)
-            case .activity: navigation.show(.activity, machine: request.machine)
-            case .recordings: navigation.show(.recordings, machine: request.machine)
-            }
-        }
         // An open creator takes the file itself, or the library opens a new one once it has gone.
         .onChange(of: fileWaits, initial: true) { _, waits in
             if waits, !showsCreator {
@@ -402,9 +393,4 @@ struct LibraryView: View {
         case .disc: String(localized: "The disc of \(name) could not change")
         }
     }
-}
-
-// Machine Settings > Agents opens it after `WindowRequests.requestAgents`; the library takes the request.
-enum AgentsWindow {
-    static let id = OSMatesApp.libraryWindow
 }

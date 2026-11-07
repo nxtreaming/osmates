@@ -302,16 +302,15 @@ import Testing
             _ = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)
         }
         let model = try await model(machine)
-        var policy = model.policy
-        policy.keep = 1
 
-        await model.setPolicy(policy)
-        #expect(model.keepConfirmation == MachineSettingsModel.KeepConfirmation(policy: policy, deletes: 2))
+        await model.setKeep(1)
+        let confirmation = try #require(model.keepConfirmation)
+        #expect(confirmation == MachineSettingsModel.KeepConfirmation(keep: 1, deletes: 2))
         #expect(
             try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 3,
             "nothing goes before the person agrees")
 
-        await model.confirmKeep()
+        await model.confirmKeep(confirmation)
         #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 1)
         #expect(model.policy.keep == 1)
     }
@@ -329,15 +328,13 @@ import Testing
         #expect(model.automaticSnapshotsSize == 3 << 30)
 
         await store.setReclaimable(4 << 30, of: automatic.id)
-        var policy = model.policy
-        policy.keep += 1
-        await model.setPolicy(policy)
+        await model.setKeep(model.policy.keep + 1)
         #expect(model.error(of: .policy) == nil)
         #expect(model.automaticSnapshotsSize == 4 << 30, "the change lists the snapshots again")
     }
 
-    // The Agents pane holds the setting: off at first, applied at once, and Show Recordings only once the machine has
-    // one (ADR-0101, ADR-0107 point 6).
+    // The Agents pane holds the setting: off at first, applied at once, and how many recordings the machine has
+    // (ADR-0101, ADR-0107 point 6).
     @Test func agentsPaneHoldsTheRecordingSetting() async throws {
         let machine = try await machine()
         let store = FakeRecordingStore()
@@ -346,7 +343,7 @@ import Testing
             timing: MachineSettingsModel.Timing(eventWait: .milliseconds(100), retry: .milliseconds(20)),
             recordings: RecordingReader(store: store))
         #expect(await model.load())
-        #expect(model.recording == .off && !model.hasRecordings && model.pane == .agents)
+        #expect(model.recording == .off && model.recordingCount == 0 && model.pane == .agents)
         await model.setRecording(.on)
         #expect(model.recording == .on && model.error(of: .recording) == nil)
         #expect(try await library.machine(named: machine.name).recording == .on)
@@ -357,7 +354,7 @@ import Testing
         ).line
         store.seed(id, machine: machine.id, files: [RecordingFiles.index: open])
         await model.refreshRecordings()
-        #expect(model.hasRecordings)
+        #expect(model.recordingCount == 1 && model.recordingsProblem == nil)
         await model.setRecording(.video)
         #expect(model.recording == .video && model.error(of: .recording) == nil)
         #expect(try await library.machine(named: machine.name).recording == .video)

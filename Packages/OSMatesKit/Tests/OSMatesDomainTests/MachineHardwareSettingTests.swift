@@ -26,7 +26,7 @@ import Testing
     }
 
     @Test func policyAppliesAnyTime() {
-        #expect(MachineSettingChange.snapshotPolicy(.standard).timing == .anyTime)
+        #expect(MachineSettingChange.snapshotPolicy(SnapshotPolicyEdit(.standard)).timing == .anyTime)
     }
 
     @Test func memoryIsWholeMebibytes() {

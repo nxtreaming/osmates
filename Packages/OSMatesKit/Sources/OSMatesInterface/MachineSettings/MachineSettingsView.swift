@@ -3,24 +3,19 @@ import OSMatesPresentation
 import SwiftUI
 
 // A per-machine window has no toolbar panes, which only the app's Settings scene builds, so the panes are a sidebar.
-public struct MachineSettingsView<OtherPane: View>: View {
+public struct MachineSettingsView: View {
     let model: MachineSettingsModel?
     let host: MachineSettingsHost
-    let otherPane: (MachineSettingsPane, MachineSettingsModel) -> OtherPane
 
-    public init(
-        model: MachineSettingsModel?, host: MachineSettingsHost,
-        @ViewBuilder otherPane: @escaping (MachineSettingsPane, MachineSettingsModel) -> OtherPane
-    ) {
+    public init(model: MachineSettingsModel?, host: MachineSettingsHost) {
         self.model = model
         self.host = host
-        self.otherPane = otherPane
     }
 
     public var body: some View {
         Group {
             if let model, model.isLoaded {
-                MachineSettingsPanes(model: model, host: host, otherPane: otherPane)
+                MachineSettingsPanes(model: model, host: host)
             } else if let problem = model?.connectionProblem {
                 ContentUnavailableView {
                     Label {
@@ -60,16 +55,24 @@ public struct MachineSettingsHost {
     }
 
     public var screen: Screen?
+    // The library at a destination filtered to the machine, in front (ADR-0155).
+    public var showInLibrary: @MainActor (SidebarItem, VirtualMachineID) -> Void
+    // The grant editor with the machine fixed, which the app presents over the window (ADR-0107 point 6).
+    public var allowAgent: @MainActor (VirtualMachineID) -> Void
 
-    public init(screen: Screen?) {
+    public init(
+        screen: Screen?, showInLibrary: @escaping @MainActor (SidebarItem, VirtualMachineID) -> Void = { _, _ in },
+        allowAgent: @escaping @MainActor (VirtualMachineID) -> Void = { _ in }
+    ) {
         self.screen = screen
+        self.showInLibrary = showInLibrary
+        self.allowAgent = allowAgent
     }
 }
 
-private struct MachineSettingsPanes<OtherPane: View>: View {
+private struct MachineSettingsPanes: View {
     @Bindable var model: MachineSettingsModel
     let host: MachineSettingsHost
-    let otherPane: (MachineSettingsPane, MachineSettingsModel) -> OtherPane
 
     var body: some View {
         TabView(selection: $model.pane) {
@@ -80,10 +83,10 @@ private struct MachineSettingsPanes<OtherPane: View>: View {
                 tab(.sound) { SoundPane(model: model) }
             }
             tab(.power) { PowerPane(model: model) }
-            tab(.network) { otherPane(.network, model) }
-            tab(.sharing) { otherPane(.sharing, model) }
-            tab(.snapshots) { otherPane(.snapshots, model) }
-            tab(.agents) { otherPane(.agents, model) }
+            tab(.network) { NetworkPane(model: model) }
+            tab(.sharing) { SharingPane(model: model) }
+            tab(.snapshots) { SnapshotPolicyPane(model: model) }
+            tab(.agents) { AgentsPane(model: model, host: host) }
         }
         .tabViewStyle(.sidebarAdaptable)
         .navigationTitle(MachineSettingsWords.title(of: model.name))

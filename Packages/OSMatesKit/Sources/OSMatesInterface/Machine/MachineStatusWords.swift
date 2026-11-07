@@ -128,7 +128,7 @@ extension MachineStatus.Overlay {
     private static func title(of network: GuestNetwork) -> String {
         switch network {
         case .off: String(localized: "No Network", bundle: .module)
-        case .detached: String(localized: "Network off until you choose Machine > Restart", bundle: .module)
+        case .detached: String(localized: "Network Off Until Restart", bundle: .module)
         case .restricted(.blocked): String(localized: "Network Blocked", bundle: .module)
         default: String(localized: "No Internet Connection", bundle: .module)
         }

@@ -42,6 +42,26 @@ extension VirtualMachineSupervisorTests {
         #expect(info.shares == [ShareStatus(share: Self.work)], "what the worker serves")
     }
 
+    // Read Only alone keeps the folder osmatesd has, on a stopped machine and through a running one's worker.
+    @Test func flipsReadOnlyAndKeepsTheFolder() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await windowsMachine(supervisor)
+        _ = try await supervisor.change(.share(Self.work), of: machine.name)
+
+        _ = try await supervisor.change(.shareReadOnly(name: "WORK", readOnly: true), of: machine.name)
+        var readOnly = Self.work
+        readOnly.readOnly = true
+        #expect(try await library.machine(named: machine.name).shares == [readOnly])
+        await #expect(throws: ServiceError.invalidShare(SharedFolderError.noSuchShare("docs").description)) {
+            _ = try await supervisor.change(.shareReadOnly(name: "docs", readOnly: true), of: machine.name)
+        }
+
+        try await run(machine, in: supervisor)
+        _ = try await supervisor.change(.shareReadOnly(name: "work", readOnly: false), of: machine.name)
+        #expect(control.appliedChanges == [.shareReadOnly(name: "work", readOnly: false)])
+        #expect(try await library.machine(named: machine.name).shares == [Self.work])
+    }
+
     // A second change waits for the first, and is checked against the shares it left.
     @Test func changesAMachineOneChangeAtATime() async throws {
         let supervisor = makeSupervisor()

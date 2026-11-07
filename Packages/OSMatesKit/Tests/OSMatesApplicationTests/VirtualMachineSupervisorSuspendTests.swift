@@ -180,7 +180,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await createMachine(in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         _ = try await supervisor.change(
-            .snapshotPolicy(SnapshotPolicy(beforeReverting: true, schedule: .never, includesMemory: true, keep: 3)),
+            .snapshotPolicy(SnapshotPolicyEdit(beforeReverting: true, schedule: .never, includesMemory: true, keep: 3)),
             of: "dev")
         await store.suspend(machine.id, Self.suspension)
 

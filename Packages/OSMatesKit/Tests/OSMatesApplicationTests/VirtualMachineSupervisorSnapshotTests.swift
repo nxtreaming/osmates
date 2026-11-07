@@ -211,7 +211,7 @@ extension VirtualMachineSupervisorTests {
         case .policyOff:
             var policy = SnapshotPolicy.standard
             policy.beforeReverting = false
-            _ = try await supervisor.change(.snapshotPolicy(policy), of: machine.name)
+            _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: machine.name)
             return machine
         case .ephemeral:
             _ = try await supervisor.createSnapshot(of: machine.name, named: "base", includingMemory: false)
@@ -391,7 +391,7 @@ extension VirtualMachineSupervisorTests {
         let target = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         var policy = SnapshotPolicy.standard
         policy.includesMemory = true
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
         let reason = "\(SavedMemoryRefusal.controllersWithoutDriver(["0000:00:0c.0"]))"
         control.memorySnapshotRefusal = .memoryNotSaved("dev", reason: reason)
 
@@ -409,13 +409,31 @@ extension VirtualMachineSupervisorTests {
         #expect(events.contains(.automaticSnapshotWithoutMemory(reason: reason)))
     }
 
+    // A change sets only its fields on the policy osmatesd has, so two clients' changes of different fields both stay
+    // (A-R01).
+    @Test func aPolicyChangeSetsOnlyItsFields() async throws {
+        let supervisor = makeSupervisor()
+        _ = try await createMachine(in: supervisor)
+
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(schedule: .daily)), of: "dev")
+        let info = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(keep: 2)), of: "dev")
+
+        let policy = SnapshotPolicy(beforeReverting: true, schedule: .daily, includesMemory: false, keep: 2)
+        #expect(info.configuration?.snapshotPolicy == policy)
+        #expect(try await library.machine(named: "dev").snapshotPolicy == policy)
+        await #expect(throws: ServiceError.self) {
+            _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(keep: 0)), of: "dev")
+        }
+        #expect(try await library.machine(named: "dev").snapshotPolicy == policy)
+    }
+
     @Test func noSnapshotBeforeRevertingWhenThePolicySaysNo() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         var policy = SnapshotPolicy.standard
         policy.beforeReverting = false
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
         let result = try await supervisor.revert("dev", to: "clean")
 
@@ -662,7 +680,7 @@ extension VirtualMachineSupervisorTests {
         var policy = SnapshotPolicy.standard
         policy.schedule = .hourly
 
-        let info = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        let info = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
         #expect(info.configuration?.snapshotPolicy.schedule == .hourly)
         #expect(control.appliedChanges.isEmpty, "only recorded")
@@ -753,7 +771,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await createMachine(in: supervisor)
         var policy = SnapshotPolicy.standard
         policy.keep = 2
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
         _ = try await supervisor.createSnapshot(of: "dev", named: "manual", includingMemory: false)
 
         var taken: [SnapshotRecord] = []
@@ -775,7 +793,7 @@ extension VirtualMachineSupervisorTests {
         var policy = SnapshotPolicy.standard
         policy.keep = 1
 
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
         #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).count == 1)
     }
@@ -786,7 +804,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine(in: supervisor)
         var policy = SnapshotPolicy.standard
         policy.keep = 1
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
         let first = try #require(try await supervisor.revert("dev", to: "clean").savedBefore)
 
@@ -820,7 +838,7 @@ extension VirtualMachineSupervisorTests {
         let machine = try await createMachine(in: supervisor)
         var policy = SnapshotPolicy.standard
         policy.keep = 1
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
         _ = try await supervisor.takeSnapshot(of: machine, origin: .schedule(.hourly), includingMemory: false)
         await store.failSnapshotDeletes(with: TestFailure())
 
@@ -837,7 +855,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine(in: supervisor)
         var policy = SnapshotPolicy.standard
         policy.schedule = .daily
-        _ = try await supervisor.change(.snapshotPolicy(policy), of: "dev")
+        _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
         let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
 

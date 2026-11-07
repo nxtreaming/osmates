@@ -1,6 +1,7 @@
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesInterface
 import OSMatesPresentation
 
 // What the app says of agents' clients and questions, in its own localized words; the domain's wording is the command
@@ -100,24 +101,9 @@ enum AgentText {
         GuestText.escaped(path)
     }
 
-    // MARK: - The Agents window (ADR-0107)
-
-    static func section(_ section: AgentsSection) -> String {
-        switch section {
-        case .apps: String(localized: "Apps")
-        case .permissions: String(localized: "Permissions")
-        case .activity: String(localized: "Activity")
-        case .recordings: String(localized: "Recordings")
-        }
-    }
-
-    static func symbol(_ section: AgentsSection) -> String {
-        switch section {
-        case .apps: "puzzlepiece.extension"
-        case .permissions: "person.badge.key"
-        case .activity: "list.bullet.rectangle"
-        case .recordings: "record.circle"
-        }
+    // An Agents destination's name, as the library's sidebar gives it.
+    static func section(_ item: SidebarItem) -> String {
+        LibraryWords.title(of: item) ?? ""
     }
 
     static func profile(_ profile: AgentProfile) -> String {

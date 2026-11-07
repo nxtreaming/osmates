@@ -10,16 +10,19 @@ import Foundation
 // it runs or is shut down, never suspended (ADR-0152).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
-    // Adds a share, or replaces the one of its name, as its Read Only flag does (ADR-0043).
+    // Adds a share, or replaces the one of its name (ADR-0043).
     case share(SharedFolder)
     case unshare(name: String)
+    // Only the flag of the share of that name, whose folder osmatesd keeps as it has it.
+    case shareReadOnly(name: String, readOnly: Bool)
     // How Command reaches a Windows or Linux guest from its window (ADR-0054).
     case shortcuts(ShortcutProfile)
     case cpuCount(Int)
     case memorySize(UInt64)
     case network(NetworkChoice)
     case processorName(String)
-    case snapshotPolicy(SnapshotPolicy)
+    // Only the fields the edit gives (ADR-0079).
+    case snapshotPolicy(SnapshotPolicyEdit)
     // Adds a forward, or replaces the one of its key in its place.
     case forward(PortForward)
     case unforward(PortForward.Key)
@@ -43,8 +46,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
 
     public var timing: Timing {
         switch self {
-        case .clipboard, .share, .unshare, .shortcuts, .forward, .unforward, .mute, .microphone, .keepsMacAwake,
-            .egress, .disc:
+        case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
+            .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta: .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
@@ -58,7 +61,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             try sharing.validate(for: spec.guestSystem)
         case .share:
             try SharedFolder.validate(applied(to: spec.shares ?? []))
-        case .unshare(let name):
+        case .unshare(let name), .shareReadOnly(let name, _):
             guard (spec.shares ?? []).contains(where: { $0.name.lowercased() == name.lowercased() }) else {
                 throw SharedFolderError.noSuchShare(name)
             }
@@ -75,8 +78,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard var processor = boot.processor else { throw VirtualMachineSpecError.noProcessor }
             processor.name = name
             try processor.validate()
-        case .snapshotPolicy(let policy):
-            try policy.validate()
+        case .snapshotPolicy(let edit):
+            try edit.validate()
         case .forward:
             try PortForward.validate(applied(to: spec.forwards ?? []))
         case .unforward(let key):
@@ -104,13 +107,13 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public func apply(to configuration: inout MachineConfiguration) {
         switch self {
         case .clipboard(let sharing): configuration.clipboard = sharing
-        case .share, .unshare: configuration.shares = applied(to: configuration.shares)
+        case .share, .unshare, .shareReadOnly: configuration.shares = applied(to: configuration.shares)
         case .shortcuts(let profile): configuration.shortcuts = profile
         case .cpuCount(let count): configuration.cpuCount = count
         case .memorySize(let size): configuration.memorySize = size
         case .network(let choice): configuration.network = choice.attachment(keeping: configuration.network)
         case .processorName(let name): configuration.processor?.name = name
-        case .snapshotPolicy(let policy): configuration.snapshotPolicy = policy
+        case .snapshotPolicy(let edit): configuration.snapshotPolicy = edit.applied(to: configuration.snapshotPolicy)
         case .forward, .unforward: configuration.forwards = Self.recorded(applied(to: configuration.forwards ?? []))
         case .recording(let setting): configuration.recording = setting == .off ? nil : setting
         case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
@@ -127,7 +130,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     public func apply(to spec: inout VirtualMachineSpec) {
         switch self {
         case .clipboard(let sharing): spec.clipboard = sharing
-        case .share, .unshare: spec.shares = applied(to: spec.shares ?? [])
+        case .share, .unshare, .shareReadOnly: spec.shares = applied(to: spec.shares ?? [])
         case .shortcuts(let profile): spec.shortcuts = profile
         case .forward, .unforward: spec.forwards = Self.recorded(applied(to: spec.forwards ?? []))
         case .mute, .microphone: spec.sound = applied(to: spec.sound)
@@ -139,6 +142,15 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
             break
+        }
+    }
+
+    // The share the change adds, replaces or flips, by its name.
+    public var givenShare: String? {
+        switch self {
+        case .share(let share): share.name
+        case .shareReadOnly(let name, _): name
+        default: nil
         }
     }
 
@@ -185,6 +197,13 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             return shares
         case .unshare(let name):
             return shares.filter { $0.name.lowercased() != name.lowercased() }
+        case .shareReadOnly(let name, let readOnly):
+            return shares.map { share in
+                guard share.name.lowercased() == name.lowercased() else { return share }
+                var share = share
+                share.readOnly = readOnly
+                return share
+            }
         default:
             return shares
         }
@@ -199,12 +218,13 @@ extension MachineSettingChange: CustomStringConvertible {
             "share \(share.name) at \(share.folder.path(percentEncoded: false))" + (share.readOnly ? ", read-only" : "")
                 + (share.events ? "" : ", without events")
         case .unshare(let name): "unshare \(name)"
+        case .shareReadOnly(let name, let readOnly): "share \(name) \(readOnly ? "read-only" : "writable")"
         case .shortcuts(let profile): "shortcuts \(profile.rawValue)"
         case .cpuCount(let count): "\(count) processors"
         case .memorySize(let size): "\(ResourceLimitsError.size(size)) of memory"
         case .network(let choice): "network \(choice)"
         case .processorName(let name): "processor name \(name)"
-        case .snapshotPolicy(let policy): "snapshot policy \(policy)"
+        case .snapshotPolicy(let edit): "snapshot policy \(edit)"
         case .forward(let forward):
             "forward \(forward.transport.rawValue) \(forward.hostPort) to \(forward.guest.endpoint(forward.guestPort))"
         case .unforward(let key): "unforward \(key.transport.rawValue) \(key.hostPort)"

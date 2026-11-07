@@ -28,24 +28,60 @@ public final class MachineSettingsModel {
 
     // A share as its row shows it: applying, or why the guest does not see it.
     public struct ShareRow: Identifiable, Hashable, Sendable {
+        // A share's name and its folder: another folder under a removed share's name is another row (A-R14).
+        public struct ID: Hashable, Sendable {
+            public var name: String
+            public var folder: String
+        }
+
         public var share: SharedFolder
         public var isApplying: Bool
         public var problem: String?
         // Why the guest has not mounted it, on Virtualization.framework (ADR-0082).
         public var unmounted: String?
 
-        public var id: String { share.name.lowercased() }
+        public var id: ID {
+            ID(name: share.name.lowercased(), folder: share.folder.standardizedFileURL.path(percentEncoded: false))
+        }
     }
 
-    // A lower keep deletes snapshots at once, so the window asks first.
+    // A lower keep deletes snapshots at once, so the window asks first; the answer sends only the keep (A-R01).
     public struct KeepConfirmation: Hashable, Sendable {
-        public var policy: SnapshotPolicy
+        public var keep: Int
         public var deletes: Int
 
-        public init(policy: SnapshotPolicy, deletes: Int) {
-            self.policy = policy
+        public init(keep: Int, deletes: Int) {
+            self.keep = keep
             self.deletes = deletes
         }
+    }
+
+    // What a typed destination is: nothing yet, a rule, one the policy has, or why it is none (A-D16).
+    public enum DestinationCheck: Hashable, Sendable {
+        case blank
+        case rule(EgressRule)
+        case allowed(EgressRule)
+        case refused(EgressRuleError)
+    }
+
+    // What a typed network name is: nothing yet, a name other machines hold with the other kind, or a name (A-D17).
+    public enum NetworkNameCheck: Hashable, Sendable {
+        case blank
+        case taken(NetworkSpec.Mode)
+        case name(String)
+    }
+
+    // What the Network Access footer says, by the machine's engine, state and path (ADR-0086 decision 6, ADR-0153
+    // point 11).
+    public enum EgressNote: Hashable, Sendable {
+        case fullSpeedAfterRestart
+        case offUntilRestart
+        case appliesAtStart
+        // On Virtualization.framework an allowlist sends every packet through OSMates: now, or once chosen.
+        case relayed(now: Bool)
+        case reaches(MacReach)
+        case reachesAfterRestart(MacReach)
+        case reachesAtStart(MacReach)
     }
 
     // Common sizes that fit the screen, the whole screen at the machine's scale, and the machine's own when neither.
@@ -76,11 +112,11 @@ public final class MachineSettingsModel {
             }
         }
 
-        // The share it adds, changes or removes, as its row's id.
+        // The share it adds, changes or removes, by its lowercased name.
         var share: String? {
             switch request {
             case .setting(.share(let share)): share.name.lowercased()
-            case .setting(.unshare(let name)): name.lowercased()
+            case .setting(.unshare(let name)), .setting(.shareReadOnly(let name, _)): name.lowercased()
             default: nil
             }
         }
@@ -91,6 +127,9 @@ public final class MachineSettingsModel {
     public private(set) var info: MachineInfo? {
         didSet {
             if let info { storage.update(info) }
+            // A selection whose row went elsewhere is no selection.
+            chosenRules.formIntersection(egressRules)
+            if let chosenShare, !shares.contains(where: { $0.id == chosenShare }) { self.chosenShare = nil }
             // A link or the last pane may name the Sound pane for a machine without sound.
             if pane == .sound, info?.configuration != nil, !hasSound { pane = .hardware }
             // A size from elsewhere replaced the one the guest had yet to show.
@@ -114,8 +153,9 @@ public final class MachineSettingsModel {
         return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     public private(set) var snapshots: [SnapshotDetails] = []
-    // Show Recordings is off until the machine has one (ADR-0107 point 6).
-    public private(set) var hasRecordings = false
+    // How many recordings the machine has, and why they could not be read, which turns Show Recordings off (A-D14).
+    public private(set) var recordingCount: Int?
+    public private(set) var recordingsProblem: (any Error)?
     // The Agents pane's clients that may use the machine, and its creator's access (ADR-0107 point 6).
     public let agents: PermissionsModel?
     public private(set) var errors: [Field: any Error] = [:]
@@ -150,6 +190,8 @@ public final class MachineSettingsModel {
     private var pending: [Mutation] = []
     // Taken by osmatesd since `info`, which a later answer or a refresh holds.
     private var taken: [Mutation] = []
+    private var chosenRules: Set<EgressRule> = []
+    private var chosenShare: ShareRow.ID?
 
     // A pane a link asks for wins over the one the person left the window on.
     public init(
@@ -437,6 +479,20 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.network(choice)), field: .network)
     }
 
+    // Spaces around a name are no part of it. osmatesd refuses a name another machine or a running network holds with
+    // the other kind, which the sheet says before (ADR-0148).
+    public func checkNetworkName(_ text: String, mode: NetworkSpec.Mode) -> NetworkNameCheck {
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .blank }
+        let machine = self.name
+        if let taken = libraryNetworks.first(where: {
+            $0.spec.name == name && $0.spec.mode != mode && ($0.running || $0.machines.contains { $0 != machine })
+        }) {
+            return .taken(taken.spec.mode)
+        }
+        return .name(name)
+    }
+
     // What picking a kind joins: the first of the library's networks of that kind, else one named after the kind that
     // no other machine and no running network holds, so a name taken with the other kind never blocks the pick.
     public func network(for mode: NetworkSpec.Mode) -> NetworkChoice {
@@ -471,59 +527,35 @@ public final class MachineSettingsModel {
         mode == .allowlist && egress.run == .direct && configuration?.engine == .virtualization && isRunning
     }
 
-    // The words under the mode picker, by the machine's engine, state and path: when a change applies, then on
-    // Virtualization.framework what Allowed Destinations Only costs, before it is chosen too.
-    public var egressFooter: [String] {
-        let name = self.name
-        var lines: [String] = []
+    // Under the mode picker: when a change applies, what an allowlist costs on Virtualization.framework, before it is
+    // chosen too, then what the run reaches of this Mac, by its path rather than the policy alone.
+    public var egressNotes: [EgressNote] {
+        var notes: [EgressNote] = []
         if egress.slowUntilRestart {
-            lines.append(String(localized: "\(name) gets its full speed back when it restarts."))
+            notes.append(.fullSpeedAfterRestart)
         } else if egress.restartNeeded {
-            lines.append(String(localized: "\(name)’s network is off until OSMates restarts it."))
+            notes.append(.offUntilRestart)
         } else if !isRunning, configuration?.egressPolicy != .open {
-            lines.append(String(localized: "Takes effect when \(name) starts."))
+            notes.append(.appliesAtStart)
         }
-        if configuration?.engine == .virtualization {
-            lines.append(
-                egress.policy.mode == .allowlist
-                    ? String(localized: "Every packet of \(name) goes through OSMates. \(relayCost)")
-                    : String(
-                        localized:
-                            "With Allowed Destinations Only, every packet of \(name) goes through OSMates. \(relayCost)"
-                    ))
+        if relaysWhenLimited {
+            notes.append(.relayed(now: egress.policy.mode == .allowlist))
         }
-        // What it reaches of this Mac, by the run's path rather than the policy alone (ADR-0153 point 11).
         let reach = egress.macReachLines
         if isRunning, let now = reach.now {
-            lines.append(Self.sentence(now))
+            notes.append(.reaches(now))
             if let next = reach.atNextStart {
-                lines.append(String(localized: "After a restart: \(Self.sentence(next))"))
+                notes.append(.reachesAfterRestart(next))
             }
         } else if !isRunning {
-            lines.append(String(localized: "When it starts: \(Self.sentence(egress.macReach(atNextStart: true)))"))
+            notes.append(.reachesAtStart(egress.macReach(atNextStart: true)))
         }
-        return lines
+        return notes
     }
 
-    static func sentence(_ reach: MacReach) -> String {
-        switch reach {
-        case .allButLoopback: String(localized: "It reaches this Mac’s services at every address but loopback.")
-        case .onlyHostRules: String(localized: "It reaches this Mac only through its host rules, never its loopback.")
-        case .none: String(localized: "It reaches none of this Mac’s services.")
-        case .kernel:
-            String(
-                localized:
-                    "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections."
-            )
-        }
-    }
-
-    // What the relay costs a Virtualization.framework machine, measured with the filter (ADR-0086 decision 6).
-    public var relayCost: String {
-        String(
-            localized:
-                "Between \(name) and this Mac that is about a sixth of the usual speed, and downloads use more of the Mac’s processor."
-        )
+    // An allowlist on Virtualization.framework relays every packet, at a cost the picker's help tag says.
+    public var relaysWhenLimited: Bool {
+        configuration?.engine == .virtualization
     }
 
     // The footer offers a restart: to apply a waiting allowlist, or for full speed after Open.
@@ -536,12 +568,47 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.egress(.mode(mode))), field: .egress)
     }
 
+    // Allowed Destinations Only, then the restart that applies it, which runs only once osmatesd took the policy
+    // (A-D05). An allowlist set elsewhere while the question was open needs no write, only the restart it waits for.
+    public func limitNetwork(restarting: Bool) async {
+        if egress.policy.mode == .allowlist {
+            guard restarting, egress.restartNeeded else { return }
+        } else {
+            guard await enqueue(.setting(.egress(.mode(.allowlist))), field: .egress), restarting else { return }
+        }
+        await restart()
+    }
+
+    // Spaces around the text are no part of it.
+    public func checkDestination(_ text: String) -> DestinationCheck {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .blank }
+        do {
+            let rule = try EgressRule(trimmed)
+            return egress.policy.rules.contains(rule) ? .allowed(rule) : .rule(rule)
+        } catch {
+            return .refused(error)
+        }
+    }
+
     public func allow(_ rule: EgressRule) async {
         await enqueue(.setting(.egress(.allow([rule]))), field: .egress)
     }
 
     public func remove(_ rules: [EgressRule]) async {
+        guard !rules.isEmpty else { return }
+        ruleSelection.subtract(rules)
         await enqueue(.setting(.egress(.remove(rules))), field: .egress)
+    }
+
+    // The table's selection, by the rules themselves; one that went elsewhere is no part of it (A-R14).
+    public var ruleSelection: Set<EgressRule> {
+        get { chosenRules.intersection(egressRules) }
+        set { chosenRules = newValue }
+    }
+
+    public var selectedRules: [EgressRule] {
+        egressRules.filter { ruleSelection.contains($0) }
     }
 
     public func setPreset(_ preset: EgressPreset, on: Bool) async {
@@ -600,19 +667,23 @@ public final class MachineSettingsModel {
             guard case .setting(let change) = mutation.request else { continue }
             switch change {
             case .share(let share):
-                if let index = rows.firstIndex(where: { $0.id == share.name.lowercased() }) {
+                if let index = rows.firstIndex(where: { $0.id.name == share.name.lowercased() }) {
                     rows[index].share = share
                 } else {
                     rows.append(ShareRow(share: share, isApplying: false, problem: nil))
                 }
+            case .shareReadOnly(let name, let readOnly):
+                for index in rows.indices where rows[index].id.name == name.lowercased() {
+                    rows[index].share.readOnly = readOnly
+                }
             case .unshare(let name) where !pending.contains(where: { $0.id == mutation.id }):
-                rows.removeAll { $0.id == name.lowercased() }
+                rows.removeAll { $0.id.name == name.lowercased() }
             default:
                 break
             }
         }
         let applying = Set(pending.compactMap(\.share))
-        for index in rows.indices where applying.contains(rows[index].id) {
+        for index in rows.indices where applying.contains(rows[index].id.name) {
             rows[index].isApplying = true
         }
         return rows
@@ -621,7 +692,7 @@ public final class MachineSettingsModel {
     // The folder's name, made unique among the machine's shares.
     public func shareName(for folder: URL) -> String {
         let base = folder.lastPathComponent.isEmpty ? "Share" : folder.lastPathComponent
-        let taken = Set(shares.map(\.id))
+        let taken = Set(shares.map(\.id.name))
         var name = base
         var number = 2
         while taken.contains(name.lowercased()) {
@@ -645,11 +716,27 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.unshare(name: name)), field: .share(name.lowercased()))
     }
 
-    // The share again with the flag, which the worker switches live.
+    // Only the flag, which the worker switches live; osmatesd keeps the folder it has (A-R02).
     public func setReadOnly(_ readOnly: Bool, of name: String) async {
-        guard var share = shares.first(where: { $0.id == name.lowercased() })?.share else { return }
-        share.readOnly = readOnly
-        await enqueue(.setting(.share(share)), field: .share(name.lowercased()))
+        guard let row = shares.first(where: { $0.id.name == name.lowercased() }), row.share.readOnly != readOnly
+        else { return }
+        await enqueue(.setting(.shareReadOnly(name: row.share.name, readOnly: readOnly)), field: .share(row.id.name))
+    }
+
+    // The list's selection; a share that went is no selection, so Remove turns off (A-D09).
+    public var shareSelection: ShareRow.ID? {
+        get { chosenShare.flatMap { id in shares.contains { $0.id == id } ? id : nil } }
+        set { chosenShare = newValue }
+    }
+
+    public var selectedShare: ShareRow? {
+        shares.first { $0.id == shareSelection }
+    }
+
+    public func removeSelectedShare() async {
+        guard let row = selectedShare else { return }
+        chosenShare = nil
+        await removeShare(row.share.name)
     }
 
     // MARK: - Snapshots (ADR-0079)
@@ -663,20 +750,40 @@ public final class MachineSettingsModel {
         snapshots.filter { $0.record.origin.isAutomatic }.compactMap(\.reclaimableBytes).reduce(0, +)
     }
 
-    // A lower keep asks first, with how many snapshots go.
-    public func setPolicy(_ policy: SnapshotPolicy) async {
-        let deletes = policy.prunable(snapshots.map(\.record)).count
-        if policy.keep < self.policy.keep, deletes > 0 {
-            keepConfirmation = KeepConfirmation(policy: policy, deletes: deletes)
-            return
-        }
-        await enqueue(.setting(.snapshotPolicy(policy)), field: .policy)
+    // Each control sends its own field, so a field changed elsewhere meanwhile stays (A-R01).
+    public func setBeforeReverting(_ on: Bool) async {
+        await change(SnapshotPolicyEdit(beforeReverting: on))
     }
 
-    public func confirmKeep() async {
-        guard let confirmation = keepConfirmation else { return }
+    public func setSchedule(_ schedule: SnapshotSchedule) async {
+        await change(SnapshotPolicyEdit(schedule: schedule))
+    }
+
+    public func setIncludesMemory(_ on: Bool) async {
+        await change(SnapshotPolicyEdit(includesMemory: on))
+    }
+
+    // A lower keep asks first, with how many snapshots go.
+    public func setKeep(_ keep: Int) async {
+        var lowered = policy
+        lowered.keep = keep
+        let deletes = lowered.prunable(snapshots.map(\.record)).count
+        if keep < policy.keep, deletes > 0 {
+            keepConfirmation = KeepConfirmation(keep: keep, deletes: deletes)
+            return
+        }
+        await change(SnapshotPolicyEdit(keep: keep))
+    }
+
+    // The alert hands back what it asked, since closing it clears the question.
+    public func confirmKeep(_ confirmation: KeepConfirmation) async {
         keepConfirmation = nil
-        await enqueue(.setting(.snapshotPolicy(confirmation.policy)), field: .policy)
+        await change(SnapshotPolicyEdit(keep: confirmation.keep))
+    }
+
+    private func change(_ edit: SnapshotPolicyEdit) async {
+        guard edit.applied(to: policy) != policy else { return }
+        await enqueue(.setting(.snapshotPolicy(edit)), field: .policy)
     }
 
     // MARK: - Rosetta (ADR-0134)
@@ -814,31 +921,40 @@ public final class MachineSettingsModel {
 
     // A recording opens with an agent's session, which no machine event tells, so the pane asks when it shows.
     public func refreshRecordings() async {
-        let listed = try? await recordings?.recordings(machine: machine.description)
-        hasRecordings = listed?.isEmpty == false
+        guard let recordings else { return }
+        do {
+            recordingCount = try await recordings.recordings(machine: machine.description).count
+            recordingsProblem = nil
+        } catch {
+            recordingCount = nil
+            recordingsProblem = error
+        }
     }
 
     // MARK: - Changes
 
     // An answer read before a later change cannot replace `info`; the refresh reads what changed elsewhere (A-R03).
-    private func enqueue(_ request: Mutation.Request, field: Field) async {
+    // True when osmatesd took the change.
+    @discardableResult
+    private func enqueue(_ request: Mutation.Request, field: Field) async -> Bool {
         let mutation = Mutation(id: nextMutation, field: field, request: request)
         nextMutation += 1
         pending.append(mutation)
         await queue.enter()
         defer { queue.leave() }
-        let answer = await send(mutation)
+        let (answer, took) = await send(mutation)
         pending.removeAll { $0.id == mutation.id }
-        guard pending.isEmpty else { return }
+        guard pending.isEmpty else { return took }
         if let answer {
             info = answer
             taken = []
         }
         try? await reload()
+        return took
     }
 
     // osmatesd's answer when it gives the machine; a change it took stays shown until then.
-    private func send(_ mutation: Mutation) async -> MachineInfo? {
+    private func send(_ mutation: Mutation) async -> (answer: MachineInfo?, took: Bool) {
         do {
             var answer: MachineInfo?
             var tookIt = true
@@ -856,17 +972,17 @@ public final class MachineSettingsModel {
                 try await service.stop(machine)
             case .growDisk(let size):
                 await storage.start(size: size)
-                return nil
+                return (nil, true)
             }
             errors[mutation.field] = nil
             if tookIt { taken.append(mutation) }
-            return answer
+            return (answer, true)
         } catch let error as ServiceError {
             errors[mutation.field] = error
         } catch {
             failure = error
         }
-        return nil
+        return (nil, false)
     }
 
     public func error(of field: Field) -> (any Error)? {
@@ -968,18 +1084,6 @@ public final class WindowRequests {
     public func takeDiagnostics() -> Bool {
         defer { diagnostics = false }
         return diagnostics
-    }
-
-    // The Agents window's section and machine, which the window takes once it shows (ADR-0107 point 1).
-    public private(set) var agents: AgentsSection.Request?
-
-    public func requestAgents(_ section: AgentsSection, machine: VirtualMachineID? = nil) {
-        agents = AgentsSection.Request(section: section, machine: machine)
-    }
-
-    public func takeAgents() -> AgentsSection.Request? {
-        defer { agents = nil }
-        return agents
     }
 
     // Help > Welcome to OSMates, which the library window takes as its sheet (ADR-0106).

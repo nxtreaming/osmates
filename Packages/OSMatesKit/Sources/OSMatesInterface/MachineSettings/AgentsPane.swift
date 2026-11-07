@@ -1,0 +1,124 @@
+import OSMatesDomain
+import OSMatesPresentation
+import SwiftUI
+
+// Whether agents' sessions are recorded, whether programs in the machine may ask for its snapshots, reverts and
+// restarts, and the way to the library's Permissions and Recordings for it (ADR-0101, ADR-0107 point 6, ADR-0131,
+// ADR-0155).
+struct AgentsPane: View {
+    let model: MachineSettingsModel
+    let host: MachineSettingsHost
+
+    var body: some View {
+        Form {
+            Section {
+                Picker(
+                    selection: Binding(
+                        get: { model.recording },
+                        set: { setting in Task { await model.setRecording(setting) } })
+                ) {
+                    Text("Off", bundle: .module).tag(RecordingSetting.off)
+                    Text("Screens and Output", bundle: .module).tag(RecordingSetting.on)
+                    Text("Screens, Output and Video", bundle: .module).tag(RecordingSetting.video)
+                } label: {
+                    Text("Record Agent Sessions", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.recording")
+                .disabled(model.configuration == nil)
+                SettingProblem(model.error(of: .recording))
+                LabeledContent {
+                    Button {
+                        host.showInLibrary(.recordings, model.machine)
+                    } label: {
+                        Text("Show Recordings", bundle: .module)
+                    }
+                    .disabled(model.recordingsProblem != nil)
+                    .accessibilityIdentifier("settings.showRecordings")
+                } label: {
+                    Text("Recordings", bundle: .module)
+                    if let count = MachineSettingsWords.recordings(model.recordingCount) {
+                        Text(verbatim: count)
+                    }
+                }
+                if let problem = model.recordingsProblem {
+                    Label {
+                        Text(verbatim: MachineSettingsWords.recordingsProblem(problem, of: model.name))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .symbolRenderingMode(.multicolor)
+                            .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings.recordingsProblem")
+                }
+            } footer: {
+                Text(
+                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+            if model.offersGuestRequests, let agents = model.agents {
+                Section {
+                    Toggle(
+                        isOn: Binding(
+                            get: { model.guestRequests },
+                            set: { allowed in Task { await model.setGuestRequests(allowed) } })
+                    ) {
+                        Text("Programs in This Machine May Ask for Snapshots, Reverts and Restarts", bundle: .module)
+                    }
+                    .disabled(!agents.isLoaded)
+                    .accessibilityIdentifier("settings.agents.guest")
+                    SettingProblem(agents.problem)
+                } footer: {
+                    Text(
+                        "Root and administrators in “\(model.name)” run osmates-agent host, and so can agents allowed to run programs as an administrator in it. A revert saves “\(model.name)” first as its snapshot policy says.",
+                        bundle: .module
+                    )
+                    .foregroundStyle(.primary)
+                }
+            }
+            Section {
+                Button {
+                    host.allowAgent(model.machine)
+                } label: {
+                    Text("Allow an Agent…", bundle: .module)
+                }
+                .disabled(model.agents == nil)
+                .accessibilityIdentifier("settings.agents.allow")
+                Button {
+                    host.showInLibrary(.permissions, model.machine)
+                } label: {
+                    Text("Show Permissions for This Machine", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.agents.showPermissions")
+            } header: {
+                Text("Permissions", bundle: .module)
+            } footer: {
+                Text(
+                    "Which agents may use “\(model.name)”, and what each may do, are in the library’s Permissions.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+            }
+        }
+        .formStyle(.grouped)
+        .task {
+            await model.refreshRecordings()
+            await model.agents?.load()
+        }
+        .alert(
+            Text("What the agent may do did not change.", bundle: .module),
+            isPresented: Binding(
+                get: { model.agents?.failure != nil }, set: { if !$0 { model.agents?.failure = nil } }),
+            presenting: model.agents?.failure
+        ) { _ in
+            Button(role: .cancel) {
+            } label: {
+                Text("OK", bundle: .module)
+            }
+        } message: { failure in
+            Text(verbatim: Explanation(failure.error).description)
+        }
+    }
+}

@@ -81,6 +81,20 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    // Read Only alone: the guest gets the share again with the flag, its folder as the run has it.
+    @Test(.timeLimit(.minutes(1))) func flipsReadOnlyWhileItRuns() async throws {
+        let (runner, machine, run, _) = try await shareMachine(shares: [Self.work, Self.docs])
+
+        try await runner.apply(.shareReadOnly(name: "Work", readOnly: true))
+
+        var work = Self.work
+        work.readOnly = true
+        #expect(machine.shareChanges.last == [work, Self.docs])
+        #expect(await runner.assignment?.spec.shares == [work, Self.docs])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     // Each change starts from the list the one before left, so two at once lose neither.
     @Test(.timeLimit(.minutes(1))) func appliesChangesOneAtATime() async throws {
         let (runner, machine, run, _) = try await shareMachine()
