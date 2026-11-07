@@ -86,8 +86,8 @@ if [[ "${1:-}" == --catalog ]]; then
 fi
 
 offenders > "$WORK/found"
-cat scripts/check-interface/allow/*.txt | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | grep -v '^$' | LC_ALL=C sort \
-    > "$WORK/allowed"
+cat scripts/check-interface/allow/*.txt | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | { grep -v '^$' || true; } |
+    LC_ALL=C sort > "$WORK/allowed"
 # Each allowed line covers one occurrence: a second one in the same file fails.
 LC_ALL=C comm -23 "$WORK/found" "$WORK/allowed" > "$WORK/new"
 if [[ -s "$WORK/new" ]]; then
