@@ -36,6 +36,14 @@
   [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
   on 2026-11-03: `MachineSettingChange.egress` is a live setting, applied by the worker before osmatesd records it, and
   the one setting an agent may change, narrowing only.
+  Point 10 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 3 and 15): one builder, `MachineMenus.fillClipboard` in `OSMatesInterface`, makes the
+  toolbar's Clipboard menu and the I/O menu's Clipboard alike: Off, Mac to Machine, Machine to Mac and Both Ways as
+  checked items, on only while the machine runs or is paused; then under a Status header the channel's state, and under
+  a Last Copy header what the last carry took, which way and when, and a line for each part it left out, in localized
+  phrases. Evidence: `MachineWindowMenusTests` (`clipboardChoicesFollowTheMachine`, `clipboardSaysItsStatusAndLastCopy`,
+  `clipboardWithoutAReportOffersNothing`), `SharedWordsTests`.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,

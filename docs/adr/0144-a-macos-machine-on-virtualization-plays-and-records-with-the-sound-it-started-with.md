@@ -16,6 +16,10 @@
     streams, which its resume and its revert take;
   - point 11 of [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): a
     program's revert to memory that records the Mac's microphone starts the reverted disk while the microphone is off.
+  - The window's menu is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 15): Machine > Sound is I/O > Sound, one builder with the toolbar's Sound item, its
+    changes still from the next start. Evidence: `MachineWindowMenusTests.soundChecksItsSwitchesAndSaysWhatTheMacDoes`.
 - Date: 2026-11-03
 - Evidence: `FrameworkSoundTests` (`aBuildHasASourceOnlyWhereTheRunRecordsAndTheMacHasAnInput`,
   `aRunFollowsTheSettingsWhateverItsSource`), `SoundSettingsTests` (`refusesSoundOnLinuxOnVirtualization`,

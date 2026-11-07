@@ -22,6 +22,15 @@
   Point 5 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the Linux
   agent answers `display/set` in an X11 session, applying the mode with xrandr and answering with the one shown; Wayland
   and consoles still answer `-32007`.
+  The Settings window's note is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 8): Machine Settings > Display offers the presets that fit, This Mac's Screen and the
+  machine's own size, and no custom size, which `osmates vm resize <machine> <width>x<height>` and `vm_resize` keep. A
+  resize that osmatesd answers as pending or failed shows its reason under the picker: the size a stopped machine starts
+  with, a running guest whose agent or desktop has not shown it yet, or why it did not change; a resize made elsewhere
+  ends a pending one. Evidence: `MachineSettingsModelTests` (`offersTheScreenAndTheMachinesOwnSize`,
+  `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`,
+  `aResizeFromElsewhereEndsAPendingOne`), `MachineSettingsUITests.testDisplayPaneOffersSizesWithoutCustom`.
 - Date: 2026-10-11
 - Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
   `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,

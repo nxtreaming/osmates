@@ -17,6 +17,14 @@
   - [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): an imported Windows machine's guest
     tools disc is a second, required drive on the engine; on Virtualization.framework an imported Linux machine's stays
     a read-only disk ([ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)).
+  - Point 10 is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 parts 5 and 15): the window's Insert Disc… or Change Disc… and Eject are in the I/O
+    menu's Disc submenu, beside the person's input. The library's Disc row is Overview's Discs section, Drive 1 with the
+    engine's Insert Disc… or Change Disc… and Eject, and the drop of one ISO or CDR file on it; the library's Machine
+    menu has the same two items. Evidence: `LibraryWordsTests.aDiscInTheDriveIsChanged`,
+    `OverviewWordsTests.eachDiscReasonHasWords`, `MachineOverviewUITests.testInsertsADiscIntoAShutDownMachine`,
+    `EngineDiscMenuUITests.testInsertsAndEjectsADisc`.
 - Date: 2026-11-04
 - Evidence: `OpticalDriveTests`, `OpticalDiscTests`, `USBMassStorageTests`, `USBMassStorageReaderTests`,
   `MachineStateTests`, `DeviceStateTests`, the `usb-storage` fuzz target (`HypervisorFuzzTests`),

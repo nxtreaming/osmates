@@ -30,6 +30,15 @@
   - point 1 of [ADR-0036](0036-mcp-surface.md): `vm_import` takes all three systems; no tool exports;
   - point 11 of [ADR-0047](0047-library-window-and-machine-creator.md): the creator's choice is From Another App…, and
     the Machine menu and the library's context menu have Export Disk….
+  - Point 8 and the line on ADR-0047 above are amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 5, point 17): Export Disk… is cut from the app for the first beta, with its save
+    panel and its progress in the detail, and is a bring-back task in the roadmap. `osmates vm export` keeps every
+    export, with the save panel's replace as `--replace`; still no MCP tool exports. The engine keeps the action and its
+    gates, `MachineAction.exportDisk` with `exportRefusal`, in no placement. `LibraryModelTests` (Export Disk…) went
+    with the panel. Evidence: `ActionPlacementTests.noSurfaceExportsADisk`, `MachineActionsTests` (the export's
+    gates), `VirtualMachineSupervisorTests` (`exportsAStoppedMachinesDisk`, `exportsADiskAnImportBrought`),
+    `DiskExportTests`.
 - Date: 2026-11-03
 - Evidence:
   - Read only, on 2026-11-02, from the macOS suite's base in this Mac's library: its 64 GiB `disk.img` has a GPT with

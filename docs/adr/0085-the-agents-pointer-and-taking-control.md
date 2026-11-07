@@ -35,6 +35,18 @@
   Point 15 is amended by
   [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
   a run's clone the person held when its `osmatesd` ended is kept for them while their hold outlives the restart.
+  Points 1, 8 and 9 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 14): the agent's pointer, still a borderless child window and the window's one custom
+  drawing, takes the accent color instead of purple, with the client's name in system type on a standard material and no
+  shadow, the name truncated within the display; every motion honours Reduce Motion, a drag stepping at once. The
+  accessory is an `NSStackView` of standard text and buttons that wraps its sentence ("Claude Code is using this
+  machine.", Recorded, Take Control; "You have control. “Claude Code” is paused." with Resume Agent, End Agent Session
+  and Undo Agent Session…); a button that no longer fits the window's width stays in the Machine menu only. Evidence:
+  `AgentPointerReduceMotionTests.aDragStepsAtOnceWithReduceMotion`, `MachineWindowChromeViewsTests`
+  (`theAgentsNameTruncatesWithinTheDisplay`, `thePausedLeaseOffersItsButtons`,
+  `theNarrowestWindowsKeepTheSentenceWholeAndCutNoButton`, `aNarrowPausedLeaseNeverTruncatesItsSentence`),
+  `MachineWindowScreenshots`.
 - Date: 2026-10-26
 - Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
   `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,

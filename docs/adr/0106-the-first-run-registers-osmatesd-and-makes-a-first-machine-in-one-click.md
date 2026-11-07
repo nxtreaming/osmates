@@ -34,6 +34,18 @@
   Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the welcome is a `Form` sized by its content, and the library's
   detail says "OSMates Isn't Running" with the same explanation and Register, also once osmatesd stops answering after
   a load.
+  Points 1, 3, 6 and 7 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 12, 13 and 16): the welcome, `WelcomeView` in `OSMatesInterface/Onboarding`, is a
+  `Form` in a `.fitted` sheet, ideally 540 x 760 and at least 480 x 420, in sections: First Machine (the Debian offer's
+  name, system, resources and download, Create Debian Machine and Choose Another System…), Agents, Updates (Check for
+  updates automatically, and on a beta Beta Updates with its connection) and Privacy (the report switches, the beta's
+  request and the links). Background Service shows only while the registration is undone or has a problem, with its fix;
+  otherwise the service registers without a line. Point 6's link is a button, Connect an Agent…, that opens Settings >
+  Agents, where apps connect. Settings > General's Unregister… asks before it unregisters. Evidence: `WelcomeModelTests`
+  (`showsTheServiceOnlyWhenItNeedsThePerson`, `anotherSystemWaitsForTheService`), `OnboardingWordsTests`,
+  `OnboardingScreenshots.welcome`, `AgentAppsUITests.testTheWelcomeOpensAgents`,
+  `SettingsUITests.testGeneralShowsTheServiceAndAsksBeforeUnregistering`, `OnboardingUITests`.
 - Date: 2026-10-29
 - Evidence: `LaunchAgentRegistrationTests`, `BackgroundServiceProblemTests`, `ServiceRegistrationTests`,
   `WelcomeModelTests`, `WelcomePreferenceTests`, the first machine's tests in `LibraryModelTests`

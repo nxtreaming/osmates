@@ -17,6 +17,12 @@
   - point 2 of [ADR-0014](0014-machine-bundles.md): `config.json` holds an engine machine's processor;
   - points 3 and 4 of [ADR-0055](0055-windows-suite-on-a-base-install.md): the inputs' machine holds the standard
     processor, and a base whose `config.json` or manifest has none, or another, is stale.
+  - The Hardware pane's part of the ADR-0079 amendment above is amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 8): the processor's name is cut from the app for the first beta, a "bring back" task
+    in the roadmap; `osmates vm set --processor-name` changes it while the machine is shut down, `vm info` and `vm_info`
+    read it, and a memory snapshot's revert still brings it back. Evidence: `MachineSettingsScreenshots`,
+    `MachineSettingsUITests`.
 - Date: 2026-10-28
 - Evidence: `ProcessorModelTests`, `MachineConfigurationTests`, `VirtualMachineSpecTests`, `MachineSettingChangeTests`,
   `MachineLibraryTests`, `VirtualMachineSupervisorTests` (its processor tests), `SMBIOSTablesTests` (the standard

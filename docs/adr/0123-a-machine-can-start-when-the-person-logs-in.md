@@ -25,6 +25,12 @@
   records no build, and its failure fails nothing and shows nowhere until Remote serves something
   (`ServiceRegistrationTests.registersRemotesHelperWithOsmatesd`,
   `UpdateTransitionTests.anUpdateRegistersRemotesHelperAfterTheLoginJob`).
+  Points 2, 9 and 12 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 5, 8 and 17): Machine Settings > Power's switch is "Start at Login", beside "Keep
+  This Mac Awake While It Runs", with the same footer and Register; the library's detail no longer has a Start at Login
+  row, Overview showing none, so `LibraryUITests.testDetailShowsStartAtLogin` is gone. The notice's title is in sentence
+  case, "<name> didn’t start at login" (ADR-0110 point 6). Evidence: `NoticeTests`, `MachineSettingsScreenshots`.
 - Date: 2026-10-30
 - Evidence: `StartAtLoginRuleTests`, `LoginSessionTests`, `LoginJobTests`, `LoginStartsTests`,
   `SystemLoginSessionsTests`, `MachineConfigurationTests.anAbsentStartsAtLoginIsOff`,

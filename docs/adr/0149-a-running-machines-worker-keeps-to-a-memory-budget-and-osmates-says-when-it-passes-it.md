@@ -20,6 +20,13 @@
   (2026-11-04): a worker also holds its machine's egress filter, in every engine run and in a Virtualization.framework
   run that starts limited. Its state counts in the same budgets, which stay until a group run measures a filtered
   worker.
+  Points 4 and 5 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 17): the notification's title is in sentence case, "<name> uses too much memory", as
+  every notification's is (ADR-0110 point 6). The library's Memory section is Overview's Usage: Memory in Use on the
+  engine, or OSMates' Process on Virtualization.framework, each "<footprint> of <budget>", beside Guest CPU and Mac CPU,
+  and over the budget "It passed its budget. Shut it down and start it again to give the memory back." Evidence:
+  `NoticeTests`, `MachineOverviewScreenshots`.
 - Date: 2026-11-02; implemented 2026-11-03.
 - Evidence: `MachineMemoryTests` (`budgetsTheGuestAndTheAllowance`, `aHugeGuestDoesNotWrapItsBudget`, `wordsTheMemory`,
   `aReadAboveTheBudgetBeforeTheWarningSaysOver`, `aReadInTheBandStillWarns`, `encodesWithItsBudget`),

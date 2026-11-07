@@ -44,6 +44,13 @@
   `RemoteAuditTests.twoClientsChangesOfDifferentSwitchesBothStay`,
   `DaemonRequestAuditTests.recordsTheConfirmedSnapshotAndOnlyTheSwitchesTurned`,
   `MessageEnvelopeTests.roundTripsAnUndoARemoteChangeAndTheirRefusal`.
+  Point 6 is amended again by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 13): Remote's pane and its New Token sheet live in `OSMatesInterface/Settings`, a
+  token's row one fact a line. A sheet that closed takes no late answer: a token made after its sheet closed is revoked
+  and never shown, and one that cannot be revoked then says so. Evidence: `RemoteSettingsModelTests`
+  (`aTokenMadeAfterTheSheetClosedIsRevokedAndNeverShown`, `aLateTokenThatCannotBeRevokedSaysSo`),
+  `AgentsRemoteWordsTests.aTokenSaysOneFactALine`, `RemoteSettingsUITests`.
 - Date: 2026-11-04
 - Evidence: `RemoteTests` (`secretsAreOsmAnd52Base32CharactersOf256Bits`,
   `onlyTheDigestIsKeptAndItMatchesItsSecretAlone`, `aTokensClientIsThePersonsNameNeverTheClients`,

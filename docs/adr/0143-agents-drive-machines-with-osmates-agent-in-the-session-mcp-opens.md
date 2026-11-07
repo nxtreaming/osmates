@@ -36,6 +36,9 @@
   Point 7 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
   2026-11-04: what `osmatesd` holds of a session is keyed by its `AgentSessionID`, and a session of `osmates-remoted`
   has transport `http`.
+  Point 11 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 13): the app registers MCP from Settings > Agents, not the Agents window.
 - Date: 2026-11-02
 - Evidence: `AgentAccessTests` (`aCommandSessionIsTheClientsProcess`, `aCommandSessionEndsWithItsClient`,
   `anUnidentifiedCommandIsRefused`, `aHelloFromAnotherProgramIsRefused`, `anEndedSessionActsOnNothing`,

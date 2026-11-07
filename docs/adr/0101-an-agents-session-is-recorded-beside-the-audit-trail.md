@@ -43,6 +43,13 @@
   a tree.
   Point 1 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
   2026-11-04: a recording belongs to an agent session, a process's or one of `osmates-remoted`'s.
+  The app's part is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 4 and 11): recordings are listed, shown and exported in the library's Recordings, not
+  an Agents window, a recording pushed on a `NavigationStack` with Screen, Video and Output; its trees and requests are
+  in Export… and `osmates recordings export`
+  ([ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md) point
+  10).
 - Date: 2026-10-28
 - Evidence: `AsciicastTests` (`filtersBothStreamsAsOne`, `leavesOutWhatATerminalTakesAsAString`,
   `dropsAnESCBeforeACharacterBeyondASCII`, `keepsATitleByItsNumbersValue`), `TrajectoryBuilderTests`

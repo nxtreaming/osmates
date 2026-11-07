@@ -39,6 +39,13 @@
   - Amended by
     [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
     on 2026-11-03: growth stays with the root disk; the disks an import brought keep their size.
+  - Amended by
+    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+    (2026-11-07, roadmap UI-17 part 8): the Storage pane lives in `OSMatesInterface/MachineSettings`. Grow Disk… asks in
+    an alert, "Grow the disk of “ubuntu” to 96 GB?", and its `grow-disk` job starts only once the window's earlier
+    changes are answered, on the window's one queue of changes; a growth that waits to start refuses another. Evidence:
+    `MachineSettingsModelTests` (`aGrowthWaitsForTheChangesBeforeIt`, `aGrowthWaitingToStartRefusesAnother`),
+    `MachineSettingsUITests.testStorageWaitsWhileRunning`.
 - Date: 2026-10-26
 - Evidence:
   - Unit tests: `DiskGrowthTests`, `GUIDPartitionTableTests` (with the first 34 sectors and the backup header of

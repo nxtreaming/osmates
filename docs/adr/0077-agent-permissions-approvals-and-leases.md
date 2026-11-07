@@ -136,6 +136,28 @@
   `DaemonRequestAuditTests.recordsTheConfirmedSnapshotAndOnlyTheSwitchesTurned`,
   `MessageEnvelopeTests.roundTripsAnUndoARemoteChangeAndTheirRefusal`,
   `ExplanationTextTests.aChangedSessionSnapshotNamesTheLatest`.
+  Points 4, 7 and 10 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 6, 10 and 17). Point 4: revoking `host_transfer` from a grant takes its folders whose
+  copies do not ask with it, so copies allowed again reach only their own folders; what else the grant gives stays.
+  Point 7: "the sheet" is the Agent Question window, a window of its own, so the library stays usable while a question
+  waits: it opens itself and becomes key while OSMates is active, and otherwise the Dock bounces once and the
+  notification posts, whose click, like a question's link, Permissions' Answer… and the menu bar extra's line, opens the
+  window at that question. Its title is the question; closing it leaves the question waiting; Escape is Don't Allow, and
+  Return answers nothing. A paired Mac's question shows in the same window, "On “Mac mini”". A Don't Allow from a
+  notification that osmatesd or the paired Mac did not take opens the window at that question with why. Its controls'
+  identifiers start with `question.`. Point 10: the Snapshots window and its agent-session banner are gone; Undo Agent
+  Session… is in the library's Machine menu and Overview > Agent, which ask again about the snapshot that replaced the
+  one confirmed, and `SnapshotsModelTests.aSessionSnapshotReplacedAfterTheQuestionIsAskedAboutAgain` went with the
+  banner. Evidence: `AgentAccessTests.revokingCopiesTakesTheirFolders`, `AgentQuestionsTests`
+  (`thisMacsQuestionsComeFirstUntilAnotherIsAskedFor`, `aLinkToAQuestionNoLongerOpenChangesNothing`,
+  `aNotificationsDontAllowThatFailsWaitsInTheWindowWithWhy`), `AgentWordsTests.theQuestionIsTheWindowsTitle`,
+  `LibraryModelTests` (`undoAsksAgainWhenAnotherSessionSnapshotBecameTheLatest`,
+  `undoAsksAgainWithTheMachineAsItIsNow`), `PermissionsScreenshots`; the UI tests `AgentQuestionUITests`
+  (`testAnswerOpensTheWindowAndEscapeIsDontAllow`, `testANewQuestionBringsBackAMinimizedWindow`,
+  `testAQuestionWaitsWhileThePersonChecksActivityAndRevokes`),
+  `MenuBarUITests.testAQuestionWithTheLibraryClosedOpensItsWindow` and
+  `SnapshotBrowserUITests.testTheMachineMenuUndoesTheAgentSessionTheTableShows`.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,

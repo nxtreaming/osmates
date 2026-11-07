@@ -28,6 +28,20 @@
   Point 6 is amended by [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): `machine.json`
   says whether a disc is in the machine's drive (`hasDisc`), never which; its path is the person's, like a share's
   folder (`DiagnosticsMachineTests.namesNoDiscPath`).
+  Point 14 is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 16): the sheet's view, `DiagnosticsView` with `DiagnosticsWords`, lives in
+  `OSMatesInterface/Onboarding`, a `.fitted` `Form` of Machine, Logs from, What Goes In, Hide personal details and Never
+  in the Archive. It keeps the chosen machine by its ID, not its name; reads the plan again when Logs from changes and
+  drops a plan another choice replaced; while saving shows each step with Cancel; and once saved shows the file's name
+  and size and what was left out, with Show in Finder (the default) and Done. A file it cannot write names the file with
+  the system's reason. The collector counts machine names as known only once it read the library's listing, in the plan
+  and the manifest, so a failed listing says names may stay. Evidence: `DiagnosticsModelTests`
+  (`keepsTheMachineByItsIdentifier`, `aChosenWindowAsksForItsPlan`, `dropsAPlanAnotherChoiceReplaced`,
+  `savedSaysWhatWasLeftOut`, `aFileThatCannotBeWrittenSaysWhichAndWhy`),
+  `DiagnosticsCollectorTests.aListingThatFailsLeavesTheNamesUnknown`, `OnboardingWordsTests`
+  (`theNoteSaysWhenNamesStay`, `aFileThatCannotBeWrittenIsNamedWithTheSystemsReason`),
+  `OnboardingScreenshots.diagnostics`, `DiagnosticsUITests`.
 - Date: 2026-10-28
 - Evidence: `DiagnosticsArchiveTests`, `ImageMarkersTests`, `RedactionTests`, `DiagnosticReportTests`,
   `DiagnosticsMachineTests`, `DiagnosticsRequestTests`, `SystemLogEntryTests`, `DiagnosticsCollectorTests`,

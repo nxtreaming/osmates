@@ -33,6 +33,15 @@
   Point 12 is amended by
   [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): a drag's copy is
   quarantined.
+  The Settings window's note is amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 part 9): Sharing's Read Only no longer replaces the share. It sends
+  `MachineSettingChange.shareReadOnly(name:readOnly:)`, which turns the named share's flag and keeps its folder, a
+  running machine taking it at once, and a folder added under a name another had is another row. Evidence:
+  `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`,
+  `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`,
+  `MachineSettingsModelTests` (`readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`,
+  `anotherFolderUnderTheSameNameIsAnotherRow`).
 - Date: 2026-10-11
 - Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
   `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,

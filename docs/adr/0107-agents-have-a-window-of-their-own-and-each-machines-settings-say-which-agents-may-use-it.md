@@ -74,6 +74,54 @@
   Recordings are destinations of the library's sidebar (Apps too until Settings > Agents takes it), `/activity` and
   `/recordings` select them filtered to the machine, one search field and one inspector visibility serve them, and the
   approval sheet becomes the Agent Question window (part 10).
+  Points 2 to 10 are amended by
+  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
+  (2026-11-07, roadmap UI-17 parts 9, 10, 11 and 13), the views in `OSMatesInterface`. Point 2: Apps is Settings >
+  Agents, a `Form` with sections On This Mac, Settings Can't Be Read and Not Found: whether an app is on this Mac is
+  unknown while its settings cannot be read, and an app whose files disagree is Connected in Some of Its Settings, each
+  file's state listed. The sheet shows each file's Adds and Removes as plain monospaced lists, without colored fills;
+  Connect is its default button, Save and Disconnect never are; each change the sheet applies says what it did and what
+  is next. Point 3: Permissions is a library destination: Waiting for You first, this Mac's questions then its paired
+  Macs', each with Answer…, which opens the Agent Question window; then each agent's grant rows, saying what it may do
+  and until when ("Partly until" when scopes end apart) and "Limited by" its Access Limit below Full. Allow on Another
+  Machine… and Revoke Everything for … are in any row's context menu and the toolbar's Agent menu, beside Allow an
+  Agent…, Edit…, Revoke and the Machine picker, which keeps one machine's rows and questions. It reads again every 5
+  seconds while it shows and when a question comes or goes, and a later failed read keeps the rows under "Permissions
+  May Be Out of Date" with Try Again. The inspector shows the Access Limit read only; `osmates agents profile` changes
+  it. Point 4: Choose Program… is cut, so the editor offers only agents seen that can keep a grant, and `osmates agents
+  allow <path>` allows a program not yet seen. Save sends only what changed, scopes unticked revoked and ticked added,
+  so what the agent got elsewhere stays; a Save that replaces every grant there, or copies with their folders, first
+  reads osmatesd again and, on a change made meanwhile, puts the person's edit on what is there now and asks to save
+  again. Scopes that end apart each show their end, and a duration chosen counts for what is ticked now. Point 5: a
+  creator row's Show Permissions of “ubuntu”, or Show New Machines Permissions, selects the row its access comes from,
+  clearing a filter that hides it. Point 6: a machine's Agents pane lists no agents: Record Agent Sessions with Show
+  Recordings, on unless the recordings cannot be read, where it says why; Programs in This Machine May Ask for
+  Snapshots, Reverts and Restarts
+  ([ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md)); and Permissions
+  with Allow an Agent…, the machine fixed, and Show Permissions for This Machine, which selects Permissions filtered to
+  it. Point 7: Activity keeps `ListingTable`; Action is in words, From names the client as its signature does, and Time
+  is the time alone for today. Machine lists every machine the trail knows, from `auditMachines()` read in the
+  background, which replaces Other Machine…; asking for a machine's activity keeps the range and clears the session,
+  From and the search; All Sessions shows while a session filter is on and clears it alone; a spinner, empty-state views
+  and a line under the table replace the footer. Point 9: Verify Trail… is cut from the app; `osmates audit verify`
+  keeps it. Point 10: Recordings shows Length for Ended or Recording and a Machine picker of its own; a recording opens
+  pushed on a `NavigationStack`, with the system's back button; its step pane has Screen, Video and Output, Tree and
+  Details cut, which Export… and `osmates recordings export` write; one Export… serves the list and the recording; No
+  Recordings offers Open Machine Settings…. Evidence: `AgentAppsModelTests`, `AgentsRemoteWordsTests`
+  (`aRowSaysItsStateEachFilesWhenTheyDifferOrWhyItCantBeRead`, `anApplySaysWhatItDidAndWhatIsNext`),
+  `PermissionsModelTests` (`savingSendsOnlyWhatChanged`, `aSaveChecksItsOwnReadWhileALaterOneWaits`,
+  `theEditorStartsFromEachScopesOwnTime`, `theEditorOffersOnlyAgentsThatCanKeepAGrant`,
+  `aCreatorRowShowsWhereItsAccessComesFrom`, `theMachinePickerKeepsOneMachinesRowsAndQuestions`,
+  `followingReadsAgainUntilItsTaskEnds`, `aLaterFailedReadKeepsTheRowsAndSaysSo`, `theAccessLimitShowsBelowFull`),
+  `MachineSettingsModelTests.recordingsThatCannotBeReadSaySo`, `ActivityModelTests`
+  (`navigationKeepsTheRangeAndClearsTheRest`, `allSessionsKeepsTheOtherFilters`,
+  `thePickerListsADeletedCloneWhateverTheRangeAndPages`, `readsTheTrailsMachinesOnceAndAfterAMachineIsMade`),
+  `ActivityWordsTests`, `RecordingsModelTests.takesWhatNavigationAsks`, `PermissionsScreenshots`,
+  `ActivityRecordingsScreenshots`, `AgentsRemoteScreenshots`; the UI tests `AgentPermissionsUITests`,
+  `AgentActivityUITests` (`testAllSessionsClearsTheSessionAlone`, `testNavigationKeepsTheRange`),
+  `AgentRecordingsUITests` (`testShowsStepsScreensAndOutput`, `testShowInRecordingOpensTheCallsStep`),
+  `AgentAppsUITests.testAnUnreadableAppIsNeitherFoundNorMissing`, `SettingsUITests.testAgentsHoldsTheApps` and
+  `MachineSettingsUITests.testShowPermissionsForThisMachine`.
 - Date: 2026-10-29
 - Evidence: `AuditReaderTests` (`pagesTheNewestRecordsFirstAcrossFiles`, `seeksInsteadOfRereading`,
   `endsWithTheTrailsEndEvenWhenEmpty`, `waitsForTheNextRecord`, `skipsFilesBelowTheSeqsLowerBound`,
