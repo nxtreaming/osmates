@@ -1,67 +1,103 @@
 # macOS machines
 
-Run a clean copy of macOS from Apple's own restore image. macOS machines run on Apple's Virtualization.framework, two at a time.
+Install a clean copy of macOS from Apple's restore image, or bring over an existing machine. You can run two macOS machines at once on your Mac.
 
 ## Install macOS
 
+1. Choose File > New Machine…, select macOS from Apple and click Continue.
+2. Name the machine and fill in Password and Verify for its account.
+3. Check Language & Region and the machine's resources.
+4. Click Create. OSMates downloads Apple's newest restore image for your Mac.
+5. Start the machine when creation finishes.
+
+For macOS 27 or later, creation boots the machine once to set up your account and install the guest agent. It finishes with the machine stopped. Your account signs in automatically when you start it, ready for `vm exec` and `vm copy`.
+
+From Terminal, with `PASSWORD` set to your chosen password:
+
 ```sh
-echo "$PASSWORD" | osmates vm create mac --image macos --password-stdin
+printf '%s\n' "$PASSWORD" | osmates vm create mac --image macos --password-stdin
 osmates vm start mac
 ```
 
-Without `--ipsw`, OSMates downloads Apple's newest restore image for your Mac. `--ipsw` installs an IPSW file you have instead.
+`--password-stdin` is required for macOS 27 or later. Add `--ipsw <file>` to use a restore image you already have. Remote Login stays off unless you add `--remote-login`.
 
-For macOS 27 or later, `--password-stdin` is required. The machine then boots once to create your account and install the guest agent. That account signs in by itself. `vm create` returns with the machine stopped, ready for `vm exec` and `vm copy`.
+## Choose language, region, time zone and keyboard
 
-Remote Login stays off unless you pass `--remote-login`.
+For macOS 27 or later, the creation form starts with your Mac's languages, region, time zone and Apple keyboard layouts. The last layout you used is selected. Change them in Language & Region, or use:
+
+```sh
+printf '%s\n' "$PASSWORD" | osmates vm create mac --image macos --password-stdin \
+    --language en-US,en-GB --region GB --time-zone Europe/London --keyboard Dvorak
+```
+
+`--keyboard` accepts up to eight Apple layout IDs, such as `Dvorak` or `com.apple.keylayout.French`. The first is selected. If none types Latin letters, ABC takes one of the eight places. Machines created by agents use U.S.
+
+Add input methods and other vendors' layouts inside the machine's System Settings. Set the login window's keyboard and number or date formats there too.
+
+These choices apply during setup and appear at the first start. `osmates vm info mac` shows both the setup choices and the current guest settings. The `vm_info` MCP tool reads them without administrator rights. Older restore images ask you in Setup Assistant instead.
+
+### Type on another keyboard layout
+
+OSMates reads the guest's layout from your Mac's copy. Text and shortcuts, including `vm type` and ⌘O, follow layouts such as Dvorak or French.
+
+With an input method or a layout your Mac lacks, OSMates pastes text instead. At the login window, sign in through the machine window if setup used a layout other than U.S. or ABC.
+
+## Install an older macOS
+
+1. In New Machine, select macOS from an IPSW File…, click Continue and choose the older restore image.
+2. Review the settings, click Create and wait for installation to finish.
+3. Start the machine and complete Setup Assistant.
+4. In the guest, open `/Volumes/My Shared Files` and install `OSMates Agent.pkg`.
+
+After installation, `vm exec` and `vm copy` work. Once the agent answers, the next start removes that shared folder. It returns after a run where the agent never answered.
+
+macOS 12 doesn't mount this share. Copy `OSMates Agent.pkg` from `OSMates.app/Contents/Resources/MacGuestTools` into the guest another way, such as AirDrop or a download, then install it.
 
 ## Move macOS from another app
 
-Bring a macOS machine over from another Mac app built on Virtualization.framework. OSMates reads a folder with `HardwareModel`, `MachineIdentifier`, `AuxiliaryStorage` and `Disk.img`, as Apple's sample code writes it, and a bundle whose `config.plist` has the Apple backend. Other layouts aren't read.
+You can import machines made with Apple's Virtualization framework. OSMates accepts these layouts:
 
-```sh
-osmates vm import --check ~/Machines/VM.bundle
-echo "$PASSWORD" | osmates vm import ~/Machines/VM.bundle --password-stdin --user alex
-```
+| Source | Required contents |
+|---|---|
+| Apple's sample layout | `HardwareModel`, `MachineIdentifier`, `AuxiliaryStorage` and `Disk.img` in one folder |
+| A supported bundle | A `config.plist` that specifies the Apple backend |
 
-- Your Mac must run the hardware model the machine was installed with; OSMates checks it before anything is copied.
-- The machine keeps its machine identifier. Don't run it in its app, or another copy of it here, while it runs: the one that starts second gets a new identity, and iCloud in it asks you to sign in again. `--new-identity` gives it a new identifier, and iCloud asks for your Apple Account again.
-- An ASIF disk converts with the rest; its size shows once converted. A suspended machine, or one with snapshot layers beside its disk, is refused until its app resumes and shuts it down, or merges them.
-- Its agent installs from My Shared Files: sign in and run OSMates Agent.pkg. macOS 12 doesn't mount that share; copy `OSMates Agent.pkg` from `OSMates.app/Contents/Resources/MacGuestTools` into the machine another way, such as a download or AirDrop, and run it there.
-- The password is optional, for `osmates vm sign-in`.
+Other layouts aren't read. Your Mac must support the machine's original hardware model; OSMates checks before copying anything.
 
-## Language, region, time zone and keyboard
+1. Resume the machine in its original app if needed, then shut it down. Merge any disk snapshot layers there.
+2. Open its folder through File > Open…, or check and import it from Terminal:
 
-A new machine of macOS 27 or later starts in your Mac's languages, region and time zone, with your Mac's keyboard layouts from Apple, the one you used last selected. Choose others in the creator's Language & Region section, or when you create it:
+   ```sh
+   osmates vm import --check ~/Machines/VM.bundle
+   printf '%s\n' "$PASSWORD" | osmates vm import ~/Machines/VM.bundle --password-stdin --user alex
+   ```
 
-```sh
-echo "$PASSWORD" | osmates vm create mac --image macos --password-stdin \
-  --language en-US,en-GB --region GB --time-zone Europe/London --keyboard Dvorak
-```
+3. Start it in OSMates and sign in.
+4. Open My Shared Files and install OSMates Agent.pkg. For macOS 12, copy the package as described in [Install an older macOS](#install-an-older-macos).
 
-`--keyboard` takes up to eight of Apple's layouts by ID, such as `Dvorak` or `com.apple.keylayout.French`, the first one in use. ABC comes along when none of them types Latin letters, and takes one of the eight places. Input methods and other vendors' layouts are yours to add in the machine's System Settings, and so are the login window's keyboard and number or date formats. A machine an agent makes types on U.S.
+The password is optional and is used by `osmates vm sign-in`. ASIF disks convert during import; their size appears afterwards.
 
-The machine's first boot sets them, and they show from its first start. `osmates vm info` says what the guest reads now and what its set-up set, and an agent reads the same in `vm_info` without admin rights. An IPSW older than macOS 27 asks in Setup Assistant instead.
-
-OSMates types an agent's text and shortcuts on the guest's layout, reading it from your Mac's copy of that layout, so `vm type` and ⌘O work on Dvorak or French. Under an input method, or on a layout your Mac doesn't have, text is pasted instead, and at the login window of a machine set up with a layout other than U.S. or ABC, sign in at the machine's window.
+An imported machine keeps its identifier. Don't run another copy at the same time, including in the original app. The second copy to start gets a new identity and asks for iCloud sign-in again. `--new-identity` deliberately assigns a new identifier and also requires Apple Account sign-in again.
 
 ## Run two macOS machines at once
 
-Virtualization.framework runs at most two macOS machines at once, those of every app on your Mac. A third start is refused with the names of the two that run, before anything is saved or launched. Wait to Start in the app, or `--queue`, has it wait instead:
+Apple's limit counts macOS machines running in every app on your Mac. A third start is refused before anything is saved or launched, with the names of the running machines.
+
+Choose Wait to Start, or queue it from Terminal:
 
 ```sh
 osmates vm start mac3 --queue
 ```
 
-A machine that waits shows Waiting to Start, and Cancel Start, or `vm stop`, takes it out of the line. Once one of the two stops, the first in line starts. A stopped machine whose window stays doesn't count. Agents' starts and runs wait by themselves, and so does a creation's installation. When another app runs macOS machines, OSMates says so and doesn't wait for them.
+The machine shows Waiting to Start. Cancel Start or `osmates vm stop mac3` removes it from the queue. When a running machine stops, the first waiting machine starts. A stopped machine with an open window doesn't count.
 
-## Install an older macOS
-
-An IPSW older than macOS 27 runs Setup Assistant at the first start. Once you're through it, open `/Volumes/My Shared Files` in the guest and install `OSMates Agent.pkg`. After that, `vm exec` and `vm copy` work there. Once the agent answers, the next start no longer shares that folder. It's shared again after a run in which the agent never answered.
+Starts and runs requested by agents wait automatically, as does installation during creation. If another app is using the available places, OSMates explains this instead of waiting for that app.
 
 ## Change the display
 
-The display is 2880x1800 at 200%: a window of 1440x900 points, which a Retina screen shows pixel for pixel. Dragging the window asks macOS for a display made for the window's screen. `vm resize` keeps the display's density:
+The display starts at 2880 × 1800 pixels at 200%, in a window of 1440 × 900 points. A Retina screen shows it pixel for pixel.
+
+Resize the window to request a display suited to its screen. A command-line resize keeps the display's density:
 
 ```sh
 osmates vm resize mac 1600x1000
@@ -69,7 +105,7 @@ osmates vm resize mac 1600x1000
 
 ## Sign in
 
-macOS doesn't say whether its screen is locked. Pass `--locked` when it shows the lock screen:
+macOS doesn't report whether the screen is locked. When you see the lock screen, add `--locked`:
 
 ```sh
 osmates vm sign-in mac --locked
@@ -77,41 +113,68 @@ osmates vm sign-in mac --locked
 
 ## Let agents read the controls
 
-`osmates vm elements` and the `screen_elements` tool read macOS's controls through the guest agent. That works once a person at the machine allows OSMates Agent, when macOS asks or in System Settings > Privacy & Security > Device Control and Data Access (Accessibility before macOS 27). Clones of the machine keep that answer. An agent leaves the request to you.
+1. In the machine, open System Settings > Privacy & Security.
+2. Open Device Control and Data Access, called Accessibility before macOS 27.
+3. Allow OSMates Agent. You can also answer the request when macOS first shows it.
 
-## Use iCloud
-
-iCloud and your Apple Account work in a macOS machine installed from macOS 15 or later. They go by what the machine was installed from and the Mac it runs on, so an update inside the machine doesn't change that. OSMates never signs in to your Apple Account, and tells agents that only you can.
-
-- **A clone.** It gets a new machine identifier, and iCloud in it may ask for your Apple Account again. `vm clone` says so.
-- **Another Mac.** A machine you copy to another Mac, by hand or with Migration Assistant, gets a new identity there, and iCloud in it asks you to sign in again.
-- **Two copies at once.** When two copies of the same machine run at once, the one that starts second gets a new identity, and iCloud in it asks you to sign in again.
-- **A Mac that doesn't run its hardware model.** A machine starts only on a Mac that runs the Mac hardware model it was installed with. Otherwise OSMates says so before it starts anything, and names both macOS versions when they differ. Update this Mac, start the machine on the Mac it was installed on, or make a new macOS machine.
-
-Apple explains these rules in [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines). For iCloud itself, see the [iCloud User Guide](https://support.apple.com/guide/icloud/welcome/icloud).
+The guest agent can then read controls for `osmates vm elements` and the `screen_elements` MCP tool. Clones keep your answer. An agent leaves this decision to you.
 
 ## Hear and record sound
 
-A macOS machine plays through your Mac's default output, and records from its default input when you allow it. Mute a machine, or turn its microphone on, from the Sound button in its window, I/O > Sound, the Sound pane of Machine Settings, or the command line:
+Playback uses your Mac's default output. Recording uses its default input when you allow it.
+
+1. Shut the machine down.
+2. Use the window's Sound button, I/O > Sound or Machine Settings… > Sound to change mute or microphone settings.
+3. Start the machine again to apply them.
+
+From Terminal:
 
 ```sh
 osmates vm set mac --no-mute
 osmates vm set mac --microphone
 ```
 
-A change applies from the machine's next start: a running machine keeps the sound it started with until it shuts down. Turned off while it runs, the microphone still reaches the machine until then; Pause holds the guest. A suspended machine resumes with the sound it was suspended with. `osmates vm info mac` shows the settings and what this run plays and records.
+A running machine keeps the sound settings it started with. Turning its microphone off doesn't stop recording until shutdown; Pause pauses the guest. A suspended machine resumes with its previous sound settings. `osmates vm info mac` shows both the saved settings and this run's playback and recording.
 
-- The microphone is off on every new machine and clone, and the machine records silence. With it on, your Mac asks once whether OSMates may use your microphone, when a run first opens your Mac's input at the machine's next start. With no input on your Mac, the machine records silence and `osmates vm info` says the microphone is unavailable. You can change that answer in System Settings > Privacy & Security > Microphone on your Mac.
-- No agent drives the machine while its run hears your microphone, or while it is suspended from such a run: turn the microphone off and restart the machine first, or start a suspended machine from its disk: `osmates vm stop mac --discard`, then `osmates vm start mac`. A run started while an agent's session holds the machine records silence, also after the session ends.
-- Machines that agents make or clone, and throwaway runs, start muted.
-- OSMates doesn't show how loud the guest plays, and doesn't pick another device: the machine plays and records through your Mac's default output and input.
+The microphone starts off on every new machine and clone, so the guest records silence. With it on, macOS asks for microphone access when the next start first opens the input. Change your answer on your Mac in System Settings > Privacy & Security > Microphone.
+
+If your Mac has no input, the guest records silence and `vm info` reports the microphone as unavailable. OSMates doesn't show playback levels or select a different device.
+
+An agent can't drive a machine whose current run hears your microphone, including one suspended from that run. Turn the microphone off and restart. To start a suspended machine from disk, discarding its saved memory:
+
+```sh
+osmates vm stop mac --discard
+osmates vm start mac
+```
+
+A run started during an agent's control session records silence even after that session ends. Machines created or cloned by agents, including temporary runs, start muted.
 
 ## Use a disc
 
-A disc mounts in the guest under `/Volumes` with its label, as a USB disk. Eject it in Finder in the guest before Eject in OSMates; otherwise macOS says the disk wasn't ejected properly. After a resume or a snapshot revert, macOS mounts it again. The disc has to be on your Mac's own disk: move an image on an external volume to your Mac first.
+A disc appears under `/Volumes` with its label, as a USB disk.
+
+1. Copy the disc image onto your Mac's own disk if it's on an external volume.
+2. Insert it in OSMates.
+3. When finished, eject it in the guest's Finder, then choose Eject in OSMates.
+
+Ejecting only in OSMates makes macOS report an improperly ejected disk. After resume or snapshot revert, macOS mounts the disc again.
+
+## Use iCloud
+
+Sign in to your Apple Account yourself inside the machine. OSMates never does this for you and tells agents to leave it to you.
+
+iCloud works in machines installed from macOS 15 or later. Eligibility depends on the original restore image and the Mac running it. Updating macOS inside the machine doesn't change that.
+
+- A clone gets a new identifier and may ask for your Apple Account again. `vm clone` explains this.
+- A machine copied to another Mac, manually or through Migration Assistant, gets a new identity and asks you to sign in again.
+- If two copies run together, the second gets a new identity and asks you to sign in again.
+
+A machine starts only on a Mac that supports its original hardware model. If yours doesn't, OSMates stops before launch and names both macOS versions when they differ. Update this Mac, return to the original Mac or create a new machine.
+
+See Apple's [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines) and [iCloud User Guide](https://support.apple.com/guide/icloud/welcome/icloud).
 
 ## Update macOS inside a machine
 
-Take a snapshot first. Some updates inside a machine leave macOS at a black screen: see [known issues](known-issues.md#updating-macos-inside-a-machine-can-leave-it-stuck).
+Take a snapshot before updating. Some updates leave a machine at a black screen; see [known issues](known-issues.md#recover-a-macos-machine-after-an-update).
 
-Apple's own limits for macOS machines, such as iCloud, are in [What isn't there yet](not-yet.md#apple-sets-these-limits).
+See [Apple's limits](not-yet.md#check-apples-limits) for other restrictions on macOS machines.

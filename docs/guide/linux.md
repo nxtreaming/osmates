@@ -1,8 +1,17 @@
 # Linux machines
 
-Pick Debian, Ubuntu or Fedora. OSMates fetches the image, checks it and adds your account. You can also bring your own arm64 disk image, as a file or an https URL. Linux machines run on Apple's Virtualization.framework.
+Create a Linux server or desktop, or bring over a machine you already use. OSMates downloads the image, checks it and adds your account.
 
 ## Create one
+
+1. Choose File > New Machine….
+2. Pick Debian 13 (trixie), Ubuntu 26.04 LTS or Fedora 44 Cloud, then click Continue.
+3. Name the machine, choose its resources and add an SSH public key if you want SSH access.
+4. Click Create, then start the machine when creation finishes.
+
+Debian 13 is the default. The first machine using an image downloads it and checks the vendor's checksums.
+
+From Terminal:
 
 ```sh
 osmates vm images
@@ -10,57 +19,124 @@ osmates vm create dev --image debian-13 --memory 4G --disk 32G --ssh-key ~/.ssh/
 osmates vm start dev --wait agent
 ```
 
-The images are Debian 13, Ubuntu 26.04 LTS and Fedora 44. Debian 13 is the default.
+cloud-init creates an account with your user name, sudo access and the SSH keys you supplied. Add `--user` to choose another name.
 
-- The first machine from an image downloads it, and checks it against the vendor's checksums.
-- cloud-init adds an account named after you, with sudo and the SSH keys you pass. `--user` picks another name.
-- `--wait agent` returns once the guest agent answers. It prints the guest's addresses, and whether it reaches the internet, resolves names and has its clock set.
+`--wait agent` waits for the guest agent. See [Check a machine's network](network.md#check-a-machines-network) for the address and connection checks it prints.
 
 ## Create a desktop machine
 
-`debian-13-desktop` is Debian 13 with the Xfce desktop on X11, Firefox ESR and a terminal. It's made for agents that work through the screen, and for you:
+Choose Debian 13 Desktop in New Machine, or run:
 
 ```sh
 osmates vm create desk --image debian-13-desktop
 osmates vm start desk
 ```
 
-- Its creation downloads Debian's image, then boots the machine once to install the desktop: a few minutes, and about 331 MB of packages from Debian's mirror. The creator shows Installing the desktop with how far it is. Without a network the creation fails, with the guest's words.
-- It always has a display, which a desktop needs, and is never Headless. It starts at 1280 x 800; `--display` picks another size.
-- It signs in by itself at every start. The account has no password, as on every library Linux machine, and SSH keys work as usual.
-- It never locks and never sleeps. Lock Screen and Ctrl+Alt+L do nothing, the screen doesn't blank, and Suspend is greyed in the Log Out dialog. The power button, and `vm stop`, shut it down.
-- Log Out and Switch User leave it at the login screen, which the account can't pass. `osmates vm info` then says the login screen shows. Stop and start the machine, or run `osmates vm exec desk -- systemctl restart lightdm`, and it signs in again.
-- `osmates vm exec desk --desktop -- firefox-esr` runs a program on the desktop, as the signed-in user, with the session's display. A program that hands its window to one already open, such as a second Firefox, exits at once.
-- `osmates vm resize desk 1600x900`, and resizing its window, change the desktop's mode. Widths go in steps of 8.
-- A second desktop is fastest as a clone: `osmates vm clone desk desk-2` takes seconds and installs nothing.
-- Agents read and use its controls with `screen_elements` and `element_action`, and you with `osmates vm elements desk` and `osmates vm act`. GTK apps are always there; Qt apps and Firefox appear while the desktop has its accessibility bus on, which the image turns on at each sign-in. Thunar lists its files in View > Detailed List, and Settings Manager lists no items of its icon views ([known issue](known-issues.md#xfce-settings-managers-icons-and-thunars-icon-view-arent-listed)). Only Firefox's controls take `scroll_into_view`.
-- A desktop on Wayland, such as GNOME or KDE Plasma from your user-data, and GTK 4 apps give no positions, so their controls have no boxes ([known issue](known-issues.md#controls-on-a-linux-wayland-desktop-or-in-gtk-4-apps-have-no-position)). GTK 4's check boxes take no action by ref ([known issue](known-issues.md#check-boxes-in-gtk-4-apps-cant-be-toggled-by-ref)).
+This image includes Xfce on X11, Firefox ESR and a terminal. Creation boots Debian once to install the desktop. Expect a few minutes and about 331 MB of packages from Debian's mirror. The form shows Installing the desktop and its progress. Without a network connection, creation fails and shows the guest's error.
 
-Your user-data runs before the desktop is installed. To undo what the image sets, as root in the guest: `rm /etc/apt/preferences.d/osmates-desktop` lets a screen locker install, and `systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target` brings sleep back.
+The desktop starts at 1280 × 800. Add `--display` when creating it to choose another size. It always has a display and is never marked Headless.
+
+### Open programs and resize the desktop
+
+```sh
+osmates vm exec desk --desktop -- firefox-esr
+osmates vm resize desk 1600x900
+```
+
+`--desktop` runs as the signed-in user with their display. A program may exit immediately if it gives its window to an existing process, as a second Firefox does.
+
+Resizing the window also changes the desktop's mode. Widths use multiples of eight. For another desktop with the same setup, clone it:
+
+```sh
+osmates vm clone desk desk-2
+```
+
+The clone doesn't install the desktop again.
+
+### Get back after logging out
+
+The account signs in automatically at every start. Like other accounts created from the library's Linux images, it has no password; SSH keys still work.
+
+Log Out and Switch User leave it at a login screen it can't pass. `osmates vm info desk` reports that screen. Stop and start the machine, or run:
+
+```sh
+osmates vm exec desk -- systemctl restart lightdm
+```
+
+The desktop never locks or sleeps. Lock Screen and Ctrl+Alt+L do nothing, the screen doesn't blank and Suspend is unavailable in Log Out. The power button and `vm stop` shut it down.
+
+To change those defaults, run these commands as root inside the guest:
+
+```sh
+rm /etc/apt/preferences.d/osmates-desktop
+systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+```
+
+The first lets you install a screen locker. The second restores sleep. Your cloud-init user-data runs before desktop installation, so use these afterwards.
+
+### Read and use desktop controls
+
+Agents use `screen_elements` and `element_action`. From Terminal, use `osmates vm elements desk` and `osmates vm act`.
+
+GTK apps expose their controls. Qt apps and Firefox need the accessibility bus, which this image starts at each sign-in. Only Firefox controls accept `scroll_into_view`.
+
+- In Thunar, choose View > Detailed List to expose files. Settings Manager's icon views don't expose their items. See [the Xfce limitation](known-issues.md#find-items-in-xfce-settings-manager-and-thunar).
+- Wayland desktops, such as GNOME or KDE Plasma installed by your user-data, and GTK 4 apps give no control positions. Use references instead of coordinates. See [controls without positions](known-issues.md#use-linux-controls-that-have-no-position).
+- GTK 4 check boxes can't be toggled by reference. See [the check-box limitation](known-issues.md#toggle-a-gtk-4-checkbox).
 
 ## Make one from any disk image
 
-`--image` also takes the path of an arm64 disk image, or its https URL:
+Choose or drop an arm64 disk image in [New Machine](app.md#create-a-machine). For an HTTPS URL, use the command line or the `vm_create` MCP tool.
 
 ```sh
+osmates vm create box --image ~/Downloads/alpine.qcow2
 osmates vm create web --image https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2 \
     --checksum https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2.sha256
-osmates vm create box --image ~/Downloads/alpine.qcow2
 ```
 
-- A URL needs `--checksum`: `sha256:<hex>`, `sha512:<hex>`, a bare digest, or the URL of the vendor's checksum file. Without one, OSMates downloads nothing. When it finds a checksum file beside the image, the error names it.
-- A file is read where it is. A second machine from the same file or URL starts from the image OSMates already unpacked.
-- OSMates reads qcow2, RAW, RAW or tar in xz, and ASIF. It goes by what's in the file, not its name.
-- A qcow2 image with zstd, a backing file or an external data file needs `qemu-img convert` first. OSMates' error gives the command.
-- It refuses an image a new machine's firmware can't start, such as an x86_64 one, and says why.
-- The machine's disk is at least the image's size.
-- Some images can't run on a Mac at all. [What isn't there yet](not-yet.md#apple-sets-these-limits) says which.
+A URL requires `--checksum`. Use `sha256:<hex>`, `sha512:<hex>`, a bare digest or the vendor's checksum-file URL. Without it, OSMates downloads nothing. If it finds a checksum file beside the image, the error names it.
 
-[The app](app.md#create-a-machine) makes these machines from a file you choose or drop. A URL with its checksum is the command line's, and `vm_create`'s for agents.
+OSMates reads a local file in place and reuses the unpacked image for later machines from that file or URL. The new disk is at least as large as the image.
+
+| Image format | What OSMates accepts |
+|---|---|
+| qcow2 | No zstd compression, backing file or external data file. For these, the error gives a conversion command. |
+| RAW | Plain, or compressed with xz. |
+| tar | Compressed with xz. |
+| ASIF | Accepted directly. |
+
+The file's contents decide its format, not its name. OSMates rejects images the new firmware can't start, including x86_64 images. Some arm64 images also can't run on a Mac; see [Apple's limits](not-yet.md#check-apples-limits).
 
 ## Move Linux from another app
 
-Bring an arm64 Linux machine over from another Mac app, with its system, accounts, host keys and files. OSMates reads VMDK disks with a VMX file, `.hdd` folders, bundles with a `config.plist` and qcow2, RAW or ASIF disks, and a RAW, qcow2 or VMDK disk file alone. It converts the disks' current state and never changes the original.
+Import an arm64 Linux machine to keep its system, accounts, host keys and files. OSMates copies the disks' current state and leaves the original unchanged.
+
+It reads VMDK disks with a VMX file, `.hdd` folders and bundles with a `config.plist` and qcow2, RAW or ASIF disks. A standalone RAW, qcow2 or VMDK disk also works.
+
+### Prepare the original machine
+
+1. Check that the disk has `\EFI\BOOT\BOOTAA64.EFI`. OSMates starts with new firmware settings and can't use the old app's boot entries. Debian 13, Ubuntu and Fedora installers write this loader. For older Debian or a custom install, run `sudo grub-install --force-extra-removable` in the original machine.
+2. For an initramfs built only for the old hardware, rebuild it with virtio support. On Fedora, run `sudo dracut -f --regenerate-all --no-hostonly`.
+3. Save the OSMATES disc, attach it in the original app and install the guest agent as root:
+
+   ```sh
+   osmates vm import --preparation-disc ~/Desktop/OSMates.iso
+   ```
+
+   Inside the guest:
+
+   ```sh
+   d=$(findfs LABEL=OSMATES) && mount -o ro "$d" /mnt && sh /mnt/osmates-install
+   umount /mnt
+   ```
+
+4. Shut the machine down. If its disks have snapshot layers, merge them in the original app first.
+
+The guest installer adds the agent and its systemd unit or OpenRC script. It doesn't change accounts. Installing it before import lets it answer at the first start in OSMates.
+
+### Import and start it
+
+Open the machine's folder or disk through File > Open…, or use:
 
 ```sh
 osmates vm import --check ~/Machines/Debian
@@ -68,79 +144,79 @@ osmates vm import ~/Machines/Debian --user alex
 osmates vm start debian --wait agent
 ```
 
-- The disk must start from `\EFI\BOOT\BOOTAA64.EFI`: OSMates' firmware starts with new settings and doesn't see the old app's boot entries. Debian 13, Ubuntu and Fedora's installers write that loader. A Debian 12 or older, or a hand-made install, may not: in the machine, in its app, run `sudo grub-install --force-extra-removable` once, then import it again. OSMates refuses such a disk and says so.
-- A disk on SATA, SCSI or IDE in its app is on virtio here. An initramfs built only for its own hardware may not find it, as Fedora's dracut builds it: run `sudo dracut -f --regenerate-all --no-hostonly` in the old app first. NVMe stays NVMe.
-- The machine keeps the MAC address its settings give, unless a machine of yours has it; `--new-identity` gives it a new one. A network set up for an old interface name or MAC stays down until you change it in the guest.
-- It gets no cloud-init seed: its host keys, accounts and network settings stay as they were. `--user` names its account; without it, the account is the first one that signs in to its desktop.
-- Its other disks come along as disk 2 and on, unless `--without-other-disks`.
+`--check` reads the source without importing it. OSMates rejects x86_64 disks, machines started from a separate kernel file and disks missing the fallback boot loader.
 
-Its agent comes from the OSMATES disc, which the machine gets at each start until its agent answers. Install it in the old app first, so it answers at the first start here: save the disc with `osmates vm import --preparation-disc ~/Desktop/OSMates.iso`, attach it to the machine in its app, and run as root:
+- SATA, SCSI and IDE disks become virtio disks. NVMe stays NVMe.
+- The MAC address stays the same unless another machine in your library uses it. `--new-identity` assigns a new one. Guest networking tied to an old interface name or MAC needs changing inside Linux.
+- Accounts, host keys and network settings stay as they were. There is no cloud-init seed. `--user` names the account; otherwise OSMates uses the first account that signs in to the desktop.
+- Other disks become disk 2 and onwards. Add `--without-other-disks` to leave them behind.
 
-```sh
-d=$(findfs LABEL=OSMATES) && mount -o ro "$d" /mnt && sh /mnt/osmates-install; umount /mnt
-```
+If you didn't install the guest agent, the OSMATES disc appears at every start until it answers. Run the guest installation command above. `osmates vm info` and the library show it too.
 
-The same command works here once the machine runs; `osmates vm info` and the library give it. `osmates-install` installs the agent and its systemd unit or OpenRC script and touches no account. An x86_64 disk, or a machine its app starts from a kernel file, is refused. A machine with snapshot layers beside its disk comes in once its app merged them.
-
-To set a Linux disk up anew instead, with cloud-init, OSMates' account and a new instance, make it [from the disk image](#make-one-from-any-disk-image): `osmates vm create <name> --image <file>`, or Use as Disk Image… in the import form.
-
-## Export a disk
-
-`osmates vm export` writes a shut-down machine's disk into a file, as RAW or qcow2, which other apps and QEMU read:
-
-```sh
-osmates vm export debian ~/Desktop/debian.qcow2 --format qcow2
-osmates vm export debian ~/Desktop/data.img --disk 2
-```
-
-- The file is new; `--replace` writes over one that exists. OSMates never writes into its own library.
-- It reads a clone of the disk, so the machine can start again right away. A cancelled or failed export leaves no file it made; a file it was replacing is left empty.
-- RAW takes only what the disk holds on a volume that keeps holes, such as APFS; on exFAT it takes the disk's whole size. A FAT32 volume doesn't take a file over 4 GB.
-- Bring it back with `osmates vm import <file>`, with a new MAC address, or with `osmates vm create <name> --image <file>`, as a new instance.
-
-The app has no Export Disk…; the command does it.
+To create a fresh instance from the disk instead, use `osmates vm create <name> --image <file>` or Use as Disk Image… in the import form. This adds cloud-init and an OSMates account as described in [Make one from any disk image](#make-one-from-any-disk-image).
 
 ## Add your own user-data
 
-`--user-data` hands cloud-init your own user-data, on any Linux machine:
+Pass cloud-init user-data when creating a Linux machine:
 
 ```sh
 osmates vm create api --user-data setup.yaml
 ```
 
-The app doesn't take user-data in the first beta: use this command, or `vm_create`'s `user_data` from an agent.
+This beta accepts user-data through the command line or `vm_create`'s `user_data`, not the app.
 
-- cloud-init applies it at the first boot, with OSMates' account and the guest agent. Where both set a value, such as the host name, yours wins.
-- On Fedora, and other images whose cloud-init prefers the fully qualified name, `hostname` alone keeps the machine's name. Add `fqdn`, or `prefer_fqdn_over_hostname: false`.
-- It takes up to 1 MiB of anything cloud-init reads: cloud-config, a script, a MIME document and the rest, gzipped too. OSMates refuses a file cloud-init would ignore.
-- A clone doesn't run it again.
-- User-data that writes `users` as a string or a map leaves the machine without OSMates' account.
-- User-data that turns off cloud-init's users or per-boot scripts leaves the machine without OSMates' account or the guest agent.
+cloud-init applies it on the first boot alongside OSMates' account and guest agent. Your values win where both set the same thing, such as the host name. Cloning doesn't run it again.
+
+Use up to 1 MiB of cloud-init content, including cloud-config, a script or a MIME document. Gzip is accepted. OSMates rejects files cloud-init would ignore.
+
+On Fedora and other images that prefer a fully qualified name, `hostname` alone leaves the machine's name unchanged. Also set `fqdn`, or `prefer_fqdn_over_hostname: false`.
+
+User-data can remove parts OSMates needs. A `users` value written as a string or map leaves out OSMates' account. Disabling cloud-init users or per-boot scripts can leave out the account or guest agent.
 
 ## Install the guest agent by hand
 
-An image without cloud-init still boots, and you use it through its screen. Give it one with `--display`. Its first boot may ask questions before the login prompt, as Debian 13 nocloud's does: Return skips each, but give root a password when it asks for one, or root is locked and you can't log in.
+An image without cloud-init can still boot. Give it a screen with `--display` and complete any first-boot questions there. Debian 13 nocloud, for example, lets Return skip questions. Set a root password when asked or root stays locked.
 
-The guest agent never answers there. Once the machine has run three minutes without it, or `osmates vm start --wait agent` gave up, `osmates vm info` gives a command. Run it as root in the guest, and it installs the guest agent from the machine's seed. The library shows the same command, with Copy.
+If the guest agent hasn't answered after three minutes, or `vm start --wait agent` times out:
 
-The guest agent runs under systemd or OpenRC. Without it, OSMates can't run programs, copy files, share folders or forward ports, and `osmates ssh` can't find the guest.
+1. Run `osmates vm info <machine>`, or select the machine in the library.
+2. Copy the installation command it shows.
+3. Run it as root inside the guest.
+
+The command installs from the machine's seed. The agent supports systemd and OpenRC. Without it, OSMates can't run programs, copy files, share folders or forward ports, and `osmates ssh` can't find the guest.
 
 ## Run programs and copy files
 
-The guest agent answers over vsock, so the guest needs no network or SSH key for it. Programs run as root unless you name an account:
+The guest agent connects over vsock. Programs run as root unless you choose an account:
 
 ```sh
 osmates vm exec dev -- uname -a
 osmates vm exec dev --user "$USER" -- sh -c 'echo $HOME'
-osmates vm copy notes.txt dev:/tmp/
-osmates vm copy dev:/tmp/notes.txt .
 ```
 
-[Files, the clipboard and shared folders](files.md) has more.
+See [Copy files and share folders](files.md).
+
+## Reach it over SSH
+
+Follow [Reach a machine with SSH](network.md#reach-a-machine-with-ssh) to use `osmates ssh`. You can also use the keys you supplied at creation with another SSH client.
+
+## Give it a display
+
+The `debian-13`, `ubuntu-26.04` and `fedora-44` images create servers with a console, marked Headless. Add a screen, keyboard and pointer at creation:
+
+```sh
+osmates vm create desk --display 1600x900
+```
+
+A console keeps the mode it chose at startup. After `vm resize`, it appears inside the new size with bars around it. A [desktop machine](#create-a-desktop-machine) changes its mode. Linux display widths use multiples of eight.
+
+For saving memory with a display, see [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine).
+
+`osmates vm type` can't paste in Linux; use `--method keys`. See [clipboard support](files.md#use-the-clipboard-with-windows).
 
 ## Use a disc
 
-A disc is a read-only USB disk in the guest, with the image's file system:
+A disc appears as a read-only USB disk with the image's file system:
 
 ```sh
 osmates vm disc insert dev ~/Downloads/tools.iso
@@ -148,24 +224,36 @@ osmates vm exec dev -- lsblk -f
 osmates vm exec dev -- mount -o ro /dev/sda /mnt
 ```
 
-Unmount it before you eject it in OSMates: Eject unplugs the disk at once. Ejecting it in the guest doesn't reach OSMates, which shows the disc until you eject it there too. After a resume or a snapshot revert the disc comes back as a new disk, which you mount again.
+Use `lsblk -f` to check the device name before mounting. Unmount it in Linux before choosing Eject in OSMates, which disconnects it immediately. Ejecting inside Linux doesn't update OSMates; eject it there too.
 
-- A machine without a display that started without a disc takes one only while it's shut down. Shut it down, insert the disc, and start it.
-- The disc has to be on your Mac's own disk. Move an image on an external volume to your Mac first.
+After resume or snapshot revert, the disc returns as a new disk. Mount it again.
+
+A Headless machine started without a disc must shut down before you insert one. Disc images must be on your Mac's own disk; copy them from external volumes first.
 
 ## Run x86_64 programs with Rosetta
 
-A Linux machine runs Linux programs built for Intel processors through Rosetta once you turn it on. It's off for every new machine. Shut the machine down, then turn on Run x86_64 Programs with Rosetta in the Hardware pane of its Settings window, or run:
+1. Shut the machine down.
+2. Open Machine Settings… > Hardware and turn on Run x86_64 Programs with Rosetta. Or run:
 
-```sh
-osmates vm set dev --rosetta
-```
+   ```sh
+   osmates vm set dev --rosetta
+   ```
 
-From its next start, `osmates vm info dev` says whether the guest set it up. Statically linked programs run as they are. Programs that load libraries need their x86_64 libraries in the guest, which OSMates doesn't install. A container brings its own, so `podman run --platform linux/amd64` runs an x86_64 image.
+3. Start the machine, then check `osmates vm info dev` for the guest's setup result.
 
-The guest agent mounts Rosetta read-only at `/run/osmates/rosetta` and registers it with the kernel as the binfmt_misc entry `rosetta`. On a systemd guest, the unit `osmates-rosetta.service` does that at each boot from the machine's second, before the guest's services and containers start, so they find it too; in the boot that writes the unit, Rosetta comes when the agent connects. On an OpenRC guest the agent does it once it connects, so services that start at boot come up before Rosetta is registered. After `osmates vm set dev --no-rosetta` and a restart, the guest has no Rosetta mount and no binfmt_misc entry. Rosetta comes after the guest's packaged x86_64 handlers, such as qemu-user's, at boot and whenever systemd-binfmt runs again, so it serves first; a handler you register by hand afterwards serves until the next boot.
+Rosetta is off on new machines. Statically linked Intel Linux programs run directly. Other programs need x86_64 libraries inside the guest; OSMates doesn't install those. Containers bring their own libraries, so `podman run --platform linux/amd64` can run an x86_64 image.
 
-Without the guest agent, mount and register it yourself, as root in the guest:
+### Start services that need Rosetta
+
+The guest agent mounts Rosetta read-only at `/run/osmates/rosetta` and registers the `rosetta` binfmt_misc entry.
+
+On systemd guests, `osmates-rosetta.service` prepares it before services and containers from the second boot onwards. During the boot that creates that unit, it becomes available when the guest agent connects. On OpenRC, it always waits for that connection, after boot services have started.
+
+Rosetta registers after packaged x86_64 handlers at boot and whenever systemd-binfmt runs again, so Rosetta takes precedence. A handler you register manually afterwards takes precedence until the next boot.
+
+### Set up Rosetta without the guest agent
+
+Run as root inside the guest:
 
 ```sh
 mkdir -p /media/rosetta
@@ -173,38 +261,39 @@ mount -t virtiofs -o ro rosetta /media/rosetta
 printf '%s' ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/media/rosetta/rosetta:PCF' > /proc/sys/fs/binfmt_misc/register
 ```
 
-The guest agent then counts that entry as the guest's own and leaves it.
+The guest agent leaves that manually registered entry alone.
 
-A Mac without Rosetta for Linux starts the machine without it, and `osmates vm info` says why. On macOS 27 Rosetta for Linux comes with the system. A suspended machine resumes with or without Rosetta as it was suspended, whatever the setting says now. Suspended with Rosetta, on a Mac without it, the machine starts only from its disk: `osmates vm stop dev --discard`, then `osmates vm start dev`.
+### Turn Rosetta off or resume on another Mac
 
-## Reach it over SSH
+Run `osmates vm set dev --no-rosetta` and restart. The managed mount and binfmt_misc entry are removed.
 
-Library Linux machines take ssh without any setup:
+macOS 27 includes Rosetta for Linux. On a Mac without it, the machine starts without Rosetta and `vm info` explains why.
 
-```sh
-osmates ssh dev
-```
-
-[Network, forwarded ports and SSH](network.md#reach-a-machine-with-ssh) has the details.
-
-## Give it a display
-
-The plain library images, `debian-13`, `ubuntu-26.04` and `fedora-44`, make servers with a console, marked Headless. `--display` gives a new machine a screen, a keyboard and a pointer:
+A suspended machine keeps the Rosetta state it had when suspended. If it needs Rosetta and the Mac lacks it, discard saved memory and start from disk:
 
 ```sh
-osmates vm create desk --display 1600x900
+osmates vm stop dev --discard
+osmates vm start dev
 ```
 
-A console keeps the mode it chose at its start: after `vm resize`, it shows inside the new size with bars around it. A [desktop machine](#create-a-desktop-machine) changes its mode, and widths on a Linux display go in steps of 8.
+## Export a disk
 
-A Linux machine with a display saves its memory only while its guest drives the USB controller of that keyboard and pointer. The library's images do. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
-
-`osmates vm type` can't paste into Linux yet, so use `--method keys` there. Linux guests share no clipboard with your Mac yet.
+Follow [Export a disk](files.md#export-a-disk) for RAW and qcow2 files you can use in another app.
 
 ## Read a kernel panic
 
-A guest whose kernel panics and doesn't come back leaves its machine `failed`. `osmates vm events <vm>` and `osmates vm logs <vm> --source console` show the kernel's message. That needs the kernel's messages in the console log. The library's images write them there from their second boot. [Some images don't](known-issues.md#some-linux-images-keep-kernel-messages-off-the-console-log).
+A kernel panic that doesn't recover leaves the machine `failed`. Read the message with:
+
+```sh
+osmates vm events dev
+osmates vm logs dev --source console
+```
+
+This needs kernel messages in the console log. Library images write them there from their second boot. See [images that don't log kernel messages](known-issues.md#get-linux-kernel-messages-in-the-console-log).
 
 ## Find its files on your Mac
 
-Machines live in `~/Library/Application Support/OSMates/Machines`, and downloaded images in `~/Library/Caches/OSMates/Images`.
+| Files | Location |
+|---|---|
+| Machines | `~/Library/Application Support/OSMates/Machines` |
+| Downloaded images | `~/Library/Caches/OSMates/Images` |

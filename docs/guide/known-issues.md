@@ -1,183 +1,173 @@
-# Known issues
+# Fix a known problem
 
-These are the problems you may hit in this release, which machines they affect and what to do about each.
+Find a symptom below and try the steps beside it. If it still happens, [collect diagnostics](diagnostics.md) with the machine's name and what you were doing.
 
-## Updating macOS inside a machine can leave it stuck
+## Recover a macOS machine after an update
 
-A macOS machine updated from inside the guest to 14.8.9, 15.8, 15.8.1 or 26.7.x can hang at a black screen. Or it can use only about 1.75 GB of memory, however much it has. It's Apple's bug, and a host on macOS 27.2 RC still has it.
+Updating inside a macOS machine to 14.8.9, 15.8, 15.8.1 or 26.7.x can leave a black screen. It can also limit usable memory to about 1.75 GB, whatever you assigned. This Apple bug still occurs with a host running macOS 27.2 RC.
 
-Workaround: take a snapshot before you update macOS inside a machine, and revert to it if the update breaks. Or install that version in a new machine from its IPSW.
+1. Take a snapshot before updating macOS inside the machine.
+2. If the update breaks it, revert to that snapshot.
+3. To use the affected version, install a new machine from its IPSW instead.
 
-## iCloud Private Relay in a macOS 27 machine shows the IP address of your Mac
+## Check Private Relay in a macOS machine
 
-By public reports, Private Relay in a macOS 27 guest shows sites the IP address of your Mac ([Apple Developer Forums](https://developer.apple.com/forums/thread/847322)).
+Public reports say iCloud Private Relay in a macOS 27 machine exposes your Mac's IP address to websites. See the [Apple Developer Forums report](https://developer.apple.com/forums/thread/847322).
 
-No workaround yet.
+There's no workaround yet.
 
-## A full-tunnel VPN on your Mac cuts machines on NAT off
+## Check NAT when your Mac uses a VPN
 
-With a full-tunnel VPN on your Mac, a machine on NAT may get an address while nothing past your Mac answers. By public reports, macOS's NAT doesn't send traffic into the VPN's tunnel without root. The window and `osmates vm info` say so.
+A full-tunnel VPN can leave a machine on NAT with an address but no connection beyond your Mac. Public reports say macOS NAT can't route through the VPN tunnel without root access. The machine window and `osmates vm info` report this condition.
 
-No workaround yet.
+There's no workaround yet.
 
-## macOS network sharing service stops answering
+## Restore a machine's network after macOS stops answering
 
-On macOS 27.0, the network sharing service that machines' networks use can stop answering unless the firewall's stealth mode is on. Then a machine stops instead of waiting, or starts without an address. Once it stops answering, only a restart of your Mac brings it back.
+On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then stops instead of waiting, or starts without an address. Once the service stops answering, restarting your Mac is the only way to restore it.
 
-The error names the step that failed and what the firewall reports, and says when macOS changed since a machine last had its network, as after an update.
+1. Open System Settings > Network > Firewall and turn the firewall on.
+2. Choose Options and turn on Enable stealth mode.
+3. Restart your Mac.
 
-Workaround: in System Settings > Network > Firewall, turn the firewall on, choose Options and turn on Enable stealth mode. Then restart your Mac. To start a machine once without its network, use Start Without Network, or `osmates vm start <machine> --no-network`.
+To use it while networking is unavailable, follow [Start a machine whose network doesn't start](network.md#start-a-machine-whose-network-doesnt-start).
 
-## Linux and macOS machines have no battery
+## Check battery reporting
 
-Machines on Virtualization.framework don't see the battery of your Mac. Windows machines do.
+Linux and macOS machines don't see your Mac's battery. There's no workaround yet.
 
-No workaround yet.
+Windows mirrors the Mac's battery and charging state. This has only been checked on a Mac without a battery, where Windows sees none. If it differs on your laptop, [send diagnostics](diagnostics.md) and include your Mac's model.
 
-## Windows' battery hasn't been checked on a Mac with a battery
+## Check access to USB devices
 
-A Windows machine mirrors your Mac's battery and charging. That has only been tested on a Mac without a battery, where Windows sees none.
+Connected USB devices aren't passed through to machines. See [device limits](not-yet.md#check-devices-sound-and-graphics).
 
-Workaround: if Windows' battery or charging differs from your Mac's, [send diagnostics](diagnostics.md) with your Mac's model.
+## Check Windows graphics support
 
-## USB devices from your Mac don't reach a machine
+See [Does Windows get 3D?](faq.md#does-windows-get-3d) for the rendering limits and how to add OpenGL 4.6 support.
 
-A USB device you plug into your Mac, such as a webcam, a microphone or a drive, stays with your Mac. No machine sees it.
+Games whose kernel anti-cheat refuses virtual machines won't run. There's no workaround for that restriction.
 
-No workaround yet.
+## Allow the Windows guest agent to run
 
-## WebGPU finds no adapter in Windows
+If Smart App Control blocks the guest agent, follow [Allow the Windows guest agent](windows-guest-agent.md). It covers checks in Windows and policies managed through a domain or Intune.
 
-Edge and WebView2 in a Windows machine draw on WARP, Windows' software renderer, which Chromium offers no WebGPU adapter on: `navigator.gpu.requestAdapter()` returns null. WebGL works, in software.
+## Retry a failed read from a Windows shared folder
 
-No workaround yet.
+A read can fail with “Error performing inpage operation”, especially during concurrent reads or when your Mac is busy. The file on your Mac isn't affected. This is a [virtio-win viofs driver bug](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659).
 
-## OpenGL programs in Windows get OpenGL 1.1
+Read the file again, or repeat the folder copy. `osmates vm copy` for a file and `osmates vm clipboard read --files` retry automatically. A folder copy can still fail.
 
-Windows on Arm has no OpenGL driver for the machine's GPU, so OpenGL programs, x64 and Arm64 alike, get Windows' own OpenGL 1.1 in software.
+Code review also suggests a rare read could return incorrect data without an error, though testing hasn't shown this. A driver fix is still needed.
 
-Workaround: install Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack from the Microsoft Store in the machine. OpenGL programs then get OpenGL 4.6 on Direct3D 12.
+## Keep watched files inside a shared subfolder
 
-## Games with kernel anti-cheat don't run
+On Linux and macOS, deleting a file directly in a shared folder on your Mac doesn't notify guest file watchers, such as inotify. Deletions in subfolders do reach them. Windows isn't affected.
 
-Games whose anti-cheat runs in the kernel refuse to run in a virtual machine.
+Keep files that need watching in a subfolder of the share. Apple's shared-folder device can't update the top folder's timestamp, which the guest agent needs to notify watchers.
 
-No workaround yet.
+## Prevent Windows disk stalls around snapshots
 
-## The Windows guest agent isn't signed
+Snapshots, clones, `osmates run` and deletion can stall a busy Windows machine whose disk is fragmented. Windows can survive a short stall. After about 40 seconds, reads fail and programs can end. If a critical program ends, Windows stops with bugcheck `0xEF`.
 
-`osmates-agent.exe`, the guest agent OSMates installs in Windows machines, isn't signed. With Smart App Control on, Windows blocks it unless Microsoft's cloud service predicts it's safe. Without the guest agent, OSMates can't run commands, copy files or read the screen's controls in that machine.
+1. Run `osmates vm info <machine>` to check the disk.
+2. If it reports many pieces, shut the machine down and run `osmates vm compact <machine>`.
 
-Workaround: [The Windows guest agent](windows-guest-agent.md) says how to allow it, in a domain or with Intune too.
+You can also shut the machine down before taking a snapshot, cloning or deleting it.
 
-## Reading a shared file in Windows can fail
+## Check Windows TPM errors
 
-A program's read of a share in Windows can fail with "Error performing inpage operation". It happens more often with several reads at once, and while your Mac is busy. The file on your Mac isn't affected. It's a bug in virtio-win's viofs driver, and it stays until virtio-win releases a fix ([issue 1659](https://github.com/virtio-win/kvm-guest-drivers-windows/issues/1659)).
+Windows logs TPM-WMI events 1040 and 1041 at every start. The virtual TPM has no endorsement key certificate from a maker Microsoft trusts, so Windows can't attest it.
 
-`osmates vm copy` of a file, and `osmates vm clipboard read --files`, read again by themselves. A copy of a folder can still fail. From the code alone, a read could rarely return wrong data without an error, though no test has shown it.
+Features that require TPM attestation don't work. There's no workaround yet.
 
-Workaround: read the file again, or copy the folder again.
+## Sign in to Windows after the login screen has been idle
 
-## Deleting a file at a share's top doesn't reach Linux and macOS watchers
+After about 35 seconds without a keypress, Windows can lose all letters typed into its password box. This also affects `osmates vm type`.
 
-On Linux and macOS machines, a file you delete on your Mac right in a share's top folder doesn't reach the guest's file watchers, such as inotify. Deleting one in a folder below it does. Virtualization.framework's shared folder device won't set the time of a share's own folder, which the guest agent needs to tell the watchers. Windows machines aren't affected.
+Use `osmates vm sign-in <machine>`. It sends a non-typing key before the password. If you're typing another way, first send a key such as `osmates vm key <machine> control`.
 
-Workaround: keep files a watcher needs in a folder inside the share.
+## Retry a paste into macOS
 
-## A busy Windows disk can stall after a snapshot or clone
+`osmates vm type --method paste` can time out while your Mac swaps memory. Run the command again.
 
-A snapshot, a clone, `osmates run` or a delete of a busy machine whose disk is in many pieces can stall its disk. Windows rides out a short stall. Past about 40 seconds, Windows fails reads and can end programs. When a critical one ends, Windows stops with bugcheck 0xEF.
+## Recreate Windows if initial setup missed a step
 
-Workaround: when `osmates vm info` says the disk is in many pieces, shut the machine down and run `osmates vm compact`. Or shut the machine down before you snapshot, clone or delete it.
+Windows' first sign-in can finish Setup even if a driver, WinFsp or the guest agent failed to install. The machine then appears in the library without that component.
 
-## Windows logs TPM attestation errors at each start
+Delete the machine and create it again.
 
-Windows logs events 1040 and 1041 of TPM-WMI at every start, saying the TPM can't be attested. The machine's TPM has no endorsement key certificate from a TPM maker that Microsoft trusts. Windows features that need TPM attestation don't work.
+## Save memory in a Linux machine with a display
 
-No workaround yet.
+If OSMates says the guest isn't using its USB controller, use an image from the library or install a kernel with xHCI support. That driver controls the USB keyboard, pointer and disc.
 
-## Typing at Windows' login screen after a pause can lose the letters
+See [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine) for how OSMates handles a missing driver.
 
-After about 35 seconds without a key, letters typed into the password box of Windows' login screen, as with `osmates vm type`, can all be lost. `osmates vm sign-in` presses a key that types nothing right before the password, so it isn't affected.
+## Get Linux kernel messages in the console log
 
-Workaround: press a key that types nothing first, such as `osmates vm key <name> control`, or use `osmates vm sign-in`.
+OSMates uses cloud-init to set the kernel console on images configured through `grubby` or `update-grub`, including Debian, Ubuntu and Fedora. Messages reach the console log from the second boot.
 
-## Pasting into a macOS machine can time out
+Other images, such as openSUSE and Alpine, may have no kernel messages in `osmates vm logs --source console`. A kernel panic then won't appear in `vm info` or mark the machine `failed`. It stays running, or becomes `stopped` if the guest restarts.
 
-`osmates vm type --method paste` into a macOS machine can run out of time while your Mac swaps.
+1. Use the image's boot-loader tools to add `console=hvc0 console=tty0` to the kernel options, in that order.
+2. Restart the machine.
 
-Workaround: run it again.
+## Restore networking in an imported Linux machine
 
-## A new Windows machine can miss a first sign-in step
+An imported machine gets a new network card. It keeps its MAC address only if the source app's settings supplied one. Network settings tied to the old interface or MAC address may leave it disconnected. Reimporting an exported disk can change the MAC address too.
 
-Windows' first sign-in finishes Setup even when one of its steps failed, such as a driver, WinFsp or the guest agent. The machine then joins the library without that step.
+The guest agent still works without networking. Use `osmates vm exec` to update the guest's settings for its new interface. Or create a machine from the disk with `osmates vm create <name> --image <file>` so cloud-init sets up networking.
 
-Workaround: delete the machine and create it again.
+## Stop a machine before importing it
 
-## A Linux machine with a display may save no memory
+Shut the machine down in its original app before importing.
 
-A Linux machine with a display, or one that started with a disc, saves its memory only while its guest drives the USB controller of the display's keyboard and pointer or of the disc. Without that driver, Suspend shuts the machine down, and snapshots keep its disks only.
+OSMates detects the disk lock of a running machine using Apple's Virtualization framework and refuses to import it. Other engines may leave no lock OSMates can detect. Saved memory deeper in a machine's folder than OSMates reads can also go undetected.
 
-Workaround: use an image from the library, whose kernels have the driver, or a kernel with the xHCI driver.
+## Use Linux controls that have no position
 
-## Some Linux images keep kernel messages off the console log
+Wayland doesn't reveal window positions. GTK 4 also reports positions within a window when asked for screen positions, including on X11.
 
-With cloud-init, OSMates points the kernel's console at the console log on images that set their kernel's options with grubby or update-grub, as Debian, Ubuntu and Fedora do. That takes effect from the second boot. On other images, such as openSUSE and Alpine, `osmates vm logs --source console` has no kernel messages. A kernel panic then doesn't show in `osmates vm info`, and doesn't leave the machine `failed`. It keeps running, or ends `stopped` if the guest restarts.
+`screen_elements` and `osmates vm elements` therefore return these controls without boxes. On Wayland, the whole read lacks positions.
 
-Workaround: add `console=hvc0 console=tty0`, in that order, to the kernel's options with the image's own boot loader tools, then restart the machine.
+Act on the returned references with `element_action` or `osmates vm act`. Alternatively, use `screen_text` to find text boxes and click those coordinates.
 
-## A Linux machine from another app can come up without its network
+## Toggle a GTK 4 checkbox
 
-The machine gets a new network card, and keeps its MAC address only when its old app's settings gave one. Network settings that name the old interface, or match a MAC the machine no longer has, leave the network down. An export brought back with `osmates vm import` gets a new MAC address the same way.
+GTK 4 gives checkboxes no accessibility action. They appear without `toggle` in `screen_elements` and `osmates vm elements`, so `element_action` can't toggle them.
 
-Workaround: the guest agent still answers, so change the guest's network settings to the new interface with `osmates vm exec`, or make the machine anew from its disk with `osmates vm create <name> --image <file>`, where cloud-init sets the network up.
+Find the checkbox label with `screen_text` and click its box.
 
-## A machine imported from another app may still run there
+## Find items in Xfce Settings Manager and Thunar
 
-OSMates sees a machine that runs on Virtualization.framework in its app, which holds its disk, and refuses it. A machine under QEMU holds no lock OSMates sees, and one saved deeper in its folder than OSMates reads isn't seen as saved.
+These icon views use exo, whose accessibility support doesn't load with GTK 3. Their items don't appear in `screen_elements` or `osmates vm elements` and can't be opened by reference.
 
-Workaround: shut the machine down in its app before you import it.
+- In Thunar, choose View > Detailed List to make files appear.
+- In Settings Manager, use `set_value` on its search field until one result remains, then press Return with `input_actions`. Or click the item's text box from `screen_text`.
 
-## Controls on a Linux Wayland desktop or in GTK 4 apps have no position
+## Connect an MCP client to this Mac
 
-Wayland doesn't tell an app where its windows are, and GTK 4 apps, also on X11, give a control's position within its own window where its position on the screen is asked for. So `screen_elements` and `osmates vm elements` list these controls without boxes. On Wayland the whole read has no positions. Acting by ref works as on X11.
+Use `http://127.0.0.1:7330/mcp` for [Remote](remote.md). OSMates doesn't yet listen on IPv6's `::1`. A client that resolves `localhost` to `::1` may fail without trying IPv4.
 
-Workaround: act on them by ref, or click the boxes `screen_text` gives.
+A machine with Open network access can still reach services on `::1`, so IPv6 loopback isn't a substitute for this address.
 
-## Check boxes in GTK 4 apps can't be toggled by ref
+## Find a paired Mac
 
-GTK 4 gives a check box no accessibility action of its own. `screen_elements` and `osmates vm elements` list GTK 4 check boxes without `toggle`, so `element_action` can't change them.
+Connect to a Mac… in Settings > Remote discovers Macs announcing OSMates on the local network. Both Macs need local-network permission, the other Mac needs This Network on and both must be on the same network. A VPN doesn't carry these announcements.
 
-Workaround: click the check box's label at the box `screen_text` gives.
+1. Type the other Mac's name or address in Connect to a Mac…, or use `osmates remote pair --to <address>`. A VPN address works too.
+2. If you previously refused local-network access, open System Settings > Privacy & Security > Local Network and turn on OSMates.
 
-## Xfce Settings Manager's icons and Thunar's icon view aren't listed
+## Reach a Mac that is asleep or logged out
 
-Xfce draws these views with exo, whose accessibility support doesn't load with GTK 3. Their items don't show in `screen_elements` or `osmates vm elements`, so they can't be selected or opened by ref.
+Connections to paired Macs run in your login session. OSMates doesn't keep a Mac awake while waiting for a connection.
 
-Workaround: in Thunar, View > Detailed List lists the files. In Settings Manager, set its search field with `set_value` until one item is left, then press Return with `input_actions`, or click the item's box from `screen_text`.
+Stay logged in on the Mac with the machines. Let a running machine keep it awake, as described in [Keep a machine running while you're away](app.md#keep-a-machine-running-while-youre-away).
 
-## An MCP client set to localhost may not reach Remote on this Mac
+## Let OSMates use the pairing key
 
-OSMates listens on `127.0.0.1:7330` and not yet on IPv6's `::1`, which a machine whose network access is Open can still reach. A client that resolves `localhost` to `::1` and doesn't try `127.0.0.1` after it gets no connection.
+Builds from source and Debug builds have a different signature after each rebuild, so the keychain may ask again. Pairings stay saved while access is blocked.
 
-Workaround: give the client `http://127.0.0.1:7330/mcp` ([Remote](remote.md)).
+Follow [Restore access to this Mac's key](remote.md#restore-access-to-this-macs-key) to answer the question or replace a missing key.
 
-## A paired Mac isn't listed in Connect to a Mac…
-
-Connect to a Mac…, in Settings > Remote, lists the Macs that announce OSMates on your local network, which needs macOS to let OSMates use the local network on both Macs, This Network on the other Mac, and both on the same network. A VPN doesn't carry these announcements.
-
-Workaround: type the other Mac's name or address, such as the one your VPN gives it, in Connect to a Mac… or `osmates remote pair --to`. If macOS asked and you didn't allow it, turn OSMates on in System Settings > Privacy & Security > Local Network.
-
-## A paired Mac can't reach a host that sleeps or isn't logged in
-
-The host serves its paired Macs from your login session, and doesn't keep the Mac awake for a connection that hasn't come yet.
-
-Workaround: stay logged in on the host, and let one of its running machines keep it awake ([When the Mac sleeps](app.md#when-the-mac-sleeps)).
-
-## This Network waits for your permission to use this Mac's key
-
-The key a Mac pairs with is in your login keychain, which lets the build of OSMates that made it use it without asking. A build of OSMates you build from source, or a Debug build, is signed differently each time you build it, so the keychain asks once after each rebuild. OSMates doesn't wait on that question in the background: This Network stops listening, connections to the Macs this one reaches fail, and Settings > Remote and `osmates remote status` say the key needs your permission, with This Network on or off. Your pairings stay.
-
-An official build updated in place is expected to keep using the key without asking; this is still being checked.
-
-Workaround: in Settings > Remote, click Allow…, then Always Allow in the keychain's dialog, or run `osmates remote key allow`. If the key is gone or you clicked Deny, New Device Key… (`osmates remote key new`) makes a new one, and every paired Mac pairs again.
+An official build updated in place is expected to keep using its key without asking. That behavior is still being checked.

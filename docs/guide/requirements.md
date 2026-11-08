@@ -1,17 +1,15 @@
-# Requirements
-
-OSMates needs macOS 27 or later on a Mac with Apple silicon. This page lists what each kind of machine gets, and the least it runs with.
+# Check what you need
 
 ## Check your Mac
 
-- macOS 27 or later on a Mac with Apple silicon.
-- Room on the volume that holds your home folder. The New Machine form shows how much a machine needs before you create it.
+1. Check that you have a Mac with Apple silicon running macOS 27 or later.
+2. Check the free space on the volume that contains your home folder. New Machine shows how much space you need before you click Create.
 
-OSMates uses public Apple APIs only. It never asks for root and installs no privileged helper.
+OSMates uses public Apple APIs. It runs under your account, without root access or a privileged helper.
 
 ## See what each machine gets
 
-Every guest is an Arm64 system. A new machine gets the defaults below unless you pick other numbers. OSMates refuses less than the minimums.
+Every machine runs an Arm64 system. Use the defaults below or choose your own values in New Machine. OSMates refuses values below the minimums.
 
 | System | New machine gets | At least |
 |---|---|---|
@@ -28,10 +26,14 @@ Every guest is an Arm64 system. A new machine gets the defaults below unless you
 
 `osmates vm images` prints the same defaults.
 
-A machine's CPUs and memory also stay within what your Mac has. A macOS machine needs at least what its restore image asks for, too. A Linux machine's disk is at least the size of its disk image. A machine from another app keeps its disk's size, and takes its old settings' CPUs and memory within these limits.
+CPUs and memory must also fit within the resources on your Mac. A macOS restore image can require more than the minimums above.
 
-## Know what to download
+A Linux disk must be at least as large as its disk image. An imported machine keeps its disk size. Its CPU and memory settings come from the original machine, within these limits.
 
-- Windows: the Windows 11 Arm64 ISO from Microsoft, and your own license.
-- macOS: nothing. OSMates downloads Apple's newest restore image for your Mac, or installs an IPSW file you have.
-- Linux: nothing. The first machine from an image downloads it from Debian, Ubuntu or Fedora. Or bring your own arm64 disk image, as a file or an https URL with its checksum.
+## Get an installation file
+
+- Windows: get the Windows 11 Arm64 ISO from Microsoft and your own license.
+- macOS: let OSMates download the newest compatible restore image from Apple, or choose an IPSW file you already have.
+- Linux: choose Debian, Ubuntu or Fedora. OSMates downloads the image the first time you use it. You can also use an Arm64 disk image from a file or an HTTPS URL with its checksum.
+
+Next, [install OSMates](install.md) or [create a machine](app.md#create-a-machine).

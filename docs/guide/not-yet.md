@@ -1,36 +1,39 @@
-# What isn't there yet
+# Check what's still missing
 
-What OSMates doesn't do yet, what's planned and the limits Apple sets. Read it before you install.
+Check these limits before you plan a task around OSMates. For problems with features already available, see [Known issues](known-issues.md).
 
-## OSMates doesn't do these yet
+## Check devices, sound and graphics
 
-- USB devices from your Mac don't reach a guest.
-- Linux machines on Virtualization.framework have no sound.
-- Linux machines have no 3D. Windows has none on the GPU: see the [FAQ](faq.md#does-windows-get-3d).
-- Linux and macOS machines share no clipboard with your Mac.
-- Bridged networks, static addresses and IPv6 on NAT aren't there yet.
-- The library's only Linux desktop is Debian 13 with Xfce. Other desktops install through [your own user-data](linux.md#add-your-own-user-data), from the command line.
-- A Linux desktop draws at one pixel a point, so a Retina window shows it at twice the size.
-- A key or token a program in the guest uses has to be in the guest.
-- The `agent-sandbox` preset keeps the source's network, and the guest's own screen lock.
-- An agent that runs an `osmates` command other than `osmates agent` acts as you. That command gets no agent session: no profile, none of the permissions you gave that agent, no lease and no recording. [Let an agent use the command line](agents.md#let-an-agent-use-the-command-line) covers `osmates agent`.
+- USB devices connected to your Mac don't reach a machine.
+- Linux machines using Apple's Virtualization framework have no sound.
+- Linux machines have no 3D.
+- Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
+- Linux and macOS machines don't share a clipboard with your Mac.
+- Linux desktops draw at one pixel per point. In a Retina window, they appear at twice the size.
 
-## Also planned
+## Choose a Linux desktop
 
-- A recipe for running an accessibility driver of your choice in the guest through `vm_exec` with `desktop`, checked on Windows, macOS and a Linux desktop.
-- A credential proxy: the guest holds placeholders, and the proxy puts in the real values from your Keychain, for hosts on the allowlist only. The values never reach the guest or a tool result.
-- The `agent-sandbox` preset with an allowlist, and the guest's screen lock off.
-- 3D on the GPU after 1.0, for Linux machines and for Windows.
-- Free, Pro and Team editions.
+The library offers Debian 13 with Xfce. To install another desktop, supply [your own user-data](linux.md#add-your-own-user-data) from the command line.
 
-## Apple sets these limits
+## Check network and agent limits
 
-- iCloud and your Apple Account work only in a macOS machine installed from macOS 15 or later. A machine upgraded to 15 from an older macOS gets no iCloud.
-- Move a macOS machine to another Mac, or run a second copy of it, and macOS asks you to sign in to iCloud again. In a clone, iCloud may ask too: see [macOS machines](macos.md#use-icloud).
-- Virtualization.framework sets a macOS machine's serial number, and there's no way to choose it.
-- A macOS 27 machine can enroll in MDM, but by public reports it gets no profiles.
-- Virtualization.framework runs at most two macOS machines at once. A third waits when you ask it to; [macOS machines](macos.md#run-two-macos-machines-at-once) says how.
-- A Linux disk image starts only from `\EFI\BOOT\BOOTAA64.EFI`, since Virtualization.framework can't add a boot entry. OSMates refuses an image without it.
-- Apple silicon runs no Linux kernel built for 64 KiB pages. Its machine shows no console, and the guest agent never answers.
+Bridged networks, static addresses and IPv6 on NAT aren't available yet.
+
+A program in a machine needs its keys and tokens inside that machine. There's no credential proxy to keep the real values in your Mac's Keychain and pass them only to allowed hosts.
+
+The `agent-sandbox` preset keeps the source machine's network access and screen lock. It doesn't set an allowlist or turn the lock off.
+
+For agent shell access and its limits, see [Let an agent use the command line](agents.md#let-an-agent-use-the-command-line).
+
+There's no checked recipe yet for running an accessibility driver of your choice through `vm_exec` with `desktop` across all three systems. Free, Pro and Team editions aren't available yet either.
+
+## Check Apple's limits
+
+- iCloud depends on the original macOS installation and the Mac running it. See [Use iCloud](macos.md#use-icloud) for eligibility and sign-in after a move or clone.
+- Apple sets a macOS machine's serial number. You can't choose it.
+- Public reports say a macOS 27 machine can enroll in MDM but receives no profiles.
+- You can run at most two macOS machines at once. A third can [wait for one to stop](macos.md#run-two-macos-machines-at-once).
+- A Linux disk image must boot from `\EFI\BOOT\BOOTAA64.EFI`. Apple's Virtualization framework can't add a boot entry, so OSMates refuses images without that file.
+- Linux kernels built for 64 KiB pages don't run on Apple silicon. The machine shows no console and its guest agent never answers.
 
 Apple explains the iCloud rules in [Using iCloud with macOS virtual machines](https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines).
