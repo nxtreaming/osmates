@@ -141,10 +141,14 @@
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>17</Order>
-<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
+<CommandLine>powershell.exe -NoProfile -NonInteractive -Command &quot;$l = New-WinUserLanguageList &apos;en-US&apos;; foreach ($x in $l) { $x.InputMethodTips.Clear() }; $l[0].InputMethodTips.Add(&apos;0409:00000409&apos;); Set-WinUserLanguageList $l -Force&quot;</CommandLine>
 </SynchronousCommand>
 <SynchronousCommand wcm:action="add">
 <Order>18</Order>
+<CommandLine>reg.exe add HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot /v AvailableUpdates /t REG_DWORD /d 0x5944 /f</CommandLine>
+</SynchronousCommand>
+<SynchronousCommand wcm:action="add">
+<Order>19</Order>
 <CommandLine>shutdown.exe /s /t 0</CommandLine>
 </SynchronousCommand>
 </FirstLogonCommands>

@@ -93,6 +93,24 @@ public struct WindowsSetup: Codable, Hashable, Sendable {
         keyboards.first.map(WindowsKeyboards.keyboardIdentifier(of:)) ?? WindowsKeyboards.us
     }
 
+    // The display language first, then the keyboards' other input languages in order, each with its own keyboards.
+    public var languageList: [(tag: String, keyboards: [String])] {
+        var languageIDs = [WindowsLocales.languageID(of: language)]
+        var list: [(tag: String, keyboards: [String])] = [(language, [])]
+        for pair in keyboards {
+            let languageID = String(pair.prefix { $0 != ":" }).uppercased()
+            if let index = languageIDs.firstIndex(of: languageID) {
+                list[index].keyboards.append(pair)
+            } else if let tag = WindowsLocales.tag(ofLanguageID: languageID) {
+                languageIDs.append(languageID)
+                list.append((tag, [pair]))
+            } else {
+                list[0].keyboards.append(pair)
+            }
+        }
+        return list
+    }
+
     // With `requiringKey` false, an edition only the person's key installs resolves as if they gave one: the
     // creator's defaults before they did. `locale` holds one display language, a region format, keyboards and a zone.
     public static func resolve(

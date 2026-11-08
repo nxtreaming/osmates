@@ -322,4 +322,8 @@ date: 2026-10-31
   has no driver record, so its first cold start takes the snapshot and the pass, and a pass that installs
   viogpudo on it sets the display once.
 
+- Point 2 is amended on 2026-11-09 by [ADR-0115](0115-windows-installation-media-and-regional-settings.md)
+  point 5: the first logon also sets the account's language list, so the answer disc and the Windows test base
+  changed once; the fixtures hold main f057865's answer files with that command.
+
 Tests: `IntegrationTests.Windows`, `IntegrationTests.Update`, `IntegrationTests.Update.suspendsAWindowsCloneAcrossABuild`, `WindowsDriverSetTests`, `WindowsAnswerFileTests.rendersTheDriverSetAsBefore`, `MachineConfigurationTests`, `AuditDetailTests.recordsAStartsBasicDisplayAndDrivers`, `DaemonRequestAuditTests`, `SnapshotOriginTests`, `SnapshotOriginTests.prunesBeforeDriversSnapshotsBeyondKeepApartFromOtherKinds`, `VirtualMachineSpecTests`, `VirtualMachineEventTests`, `MachineLibraryTests`, `VirtualMachineSupervisorDriverTests`, `RunnerWindowsDriversTests`, `VirtualMachineRunnerDisplayTests`, `AgentGateTests`, `WindowsDriverFolderTests`, `MachineDisplayTests`, `HypervisorMachineBasicDisplayTests`, `MachineCommandsTests`, `LibraryModelTests`, `VirtualMachineToolboxWindowsDriverTests`, `WindowsSuitePlanTests`, `IntegrationTests.Windows.graphics`, `IntegrationTests.Windows.clone`.
