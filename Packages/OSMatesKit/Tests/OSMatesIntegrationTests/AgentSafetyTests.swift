@@ -38,33 +38,41 @@ extension IntegrationTests {
             revoke(environment)
             let session = try MCPSession(environment: environment, machine: name, allowing: false)
             defer { session.close() }
+            let replies = QuestionReplies()
             let signature = try SystemCodeIdentity(processes: SystemProcessMonitor())
                 .signature(ofExecutable: IntegrationEnvironment.runner)
             let runner = AgentClient(signature: signature)
 
-            let asked = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
+            let asked = try replies.call(session, "screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(text(asked).contains("asking the person on the Mac"), "\(text(asked))")
-            try #require(try await environment.openQuestion() != nil)
-            let title = try #require(try await Accessibility.waitForElement("question.title", in: Self.app))
+            let window = try #require(
+                try await environment.openQuestion(
+                    session: session, machine: name, replies: replies,
+                    matching: { if case .grant(let grant) = $0 { grant.needed == [.observe] } else { false } }))
+            let title = try #require(try await window.waitForElement("question.title"))
             let words = try #require(Accessibility.value(of: title))
             #expect(words.contains(runner.name), "\(words)")
-            let duration = try #require(try await Accessibility.waitForElement("question.duration", in: Self.app))
+            let duration = try #require(try await window.waitForElement("question.duration"))
             #expect(try await Accessibility.choose("For 24 Hours", in: duration))
-            let allow = try #require(try await Accessibility.waitForElement("question.allow", in: Self.app))
+            let allow = try #require(try await window.waitForElement("question.allow"))
             #expect(Accessibility.press(allow))
-            let captured = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
+            let captured = try replies.call(session, "screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(captured["isError"] == nil, "\(text(captured))")
 
             revoke(environment)
-            let asking = Task.detached { _ = try session.call("screen_capture", ["vm": name, "max_long_edge": 256]) }
-            try #require(try await environment.openQuestion() != nil)
-            let deny = try #require(try await Accessibility.waitForElement("question.deny", in: Self.app))
+            let asking = Task { _ = try replies.call(session, "screen_capture", ["vm": name, "max_long_edge": 256]) }
+            let deniedWindow = try #require(
+                try await environment.openQuestion(
+                    session: session, machine: name, replies: replies,
+                    matching: { if case .grant(let grant) = $0 { grant.needed == [.observe] } else { false } }))
+            let deny = try #require(try await deniedWindow.waitForElement("question.deny"))
             #expect(Accessibility.press(deny))
             try await asking.value
-            let refused = try session.call("screen_capture", ["vm": name, "max_long_edge": 256])
+            let refused = try replies.call(session, "screen_capture", ["vm": name, "max_long_edge": 256])
             #expect(text(refused).contains("did not allow"), "\(text(refused))")
             #expect(
-                try await Accessibility.waitForElement("question.window", in: Self.app, timeout: .seconds(3)) == nil)
+                try await deniedWindow.waitForElement("question.window", timeout: .seconds(3), expectsAbsent: true)
+                    == nil)
         }
 
         @Test(.enabled(if: Accessibility.isTrusted), .timeLimit(.minutes(10)))
@@ -78,9 +86,11 @@ extension IntegrationTests {
             defer { try? FileManager.default.removeItem(at: folder) }
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
+            let replies = QuestionReplies()
             // Whether the copy went through.
             let pull = { @Sendable (file: String) throws -> Bool in
-                try session.call(
+                try replies.call(
+                    session,
                     "vm_pull",
                     [
                         "vm": name, "guest_path": "/etc/hostname", "host_path": folder.appending(path: file).path,
@@ -89,15 +99,26 @@ extension IntegrationTests {
             }
 
             // This Copy Only is the window's first choice.
+            func copyQuestion(_ file: String) async throws -> QuestionWindow {
+                try #require(
+                    try await environment.openQuestion(
+                        session: session, machine: name, replies: replies,
+                        matching: {
+                            guard case .copy(let copy) = $0 else { return false }
+                            return copy.direction == .toMac && copy.guestPath == "/etc/hostname"
+                                && URL(filePath: copy.hostPath).resolvingSymlinksInPath().standardizedFileURL
+                                    == folder.appending(path: file).resolvingSymlinksInPath().standardizedFileURL
+                        }))
+            }
             let first = Task { try pull("one.txt") }
-            try #require(try await environment.openQuestion() != nil)
-            let thisOnce = try #require(try await Accessibility.waitForElement("question.allow", in: Self.app))
+            let firstWindow = try await copyQuestion("one.txt")
+            let thisOnce = try #require(try await firstWindow.waitForElement("question.allow"))
             #expect(Accessibility.press(thisOnce))
             #expect(try await first.value)
 
             let second = Task { try pull("two.txt") }
-            try #require(try await environment.openQuestion() != nil)
-            let deny = try #require(try await Accessibility.waitForElement("question.deny", in: Self.app))
+            let secondWindow = try await copyQuestion("two.txt")
+            let deny = try #require(try await secondWindow.waitForElement("question.deny"))
             #expect(Accessibility.press(deny))
             #expect(try await second.value == false, "each copy asks")
 
@@ -106,7 +127,8 @@ extension IntegrationTests {
             #expect(try pull("three.txt"))
             let outside = environment.workDirectory.appending(path: "safety-outside.txt")
             defer { try? FileManager.default.removeItem(at: outside) }
-            let asked = try session.call(
+            let asked = try replies.call(
+                session,
                 "vm_pull", ["vm": name, "guest_path": "/etc/hostname", "host_path": outside.path, "wait_seconds": 0])
             #expect(text(asked).contains("asking the person"), "\(text(asked))")
         }
