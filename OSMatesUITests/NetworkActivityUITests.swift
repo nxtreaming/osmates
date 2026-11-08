@@ -104,6 +104,24 @@ final class NetworkActivityUITests: MachineWindowUITestCase {
         XCTAssertEqual(try egress().policy.mode, .open)
     }
 
+    // No button takes Return: programs in the machine quit (design 7.3). The question stays and the machine runs on;
+    // audited while it asks, and Escape cancels.
+    func testReturnLeavesTheRestartQuestionUnanswered() throws {
+        chooseNetworkAccess("Allowed Destinations Only")
+        let question = window.sheets.firstMatch
+        XCTAssertTrue(
+            question.staticTexts["Restart “\(machineName)” to limit its network?"].waitForExistence(timeout: 5))
+        worker.typeKey(.return, modifierFlags: [])
+        XCTAssertFalse(question.waitForNonExistence(timeout: 2), "Return answers nothing")
+        XCTAssertEqual(try egress().policy.mode, .open)
+        XCTAssertEqual(status?.state, .running)
+        try UITestSupport.audit(worker, window: window, surface: "the machine window's restart question")
+        worker.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(try egress().policy.mode, .open)
+        XCTAssertEqual(status?.state, .running)
+    }
+
     // On the direct path the window says what it cannot see instead of a blank table.
     func testAnOpenMachineSaysItsTrafficIsNotShown() throws {
         openNetworkActivity()

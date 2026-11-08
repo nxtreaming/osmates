@@ -5,9 +5,11 @@ import XCTest
 // Issues a plain SwiftUI app shows too on the same macOS build are left out (ADR-0047 point 16).
 extension UITestSupport {
     // Without a handler the audit stops at its first issue; live queries of a long table take minutes, so snapshots.
+    // `surface` names what was audited in a failure, where one test audits several.
     @MainActor
     static func audit(
-        _ app: XCUIApplication, window: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line
+        _ app: XCUIApplication, window: XCUIElement? = nil, surface: String? = nil, file: StaticString = #filePath,
+        line: UInt = #line
     ) throws {
         var findings = AuditFindings()
         findings.window = window?.frame
@@ -39,7 +41,8 @@ extension UITestSupport {
                 }
             }
         }
-        XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"), file: file, line: line)
+        let named = surface.map { "\($0): " } ?? ""
+        XCTAssertTrue(failures.isEmpty, named + failures.joined(separator: "\n"), file: file, line: line)
     }
 
     // Offset from the window that holds the text, since an audited element is not looked up again.
@@ -422,6 +425,220 @@ extension UITestSupport {
                 + "'\(element.label)', frame \(frame)\(windows.contains(frame) ? " (its window)" : "")"
                 + (sheets.contains(frame) ? " (its sheet)" : "")
         }
+    }
+}
+
+// The keyboard alone, as design 2.5's flows run with Full Keyboard Access (design 7.3).
+extension UITestSupport {
+    // Tab reaches every control only with Keyboard navigation on, which AppKit reads from the person's global settings
+    // alone: `-AppleKeyboardUIMode 2` in the argument or the app's domain leaves it off.
+    static let keyboardNavigationOff =
+        "Keyboard navigation is off: turn it on in System Settings > Keyboard for the keyboard walks."
+
+    @MainActor
+    static var hasKeyboardNavigation: Bool {
+        NSApplication.shared.isFullKeyboardAccessEnabled
+    }
+
+    // A menu's item chosen with a click, where a test only needs the command done.
+    @MainActor
+    static func choose(_ menu: String, _ title: String, in app: XCUIApplication) {
+        let bar = app.menuBars.menuBarItems[menu]
+        bar.click()
+        bar.menuItems[title].click()
+    }
+
+    // What has the keyboard's focus, read through the Accessibility API: XCTest declares no focus attribute on macOS.
+    // The runner needs Accessibility for it.
+    struct KeyboardFocus {
+        var identifier = ""
+        var role = ""
+        var words = ""
+        var frame: CGRect?
+
+        // By its identifier when it has one, else by where it is drawn.
+        @MainActor
+        func isOn(_ element: XCUIElement) -> Bool {
+            guard element.exists else { return false }
+            let target = element.identifier
+            if !target.isEmpty { return identifier == target }
+            guard let frame else { return false }
+            let expected = element.frame
+            return abs(frame.minX - expected.minX) <= 1 && abs(frame.minY - expected.minY) <= 1
+                && abs(frame.width - expected.width) <= 1 && abs(frame.height - expected.height) <= 1
+        }
+
+        var description: String {
+            if !identifier.isEmpty { return identifier }
+            return words.isEmpty ? role : "'\(words)'"
+        }
+    }
+
+    struct UnreadableFocus: Error {
+        var error: AXError
+    }
+
+    // The active app's focus, from the system-wide element: XCUIApplication gives no process identifier. Nil when
+    // nothing has the focus, or when another app is in front.
+    @MainActor
+    static func keyboardFocus(in app: XCUIApplication) -> Result<KeyboardFocus?, UnreadableFocus> {
+        guard app.state == .runningForeground else { return .success(nil) }
+        var value: CFTypeRef?
+        let read = AXUIElementCopyAttributeValue(
+            AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &value)
+        switch read {
+        case .success:
+            guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return .success(nil) }
+            let focused = unsafeDowncast(value, to: AXUIElement.self)
+            var focus = KeyboardFocus(
+                identifier: attribute(kAXIdentifierAttribute, of: focused) ?? "",
+                role: attribute(kAXRoleAttribute, of: focused) ?? "")
+            focus.words =
+                [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].lazy
+                .compactMap { (name: String) -> String? in attribute(name, of: focused) }
+                .first { !$0.isEmpty } ?? ""
+            focus.frame = frame(of: focused)
+            return .success(focus)
+        case .noValue, .attributeUnsupported:
+            return .success(nil)
+        default:
+            return .failure(UnreadableFocus(error: read))
+        }
+    }
+
+    private static func attribute(_ name: String, of element: AXUIElement) -> String? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value as? String
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        var position: CFTypeRef?
+        var size: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &position) == .success,
+            AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &size) == .success,
+            let position, let size, CFGetTypeID(position) == AXValueGetTypeID(),
+            CFGetTypeID(size) == AXValueGetTypeID()
+        else { return nil }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(unsafeDowncast(position, to: AXValue.self), .cgPoint, &origin),
+            AXValueGetValue(unsafeDowncast(size, to: AXValue.self), .cgSize, &extent)
+        else { return nil }
+        return CGRect(origin: origin, size: extent)
+    }
+
+    // Whether `element` has the keyboard's focus; a focus the app cannot be asked for fails the test by its error.
+    @MainActor
+    static func hasFocus(
+        _ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) -> Bool {
+        switch keyboardFocus(in: app) {
+        case .success(let focus):
+            return focus?.isOn(element) == true
+        case .failure(let error):
+            XCTFail(
+                "The app's focus is unreadable, AXError \(error.error.rawValue). \(notTrusted)", file: file, line: line)
+            return false
+        }
+    }
+
+    // What has the keyboard's focus, by its identifier, else its words, else its role.
+    @MainActor
+    static func focusDescription(in app: XCUIApplication) -> String {
+        switch keyboardFocus(in: app) {
+        case .success(let focus?): focus.description
+        case .success(nil): "nothing"
+        case .failure(let error): "AXError \(error.error.rawValue)"
+        }
+    }
+
+    // Tab, or Shift-Tab, until `element` has the keyboard's focus; a failure names each stop on the way.
+    @MainActor
+    static func tab(
+        to element: XCUIElement, in app: XCUIApplication, backwards: Bool = false, limit: Int = 40,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        if case .failure(let error) = keyboardFocus(in: app) {
+            XCTFail(
+                "The app's focus is unreadable, AXError \(error.error.rawValue). \(notTrusted)", file: file, line: line)
+            return
+        }
+        var stops: [String] = []
+        for _ in 0..<limit where !hasFocus(element, in: app, file: file, line: line) {
+            app.typeKey(.tab, modifierFlags: backwards ? .shift : [])
+            stops.append(focusDescription(in: app))
+        }
+        let target = element.identifier.isEmpty ? element.label : element.identifier
+        XCTAssertTrue(
+            hasFocus(element, in: app, file: file, line: line),
+            "\(backwards ? "Shift-Tab" : "Tab") did not reach \(target) in \(limit) presses; it went to "
+                + stops.joined(separator: ", "), file: file, line: line)
+    }
+
+    // A toolbar item: ⌃F5 moves the focus to the window's toolbar, as Keyboard Shortcuts has it by default, then Tab
+    // goes from item to item: Tab alone stays out of a window's toolbar.
+    @MainActor
+    static func toolbar(
+        to element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10), element.identifier, file: file, line: line)
+        if !hasFocus(element, in: app, file: file, line: line) {
+            app.typeKey(.F5, modifierFlags: .control)
+        }
+        tab(to: element, in: app, file: file, line: line)
+    }
+
+    // A focused pop-up button's item: Space opens its menu, the title typed selects it and Return chooses it; the pop-up
+    // keeps the focus.
+    @MainActor
+    static func chooseInMenu(
+        _ title: String, of popUp: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        app.typeKey(" ", modifierFlags: [])
+        let item = popUp.menuItems[title]
+        XCTAssertTrue(
+            item.waitForExistence(timeout: 5), "the menu of \(popUp.identifier) has \(title)", file: file, line: line)
+        app.typeText(title)
+        XCTAssertTrue(item.isSelected, "typing selects \(title)", file: file, line: line)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(item.waitForNonExistence(timeout: 5), "Return chose \(title)", file: file, line: line)
+    }
+
+    // The arrow keys, down then up, until `row` is selected in the list or table that has the focus.
+    @MainActor
+    static func arrow(
+        to row: XCUIElement, in app: XCUIApplication, limit: Int = 30, file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        for key in [XCUIKeyboardKey.downArrow, .upArrow] {
+            for _ in 0..<limit where !row.isSelected {
+                app.typeKey(key, modifierFlags: [])
+            }
+        }
+        XCTAssertTrue(row.isSelected, "the arrows did not select \(row.identifier)", file: file, line: line)
+    }
+
+    // A menu's item through the menu bar's keyboard focus, ⌃F2, for a command with no shortcut: the arrows to the
+    // menu, Down to open it, its title typed to select the item, then Return.
+    @MainActor
+    static func chooseWithKeyboard(
+        _ menu: String, _ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let bar = app.menuBars.menuBarItems[menu]
+        app.typeKey(.F2, modifierFlags: .control)
+        let count = app.menuBars.menuBarItems.count
+        for _ in 0..<count where !bar.isSelected {
+            app.typeKey(.rightArrow, modifierFlags: [])
+        }
+        XCTAssertTrue(bar.isSelected, "⌃F2 and the arrows did not reach the \(menu) menu", file: file, line: line)
+        app.typeKey(.downArrow, modifierFlags: [])
+        let item = bar.menuItems[title]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(menu) > \(title)", file: file, line: line)
+        app.typeText(title)
+        XCTAssertTrue(item.isSelected, "typing selects \(menu) > \(title)", file: file, line: line)
+        app.typeKey(.return, modifierFlags: [])
     }
 }
 

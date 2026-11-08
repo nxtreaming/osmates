@@ -18,8 +18,10 @@ final class AgentQuestionUITests: UITestCase {
 
     override func tearDown() async throws {
         _ = try? UITestSupport.osmates("agents", "revoke", UITestSupport.runner)
+        // Both ends of the pairing with itself: the Mac it reaches, and the test identity it let in.
         if let paired {
             _ = try? UITestSupport.osmates("remote", "unpair", paired)
+            _ = try? UITestSupport.osmates("remote", "unpair", "OSMates UI test")
             _ = try? UITestSupport.osmates("remote", "set", "network", "off")
         }
         for name in made.reversed() {
@@ -150,7 +152,7 @@ final class AgentQuestionUITests: UITestCase {
         }
         _ = try UITestSupport.osmates("remote", "set", "network", "on")
         paired = "OSMates UI test"
-        let mac = try UITestSupport.pairWithItself(app)
+        let mac = try UITestSupport.pairWithItself(app, in: self)
         paired = mac
 
         let name = try machine()

@@ -43,20 +43,17 @@ extension UITestSupport {
     }
 
     // Pairs this Mac with itself, as PairingUITests does through a Debug helper that dials with a second identity
-    // (ADR-0151 point 4); returns the name this Mac keeps for the Mac it reaches. The caller restores the helper's
-    // defaults and unpairs.
+    // (ADR-0151 point 4): `osmates remote pair` is the Mac this one reaches through Settings > Remote > Connect to a
+    // Mac…; returns the name this Mac keeps for it. The caller restores the helper's defaults and unpairs. A failed
+    // assertion stops the test past any defer, so the test's teardown ends the other Mac's command.
     @MainActor
-    static func pairWithItself(_ app: XCUIApplication) throws -> String {
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(app.toolbars.buttons["Remote"].waitForExistence(timeout: 10))
-        app.toolbars.buttons["Remote"].click()
-        let pair = app.buttons["settings.remote.pair"].firstMatch
-        XCTAssertTrue(waitUntil(timeout: 30) { pair.isEnabled })
-        pair.click()
-        XCTAssertTrue(app.descendants(matching: .any)["pairing.waiting"].firstMatch.waitForExistence(timeout: 10))
-        library(of: app).click()
-        app.menuBars.menuBarItems["File"].click()
-        app.menuItems["Connect to Mac…"].click()
+    static func pairWithItself(_ app: XCUIApplication, in test: XCTestCase) throws -> String {
+        let other = try RemoteUITestSupport.PairingCommand(["remote", "pair"])
+        test.addTeardownBlock { @MainActor in other.end() }
+        defer { other.end() }
+        try require(other.waitFor("Pairing is open", timeout: 30), other.text)
+        SettingsUITestSupport.open("Remote", in: app)
+        SettingsUITestSupport.click("settings.remote.connect", in: app)
         let address = app.textFields["connect.address"].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10))
         address.click()
@@ -64,20 +61,15 @@ extension UITestSupport {
         app.buttons["connect.connect"].firstMatch.click()
         let shown = app.descendants(matching: .any)["connect.code"].firstMatch
         XCTAssertTrue(shown.waitForExistence(timeout: 30))
-        let field = app.textFields["pairing.code"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.click()
-        field.typeText(text(of: shown))
-        app.buttons["pairing.submit"].firstMatch.click()
-        XCTAssertTrue(app.descendants(matching: .any)["pairing.paired"].firstMatch.waitForExistence(timeout: 10))
+        other.send(text(of: shown))
+        try require(other.waitFor("Paired with", timeout: 30), other.text)
         let keep = app.buttons["connect.keep"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 10))
         keep.click()
         XCTAssertTrue(app.descendants(matching: .any)["connect.kept"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["connect.close"].firstMatch.click()
         app.typeKey("w", modifierFlags: .command)
-        let listed = try osmates("remote", "devices", "--json")
-        let devices = try JSONSerialization.jsonObject(with: Data(listed.utf8)) as? [String: Any]
-        let reached = (devices?["reached"] as? [[String: Any]])?.first?["name"] as? String
+        let reached = try RemoteUITestSupport.pairedNames().reached.first
         return try XCTUnwrap(reached, "this Mac reaches itself")
     }
 }
