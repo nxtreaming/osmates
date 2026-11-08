@@ -27,6 +27,7 @@ import Testing
         try policy.check(Self.document("MIT OR Apache-2.0", .staticLink))
         try policy.check(Self.document("Apache-2.0 WITH Swift-exception", .staticLink))
         try policy.check(Self.document("MIT AND BSD-2-Clause AND Zlib", .dynamicLink))
+        try policy.check(Self.document("MIT AND BSL-1.0", .staticLink))
     }
 
     @Test func allowsWhenOneSideOfOrIsAllowed() throws {

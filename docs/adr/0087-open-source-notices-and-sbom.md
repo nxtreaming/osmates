@@ -201,5 +201,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   `groups()` no longer searches; Edit > Find (⌘F) goes to the search field. The detail is a `Form` of
   the component's facts above its notice, in a split the person resizes; the Window menu still lists the
   window as it lists the library.
+- Amended on 2026-11-09: BSL-1.0 is an allowed license, because virglrenderer compiles Mesa's C11 threads emulation (`src/mesa/compat/c11/threads_posix.h`) under it.
+  BSL-1.0 asks for no notice in object code.
 
 Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.

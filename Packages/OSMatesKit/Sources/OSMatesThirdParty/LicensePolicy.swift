@@ -22,7 +22,7 @@ public struct LicensePolicy: Sendable {
         linkable: [
             "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSD-2-Clause-Patent", "ISC", "Zlib", "Unicode-3.0",
             "Apache-2.0 WITH LLVM-exception", "Apache-2.0 WITH Swift-exception", "LicenseRef-libtpms-TCG",
-            "LicenseRef-mingw-w64-runtime",
+            "LicenseRef-mingw-w64-runtime", "BSL-1.0",
         ],
         // WinFsp's exception lets an MIT program hand on its unmodified installer, never link it.
         containedOnly: ["LicenseRef-WinFsp"])
