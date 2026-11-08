@@ -8,7 +8,7 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The machine window's title bar, state page, accessory, toolbar and Dock tile (ADR-0048).
+// The machine window's title bar, state page, accessory, toolbar and Dock tile (ADR-0048, ADR-0009).
 @Suite struct MachineWindowSubtitleTests {
     static let lease = MachineLease(
         machine: VirtualMachineID(),
@@ -419,32 +419,66 @@ import Testing
     }
 }
 
-@Suite struct DockTileTests {
-    @Test func initialsAreTheFirstLettersOfTwoWordsOrTheFirstTwoOfOne() {
-        #expect(DockTile.initials(of: "ubuntu") == ["u", "b"])
-        #expect(DockTile.initials(of: "win-11") == ["w", "1"])
-        #expect(DockTile.initials(of: "macos-26-beta") == ["m", "2"])
-        #expect(DockTile.initials(of: "x") == ["x"])
+// A running machine's screen in the Dock, as a minimized window shows there (ADR-0009).
+@MainActor
+@Suite struct DockTileViewTests {
+    static let tile = CGRect(x: 0, y: 0, width: 128, height: 128)
+
+    // Within the app icon grid's 13 point margin, on whole pixels of a Retina screen.
+    @Test func theScreenFitsTheIconGridInItsShape() {
+        let wide = DockTileView.layout(
+            width: 1280, height: 800, in: Self.tile, direction: .leftToRight, backingScale: 2)
+        let tall = DockTileView.layout(
+            width: 800, height: 1280, in: Self.tile, direction: .leftToRight, backingScale: 2)
+
+        #expect(wide.screen == CGRect(x: 13, y: 32.5, width: 102, height: 63.5))
+        #expect(tall.screen == CGRect(x: 32.5, y: 13, width: 63.5, height: 102))
     }
 
-    // Probe P4: SF Symbols has a square tile for every character a name starts with.
-    @MainActor
-    @Test func everyLetterAndDigitHasATile() {
-        for character in "abcdefghijklmnopqrstuvwxyz0123456789" {
-            #expect(NSImage(systemSymbolName: "\(character).square.fill", accessibilityDescription: nil) != nil)
-        }
+    @Test func theAppsIconIsAThirdOfTheTileOverTheLowerTrailingCorner() {
+        let leftToRight = DockTileView.layout(
+            width: 1280, height: 800, in: Self.tile, direction: .leftToRight, backingScale: 2)
+        let rightToLeft = DockTileView.layout(
+            width: 1280, height: 800, in: Self.tile, direction: .rightToLeft, backingScale: 2)
+
+        #expect(leftToRight.icon == CGRect(x: 85, y: 0, width: 43, height: 43))
+        #expect(rightToLeft.icon == CGRect(x: 0, y: 0, width: 43, height: 43))
+        #expect(leftToRight.icon.intersects(leftToRight.screen) && rightToLeft.icon.intersects(rightToLeft.screen))
     }
 
-    @Test func aMachineKeepsItsTint() {
-        let id = UUID()
-        #expect(DockTile.tint(for: id) == DockTile.tint(for: id))
-        #expect(DockTile.tints.contains(DockTile.tint(for: id)))
+    @Test func itAddsNoText() {
+        let view = DockTileView(frame: Self.tile, appIcon: NSWorkspace.shared.icon(for: .applicationBundle))
+        view.screen = Screenshot(png: Data([1]), width: 1280, height: 800)
+
+        #expect(view.subviews.isEmpty)
+        #expect(view.accessibilityLabel() == nil)
     }
 
-    // A percentage only while the copy knows how far it is (fixes B-D24).
-    @Test func theBadgeShowsAKnownPercentageOnly() {
-        #expect(DockTile.badge(for: ClipboardStatus(sharing: .both, channel: .copying(.toMac, fraction: 0.4))) == "40%")
-        #expect(DockTile.badge(for: ClipboardStatus(sharing: .both, channel: .copying(.toMac, fraction: nil))) == nil)
-        #expect(DockTile.badge(for: ClipboardStatus(sharing: .both, channel: .copying(.toGuest, fraction: 0.4))) == nil)
+    @Test func itTakesTheTilesSize() {
+        let tile = NSView(frame: Self.tile)
+        let view = DockTileView(frame: tile.bounds, appIcon: NSWorkspace.shared.icon(for: .applicationBundle))
+        tile.addSubview(view)
+
+        tile.setFrameSize(NSSize(width: 64, height: 64))
+
+        #expect(view.bounds == CGRect(x: 0, y: 0, width: 64, height: 64))
+        let layout = DockTileView.layout(
+            width: 1280, height: 800, in: view.bounds, direction: .leftToRight, backingScale: 2)
+        #expect(layout.icon == CGRect(x: 43, y: 0, width: 21, height: 21))
+        #expect(view.bounds.insetBy(dx: 6, dy: 6).contains(layout.screen))
+    }
+
+    // A window's tile stands in for the app's, which the Dock owns.
+    @Test func noScreenLeavesTheTileToTheSystem() {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: Self.tile, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+
+        DockPresence.draw(Screenshot(png: Data([1]), width: 1280, height: 800), on: window.dockTile)
+        #expect(window.dockTile.contentView is DockTileView)
+
+        DockPresence.draw(nil, on: window.dockTile)
+        #expect(window.dockTile.contentView == nil)
     }
 }

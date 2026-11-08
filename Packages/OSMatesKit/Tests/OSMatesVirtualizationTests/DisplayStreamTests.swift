@@ -21,6 +21,7 @@ final class ScriptedFrames: Sendable {
     }
 
     private let state = Mutex<(start: Outcome, capture: Outcome, starts: Int, captures: Int)>((.hangs, .hangs, 0, 0))
+    private let thumbnailCount = Mutex(0)
     // The streams made, newest last.
     private let made = Mutex<[Stream]>([])
 
@@ -40,6 +41,10 @@ final class ScriptedFrames: Sendable {
 
     var captures: Int {
         state.withLock { $0.captures }
+    }
+
+    var thumbnails: Int {
+        thumbnailCount.withLock { $0 }
     }
 
     var streams: [Stream] {
@@ -96,6 +101,7 @@ final class ScriptedFrames: Sendable {
                 }
             },
             thumbnail: { _, _ in
+                self.thumbnailCount.withLock { $0 += 1 }
                 switch self.capture {
                 case .hangs:
                     try await Task.sleep(for: .seconds(3600))
@@ -421,6 +427,39 @@ final class ScriptedFrames: Sendable {
         }
         let took = ContinuousClock.now - started
         #expect(took >= Self.timing.captureDeadline && took < .seconds(2), "\(took)")
+    }
+
+    // A Dock tile's look takes a picture only once this moved; with nothing counting, at every look (ADR-0009).
+    @Test func theCountedFrameIsTheStreamsWhileItRuns() async throws {
+        let used = Locked(ContinuousClock.now)
+        var timing = Self.video
+        timing.useClock = { used.value }
+        scripted.start = .draws(1)
+        scripted.capture = .draws(1)
+        let stream = stream(timing: timing)
+        #expect(stream.countedFrame() == nil)
+
+        #expect(await stream.state().undrawn == nil)
+        let counted = try #require(stream.countedFrame())
+        #expect(counted == stream.frames.latest?.frame)
+
+        used.withLock { $0 += .milliseconds(500) }
+        try await eventually { scripted.streams.first?.stops == 1 }
+        #expect(stream.countedFrame() == nil)
+    }
+
+    // A Dock tile's look cancelled at a pause: the next read tries at once, not after the pause that follows a failure.
+    @Test func aCancelledThumbnailLeavesTheNextReadToTry() async throws {
+        let stream = stream(timing: DisplayStream.Timing(captureDeadline: .seconds(10), retryEvery: .seconds(30)))
+        let thumbnail = Task { try await stream.thumbnail(maxPixelSize: 64) }
+        try await eventually { scripted.thumbnails == 1 }
+
+        thumbnail.cancel()
+        await #expect(throws: CancellationError.self) { try await thumbnail.value }
+        scripted.capture = .draws(1)
+
+        #expect(try await stream.thumbnail(maxPixelSize: 64).width == 2)
+        #expect(scripted.thumbnails == 2)
     }
 
     // Complete, started and idle samples say macOS draws the window, a blank one says it does not, and a suspended

@@ -14,6 +14,17 @@ extension VirtualMachineRunnerTests {
         .frameOutdated(machine: nil, frame: frame, width: width, height: height, isResizing: resizing)
     }
 
+    // The Dock tile's look, which captures nothing: the machine's count while it runs, none once it stopped (ADR-0009).
+    @Test func theCountedFrameIsTheMachinesWhileItRuns() async throws {
+        let watched = try await watchedMachine()
+        let shown = try await watched.runner.displayState().frame
+
+        #expect(await watched.runner.countedFrame() == shown)
+        #expect(watched.machine.screenshotSizes.isEmpty)
+        await watched.end()
+        #expect(await watched.runner.countedFrame() == nil)
+    }
+
     @Test func anAgentsClickOfTheShownEpochReachesTheEngine() async throws {
         let watched = try await watchedMachine()
         let frame = try await watched.runner.displayState().frame

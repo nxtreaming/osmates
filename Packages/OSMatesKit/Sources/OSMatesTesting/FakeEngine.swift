@@ -943,6 +943,10 @@ public final class FakeMachine: RunningMachine {
         return shown
     }
 
+    public var countedFrame: FrameID? {
+        get async { try? currentDisplay().frame }
+    }
+
     // Reads of the display answer what it showed when they began, once released, as reads that take their time.
     public func holdDisplayStates() {
         state.withLock { $0.displayStateHold.isOn = true }
