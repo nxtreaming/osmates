@@ -251,7 +251,14 @@ extension IntegrationTests {
             #expect(log.contains("link"))
             #expect(!Self.groups.contains { log.contains(" \($0)") }, "no record names an IPv6 group")
             let curl = try environment.exec(
-                name, ["curl", "-sS", "-o", "/dev/null", "--max-time", "10", "https://1.1.1.1"])
+                name, ["curl", "-v", "-sS", "-o", "/dev/null", "--max-time", "10", "https://1.1.1.1"])
+            if curl.exitCode != 0 {
+                let detail =
+                    "curl exit \(curl.exitCode.map(String.init) ?? "missing")\n"
+                    + String(decoding: curl.standardError, as: UTF8.self)
+                Attachment.record(detail, named: "\(name)-range-tls.txt")
+                print(detail)
+            }
             #expect(curl.exitCode == 0, "1.1.1.1:443 through 0.0.0.0/0")
         }
 

@@ -2070,11 +2070,59 @@ extension IntegrationTests {
 
         // The machine's spec, variables and serial log go in `directory`, a new folder of the work directory by default.
 
-        // The console without its terminal escape sequences and carriage returns.
-        // ECMA-48's control sequences, such as `ESC [ ! p`, and its operating system commands, such as `ESC ] 104 BEL`.
+        // Hide control payloads even when the serial log ends partway through a sequence.
         static func text(of console: String) -> String {
-            console.replacing(#/\x1B\[[\x30-\x3F]*[\x20-\x2F]*[\x40-\x7E]|\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/#, with: "")
-                .replacingOccurrences(of: "\r", with: "")
+            enum State { case text, escape, csi, string, stringEscape }
+            var state = State.text
+            var strings: [UInt32] = []
+            var result = String.UnicodeScalarView()
+            for scalar in console.unicodeScalars {
+                let value = scalar.value
+                if value == 0x18 || value == 0x1A {
+                    strings.removeAll()
+                    state = .text
+                    continue
+                }
+                if value == 0x9C || (state == .stringEscape && value == 0x5C) {
+                    if !strings.isEmpty { strings.removeLast() }
+                    state = strings.isEmpty ? .text : .string
+                    continue
+                }
+                if value == 0x1B {
+                    state = strings.isEmpty ? .escape : .stringEscape
+                    continue
+                }
+                let escaped = state == .escape || state == .stringEscape
+                let start: UInt32? =
+                    [0x90, 0x98, 0x9D, 0x9E, 0x9F].contains(value)
+                    ? value
+                    : escaped && [0x50, 0x58, 0x5D, 0x5E, 0x5F].contains(value) ? value + 0x40 : nil
+                if let start {
+                    strings.append(start)
+                    state = .string
+                    continue
+                }
+                if !strings.isEmpty {
+                    if value == 0x07, strings.last == 0x9D { strings.removeLast() }
+                    state = strings.isEmpty ? .text : .string
+                    continue
+                }
+                if value == 0x9B || (state == .escape && value == 0x5B) {
+                    state = .csi
+                    continue
+                }
+                switch state {
+                case .text:
+                    if value != 0x0D { result.append(scalar) }
+                case .escape:
+                    if !(0x20...0x2F).contains(value) { state = .text }
+                case .csi:
+                    if (0x40...0x7E).contains(value) { state = .text }
+                case .string, .stringEscape:
+                    break
+                }
+            }
+            return String(result)
         }
     }
 }
