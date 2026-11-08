@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesEgress
@@ -301,7 +302,8 @@ final class Loopback: @unchecked Sendable {
         let resolver = FakeResolver()
         resolver.set(
             "example.com", .records([ResolvedRecord(name: "example.com", type: 1, ttl: 60, data: [127, 0, 0, 1])]))
-        let filter = EgressFilter(machine: VirtualMachineID(), resolver: resolver, listens: false)
+        let filter = EgressFilter(
+            machine: VirtualMachineID(), resolver: resolver, routeMTU: FakeHostRouteMTU(), listens: false)
         filter.apply(
             EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com"), try EgressRule("0.0.0.0/0")]))
         // A lookup never binds loopback (ADR-0153), so the test binds the name it serves on loopback itself.
@@ -332,7 +334,8 @@ final class Loopback: @unchecked Sendable {
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DivertTests {
     @Test func takesOnlyTheConnectionsItDiverted() async throws {
         let filter = EgressFilter(
-            machine: VirtualMachineID(), resolver: FakeResolver(), clock: { DispatchTime.now().uptimeNanoseconds },
+            machine: VirtualMachineID(), resolver: FakeResolver(), routeMTU: FakeHostRouteMTU(),
+            clock: { DispatchTime.now().uptimeNanoseconds },
             limits: EgressFilter.Limits(),
             makeListeners: { filter, _, generation in
                 // The real listener uses localhost; the simulated gateway has a separate address.
@@ -403,7 +406,8 @@ final class Loopback: @unchecked Sendable {
     {
         let made = Locked<[DivertListeners]>([])
         let filter = EgressFilter(
-            machine: VirtualMachineID(), resolver: FakeResolver(), clock: { DispatchTime.now().uptimeNanoseconds },
+            machine: VirtualMachineID(), resolver: FakeResolver(), routeMTU: FakeHostRouteMTU(),
+            clock: { DispatchTime.now().uptimeNanoseconds },
             limits: EgressFilter.Limits(),
             makeListeners: { filter, network, generation in
                 let listeners = DivertListeners(filter: filter, network: network, generation: generation)

@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesEgress
@@ -395,7 +396,8 @@ struct EgressFilterTests {
     }
 
     @Test func aDivertWaitsForItsListener() {
-        let filter = EgressFilter(machine: VirtualMachineID(), resolver: FakeResolver(), listens: false)
+        let filter = EgressFilter(
+            machine: VirtualMachineID(), resolver: FakeResolver(), routeMTU: FakeHostRouteMTU(), listens: false)
         filter.apply(Self.policy(.allowlist, "example.com"))
         let link = FakeLink()
         let made = filter.port(network: TestFrames.network, upstream: link.link)

@@ -77,14 +77,18 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         public var repliesPerSecond = 100
         public var recordsPerSecond = 200
         public var injectedQueue = 256
+        public var awaitingRoute = 64
 
         public init() {}
     }
 
     static let isolationWait: UInt64 = 30 * 1_000_000_000
+    // Under the 1 s a guest waits before it sends its SYN again (RFC 6298 2).
+    static let routeWait: UInt64 = 500_000_000
 
     let machine: VirtualMachineID
     let resolver: any NameResolving
+    let routeMTU: any HostRouteMTU
     let clock: @Sendable () -> UInt64
     let limits: Limits
     let queue = DispatchQueue(label: "com.osmates.egress.filter", qos: .userInitiated)
@@ -99,7 +103,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     typealias MakeListeners = @Sendable (EgressFilter, Network, _ generation: Int) -> DivertListeners?
 
     public convenience init(
-        machine: VirtualMachineID, resolver: any NameResolving,
+        machine: VirtualMachineID, resolver: any NameResolving, routeMTU: any HostRouteMTU,
         clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }, limits: Limits = Limits(),
         listens: Bool = true
     ) {
@@ -107,16 +111,17 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             DivertListeners(filter: filter, network: network, generation: generation)
         }
         self.init(
-            machine: machine, resolver: resolver, clock: clock, limits: limits,
+            machine: machine, resolver: resolver, routeMTU: routeMTU, clock: clock, limits: limits,
             makeListeners: listens ? makeListeners : nil)
     }
 
     init(
-        machine: VirtualMachineID, resolver: any NameResolving, clock: @escaping @Sendable () -> UInt64,
-        limits: Limits, makeListeners: MakeListeners?
+        machine: VirtualMachineID, resolver: any NameResolving, routeMTU: any HostRouteMTU,
+        clock: @escaping @Sendable () -> UInt64, limits: Limits, makeListeners: MakeListeners?
     ) {
         self.machine = machine
         self.resolver = resolver
+        self.routeMTU = routeMTU
         self.clock = clock
         self.limits = limits
         state = Mutex(State())
@@ -159,6 +164,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         var replySecond: UInt64 = 0
         var repliesThisSecond = 0
         var unansweredSince: UInt64?
+        var awaitingRoute: [AwaitingRoute] = []
+        var lookingUp: [HostAddress: UInt64] = [:]
         var stopped = false
         var port = WeakPort()
     }
@@ -238,6 +245,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             state.toGuest = []
             state.diverts = [:]
             state.listenerPorts = [:]
+            state.awaitingRoute = []
             state.forwarder.forget()
             state.unansweredSince = nil
             port.begin(state.generation)
@@ -268,6 +276,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             state.forwarder.forget()
             state.diverts = [:]
             state.toGuest = []
+            state.awaitingRoute = []
             recordEnds(state.flows.removeAll(), &state, now: now)
             return true
         }
@@ -378,7 +387,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return divert(
                 frame, parsed, ip, tcp, kind: .dns, rule: nil, name: nil, &state, now: now, injected: &injected)
         default:
-            return flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+            let outcome = flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
+            return clamped(outcome, frame, parsed, ip, &state, now: now)
         }
     }
 
@@ -993,7 +1003,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             }
             state.flows[key] = flow
             if case .refused = flow.decision { return nil }
-            return frame.count
+            return clampFromNetwork(frame, ip, key: key, &state, now: now)
         }
         // Something the other end opens: the Mac in every mode, peers with a rule.
         let fromMac =
@@ -1005,7 +1015,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         case .icmp(let icmp): opens = isEchoRequest(icmp, ipv6: ip.source.isIPv6)
         default: opens = true
         }
-        guard opens else { return state.policy.mode == .open ? frame.count : nil }
+        guard opens else {
+            return state.policy.mode == .open ? clampFromNetwork(frame, ip, key: nil, &state, now: now) : nil
+        }
         let allowed =
             fromMac || state.policy.mode == .open
             || (guardian.isOnLink(ip.source) && state.policy.allowsPeer(ip.source))
@@ -1016,7 +1028,150 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         var flow = Flow(decision: .allowed, fromGuest: false, rule: fromMac ? "host" : nil, created: now, lastSeen: now)
         if case .tcp(let tcp) = ip.transport { flow.remoteNext = tcp.sequence &+ 1 }
         _ = state.flows.insert(flow, for: key)
-        return frame.count
+        return clampFromNetwork(frame, ip, key: key, &state, now: now)
+    }
+
+    // MARK: - Segment size
+
+    // A SYN that waits for the MTU of the Mac's route toward its remote.
+    struct AwaitingRoute {
+        var frame: [UInt8]
+        var guest: HostAddress
+        var remote: HostAddress
+        // Nil for a segment an open run passes without a flow.
+        var key: FlowKey?
+        var toGuest: Bool
+        var since: UInt64
+    }
+
+    private enum Clamp {
+        case unchanged
+        case changed
+        case waits
+    }
+
+    // The frame the filter wrote is read again, since a divert's goes to the Mac.
+    private func clamped(
+        _ outcome: Outcome, _ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader,
+        _ state: inout State, now: UInt64
+    ) -> Outcome {
+        guard case .tcp(let tcp) = ip.transport, tcp.flags.contains(.syn) else { return outcome }
+        var bytes: [UInt8]
+        switch outcome {
+        case .pass: bytes = Array(frame)
+        case .replace(let written): bytes = written
+        case .drop, .release: return outcome
+        }
+        let result = bytes.withUnsafeMutableBytes { buffer -> Clamp in
+            guard let written = FrameParser.parse(UnsafeRawBufferPointer(buffer))?.ip else { return .unchanged }
+            return clamp(buffer, written, toGuest: false, state)
+        }
+        switch result {
+        case .unchanged:
+            return outcome
+        case .changed:
+            return .replace(bytes)
+        case .waits:
+            let key = Self.key(ip, fromGuest: true, linkPeer: parsed.destination, macMAC: state.guardian?.macMAC)
+            awaitRoute(bytes, ip, toGuest: false, key: key, &state, now: now)
+            return .drop
+        }
+    }
+
+    // The frame's length, or nil while it waits for the route.
+    private func clampFromNetwork(
+        _ frame: UnsafeMutableRawBufferPointer, _ ip: IPHeader, key: FlowKey?, _ state: inout State, now: UInt64
+    ) -> Int? {
+        guard case .waits = clamp(frame, ip, toGuest: true, state) else { return frame.count }
+        awaitRoute(Array(frame), ip, toGuest: true, key: key, &state, now: now)
+        return nil
+    }
+
+    // The guest's link and the Mac are reached without the Mac's route.
+    private func clamp(_ frame: UnsafeMutableRawBufferPointer, _ ip: IPHeader, toGuest: Bool, _ state: State) -> Clamp {
+        let remote = toGuest ? ip.source : ip.destination
+        guard !SegmentSize.options(UnsafeRawBufferPointer(frame), ip).isEmpty, let guardian = state.guardian,
+            !guardian.isOnLink(remote), state.hosts.classify(remote) == .elsewhere
+        else { return .unchanged }
+        guard let route = routeMTU.known(toward: remote.domain) else { return .waits }
+        guard case .mtu(let mtu) = route, let limit = SegmentSize.largest(mtu: mtu, ipv6: remote.isIPv6) else {
+            return .unchanged
+        }
+        return SegmentSize.clamp(frame, ip, to: limit) ? .changed : .unchanged
+    }
+
+    // Past the bound, or sent again while it waits, a SYN is dropped and its sender tries again.
+    private func awaitRoute(
+        _ frame: [UInt8], _ ip: IPHeader, toGuest: Bool, key: FlowKey?, _ state: inout State, now: UInt64
+    ) {
+        let key = key.flatMap { state.flows[$0] != nil ? $0 : nil }
+        guard state.awaitingRoute.count < limits.awaitingRoute,
+            key == nil || !state.awaitingRoute.contains(where: { $0.key == key && $0.toGuest == toGuest })
+        else { return }
+        let remote = toGuest ? ip.source : ip.destination
+        state.awaitingRoute.append(
+            AwaitingRoute(
+                frame: frame, guest: toGuest ? ip.destination : ip.source, remote: remote, key: key, toGuest: toGuest,
+                since: now))
+        guard state.lookingUp[remote] == nil else { return }
+        state.lookingUp[remote] = now
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.routeMTU.lookUp(toward: remote.domain) { [weak self] route in
+                guard let self else { return }
+                self.queue.async { self.routeFound(remote, route) }
+            }
+        }
+    }
+
+    private func routeFound(_ remote: HostAddress, _ route: RouteMTU) {
+        let (port, toRemote, notify) = state.withLock { state -> (Port?, [[UInt8]], Bool) in
+            state.lookingUp[remote] = nil
+            guard !state.stopped else { return (nil, [], false) }
+            let released = releaseAwaiting(&state, route: route) { $0.remote == remote }
+            queueToGuest(&state, released.toGuest)
+            return (state.port.port, released.toRemote, !released.toGuest.isEmpty)
+        }
+        port?.writeUpstream(toRemote)
+        if notify { port?.notifyReadable() }
+    }
+
+    // Without a route, as past the wait, a SYN goes as it came.
+    private func releaseAwaiting(
+        _ state: inout State, route: RouteMTU?, where matches: (AwaitingRoute) -> Bool
+    ) -> (toRemote: [[UInt8]], toGuest: [[UInt8]]) {
+        var released: (toRemote: [[UInt8]], toGuest: [[UInt8]]) = ([], [])
+        var left: [AwaitingRoute] = []
+        for var waiting in state.awaitingRoute {
+            guard matches(waiting) else {
+                left.append(waiting)
+                continue
+            }
+            guard stillPasses(waiting, state) else { continue }
+            if case .mtu(let mtu)? = route, let limit = SegmentSize.largest(mtu: mtu, ipv6: waiting.remote.isIPv6) {
+                waiting.frame.withUnsafeMutableBytes { buffer in
+                    guard let ip = FrameParser.parse(UnsafeRawBufferPointer(buffer))?.ip else { return }
+                    SegmentSize.clamp(buffer, ip, to: limit)
+                }
+            }
+            if waiting.toGuest {
+                released.toGuest.append(waiting.frame)
+            } else {
+                released.toRemote.append(waiting.frame)
+            }
+        }
+        state.awaitingRoute = left
+        return released
+    }
+
+    // A policy, host address or lease change while the SYN waited holds as for any frame.
+    private func stillPasses(_ waiting: AwaitingRoute, _ state: State) -> Bool {
+        guard let guardian = state.guardian, waiting.toGuest || guardian.isOwn(waiting.guest),
+            !state.hosts.isNever(waiting.remote)
+        else { return false }
+        guard let key = waiting.key else { return state.policy.mode == .open }
+        guard let flow = state.flows[key] else { return false }
+        return flow.decision == .allowed || flow.decision == .held
     }
 
     // MARK: - Refusals and records
@@ -1185,6 +1340,10 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                     if allowReply(&state, now: now) { injected.append(resets.toGuest) }
                 }
             }
+            let late = releaseAwaiting(&state, route: nil) { now &- $0.since >= Self.routeWait }
+            state.lookingUp = state.lookingUp.filter { now &- $0.value < Self.routeWait }
+            toRemote += late.toRemote
+            injected += late.toGuest
             queueToGuest(&state, injected)
             if now / 1_000_000_000 != state.recordSecond {
                 releaseRefusals(&state)

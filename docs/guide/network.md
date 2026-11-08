@@ -240,6 +240,18 @@ Linux and macOS machines using Apple's Virtualization framework that started Ope
 
 Run `osmates vm info dev` to see which behavior applies. To block loopback access for one run, start the machine Blocked, then change it to Open. Its traffic keeps passing through OSMates until it stops.
 
+## Use a connection with an MTU below 1500
+
+Machines send packets of up to 1500 bytes. Some connections carry less, such as PPPoE at 1492. When your Mac's route to a server has a smaller MTU, OSMates keeps TCP connections of machines whose packets pass through it within that size. It lowers the segment size each side offers as the connection opens, as routers do for PPPoE.
+
+This applies to:
+
+- Windows machines;
+- Linux machines using OSMates' own engine;
+- Linux and macOS machines using Apple's Virtualization framework that started with limited access.
+
+Other machines bypass OSMates. See [known issues](known-issues.md#complete-connections-when-your-macs-mtu-is-below-1500) for what to do there.
+
 ## Start a machine whose network doesn't start
 
 If macOS's network sharing service doesn't answer, OSMates stops the start instead of waiting indefinitely. Network creation and interface startup each get 8 seconds; startup through Apple's Virtualization framework gets 15 seconds.

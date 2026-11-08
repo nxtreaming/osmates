@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesTesting
 import Testing
@@ -74,8 +75,10 @@ enum EgressFramesFuzz {
         let mode = [EgressMode.open, .allowlist, .blocked][input.choice(3)]
         let fromGuest = input.flag()
         let frame = input.rest()
+        // A route below every SYN's MSS, so each SYN's options are read and clamped.
         let rig = FilterRig(
-            policy: EgressPolicy(mode: mode, rules: [try! EgressRule("example.com"), try! EgressRule("10.0.0.0/8")]))
+            policy: EgressPolicy(mode: mode, rules: [try! EgressRule("example.com"), try! EgressRule("10.0.0.0/8")]),
+            routeMTU: FakeHostRouteMTU(known: .mtu(1280)))
         rig.lease()
         let out = fromGuest ? rig.send(frame) : rig.fromNetwork([frame])
         for written in out + rig.fromNetwork() {
@@ -96,6 +99,12 @@ enum EgressFramesFuzz {
         return [
             FuzzSeed(
                 "syn", program(1, guest: true, TestFrames.tcp(to: remote, TestFrames.TCP(destinationPort: 443)))),
+            FuzzSeed(
+                "syn-mss",
+                program(
+                    0, guest: true,
+                    TestFrames.tcp(
+                        to: remote, TestFrames.TCP(destinationPort: 443, options: [1, 2, 4, 5, 0xB4, 4, 2, 3, 3, 7])))),
             FuzzSeed(
                 "hello",
                 program(
