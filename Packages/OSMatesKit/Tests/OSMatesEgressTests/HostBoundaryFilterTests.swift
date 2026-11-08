@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import OSMatesDomain
+import OSMatesTesting
 import Testing
 
 @testable import OSMatesEgress
@@ -660,7 +661,8 @@ extension HTTPRelayTests {
                 remote: .v4(0x7F00_0001), remotePort: serverPort, kind: .http, rule: "example.com", name: nil,
                 remoteIsMac: false),
             guest: .v4(0x7F00_0001), guestPort: 40000,
-            filter: EgressFilter(machine: VirtualMachineID(), resolver: FakeResolver(), listens: false),
+            filter: EgressFilter(
+                machine: VirtualMachineID(), resolver: FakeResolver(), routeMTU: FakeHostRouteMTU(), listens: false),
             connector: connector, ended: { _ in })
         relay.start(on: guest.queue)
         #expect(await Loopback.receive(client, count: 1).ended, "the guest is reset before any byte")

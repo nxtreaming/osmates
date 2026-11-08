@@ -1,5 +1,6 @@
 import Foundation
 import OSMatesDomain
+import OSMatesTesting
 
 @testable import OSMatesEgress
 
@@ -405,6 +406,7 @@ final class FakeResolver: NameResolving, @unchecked Sendable {
 final class FilterRig: @unchecked Sendable {
     let link = FakeLink()
     let resolver: FakeResolver
+    let routeMTU: FakeHostRouteMTU
     let clock = TestClock()
     let filter: EgressFilter
     let port: FrameLink
@@ -412,11 +414,14 @@ final class FilterRig: @unchecked Sendable {
     // Without a policy the filter is as it starts: nothing allowed. `monitorRead` reaches the filter before the port.
     init(
         policy: EgressPolicy?, network: EgressFilter.Network = TestFrames.network,
-        resolver: any NameResolving = FakeResolver(), monitorRead: HostAddressRead? = nil
+        resolver: any NameResolving = FakeResolver(), routeMTU: FakeHostRouteMTU = FakeHostRouteMTU(),
+        monitorRead: HostAddressRead? = nil
     ) {
         self.resolver = resolver as? FakeResolver ?? FakeResolver()
+        self.routeMTU = routeMTU
         filter = EgressFilter(
-            machine: VirtualMachineID(), resolver: resolver, clock: { [clock] in clock.now }, listens: false)
+            machine: VirtualMachineID(), resolver: resolver, routeMTU: routeMTU, clock: { [clock] in clock.now },
+            listens: false)
         if let policy {
             filter.apply(policy)
         }

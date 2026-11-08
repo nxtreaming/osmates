@@ -73,7 +73,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let discImages = HostDiscImages()
         // One filter for the machine's run, which starts with nothing allowed; the runner gives it the spec's policy
         // before the machine is made (ADR-0086).
-        let egress = EgressFilter(machine: id, resolver: SystemNameResolver())
+        let egress = EgressFilter(machine: id, resolver: SystemNameResolver(), routeMTU: SystemRouteMTU())
         // Read before each filtered link and followed for the run (ADR-0153).
         let hostAddresses = HostAddressMonitor { [logger = self.logger] in logger.notice("\($0, privacy: .public)") }
         let networks = NetworkBinder(coordinator: coordinator, filter: egress, hostAddresses: hostAddresses)
