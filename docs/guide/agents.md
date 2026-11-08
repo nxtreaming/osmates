@@ -23,7 +23,7 @@ osmates mcp uninstall claude-code
 
 `install` prints the changes before making them. Add `--dry-run` to preview them only. `mcp clients` lists clients, settings files and profiles; add `--json` for JSON.
 
-Supported clients are Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode, Xcode and Hermes Agent. The [MCP reference](../reference/mcp.json) lists them too.
+It knows these clients: Claude Code, Claude Desktop, Codex, Gemini CLI, Antigravity, Grok Build, Cursor, VS Code, Devin, Cline, Zed, OpenCode, Xcode and Hermes Agent. The [MCP reference](../reference/mcp.json) lists them too.
 
 ### Connect a client with custom settings
 
@@ -190,7 +190,7 @@ If a shell isn't in `/etc/shells`, OSMates may identify it as the agent. Each co
 
 Images go to `~/Library/Caches/com.osmates.OSMates/agent`. Each command names its image on standard error as `image: <path>`. Files expire after a day.
 
-The shortcut commands don't accept paths on your Mac. `osmates agent call` accepts tool paths, such as `vm_pull`'s. Copies ask each time unless you allowed the folder. Files used to create or import machines also ask each time. A client rule permitting `osmates agent *` lets the agent make those requests.
+The shortcut commands don't accept paths on your Mac. `osmates agent call` accepts tool paths, such as `vm_pull`'s. Copies ask each time unless you allowed the folder. Files used to create or import machines also ask each time. A client rule permitting every `osmates agent` command lets the agent make those requests.
 
 `--json` prints structured content on one line. A failure ends standard error with the MCP error object. Exit 1 means failure, 65 means wrong input and 75 means retry later, such as after you answer a question.
 
