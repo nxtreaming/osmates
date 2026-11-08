@@ -1,6 +1,6 @@
 # Probe FX-04 V1
 
-What [ADR-0152](../../../adr/0152-a-disc-goes-in-and-out-while-the-machine-runs.md) point 4 rests on, and Apple does
+What [ADR-0152](../../../adr/0152-optical-disc-changes-while-running.md) point 4 rests on, and Apple does
 not document: whether Virtualization.framework attaches and detaches a `VZUSBMassStorageDevice` on an explicit
 `VZXHCIControllerConfiguration` while a Linux or macOS machine runs, and which configurations load memory saved with a
 disc attached, detached or changed. It is evidence, not product code, and is kept as it was run.

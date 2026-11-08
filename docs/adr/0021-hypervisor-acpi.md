@@ -1,13 +1,9 @@
-# ADR-0021: The Hypervisor.framework engine describes the machine to the OS with ACPI
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. [ADR-0050](0050-hypervisor-battery.md) adds a battery, an AC adapter and their registers to the
-  DSDT of point 2. Point 2 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): the DSDT has the
-  VM generation counter, `VGEN`, and `VGIA`, when the machine has a generation. Point 1 and the last consequence are
-  amended by [ADR-0076](0076-processors-caches-and-activity.md): a PPTT follows the MADT and a DBG2 the SPCR, there is
-  no IORT, and the MADT's MPIDRs put 16 CPUs in each Aff1 value.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`; the tables disassemble with ACPICA's `iasl`
-  20260930 without errors
+# ADR-0021: The Hypervisor.framework engine describes the machine to the OS with ACPI
 
 ## Context
 
@@ -47,3 +43,15 @@ device tree from the OS (`PlatformHasAcpiDtDxe`); the firmware itself still read
   root file system on the NVMe disk with the interrupt from `_PRT`.
 - PCI devices interrupt through MSI-X, or through legacy INTx and `_PRT` when the OS does not enable it.
 - No PPTT, IORT or DBG2 yet.
+
+## Amendments
+
+- [ADR-0050](0050-hypervisor-battery.md) adds a battery, an AC adapter and their registers to the DSDT of
+  point 2.
+- Point 2 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): the DSDT has the VM generation
+  counter, `VGEN`, and `VGIA`, when the machine has a generation.
+- Point 1 and the last consequence are amended by [ADR-0076](0076-processors-caches-and-activity.md): a PPTT
+  follows the MADT and a DBG2 the SPCR, there is no IORT, and the MADT's MPIDRs put 16 CPUs in each Aff1
+  value.
+
+Tests: `IntegrationTests.HypervisorEngine`, `ACPITablesTests`.

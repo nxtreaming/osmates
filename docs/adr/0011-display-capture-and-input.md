@@ -1,26 +1,9 @@
-# ADR-0011: Agents see and control a machine through its display window
+---
+status: accepted
+date: 2026-10-07
+---
 
-- Status: accepted. Point 5 is amended by [ADR-0044](0044-display-follows-the-window.md) on the engine: coordinates are
-  guest pixels of what the display shows when the action runs. Points 1 and 3 are amended by
-  [ADR-0048](0048-the-machine-window.md): a Virtualization.framework display takes the size its window or `vm resize`
-  asks for, and screenshots and input use the size it shows. Point 4 is amended by
-  [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): a Linux guest gets events made from the window's key
-  transitions, and agents' keys its USB keyboard drops are refused. Point 4 is amended by
-  [ADR-0066](0066-keys-at-a-measured-pace.md): each change of the keyboard takes a turn a key interval after the turn
-  before, where a keystroke went whole with 1 ms after it. Points 4 and 5 are amended by
-  [ADR-0067](0067-scrolls-follow-the-guests-pointing-device.md) for scrolls: a scroll is a wheel event of the window at
-  its point; a part of a line is a whole line, away from zero, and a macOS guest's notch is one line.
-  Point 3 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a capture waits at most 10
-  seconds, a window the stream gives nothing of is read by captures, and a display counts as seen only while macOS
-  draws it.
-  Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Virtualization.framework loads the
-  saved memory of a Linux guest only while the guest drives the USB controller its keyboard and pointer use, so such
-  memory is refused before it is saved when the guest has no driver for it.
-  Point 5 is amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
-  text is typed on the guest's keyboard layout as one engine action.
-- Date: 2026-10-07
-- Evidence: [spike S1](../spikes/2026-10-07-s1-display-and-input.md), `IntegrationTests.DisplayControl`
+# ADR-0011: Agents see and control a machine through its display window
 
 ## Context
 
@@ -31,7 +14,7 @@ rules it out.
 `VZCustomVirtioDevice` (macOS 27) cannot implement a virtio-input device: the driver selects what it reads by
 writing to the device's configuration space, and the API offers no callback for those writes.
 
-Spike S1 established, with a Linux guest that reports its input events with evtest:
+Checks with a Linux guest that reports its input events with evtest established:
 
 - **Capture.** ScreenCaptureKit captures the part of the worker's own window that shows the display, at the
   guest's pixel size. It works whether the window is visible, hidden, minimised or was never shown, and needs no
@@ -48,7 +31,7 @@ Spike S1 established, with a Linux guest that reports its input events with evte
 
 1. **Devices.** A Linux machine with a display (`VirtualMachineSpec.display`) gets a virtio-gpu display of exactly
    that size, a USB keyboard and a USB screen-coordinate pointing device. A macOS machine will get a Mac display, a
-   Mac keyboard and a Mac trackpad, which spike S1 showed to work the same way. `automaticallyReconfiguresDisplay`
+   Mac keyboard and a Mac trackpad, which were shown to work the same way. `automaticallyReconfiguresDisplay`
    is off, so a screenshot pixel is a guest pixel.
 2. **Window.** The worker shows the display in a window it owns. Closing the window hides it; the machine and its
    control keep working.
@@ -60,7 +43,7 @@ Spike S1 established, with a Linux guest that reports its input events with evte
    turn of the run loop. This uses public API in a way Virtualization.framework does not document, so ADR-0002's
    conditions apply:
    - `IntegrationTests.DisplayControl` is the canary and runs on every macOS beta;
-   - the fallback is input through the guest agent (uinput on Linux, CGEvent on macOS), built in phase 1;
+   - the fallback is input through the guest agent (uinput on Linux, CGEvent on macOS);
    - this ADR is the record.
 5. **Coordinates and units.** Actions use guest pixels from the top-left corner, the same coordinates as
    screenshots. A scroll is measured in wheel notches, and a positive value scrolls down. The engine translates
@@ -84,3 +67,28 @@ Spike S1 established, with a Linux guest that reports its input events with evte
 - Input and capture depend on the worker's window existing, though not on it being visible.
 - If a macOS update changes how the view handles synthesised events, the canary fails, and input moves to the
   guest agent until the change is understood.
+
+## Amendments
+
+- Point 5 is amended by [ADR-0044](0044-display-follows-the-window.md) on the engine: coordinates are guest
+  pixels of what the display shows when the action runs.
+- Points 1 and 3 are amended by [ADR-0048](0048-the-machine-window.md): a Virtualization.framework display
+  takes the size its window or `vm resize` asks for, and screenshots and input use the size it shows.
+- Point 4 is amended by [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): a Linux guest gets events made
+  from the window's key transitions, and agents' keys its USB keyboard drops are refused.
+- Point 4 is amended by [ADR-0066](0066-keys-at-a-measured-pace.md): each change of the keyboard takes a turn
+  a key interval after the turn before, where a keystroke went whole with 1 ms after it.
+- Points 4 and 5 are amended by [ADR-0067](0067-scrolls-follow-the-guests-pointing-device.md) for scrolls: a
+  scroll is a wheel event of the window at its point; a part of a line is a whole line, away from zero, and a
+  macOS guest's notch is one line.
+- Point 3 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a capture waits at most 10
+  seconds, a window the stream gives nothing of is read by captures, and a display counts as seen only while
+  macOS draws it.
+- Point 1 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Virtualization.framework
+  loads the saved memory of a Linux guest only while the guest drives the USB controller its keyboard and
+  pointer use, so such memory is refused before it is saved when the guest has no driver for it.
+- Point 5 is amended by
+  [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
+  text is typed on the guest's keyboard layout as one engine action.
+
+Tests: `IntegrationTests.DisplayControl`.

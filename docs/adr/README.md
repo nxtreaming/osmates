@@ -1,0 +1,158 @@
+# Architecture decisions
+
+An architecture decision record (ADR) explains a decision, its context and its consequences.
+Keep each record and its number when a later decision replaces it.
+
+To add a decision, copy [template.md](template.md), use the next number after the highest
+existing ADR, and name it `NNNN-short-slug.md`. Use three to six lowercase words in the slug.
+Fill in the date, status and sections, then add its number, title and status to this table.
+Keep the table in number order and update it by hand when a title or status changes.
+`make lint` checks that every numbered ADR is listed.
+
+| Number | Title | Status |
+| --- | --- | --- |
+| 0001 | [Record architecture decisions](0001-record-architecture-decisions.md) | accepted |
+| 0002 | [Public, documented APIs and open standards only](0002-public-apis-only.md) | accepted |
+| 0003 | [Require macOS 27 on Apple silicon](0003-macos-27-minimum.md) | accepted |
+| 0004 | [Layered architecture with ports and adapters](0004-layered-architecture.md) | accepted |
+| 0005 | [UI app, supervising LaunchAgent and one worker app per VM](0005-process-model.md) | accepted |
+| 0006 | [Committed Xcode project, one local package, swift-format and a Makefile](0006-project-structure-and-tooling.md) | accepted |
+| 0007 | [IPC contracts and the XPC wire format](0007-ipc-contracts-and-wire-format.md) | accepted |
+| 0008 | [vmnet network ownership](0008-vmnet-network-ownership.md) | accepted |
+| 0009 | [A VM's identity in the Dock is its icon and its window, not a generated app](0009-per-vm-dock-identity.md) | accepted |
+| 0010 | [Workers rejoin a restarted daemon and move to its shared networks](0010-workers-rejoin-a-restarted-daemon.md) | accepted |
+| 0011 | [Agents see and control a machine through its display window](0011-display-capture-and-input.md) | accepted |
+| 0012 | [A dual-era MCP server of our own, served by `osmates mcp`](0012-mcp-server.md) | accepted |
+| 0013 | [Live snapshots pause, save, flush and clone, without restarting the machine](0013-live-snapshots.md) | accepted |
+| 0014 | [Each machine is a bundle in a library that osmatesd owns](0014-machine-bundles.md) | accepted |
+| 0015 | [Linux machines come from vendor cloud images, verified, cloned and configured by cloud-init](0015-linux-machines-from-cloud-images.md) | accepted |
+| 0016 | [A Rust guest agent serves JSON-RPC over vsock to the host alone](0016-guest-agent.md) | accepted |
+| 0017 | [macOS machines are installed from Apple's restore images and provisioned on first boot](0017-macos-machines.md) | accepted |
+| 0018 | [Windows runs on OSMates' own engine on Hypervisor.framework](0018-hypervisor-engine.md) | accepted |
+| 0019 | [macOS guests get the agent as an installer package on a shared folder](0019-macos-guest-agent.md) | accepted |
+| 0020 | [The Hypervisor.framework engine gets QEMU's ramfb, PCIe, NVMe and xHCI with USB HID devices](0020-hypervisor-devices.md) | accepted |
+| 0021 | [The Hypervisor.framework engine describes the machine to the OS with ACPI](0021-hypervisor-acpi.md) | accepted |
+| 0022 | [The Hypervisor.framework engine has a TPM 2.0 from libtpms behind the FIFO interface](0022-hypervisor-tpm.md) | accepted |
+| 0023 | [Optical discs are DVD-ROM discs in USB mass storage drives](0023-optical-discs.md) | accepted |
+| 0024 | [Windows machines install from the user's ISO image with an answer file](0024-windows-machines.md) | accepted |
+| 0025 | [A machine's Secure Boot trusts its own platform key and Microsoft's certificates of 2011 and 2023](0025-secure-boot-keys.md) | accepted |
+| 0026 | [The Hypervisor.framework engine's network adapter is a USB NCM device on a vmnet interface](0026-hypervisor-network.md) | superseded by ADR-0042 |
+| 0027 | [The Hypervisor.framework engine's machines have an ACPI power button](0027-power-button.md) | accepted |
+| 0028 | [Windows guests run the agent as a service over a USB serial port](0028-windows-guest-agent.md) | accepted |
+| 0029 | [Snapshots on the Hypervisor.framework engine hold the disks, the variables and the TPM, not the memory](0029-hypervisor-snapshots.md) | accepted |
+| 0030 | [Windows draws on a virtio GPU, with the display driver of virtio-win](0030-virtio-gpu.md) | accepted |
+| 0031 | [Long operations run as jobs in osmatesd](0031-long-operations-run-as-jobs.md) | accepted |
+| 0032 | [Agent protocol 2: processes that outlive requests, bytes beside the JSON, checked transfers](0032-agent-protocol-2.md) | accepted |
+| 0033 | [Clones get a new identity, may be ephemeral and owned, and serve throwaway runs](0033-clones-and-runs.md) | accepted |
+| 0034 | [OSMates types the account's password, and never on a guess](0034-signing-in.md) | accepted |
+| 0035 | [Frames are counted, the guest is watched, and input says whether it showed](0035-frames-events-and-input.md) | accepted |
+| 0036 | [The MCP tools speak the clients' vocabularies, in text first, behind a profile](0036-mcp-surface.md) | accepted |
+| 0037 | [Signing in waits for the login screen to stand still](0037-sign-in-waits-for-the-screen.md) | accepted |
+| 0038 | [Xcode runs the package's unit tests through a test plan](0038-xcode-test-plan.md) | accepted |
+| 0039 | [The Hypervisor.framework engine gives SMBIOS tables, whose system UUID is the machine's identifier](0039-hypervisor-smbios.md) | accepted |
+| 0040 | [The guest agent updates itself to the app's build](0040-guest-agent-updates-itself.md) | accepted |
+| 0041 | [A program asks for the desktop of the user at the screen and for an architecture](0041-programs-on-the-users-desktop.md) | accepted |
+| 0042 | [The engine's network is a virtio-net device, with virtio-win's NetKVM in Windows](0042-virtio-net.md) | accepted |
+| 0043 | [Windows machines see folders of the Mac through virtio-fs, and files drag both ways across their window](0043-shared-folders.md) | proposed |
+| 0044 | [Windows takes its display size from the window and its scale from the machine](0044-display-follows-the-window.md) | accepted |
+| 0045 | [A Windows guest's clipboard meets the Mac's pasteboard on ⌘V and while the machine's window is in front](0045-clipboard.md) | proposed |
+| 0046 | [The engine's NVMe disks work off the vCPU threads, flush to permanent storage, and pause the machine while the host's volume is full](0046-hypervisor-disk-io.md) | accepted |
+| 0047 | [The app is a library of machines over osmatesd, and a new machine is a creation the daemon keeps](0047-library-window-and-machine-creator.md) | accepted |
+| 0048 | [A machine's window holds the keyboard while its display has focus, sizes the display on both engines, and carries the machine's controls](0048-the-machine-window.md) | proposed |
+| 0049 | [`vm stop` shuts a guest down through its agent, and presses the power button when it cannot](0049-shut-down-through-the-guest-agent.md) | accepted |
+| 0050 | [Machines on the Hypervisor.framework engine see the Mac's battery](0050-hypervisor-battery.md) | accepted |
+| 0051 | [A Windows machine trusts and revokes what a current PC does, and keeps its TPM's state whole](0051-firmware-trust-setup-and-tpm-state.md) | accepted |
+| 0052 | [The engine's NVMe controller resets without waiting for the host's disk](0052-nvme-resets-without-host-waits.md) | accepted |
+| 0053 | [A disk image's copy pays APFS's clone work, deletes leave in the background, and a fragmented image can be compacted](0053-disk-image-cloning-and-compaction.md) | accepted |
+| 0054 | [Keyboard shortcuts per machine, the Mac's system shortcuts, ISO and JIS keys, and no key left held](0054-keyboard-shortcuts-and-layouts.md) | proposed |
+| 0055 | [The Windows suite runs on a clone of a base install](0055-windows-suite-on-a-base-install.md) | accepted |
+| 0056 | [ssh reaches a machine with a key of its own and a host key pinned through its guest agent](0056-ssh.md) | accepted |
+| 0057 | [Every PCI function has OSMates' subsystem ID, and the agent finds its serial port by name](0057-device-ids.md) | accepted |
+| 0058 | [Agents read a Windows guest's controls through UI Automation and act on them by ref](0058-windows-accessibility-tree.md) | accepted |
+| 0059 | [The engine's USB keyboard and tablet wake their suspended ports](0059-usb-remote-wakeup.md) | accepted |
+| 0060 | [A stop waits while Windows works on its shutdown, a restart loop stops the machine, and a stop can be forced](0060-stops-wait-for-windows-servicing.md) | accepted |
+| 0061 | [One Icon Composer icon for the app and the worker; a machine's Dock icon is it with a name tag](0061-app-icon.md) | accepted |
+| 0062 | [Reads of a share that viofs fails are read again until virtio-win ships its fix](0062-share-reads-that-viofs-fails.md) | accepted |
+| 0063 | [A creation's worker ends with its creation](0063-creation-workers-end-with-creation.md) | accepted |
+| 0064 | [The engine saves a running machine's processors, devices and memory, for snapshots with memory and to suspend it](0064-hypervisor-memory-and-suspend.md) | proposed |
+| 0065 | [A Windows machine's real-time clock keeps local time in the zone its agent reports](0065-windows-clock-keeps-local-time.md) | accepted |
+| 0066 | [Keys reach the guest at a measured pace](0066-keys-at-a-measured-pace.md) | accepted |
+| 0067 | [Agents' scrolls on Virtualization.framework follow the guest's pointing device](0067-scrolls-follow-the-guests-pointing-device.md) | accepted |
+| 0068 | [The newest restore image is looked up in a process of its own](0068-restore-image-lookup-process.md) | accepted |
+| 0070 | [The engine's vCPU, disk, serial and network threads, and a worker's requests, run at user-initiated QoS](0070-engine-threads-use-user-initiated-qos.md) | accepted |
+| 0071 | [Guest programs outlive a silent agent, and waits on the guest or the Mac's display end with a reason](0071-guest-programs-outlive-a-silent-agent.md) | accepted |
+| 0072 | [Only the guest's own stop ends an installation](0072-guest-side-faults.md) | accepted |
+| 0073 | [Machines keep room on their volume, devices never hold a vCPU on the host's disk, and a guest kernel's panic stops its machine](0073-guest-disk-space-and-kernel-faults.md) | accepted |
+| 0074 | [Held input ends with its caller and background windows wait for the person](0074-input-lifetime-and-background-windows.md) | proposed |
+| 0075 | [The engine's NVMe disks give the blocks a guest frees back to the Mac, and machines show what their disk takes](0075-disks-give-freed-blocks-back.md) | accepted |
+| 0076 | [The engine describes its processors and caches, and tells how busy each machine is and what it costs the Mac](0076-processors-caches-and-activity.md) | accepted |
+| 0077 | [Agents act on a machine only as far as the person allows, the Mac approves what crosses into it, and one session drives a machine at a time](0077-agent-permissions-approvals-and-leases.md) | accepted |
+| 0078 | [A machine's network starts within limits, and its guest's network, names and clock are reported](0078-network-start-and-readiness.md) | accepted |
+| 0079 | [The app shows each machine's snapshots and settings; snapshots keep the screen and come before reverts](0079-snapshots-and-machine-settings.md) | accepted |
+| 0080 | [A new macOS machine installs its guest agent in a set-up boot of its creation](0080-macos-creation-installs-guest-agent.md) | accepted |
+| 0081 | [Agents read a macOS guest's controls through AX, in a helper app a person allows once](0081-macos-accessibility-tree.md) | accepted |
+| 0082 | [Workspaces come out of a machine as a git diff, and Virtualization.framework machines get shares](0082-workspaces-and-shares-on-virtualization.md) | proposed |
+| 0083 | [A release is signed with Developer ID, notarized once as its disk image, and updates through Sparkle](0083-notarized-releases-and-sparkle-updates.md) | accepted |
+| 0084 | [Port forwards listen on the Mac's loopback and reach the guest through its agent](0084-port-forwards-through-the-guest-agent.md) | accepted |
+| 0085 | [The window shows the agent's pointer, and the person's touch takes the machine from the agent](0085-the-agents-pointer-and-taking-control.md) | accepted |
+| 0086 | [Egress is filtered in the worker, and on Virtualization.framework only while a policy limits it](0086-worker-enforces-network-egress-policy.md) | proposed |
+| 0087 | [The build writes the open-source notices and an SPDX SBOM, and each release puts its SBOM and WinFsp's source beside the disk image](0087-open-source-notices-and-sbom.md) | accepted |
+| 0088 | [A stopped machine's disk grows, never shrinks, and its guest's system volume grows with it](0088-growing-machine-disks-and-guest-volumes.md) | accepted |
+| 0089 | [The Windows guest agent carries a version resource and ships unsigned](0089-windows-agent-versioning-and-signing.md) | accepted |
+| 0090 | [Linux machines come from any arm64 UEFI disk image, by file or URL, with the person's user-data](0090-linux-machines-from-arm-disk-images.md) | accepted |
+| 0091 | [Quitting a machine asks first, and a setting can suspend or shut it down without asking](0091-quitting-a-machine-asks-first.md) | accepted |
+| 0092 | [User docs live in this repository, and osmates.com publishes each release's](0092-publishing-docs-with-each-release.md) | accepted |
+| 0093 | [An update while machines run drains the old osmatesd, registers the new one and brings the machines back](0093-daemon-updates-restore-running-machines.md) | accepted |
+| 0094 | [A machine's first start on another version of OSMates saves it first, and earlier releases stay downloadable](0094-snapshots-before-machine-version-changes.md) | accepted |
+| 0095 | [Companies pay per user for the official builds, and a license file shows it without locking anything](0095-paid-builds-and-license-files.md) | superseded by ADR-0141 |
+| 0096 | [A machine on the engine keeps the processor it was made with](0096-machines-keep-their-processor-model.md) | accepted |
+| 0097 | [The engine's guest memory comes from hv_vm_allocate, which the worker's footprint counts once](0097-guest-memory-counted-once.md) | proposed |
+| 0098 | [osmatesd alone writes an audit trail with a hash chain, which outlives machines and names a changed line](0098-persistent-audit-trail-with-hash-chains.md) | accepted |
+| 0099 | [Engine machines play and record through a USB Audio Class 2 device](0099-engine-uses-usb-audio.md) | accepted |
+| 0100 | [Diagnostics are one archive of text that the app and the command line gather alike](0100-shared-diagnostics-archive-for-all-clients.md) | accepted |
+| 0101 | [An agent's session is recorded beside the audit trail on the machines the person chose, and exports as a trajectory](0101-recording-and-exporting-agent-sessions.md) | accepted |
+| 0102 | [What a guest made reaches agents marked, bounded and apart from OSMates' words](0102-guest-content-is-marked-and-bounded.md) | accepted |
+| 0103 | [A threat model names each trust boundary, and every parser of untrusted bytes has a fuzz target](0103-fuzzing-parsers-of-untrusted-data.md) | accepted |
+| 0104 | [A failure says what to do once, and the app, the command line and MCP render it](0104-shared-errors-and-recovery-actions.md) | proposed |
+| 0105 | [The engine's TPM is a Command Response Buffer, except for Windows, which keeps the FIFO](0105-tpm-interfaces-for-windows-and-linux.md) | accepted |
+| 0106 | [The first run registers osmatesd by itself, says what OSMates sends, and makes a Debian machine in one click](0106-first-launch-setup-and-machine-creation.md) | accepted |
+| 0107 | [Agents have a window of their own, and each machine's settings say which agents may use it](0107-agent-window-and-machine-access-settings.md) | proposed |
+| 0108 | [Input names the frame its points come from, and a display that showed another size since refuses it](0108-input-coordinates-reference-display-frames.md) | proposed |
+| 0109 | [A machine pauses while the Mac sleeps, sets its guest's clock when the Mac wakes, and may keep the Mac awake while it runs](0109-machine-sleep-and-wake-behavior.md) | proposed |
+| 0110 | [osmatesd decides what the person is told, and only the app tells them](0110-daemon-decides-app-delivers-notifications.md) | proposed |
+| 0111 | [The menu bar extra lists running machines while OSMates runs, once the person turns it on](0111-running-machines-in-menu-bar.md) | proposed |
+| 0112 | [The macOS suite runs on a clone of a base install, and Linux tests keep a machine each](0112-macos-tests-use-base-install-clones.md) | proposed |
+| 0113 | [Engine wheels turn by parts of a notch, Control-click is the secondary click, and Capture Pointer holds a relative mouse](0113-precise-scrolling-and-relative-pointer-capture.md) | proposed |
+| 0114 | [Windows drivers change after a snapshot, the firmware framebuffer is the display's way back, graphics run on WARP, and OSMates never activates Windows](0114-windows-driver-updates-and-display-recovery.md) | proposed |
+| 0115 | [A Windows ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone chosen](0115-windows-installation-media-and-regional-settings.md) | proposed |
+| 0117 | [A Windows machine from another Mac app comes in by its disk and keeps its system UUID](0117-imported-windows-machines-keep-system-uuid.md) | proposed |
+| 0118 | [Every release passes a night's soak of Windows on the engine before it is built](0118-windows-overnight-soak-before-release.md) | proposed |
+| 0120 | [The tool list has a size budget that CI holds, and each tool is one kind of operation](0120-mcp-tool-list-size-budget.md) | accepted |
+| 0121 | [Hermes Agent is registered in the config.yaml it reads, edited as block YAML](0121-agent-registration-uses-block-yaml.md) | accepted |
+| 0122 | [A file opened with OSMates or dropped on its library opens the creator of its kind](0122-file-opening-selects-machine-creator.md) | proposed |
+| 0123 | [A machine can start when the person logs in](0123-machine-start-at-login.md) | proposed |
+| 0124 | [A listing opens no disk, space is counted as du counts it, and machine bundles stay out of backups](0124-machine-listing-storage-accounting-and-backups.md) | proposed |
+| 0125 | [A new macOS machine takes its language, region, time zone and keyboard in its set-up](0125-macos-creation-applies-regional-settings.md) | proposed |
+| 0126 | [Crash reports and usage statistics stay off until the person turns them on, and name nothing of theirs](0126-optional-crash-reports-and-usage-statistics.md) | proposed |
+| 0127 | [osmates goes on the PATH through a link the app makes in ~/.local/bin, and a Homebrew cask links it too](0127-command-line-installation-and-homebrew-cask.md) | proposed |
+| 0129 | [Files a guest hands the Mac arrive quarantined, as downloads do](0129-quarantining-files-transferred-from-guests.md) | proposed |
+| 0130 | [The API is versioned with OSMates, and its JSON Schemas are published](0130-api-versioning-and-published-json-schemas.md) | proposed |
+| 0131 | [Programs in a guest may ask for their machine's snapshots, reverts and restarts once the person allows it](0131-guest-initiated-snapshots-reverts-and-restarts.md) | proposed |
+| 0132 | [A macOS machine starts only where its hardware model runs, and says when iCloud may ask again](0132-macos-hardware-compatibility-and-icloud-identity.md) | proposed |
+| 0134 | [A Linux machine runs x86_64 programs through Rosetta when the person turns it on](0134-optional-rosetta-for-linux-programs.md) | proposed |
+| 0136 | [A desktop machine is Debian 13 with Xfce, set up in its creation and signed in by itself](0136-debian-desktop-creation-with-xfce.md) | proposed |
+| 0141 | [The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided](0141-license-files-and-payment-messages-removed.md) | proposed |
+| 0142 | [Element reads come interactive, as a skeleton or as the changes since a read, within a byte budget a read](0142-bounded-accessibility-reads-and-incremental-updates.md) | proposed |
+| 0143 | [Agents drive machines with `osmates agent`, in the session MCP opens, and print what the tools return](0143-agent-commands-share-mcp-sessions.md) | proposed |
+| 0144 | [A macOS machine on Virtualization.framework plays and records with the sound it started with](0144-macos-audio-configuration-at-startup.md) | proposed |
+| 0145 | [A Windows sign-in types once the login screen's password box has the keyboard](0145-windows-login-waits-for-password-focus.md) | proposed |
+| 0146 | [Agents read a Linux desktop's controls through AT-SPI, in a helper that runs as the signed-in user](0146-linux-accessibility-through-user-session-helper.md) | proposed |
+| 0147 | [Linux and macOS machines from other apps come in by their disks, and a machine's disks go out as RAW or qcow2](0147-importing-machines-and-exporting-disks.md) | proposed |
+| 0148 | [Library machines join host-only and shared networks by name, and a network lives while a machine uses it](0148-named-host-only-and-shared-networks.md) | proposed |
+| 0149 | [A running machine's worker keeps to a memory budget, and OSMates says when it passes it](0149-worker-memory-budget-and-notifications.md) | proposed |
+| 0150 | [MCP clients on this Mac reach OSMates over HTTP through `osmates-remoted`, with tokens the person makes](0150-local-mcp-over-authenticated-http.md) | proposed |
+| 0151 | [The person's Macs pair on this network, and an agent on one drives another's machines with `osmates mcp --mac`](0151-mac-pairing-and-remote-machine-control.md) | proposed |
+| 0152 | [A disc goes in and out while the machine runs](0152-optical-disc-changes-while-running.md) | proposed |
+| 0153 | [A guest never reaches the Mac's loopback, and host is the Mac at any other address](0153-guest-isolation-from-host-loopback.md) | proposed |
+| 0154 | [A beta's Mac links to osmates.com for its gated updates, and each release is announced in Discord](0154-beta-updates-and-release-announcements.md) | proposed |
+| 0155 | [The library is the one window for machines and agents, and every surface takes its actions and words from one engine](0155-library-window-and-shared-engine.md) | accepted |

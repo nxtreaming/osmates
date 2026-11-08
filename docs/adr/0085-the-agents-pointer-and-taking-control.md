@@ -1,120 +1,16 @@
-# ADR-0085: The window shows the agent's pointer, and the person's touch takes the machine from the agent
+---
+status: accepted
+date: 2026-10-26
+---
 
-- Status: accepted. Roadmap UI-13. Amends point 1 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): the
-  window's Take Control is the worker's report of the person's touch, and Resume Agent, End Agent Session and Undo stay
-  requests; its point 9: what counts as the person's touch, that it reaches no guest, that the agent's input in flight
-  stops at it, and that a key repeat counts for nothing; and its point 12: the commands are Take Control, Resume Agent
-  and End Agent Session, and the library's detail has them. Amends points 5, 8 and 18 of
-  [ADR-0048](0048-the-machine-window.md): while an agent drives, the person's keys and pointer reach nothing (5), a
-  press on the display also takes control in a window that is not key and the Mac's pointer shows over the display (8),
-  and the agent's pointer is one more child window (18). Amends point 4 of [ADR-0035](0035-frames-events-and-input.md):
-  an agent's pointer action waits for the window's pointer, and the person's touch cancels the agent's input in flight.
-  Amends point 7 of [ADR-0066](0066-keys-at-a-measured-pace.md): a cancelled drag on Virtualization.framework leaves its
-  button down for the canceller, as on the engine; and its point 8: a request or a call that moves the pointer counts 3
-  seconds more within its 30. Amends point 4 of
-  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): a lease that stops
-  driving lets go through the machine's own release of what it holds, and point 5: the takeover stops input in flight.
-  Amends point 7 of [ADR-0033](0033-clones-and-runs.md): a throwaway run's clone the person has taken from the agent
-  stays until they give control back, close its window or stop it, or the agent's session ends while the window does not
-  show. Amends point 12 of [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): such a clone keeps its
-  workspace only while the run's diff is still to take, and the stop that ends the clone takes it.
-  Amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a suspended machine has no agent to take
-  control from or resume, so Take Control and Resume Agent are refused with how it resumes and are off in the library
-  and the window, End Agent Session still ends the lease, and a quit suspends a machine the person holds as any other.
-  Points 1 and 12 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
-  `ControlState` says the session is recorded and the window's accessory shows it; OSMates' own screens carry no
-  overlay.
-  Step 2 of point 5 is amended by
-  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 13 (2026-10-28):
-  on Virtualization.framework the cancelled input also ends at once in the handover between the keyboard and the
-  pointer, sending nothing.
-  Points 2 and 5 are amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): Machine >
-  Capture Pointer takes control too, and the pointer is held once watching ends; at step 5, in Mac Style a lone Control
-  the person still holds waits for their next event instead of going down in the guest.
-  Point 15 is amended by
-  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
-  a run's clone the person held when its `osmatesd` ended is kept for them while their hold outlives the restart.
-  Points 1, 8 and 9 are amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 14): the agent's pointer, still a borderless child window and the window's one custom
-  drawing, takes the accent color instead of purple, with the client's name in system type on a standard material and no
-  shadow, the name truncated within the display; every motion honours Reduce Motion, a drag stepping at once. The
-  accessory is an `NSStackView` of standard text and buttons that wraps its sentence ("Claude Code is using this
-  machine.", Recorded, Take Control; "You have control. “Claude Code” is paused." with Resume Agent, End Agent Session
-  and Undo Agent Session…); a button that no longer fits the window's width stays in the Machine menu only. Evidence:
-  `AgentPointerReduceMotionTests.aDragStepsAtOnceWithReduceMotion`, `MachineWindowChromeViewsTests`
-  (`theAgentsNameTruncatesWithinTheDisplay`, `thePausedLeaseOffersItsButtons`,
-  `theNarrowestWindowsKeepTheSentenceWholeAndCutNoButton`, `aNarrowPausedLeaseNeverTruncatesItsSentence`),
-  `MachineWindowScreenshots`.
-- Date: 2026-10-26
-- Evidence: `SharedControlTests`, `KeyRouterTests` (`watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`,
-  `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`,
-  `pasteGoesToTheMenusWhileWatching`, `watchLiftsWhatThePersonHeld`, `takeOverKeepsTheModifiersThePersonHolds`,
-  `takeOverDropsModifiersNoLongerDown`, `takeOverLeavesCommandToTheRouter`, `countsKeysForTheGuest`,
-  `aKeyHeldAcrossTheResumeNeverTakesControl`, `aModifierHeldAcrossTheResumeNeverTakesControl`,
-  `captureEndingWhileWatchingLiftsNothing`), `AgentPointerMotionTests`, `AgentPointerCueTests`,
-  `DisplayLayoutTests.placesAGuestPixelOnTheView`, `CaptureStateTests.noCaptureNoticeWhileWatching`,
-  `MachineCommandsTests.commandsFollowTheControlState`, `MachineWindowModelTests` (`takeControlTellsTheRunner`,
-  `resumeAgentAndEndAgentSessionForward`, `closingTheWindowOfAKeptCloneTellsOsmatesd`,
-  `aKeptCloneWhoseWindowShowsWaitsForItsClose`), `LibraryModelTests` (`theRowNamesTheAgentAndItsPause`,
-  `takeControlPausesAndShowsTheWindow`, `commandsFollowTheLease`), `VirtualMachineRunnerTests`
-  (`anAgentsClickWaitsForThePointer`, `eachPointerActionOfABatchWaitsInTurn`, `aPersonsInputDoesNotWaitForThePointer`,
-  `keysAndTypingShowNothing`, `aTakeoverDuringTheGlideSendsNoClick`, `aTakeoverStopsTypingAtTheNextKeyChange`,
-  `aStopRunsInOrder`, `aCancelledActionLeavesItsCleanupToTheRelease`, `theInterruptedCallSaysSoExactly`,
-  `aCallThatFinishedBeforeTheStopReturns`, `aTakeoverLetsAKeyHeldBetweenCallsUp`,
-  `aPresenterThatDoesNotAnswerHoldsInputAtMostItsLimit`, `theApproachBudgetEnds`,
-  `theApproachBudgetComesBackOnceItsWindowHasPassed`, `aTakeoverBehindAnEarlierStopEndsTheCallItInterrupts`,
-  `anEndedLeaseStopsInputInFlight`,
-  `aPasteInFlightPressesNoShortcutAfterATakeover`, `thePausedLeaseRefusesTheNextAgentInputAtOnce`,
-  `parallelAgentCallsNeverTakeTheMachine`, `takeControlStopsTheAgentAsATouchDoes`,
-  `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`, `reportsThePersonsInputOncePerPause`,
-  `aLeaseThatBeginsWithinThirtySecondsOfThePersonsInputStartsPaused`, `aKeptCloneWhoseWindowWasClosedGoesOnceItIsKept`,
-  `aKeptCloneWhoseLeaseEndsUnseenGoes`, `aKeptCloneShownStaysPastItsLeaseUntilItsWindowCloses`,
-  `rejoinsWithAKeptClone`),
-  `VirtualMachineRunnerAccessibilityTests` (`anActOnAListedElementShowsItsBoxFirst`,
-  `aTakeoverDuringTheElementsApproachStopsTheCallBeforeItsRequest`, `anUnknownRefOrNoAgentShowsNothing`),
-  `VirtualMachineSupervisorLeaseTests` (`theNextChangeIsRefusedWhicheverArrivesFirst`,
-  `aPersonsRefusedInputPausesNothing`, `aRunsCloneGoesAtOnceWhileTheAgentHasIt`,
-  `aRunsCloneStaysWhileThePersonHasItAndGoesWhenTheyResume`, `aKeptCloneGoesWhenThePersonClosesItsWindow`,
-  `aKeptCloneOutlivesItsSessionUntilItsWorkerSaysNobodySeesIt`, `aRejoiningWorkerSaysItsCloneIsKept`,
-  `closingTheWindowOfAMachineNotKeptStopsNothing`), `VirtualMachineSupervisorWorkspaceTests`
-  (`aKeptCloneTakesTheDiffItsRunLeftWhenThePersonResumes`, `aResumedKeptCloneLetsTheAgentDriveWhileItsStopTakesTheDiff`,
-  `aKeptCloneOfARunThatLeftNoDiffLetsItsWorkspaceGo`, `aKeptCloneThePersonPausedTakesTheDiffWhenItsWindowCloses`,
-  `aKeptCloneWhoseDiffFailsStaysWithItsWorkspace`),
-  `TypingTests.aCallWithAPointerActionCountsTheApproachBudget`,
-  `USBInputTests`
-  (`releaseAllReplacesWhatTheGuestHasNotRead`, `aCancelledClickLeavesNoButtonDown`,
-  `typingStopsWhenCancelledAndTheUnreadKeyIsReplaced`), `InputSynthesizerTests`
-  (`aCancelledShiftClickLeavesShiftForTheRelease`, `releaseHeldLetsAHeldLetterUp`,
-  `releaseHeldLetsButtonsAndModifiersUp`, `aCancelledDragLeavesItsButtonForTheRelease`,
-  `releaseHeldWithNothingDownSendsNothing`), `VirtualMachineToolboxTests` (`aTakeoverInABatchSaysWhatRanAndWhatDidNot`,
-  `aHoldKeyAcrossATakeoverSaysTheKeysWereLetGo`, `thePauseTextNamesTheNextStep`), `ToolSchemaTests`,
-  `MCPApprovalTests.rendersEachDenialWithItsNextStep`. Written, compiled and not run here, since they move the Mac's
-  pointer and keyboard: `VirtualizationAgentControlUITests` and `EngineAgentControlUITests` (each with the labelled
-  pointer before the press, a click from another app, hover, `testParallelAgentCallsDoNotPauseTheAgent`,
-  `testResumeWhileAModifierIsHeldLetsTheAgentGoOn` and screenshots without the overlay), `LibraryAgentControlUITests`
-  and `LibraryUITests.testShowsTheAgentAndTakesControl`. The UI test guests have no guest agent for `vm_run`, so the
-  kept clone rests on the runner's and the supervisor's tests and the group run's guest checks on Linux and Windows.
-  Engine screenshots are the guest's framebuffer, which the overlay cannot reach, and a caret's blink adds frames
-  there, so the frame check runs on Virtualization.framework only. Against the design:
-  `aPresenterThatDoesNotAnswerHoldsInputAtMostASecond` became `...AtMostItsLimit`,
-  `theApproachBudgetEndsAfterThreeSeconds` became `theApproachBudgetEnds`, `USBInputTests.typingStopsWhenCancelled`
-  became `typingStopsWhenCancelledAndTheUnreadKeyIsReplaced`, `AgentPointerMotionTests.nothingWaitsOffScreen` became
-  `nothingWaitsOffScreenOrOnceTheBudgetIsSpent`, `VirtualMachineSupervisorTests.aPauseErrorFromTheWorkerPausesTheLease`
-  is folded into `VirtualMachineSupervisorLeaseTests.theNextChangeIsRefusedWhicheverArrivesFirst`, which counts one
-  `controlPaused`, the `WindowRulesTests` and `CaptureState` tests are `DisplayLayoutTests.placesAGuestPixelOnTheView`
-  and `CaptureStateTests.noCaptureNoticeWhileWatching`, and `MachineWindowModelTests.commandsFollowTheControlState` is
-  `MachineCommandsTests.commandsFollowTheControlState`. The row's text is built in the app's `CreationText.status`, as
-  every other row state is, not in a `LibraryModel.agentLine(of:)`, so `theRowNamesTheAgentAndItsPause` checks
-  `LibraryEntry.control`, which that text reads. None of the guest checks has run on this change yet.
+# ADR-0085: The window shows the agent's pointer, and the person's touch takes the machine from the agent
 
 ## Context
 
 [ADR-0077](0077-agent-permissions-approvals-and-leases.md) gives one agent session at a time a machine's lease. The
 person's click, scroll or key in the machine's display pauses it: the worker's local monitor counts the input and
 pauses its copy of the lease, the agent's next action and the rest of its batch are refused, and what the agent held
-goes up once the action in flight is done. Roadmap UI-13 asks for more:
+goes up once the action in flight is done. The window needs more:
 
 - the person sees where the agent acts: its pointer, named after the client, reaches the target before the button
   goes down, and agents' screenshots never show it;
@@ -129,7 +25,8 @@ What the platform gives:
 
 - A local monitor sees an event before `NSApplication.sendEvent` dispatches it, and returning nil drops it.
   `beginGesture` and `endGesture` events are no longer delivered; `allTouches` is only valid for `.gesture`.
-- A tracking area's owner gets `mouseMoved` while the pointer is within its area, by geometry, not hit testing. A view
+- The object assigned to a tracking area gets `mouseMoved` while the pointer is within its area, by geometry,
+  not hit testing. A view
   takes indirect touches only when its `allowedTouchTypes` says so; the default is direct only.
 - Agents' input on Virtualization.framework is AppKit events sent straight to `VZVirtualMachineView`'s responder
   methods, never through `sendEvent` or hit testing ([ADR-0011](0011-display-capture-and-input.md) point 4). On the
@@ -146,9 +43,9 @@ What the platform gives:
 The HIG asks for brief motion that people can do without, with Reduce Motion a fade, and for information not given by
 colour alone.
 
-The owner chose: a press on the display takes control also in a window that is not key, makes it key and reaches no
+The choices are: a press on the display takes control also in a window that is not key, makes it key and reaches no
 guest, and a key, scroll or gesture takes control the same way and reaches nothing; the commands are Take Control,
-Resume Agent and End Agent Session; UI-13 is size L with the wider "Xong khi".
+Resume Agent and End Agent Session.
 
 ## Decision
 
@@ -179,7 +76,7 @@ Resume Agent and End Agent Session; UI-13 is size L with the wider "Xong khi".
    view over `VZVirtualMachineView`, takes every hit-tested event and does nothing with it, so an event the monitor does
    not name never reaches the framework; it takes indirect touches too. A pointer event `PersonInput` posts again is
    dropped, unless it releases a button the guest got from the person before watching began. When watching starts, the
-   keys and buttons the guest holds of the person's go up there, and WG-04's capture of the Mac's system shortcuts is
+   keys and buttons the guest holds of the person's go up there, and capture of the Mac's system shortcuts is
    off until the person has control. The Mac's arrow shows over the display: through the cover's cursor rect on
    Virtualization.framework, through `FramebufferView`'s `showsMacPointer` on the engine.
 5. **The stop.** Every change of the lease away from the agent driving, the person's touch, Take Control from the
@@ -253,7 +150,26 @@ Resume Agent and End Agent Session; UI-13 is size L with the wider "Xong khi".
     clone with its workspace when it cannot. After Resume Agent the window shows the agent driving while that diff
     runs, as osmatesd's lease says.
 
-Not chosen:
+## Consequences
+
+- Watched agents are slower: up to 0.55 seconds a press and 3 seconds within 30. Only a window on screen costs
+  anything, but a lease brings the window forward, so most sessions pay it.
+- A click meant only to bring the window forward takes control from the agent, and the first key typed after it
+  reaches nothing.
+- The agent's input stops within one key change (10 ms) or drag step, and its keys go up within about 0.1 seconds on
+  Virtualization.framework; on the engine the key down the guest had yet to read is replaced, never followed.
+- Programs the agent started keep running and can drive the guest by its own means; a paste stopped part way may leave
+  the agent's text on the guest's clipboard, and an element action already with the guest agent completes.
+- If a locked screen still reports the window as visible, an unattended agent waits for nobody, at most 3 seconds in
+  30.
+- A run's clone the person holds stays running after the run until they resume the agent, close the window or stop it,
+  or the agent's session ends while its window does not show; a workspace diff its run did not take comes only then.
+- Capture Pointer, when available, takes control first and is released as watching starts.
+- Whether `VZVirtualMachineView` hides the Mac's pointer in a way the cover's cursor rect does not override is not
+  documented; the worker logs the view's touch types once, and a guest check must verify it. On a macOS guest the trackpad's
+  gestures and touches are kept from the guest by the cover and the monitor; no macOS machine ran it here.
+
+## Alternatives
 
 - Moving the Mac's pointer, or the guest's along the glide: the first takes the person's pointer, the second changes
   what an open menu or a hover-driven interface shows before the agent's click.
@@ -270,21 +186,45 @@ Not chosen:
   would skip the handover, and the runner's book of callers' keys does not see a text's held Shift.
 - A setting to turn the pointer off.
 
-## Consequences
+## Amendments
 
-- Watched agents are slower: up to 0.55 seconds a press and 3 seconds within 30. Only a window on screen costs
-  anything, but a lease brings the window forward, so most sessions pay it.
-- A click meant only to bring the window forward takes control from the agent, and the first key typed after it
-  reaches nothing.
-- The agent's input stops within one key change (10 ms) or drag step, and its keys go up within about 0.1 seconds on
-  Virtualization.framework; on the engine the key down the guest had yet to read is replaced, never followed.
-- Programs the agent started keep running and can drive the guest by its own means; a paste stopped part way may leave
-  the agent's text on the guest's clipboard, and an element action already with the guest agent completes.
-- If a locked screen still reports the window as visible, an unattended agent waits for nobody, at most 3 seconds in
-  30.
-- A run's clone the person holds stays running after the run until they resume the agent, close the window or stop it,
-  or the agent's session ends while its window does not show; a workspace diff its run did not take comes only then.
-- WE-09's Capture Pointer, when it lands, takes control first and is released as watching starts.
-- Whether `VZVirtualMachineView` hides the Mac's pointer in a way the cover's cursor rect does not override is not
-  documented; the worker logs the view's touch types once, and the group run looks. On a macOS guest the trackpad's
-  gestures and touches are kept from the guest by the cover and the monitor; no macOS machine ran it here.
+- Amends point 1 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): the window's Take Control is the worker's report of the person's touch, and
+  Resume Agent, End Agent Session and Undo stay requests; its point 9: what counts as the person's touch, that
+  it reaches no guest, that the agent's input in flight stops at it, and that a key repeat counts for nothing;
+  and its point 12: the commands are Take Control, Resume Agent and End Agent Session, and the library's
+  detail has them.
+- Amends points 5, 8 and 18 of [ADR-0048](0048-the-machine-window.md): while an agent drives, the person's keys and pointer reach
+  nothing (5), a press on the display also takes control in a window that is not key and the Mac's pointer
+  shows over the display (8), and the agent's pointer is one more child window (18).
+- Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): an agent's pointer action waits for the window's pointer, and the person's
+  touch cancels the agent's input in flight.
+- Amends point 7 of [ADR-0066](0066-keys-at-a-measured-pace.md): a cancelled drag on Virtualization.framework leaves its button down for the
+  canceller, as on the engine; and its point 8: a request or a call that moves the pointer counts 3 seconds
+  more within its 30.
+- Amends point 4 of [ADR-0074](0074-input-lifetime-and-background-windows.md): a lease that stops driving lets go through the machine's own release of what
+  it holds, and point 5: the takeover stops input in flight.
+- Amends point 7 of [ADR-0033](0033-clones-and-runs.md): a throwaway run's clone the person has taken from the agent stays until they
+  give control back, close its window or stop it, or the agent's session ends while the window does not show.
+- Amends point 12 of [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): such a clone keeps its workspace only while the run's diff is still to
+  take, and the stop that ends the clone takes it.
+- Amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): a suspended machine has no agent to take control from or resume, so Take Control
+  and Resume Agent are refused with how it resumes and are off in the library and the window, End Agent
+  Session still ends the lease, and a quit suspends a machine the person holds as any other.
+- Points 1 and 12 are amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md): `ControlState` says the session is recorded and the window's
+  accessory shows it; OSMates' own screens carry no overlay.
+- Step 2 of point 5 is amended by [ADR-0074](0074-input-lifetime-and-background-windows.md) point 13 (2026-10-28): on Virtualization.framework the
+  cancelled input also ends at once in the handover between the keyboard and the pointer, sending nothing.
+- Points 2 and 5 are amended by [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): Machine > Capture Pointer takes control too, and the pointer is
+  held once watching ends; at step 5, in Mac Style a lone Control the person still holds waits for their next
+  event instead of going down in the guest.
+- Point 15 is amended by [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md): a run's clone the person held when its `osmatesd` ended is kept for
+  them while their control outlives the restart.
+- Points 1, 8 and 9 are amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the agent's pointer, still a borderless child
+  window and the window's one custom drawing, takes the accent color instead of purple, with the client's name
+  in system type on a standard material and no shadow, the name truncated within the display; every motion
+  honours Reduce Motion, a drag stepping at once. The accessory is an `NSStackView` of standard text and
+  buttons that wraps its sentence ("Claude Code is using this machine.", Recorded, Take Control; "You have
+  control. “Claude Code” is paused." with Resume Agent, End Agent Session and Undo Agent Session…); a button
+  that no longer fits the window's width stays in the Machine menu only.
+
+Tests: `SharedControlTests`, `KeyRouterTests`, `watchingDeliversNothing`, `theFirstKeyForTheGuestTakesControl`, `aCommandTapTakesControlOnWindowsAndLinux`, `modifiersAloneAndTheReleaseChordDoNotTakeControl`, `pasteGoesToTheMenusWhileWatching`, `watchLiftsWhatThePersonHeld`, `takeOverKeepsTheModifiersThePersonHolds`, `takeOverDropsModifiersNoLongerDown`, `takeOverLeavesCommandToTheRouter`, `countsKeysForTheGuest`, `aKeyHeldAcrossTheResumeNeverTakesControl`, `aModifierHeldAcrossTheResumeNeverTakesControl`, `captureEndingWhileWatchingLiftsNothing`, `AgentPointerMotionTests`, `AgentPointerCueTests`, `DisplayLayoutTests.placesAGuestPixelOnTheView`, `CaptureStateTests.noCaptureNoticeWhileWatching`, `MachineCommandsTests.commandsFollowTheControlState`, `MachineWindowModelTests`, `takeControlTellsTheRunner`, `resumeAgentAndEndAgentSessionForward`, `closingTheWindowOfAKeptCloneTellsOsmatesd`, `aKeptCloneWhoseWindowShowsWaitsForItsClose`, `LibraryModelTests`, `theRowNamesTheAgentAndItsPause`, `takeControlPausesAndShowsTheWindow`, `commandsFollowTheLease`, `VirtualMachineRunnerTests`, `anAgentsClickWaitsForThePointer`, `eachPointerActionOfABatchWaitsInTurn`, `aPersonsInputDoesNotWaitForThePointer`, `keysAndTypingShowNothing`, `aTakeoverDuringTheGlideSendsNoClick`, `aTakeoverStopsTypingAtTheNextKeyChange`, `aStopRunsInOrder`, `aCancelledActionLeavesItsCleanupToTheRelease`, `theInterruptedCallSaysSoExactly`, `aCallThatFinishedBeforeTheStopReturns`, `aTakeoverLetsAKeyHeldBetweenCallsUp`, `aPresenterThatDoesNotAnswerHoldsInputAtMostItsLimit`, `theApproachBudgetEnds`, `theApproachBudgetComesBackOnceItsWindowHasPassed`, `aTakeoverBehindAnEarlierStopEndsTheCallItInterrupts`, `anEndedLeaseStopsInputInFlight`, `aPasteInFlightPressesNoShortcutAfterATakeover`, `thePausedLeaseRefusesTheNextAgentInputAtOnce`, `parallelAgentCallsNeverTakeTheMachine`, `takeControlStopsTheAgentAsATouchDoes`, `letsGoOfWhatTheAgentHeldWhenThePersonTakesOver`, `reportsThePersonsInputOncePerPause`, `aLeaseThatBeginsWithinThirtySecondsOfThePersonsInputStartsPaused`, `aKeptCloneWhoseWindowWasClosedGoesOnceItIsKept`, `aKeptCloneWhoseLeaseEndsUnseenGoes`, `aKeptCloneShownStaysPastItsLeaseUntilItsWindowCloses`, `rejoinsWithAKeptClone`, `VirtualMachineRunnerAccessibilityTests`, `anActOnAListedElementShowsItsBoxFirst`, `aTakeoverDuringTheElementsApproachStopsTheCallBeforeItsRequest`, `anUnknownRefOrNoAgentShowsNothing`, `VirtualMachineSupervisorLeaseTests`, `theNextChangeIsRefusedWhicheverArrivesFirst`, `aPersonsRefusedInputPausesNothing`, `aRunsCloneGoesAtOnceWhileTheAgentHasIt`, `aRunsCloneStaysWhileThePersonHasItAndGoesWhenTheyResume`, `aKeptCloneGoesWhenThePersonClosesItsWindow`, `aKeptCloneOutlivesItsSessionUntilItsWorkerSaysNobodySeesIt`, `aRejoiningWorkerSaysItsCloneIsKept`, `closingTheWindowOfAMachineNotKeptStopsNothing`, `VirtualMachineSupervisorWorkspaceTests`, `aKeptCloneTakesTheDiffItsRunLeftWhenThePersonResumes`, `aResumedKeptCloneLetsTheAgentDriveWhileItsStopTakesTheDiff`, `aKeptCloneOfARunThatLeftNoDiffLetsItsWorkspaceGo`, `aKeptCloneThePersonPausedTakesTheDiffWhenItsWindowCloses`, `aKeptCloneWhoseDiffFailsStaysWithItsWorkspace`, `TypingTests.aCallWithAPointerActionCountsTheApproachBudget`, `USBInputTests`, `releaseAllReplacesWhatTheGuestHasNotRead`, `aCancelledClickLeavesNoButtonDown`, `typingStopsWhenCancelledAndTheUnreadKeyIsReplaced`, `InputSynthesizerTests`, `aCancelledShiftClickLeavesShiftForTheRelease`, `releaseHeldLetsAHeldLetterUp`, `releaseHeldLetsButtonsAndModifiersUp`, `aCancelledDragLeavesItsButtonForTheRelease`, `releaseHeldWithNothingDownSendsNothing`, `VirtualMachineToolboxTests`, `aTakeoverInABatchSaysWhatRanAndWhatDidNot`, `aHoldKeyAcrossATakeoverSaysTheKeysWereLetGo`, `thePauseTextNamesTheNextStep`, `ToolSchemaTests`, `MCPApprovalTests.rendersEachDenialWithItsNextStep`, `VirtualizationAgentControlUITests`, `EngineAgentControlUITests`, `testParallelAgentCallsDoNotPauseTheAgent`, `testResumeWhileAModifierIsHeldLetsTheAgentGoOn`, `LibraryAgentControlUITests`, `LibraryUITests.testShowsTheAgentAndTakesControl`, `aPresenterThatDoesNotAnswerHoldsInputAtMostASecond`, `theApproachBudgetEndsAfterThreeSeconds`, `USBInputTests.typingStopsWhenCancelled`, `AgentPointerMotionTests.nothingWaitsOffScreen`, `nothingWaitsOffScreenOrOnceTheBudgetIsSpent`, `VirtualMachineSupervisorTests.aPauseErrorFromTheWorkerPausesTheLease`, `VirtualMachineSupervisorLeaseTests.theNextChangeIsRefusedWhicheverArrivesFirst`, `WindowRulesTests`, `MachineWindowModelTests.commandsFollowTheControlState`, `AgentPointerReduceMotionTests.aDragStepsAtOnceWithReduceMotion`, `MachineWindowChromeViewsTests`, `theAgentsNameTruncatesWithinTheDisplay`, `thePausedLeaseOffersItsButtons`, `theNarrowestWindowsKeepTheSentenceWholeAndCutNoButton`, `aNarrowPausedLeaseNeverTruncatesItsSentence`, `MachineWindowScreenshots`.

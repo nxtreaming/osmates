@@ -1,64 +1,9 @@
-# ADR-0040: The guest agent updates itself to the app's build
+---
+status: accepted
+date: 2026-10-09
+---
 
-- Status: accepted. Amends [ADR-0032](0032-agent-protocol-2.md), the `hello` and the consequence that a guest keeps
-  its agent until it is updated by hand, [ADR-0028](0028-windows-guest-agent.md), point 6 and its consequence that a
-  machine keeps its agent, and [ADR-0019](0019-macos-guest-agent.md), points 2 and 4. The consequence on the
-  clipboard helper is amended by [ADR-0041](0041-programs-on-the-users-desktop.md) and by
-  [ADR-0045](0045-clipboard.md). Point 3 is amended by [ADR-0057](0057-device-ids.md): the bootstrap holds the USB
-  serial port's product string, `OSMates Serial Port`, which its interface association and communications interface
-  name too and by which the Windows agent finds the port, and not its vendor and product IDs, which may change in a
-  later build; `bootstrap.json` holds the channels. Roadmap FX-31 amends points 8, 9 and 10 in place: a restart of the
-  guest during an update is no failure of it, and the update is sent again after the boot. Point 10's clock is
-  amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets it on every run's first connection
-  and on the first after a restart of the guest. Point 11 is amended by
-  [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): the package is notarized inside the release's disk image.
-  Points 3 and 7 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS's agent is
-  `/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent`, the staging file stays
-  `/Library/Application Support/OSMates/osmates-agent-update.pkg`, beside the bundle, and the postinstall also
-  restarts the session helper of the user at the screen. Point 11 and the consequence on Defender and Smart App Control
-  are amended by [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): the Windows agent
-  carries a version resource and ships unsigned, a signed one ships only as the build with one signature added, and
-  with Smart App Control on Windows does not run the unsigned agent unless the cloud predicts it safe, so OSMates has
-  no agent there.
-  Point 6 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): under OpenRC,
-  supervise-daemon starts the new agent, as many times as it takes.
-  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
-  after an update and the clock, and before `agentConnected` and before it serves, the agent installs the app's Windows
-  driver set when the start asks for it.
-- Date: 2026-10-09
-- Evidence: the agent's tests (`cd osmates-agent && cargo test`: `keeps_the_bootstrap`, the `update`, `install` and
-  `server` tests), `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`,
-  `GuestAgentPackagesTests`, `GuestAgentIdentityTests`, `VirtualMachineToolboxTests.describesTheAgent`;
-  `IntegrationTests.AgentUpdate`, and `IntegrationTests.MacOS` and `IntegrationTests.Windows` (build 26300) with
-  `OSMATES_AGENT_VARIANT`, beside `AgentCore`, `AgentProtocol`, `CloudImages`, `DaemonRestart`, `DisplayControl`,
-  `GuestAgent`, `HypervisorEngine`, `MultiInstanceWorker`, `NetworkHandoff` and `Snapshots`;
-  `scripts/build-guest-agent.sh` run again with another Cargo folder and with another rustup folder, which gave the same
-  three agents, into another target folder, which gave the same Linux and Windows agents and another macOS one, and
-  twice ad hoc, which gave one macOS agent and left the signed one as it was. On Windows 11 24H2 and macOS 27.0.1
-  development machines: updates to the next build of the app and back to the older one; on Windows, a new agent that
-  panics at start, put back after 60 seconds with that reason and replaced by the next build; the worker killed at the
-  `updating` event, 5 and 6 seconds after it, and once the new agent answered, each time followed by a start whose agent
-  answered and ended as the app's build. A Debian machine restored from memory under the next build, updated in 3
-  seconds, with its clock set. On Windows, the System log holds no 7000, 7009, 7023, 7031 or 7034 for OSMates Agent
-  through these runs, and no 7036 for any service; after them, `C:\Program Files\OSMates` held only `osmates-agent.exe`.
-  Not done: a power cut inside Windows' `install`, between the service's stop and the new agent's first `hello`, which
-  takes under a second. Roadmap FX-31, 2026-10-18 and 19: `VirtualMachineRunnerTests`
-  (`sendsAnUpdateARestartCutShortAgain`, `sendsAgainUntilTheWaitHasPassed`,
-  `aFailureTheAgentNamesAfterARestartEndsTheUpdate`, `triesAPairARestartFailedAgain`) and the `install` tests
-  `a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record`,
-  `a_shutdown_before_the_process_is_known_sleeps_for_good_without_a_record` and
-  `a_shutdown_after_the_move_puts_the_old_agent_back_without_a_record`. On a Windows clone, with the agent of
-  `OSMATES_AGENT_VARIANT` installed, `shutdown /r /t 0 /f` once the update's `install` started while a handle kept the
-  old executable from being replaced: the app of 067b3da refused that agent, which named 'the new agent did not start: A
-  system shutdown is in progress. (os error 1115)'. With an earlier draft of this change, agent 8205a223, the old agent
-  served after the boot naming no failure, and the update sent again ended 19 seconds after the `updating` event, twice,
-  and 20 seconds when restarted once the update's file appeared. The final agent 1e6225ff, on a clone of
-  `winbase-b53f485` with Windows Update off, ended the same three trials in 14, 14 and 13 seconds. With Windows Update
-  on, its preshutdown held the restart about 18 seconds, `install`'s 15-second move on the held file failed first, and
-  the worker refused the agent for that named failure. Three suite runs in a row on new clones of `winbase-409f8a5`,
-  whose agent 6893db37 was older than the build, passed `first-desktop` and `agent`, each update ending in 6 to 11
-  seconds, and the third passed every step but `install`; a run from the ISO passed every step. Not done: a shutdown
-  that reaches `install` before the service has stopped, which no run hit.
+# ADR-0040: The guest agent updates itself to the app's build
 
 ## Context
 
@@ -90,7 +35,7 @@ msitools to build, a new product code or version for every build and a setting t
 rollback ends with the install, before anyone knows whether the new agent serves.
 
 Block at first sight asks the cloud only about files from the internet, and SmartScreen checks downloaded files,
-so neither looks at a file the agent writes. The agent has no Authenticode signature yet (RL-08). Smart App
+so neither looks at a file the agent writes. The agent has no Authenticode signature yet. Smart App
 Control, when it is on, blocks unsigned code it cannot vouch for.
 
 ## Decision
@@ -105,10 +50,10 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
    replaced before any request reaches it, so an older app downgrades what a newer one installed. Two builds share
    nothing but the bootstrap, so the protocol number tells the host nothing and no rule bumps it.
 3. **Bootstrap.** These stay as they are from the first release on. Messages may gain optional fields, which the
-   other side ignores. `osmates-agent/tests/fixtures/bootstrap.json` holds them, and the agent's tests and
+   other side ignores. `osmates-agent/tests/fixtures/bootstrap.json` keeps them, and the agent's tests and
    `GuestAgentChannelTests` compare both ends with it.
    - The channels: vsock port 1023, and the USB serial port with its DTR and DCD (ADR-0028) and its device IDs,
-     which RL-07 sets before the first release.
+     which are set before the first release.
    - The frame of ADR-0032, the JSON-RPC 2.0 envelope, and the errors -32001, -32002 and -32003.
    - `hello` with `{"version": n}`, first on every connection. Its result carries `identity`: `version`, `build`,
      `os` (`linux`, `macos` or `windows`), `arch`, and `failedUpdate` with `build` and `reason` after an update
@@ -125,7 +70,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
      `update-failure.json`, `{"build", "reason"}`. Everywhere: the staging file, `osmates-agent.update` in Linux,
      `osmates-agent-update.pkg` in macOS and `osmates-agent-update.exe` in Windows, beside the agent.
 4. **Transfer.** `update/write` adds a chunk of at most 512 KiB at the file's end, as bytes beside the JSON; offset 0
-   starts a new file, and a file holds at most 64 MiB. One connection at a time owns the update, and another gets
+   starts a new file, and a file keeps at most 64 MiB. One connection at a time owns the update, and another gets
    -32003; a file whose connection closes before `update/apply` is deleted. The agent names the file, in a folder
    only administrators can write. `update/apply` takes the size, the SHA-256 and the build the file installs,
    checks the first two, and flushes the file to disk. After it answers, the agent ends every connection and serves
@@ -137,8 +82,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
    reads the files into memory when it starts and checks them, so it sends its own build even if the app is
    replaced while it runs. The daemon finds the seed's and the answer disc's agents through it.
 6. **Linux.** The agent renames the new file over its executable and flushes the folder before it answers, so a
-   failure is the answer's error. Then it exits, and systemd starts the new one. The seed's script stages under
-   another name, and whichever puts the app's build in place first wins.
+   failure is the answer's error. Then it exits, and systemd starts the new one. The seed's script prepares the executable under another name, and whichever puts the app's build in place first wins.
 7. **macOS.** The agent runs `installer -pkg ... -target /` in a process group of its own. The package's postinstall
    boots the daemon out and bootstraps it again, retrying for 10 seconds while launchd still removes the old job, as
    when someone installs it. `installer` writes to a file with no name rather than a pipe, since it still writes after
@@ -194,8 +138,8 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
     - after a restore from memory, it sets the clock on the first connection it hands out.
 11. **Trust.** The agent checks the SHA-256 and no signature. The host is the authority the agent obeys as root
     already, and only the host reaches its channel. Release builds sign for the systems' own checks: Developer ID and
-    notarisation for the package (ADR-0019), Authenticode for Windows (RL-08). OSMates never adds a Defender
-    exclusion and never turns Smart App Control off; until RL-08 a refused update is reported, with Windows' reason.
+    notarisation for the package (ADR-0019), Authenticode for Windows. OSMates never adds a Defender
+    exclusion and never turns Smart App Control off; until signing is available a refused update is reported, with Windows' reason.
 12. **What the user sees.** Nothing in the guest. The machine's events say `updating the guest agent from ... to
     ...`, then `guest agent ... connected` or `the guest agent could not be updated: ...`, each agent as its version
     and the first 8 digits of its build. `vm info` and `vm_info` show the agent that answers, an update in progress,
@@ -213,16 +157,16 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
   stops while `install` waits for it. On macOS it stays until the package is installed by hand, as the first time;
   on Linux until the next boot installs the seed's.
 - An update ends the old agent and drops the processes it started: systemd ends them, elsewhere they run on with no
-  agent. Ids a client holds from before a restore stop working.
+  agent. Ids a client keeps from before a restore stop working.
 - On Linux only the executable changes; the unit stays as cloud-init wrote it at the first boot.
 - A clone of a machine with an old agent updates it at every start, throwaway runs too (ADR-0033), until the source
   itself has been started once.
-- Until RL-08, Defender or Smart App Control may refuse a new agent. Its `install` then does not run, the old agent
+- Until signing is available, Defender or Smart App Control may refuse a new agent. Its `install` then does not run, the old agent
   says why, and requests fail with that reason. With Smart App Control on, an unsigned agent does not run at all.
   On the Windows 11 development machine, where Smart App Control is in evaluation mode, Defender found nothing after
   any update. Windows may switch it on later, and it then refuses the next unsigned agent.
-- A program that runs the agent's executable, today the clipboard helper for at most 10 seconds, holds an update on
-  Windows until it ends. A helper that lives in a user session (WG-01, WG-03, WG-08) has to end when the service
+- A program that runs the agent's executable, today the clipboard helper for at most 10 seconds, delays an update on
+  Windows until it ends. A helper that lives in a user session has to end when the service
   stops.
 - The guest has no agent while an update runs, on Windows for up to about two and a half minutes, the sum of
   `install`'s waits, when the new one fails its check. From the `updating` event to the new agent's answer, an update
@@ -236,3 +180,35 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
   macOS guests update once more. Ad hoc builds, as in CI, keep a copy of their own, and an ad hoc signature has no
   time. Linux and Windows agents are the same from any folder and any builder with the pinned toolchain.
 - The reason of a failed update is text from the guest, which the host shows as it shows the guest's host name.
+
+## Amendments
+
+- Amends [ADR-0032](0032-agent-protocol-2.md), the `hello` and the consequence that a guest keeps its agent until it is updated
+  by hand, [ADR-0028](0028-windows-guest-agent.md), point 6 and its consequence that a machine keeps its agent, and [ADR-0019](0019-macos-guest-agent.md),
+  points 2 and 4.
+- The consequence on the clipboard helper is amended by [ADR-0041](0041-programs-on-the-users-desktop.md): the session helper may delay an update
+  for up to 70 seconds.
+- The consequence on the clipboard helper is amended by [ADR-0045](0045-clipboard.md): the resident clipboard helper ends
+  through its pipe before the agent updates.
+- Point 3 is amended by [ADR-0057](0057-device-ids.md): the bootstrap keeps the USB serial port's product string,
+  `OSMates Serial Port`, which its interface association and communications interface name too and by which the
+  Windows agent finds the port, and not its vendor and product IDs, which may change in a later build;
+  `bootstrap.json` keeps the channels.
+- [ADR-0040](0040-guest-agent-updates-itself.md): Points 8, 9 and 10 are amended: a restart of the guest during an update is no failure of it,
+  and the update is sent again after the boot.
+- Point 10's clock is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets it on every run's first connection and on the
+  first after a restart of the guest.
+- Point 11 is amended by [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): the package is notarized inside the release's disk image.
+- Points 3 and 7 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS's agent is `/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-agent`, the staging file stays
+  `/Library/Application Support/OSMates/osmates-agent-update.pkg`, beside the bundle, and the postinstall also restarts the session helper of the user at the
+  screen.
+- Point 11 and the consequence on Defender and Smart App Control are amended by [ADR-0089](0089-windows-agent-versioning-and-signing.md): the Windows
+  agent carries a version resource and ships unsigned, a signed one ships only as the build with one
+  signature added, and with Smart App Control on Windows does not run the unsigned agent unless the cloud
+  predicts it safe, so OSMates has no agent there.
+- Point 6 is amended by [ADR-0090](0090-linux-machines-from-arm-disk-images.md): under OpenRC, supervise-daemon starts the new agent, as many times as
+  it takes.
+- Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): after an update and the clock, and before `agentConnected` and before it serves, the
+  agent installs the app's Windows driver set when the start asks for it.
+
+Tests: `keeps_the_bootstrap`, `GuestAgentChannelTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `GuestAgentPackagesTests`, `GuestAgentIdentityTests`, `VirtualMachineToolboxTests.describesTheAgent`, `IntegrationTests.AgentUpdate`, `IntegrationTests.MacOS`, `IntegrationTests.Windows`, `sendsAnUpdateARestartCutShortAgain`, `sendsAgainUntilTheWaitHasPassed`, `aFailureTheAgentNamesAfterARestartEndsTheUpdate`, `triesAPairARestartFailedAgain`, `a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record`, `a_shutdown_before_the_process_is_known_sleeps_for_good_without_a_record`, `a_shutdown_after_the_move_puts_the_old_agent_back_without_a_record`, `osmates-agent tests`, `update`, `install`, `server`, `AgentCore`, `AgentProtocol`, `CloudImages`, `DaemonRestart`, `DisplayControl`, `GuestAgent`, `HypervisorEngine`, `MultiInstanceWorker`, `NetworkHandoff`, `Snapshots`.

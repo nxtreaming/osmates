@@ -1,24 +1,9 @@
-# ADR-0034: OSMates types the account's password, and never on a guess
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 2 is amended by [ADR-0037](0037-sign-in-waits-for-the-screen.md), points 3 and 4 by
-  [ADR-0041](0041-programs-on-the-users-desktop.md). Point 3 is amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): Windows' `session/state` also gives its offset from UTC, which
-  the worker keeps the machine's clock at. [ADR-0081](0081-macos-accessibility-tree.md) adds to point 3: macOS's
-  `session/state` says whether the session helper of the user at the screen is allowed to use accessibility
-  features, `allowed` or `notAllowed`, and leaves it out without a helper.
-  Point 2 is amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
-  the worker types the password on the guest's layout, and passes on its refusal.
-  Point 3 is amended by
-  [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): Linux's `session/state` is
-  graphical while a display manager is enabled, and shows a login screen until a user's graphical session is active.
-  Point 2 is amended by
-  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
-  a Windows guest whose agent answers is typed to once its login screen's password box has the keyboard, after
-  Control+A, and nothing is typed when it does not get it within 60 seconds.
-- Date: 2026-10-08
-- Evidence: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`,
-  `IntegrationTests.MacOS`
+# ADR-0034: OSMates types the account's password, and never on a guess
 
 ## Context
 
@@ -54,3 +39,22 @@ whatever has the keyboard.
 - At a macOS lock screen the caller has to say that it is one, and the result is unverified.
 - A password that the US layout cannot type has to be typed by the user.
 - Deleting a machine deletes its Keychain item.
+
+## Amendments
+
+- Point 2 is amended by [ADR-0037](0037-sign-in-waits-for-the-screen.md): sign-in waits for the screen before typing.
+- Points 3 and 4 are amended by [ADR-0041](0041-programs-on-the-users-desktop.md): Windows reports a login screen only when nobody is signed in and LogonUI runs in the console session; sign-in types nothing while no user or login screen is reported.
+- Point 3 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): Windows' `session/state` also gives its offset from UTC, which the worker
+  keeps the machine's clock at.
+- [ADR-0081](0081-macos-accessibility-tree.md) adds to point 3: macOS's `session/state` says whether the session helper of the user at the
+  screen is allowed to use accessibility features, `allowed` or `notAllowed`, and leaves it out without a
+  helper.
+- Point 2 is amended by [ADR-0115](0115-windows-installation-media-and-regional-settings.md): the worker types the password on the guest's layout, and passes on its
+  refusal.
+- Point 2 is amended by [ADR-0145](0145-windows-login-waits-for-password-focus.md): a Windows guest whose agent answers is typed to once its login
+  screen's password box has the keyboard, after Control+A, and nothing is typed when it does not get it
+  within 60 seconds.
+- Point 3 is amended by [ADR-0136](0136-debian-desktop-creation-with-xfce.md): Linux's `session/state` is graphical while a display manager is enabled,
+  and shows a login screen until a user's graphical session is active.
+
+Tests: `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`.

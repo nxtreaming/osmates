@@ -1,6 +1,6 @@
 # Spike S6 probes
 
-Scripts that installed and drove Windows 11 on QEMU with HVF for [spike S6](../../2026-10-07-s6-windows-on-qemu-hvf.md).
+Scripts that installed and drove Windows 11 on QEMU with HVF.
 QEMU and swtpm are spike tools, not part of OSMates. These are evidence, not product code.
 
 | File | Purpose |

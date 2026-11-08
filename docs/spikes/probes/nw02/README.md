@@ -1,7 +1,7 @@
 # Probe NW-02, day 0
 
 A single-file program that measures host-mode vmnet networks for library machines
-([ADR-0148](../../../adr/0148-library-machines-join-host-only-and-shared-networks-by-name.md)). It is evidence, not
+([ADR-0148](../../../adr/0148-named-host-only-and-shared-networks.md)). It is evidence, not
 product code.
 
 Build it with `swiftc -O -o .build/nw02-probe docs/spikes/probes/nw02/vmnet-host-only.swift` and sign it with

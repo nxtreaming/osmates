@@ -1,13 +1,9 @@
-# ADR-0026: The Hypervisor.framework engine's network adapter is a USB NCM device on a vmnet interface
+---
+status: superseded by ADR-0042
+date: 2026-10-08
+---
 
-- Status: superseded by [ADR-0042](0042-virtio-net.md), but for point 5, the link, and point 7, Setup without a network,
-  which ADR-0042 restates. Its consequence on Virtualization.framework's NAT is amended by
-  [ADR-0078](0078-network-start-and-readiness.md) once its probe selects a network of the worker's own for those
-  machines.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine` (Ubuntu 26.04 takes an address and reaches its gateway),
-  `USBNetworkAdapterTests`; Windows 11 with its own driver taking an address, reaching the Internet and
-  downloading at 190 Mbit/s
+# ADR-0026: The Hypervisor.framework engine's network adapter is a USB NCM device on a vmnet interface
 
 ## Context
 
@@ -47,7 +43,7 @@ The standards are CDC 1.2, ECM 1.2 and NCM 1.0 with its errata, from the USB Imp
 6. **Flow.** Frames from the network wait in the adapter, 1024 at most, until the guest reads; more are dropped,
    as a full ring drops them. A frame the guest sends goes to vmnet on the vCPU thread that rang the doorbell.
 7. **Windows Setup** runs without the adapter ([ADR-0024](0024-windows-machines.md)), so that it installs what
-   the media holds and asks for no account of Microsoft's.
+   the media keeps and asks for no account of Microsoft's.
 8. **IDs.** pid.codes' test ID `1209:0004`, which may not ship (ADR-0020).
 
 Where the standards are silent: the default packet filter is directed, broadcast and multicast frames; a block
@@ -61,3 +57,12 @@ device's data ends; the sequence number wraps.
   needs a driver Windows lacks.
 - Each machine on `nat` has a subnet of its own, where machines on Virtualization's NAT share one.
 - The adapter has no checksum or segmentation offload, and vmnet's are off.
+
+## Amendments
+
+- Superseded by [ADR-0042](0042-virtio-net.md), but for point 5, the link, and point 7, Setup without a network, which
+  ADR-0042 restates.
+- Its consequence on Virtualization.framework's NAT is amended by [ADR-0078](0078-network-start-and-readiness.md) once its probe selects a
+  network of the worker's own for those machines.
+
+Tests: `IntegrationTests.HypervisorEngine`.

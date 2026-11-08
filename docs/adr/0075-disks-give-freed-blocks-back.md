@@ -1,53 +1,9 @@
-# ADR-0075: The engine's NVMe disks give the blocks a guest frees back to the Mac, and machines show what their disk takes
+---
+status: accepted
+date: 2026-10-24
+---
 
-- Status: accepted. Roadmap WE-06. Amends the closing paragraph of [ADR-0046](0046-hypervisor-disk-io.md)'s decision,
-  which kept Dataset Management as it was until WE-06. Does what the last consequence of
-  [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md) asks: a deallocation and Write Zeroes register their
-  blocks as writes do. Adds to the NVMe state that part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves.
-  Adds the `trim` step after `disk` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 51 steps in
-  all. Shows the `DiskUsage` that [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) brought to `MachineInfo`.
-  Point 6 is amended by
-  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
-  `vm list`, the bundle and each snapshot get sizes.
-- Date: 2026-10-24
-- Evidence: `NVMeTests` (`identifiesDeallocationAndWriteZeroes`, `offersNoDeallocationOnAVolumeWithoutHoles`,
-  `deallocatesWholeBlocksOfTheVolume`, `mergesRangesBeforeRounding`, `deallocatesTheTailOfTheNamespace`,
-  `readsUpTo256RangesAcrossPages`, `refusesRangesOutsideTheNamespace`, `ignoresDatasetManagementWithoutDeallocate`,
-  `refusesARangeListOutsideMemory`, `refusesOtherNamespaces`, `leavesRangesTheVolumeCannotPunch`,
-  `reportsAFailedDeallocation`, `synchronizesDeallocationWithTheCacheOff`, `zeroesThroughAHoleWithDeallocate`,
-  `zeroesByWritingWithoutDeallocate`, `zeroesByWritingWhenThePunchFails`, `zeroesPastTheTransferLimit`,
-  `refusesWriteZeroesOutsideTheNamespaceOrOnAReadOnlyDisk`, `holdsWriteZeroesWhileTheVolumeIsFull`,
-  `synchronizesWriteZeroesWithFUA`, `synchronizesAnAlignedWriteZeroesWithFUA`, `quiesceWaitsForADeallocation`,
-  `ordersALaterWriteAfterAnAbandonedDeallocation`, `dropsADeallocationAfterAReset`,
-  `joinsRangesInsideOthersAndSkipsEmptyOnes`, `dropsTheRestOfWriteZeroesAfterAReset`,
-  `keepsDeallocationOfferedAcrossARestore`, `offersNoDeallocationAfterARestoreOfAControllerThatDidNot`), also under
-  Thread Sanitizer with `BlockStorageTests`, `RunningWritesTests` and `BlockIOThreadsTests`; `BlockStorageTests`
-  (`punchesWholeBlocksOnAPFS`, `offersNoHolesForReadOnlyDisks`, `leavesRangesOnlyForErrorsOfTheVolume`);
-  `FileMachineStoreTests.reportsWhatTheDiskTakes`, `VirtualMachineSupervisorTests.showsWhatALibraryDiskTakes`,
-  `VirtualMachineToolboxDiskTests.describesWhatTheDiskTakes`, `WindowsSuitePlanTests`;
-  `IntegrationTests.HypervisorEngine` (`returnsTrimmedBlocksToTheMac`, `pausesWhileTheHostDiskIsFull`),
-  `IntegrationTests.CloudImages.createsBootsAndDeletesAMachine` and the Windows suite's `trim` step. The runs were on
-  2026-10-24 and 25 on an M4 Pro Mac with 24 GB of memory, macOS 27.0.1 (26A434), its internal SSD under APFS, the
-  Windows ones on throwaway clones of `winbase-dd8add0` (Windows 11 build 26300). In the Ubuntu test the data disk's
-  image took 256 MiB with the pattern, 128 MiB after the two zeroings, 1153 MiB with the files and 129 MiB after
-  `fstrim`, which reported 1,972,715,520 bytes. In the last run of the `trim` step, at a host load of 10 to 13, the 4
-  GiB file's 507 runs of clusters held 4.00 GiB in `disk.img` before and after its delete with delete notifications off,
-  and after a retrim of 16.3 s 4 MiB in the 3.99 GiB of them NTFS still had free; the 1 GiB file's 1.00 GiB of free
-  clusters held nothing after its delete, nor after another retrim of 7.5 s. `du` of `disk.img` after deleting 1 GiB and
-  a retrim dropped 1003 MiB and 1.13 GiB in two runs, 0.58 GiB in one whose image did not settle, and rose 0.06 GiB in
-  one whose image had settled at 5 MiB in 10 s. In the last run it dropped 0.97 GiB right after the retrim and was 0.36
-  GiB higher 30 s later, after growing by up to 486 MiB in 10 s before the delete. In a run before the bitmap check the
-  4 GiB file's clusters still held 0.45 GiB after the retrim, measured over all of them, while `disk.img` grew by up to
-  838 MiB in 10 s. Windows showed 'Trim Supported', 'Not Thinly-Provisioned' and an SSD with provisioning type Fixed,
-  and `chkdsk C: /scan` by hand after an earlier run found no problems. In that run a log line on the I/O thread, kept
-  out of the change, counted in the last 64 KiB of the worker's log, from 15:24:24Z, 456 Dataset Management commands, 53
-  of them sent during the checks by hand after the step: up to 62 ranges each, 107,888,955,392 bytes asked and all of
-  them punched; the longest command took 4.4 s at a host load of 20. On a calm host (load 5), 4 KiB write-through writes
-  in Windows took a median of 0.7 ms and at most 216 ms during a retrim of 48.5 GB, against 0.3 and 50 ms before it.
-  Debian 13, Ubuntu 26.04 and Fedora 44 machines on Virtualization.framework showed their 8 GiB disk and less than that
-  on the Mac after their first stop, and a `vm info` by hand 'Its disk takes 2.4 of 8 GiB on the Mac.' On scratch disk
-  images, APFS sets `VOL_CAP_INT_PUNCHHOLE` and punches; ExFAT, FAT32 and HFS+ do not set it, and every punch there
-  fails with ENOTTY. A probe on a scratch file measured the gaps APFS fills between writes into a punched range.
+# ADR-0075: The engine's NVMe disks give the blocks a guest frees back to the Mac, and machines show what their disk takes
 
 ## Context
 
@@ -94,7 +50,7 @@ What macOS gives, from fcntl(2) and getattrlist(2), measured on macOS 27.0 and 2
   holds them. On a volume with 1.8 MB free, 2048 punches over a clone's shared blocks succeeded.
 - APFS takes 16 KiB for a 4 KiB write into a hole, and fills 4 KiB holes again when the blocks around them are
   rewritten. A 1 MiB hole stays.
-- Writes into a punched range fill the gaps between them as [ADR-0053](0053-disk-image-copies-take-the-clone-work.md)
+- Writes into a punched range fill the gaps between them as [ADR-0053](0053-disk-image-cloning-and-compaction.md)
   measured for sparse writes: once written back, on a sync or by itself, a gap under 16 MiB between two writes takes
   its blocks again. On macOS 27.0.1, after a punch of 512 MiB, 16 writes of 4 KiB in it took 15 MiB when 1 MiB
   apart, 120 MiB when 8 MiB apart, also within 40 s without a sync, 225 MiB when 15 MiB apart and 256 KiB when 20 MiB
@@ -102,9 +58,9 @@ What macOS gives, from fcntl(2) and getattrlist(2), measured on macOS 27.0 and 2
 - `ATTR_CMNEXT_PRIVATESIZE`, what a file holds alone, took 0.4 to 2.5 s on a 64 GiB Windows image; `stat` takes
   microseconds.
 
-Since [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md) every transfer moves through a buffer of the I/O
+Since [ADR-0052](0052-nvme-resets-without-host-waits.md) every transfer moves through a buffer of the I/O
 thread with `pread` and `pwrite`, and a write a reset left running registers its blocks so that a later command on
-them waits for it. [ADR-0053](0053-disk-image-copies-take-the-clone-work.md) put the root disk's size and allocated
+them waits for it. [ADR-0053](0053-disk-image-cloning-and-compaction.md) put the root disk's size and allocated
 bytes, from one `stat`, in `MachineInfo` for its fragmentation check, which only `vm info --json` and `vm_info`'s
 structured content showed, not the text or the library.
 
@@ -126,7 +82,7 @@ structured content showed, not the text or the library.
    - sorts and joins the ranges, so pieces that make up whole blocks free them;
    - rounds each inward to the volume's block, except an end at the namespace's last byte, which rounds up;
    - on the queue's I/O thread, registers the blocks from the first range's start to the last one's end as a write
-     ([ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md) point 4), then punches each range in order. A range
+     ([ADR-0052](0052-nvme-resets-without-host-waits.md) point 4), then punches each range in order. A range
      the volume cannot punch (ENOTSUP, ENOTTY, EINVAL, ENOSPC, EDQUOT) keeps its data and the command succeeds; the
      worker logs it once. EIO and other errors fail the command with Internal Error, and the ranges after it are not
      punched. A punch never holds the machine. With the write cache off the command completes after an
@@ -149,7 +105,7 @@ structured content showed, not the text or the library.
    12.4 of 64 GiB on the Mac.', and '64 GB (12.4 GB on this Mac)' in the library's Disk row, as Finder's Get Info puts
    a file's size beside what it takes. `vm info --json` and `vm_info`'s structured content carry the bytes. They show
    no figure for what snapshots or clones share: that costs `ATTR_CMNEXT_PRIVATESIZE`, too slow for a call this many
-   paths make. What deleting a snapshot frees is ST-06's.
+   paths make. What deleting a snapshot frees is a separate snapshot-space measurement.
 7. **Measuring.** `IntegrationTests.HypervisorEngine.returnsTrimmedBlocksToTheMac` runs Ubuntu on the engine with a
    sparse data disk and a disk on ExFAT. Write Zeroes with DEAC frees its blocks and without DEAC keeps them, both
    reading zeros; after a 1 GiB file is deleted, `fstrim` takes at least 900 MiB out of the image while another file
@@ -158,30 +114,13 @@ structured content showed, not the text or the library.
    file with delete notifications off, which leaves more than 3.5 GiB of its clusters holding data, and turns them on.
    After `Optimize-Volume -ReTrim`, the file's clusters that NTFS still has free, from the volume's bitmap
    (`FSCTL_GET_VOLUME_BITMAP`), hold at most 64 MiB. With them on, the 1 GiB file's free clusters hold at most 64 MiB
-   after its delete and again after another retrim, the roadmap's measure for WE-06. Windows takes freed clusters again
+   after its delete and again after another retrim. Windows takes freed clusters again
    as it writes, so only those it left free bound what TRIM did. `du` of `disk.img` before that delete and after the
    retrim, and what `vm info` shows, go in the step's notes and are not checked: after a punch what the image takes
    follows where the guest writes next, and APFS fills the gaps under 16 MiB between those writes, so the image can
    grow back faster than Windows writes, also once it stopped growing for 10 s. A file it kept reads back with its
    SHA-256 past Windows' cache; `fsutil` shows 'Trim Supported' and 'Not Thinly-Provisioned', Windows an SSD with
    provisioning type Fixed, and the System log has no storage or NTFS event.
-
-Not taken:
-
-- Matching the file system's name to decide, which says nothing about the call.
-- A punch of length 0 at open as the probe: it gives the same answer on the volumes measured, but fcntl(2) does not
-  say what a length of 0 does, and getattrlist(2) documents the capability.
-- NSFEAT bit 4 with NPDG and NPDA: the write hints Windows and Linux read would change with it, NTFS clusters and ext4
-  blocks are 4 KiB and aligned, and Ubuntu 26.04 ignores NPDG. In the last 64 KiB of the worker's log of a run of
-  the `trim` step on a clone of the Windows base and the checks by hand after it, Windows sent 456 commands of up to
-  62 ranges, 100.5 GiB in all, every range in whole 4 KiB blocks: rounding dropped nothing, where more than 1% would
-  have called for the hint.
-- Thin provisioning (NSFEAT bit 0, NUSE below NCAP): no PC drive is one, and Windows would add slab consolidation.
-- VS 2.0 for DMRL, DMRSL and DMSL, which brings other mandatory changes for nothing the guests need.
-- Writing zeros through the I/O thread's buffer of 128 KiB, which would take 256 writes for Write Zeroes' 32 MiB.
-- Splitting a range into smaller punches. On a calm host a retrim held Windows' writes at most 216 ms. Under load a
-  punch's time follows the host's own I/O: on a bench at load 17 to 22, with 60 ranges of 1 MiB or 64 KiB per
-  command, a write to the image waited for the punch in progress, and a 4 KiB read alone took up to 3.5 s.
 
 ## Consequences
 
@@ -197,7 +136,7 @@ Not taken:
   nothing.
 - On a machine with snapshots or clones, including the session snapshots
   [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10 takes on a machine an agent drove, trimming
-  lowers what `vm info` shows before the Mac gets the space; ST-06 shows what deleting each snapshot frees.
+  lowers what `vm info` shows before the Mac gets the space; snapshot-space reporting shows what deleting each snapshot frees.
 - Disks on ExFAT or FAT get no TRIM and stay fully allocated. A volume that sets the capability yet refuses a punch
   keeps TRIM offered and frees nothing; the worker logs it once.
 - A machine restored onto a volume that cannot punch keeps Dataset Management as its guest saw it, and the ranges
@@ -209,3 +148,35 @@ Not taken:
   that framework's, and not measured here.
 - A host crash before the guest's next Flush can lose a hole, so those blocks read their old data, as the volatile
   write cache allows.
+
+## Alternatives
+- Matching the file system's name to decide, which says nothing about the call.
+- A punch of length 0 at open as the probe: it gives the same answer on the volumes measured, but fcntl(2) does not
+  say what a length of 0 does, and getattrlist(2) documents the capability.
+- NSFEAT bit 4 with NPDG and NPDA: the write hints Windows and Linux read would change with it, NTFS clusters and ext4
+  blocks are 4 KiB and aligned, and Ubuntu 26.04 ignores NPDG. In the last 64 KiB of the worker's log of a run of
+  the `trim` step on a clone of the Windows base and the checks by hand after it, Windows sent 456 commands of up to
+  62 ranges, 100.5 GiB in all, every range in whole 4 KiB blocks: rounding dropped nothing, where more than 1% would
+  have called for the hint.
+- Thin provisioning (NSFEAT bit 0, NUSE below NCAP): no PC drive is one, and Windows would add slab consolidation.
+- VS 2.0 for DMRL, DMRSL and DMSL, which brings other mandatory changes for nothing the guests need.
+- Writing zeros through the I/O thread's buffer of 128 KiB, which would take 256 writes for Write Zeroes' 32 MiB.
+- Splitting a range into smaller punches. On a calm host a retrim held Windows' writes at most 216 ms. Under load a
+  punch's time follows the host's own I/O: on a bench at load 17 to 22, with 60 ranges of 1 MiB or 64 KiB per
+  command, a write to the image waited for the punch in progress, and a 4 KiB read alone took up to 3.5 s.
+
+## Amendments
+
+- Amends the closing paragraph of [ADR-0046](0046-hypervisor-disk-io.md)'s decision, which had left Dataset
+  Management unchanged. Does what the last consequence of
+  [ADR-0052](0052-nvme-resets-without-host-waits.md) asks: a deallocation and Write Zeroes register
+  their blocks as writes do.
+- Adds the `trim` step after `disk` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 51
+  steps in all. Shows the `DiskUsage` that [ADR-0053](0053-disk-image-cloning-and-compaction.md) brought
+  to `MachineInfo`.
+- Adds to the NVMe state that [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves.
+- Point 6 is amended by
+  [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md):
+  `vm list`, the bundle and each snapshot get sizes.
+
+Tests: `NVMeTests`, `identifiesDeallocationAndWriteZeroes`, `offersNoDeallocationOnAVolumeWithoutHoles`, `deallocatesWholeBlocksOfTheVolume`, `mergesRangesBeforeRounding`, `deallocatesTheTailOfTheNamespace`, `readsUpTo256RangesAcrossPages`, `refusesRangesOutsideTheNamespace`, `ignoresDatasetManagementWithoutDeallocate`, `refusesARangeListOutsideMemory`, `refusesOtherNamespaces`, `leavesRangesTheVolumeCannotPunch`, `reportsAFailedDeallocation`, `synchronizesDeallocationWithTheCacheOff`, `zeroesThroughAHoleWithDeallocate`, `zeroesByWritingWithoutDeallocate`, `zeroesByWritingWhenThePunchFails`, `zeroesPastTheTransferLimit`, `refusesWriteZeroesOutsideTheNamespaceOrOnAReadOnlyDisk`, `holdsWriteZeroesWhileTheVolumeIsFull`, `synchronizesWriteZeroesWithFUA`, `synchronizesAnAlignedWriteZeroesWithFUA`, `quiesceWaitsForADeallocation`, `ordersALaterWriteAfterAnAbandonedDeallocation`, `dropsADeallocationAfterAReset`, `joinsRangesInsideOthersAndSkipsEmptyOnes`, `dropsTheRestOfWriteZeroesAfterAReset`, `keepsDeallocationOfferedAcrossARestore`, `offersNoDeallocationAfterARestoreOfAControllerThatDidNot`, `BlockStorageTests`, `RunningWritesTests`, `BlockIOThreadsTests`, `punchesWholeBlocksOnAPFS`, `offersNoHolesForReadOnlyDisks`, `leavesRangesOnlyForErrorsOfTheVolume`, `FileMachineStoreTests.reportsWhatTheDiskTakes`, `VirtualMachineSupervisorTests.showsWhatALibraryDiskTakes`, `VirtualMachineToolboxDiskTests.describesWhatTheDiskTakes`, `WindowsSuitePlanTests`, `IntegrationTests.HypervisorEngine`, `returnsTrimmedBlocksToTheMac`, `pausesWhileTheHostDiskIsFull`, `IntegrationTests.CloudImages.createsBootsAndDeletesAMachine`.

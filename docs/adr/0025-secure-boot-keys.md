@@ -1,24 +1,22 @@
-# ADR-0025: A machine's Secure Boot trusts its own platform key and Microsoft's certificates of 2011 and 2023
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 2, the platform key of point 4 and the consequence on dbx are superseded by
-  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the platform key is Microsoft's Windows OEM Devices PK, so
-  OSMates makes none, db adds the Option ROM CA 2023, and dbx holds the arm64 revocations of Microsoft's firmware
-  defaults. Point 3 is amended by ADR-0051 with those two certificates, in its table.
-- Date: 2026-10-08
-- Evidence: `FirmwareVariableStoreTests`, `PlatformKeyTests` (removed with ADR-0051), `FileMachineStoreTests`,
-  `IntegrationTests.Windows` (opt-in); Debian 13 booting through shim with the store OSMates writes
+# ADR-0025: A machine's Secure Boot trusts its own platform key and Microsoft's certificates of 2011 and 2023
 
 ## Context
 
-Secure Boot keeps four variables: the platform key (PK), whose owner may change the key exchange keys (KEK), whose
-owners may change the databases of what may run (db) and what may not (dbx). Debian's variable store for EDK2
+Secure Boot keeps four variables: the platform key (PK), the key exchange keys (KEK), and the databases of what
+may run (db) and what may not (dbx). The party controlling PK may change KEK; the parties controlling KEK may
+change db and dbx. Debian's variable store for EDK2
 ([ADR-0022](0022-hypervisor-tpm.md)) has Debian's own key as PK and in KEK, and of Microsoft's certificates only
 those of 2011: the KEK CA, the Windows Production PCA and the UEFI CA for other vendors' loaders. Microsoft's
 certificates of 2011 expire in 2026, and what it signs from then on chains to those of 2023. A store with the old
 ones alone does not boot media signed under the new ones only.
 
 EDK2 keeps its variables in a firmware volume in flash, in the format of its `VariableFormat.h` and
-`AuthenticatedVariableFormat.h`. It checks a signature when a variable is set at run time; what the store holds
+`AuthenticatedVariableFormat.h`. It checks a signature when a variable is set at run time; what the store keeps
 when the machine starts is what the platform's maker put there.
 
 ## Decision
@@ -61,3 +59,14 @@ when the machine starts is what the platform's maker put there.
   lets Windows revoke a boot loader.
 - OSMates carries Microsoft's certificates, and must add the ones that follow them.
 - dbx starts empty: a boot loader Microsoft has revoked runs until the guest applies the revocation.
+
+## Amendments
+
+- Point 2, the platform key of point 4 and the consequence on dbx are superseded by
+  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the platform key is Microsoft's Windows OEM Devices
+  PK, so OSMates makes none, db adds the Option ROM CA 2023, and dbx keeps the arm64 revocations of
+  Microsoft's firmware defaults.
+- Point 3 is amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md) with those two certificates, in
+  its table.
+
+Tests: `FirmwareVariableStoreTests`, `FileMachineStoreTests`, `IntegrationTests.Windows`.

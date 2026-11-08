@@ -11,7 +11,7 @@ headers' version numbers are the next release's, not one that exists.
   `Cargo.lock` has no `cc` or `cmake` crate, which `ComponentManifestTests` checks, and it imports Windows through
   `windows-link`'s `raw-dylib`, so no library built from an IDL, such as `libuuid.a`, is linked. Its version resource
   takes constants from `winver.h`, which with the headers it includes is in the public domain
-  ([ADR-0089](../../docs/adr/0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md)).
+  ([ADR-0089](../../docs/adr/0089-windows-agent-versioning-and-signing.md)).
 
 At every llvm-mingw update, set `version` and the source URL to the mingw-w64 commit its `build-mingw-w64.sh` names,
 take the file from that commit, look at the link again (ADR-0087) and set `checkedWith` to the new version.

@@ -1,96 +1,9 @@
+---
+status: accepted
+date: 2026-10-13
+---
+
 # ADR-0051: A Windows machine trusts and revokes what a current PC does, and keeps its TPM's state whole
-
-- Status: accepted. Supersedes point 2 of [ADR-0025](0025-secure-boot-keys.md) on the platform key, dbx and the
-  Option ROM CA, the platform key of its point 4 and its consequence on dbx, and amends its point 3 with the two
-  certificates below. Amends point 3 of [ADR-0024](0024-windows-machines.md) with the first logon's Secure Boot
-  servicing, point 2 of [ADR-0022](0022-hypervisor-tpm.md) and its consequence on the physical presence interface,
-  points 1 and 3 of [ADR-0029](0029-hypervisor-snapshots.md) on the TPM, the consequence of
-  [ADR-0046](0046-hypervisor-disk-io.md) on the TPM's state, which joins its holds, point 13 of
-  [ADR-0048](0048-the-machine-window.md), whose host reasons it joins above the person's pause, and its point 16 on
-  when a stopped window goes. Supersedes the key of point 4 of ADR-0024 and amends its point 3: the answer disc boots
-  Setup without one. Roadmap WE-11, WE-12, WE-13, and the physical presence part of FX-05. Part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores point 8's physical presence interface with a
-  snapshot's memory.
-  Point 3 is amended by [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a Setup the
-  firmware cannot start is a wrong installation file, which the creation discards to wait for another.
-  - Its store is amended by [ADR-0117](0117-a-windows-machine-from-another-app-keeps-its-system-uuid.md): an imported
-    machine's variables hold Boot0000 Windows Boot Manager first in BootOrder.
-- Date: 2026-10-13
-- Evidence: `FirmwareVariableStoreTests` (`startsWindowsSetupOnce`), `WindowsAnswerFileTests`
-  (`readsWhetherTheFirmwareStartedSetup`), `FileMachineStoreTests` (`revertsTheTPMStateWhole`,
-  `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `refusesMediaWithoutTheLoaderThatAsksForNoKey`),
-  `MachineLibraryTests`, `VirtualMachineSupervisorTests` (`installsWindowsWithoutAKeyBeforeTheMachineJoinsTheLibrary`,
-  `failsAWindowsCreationWhoseFirmwareCannotLoadSetup`, `failsAWindowsCreationWhoseSetupLoaderReturns`,
-  `keepsAWindowsCreationWhoseFirmwareNeverStartsSetup`),
-  `TPMStateFileTests`, `TPMTests` (`refusesADamagedState`, `refusesADamagedStateAtAReset`,
-  `refusesAStateLibtpmsCannotLoad`, `refusesAStateItCannotRead`, `failsToStartWhenItCannotSaveANewState`,
-  `removesAnUnfinishedSave`, `holdsWhileTheStateCannotBeSaved`, `stopsWaitingWhenStopped`), `TPMInterfaceTests`,
-  `PhysicalPresenceTests`, `ACPITablesTests` (the PPI's AML is the bytes ACPICA's `iasl` 20260930 compiles with `-on`
-  from QEMU's ASL with this machine's addresses), `MachineHoldsTests` (`holdsAFailedTPMSaveForRoomOrForItsOwnReason`),
-  `VirtualMachineStateTests`, `LibraryModelTests`, `MachineWindowModelTests` (`isReplacedByAStartElsewhereThatFails`,
-  `isReplacedWhenTheMachineIsDeleted`, `staysAfterItsOwnStartFails`); the opt-in
-  `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM` (Debian reads PPI version 1.3, a read-only state
-  folder holds the machine at Linux's TPM2_Shutdown until the stop turns it off with the cause and the file unchanged,
-  and a state file changed by one byte stops the next start) and `IntegrationTests.Windows` (the installation's first
-  boot `Boot0080` "Windows Setup" and the ISO's SHA-256 unchanged, the store, Secure Boot, the servicing's `Updated`,
-  `AvailableUpdates` down to 0x4000 and event 1808, the TPM ready without event 15, Device security's "Secure boot is
-  on" and its screenshot as an attachment; `checksBitLocker`: BitLocker on with the TPM's
-  protector on PCR 7 and 11 bound to Secure Boot and TCG logs in `C:\Windows\Logs\MeasuredBoot`, and the drive
-  unlocking by itself at a restart, after a snapshot's revert and after the bundle moved out of the library), compiled
-  here and run in the integration stage. On 2026-10-13 with this build:
-  - A clone of windev (Windows 11 Pro 24H2, 26100.9457): with main's engine tpm.sys logged event 15 six to eight
-    times at each of the two boots counted, `Get-Tpm` failed with 0x80284001 and `tpmtool` showed no PPI version.
-    This build refused its state, "it does not begin with OSMates' header", until a script wrapped it once; it then
-    booted with no event 15, `Get-Tpm` ready with `PpiVersion` 1.3, and the same endorsement key hash as before. A
-    snapshot of it running and the revert booted it again.
-  - The clone's store set to a PC of 2011 with this PK: KEK CA 2011 alone, and in db PCA 2011, UEFI CA 2011 and
-    Windows UEFI CA 2023, which its boot manager, already moved to 2023 by Windows, needs. With `AvailableUpdates`
-    0x5944 its task logged 1044, 1045, 1043 ("Secure Boot KEK update applied successfully") and 1808 within 18
-    seconds; the store then had KEK 2K CA 2023 and the five db certificates, all owned by Microsoft's GUID.
-  - BitLocker on the clone with the TPM: PCR profile 7 and 11, `tpmtool` reporting PCR7 binding `Bound`, a TCG log of
-    each boot in `C:\Windows\Logs\MeasuredBoot` that Windows' health check found matching the PCRs. The drive unlocked
-    by itself after a restart, after Windows' KEK and db update (BitLocker event 793, resealed), after a snapshot's
-    revert, and after the bundle moved out of the library and started from a spec there. A store rewritten on the host
-    with the same certificates in OSMates' order asked for the recovery key, "Secure Boot policy has unexpectedly
-    changed"; with `Suspend-BitLocker -RebootCount 1` first it booted, and unlocked by itself at the next restart.
-  - Debian 13 through shim with the new store: Secure Boot on, `ppi/version` 1.3, the transition action a reboot, a
-    TCG log of 42,512 bytes. One byte changed in its state file stopped the next start, "its state does not have the
-    SHA-256 its header names". With the state's folder read-only, Linux's TPM2_Shutdown at the power off held the
-    machine, "the TPM cannot save its state to …: Permission denied", the stop turned it off, and the file kept the
-    last state saved.
-  - The 26300 ISO of September 2026 on a machine whose `Boot0080` named each of its loaders by path, without input
-    (point 3).
-
-  On 2026-10-14:
-  - `IntegrationTests.Windows` from the 26300 ISO passed every check but the servicing's, which read event 1808
-    before Windows logged it. A new machine's store already has every certificate, so `UEFICA2023Status` reads
-    `Updated` before the task has run. A clone of windev with this store, its System log cleared and
-    `AvailableUpdates` 0x5944, read 0x5944, `Updated` and no 1808 once its agent answered after a restart, and 0x4000
-    and 1808 four seconds later, nine seconds after the boot. The check now waits for both, and with it the suite
-    passed whole in 2800 seconds, Setup still started with Return then: the store, Secure Boot, the servicing, the TPM
-    without event 15, `checksBitLocker`, and Device security's "Secure boot is on" with its green check in
-    `it-win-4967b4-device-security.png`.
-  - `Boot0080` naming `\bootmgfw.efi`, Windows Boot Manager at the UDF volume's root, returned `Invalid Parameter`
-    (point 3).
-  - Two starts of a windev clone whose TPM state had no header each left a worker with its window, and deleting the
-    clone closed neither. With this build the second start closed the first window, and the deletion the second
-    (point 10).
-  - Setup without a key (point 3). A machine from a spec, with no input sent: its answer disc, 643 MiB of the 26300
-    ISO's boot files and `efisys_noprompt.bin` in the first drive and the ISO in the second, and the store this build
-    writes. The console had `BdsDxe: starting Boot0080 "Windows Setup" from PciRoot(0x0)/Pci(0x1,0x0)/USB(0x3,0x0)`
-    as its first boot, Setup showed "Installing Windows 11" at 5% 20 seconds after the start and 57% after 8
-    minutes, with 12 GB written to the machine's disk from the ISO's `install.wim`. Then `vm create` with this build:
-    the answer disc of 647 MiB, the same console, Setup at 11% within a minute, the ISO's volume detached; the
-    creation was deleted there. The ISO's SHA-256 was the same before and after. A store whose `Boot0080` names an
-    empty port gave `BdsDxe: failed to load Boot0080 "Windows Setup" from PciRoot(0x0)/Pci(0x1,0x0)/USB(0x3,0x0): Not
-    Found`, the line the supervisor fails the creation on.
-  - `IntegrationTests.Windows` from the 26300 ISO with the final build: the installation's first boot was
-    `Boot0080` "Windows Setup" 10 seconds after the start with no key sent, the answer disc 678,596,608 bytes, the
-    ISO's volume detached and its SHA-256 unchanged; the second and third boots started Windows Boot Manager. The
-    suite stopped later in FX-18's `stopsWithTheDisplayOff`, because the guest held Left Windows down while the
-    machine's window was on the owner's screen. On the machine it kept: the store of point 1, `Updated`, 0x4000 and
-    1808, the TPM ready with PPI 1.3 and no event 15, and BitLocker on PCR 7 and 11 unlocking by itself after a
-    restart, a snapshot's revert and the bundle's move.
 
 ## Context
 
@@ -249,9 +162,9 @@ Secure Boot trusts, PK, KEK, db and dbx byte for byte, and not the firmware's co
 - OSMates never changes the firmware of a machine that exists: each bundle keeps the `firmware.fd` it was made with,
   a clone copies it, and a newer EDK2 in the cache reaches only new machines. A way to update an existing machine's
   firmware would have to suspend BitLocker through the agent first, as a change of keys does.
-- Installing Windows depends on no key and no timing (WE-13). The answer disc takes about 650 MiB more until the
-  machine joins the library, and staging copies them from the ISO, a few seconds. FX-10, Setup stopping at the third
-  boot's "Start boot option", has another cause: no key was sent then, and `BootNext` changes the first boot only.
+- Installing Windows depends on no key and no timing. The answer disc takes about 650 MiB more until the
+  machine joins the library, and staging copies them from the ISO, a few seconds. Setup stopping at the third
+  boot's "Start boot option" has another cause: no key was sent then, and `BootNext` changes the first boot only.
 - The answer disc's boot option names the engine's first optical drive, so a device added to the engine's USB ports
   before the discs moves it, and the option with it.
 - A TPM state that changed outside OSMates stops the machine with a clear error, where it started a TPM in failure
@@ -260,4 +173,27 @@ Secure Boot trusts, PK, KEK, db and dbx byte for byte, and not the firmware's co
 - Windows logs no event 15 of tpm.sys and `Get-Tpm` answers. It still logs events 1040 and 1041 at every boot, since
   the TPM has no endorsement key certificate. Clearing the TPM through PPI stays unavailable, as on QEMU's virt
   machine.
-- The TPM still has no interrupt (FX-05).
+- The TPM still has no interrupt.
+
+## Amendments
+
+- Supersedes point 2 of [ADR-0025](0025-secure-boot-keys.md) on the platform key, dbx and the Option ROM CA,
+  the platform key of its point 4 and its consequence on dbx, and amends its point 3 with the two certificates
+  in the decision.
+- Amends point 3 of [ADR-0024](0024-windows-machines.md) with the first logon's Secure Boot servicing, point 2
+  of [ADR-0022](0022-hypervisor-tpm.md) and its consequence on the physical presence interface, points 1 and 3
+  of [ADR-0029](0029-hypervisor-snapshots.md) on the TPM, the consequence of
+  [ADR-0046](0046-hypervisor-disk-io.md) on the TPM's state, which joins its holds, point 13 of
+  [ADR-0048](0048-the-machine-window.md), whose host reasons it joins above the person's pause, and its point
+  16 on when a stopped window goes.
+- [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): Supersedes the key of point 4 of ADR-0024 and amends
+  its point 3: the answer disc boots Setup without one.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores point 8's physical presence interface
+  with a snapshot's memory.
+- Point 3 is amended by [ADR-0104](0104-shared-errors-and-recovery-actions.md): a
+  Setup the firmware cannot start is a wrong installation file, which the creation discards to wait for
+  another.
+- Its store is amended by [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md): an
+  imported machine's variables hold Boot0000 Windows Boot Manager first in BootOrder.
+
+Tests: `FirmwareVariableStoreTests`, `startsWindowsSetupOnce`, `WindowsAnswerFileTests`, `readsWhetherTheFirmwareStartedSetup`, `FileMachineStoreTests`, `revertsTheTPMStateWhole`, `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `refusesMediaWithoutTheLoaderThatAsksForNoKey`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `installsWindowsWithoutAKeyBeforeTheMachineJoinsTheLibrary`, `failsAWindowsCreationWhoseFirmwareCannotLoadSetup`, `failsAWindowsCreationWhoseSetupLoaderReturns`, `keepsAWindowsCreationWhoseFirmwareNeverStartsSetup`, `TPMStateFileTests`, `TPMTests`, `refusesADamagedState`, `refusesADamagedStateAtAReset`, `refusesAStateLibtpmsCannotLoad`, `refusesAStateItCannotRead`, `failsToStartWhenItCannotSaveANewState`, `removesAnUnfinishedSave`, `holdsWhileTheStateCannotBeSaved`, `stopsWaitingWhenStopped`, `TPMInterfaceTests`, `PhysicalPresenceTests`, `ACPITablesTests`, `MachineHoldsTests`, `holdsAFailedTPMSaveForRoomOrForItsOwnReason`, `VirtualMachineStateTests`, `LibraryModelTests`, `MachineWindowModelTests`, `isReplacedByAStartElsewhereThatFails`, `isReplacedWhenTheMachineIsDeleted`, `staysAfterItsOwnStartFails`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `IntegrationTests.Windows`, `checksBitLocker`, `stopsWithTheDisplayOff`.

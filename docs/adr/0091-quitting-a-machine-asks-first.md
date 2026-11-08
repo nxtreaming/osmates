@@ -1,40 +1,9 @@
-# ADR-0091: Quitting a machine asks first, and a setting can suspend or shut it down without asking
+---
+status: accepted
+date: 2026-10-27
+---
 
-- Status: accepted. Roadmap UI-11. Point 4 is amended by
-  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a daemon's `end` to a worker of
-  another build during an update is not a quit and asks nothing.
-  - Amends point 3 of [ADR-0048](0048-the-machine-window.md) and its consequence on ⌘Q: the worker's Quit has ⌘Q,
-    which reaches it while the keyboard is released; and its point 15: a Quit no longer shuts down as `vm stop` does.
-  - Amends point 15 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a person's quit asks or follows the setting,
-    and a suspend the person chose that fails keeps the machine; macOS's quit at a logout, restart or shutdown keeps
-    suspend-else-shut-down unless the setting is Shut Down. The runner's refusal to suspend is a typed value.
-  - Amends point 5 of [ADR-0060](0060-stops-wait-for-windows-servicing.md): a person's quit is answered at once and the
-    worker quits once its machine ended; macOS's quit that meets a wait for Windows is still refused.
-  - Adds to point 3 of [ADR-0047](0047-library-window-and-machine-creator.md): Settings > General has the choice.
-    Its point 1 stays: the library's Quit stops nothing and asks nothing.
-  - Amends the first consequence of [ADR-0049](0049-shut-down-through-the-guest-agent.md): a person's Quit asks first
-    or follows the setting, and macOS's quit suspends a machine that can, or shuts it down under Shut Down.
-  - Takes point 13 of [ADR-0079](0079-snapshots-and-machine-settings.md) into the refusal: a Linux machine whose saved
-    memory would not load, or whose agent has not said yet, cannot suspend, and its question offers only Shut Down.
-  - Points 8 and 10 are amended by
-    [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-    (2026-11-07, roadmap UI-17 part 15): "Do not ask again" stores the choice only once the quit it chose ended the
-    machine; a suspend or a shutdown that fails leaves the machine running and the setting as it was, so the next quit
-    asks again. Point 3's pane is Settings > General > Machines, unchanged by part 12. Evidence:
-    `MachineWindowModelTests` (`aQuitKeepsItsChoiceOnlyOnceTheMachineEnded`, `theWorkerWaitsForTheQuitToKeepItsChoice`),
-    `EngineQuitUITests.testOnlyASuspendThatEndsKeepsTheChoice`.
-- Date: 2026-10-27
-- Evidence: `QuitPolicyTests`, `QuitPreferenceTests`, `QuitEventTests`, `VirtualMachineRunnerSuspendTests`
-  (`aChosenSuspendThatFailsRunsOn`, `aChosenSuspendWhileUnableThrowsTheRefusal`, `aChosenSuspendJoinsOneUnderWay`,
-  `aChosenShutDownEndsTheWorker`, `refusalsAreTyped`, `quitShutsDownAGuestWithoutItsUSBDriver`),
-  `VirtualMachineRunnerTests` (`aQuitsShutDownEndsAMacOSInstallation`,
-  `aQuitsShutDownBeforeTheMachineIsMadeKeepsItFromStarting`), `MachineWindowModelTests` (`quitPlanReadsTheRunner`,
-  `aQuitThatShutsDownAsksTheGuestNothing`); the UI tests `EngineQuitUITests`, `TestGuestQuitUITests`,
-  `TestGuestMemoryQuitUITests`, `HeadlessQuitUITests` and `QuitSettingsUITests`;
-  `IntegrationTests.Suspend.suspendsAndResumesADebianMachine` with each choice,
-  `IntegrationTests.Suspend.suspendsAMachineFromASpecFile` with a chosen suspend that fails, and the Windows suite's
-  `suspend` step on a clone of `winbase-dd8add0` under Suspend; a logout of the Mac with windev running, which suspended
-  it without a question in <measured> seconds, the Mac's log naming macOS's quit.
+# ADR-0091: Quitting a machine asks first, and a setting can suspend or shut it down without asking
 
 ## Context
 
@@ -43,7 +12,7 @@
   ([ADR-0047](0047-library-window-and-machine-creator.md)). The library's Linux machines have no display
   ([ADR-0056](0056-ssh.md)), so their workers have a Dock tile and menus but no window.
 - The worker's Quit had no shortcut, so that ⌘Q could not stop a machine by accident
-  ([ADR-0048](0048-the-machine-window.md) point 3). Part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) made
+  ([ADR-0048](0048-the-machine-window.md) point 3). [ADR-0064](0064-hypervisor-memory-and-suspend.md) made
   every quit, from the menu, the Dock or macOS, suspend a machine that can and shut down any other, without a
   question. That shutdown is [ADR-0049](0049-shut-down-through-the-guest-agent.md)'s: through the agent, which on
   Windows closes apps without asking to save, and cut after 30 seconds. A machine the host holds for a full volume or
@@ -82,7 +51,7 @@
 2. **⌘Q and the keyboard.** While the window holds the keyboard ⌘Q is the guest's, in full screen too, and while an
    agent drives it takes control ([ADR-0085](0085-the-agents-pointer-and-taking-control.md)). Released, or with the
    display area focused, it reaches the menu. An unattended window drops it as it drops every key
-   ([ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md)).
+   ([ADR-0074](0074-input-lifetime-and-background-windows.md)).
 3. **The setting.** Settings > General > Machines: "When you quit a machine", a pop-up with Ask, the default, Suspend
    and Shut Down, and a note on what each Quit does and that logging out never asks. It is `QuitChoice` (`ask`,
    `suspend`, `shutDown`) in the app's defaults. A worker reads it at each quit through `UserDefaults(suiteName:)`
@@ -106,7 +75,7 @@
    only for a plan that uses it: a quit that joins a suspend or a stop, and Shut Down on a machine whose stop would not
    cut power, ask the agent nothing, and the report is read again once the refusal came.
 6. **macOS's quit** never asks, and its plan reads no refusal, so its reply is known at once. With Shut Down the
-   machine shuts down; otherwise it suspends, and shuts down when it cannot or the save fails, as part 3 of ADR-0064
+   machine shuts down; otherwise it suspends, and shuts down when it cannot or the save fails, as ADR-0064
    does; a stop under way is joined. A stop that waits for Windows refuses the quit, which cancels that logout, and
    the worker quits once the guest powered off (ADR-0060).
 7. **Replies.** A person's quit is answered `.terminateCancel` at once; the question and the chosen action follow, and
@@ -150,7 +119,7 @@
 16. **Layers.** `QuitChoice`, `QuitPolicy` and `QuitPreference` in `OSMatesPresentation`; `SuspendRefusal`, with
     ADR-0079's `SavedMemoryRefusal` as `memoryRefused`, `QuitWay` (`suspend`, `shutDown`, `suspendElseShutDown`) and
     `VirtualMachineRunner.quit(_:)` in `OSMatesApplication`; `QuitEvent` in `OSMatesPlatform`; the alert and its
-    text in the worker; the picker in the app. The strings are in the two String Catalogs, in English until UI-15; the
+    text in the worker; the picker in the app. The strings are in the two String Catalogs, in English until localization; the
     checkbox's title is AppKit's.
 17. **Accessibility.** The alert is AppKit's: VoiceOver reads its title, text, buttons and checkbox, and Return,
     Escape and Tab work with Full Keyboard Access. The picker has its label and the identifier `settings.quitChoice`.
@@ -171,7 +140,7 @@
 - The worker of a quit that ended is gone, so `vm logs --source worker` no longer reaches its lines; the Mac's log has
   them, under subsystem `com.osmates.OSMates`, category `worker`.
 
-## Not taken
+## Alternatives
 
 - A question in the library's Quit: it stops nothing.
 - A question at a logout or restart: it holds them, overnight updates included, and macOS gives up after 45 seconds.
@@ -184,3 +153,26 @@
 - Keeping the choice in osmatesd: only the app and its workers read it.
 - An app group: an entitlement for what the documented read of another app's settings gives two apps without a
   sandbox.
+
+## Amendments
+
+- Point 4 is amended by [ADR-0093](0093-daemon-updates-restore-running-machines.md): a daemon's `end` to a worker of another build during an update is
+  not a quit and asks nothing.
+- Amends point 3 of [ADR-0048](0048-the-machine-window.md) and its consequence on ⌘Q: the worker's Quit has ⌘Q, which reaches it while
+  the keyboard is released; and its point 15: a Quit no longer shuts down as `vm stop` does.
+- Amends point 15 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a person's quit asks or follows the setting, and a suspend the person chose
+  that fails keeps the machine; macOS's quit at a logout, restart or shutdown keeps suspend-else-shut-down
+  unless the setting is Shut Down. The runner's refusal to suspend is a typed value.
+- Amends point 5 of [ADR-0060](0060-stops-wait-for-windows-servicing.md): a person's quit is answered at once and the worker quits once its machine
+  ended; macOS's quit that meets a wait for Windows is still refused.
+- Adds to point 3 of [ADR-0047](0047-library-window-and-machine-creator.md): Settings > General has the choice. Its point 1 stays: the library's Quit
+  stops nothing and asks nothing.
+- Amends the first consequence of [ADR-0049](0049-shut-down-through-the-guest-agent.md): a person's Quit asks first or follows the setting, and macOS's
+  quit suspends a machine that can, or shuts it down under Shut Down.
+- Takes point 13 of [ADR-0079](0079-snapshots-and-machine-settings.md) into the refusal: a Linux machine whose saved memory would not load, or whose
+  agent has not said yet, cannot suspend, and its question offers only Shut Down.
+- Points 8 and 10 are amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): "Do not ask again" stores the choice only once the
+  quit it chose ended the machine; a suspend or a shutdown that fails leaves the machine running and the
+  setting as it was, so the next quit asks again. Point 3's pane is Settings > General > Machines.
+
+Tests: `QuitPolicyTests`, `QuitPreferenceTests`, `QuitEventTests`, `VirtualMachineRunnerSuspendTests`, `aChosenSuspendThatFailsRunsOn`, `aChosenSuspendWhileUnableThrowsTheRefusal`, `aChosenSuspendJoinsOneUnderWay`, `aChosenShutDownEndsTheWorker`, `refusalsAreTyped`, `quitShutsDownAGuestWithoutItsUSBDriver`, `VirtualMachineRunnerTests`, `aQuitsShutDownEndsAMacOSInstallation`, `aQuitsShutDownBeforeTheMachineIsMadeKeepsItFromStarting`, `MachineWindowModelTests`, `quitPlanReadsTheRunner`, `aQuitThatShutsDownAsksTheGuestNothing`, `EngineQuitUITests`, `TestGuestQuitUITests`, `TestGuestMemoryQuitUITests`, `HeadlessQuitUITests`, `QuitSettingsUITests`, `IntegrationTests.Suspend.suspendsAndResumesADebianMachine`, `IntegrationTests.Suspend.suspendsAMachineFromASpecFile`, `aQuitKeepsItsChoiceOnlyOnceTheMachineEnded`, `theWorkerWaitsForTheQuitToKeepItsChoice`, `EngineQuitUITests.testOnlyASuspendThatEndsKeepsTheChoice`, `suspend`.

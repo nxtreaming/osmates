@@ -1,23 +1,9 @@
-# ADR-0009: A VM's identity in the Dock is its icon and its window, not a generated app
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted. Amended by [ADR-0061](0061-app-icon.md): the per-VM icon is the app icon with a name tag.
-  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17): the tile is drawn from system parts, the app icon with the
-  machine's initials as SF Symbol letter tiles in a system color the machine's ID picks, still set through
-  `NSApp.applicationIconImage` and redrawn when the appearance changes; the capsule, stroke and calibrated hue go.
-  Amended on 2026-11-08 (roadmap UI-17, the owner's decision): a running machine's tile is its screen with the app's
-  icon over its corner, as the Dock shows a minimized window, and otherwise the app's icon, through
-  `NSDockTile.contentView`; the initials, their colors and the clipboard copy's percentage on the tile go. One
-  behavior, no setting.
-- Date: 2026-10-06
-- Evidence: [spike S2](../spikes/2026-10-06-s2-multi-instance-worker.md); `DockTileModelTests`, `DockTileViewTests`,
-  `VirtualMachineRunnerTests.theCountedFrameIsTheMachinesWhileItRuns`,
-  `theDockTileTakesNoScreenWhileASnapshotHoldsTheGuest` and `theDockTileTakesNoScreenWhilePaused`,
-  `DisplayStreamTests.theCountedFrameIsTheStreamsWhileItRuns` and `aCancelledThumbnailLeavesTheNextReadToTry`, the
-  tiles `MachineWindowScreenshots.dockTilesOfThreeMachines` draws in light and dark; probes on 2026-11-08 of Debian
-  with Xfce and macOS on Virtualization.framework and Windows on the engine, each started without its window: no
-  window on screen, no Screen Recording request, no look while paused, the app's icon after the stop, and the tile's
-  share of the worker's CPU below 1% of one core on a still screen; timed against `vm wait`, the tile's change came at
-  most 660 ms after the screen's on Debian and 1,063 ms on Windows
+# ADR-0009: A VM's identity in the Dock is its icon and its window, not a generated app
 
 ## Context
 
@@ -41,10 +27,10 @@ shows its picture with its app's icon over the corner, which says both what it i
   icon, as they do for any app. Without a content view the system draws the app's icon itself, in every icon style.
 - The screen is the thumbnail of [ADR-0047](0047-library-window-and-machine-creator.md) point 7, taken in the worker's
   own process at 256 pixels, the Dock's largest tile on a Retina screen: no window beyond the machine's own and no
-  permission. `DockTileModel` looks once a second while the machine runs and nothing holds it: not while it is paused,
-  a snapshot holds it, it saves its memory or it stops. The runner answers a look with nothing from the moment it holds
-  the guest, a second before a snapshot's report says so (`VirtualMachineRunner.tileScreenshot`); a look the tile
-  cancels at a hold asks for no picture after it, and its cancelled capture does not count as macOS not drawing the
+  permission. `DockTileModel` looks once a second while the machine runs and nothing pauses it: not while it is paused,
+  a snapshot pauses it, it saves its memory or it stops. The runner answers a look with nothing from the moment it pauses
+  the guest, a second before a snapshot's report says so (`VirtualMachineRunner.tileScreenshot`); a look cancelled when the guest
+  pauses asks for no picture afterwards, and its cancelled capture does not count as macOS not drawing the
   window. A look takes the screen only when the display's counted frame moved (`RunningMachine.countedFrame`): the
   engine counts its framebuffer's changes; Virtualization.framework counts frames only while a stream or captures run
   for a request ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md)), and otherwise each look is one capture of
@@ -68,7 +54,7 @@ stream's count; macOS, 0.19% and 0.04%; Windows at 2,880 by 1,800 on the engine,
 2.3% while it installed updates and its screen changed every second, most of it the scale of the framebuffer. Nothing
 in the bundle changes after notarization, so code-signing validation and Gatekeeper behave normally.
 
-Considered and rejected:
+## Alternatives
 
 - `NSApp.applicationIconImage` for the screen: the app switcher, every alert's icon and the About window would show
   the guest's screen too.
@@ -79,3 +65,18 @@ Considered and rejected:
   screen that changes every second the engine's scale of its framebuffer costs most.
 - A badge on the tile, for the clipboard's copy or anything else: the window's toolbar shows the copy's progress
   ([ADR-0045](0045-clipboard.md) point 5).
+
+## Amendments
+
+- Amended by [ADR-0061](0061-app-icon.md): the per-VM icon is the app icon with a name tag.
+- Amended by
+  [ADR-0155](0155-library-window-and-shared-engine.md)
+  (2026-11-06): the tile is drawn from system parts, the app icon with the machine's initials as SF Symbol
+  letter tiles in a system color the machine's ID picks, still set through `NSApp.applicationIconImage` and
+  redrawn when the appearance changes; the capsule, stroke and calibrated hue go.
+- On 2026-11-08, [ADR-0009](0009-per-vm-dock-identity.md) changes the tile: a running machine's tile is its
+  screen with the app's icon over its corner, as the Dock shows a minimized window, and otherwise the app's
+  icon, through `NSDockTile.contentView`; the initials, their colors and the clipboard copy's percentage on
+  the tile go. One behavior, no setting.
+
+Tests: `DockTileModelTests`, `DockTileViewTests`, `VirtualMachineRunnerTests.theCountedFrameIsTheMachinesWhileItRuns`, `theDockTileTakesNoScreenWhileASnapshotHoldsTheGuest`, `theDockTileTakesNoScreenWhilePaused`, `DisplayStreamTests.theCountedFrameIsTheStreamsWhileItRuns`, `aCancelledThumbnailLeavesTheNextReadToTry`, `MachineWindowScreenshots.dockTilesOfThreeMachines`.

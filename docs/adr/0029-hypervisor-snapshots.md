@@ -1,20 +1,9 @@
-# ADR-0029: Snapshots on the Hypervisor.framework engine hold the disks, the variables and the TPM, not the memory
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Points 1 and 2 are amended by [ADR-0046](0046-hypervisor-disk-io.md): disk writes no longer come
-  only from the vCPUs' exits, so each disk stops taking commands and syncs its own image before the clone. Points 1 and
-  3 are amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): TPM commands run on their own queue, so a
-  snapshot waits for the one in flight, and a revert swaps the TPM's state folder whole. Point 2 is amended by
-  [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the hold clones the disks and the variable store with
-  `COPYFILE_CLONE_FORCE`, gives each copy its own data before it ends, and stops the guest's counter. Point 4 is
-  amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): new machines set `bootstatuspolicy
-  DisplayBootFailures` and leave Windows RE on, since two reverts in a row of snapshots taken after the sign-in screen
-  boot Windows under that policy; machines made before keep their settings. Points 2 and 3 are amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): a snapshot holds the real-time clock's file, and a revert puts
-  it back. Point 2's refusal of memory, and the consequence that `--memory` fails, are superseded by part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a snapshot saves the memory and every device when asked.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.Windows` (opt-in), `FileMachineStoreTests`; Windows 11 reverting to snapshots of its
-  running machine twice in a row and booting each time
+# ADR-0029: Snapshots on the Hypervisor.framework engine hold the disks, the variables and the TPM, not the memory
 
 ## Context
 
@@ -49,7 +38,25 @@ a Windows virtual machine for Azure set the boot manager's `bootstatuspolicy` to
 
 - `snapshot create` and `snapshot revert` work with Windows machines, running or not; a snapshot of a running one
   takes under a second, and a revert boots it in about 15 seconds.
-- A snapshot of a running machine holds what the guest has written to its disk, as after a power cut: files still
+- A snapshot of a running machine keeps what the guest has written to its disk, as after a power cut: files still
   in Windows' cache are not in it. `Write-VolumeCache` in the guest writes them first, as `sync` does in Linux.
 - `--memory` fails for machines on this engine.
 - Windows no longer offers its recovery environment after failed boots; it boots again.
+
+## Amendments
+
+- Points 1 and 2 are amended by [ADR-0046](0046-hypervisor-disk-io.md): disk writes no longer come only from the vCPUs' exits, so each
+  disk stops taking commands and syncs its own image before the clone.
+- Points 1 and 3 are amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): TPM commands run on their own queue, so a snapshot waits for
+  the one in flight, and a revert swaps the TPM's state folder whole.
+- Point 2 is amended by [ADR-0053](0053-disk-image-cloning-and-compaction.md): the pause clones the disks and the variable store with `COPYFILE_CLONE_FORCE`,
+  gives each copy its own data before it ends, and stops the guest's counter.
+- Point 4 is amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): new machines set `bootstatuspolicy DisplayBootFailures` and leave Windows RE on, since two
+  reverts in a row of snapshots taken after the sign-in screen boot Windows under that policy; machines made
+  before keep their settings.
+- Point 2's refusal of memory, and the consequence that `--memory` fails, are superseded by [ADR-0064](0064-hypervisor-memory-and-suspend.md):
+  a snapshot saves the memory and every device when asked.
+- Points 2 and 3 are amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a snapshot keeps the real-time clock's file, and a revert puts
+  it back.
+
+Tests: `IntegrationTests.Windows`, `FileMachineStoreTests`.

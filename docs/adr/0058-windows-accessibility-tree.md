@@ -1,145 +1,15 @@
-# ADR-0058: Agents read a Windows guest's controls through UI Automation and act on them by ref
+---
+status: accepted
+date: 2026-10-17
+---
 
-- Status: accepted. Roadmap WG-08. Amends point 8 of [ADR-0045](0045-clipboard.md) (what the resident session helper
-  serves and when it ends), points 6 and 7 of [ADR-0032](0032-agent-protocol-2.md) (two methods, `-32010`, and `-32008`
-  for a User Account Control prompt), point 1 of [ADR-0036](0036-mcp-surface.md) (two tools in the screen group, 32 in
-  all) and point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (the `elements` step after `clipboard`).
-  Points 1, 2, 7, 9, 10, 11 and 12 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS answers both
-  methods through AX in a session helper app a person allows once, with `-32011` until then; that helper keeps its
-  refs 10 minutes after the last request and lives for the login session; AX's calls report these patterns; the
-  roles gain `heading` and `switch`; and the tools describe both systems. The walk, refs and queue are shared, and
-  UI Automation's rules moved to `uia.rs`.
-  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) adds that `screen_elements` stops
-  listing at a result's 32 KiB of the guest's text, as `budget`, and cuts its structured strings as its text does.
-  Points 8, 10 and 12 are amended by
-  [ADR-0142](0142-element-reads-come-interactive-as-a-skeleton-or-as-changes-within-a-budget.md): the guest's methods
-  and refs stay as they are; the host compares two reads by role, native type, name and id to list what changed, never
-  to name an element; the machine's worker keeps its last 8 reads and answers interactive, skeleton and changes reads,
-  each with a `read_id`; `screen_elements` takes `mode` and `since`, `osmates vm elements` and `osmates agent elements`
-  `--mode` and `--since`.
-  Points 1, 2, 6, 7, 9, 10, 11 and 12 are amended by
-  [ADR-0146](0146-agents-read-a-linux-desktops-controls-through-at-spi-in-a-helper-that-runs-as-the-signed-in-user.md):
-  a Linux desktop answers both methods through AT-SPI in a helper that runs as the user at seat0's screen; a tree from
-  a desktop without screen positions has no `display` and no box and takes the size the worker shows; at most one
-  element a read is focused, the deepest; AT-SPI's roles and actions; a Linux guest's `-32008` says to restart at a
-  login screen, to try again before the autologin, or to unlock at the window; and the tools name AT-SPI.
-- Date: 2026-10-17
-- Evidence: the agent's tests on a fake tree (`cd osmates-agent && cargo test`:
-  `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`,
-  `the_front_window_takes_the_element_budget_first`, `a_slow_source_answers_what_it_has_at_the_deadline`,
-  `checks_a_root_before_any_uia_call`, `lists_denied_and_unresponsive_windows_without_their_controls`,
-  `a_window_that_does_not_respond_through_uia_is_listed_and_the_next_is_walked`,
-  `an_element_that_goes_away_is_dropped_and_its_siblings_are_walked`,
-  `a_timeout_at_the_deadline_cuts_the_tree_without_blaming_the_program`,
-  `a_text_cut_inside_a_surrogate_pair_drops_its_first_half`, `a_focused_window_no_root_lists_leads_the_focused_tree`,
-  `a_failed_read_of_uias_roots_leaves_the_chain`, `a_focused_uia_root_without_a_window_handle_is_listed_once`,
-  `offscreen_subtrees_are_left_out_unless_asked`, `an_offscreen_element_without_a_box_keeps_its_children`,
-  `an_owned_popup_is_listed_once_as_its_own_root`, `a_hung_foreground_window_is_the_focused_one`,
-  `asks_uia_for_roots_only_while_the_chain_lacks_the_foreground_window`, `reads_values_as_the_patterns_allow`,
-  `a_large_answer_stops_below_its_limit`, `boxes_are_display_pixels_clipped_to_the_display`,
-  `scopes_take_the_focused_window_and_its_popups`, `start_shows_in_front_of_the_chain_and_the_focus_picks_the_root`,
-  `refs_are_new_at_every_listing_and_stale_once_their_element_changed`,
-  `an_act_that_renames_its_element_gives_it_a_new_ref`, `a_new_epoch_gives_a_new_tag_and_old_refs_go_stale`,
-  `invoke_falls_back_through_the_patterns`, `acts_and_reports_the_effect`,
-  `auto_set_focus_is_off_in_menus_combo_boxes_and_popups`, `a_provider_that_refuses_an_action_is_named`,
-  `roles_follow_the_table`, `reads_a_subtree_by_ref`, `the_uia_thread_answers_json`, the refs' and the queue's tests,
-  `the_resident_helper_keeps_its_refs_for_ten_minutes`, `tree_and_act_cross_the_pipe_in_frames`,
-  `a_prompt_keeps_the_users_desktop_out_of_reach`, `accessibility_checks_its_params_and_is_unavailable_in_linux`,
-  `every_method_refuses_unknown_fields`, `errors_carry_their_data`, `tree_params_have_defaults_and_bounds`,
-  `act_params_take_a_value_only_for_set_value`, `refs_are_a_tag_and_a_number`, `linux_cannot_read_the_tree`); its
-  Windows tests, as LocalSystem
-  (`the_resident_helper_serves_elements_beside_the_clipboard`,
-  `the_process_walk_names_every_process_and_finds_this_one_in_its_session`) and with `--ignored` on the user's desktop
-  (`reads_standard_controls_with_their_boxes`, `acts_on_standard_controls`, `an_unaware_window_has_physical_boxes`,
-  `a_destroyed_control_is_stale`, `a_hung_window_is_unresponsive_in_time`,
-  `a_ghosted_window_is_listed_as_windows_shows_it`); `AccessibilityTests`, `GuestTextTests`,
-  `GuestAgentClientAccessibilityTests`, `VirtualMachineRunnerAccessibilityTests`, `VirtualMachineToolboxTests`
-  (`listsElementsIndentedByDepth`, `boxesFollowTheCoordinateSpace`, `escapesWhatTheGuestNames`,
-  `verifiesAnActionByItsEffect`, `verifiesAnInvokeByTheScreen`, `aStaleRefSaysToReadAgain`, `passesTheRequestAsked`,
-  `aLinuxGuestHasNoTree`, `theProfilesTakeTheElementTools`), `ToolSchemaTests`,
-  `WindowsSuitePlanTests`; `IntegrationTests.Windows` (`elements`) on a clone of `winbase-409f8a5` at 2880 x 1800 and
-  scale 2, which printed Notepad's tree at 43 of 46 elements in 66 ms, Settings' at 113 of 113 in 106 ms, the screen
-  with a hung window at 209 of 210 in 756 ms, and the clipboard after 0.37 s against the tree after 0.89 s; and
-  `IntegrationTests.CloudImages`. The day-0 probe of 2026-10-17 on a clone of `winbase-409f8a5` (Windows 11 build 26300,
-  Notepad 11.2607.14.0, 2880 x 1800 at scale 2), with a native client built from `windows` 0.62.2 and the managed
-  `System.Windows.Automation` client beside it:
-  - Notepad's document is a `Document` named "Text editor" (`RichEditD2DPT`) with the Value and Text patterns.
-    `SetValue` took 13 ms, and the value, `GetText` and OCR inside its box read the text back. Its Find box is an
-    `Edit` with Value. Notepad's control view walked 70 elements in 60 to 69 ms, Settings' 119 in 78 to 84 ms, the
-    whole screen 164 to 203 in 138 to 207 ms, and an x86 `charmap.exe` 27 in 351 ms.
-  - Settings is an `ApplicationFrameWindow` of `ApplicationFrameHost.exe` whose child is `SystemSettings.exe`'s
-    `CoreWindow`; the control view walks both. Its navigation items have SelectionItem and ScrollItem only and empty
-    AutomationIds; `Select` selected one in 18 ms.
-  - Every OCR box of `vm text` fell inside the UIA box of its element, also for a window unaware of DPI.
-  - The GetWindow chain and EnumWindows listed the same windows in every state. Neither lists Start, Search, or the
-    taskbar while they show; the children of UIA's root do, in front. With Start open the foreground window is
-    SearchHost's, which is no root of either.
-  - A WinForms form that sleeps in its handler: its probe failed after 252 ms with error 1460 at 1 s and at once after
-    5 s. Its ghost appeared within 8 s: class `Ghost`, process `dwm.exe`, title ending "(Not Responding)", in front of
-    the form, which stayed visible and uncloaked. `OpenProcess` on dwm.exe fails with error 5; the ghost answers
-    `WM_NULL`, UIA reads it in 1 to 54 ms with no children and `ReadyForUserInteraction`.
-    `ElementFromHandleBuildCache` on the form returned `0x800705B4` after its 2 s `ConnectionTimeout`.
-  - An elevated winver: its token reads integrity `0x3000` against the helper's `0x2000`; `WM_NULL` passed UIPI; UIA
-    read the window and none of its controls.
-  - While a User Account Control prompt shows, the foreground window is NULL, UIA's focused element is the desktop and
-    its root children are the ordinary windows: a tree would show no sign of the prompt.
-  - `HasKeyboardFocus` is true on every Windows App SDK island pane and on `CoreWindow`s, beside the focused element.
-  - A cached pattern property reads its default on an element without the pattern: ToggleState Indeterminate,
-    ExpandCollapseState LeafNode, Value.IsReadOnly TRUE.
-  On 2026-10-17, with this tree's agent (`7114eb2e`) on another clone of `winbase-409f8a5` (`wg08-fi1`, deleted
-  after): the agent's tests built for Windows passed as LocalSystem (146 of 147; `set_mode_reads_back_the_source_mode`
-  needs the desktop, where it passed), among them the resident helper's and the process walk's. The six desktop tests
-  passed five runs in a row at scale 2 and once at scale 1, and the whole `--ignored` set once; alone, the unaware
-  window's test passed 8 runs in 8 and the hung form's 4 in 4. On the clone `wg08-vg1` before, those two had failed 3
-  runs in 7: they read the form as soon as `FindWindowW` found it, which is before WinForms creates its button and
-  shows it, and DWM may give a window that does not show yet its window rectangle as its frame; they now wait for the
-  form and the button to show. With Notepad's File menu open through `expand`, its window was listed once, as a root,
-  in the focused tree (71 of 75 elements in 94 ms) and the screen's (99 of 104 in 136 ms), each item with one ref and
-  only "New tab" `focused`; on `wg08-vg1` every item had been listed twice. The native client gave that window and the
-  first child of Notepad's island the same handle and class (`Microsoft.UI.Content.PopupWindowSiteBridge`). `invoke`
-  on "New tab" then opened a tab, and Settings listed 112 of 112 in 192 ms.
-  On 2026-10-18, with the same agent on the clone `wg08-vg2` (deleted after), the tests and hand checks passed again.
-  After a resize to 2048 x 1536 all 39 boxes lay inside it and a ref read before it set a value.
-  `charmap.exe` listed as a `dialog`, 24 of 26 in 94 ms. "Save as" through `invoke` returned in 0.40 s, the dialog shown
-  and Notepad's window `blocked`. Edge's new tab page listed 197 of 228 in 196 to 234 ms. Claude Code 2.1.302 in print
-  mode, given only `screen_elements` and `element_action` of this build's `osmates mcp`, set Notepad's document with
-  `set_value`, Verified, and read it back in 4 turns.
-  On the clone `wg08-fix4` (deleted after), with the agent `f33cc68f`: the resident helper's tree walked 36 elements
-  in 52 ms beside a clipboard watch. A form hung for a second was listed `unresponsive` within 0.7 s, and within 0.1 s
-  at 6 seconds. The ghost's test, which clicks its hung form, found the ghost in every run. A script that did the same
-  showed the ghost within 0.3 s of the click, and `vm elements --scope screen` then listed it in front of the form: a
-  window "OSMates ghost diag (Not Responding)" of `dwm.exe`, focused, without children, at the form's window rectangle
-  with its resize borders; the form behind it was `unresponsive` at its own frame, its children not read.
-  By hand, as the `elements` step does at 2880 x 1800 and scale 2, all 28 of its checks passed: Notepad's tree
-  listed 42 of 45 elements in 55 ms, 93 ms through the CLI; `set-value` on its document was Verified and OCR found the
-  text inside its box; Settings' listed 119 of 119 in 161 ms, 210 ms through the CLI; `invoke` on "Bluetooth &
-  devices" ran SelectionItem and selected it; the search box took "display", which OCR found inside its box; a click
-  at the box's centre focused it; the closed Notepad's ref was stale; with a hung form the clipboard answered after
-  0.32 s and the tree after 0.74 s, the form `unresponsive`; the prompt answered `-32008` naming itself, and the
-  elevated winver was then `denied` without children. Those runs changed the step three ways: Notepad's window shows,
-  titled "Notepad", before its document, so the step waits for the document; `notepad.exe` started as the job's own
-  program left no Notepad running ten times in ten, Windows creating and ending its process within a second, while
-  one that `cmd.exe` or the shell started stayed, so the step starts it through `explorer.exe` and Notepad's
-  application user model ID, as it starts Settings; and Notepad brings back what a killed Notepad held, so a rerun
-  wrote the same text, which left the document unchanged and the action `Unverified`, and each run now writes its own.
-  Earlier on 2026-10-17, on the clone `wg08-impl` (deleted after) with the agent from before the fix stages: a locked screen
-  answered that the screen is locked. After a resize to 2048 x 1536 the boxes were of the new size and a ref read
-  before it still acted. An x86 `charmap.exe` listed as a `dialog`; the screen with it walked 251 elements in 497 ms.
-  Edge's new tab page listed 194 of 225 in 141 to 169 ms. Notepad's File menu opened through `expand`, listed its
-  items, and `invoke` on "New tab" opened one; "Save as" through `invoke` returned in 0.38 s, with the dialog shown
-  and Notepad's window `blocked`. Claude Code 2.1.301 in print mode, given only `screen_elements` and `element_action`
-  of this build's `osmates mcp`, put a line in Notepad with `set_value`, Verified, in 5 turns. On that clone, UIA's
-  root children took 4.1 s with a form one second into its hang, past a `ConnectionTimeout` of 1 s, and the XAML popup
-  of Notepad's menu says it is offscreen with no rectangle while its items show; points 4 and 5 follow both.
-  The agent built for Windows, release: 1,006,592 bytes before the `windows` crate and 1,181,184 after; a clean
-  release build took 14 s before and 19 to 22 s after, at a host load of 4 to 9.
+# ADR-0058: Agents read a Windows guest's controls through UI Automation and act on them by ref
 
 ## Context
 
 An agent sees a Windows guest as pixels (`screen_capture`) and as the text Vision finds in them (`screen_text`). It
 cannot tell a button from a label, read a field's value, or find a control that is scrolled away. Windows' own answer
-is UI Automation (UIA), which Narrator and test tools use. Linux has AT-SPI and macOS the AX API (roadmap LX-05 and
-MG-04), so the surface has to fit all three.
+is UI Automation (UIA), which Narrator and test tools use. Linux has AT-SPI and macOS the AX API, so the surface has to fit all three.
 
 What Microsoft documents:
 
@@ -161,7 +31,7 @@ What Microsoft documents:
 - `SendMessageTimeoutW` with `SMTO_ABORTIFHUNG` returns at once for a thread that has not read its messages for five
   seconds. `IsHungAppWindow` is "not intended for general use".
 - A medium-integrity program cannot reach an elevated program's UI. `uiAccess` lifts that only for a signed program in
-  a protected folder, and only for assistive technology; the agent stays unsigned (owner decision).
+  a protected folder, and only for assistive technology; the agent stays unsigned.
 - `DWMWA_EXTENDED_FRAME_BOUNDS` gives a window's visible frame, without its invisible resize borders.
 - `GetWindowTextW` of another process's window reads the system's copy of its title without sending it a message, so
   a hung window does not block it.
@@ -182,7 +52,7 @@ What OSMates has:
 ## Decision
 
 1. **Methods.** `accessibility/tree` and `accessibility/act`. Linux and macOS answer `-32007`: the agent cannot read the
-   accessibility tree in their guests, until LX-05 and MG-04 implement the same two. Both refuse unknown fields.
+   accessibility tree in their guests, until both systems implement the same two methods. Both refuse unknown fields.
    - Tree params: `scope` `focused` (default), `screen` or `element` with `ref`; `maxDepth` 1 to 100 (30);
      `maxElements` 1 to 2000 (500), which counts every element walked; `offscreen` (false); `timeoutMs` 500 to 20000
      (5000); `epoch`, 16 hex digits.
@@ -324,7 +194,7 @@ What OSMates has:
     the CLI call, each with its own spelling of the actions (`set_value`, `set-value`).
 11. **Roles.** WAI-ARIA 1.2 role names through OSMates' own table from UIA control types, by what each type is in
     Windows' own controls; Core-AAM 1.2 maps the other way and cannot be read back. AT-SPI and AX map to the same
-    names in LX-05 and MG-04.
+    names in the Linux and macOS implementations.
 
     | UIA control type | Role |
     | --- | --- |
@@ -392,3 +262,34 @@ What OSMates has:
 - The agent for Windows grows by 17 percent, which its updates carry (ADR-0040).
 - Each new kind of control may need a role mapping, and an app whose provider lies about `IsOffscreen` or its
   rectangle shows wrong boxes; `offscreen` and `screen_capture` are the fallbacks.
+
+## Amendments
+
+- Amends point 8 of [ADR-0045](0045-clipboard.md) (what the resident session helper serves and when it ends),
+  points 6 and 7 of [ADR-0032](0032-agent-protocol-2.md) (two methods, `-32010`, and `-32008` for a User
+  Account Control prompt), point 1 of [ADR-0036](0036-mcp-surface.md) (two tools in the screen group, 32 in
+  all) and point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (the `elements` step after
+  `clipboard`).
+- Points 1, 2, 7, 9, 10, 11 and 12 are amended by [ADR-0081](0081-macos-accessibility-tree.md): macOS answers
+  both methods through AX in a session helper app a person allows once, with `-32011` until then; that helper
+  keeps its refs 10 minutes after the last request and lives for the login session; AX's calls report these
+  patterns; the roles gain `heading` and `switch`; and the tools describe both systems. The walk, refs and
+  queue are shared, and UI Automation's rules moved to `uia.rs`.
+- [ADR-0102](0102-guest-content-is-marked-and-bounded.md) adds that `screen_elements`
+  stops listing at a result's 32 KiB of the guest's text, as `budget`, and cuts its structured strings as its
+  text does.
+- Points 8, 10 and 12 are amended by
+  [ADR-0142](0142-bounded-accessibility-reads-and-incremental-updates.md): the guest's
+  methods and refs stay as they are; the host compares two reads by role, native type, name and id to list
+  what changed, never to name an element; the machine's worker keeps its last 8 reads and answers interactive,
+  skeleton and changes reads, each with a `read_id`; `screen_elements` takes `mode` and `since`, `osmates vm
+  elements` and `osmates agent elements` `--mode` and `--since`.
+- Points 1, 2, 6, 7, 9, 10, 11 and 12 are amended by
+  [ADR-0146](0146-linux-accessibility-through-user-session-helper.md):
+  a Linux desktop answers both methods through AT-SPI in a helper that runs as the user at seat0's screen; a
+  tree from a desktop without screen positions has no `display` and no box and takes the size the worker
+  shows; at most one element a read is focused, the deepest; AT-SPI's roles and actions; a Linux guest's
+  `-32008` says to restart at a login screen, to try again before the autologin, or to unlock at the window;
+  and the tools name AT-SPI.
+
+Tests: `lists_a_window_in_preorder_with_refs_and_boxes`, `a_deep_tree_is_flat_and_cut_at_its_depth`, `the_front_window_takes_the_element_budget_first`, `a_slow_source_answers_what_it_has_at_the_deadline`, `checks_a_root_before_any_uia_call`, `lists_denied_and_unresponsive_windows_without_their_controls`, `a_window_that_does_not_respond_through_uia_is_listed_and_the_next_is_walked`, `an_element_that_goes_away_is_dropped_and_its_siblings_are_walked`, `a_timeout_at_the_deadline_cuts_the_tree_without_blaming_the_program`, `a_text_cut_inside_a_surrogate_pair_drops_its_first_half`, `a_focused_window_no_root_lists_leads_the_focused_tree`, `a_failed_read_of_uias_roots_leaves_the_chain`, `a_focused_uia_root_without_a_window_handle_is_listed_once`, `offscreen_subtrees_are_left_out_unless_asked`, `an_offscreen_element_without_a_box_keeps_its_children`, `an_owned_popup_is_listed_once_as_its_own_root`, `a_hung_foreground_window_is_the_focused_one`, `asks_uia_for_roots_only_while_the_chain_lacks_the_foreground_window`, `reads_values_as_the_patterns_allow`, `a_large_answer_stops_below_its_limit`, `boxes_are_display_pixels_clipped_to_the_display`, `scopes_take_the_focused_window_and_its_popups`, `start_shows_in_front_of_the_chain_and_the_focus_picks_the_root`, `refs_are_new_at_every_listing_and_stale_once_their_element_changed`, `an_act_that_renames_its_element_gives_it_a_new_ref`, `a_new_epoch_gives_a_new_tag_and_old_refs_go_stale`, `invoke_falls_back_through_the_patterns`, `acts_and_reports_the_effect`, `auto_set_focus_is_off_in_menus_combo_boxes_and_popups`, `a_provider_that_refuses_an_action_is_named`, `roles_follow_the_table`, `reads_a_subtree_by_ref`, `the_uia_thread_answers_json`, `the_resident_helper_keeps_its_refs_for_ten_minutes`, `tree_and_act_cross_the_pipe_in_frames`, `a_prompt_keeps_the_users_desktop_out_of_reach`, `accessibility_checks_its_params_and_is_unavailable_in_linux`, `every_method_refuses_unknown_fields`, `errors_carry_their_data`, `tree_params_have_defaults_and_bounds`, `act_params_take_a_value_only_for_set_value`, `refs_are_a_tag_and_a_number`, `linux_cannot_read_the_tree`, `the_resident_helper_serves_elements_beside_the_clipboard`, `the_process_walk_names_every_process_and_finds_this_one_in_its_session`, `reads_standard_controls_with_their_boxes`, `acts_on_standard_controls`, `an_unaware_window_has_physical_boxes`, `a_destroyed_control_is_stale`, `a_hung_window_is_unresponsive_in_time`, `a_ghosted_window_is_listed_as_windows_shows_it`, `AccessibilityTests`, `GuestTextTests`, `GuestAgentClientAccessibilityTests`, `VirtualMachineRunnerAccessibilityTests`, `VirtualMachineToolboxTests`, `listsElementsIndentedByDepth`, `boxesFollowTheCoordinateSpace`, `escapesWhatTheGuestNames`, `verifiesAnActionByItsEffect`, `verifiesAnInvokeByTheScreen`, `aStaleRefSaysToReadAgain`, `passesTheRequestAsked`, `aLinuxGuestHasNoTree`, `theProfilesTakeTheElementTools`, `ToolSchemaTests`, `WindowsSuitePlanTests`, `IntegrationTests.Windows`, `IntegrationTests.CloudImages`, `set_mode_reads_back_the_source_mode`.

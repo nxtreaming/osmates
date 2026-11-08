@@ -1,6 +1,6 @@
 # Spike S1 probes
 
-Single-file programs that answered the platform questions of [spike S1](../../2026-10-07-s1-display-and-input.md).
+Single-file programs that check display capture and input delivery.
 The behaviour the product depends on is kept by `IntegrationTests.DisplayControl`; these probes cover what that
 test does not: window states, delivery paths that do not work, and the macOS guest. They are evidence, not product
 code, and are kept as they were run.

@@ -1,43 +1,9 @@
-# ADR-0076: The engine describes its processors and caches, and tells how busy each machine is and what it costs the Mac
+---
+status: accepted
+date: 2026-10-24
+---
 
-- Status: accepted. Amends [ADR-0021](0021-hypervisor-acpi.md) point 1, whose MADT now puts 16 CPUs in each Aff1
-  value, and its consequence "No PPTT, IORT or DBG2 yet": the engine adds a PPTT and a DBG2, and no IORT. Amends
-  [ADR-0039](0039-hypervisor-smbios.md) points 2 and 5, which described no cache, and its consequence on the PPTT:
-  type 7 structures describe the vCPU's caches, type 4 names them, and `SMBIOSTables` also takes the caches. Amends
-  point 1 of [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the machine's own queue runs at
-  user-initiated QoS too, for the activity meter. Adds `processors` after `smbios` and `activity` after `pause` to
-  point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 53 steps in all. Records a grey area under
-  [ADR-0002](0002-public-apis-only.md). Roadmap WE-15 and the rest of WE-17. Measurements added on 2026-10-27, after
-  group run 3: `top` reads a process's CPU below the kernel's CPU time, which point 6 reports.
-  Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): type 4's
-  maker, name, ID and speeds are the machine's processor; its cache handles, type 7 and the PPTT keep following the
-  Mac's vCPU configuration.
-  Point 8 is amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 5): the library's Overview has a Usage section while the machine runs, Guest CPU and
-  Mac CPU every 5 seconds while the window is active, beside the memory OSMates takes for it
-  ([ADR-0149](0149-a-running-machines-worker-keeps-to-a-memory-budget-and-osmates-says-when-it-passes-it.md)). The app
-  shows no Power: the watts stay in `vm info` and `vm_info`'s line and in `MachineInfo.activity.watts`, which
-  `vm info --json` and `vm_info`'s structured content carry. `LibraryUITests.testShowsTheActivityOfARunningEngineMachine`
-  is now `MachineOverviewUITests.testShowsTheUsageOfARunningEngineMachine`, which finds Guest CPU and Mac CPU and no
-  Power. Evidence: `LibraryModelTests.followsTheSelectedMachinesActivityWhileActive`,
-  `VirtualMachineToolboxTests.describesActivity` and that UI test.
-- Date: 2026-10-24
-- Evidence: `ACPITablesTests` (`describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`,
-  `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`,
-  `leavesOutAnAssociativityAbovePPTTsRange`, `pointsFromTheRootToEveryTableWithValidChecksums`),
-  `SMBIOSTablesTests.describesTheCaches`, `ProcessorCacheTests`, `ActivityMeterTests`,
-  `VirtualCPUTests.countsTheTimeTheGateHoldsItAsIdle`, `VirtualMachineRunnerTests`
-  (`reportsTheMachinesActivity`, `reportsNoActivityWhilePaused`), `VirtualMachineSupervisorTests`
-  (`showsTheActivityOfARunningMachine`, `showsNoActivityOfAStoppedOrPausedMachine`,
-  `showsTheRestOfTheInfoWhenTheWorkerDoesNotTellItsActivity`),
-  `VirtualMachineToolboxTests.describesActivity`, `MessageEnvelopeTests.roundTripsActivity`,
-  `LibraryModelTests.followsTheSelectedMachinesActivityWhileActive`, `WindowsSuitePlanTests.listsTheSuitesSteps`,
-  `LibraryUITests` (`testShowsTheActivityOfARunningEngineMachine`, `testStartsAMachineAndShowsItsThumbnail`); `IntegrationTests.HypervisorEngine`
-  (`describesItsProcessorsAndCaches`, `reportsWhatTheGuestAndItsProcessDo`, `describesTheMachineWithSMBIOS`),
-  `IntegrationTests.Windows` (`processors`, `activity`), `IntegrationTests.CloudImages`; probes of
-  Hypervisor.framework's vCPU configuration and GIC on the development Mac (M4 Pro, macOS 27.0), in Context; a process
-  spinning on 4 threads, read by `top`, `getrusage` and `ps`, in Measurements
+# ADR-0076: The engine describes its processors and caches, and tells how busy each machine is and what it costs the Mac
 
 ## Context
 
@@ -62,7 +28,7 @@ What the engine told a guest about its processors:
   performance cores share 16 MiB level 2 caches in groups of 4. A guest's `CLIDR_EL1` and `CCSIDR_EL1` read the
   configuration's. EDK2's processor driver for Arm hardware describes each cache in an SMBIOS type 7 and links type
   4's level 1 handle to the data cache.
-- No API puts a thread on a kind of core; Apple's guidance is QoS ([ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md)).
+- No API puts a thread on a kind of core; Apple's guidance is QoS ([ADR-0070](0070-engine-threads-use-user-initiated-qos.md)).
 - An IORT maps a root complex's requester IDs to ITS groups and SMMUs. Hypervisor.framework's GIC has a distributor,
   redistributors and an MSI frame, and no LPIs, so no ITS; the engine has no SMMU. Linux takes the MSI frame from the
   MADT for PCI MSIs without an IORT, and Windows already takes MSI-X from it. QEMU's virt machine has written an IORT
@@ -164,8 +130,9 @@ Rejected:
 - Machines of more than 16 vCPUs, which only a Mac with more processors allows, are covered by the byte tests alone.
 - An idle vCPU wakes once every 5 seconds for the sample. The interval stays 5 seconds while the worker of an idle
   Windows machine takes at most 0.5% of a core more than without the meter, and becomes 10 seconds above that. Any
-  hold at the gate reads as idle: a snapshot, a full disk, the person's pause, and the hold for the Mac's sleep once
-  roadmap WE-08 adds it. The Mac's sleep itself is not counted, as `mach_absolute_time` stands still through it.
+  pause at the gate reads as idle: a snapshot, a full disk, the person's pause, and the pause for the Mac's
+  sleep once sleep handling is added. The Mac's sleep itself is not counted, as `mach_absolute_time` stands
+  still through it.
 - The watts are the worker's own: vCPUs, devices, window and display capture. What WindowServer or the kernel does
   for it is not counted, so display-heavy and disk-heavy guests read low.
 - Windows' idle loop may spend time outside WFI, which counts as busy here and idle in Windows.
@@ -186,7 +153,30 @@ on 4 threads at nice 20, no machine running, a load average of 7.5 to 10.
 | `ps -o time=` over 20 s | 393.9% |
 
 `top` reads about 3.5% below `getrusage` and `ps`, which give the kernel's CPU time. At 4 busy cores that is 12 to 16
-points. Group run 3 compared `vm info`'s Mac CPU, from `getrusage` (point 6), with `top` within 10 points while a
+points. A comparison checked `vm info`'s Mac CPU, from `getrusage` (point 6), with `top` within 10 points while a
 Windows guest spun on 4 vCPUs, and found `top` 3.7% and 3.6% lower in its two runs. A check of the Mac CPU compares
-with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure. Group run 4: `vm info` 399.6%, `ps`
+with the worker's `ps -o time=` over the same 5 seconds, and logs `top`'s figure. Another comparison: `vm info` 399.6%, `ps`
 399.7%, `top` 385.7% with Windows spinning on 4 vCPUs.
+
+## Amendments
+
+- Amends [ADR-0021](0021-hypervisor-acpi.md) point 1, whose MADT now puts 16 CPUs in each Aff1 value, and its consequence "No PPTT,
+  IORT or DBG2 yet": the engine adds a PPTT and a DBG2, and no IORT.
+- Amends [ADR-0039](0039-hypervisor-smbios.md) points 2 and 5, which described no cache, and its consequence on the PPTT: type 7
+  structures describe the vCPU's caches, type 4 names them, and `SMBIOSTables` also takes the caches.
+- Amends point 1 of [ADR-0070](0070-engine-threads-use-user-initiated-qos.md): the machine's own queue runs at user-initiated QoS too, for the activity
+  meter.
+- Adds `processors` after `smbios` and `activity` after `pause` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 53
+  steps in all.
+- Records a grey area under [ADR-0002](0002-public-apis-only.md).
+- [ADR-0076](0076-processors-caches-and-activity.md): Measurements on 2026-10-27: `top` reads a process's CPU below the kernel's CPU time,
+  which point 6 reports.
+- Point 2 is amended by [ADR-0096](0096-machines-keep-their-processor-model.md): type 4's maker, name, ID and speeds are the machine's processor; its
+  cache handles, type 7 and the PPTT keep following the Mac's vCPU configuration.
+- Point 8 is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the library's Overview has a Usage section while the
+  machine runs, Guest CPU and Mac CPU every 5 seconds while the window is active, beside the memory OSMates
+  takes for it ([ADR-0149](0149-worker-memory-budget-and-notifications.md)). The app shows no Power: the watts stay in `vm info` and `vm_info`'s line
+  and in `MachineInfo.activity.watts`, which `vm info --json` and `vm_info`'s structured content carry. `LibraryUITests.testShowsTheActivityOfARunningEngineMachine` is now
+  `MachineOverviewUITests.testShowsTheUsageOfARunningEngineMachine`, which finds Guest CPU and Mac CPU and no Power.
+
+Tests: `ACPITablesTests`, `describesTheProcessorTopology`, `chainsTheSharedLevelsWithinThePackage`, `describesTheDebugPort`, `placesSixteenCPUsInEachAffinityGroup`, `describesNoCachesWhenTheVCPUReportsNone`, `leavesOutAnAssociativityAbovePPTTsRange`, `pointsFromTheRootToEveryTableWithValidChecksums`, `SMBIOSTablesTests.describesTheCaches`, `ProcessorCacheTests`, `ActivityMeterTests`, `VirtualCPUTests.countsTheTimeTheGateHoldsItAsIdle`, `VirtualMachineRunnerTests`, `reportsTheMachinesActivity`, `reportsNoActivityWhilePaused`, `VirtualMachineSupervisorTests`, `showsTheActivityOfARunningMachine`, `showsNoActivityOfAStoppedOrPausedMachine`, `showsTheRestOfTheInfoWhenTheWorkerDoesNotTellItsActivity`, `VirtualMachineToolboxTests.describesActivity`, `MessageEnvelopeTests.roundTripsActivity`, `LibraryModelTests.followsTheSelectedMachinesActivityWhileActive`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `LibraryUITests`, `testShowsTheActivityOfARunningEngineMachine`, `testStartsAMachineAndShowsItsThumbnail`, `IntegrationTests.HypervisorEngine`, `describesItsProcessorsAndCaches`, `reportsWhatTheGuestAndItsProcessDo`, `describesTheMachineWithSMBIOS`, `IntegrationTests.Windows`, `IntegrationTests.CloudImages`, `processors`, `activity`.

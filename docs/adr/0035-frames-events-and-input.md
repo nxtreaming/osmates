@@ -1,56 +1,9 @@
-# ADR-0035: Frames are counted, the guest is watched, and input says whether it showed
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 5 is amended by [ADR-0045](0045-clipboard.md). Point 7 is amended by
-  [ADR-0047](0047-library-window-and-machine-creator.md): events say when a machine is created or deleted and when a
-  creation starts or is interrupted. Point 4 is amended by [ADR-0048](0048-the-machine-window.md) (the person's keys
-  from the machine's window are one more caller) and [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) (`hold_key`
-  lets its keys go when its call is cancelled, and what callers' actions left down goes up when the machine pauses or
-  the worker's session with `osmatesd` ends). Point 4 is amended by [ADR-0059](0059-usb-remote-wakeup.md): on the
-  engine a report waits up to 1 second while the other device wakes its port. Point 7 is amended by
-  [ADR-0060](0060-stops-wait-for-windows-servicing.md): events say when the guest restarted, how many quick restarts
-  in a row that makes for Windows, and the stop code Windows' screen showed. Point 4 is amended by
-  [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard changes once a key interval, text holds Shift
-  across characters in a row that need it, a request or an MCP call types for at most 30 seconds, and auto pastes text
-  that would take longer. Roadmap FX-02 adds to point 7, in place, that a reader names a machine by its name or
-  identifier, also once `osmatesd` no longer lists it; evidence: `VirtualMachineSupervisorTests`
-  (`findsAForgottenMachinesEventsByItsNameOrIdentifier`, `findsTheEventsOfACreationByItsName`),
-  `VirtualMachineToolboxTests.describesAStoppedMachineAndItsEventsByName`,
-  `MessageEnvelopeTests.roundTripsEventsOfAMachineByName`.
-  Points 1, 2, 3 and 6 are amended by
-  [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): on Virtualization.framework captures count frames while
-  the stream gives none, no wait for a still screen is satisfied and input is unverified while macOS does not draw the
-  display, an undrawn display counts toward no unresponsive guest, and the agent is silent once a heartbeat is 5
-  seconds old with nothing heard since. Points 4 and 7 are amended by
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's input goes one action at a time and stops at
-  the person's input in the window, and events record each change of a machine's lease. Point 4 is also amended by
-  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): each input request to
-  a worker names its caller, which osmatesd gives every client session, and what only that caller holds goes up when
-  its session ends.
-  Point 4 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): an agent's pointer action waits
-  for the window's pointer, and the person's touch cancels the agent's input in flight.
-  Point 7 and the last consequence are amended by
-  [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): lifecycle, lease, workspace and guest
-  network events also go to the audit trail, which a restart of `osmatesd` keeps.
-  Point 8 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
-  `osmatesd`'s own entries are read with `daemonLog`, by the app and the command line only, the worker source prints
-  ADR-0100 point 4's line format, and the end of a console is read from the end of `serial.log`.
-  Points 1 and 2 are amended by [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): a frame is named by its
-  display epoch and its number, as `<epoch>-<number>`, an epoch's start is a frame, and a wait since a frame of another
-  epoch ends at once.
-  Point 4 is amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the keyboard,
-  the tablet and the relative mouse are three devices, and a report on one waits until the guest took the other two's.
-  Point 4 is amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
-  the worker turns text into one engine action of runs on the guest's layout.
-  Amended by
-  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
-  on 2026-11-03: the events `egressBlocked`, coalesced per destination, and `egressChanged`, and the log source
-  `egress`, read by a machine's name or id.
-- Date: 2026-10-08
-- Evidence: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`,
-  `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`,
-  `IntegrationTests.AgentCore` (`describesMachinesAndTheirEvents`), `IntegrationTests.Windows`
+# ADR-0035: Frames are counted, the guest is watched, and input says whether it showed
 
 ## Context
 
@@ -84,7 +37,7 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
    - The framework's pointing device has three buttons, and its keyboard no Print Screen, Scroll Lock, Pause or
      F21 to F24: those are refused. The engine's tablet has five buttons.
    - The worker runs one caller's actions at a time, so a click of one never lands between another's shift down
-     and shift up. A modifier a caller already holds stays held after a keystroke or a click that names it.
+     and shift up. A modifier a caller already presses stays held after a keystroke or a click that names it.
 5. **Paste.** `clipboard/set` of the agent puts text on the clipboard of the user at the screen: a helper in that
    user's session in Windows, `pbcopy` in the user's session in macOS. The worker then presses the paste shortcut.
    Linux guests have no clipboard for it yet and answer that it is not available.
@@ -98,7 +51,7 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
    `osmates vm events --follow` and a subscription to `osmates://{vm}/events` read them. A reader names a machine by
    its name or identifier: a library machine, a machine whose record `osmatesd` keeps, a creation, or else the
    machine of the newest event that carries that name or identifier, so a machine started from a spec file keeps its
-   events after `vm list` drops it (roadmap FX-02).
+   events after `vm list` drops it.
 8. **Logs.** `vm_logs` and `osmates vm logs` give the end of a machine's serial console, of what its worker
    logged, read from the worker's own log store, or of its events.
 
@@ -111,3 +64,47 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
 - macOS does not tell whether its screen is locked, and its privacy prompts come from a process that stays, so
   neither becomes an event.
 - Events are lost when the daemon restarts; the machines' states are learned again (ADR-0010).
+
+## Amendments
+
+- Point 5 is amended by [ADR-0045](0045-clipboard.md): pasting uses the bounded clipboard methods for text, images and files.
+- Point 7 is amended by [ADR-0047](0047-library-window-and-machine-creator.md): events say when a machine is created or deleted and when a creation
+  starts or is interrupted.
+- Point 4 is amended by [ADR-0048](0048-the-machine-window.md) (the person's keys from the machine's window are one more caller).
+- Point 4 is amended by [ADR-0054](0054-keyboard-shortcuts-and-layouts.md) (`hold_key` lets its keys go when its call is cancelled, and what
+  callers' actions left down goes up when the machine pauses or the worker's session with `osmatesd`
+  ends).
+- Point 4 is amended by [ADR-0059](0059-usb-remote-wakeup.md): on the engine a report waits up to 1 second while the other device
+  wakes its port.
+- Point 7 is amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): events say when the guest restarted, how many quick restarts in a row
+  that makes for Windows, and the stop code Windows' screen showed.
+- Point 4 is amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard changes once a key interval, text keeps Shift pressed
+  across characters in a row that need it, a request or an MCP call types for at most 30 seconds, and auto
+  pastes text that would take longer.
+- [ADR-0035](0035-frames-events-and-input.md): Point 7 now says that a reader names a machine by its name or identifier, also once `osmatesd` no longer
+  lists it.
+- Points 1, 2, 3 and 6 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): on Virtualization.framework captures count
+  frames while the stream gives none, no wait for a still screen is satisfied and input is unverified while
+  macOS does not draw the display, an undrawn display counts toward no unresponsive guest, and the agent is
+  silent once a heartbeat is 5 seconds old with nothing heard since.
+- Point 4 is also amended by [ADR-0074](0074-input-lifetime-and-background-windows.md): each input request to a worker names its caller, which osmatesd
+  gives every client session, and what only that caller keeps goes up when its session ends.
+- Points 4 and 7 are amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's input goes one action at a time and stops at the
+  person's input in the window, and events record each change of a machine's lease.
+- Point 4 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): an agent's pointer action waits for the window's pointer, and the
+  person's touch cancels the agent's input in flight.
+- Point 7 and the last consequence are amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): lifecycle, lease, workspace and guest
+  network events also go to the audit trail, which a restart of `osmatesd` keeps.
+- Point 8 is amended by [ADR-0100](0100-shared-diagnostics-archive-for-all-clients.md): `osmatesd`'s own entries are read with `daemonLog`, by the app and
+  the command line only, the worker source prints ADR-0100 point 4's line format, and the end of a console
+  is read from the end of `serial.log`.
+- Points 1 and 2 are amended by [ADR-0108](0108-input-coordinates-reference-display-frames.md): a frame is named by its display epoch and its number, as
+  `<epoch>-<number>`, an epoch's start is a frame, and a wait since a frame of another epoch ends at once.
+- Point 4 is amended by [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): the keyboard, the tablet and the relative mouse are three devices, and
+  a report on one waits until the guest took the other two's.
+- Point 4 is amended by [ADR-0115](0115-windows-installation-media-and-regional-settings.md): the worker turns text into one engine action of runs on the guest's
+  layout.
+- Amended by [ADR-0086](0086-worker-enforces-network-egress-policy.md) on 2026-11-03: the events `egressBlocked`, coalesced per destination, and
+  `egressChanged`, and the log source `egress`, read by a machine's name or id.
+
+Tests: `FrameChangeTests`, `MachineDisplayTests`, `USBInputTests`, `InputTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `IntegrationTests.DisplayControl`, `IntegrationTests.AgentCore`, `describesMachinesAndTheirEvents`, `IntegrationTests.Windows`, `findsAForgottenMachinesEventsByItsNameOrIdentifier`, `findsTheEventsOfACreationByItsName`, `VirtualMachineToolboxTests.describesAStoppedMachineAndItsEventsByName`, `MessageEnvelopeTests.roundTripsEventsOfAMachineByName`.

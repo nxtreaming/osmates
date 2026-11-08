@@ -1,7 +1,7 @@
 # SwiftNIO Transport Services
 
 SwiftNIO's channels on Network.framework, which `osmates-remoted`'s listeners use
-([ADR-0150](../../docs/adr/0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md)), a Swift
+([ADR-0150](../../docs/adr/0150-local-mcp-over-authenticated-http.md)), a Swift
 package only the helper links. The build reads its version from the project's `Package.resolved`.
 
 - License: Apache-2.0, in `LICENSE.txt`, the package's own, unchanged.

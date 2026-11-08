@@ -1,48 +1,17 @@
-# ADR-0057: Every PCI function has OSMates' subsystem ID, and the agent finds its serial port by name
+---
+status: accepted
+date: 2026-10-17
+---
 
-- Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md), point 4's subsystem NQN, point 7 and the last
-  consequence; [ADR-0023](0023-optical-discs.md), point 6; [ADR-0028](0028-windows-guest-agent.md), points 1 and 3;
-  the consequence of [ADR-0030](0030-virtio-gpu.md) on `0x1AF4` and `OSM`;
-  [ADR-0040](0040-guest-agent-updates-itself.md), point 3: the bootstrap holds the serial port's product string, not
-  its IDs; and [ADR-0055](0055-windows-suite-on-a-base-install.md), point 1: the `device-ids` step after `smbios`, 41
-  steps in all. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds the VM generation counter's `_HID`,
-  `OSMT0001`, unregistered, to the table.
-  The `0x610F0000` row is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md):
-  the machine's configuration holds the MIDR_EL1, and the engine sets it in every vCPU.
-  The `1209:0004` row is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the
-  ID is the USB audio device's, `OSMates Audio`. The `1014:0001` row is amended by
-  [ADR-0105](0105-the-engines-tpm-is-a-crb-except-for-windows.md): a CRB carries it in `TPM_CRB_INTF_ID`.
-  The `1209:0006` row is added by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the relative
-  mouse of Capture Pointer, from pid.codes' test range like the others, unregistered.
-- Date: 2026-10-17
-- Evidence: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`,
-  `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`,
-  `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`,
-  `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`,
-  `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`; the agent's
-  `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels` and
-  `keeps_the_bootstrap`; `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`; `IntegrationTests.Windows`'s
-  `device-ids` step. On 2026-10-17, on a new clone of `winbase-409f8a5`, a Windows 11 build 26300 install made before
-  this change: Windows booted from its NVMe controller with the new subsystem and bound every device without a problem
-  at the first start; the base's agent updated to this build's 11 s after the start, and that one found its port by
-  name; `MI_00` and the composite device both reported `OSMates Serial Port` as their
-  `DEVPKEY_Device_BusReportedDeviceDesc`; with `TestSerialPortIDs` giving the clone `1209:000f`, the agent answered
-  13 s after the start on a port Windows had not seen; the `device-ids` step passed in 1 min 54 s. An earlier clone of
-  the same base, before the serial port's association and interface had names, gave the names, letters and profile of
-  the consequences. `carriesItsOwnDeviceIDs` passed on Ubuntu 26.04's 7.0.0-34 and Debian 13's 6.12.111 cloud kernel.
-  The same day, an Ubuntu 26.04 and a Debian 13 machine on the engine, from spec files with those images, started to
-  cloud-init's end on main's build, which has the old IDs, and then twice on this one: their consoles, PCI IDs,
-  network links and addresses, mounts, `/dev/disk/by-id` links, NVMe subsystems and `journalctl -b -p err` at each
-  start gave the Linux consequences.
+# ADR-0057: Every PCI function has OSMates' subsystem ID, and the agent finds its serial port by name
 
 ## Context
 
 A guest learns what a device is from IDs that registries, specifications or other projects hand out. The engine
-borrowed its IDs until RL-07 ([ADR-0020](0020-hypervisor-devices.md)): QEMU's PCI device IDs, QEMU's subsystem
+borrowed its IDs pending their replacement ([ADR-0020](0020-hypervisor-devices.md)): QEMU's PCI device IDs, QEMU's subsystem
 `1af4:1100` on virtio functions and none (`0000:0000`) on the others, and pid.codes' test IDs on USB.
 
-On 2026-10-11 the owner decided that OSMates registers or applies for nothing: no USB product IDs from pid.codes or
+As decided on 2026-10-11, OSMates registers or applies for nothing: no USB product IDs from pid.codes or
 Openmoko, no T10 vendor ID, no ACPI vendor ID. The IDs the code uses stay, each with its status written down. On
 2026-10-15 Red Hat assigned OSMates a PCI subsystem ID: Gerd Hoffmann's patch "[PATCH 2/2] pci id: assign pci
 subsystem id for osmates" on qemu-devel adds to QEMU's `docs/specs/pci-ids.rst`: "1af4:1101 PCI Subsystem ID for
@@ -138,7 +107,7 @@ What reads the IDs:
 | `00-00-00` | NVMe Identify IEEE OUI | none | none: recorded deviation, IEEE lists it as Xerox's | NVMe 1.4, Identify Controller | `DeviceIdentifiers.nvmeIEEE` |
 | `nqn.2014-08.org.nvmexpress:uuid:…` | NVMe subsystem NQN | NVM Express | needs no registration | NVMe 1.4, 7.9 | `NVMeController`, `MachineIdentity` |
 | `1af4:1041`, `1050`, `105a` | virtio net, GPU and file system | VIRTIO | needs no registration | VIRTIO 1.3, 4.1.2.1 | `VirtioPCIFunction` |
-| `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse` |
+| `1209:0001`, `0002`, `0003`, `0004`, `0005`, `0006` | USB keyboard, tablet, DVD-ROM drive, audio device ([ADR-0099](0099-engine-uses-usb-audio.md), unused from [ADR-0042](0042-virtio-net.md) until then), serial port, relative mouse ([ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md)) | pid.codes' test range | unregistered; pid.codes says test IDs must not ship | pid.codes `1209` | `DeviceIdentifiers.keyboard`, `.tablet`, `.opticalDrive`, `.audio`, `.serialPort`, `.mouse` |
 | `OSMates Serial Port` | the serial port's iProduct, which the agent matches | OSMates | needs no registration; part of the bootstrap | USB 2.0, 9.6.1 and 9.6.7 | `DeviceIdentifiers.serialPortProduct`, `protocol::SERIAL_PORT_PRODUCT` |
 | `OSMates` | USB iManufacturer of every device | OSMates | needs no registration | USB 2.0, 9.6.7 | `USBDescriptor.manufacturer` |
 | `OSMates USB Keyboard`, `OSMates USB Tablet`, `OSMates USB Mouse`, `OSMates DVD-ROM Drive` | the other devices' iProduct | OSMates | free text, no registry | USB 2.0, 9.6.1 and 9.6.7 | `USBHIDDevice.Profile`, `USBMassStorage` |
@@ -189,7 +158,7 @@ What reads the IDs:
   - activation does not change: the machines OSMates installs are not activated
     ([ADR-0039](0039-hypervisor-smbios.md)), and the clone was not after it.
 - An installed Linux starts on the new IDs as on the old ones. Ubuntu 26.04 and Debian 13 cloud images on the engine,
-  started to cloud-init's end without this change and then twice with it (Evidence):
+  started to cloud-init's end without this change and then twice with it:
   - reach the serial console's login prompt; cloud-init reports `done` without errors, no unit fails, and
     `journalctl -b -p err` lists nothing the start before the change did not;
   - bind the same drivers: `nvme`, `virtio-pci` and, on Ubuntu, `xhci_hcd`. Debian's cloud kernel has no xHCI driver,
@@ -204,7 +173,7 @@ What reads the IDs:
     the next start keeps. `nvme-subsys0` and `nvme-subsys1` keep their names and one controller each; nothing on
     either install reads the NQN.
 - The Windows suite's base lists other devices once this change runs, so the first base run after it marks
-  `winbase-409f8a5` and `make windows-base` makes a new one ([ADR-0055](0055-windows-suite-on-a-base-install.md)).
+  the Windows base and `make windows-base` makes a new one ([ADR-0055](0055-windows-suite-on-a-base-install.md)).
 - The serial port's IDs can change in a later build without cutting off an agent, which finds the port by its name.
   An agent built before this change finds it by `1209:0005` and keeps doing so while those are the IDs, so the
   update to this build reaches it.
@@ -212,3 +181,27 @@ What reads the IDs:
   ship as the table says. Replacing one is a change of the table and of the code that reads it.
 - A new device's IDs go in the table and in `DeviceIdentifiers`; a new PCI function gets OSMates' subsystem from
   `PCIFunction`.
+
+## Amendments
+
+- Amends [ADR-0020](0020-hypervisor-devices.md), point 4's subsystem NQN, point 7 and the last consequence;
+  [ADR-0023](0023-optical-discs.md), point 6; [ADR-0028](0028-windows-guest-agent.md), points 1 and 3; the
+  consequence of [ADR-0030](0030-virtio-gpu.md) on `0x1AF4` and `OSM`;
+  [ADR-0040](0040-guest-agent-updates-itself.md), point 3: the bootstrap holds the serial port's product
+  string, not its IDs; and [ADR-0055](0055-windows-suite-on-a-base-install.md), point 1: the `device-ids` step
+  after `smbios`, 41 steps in all.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds the VM generation counter's `_HID`, `OSMT0001`,
+  unregistered, to the table.
+- The `0x610F0000` row is amended by
+  [ADR-0096](0096-machines-keep-their-processor-model.md): the machine's
+  configuration holds the MIDR_EL1, and the engine sets it in every vCPU.
+- The `1209:0004` row is amended by
+  [ADR-0099](0099-engine-uses-usb-audio.md): the ID is the USB audio
+  device's, `OSMates Audio`.
+- The `1014:0001` row is amended by [ADR-0105](0105-tpm-interfaces-for-windows-and-linux.md): a CRB
+  carries it in `TPM_CRB_INTF_ID`.
+- The `1209:0006` row is added by
+  [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): the
+  relative mouse of Capture Pointer, from pid.codes' test range like the others, unregistered.
+
+Tests: `DeviceIdentifiersTests`, `NVMeTests.becomesReadyAndIdentifiesItself`, `XHCITests`, `VirtioGPUTests`, `VirtioNetTests.answersAtTheDeviceNumbersItWasGiven`, `ACPITablesTests`, `TPMCommandResponseBufferTests.describesACRBInterfaceForTPM2`, `GuestAgentChannelTests.keepsTheBootstrap`, `MachineIdentityTests.namesEachDisksSubsystemTheSameAtEveryStart`, `USBSerialPortTests`, `WindowsDriverTests.bindsThroughTheINFsCompatibleID`, `WindowsSuitePlanTests`, `finds_the_serial_port_by_its_product_string`, `takes_no_other_port`, `keeps_the_channels`, `keeps_the_bootstrap`, `IntegrationTests.HypervisorEngine.carriesItsOwnDeviceIDs`, `IntegrationTests.Windows`, `carriesItsOwnDeviceIDs`.

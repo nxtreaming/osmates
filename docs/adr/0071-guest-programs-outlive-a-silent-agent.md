@@ -1,107 +1,9 @@
-# ADR-0071: Guest programs outlive a silent agent, and waits on the guest or the Mac's display end with a reason
+---
+status: accepted
+date: 2026-10-22
+---
 
-- Status: accepted. Roadmap FX-36 and DV-11, but for DV-11's resume step, which comes with WE-03's part 4. Amends
-  [ADR-0032](0032-agent-protocol-2.md) points 3, 7 and 8: `process/start` takes the host's id and says whether it is
-  sent again, `process/input` takes an offset, an ended program is kept 70 minutes, and a request the host gave up on
-  loses no program. Amends [ADR-0031](0031-jobs.md) point 4: only a cancel kills a job's program. Amends
-  [ADR-0011](0011-display-capture-and-input.md) point 3: a capture waits at most 10 seconds, and a display counts as
-  seen only while macOS draws its window or a capture of it. Amends [ADR-0037](0037-sign-in-waits-for-the-screen.md): a
-  display macOS does not draw is signed in to with fixed waits, or not at all where input does not reach the guest.
-  Amends [ADR-0035](0035-frames-events-and-input.md) points 1, 2, 3 and 6: captures count frames while the stream
-  gives none, a display macOS does not draw satisfies no wait for a still screen, leaves input unverified and counts
-  toward no unresponsive guest, and a heartbeat waits up to 5 minutes. Amends point 10 of
-  [ADR-0046](0046-hypervisor-disk-io.md): a request about a program waits for a held guest through its follower, which
-  asks again, instead of in the agent's channel. Adds `agent-silence` and `agent-down` after `agent-update` to point 1
-  of [ADR-0055](0055-windows-suite-on-a-base-install.md).
-  Points 7 and 9 were amended on 2026-10-27, after group run 4, where `vm exec` on a machine paused for room waited
-  as long as the hold: a hold of the host's, for room or the TPM, ends a wait for the agent and refuses a start that
-  would run a new program, with its reason; the person's pause and a snapshot's hold keep the wait standing still
-  ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 2).
-  The silence monitor is amended by
-  [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md): a hold ends a silence, so a
-  guest still silent with a still screen 30 seconds after a hold is reported unresponsive again.
-  Point 14 is amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): input's bound
-  adds a key interval, 10 ms, for each wheel report a request can make.
-  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
-  the driver pass's replies count as the agent's, so waits for the agent and the silence watch wait through it, within
-  its 15 minutes of guest time.
-- Date: 2026-10-22
-- Evidence: the agent's tests (`a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`,
-  `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`,
-  `refuses_an_id_that_is_not_sixteen_hex_digits`, `start_answers_the_pid`, `takes_each_input_byte_once`,
-  `refuses_an_input_offset_past_what_it_took`, `a_repeated_input_waits_for_the_one_in_progress`,
-  `closes_input_only_once_its_end_is_taken`, `keeps_an_ended_program_longer_than_the_host_follows`,
-  `evicts_the_ended_program_asked_about_longest_ago`); `GuestAgentClientTests` (`refusesATakenOutsideTheRequest`,
-  `refusesAStartAnswerForAnotherProcess`, `sendsAgainOnlyWhenAsked`), `GuestAgentChannelTests.stampsALateReplyAsHeard`,
-  `GuestWaitTests`, `GuestRequestTests`, `GuestQuietTests`, `GuestProcessChannelTests`, `VirtualMachineRunnerTests`
-  (`keepsTheConnectionThroughALongSilence`, `aSlowAgentStillAnswers`, `repeatableRequestsWaitForASilentAgent`,
-  `anUndrawnDisplayMakesNoGuestUnresponsive`, `forgetsAProgramNobodyAsksAbout`,
-  `neverStartsAProgramTwice`, `refusesAStartWithAnIdInUse`, `refusesARepeatWithAnotherRequest`,
-  `namesWhyAProgramIsLostWhenTheAgentRestarts`, `namesTheGuestsRestartAndAnUnknownLoss`,
-  `waitsForTheAgentWithProgress`, `refusesTheGuestsClipboardRequestsWhilePaused`,
-  `refusesAWaitForTheAgentWhilePausedForRoom`, `refusesANewProgramWhilePausedForRoom`,
-  `aWaitForTheAgentStandsStillWhileThePersonPauses`, `aWaitForTheAgentStandsStillWhileASnapshotHolds`),
-  `JobQueueTests`
-  (`aJobOutlivesASilentAgent`, `aJobLeavesAStalledProgramRunning`, `aJobSaysWhyItsProgramWasLost`,
-  `anExecJobWaitsForAStartingMachine`, `waitsForAnAgentWhileTheCloneBoots`,
-  `aCloneThatWritesNothingFailsAtItsStartTimeout`, `settlesWhileTheGuestWrites`, `aHoldOfTheHostsEndsTheSettleAtOnce`,
-  `cancellingAJobWhileItsProgramStartsKillsIt`, `anExecJobEndsNinetySecondsAfterTheStartWithoutAnAgent`),
-  `VirtualMachineSupervisorTests` (`answersWhenAWorkerDoesNot`, `waitsForAWorkersLogPastAQuickAnswer`,
-  `aWaitForTheAgentEndsAtItsBound`,
-  `inputDeadlineCountsTheInputAhead`, `deadlinesStandStillWhilePaused`, `deadlinesStandStillWhileASnapshotHolds`,
-  `repeatableRequestsToAStoppedMachineAnswerLost`, `signsInWithFixedWaitsWhileUndrawn`,
-  `refusesSignInWhereInputIsRefused`, `thumbnailsServeTheKeptOneWhileUndrawn`,
-  `thumbnailsServeTheKeptOneWhenTheWorkerDoesNotAnswer`, `assignsAWorkerItsWindowAsAsked`,
-  `readinessWaitsPastItsTimeoutWhileTheGuestWrites`, `readinessEndsAtItsTimeoutWithoutWrites`,
-  `endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait`),
-  `VirtualMachineSupervisorWorkspaceTests.workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted`,
-  `DisplayStreamTests` (`aScreenshotEndsAtTheCapturesDeadline`, `aThumbnailEndsAtTheCapturesDeadline`,
-  `samplesSayWhetherMacOSDrawsTheWindow`), `DrawWatchTests`, `HostDisplaysTests`, `VirtualizationDiskWritesTests`,
-  `VirtualMachineToolboxTests` (`saysWhenItCannotSeeTheScreen`, `aScreenshotSaysWhyItCannotBeTaken`,
-  `startsAMachineWithItsWindowClosed`); `IntegrationTests.AgentCore` (`aJobOutlivesASilentAgent`,
-  `execOutlivesASilentAgent`, `aJobSaysTheAgentRestarted`, `execAnswersWhenNoAgentComes`, `execAnswersAfterAPowerCut`,
-  `answersWhileTheWorkerIsHeld`, `aClickWaitsForTheTextAheadOfIt`), the Windows suite's `agent-silence`, `agent-down`,
-  `clipboard` and `desktop-run` steps, `IntegrationTests.DisplayProbe` and `IntegrationTests.Unattended`.
-  - A day-0 probe on a library Ubuntu 26.04.1 machine on Virtualization.framework, with a build that counted
-    ScreenCaptureKit's samples by status, found: a shown window gives complete samples 2 to 13 times a second while the
-    guest is still, at most 1.02 s apart, and 11 to 18 while it scrolls; `started` never came in 7 starts. A window
-    never shown, closed or minimised gives one `suspended` sample when the stream starts, then none, also while the
-    guest scrolls; the stream goes suspended within 30 to 50 ms of a close or minimise and complete within 140 to 560 ms
-    of a show. A capture of the window works in every one of those states, in 50 to 70 ms, and shows the guest's new
-    lines, where the previous code's `vm screenshot` gave the stream's old frame. `vm type`, `vm key` and `vm click`
-    reached the guest's evdev devices with the window shown, closed and minimised.
-  - On the same machine a guest's `dd bs=1M count=8`, with `conv=fsync` and without, moved `disk.img`'s modification
-    time 37 to 58 ms after the exec started, 9 runs of 9; stat saw it 1 to 13 ms later. An idle guest moved it once in
-    60 s, and a 20 s pause not at all.
-  - On 2026-10-25 `IntegrationTests.Unattended` passed its windowless and displays-asleep phases on a library Ubuntu
-    machine and a clone of the Windows base, after 1723 s without input on the Mac: start, sign-in, input and exec
-    answered within 14 s; the Ubuntu machine's screenshot failed in 3.0 s naming the sleeping displays, and the
-    Windows guest's `GetLastInputInfo` saw `vm key`. A shown Ubuntu window's `vm screenshot` failed in 10.4 s with the
-    reason while the displays slept and took 0.1 s once they woke.
-  - Not measured: a locked screen with the displays on, since this Mac's display sleep does not lock it, and a macOS
-    guest.
-  - By hand on 2026-10-22, on a library Debian 13 machine: a job counting to 90 through 45 s of a stopped agent
-    ended with its exit 7 and all 90 lines, and the machine's events say the agent stopped answering and connected
-    again; `vm exec` of the same exited 7 with 90 lines and said when the agent stopped and started answering; a
-    `systemctl restart` of the agent failed a `sleep 300` job 3.2 s later naming the restart, with nothing left
-    running; after a `SIGTERM` to its worker the machine started again and `vm exec -- true` answered 5.8 s after the
-    start; with the agent's unit stopped, `vm exec` exited 125 after 65.1 s with the reason. A library Ubuntu
-    26.04.1 machine started with `--no-window` counted frames by captures, its screenshots showed lines just written
-    to its console, `vm wait --until changed` saw a scroll in 0.3 s, and `vm type` reached its console. On a clone of
-    the Windows base, `agent-silence` by hand: `ping -n 61` succeeded with 61 replies through a 45 s debugger hold
-    of the agent, whose PID stayed the same; `agent-down`: `vm exec` exited 125 after 65.4 s with the reason and
-    answered again once the service was back. A clone's first start restarts Windows once, as it did with earlier
-    builds; a ping job started before that failed naming the guest's restart.
-  - On 2026-10-23 a `SIGTERM` to a library Debian 13 machine's worker within a second of its first boot's agent
-    lost the agent in the guest, with main's build too. Started again, the guest reached its login prompt in 11 s
-    and then wrote to its disk every 3 to 60 s for 10 minutes, while every connection to the agent's port failed with
-    'Connection reset by peer', as it does from the start's first second, before the guest has booted. `vm exec`
-    waited 605 s with readiness's 10 minutes, where main's answered after 60 s. A cut 60 s after the first boot's
-    agent answered kept the agent, and `vm exec -- true` answered 4.1 s after the start.
-  - `OSLogStore(scope: .currentProcessIdentifier)` read a new process's 20 entries in 16 to 35 s on this Mac, whose
-    unified log holds 2.5 GB, from a position at the process's start as well. With 10 seconds for the worker's log,
-    `vm logs --source worker` failed on every Windows machine the suite asked.
+# ADR-0071: Guest programs outlive a silent agent, and waits on the guest or the Mac's display end with a reason
 
 ## Context
 
@@ -123,8 +25,7 @@ on a guest whose agent never came waited 6 minutes, and no request through XPC h
 
 On a Virtualization.framework machine every look at the display goes through ScreenCaptureKit, which captures the
 worker's own window (ADR-0011). Its calls had no deadline. While the Mac's screen was locked on 2026-10-20 they did
-not return: `vm screenshot` and `vm click` hung for 600 seconds, and the hung look held every later input. The probe
-above adds that the stream gives nothing for a window that is not on screen. Virtualization.framework has no other
+not return: `vm screenshot` and `vm click` hung for 600 seconds, and the hung look held every later input. A display check also found that the stream gives nothing for a window that is not on screen. Virtualization.framework has no other
 public way to read a display. macOS says when displays sleep (`CGDisplayIsAsleep`, 'not drawable') and whether a
 session is on the console, but nothing public says the screen is locked.
 
@@ -167,7 +68,7 @@ session is on the console, but nothing public says the screen is locked.
    before they start keep 64. A paused machine refuses a first start, as it refuses other new guest requests
    ([ADR-0046](0046-hypervisor-disk-io.md) point 10). A start sent again whose first never left the worker would run a
    new program: a hold of the host's, for room or the TPM, refuses it with its reason
-   ([ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) point 2), and it waits through the person's pause
+   ([ADR-0073](0073-guest-disk-space-and-kernel-faults.md) point 2), and it waits through the person's pause
    and a snapshot's hold. One whose first left the worker may have started its program, and waits for the guest as the
    program's other requests do.
 8. **A lost program is named.** When the agent does not hold the program, the worker says why: the guest restarted,
@@ -220,7 +121,7 @@ session is on the console, but nothing public says the screen is locked.
 15. **Not used.** The session dictionary's lock key and the screen-lock notification, which Apple does not document
     (ADR-0002). Frames as guest progress. Longer request deadlines, which would only delay the note. A screenshot from
     inside the guest. A spool that lets programs outlive an agent restart. Following a job across a restart of
-    `osmatesd`. ScreenCaptureKit's per-status sample counts in the product: the day-0 probe measured them with a build
+    `osmatesd`. ScreenCaptureKit's per-status sample counts in the product: the initial measurement recorded them with a build
     of its own, and `IntegrationTests.DisplayProbe` logs what the product sees.
 
 ## Consequences
@@ -246,3 +147,39 @@ session is on the console, but nothing public says the screen is locked.
   the machine it started, which keeps its workspace as before.
 - `IntegrationTests.Unattended` needs 10 minutes without input on the Mac, sleeps its displays and may wake them to
   the lock screen, so it runs on request.
+
+## Amendments
+
+- Amends [ADR-0032](0032-agent-protocol-2.md) points 3, 7 and 8: `process/start` takes the host's id and says
+  whether it is sent again, `process/input` takes an offset, an ended program is kept 70 minutes, and a
+  request the host gave up on loses no program.
+- Amends [ADR-0031](0031-long-operations-run-as-jobs.md) point 4: only a cancel kills a job's program.
+- Amends [ADR-0011](0011-display-capture-and-input.md) point 3: a capture waits at most 10 seconds, and a
+  display counts as seen only while macOS draws its window or a capture of it.
+- Amends [ADR-0037](0037-sign-in-waits-for-the-screen.md): a display macOS does not draw is signed in to with
+  fixed waits, or not at all where input does not reach the guest.
+- Amends [ADR-0035](0035-frames-events-and-input.md) points 1, 2, 3 and 6: captures count frames while the
+  stream gives none, a display macOS does not draw satisfies no wait for a still screen, leaves input
+  unverified and counts toward no unresponsive guest, and a heartbeat waits up to 5 minutes.
+- Amends point 10 of [ADR-0046](0046-hypervisor-disk-io.md): a request about a program waits for a held guest
+  through its follower, which asks again, instead of in the agent's channel.
+- Adds `agent-silence` and `agent-down` after `agent-update` to point 1 of
+  [ADR-0055](0055-windows-suite-on-a-base-install.md).
+- The unattended resume check comes with the memory snapshot performance changes in
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md).
+- Points 7 and 9 were amended on 2026-10-27, where `vm exec` on a machine paused for room waited as long as
+  the hold: a hold of the host's, for room or the TPM, ends a wait for the agent and refuses a start that
+  would run a new program, with its reason; the person's pause and a snapshot's hold keep the wait standing
+  still ([ADR-0073](0073-guest-disk-space-and-kernel-faults.md) point 2).
+- The silence monitor is amended by
+  [ADR-0110](0110-daemon-decides-app-delivers-notifications.md): a hold ends a
+  silence, so a guest still silent with a still screen 30 seconds after a hold is reported unresponsive again.
+- Point 14 is amended by
+  [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md):
+  input's bound adds a key interval, 10 ms, for each wheel report a request can make.
+- Amended by
+  [ADR-0114](0114-windows-driver-updates-and-display-recovery.md):
+  the driver pass's replies count as the agent's, so waits for the agent and the silence watch wait through
+  it, within its 15 minutes of guest time.
+
+Tests: `a_repeated_start_answers_without_starting`, `a_first_start_refuses_an_id_in_use`, `a_repeated_start_never_spawns`, `a_repeated_start_waits_for_the_first`, `refuses_an_id_that_is_not_sixteen_hex_digits`, `start_answers_the_pid`, `takes_each_input_byte_once`, `refuses_an_input_offset_past_what_it_took`, `a_repeated_input_waits_for_the_one_in_progress`, `closes_input_only_once_its_end_is_taken`, `keeps_an_ended_program_longer_than_the_host_follows`, `evicts_the_ended_program_asked_about_longest_ago`, `GuestAgentClientTests`, `refusesATakenOutsideTheRequest`, `refusesAStartAnswerForAnotherProcess`, `sendsAgainOnlyWhenAsked`, `GuestAgentChannelTests.stampsALateReplyAsHeard`, `GuestWaitTests`, `GuestRequestTests`, `GuestQuietTests`, `GuestProcessChannelTests`, `VirtualMachineRunnerTests`, `keepsTheConnectionThroughALongSilence`, `aSlowAgentStillAnswers`, `repeatableRequestsWaitForASilentAgent`, `anUndrawnDisplayMakesNoGuestUnresponsive`, `forgetsAProgramNobodyAsksAbout`, `neverStartsAProgramTwice`, `refusesAStartWithAnIdInUse`, `refusesARepeatWithAnotherRequest`, `namesWhyAProgramIsLostWhenTheAgentRestarts`, `namesTheGuestsRestartAndAnUnknownLoss`, `waitsForTheAgentWithProgress`, `refusesTheGuestsClipboardRequestsWhilePaused`, `refusesAWaitForTheAgentWhilePausedForRoom`, `refusesANewProgramWhilePausedForRoom`, `aWaitForTheAgentStandsStillWhileThePersonPauses`, `aWaitForTheAgentStandsStillWhileASnapshotHolds`, `JobQueueTests`, `aJobOutlivesASilentAgent`, `aJobLeavesAStalledProgramRunning`, `aJobSaysWhyItsProgramWasLost`, `anExecJobWaitsForAStartingMachine`, `waitsForAnAgentWhileTheCloneBoots`, `aCloneThatWritesNothingFailsAtItsStartTimeout`, `settlesWhileTheGuestWrites`, `aHoldOfTheHostsEndsTheSettleAtOnce`, `cancellingAJobWhileItsProgramStartsKillsIt`, `anExecJobEndsNinetySecondsAfterTheStartWithoutAnAgent`, `VirtualMachineSupervisorTests`, `answersWhenAWorkerDoesNot`, `waitsForAWorkersLogPastAQuickAnswer`, `aWaitForTheAgentEndsAtItsBound`, `inputDeadlineCountsTheInputAhead`, `deadlinesStandStillWhilePaused`, `deadlinesStandStillWhileASnapshotHolds`, `repeatableRequestsToAStoppedMachineAnswerLost`, `signsInWithFixedWaitsWhileUndrawn`, `refusesSignInWhereInputIsRefused`, `thumbnailsServeTheKeptOneWhileUndrawn`, `thumbnailsServeTheKeptOneWhenTheWorkerDoesNotAnswer`, `assignsAWorkerItsWindowAsAsked`, `readinessWaitsPastItsTimeoutWhileTheGuestWrites`, `readinessEndsAtItsTimeoutWithoutWrites`, `endsAtOnceWhenTheHostHoldsTheMachineDuringTheWait`, `VirtualMachineSupervisorWorkspaceTests.workspaceDiffEndsAtOnceWhenTheHostHoldsTheMachineItStarted`, `DisplayStreamTests`, `aScreenshotEndsAtTheCapturesDeadline`, `aThumbnailEndsAtTheCapturesDeadline`, `samplesSayWhetherMacOSDrawsTheWindow`, `DrawWatchTests`, `HostDisplaysTests`, `VirtualizationDiskWritesTests`, `VirtualMachineToolboxTests`, `saysWhenItCannotSeeTheScreen`, `aScreenshotSaysWhyItCannotBeTaken`, `startsAMachineWithItsWindowClosed`, `IntegrationTests.AgentCore`, `execOutlivesASilentAgent`, `aJobSaysTheAgentRestarted`, `execAnswersWhenNoAgentComes`, `execAnswersAfterAPowerCut`, `answersWhileTheWorkerIsHeld`, `aClickWaitsForTheTextAheadOfIt`, `IntegrationTests.DisplayProbe`, `IntegrationTests.Unattended`.

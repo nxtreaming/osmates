@@ -1,29 +1,13 @@
-# ADR-0023: Optical discs are DVD-ROM discs in USB mass storage drives
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 1 is amended by [ADR-0042](0042-virtio-net.md): there is no USB network adapter, and discs
-  take the root hub ports after the serial port. Point 6 is amended by [ADR-0057](0057-device-ids.md): the drive
-  keeps `1209:0003` and the vendor `OSMates`, unregistered, as its table records. Part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the drive's state and a data phase part way through, for
-  snapshots with memory. [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) has the engine's drive read
-  the disc on a thread of its own and answer NAK until the bytes are in. Point 2 is amended by
-  [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the root hub has nine ports, sound on
-  port 9; discs keep ports 4 to 8.
-  Point 2 is amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): discs keep
-  ports 4 to 8 and sound port 9, of ten; the relative mouse is on port 10.
-  Point 1, point 4's first bullet and the last two consequences are amended by
-  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): discs are in the spec's DVD drives,
-  apart from its disks, and `DiskSpec.media` goes; the engine's drive is a slot-loading drive whose disc goes in and
-  out while the machine runs, and ejects on the guest's command unless the guest prevents removal; the worker opens
-  an image through one routine that follows no link, and Virtualization.framework reads a clone of it.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine` (EDK2 reads a UDF disc), `OpticalDriveTests`, `USBMassStorageTests`,
-  `XHCITests`; Windows 11 Setup installing unattended from its ISO image with the answer file on a second disc;
-  Alpine Linux 3.24 booting from its ISO image
+# ADR-0023: Optical discs are DVD-ROM discs in USB mass storage drives
 
 ## Context
 
-Windows comes as an ISO image, and its Setup takes an answer file from another removable disc. Spike S6 installed it
+Windows comes as an ISO image, and its Setup takes an answer file from another removable disc. It was installed
 in QEMU from two `usb-storage` CD drives. EDK2 boots the El Torito image of a block device with 2048-byte blocks and
 reads UDF; Windows then reads the disc with its own USB mass storage and optical drive drivers, which are in the
 box on Arm. Linux has both drivers too. None of them needs a driver from OSMates.
@@ -69,7 +53,7 @@ The standards are the USB Mass Storage Class Bulk-Only Transport 1.0 (BOT) and, 
    - Mode pages: Read/Write Error Recovery with the bits Random Readable asks for, Power Condition, and Timeout
      and Protect. MM Capabilities and Mechanical Status (2Ah) is not there: MMC-6 leaves it to MMC-3 and advises
      against it. Linux reads the disc of a drive without it all the same.
-   - GET PERFORMANCE names 16 times a DVD's speed for the whole disc. Nothing holds reads to it, so SET STREAMING
+   - GET PERFORMANCE names 16 times a DVD's speed for the whole disc. Nothing limits reads to it, so SET STREAMING
      keeps no setting, and refuses an exact request only for more than that speed or for blocks the disc lacks.
    - The image is read with `pread` on the vCPU thread that rang the doorbell, like the other devices' work.
 5. **Where the standards are silent or disagree.**
@@ -96,3 +80,27 @@ The standards are the USB Mass Storage Class Bulk-Only Transport 1.0 (BOT) and, 
 - Discs cannot be changed or ejected while a machine runs.
 - Reads cost a trap per doorbell and a copy through the worker, which suits installing from a disc and not much
   more.
+
+## Amendments
+
+- Point 1 is amended by [ADR-0042](0042-virtio-net.md): there is no USB network adapter, and discs take the
+  root hub ports after the serial port.
+- Point 6 is amended by [ADR-0057](0057-device-ids.md): the drive keeps `1209:0003` and the vendor `OSMates`,
+  unregistered, as its table records.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the drive's state and a data phase part way through,
+  for snapshots with memory.
+- [ADR-0073](0073-guest-disk-space-and-kernel-faults.md) has the engine's drive read the disc on a
+  thread of its own and answer NAK until the bytes are in.
+- Point 2 is amended by [ADR-0099](0099-engine-uses-usb-audio.md): the
+  root hub has nine ports, sound on port 9; discs keep ports 4 to 8.
+- Point 2 is amended by
+  [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): discs
+  keep ports 4 to 8 and sound port 9, of ten; the relative mouse is on port 10.
+- Point 1, point 4's first bullet and the last two consequences are amended by
+  [ADR-0152](0152-optical-disc-changes-while-running.md) (2026-11-04): discs are in the spec's DVD
+  drives, apart from its disks, and `DiskSpec.media` goes; the engine's drive is a slot-loading drive whose
+  disc goes in and out while the machine runs, and ejects on the guest's command unless the guest prevents
+  removal; the worker opens an image through one routine that follows no link, and Virtualization.framework
+  reads a clone of it.
+
+Tests: `IntegrationTests.HypervisorEngine`, `OpticalDriveTests`, `USBMassStorageTests`, `XHCITests`.

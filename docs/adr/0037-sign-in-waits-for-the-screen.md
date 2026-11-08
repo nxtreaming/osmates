@@ -1,16 +1,9 @@
-# ADR-0037: Signing in waits for the login screen to stand still
+---
+status: accepted
+date: 2026-10-09
+---
 
-- Status: accepted. Amends [ADR-0034](0034-signing-in.md), point 2.
-  Amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a display macOS does not draw is signed in to
-  with fixed waits, 1 second before Control and 3 after.
-  Points 1, 2 and 4 are amended by
-  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md):
-  they hold for macOS and for a Windows guest whose agent does not answer; a Windows guest whose agent answers waits
-  for its password box's focus instead.
-- Date: 2026-10-09
-- Evidence: `VirtualMachineSupervisorTests` (`signsInToMacOSAfterTheScreenStandsStill`,
-  `aWindowsGuestWithoutAnAgentKeepsTheFrameWaits`), and for ADR-0071's amendment
-  `VirtualMachineSupervisorAnswerTests.signsInWithFixedWaitsWhileUndrawn`; `IntegrationTests.Windows`
+# ADR-0037: Signing in waits for the login screen to stand still
 
 ## Context
 
@@ -33,3 +26,13 @@ connected. Keys that come while the login screen still draws itself are lost the
 - Ten sign-ins in a row, each begun as the agent connected, were verified, where one in three had failed.
 - A sign-in takes up to 3 seconds more, while the screen settles.
 - It relies on frame counts (ADR-0035), so a machine without a display cannot be signed in to, as before.
+
+## Amendments
+
+- Amends [ADR-0034](0034-signing-in.md), point 2.
+- Amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a display macOS does not draw is signed in to with fixed waits, 1 second before
+  Control and 3 after.
+- Points 1, 2 and 4 are amended by [ADR-0145](0145-windows-login-waits-for-password-focus.md): they apply to macOS and for a Windows guest whose agent
+  does not answer; a Windows guest whose agent answers waits for its password box's focus instead.
+
+Tests: `VirtualMachineSupervisorTests`, `signsInToMacOSAfterTheScreenStandsStill`, `aWindowsGuestWithoutAnAgentKeepsTheFrameWaits`, `VirtualMachineSupervisorAnswerTests.signsInWithFixedWaitsWhileUndrawn`, `IntegrationTests.Windows`.

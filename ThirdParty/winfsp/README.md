@@ -20,7 +20,7 @@ unchanged, puts it on a Windows machine's answer disc, and the first logon insta
   component OSMates carries unlinked.
 - Signature: the MSI is signed by Navimatics LLC, the project's company, with a DigiCert code signing certificate; its
   Arm64 driver carries Microsoft's attestation signature, as virtio-win's drivers do
-  ([spike S8](../../docs/spikes/2026-10-09-s8-virtio-win-arm64.md)).
+  ([ADR-0043](../../docs/adr/0043-shared-folders.md)).
 
 To take a newer release, replace both files, and the digests and the source archive in `component.json` and in
 `WindowsInstaller.winFsp`.

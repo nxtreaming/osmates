@@ -1,92 +1,24 @@
-# ADR-0043: Windows machines see folders of the Mac through virtio-fs, and files drag both ways across their window
+---
+status: proposed
+date: 2026-10-11
+---
 
-- Status: proposed. Amends point 2 of [ADR-0042](0042-virtio-net.md) (the slots and the number of disks), point 3 of
-  [ADR-0024](0024-windows-machines.md) (what the first logon installs), points 3 and 7 of
-  [ADR-0033](0033-clones-and-runs.md) (what a clone and a throwaway run get), point 4 of
-  [ADR-0041](0041-programs-on-the-users-desktop.md) (what a helper for one request serves), point 5 of
-  [ADR-0032](0032-agent-protocol-2.md) (the volumes `disk/flush` writes) and point 5 of [ADR-0045](0045-clipboard.md)
-  (files in a share). Uses the virtio transport of ADR-0042. [ADR-0046](0046-hypervisor-disk-io.md) point 10 says
-  what a paused machine does with shares, drops, drags and the window's input. Point 11 is amended by
-  [ADR-0048](0048-the-machine-window.md): the view takes the person's keys too, modifiers among them, in the same input
-  turns, so Shift and Control select several files. Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of
-  OSMates' ssh configuration is protected too. The consequence on WinFsp's notices and source is
-  [ADR-0087](0087-open-source-notices-and-sbom.md)'s: Help > Acknowledgments shows the notice and the link, and each
-  release puts GitHub's archive of the tag `v2.1` beside its disk image. The read failure in Consequences is
-  [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it, until
-  virtio-win ships its fix. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FUSE session, nodes
-  and open files with a snapshot's memory and opens them again at its restore. The clone rule is amended by
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): shares are `host_transfer` for an agent, and an agent's
-  clone gets none.
-  [ADR-0079](0079-snapshots-and-machine-settings.md) puts shares in the Settings window, whose Read Only switch replaces
-  a share with the same name. Points 5, 7 and 9 are amended by
-  [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a time equal to the file's at 100 ns is left as it is,
-  machines on Virtualization.framework take shares, and `sharesRoot` is the mount point in Linux and macOS.
-  Point 6 is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): OSMates' own
-  folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected besides the library,
-  the image cache and the ssh configuration's folder.
-  Point 11 is amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): the person's
-  wheel turns by parts of a notch in the guest's unit, momentum included, and a pinch is Ctrl and the vertical wheel.
-  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
-  the driver pass stops `VirtioFsSvc`, updates `viofs` and `virtiofs.exe`, sets the service as the first logon does and
-  starts it again, each stop and start waited for.
-  Point 12 is amended by
-  [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): a drag's copy is
-  quarantined.
-  The Settings window's note is amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 9): Sharing's Read Only no longer replaces the share. It sends
-  `MachineSettingChange.shareReadOnly(name:readOnly:)`, which turns the named share's flag and keeps its folder, a
-  running machine taking it at once, and a folder added under a name another had is another row. Evidence:
-  `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`,
-  `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`,
-  `MachineSettingsModelTests` (`readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`,
-  `anotherFolderUnderTheSameNameIsAnotherRow`).
-- Date: 2026-10-11
-- Evidence: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`,
-  `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`,
-  `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`,
-  `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`,
-  `VirtualMachineToolboxShareTests`; the agent's tests (`cargo test`:
-  `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`,
-  `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`,
-  `a_drag_round_trips_and_its_reply_is_checked`, `every_method_refuses_unknown_fields`), and
-  `drops_files_on_the_window_at_the_point`, `drops_files_in_an_explorer_window`,
-  `drops_nothing_on_a_window_that_takes_no_files` and `takes_the_files_of_a_drag_at_the_pointer`, built for Windows
-  and run as the user on windev's desktop;
-  `IntegrationTests.HypervisorEngine` (`servesSharesThroughVirtioFS`, Ubuntu's own virtiofs client); the catalogs and
-  signatures of virtio-win 0.1.302 and WinFsp 2.1 in [spike S8](../spikes/2026-10-09-s8-virtio-win-arm64.md).
-  By hand on windev (Windows 11 24H2 on the engine, Secure Boot on), with the first logon's commands run as written:
-  `viofs` and WinFsp's driver load with no Code Integrity refusal, `VirtioFsSvc` starts at boot, `Z:` labelled
-  `osmates` serves LocalSystem and the user's desktop, a 1 GiB file's SHA-256 matches after a read, a copy and a
-  rename in the guest, Vietnamese names and names in another case resolve, a read-only share refuses writes and
-  deletes with Access denied, a link and a pipe fail at once, and shares added and removed with `vm set` show in the
-  next listing. Again on windev: `FlushFileBuffers` on `\\.\Z:` ends `virtiofs.exe` at offset 0x28cc, as the power
-  button did in the suite; with the failure actions it runs again within 5 seconds; with hibernation off, `vm stop`
-  and `vm start` boot Windows again, with the service running and the share readable; a snapshot leaves the
-  service's process alone. Again on windev, at host load 12 to 25: `Get-FileHash` of a 1 GiB file, which reads 4 KiB
-  at a time, failed with `STATUS_IN_PAGE_ERROR` in 6 of 9 runs; in the 3 that `virtiofs.exe` logged no other request
-  was out, and in 2 the failed read came from the thread that sent the read before it. Hashing it in 1 MiB reads
-  passed 8 of 8 and copying it 3 of 3; `RtlNtStatusToDosError` turns `0xD0000006`, a fault at `DISPATCH_LEVEL`, into
-  999, which WinFsp turns into `0xC0000006`. Again on windev, with the person's drags made by `CGEvent`: files of the
-  Mac, in a share and outside, dropped on Explorer's folder view, also as the first drop after a cold boot; a file of
-  the guest outside the shares dragged into Finder and into another app's `NSFilePromiseReceiver`; a share's file in a
-  folder Explorer names in capitals reaching the Mac by its own path.
+# ADR-0043: Windows machines see folders of the Mac through virtio-fs, and files drag both ways across their window
 
 ## Context
 
-WG-02 asks for shared folders and drag and drop in Windows guests. The ways a Windows guest could see a folder of the
+Windows guests need shared folders and drag and drop. The ways a Windows guest could see a folder of the
 Mac:
 
 - The Mac's SMB file sharing, read by Windows' own client. An administrator turns it on for the whole Mac, it serves
   the network rather than one machine, and the guest needs a macOS account's password.
-- WebDAV, which the roadmap rules out for its file size limits and lock errors.
+- WebDAV, rejected for its file size limits and lock errors.
 - The guest agent's copies ([ADR-0045](0045-clipboard.md), `vm copy`), which move files once and keep no folder in
   step.
 - A virtio-fs device (VIRTIO 1.3, 5.11), which QEMU and Virtualization give their guests, with virtio-win's `viofs`
   driver and its `virtiofs.exe` service, which runs on WinFsp.
 
-Spike S8 found `viofs` for Windows 11 on Arm in virtio-win 0.1.302, attestation-signed from the dashboard submission
+`viofs` is available for Windows 11 on Arm in virtio-win 0.1.302, attestation-signed from the dashboard submission
 of the `viogpudo` and NetKVM the engine already loads ([ADR-0030](0030-virtio-gpu.md),
 [ADR-0042](0042-virtio-net.md)). WinFsp 2.1's Arm64 driver is attestation-signed the same way; its signing
 certificate ran out on 2025-10-08, after the timestamp of its signature. WinFsp is GPLv3 with an exception for free
@@ -139,9 +71,9 @@ firmware and disks new machines are made from. A Mac folder has two paths where 
 volumes: `/Users` is `/System/Volumes/Data/Users`, and `F_GETPATH` gives the first. macOS asks the person before a
 process reads Documents, Desktop or Downloads, and only the process that opens a folder is asked.
 
-The window of a machine on the engine took no keys or clicks; UI-03 brings the keyboard and its capture. A file
+The window of a machine on the engine took no keys or clicks; keyboard input and capture are planned. A file
 dragged from Finder can still be dropped on it: a view that registers for file URLs gets them. A drag that begins in
-Windows is OLE's: the source's process holds the pointer, and asks the window under it, of any process, whether it
+Windows is OLE's: the source's process keeps the pointer, and asks the window under it, of any process, whether it
 takes the drag's data object, which that window can read. A drag of the Mac begins in a mouse event of the view it
 leaves, and `NSFilePromiseProvider` hands the receiver a file that is written only once dropped.
 
@@ -172,14 +104,14 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
    ADR-0042, point 2.
 5. **File server.** `FUSEServer`, in a module of its own, `OSMatesFUSE`, answers in the worker; the composition root
    gives it to the device as `HypervisorEngine.FileServer`, of standard library and domain types.
-   - Its root is read-only and holds one folder per share. `INIT` answers 7.31, `max_write` 1 MiB, `max_pages` 256,
+   - Its root is read-only and contains one folder per share. `INIT` answers 7.31, `max_write` 1 MiB, `max_pages` 256,
      `max_readahead` as asked up to 1 MiB, `time_gran` 1, and of the flags asked `DO_READDIRPLUS`, `MAX_PAGES`,
      `BIG_WRITES` and `ATOMIC_O_TRUNC`; a minor below 31 is refused.
    - It serves `virtiofs.exe`'s requests and `BATCH_FORGET`, `FSYNC` (`F_FULLFSYNC`) and `FSYNCDIR`. Anything else
      gets `ENOSYS`. Entries and attributes are valid for a second, and it caches nothing, so two machines on one
      folder see each other's writes.
    - A directory's handle reads the host's listing as the guest pages through it, with each entry's index as its
-     offset, and offset 0 reads it again; a listing holds one entry at a time. `READDIRPLUS` gives node 0 to an
+     offset, and offset 0 reads it again; a listing keeps one entry at a time. `READDIRPLUS` gives node 0 to an
      entry the guest has no node of yet, but for a link, so a listing takes no nodes.
    - `FALLOCATE` takes `KEEP_SIZE` and `PUNCH_HOLE`: `F_PREALLOCATE` adds what the file has not allocated, and
      `F_PUNCHHOLE` frees whole blocks of the volume, with zeros written at either end. Other modes get
@@ -191,7 +123,7 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 6. **The guest is untrusted.**
    - A node is its share, its parent node, its name and the device and inode the host gave at its lookup. Every open
      is one name under a directory's descriptor with `O_NOFOLLOW` and `O_NONBLOCK`, and is checked against the node's
-     identity once open. A name that is empty, `.`, `..`, holds `/`, or is longer than `NAME_MAX` is refused, except
+     identity once open. A name that is empty, `.`, `..`, contains `/`, or is longer than `NAME_MAX` is refused, except
      that `LOOKUP` takes `.` as the directory itself and `..` as its parent, the root being its own.
    - Directory nodes keep a descriptor, 1024 at most, the least recently used closed first but never one the request
      in progress uses. A node without one opens again by name from the nearest directory above it that has one,
@@ -204,24 +136,24 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
      its open-file limit to the system's limit for a process. Lengths agree with the request's bytes, and names end
      inside them.
    - Flags, modes and errors are Linux's, and translated. `CREATE` gets `O_CREAT`. Set-user-ID and set-group-ID bits
-     are cleared, a change of owner is `EPERM`, and files belong to the user the worker runs as. An inode carries its
+     are cleared, a change of owning account is `EPERM`, and files belong to the user the worker runs as. An inode carries its
      share's slot in its top byte, so two shares on two volumes do not collide.
    - The root and a read-only share answer every change with `EACCES`, which Windows shows as Access denied; `EROFS`
      would show as a general failure. A read-only share's files and folders show no write permission, so Windows
      refuses a delete there instead of losing its error. The nodes and files of a share removed while the machine
      runs answer `ENOENT`.
    - The worker opens a share's folder, follows the person's path there, and leaves the share out when the folder's
-     path on its volume (`F_GETPATH_NOFIRMLINK`) holds or is inside another share's or a protected folder: the
+     path on its volume (`F_GETPATH_NOFIRMLINK`) contains or is inside another share's or a protected folder: the
      machine library and the image cache, which `osmatesd` hands the worker with the machine
      (`MachineAssignment.protectedFolders`). A protected folder that does not exist yet is read through the nearest
      folder above it that does.
 7. **Shares.** A machine's `shares` (`SharedFolder`): a name, a folder of the Mac and read-only or not; none by default.
    - A name is 1 to 64 Unicode scalars and 255 bytes in UTF-8 at most, letters, digits, spaces, `-`, `_` and `.`,
      not beginning or ending with a space or a dot, not a Windows device name, and unique ignoring case. A folder is
-     an absolute standardized path. No folder is inside another, ignoring case. A folder neither holds nor is inside
+     an absolute standardized path. No folder is inside another, ignoring case. A folder neither contains nor is inside
      the machine library or the image cache. A machine has 64 at most.
      `osmatesd` checks the path only and never opens it, so that macOS asks the worker, which opens it.
-   - Machines on Virtualization.framework, the library's Linux and macOS ones, refuse shares until DV-02, and say so.
+   - Machines on Virtualization.framework, the library's Linux and macOS ones, refuse shares until shared-folder support is added, and say so.
    - A clone keeps its source's shares; a throwaway run has none (`vm_run`, `osmates run`). This amends ADR-0033,
      points 3 and 7.
 8. **Changes.** `MachineSettingChange.share`, which adds a share or replaces the one of its name, and `.unshare`, the
@@ -231,13 +163,13 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
    the worker cannot open fails the change, and the guest keeps the shares it had. At start, such a share is left
    out, and the machine's status and its events (`shareUnavailable`) say why. `vm info` and `vm_info` list the
    shares, the guest's drive and what the guest does not see. No MCP tool adds or removes a share; granting one
-   becomes an SF-02 approval.
+   requires approval.
 9. **Where Windows mounted them.** `guest/info` gives `sharesRoot`, the root of the fixed drive whose label is the
    device's tag, once the service has mounted it; the host refuses one that is not a drive root. `disk/flush` writes
    the fixed volumes with extents on a disk (`IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`), which the shares' drive has
    none of, so a snapshot leaves the service alone. This amends ADR-0032, point 5.
 10. **Drag and drop, Mac to guest.** The display of a Windows machine on the engine takes file URLs dragged from the
-    Mac, at the pixel of the display under the drop. The runner holds the machine's input turn, gives a file in a
+    Mac, at the pixel of the display under the drop. The runner keeps the machine's input turn, gives a file in a
     share the guest can open there as its path on the share's drive, copies the others into a new folder of the
     user's staging folder as ADR-0045 does (its limits), and has the agent drop them: `drop/files` `{paths, x, y}`
     answers `{effect}`, `none`, `copy`, `move` or `link`. A helper for that one request, in the user's session, makes
@@ -257,8 +189,8 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     hands it to the runner through a stream of the machine's own, apart from its events, and the runner sends it in
     the input turn as any caller's input, so the pointer a resize puts back is where the person left it (ADR-0044).
     After a drop the tablet goes to the drop's pixel, where the agent left Windows' pointer. The Mac's pointer hides
-    over the frame, where the guest draws its own. Keys, modifiers among them, wait for UI-03.
-12. **Drag and drop, guest to Mac.** When a drag of the left button leaves the view, the runner holds the input turn
+    over the frame, where the guest draws its own. Keys, modifiers among them, need keyboard support.
+12. **Drag and drop, guest to Mac.** When a drag of the left button leaves the view, the runner keeps the input turn
     and asks the agent once: `drag/files` `{x, y}` answers `{files}`, each `{path, folder, count, bytes}` measured as
     the clipboard's files are, none when nothing drags files. A helper for that one request opens a window over every
     display, topmost and never activated, of alpha 1, since one of alpha 0 lets the pointer through, registers it as
@@ -266,7 +198,7 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     `DragEnter`, answers `DROPEFFECT_NONE` throughout, and lets the left button go with `SendInput`, so the drag
     ends there with nothing dropped; a source that goes on gets Escape. A drag without `CF_HDROP` goes on. The host
     refuses more than 1000 files, a path that is not absolute, a drive, and two names that are one ignoring case. A
-    file in a share that folders lead to goes to the Mac as its own path there, by the names its folders hold, which
+    file in a share that folders lead to goes to the Mac as its own path there, by the names its folders contain, which
     the host reads with `getattrlist`: Explorer gives the names of a share's folders in capitals. The others, within
     the clipboard's limits together, go as file promises: once the person drops one, the agent's archive packs it as
     the user, and it unpacks into a hidden folder beside where it was dropped and moves there. The view lets the
@@ -276,7 +208,7 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
     alert why a drag or a copy failed. This amends ADR-0041, point 4.
 13. **Clipboard.** Through the window's clipboard, a file in a share crosses as its path both ways, without a copy,
     when folders lead to it there with no symbolic link on the way: the guest's `CF_HDROP` names it on the share's
-    drive when no name on the way is one Windows cannot hold, a device's among them, and the Mac's pasteboard gets the
+    drive when no name on the way is one Windows cannot represent, a device's among them, and the Mac's pasteboard gets the
     share's own path. A folder's file URL ends with a slash, which is left out. The others are copied as ADR-0045 has
     it. `vm clipboard read --files` and `write --files` copy every file, as they say. This amends ADR-0045, point 5.
 
@@ -313,10 +245,10 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
 - The display, the network and the shares rest on attestation signatures, which Microsoft calls testing ones. If
   Windows stopped trusting them, all three would go together; the agent would still copy files.
 - The app carries GPL software, WinFsp's unmodified installer, under its exception. The README and the app's notices
-  name WinFsp and link its repository, each release offers WinFsp 2.1's source beside the app (RL-06), and OSMates
-  is not distributed with proprietary software while it carries WinFsp. A Mac App Store edition (HZ-09) has no
+  name WinFsp and link its repository, each release offers WinFsp 2.1's source beside the app, and OSMates
+  is not distributed with proprietary software while it carries WinFsp. A Mac App Store edition has no
   Windows shares.
-- The home folder cannot be shared, since it holds the machine library and the image cache; its subfolders can, but
+- The home folder cannot be shared, since it contains the machine library and the image cache; its subfolders can, but
   for those on the way to them.
 - A share in Documents, Desktop or Downloads makes macOS ask the person once, for the worker. The machine's start
   waits for the answer, and a denial leaves the share out. That is still to check by hand.
@@ -335,13 +267,48 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   failed in the window's alert while Explorer goes on copying.
 - A copy Explorer makes of a share's file or folder named by its path, as from a drop or a paste, takes its name in
   capitals, and Explorer's address bar shows a share's folders so: `virtiofs.exe` reports no normalized names to
-  WinFsp. What a folder of the copy holds keeps its names.
+  WinFsp. The contents of a copied folder keep their names.
 - A drop presses the guest's left button for the moment of the drag, at the drop's point.
 - The person's pointer and an agent's input reach the guest's tablet together, as they reach a Virtualization.framework
-  machine; UI-13 is to let the person take over from an agent. The person's pointer waits while a paste, a drop or a
-  drag off the window holds the input turn. Then the moves that waited in a row go as the last of them and the
+  machine; taking control is to let the person take over from an agent. The person's pointer waits while a paste, a drop or a
+  drag off the window keeps the input turn. Then the moves that waited in a row go as the last of them and the
   scrolls as one, and a button let go of on the Mac goes up, at the display's edge if the display shrank meanwhile.
-- Selecting several files with Shift or Control waits for UI-03's keyboard; a rubber-band selection works.
+- Selecting several files with Shift or Control waits for keyboard support; a rubber-band selection works.
 - A file dragged to the Mac from outside the shares copies when it is dropped, and the receiver waits for it.
 - A drag carried off the window ends in the guest even when the person brings it back; a drag without files, of text
   or of a zip folder's contents, stays in the guest at the display's edge.
+
+## Amendments
+
+- Amends point 2 of [ADR-0042](0042-virtio-net.md) (the slots and the number of disks), point 3 of [ADR-0024](0024-windows-machines.md) (what the
+  first logon installs), points 3 and 7 of [ADR-0033](0033-clones-and-runs.md) (what a clone and a throwaway run get), point 4 of
+  [ADR-0041](0041-programs-on-the-users-desktop.md) (what a helper for one request serves), point 5 of [ADR-0032](0032-agent-protocol-2.md) (the volumes `disk/flush`
+  writes) and point 5 of [ADR-0045](0045-clipboard.md) (files in a share). Uses the virtio transport of ADR-0042.
+- [ADR-0046](0046-hypervisor-disk-io.md) point 10 says what a paused machine does with shares, drops, drags and the window's input.
+- Point 11 is amended by [ADR-0048](0048-the-machine-window.md): the view takes the person's keys too, modifiers among them, in the
+  same input turns, so Shift and Control select several files.
+- Point 6 is amended by [ADR-0056](0056-ssh.md): the folder of OSMates' ssh configuration is protected too.
+- The read failure in Consequences is [ADR-0062](0062-share-reads-that-viofs-fails.md)'s: the guest agent reads again, and the suite records it,
+  until virtio-win ships its fix.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the FUSE session, nodes and open files with a snapshot's memory and opens them again at
+  its restore.
+- The clone rule is amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): shares are `host_transfer` for an agent, and an agent's clone gets
+  none.
+- [ADR-0079](0079-snapshots-and-machine-settings.md) puts shares in the Settings window, whose Read Only switch replaces a share with the same
+  name.
+- Points 5, 7 and 9 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a time equal to the file's at 100 ns is left as it is,
+  machines on Virtualization.framework take shares, and `sharesRoot` is the mount point in Linux and macOS.
+- The consequence on WinFsp's notices and source is [ADR-0087](0087-open-source-notices-and-sbom.md)'s: Help > Acknowledgments shows the notice
+  and the link, and each release puts GitHub's archive of the tag `v2.1` beside its disk image.
+- Point 6 is amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): OSMates' own folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected
+  besides the library, the image cache and the ssh configuration's folder.
+- Point 11 is amended by [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): the person's wheel turns by parts of a notch in the guest's unit,
+  momentum included, and a pinch is Ctrl and the vertical wheel.
+- Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): the driver pass stops `VirtioFsSvc`, updates `viofs` and `virtiofs.exe`, sets
+  the service as the first logon does and starts it again, each stop and start waited for.
+- Point 12 is amended by [ADR-0129](0129-quarantining-files-transferred-from-guests.md): a drag's copy is quarantined.
+- The Settings window's note is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): Sharing's Read Only no longer replaces
+  the share. It sends `MachineSettingChange.shareReadOnly(name:readOnly:)`, which turns the named share's flag and keeps its folder, a running
+  machine taking it at once, and a folder added under a name another had is another row.
+
+Tests: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`, `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`, `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxShareTests`, `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`, `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`, `a_drag_round_trips_and_its_reply_is_checked`, `every_method_refuses_unknown_fields`, `drops_files_on_the_window_at_the_point`, `drops_files_in_an_explorer_window`, `drops_nothing_on_a_window_that_takes_no_files`, `takes_the_files_of_a_drag_at_the_pointer`, `IntegrationTests.HypervisorEngine`, `servesSharesThroughVirtioFS`, `osmates-agent tests`, `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`, `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`, `MachineSettingsModelTests`, `readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`, `anotherFolderUnderTheSameNameIsAnotherRow`.

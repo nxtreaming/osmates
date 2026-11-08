@@ -1,46 +1,16 @@
-# ADR-0059: The engine's USB keyboard and tablet wake their suspended ports
+---
+status: accepted
+date: 2026-10-17
+---
 
-- Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md) points 5 and 6: the xHCI controller suspends and
-  resumes its USB 2.0 ports, and the keyboard and the tablet declare remote wakeup and wake their port when they have
-  input. Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): a report waits up to 1 second while the other
-  device wakes its port. Amends point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md): `keyboard-bugcheck`
-  judges by the boot after the keys and its Kernel-Power 41, and `keyboard-wake` is a new step. Roadmap FX-23.
-  Points 6 and 8, and points 5 and 6 of ADR-0020, are amended by roadmap FX-33: an interrupt endpoint moves one TD per
-  service interval of the guest's counter (xHCI 4.14.2), an action ends once the guest has taken its reports, and input
-  waits for a device while the guest takes them, until 100 ms pass without one taken or since its port returned to U0,
-  1 second while it wakes its port; reports lost to a full queue are logged
-  (`XHCITests.typesALongTextOneReportPerInterval`). On a Windows clone, a 1000-character string reaches a WinForms text
-  box exact, where main delivered 1890 characters; Windows 11 Notepad still drops keys at one report per millisecond
-  (roadmap FX-35). Points 6 and 8 are amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next
-  report waits until the guest took the one before and for its slot, a key interval after the slot before, within the
-  request's keyboard budget; a keyboard the guest reads is waited for without the 100 ms memo; and a cancelled task's
-  waits end at once. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) holds the devices' wakes while a
-  machine is saved, serves every port once a restored one runs, and logs each port restored in U3. Point 11 is amended
-  by [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): `keyboard-wake`
-  takes the window's move before, between or after the keys, and low-level hooks must see the move once.
-  Guest sleep is not WE-08's: [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md) covers the
-  Mac's sleep, and a Linux guest's suspend to idle on the engine is roadmap FX-44.
-- Date: 2026-10-17
-- Evidence: `XHCITests` (`wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`,
-  `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`,
-  `clearsRemoteWakeupOnAPortReset`, `deliversEachReportOnceAcrossTwoSuspends`, `setsResumeWithoutAnEventWhileHalted`,
-  `resetsAPortSuspendedInTheSameWrite`, `neverWakesADisabledPort`, `writesNothingAfterItStops`,
-  `boundsChecksAndLinesUnderALinkLoop`, `wakesThePortFromItsOwnQueue`),
-  `MachineHoldsTests.standsTheGuestsCounterStillDuringAHold`, `USBHIDDeviceTests`, `USBInputTests`
-  (`aShiftClickKeepsItsOrderWhileTheKeyboardWakes`, `stopsWaitingForADeviceThatDoesNotWake`), also under Thread
-  Sanitizer; `WindowsSuitePlanTests.listsTheSuitesSteps`;
-  `IntegrationTests.HypervisorEngine.wakesTheSuspendedKeyboardAndTablet`; the steps `keyboard-bugcheck` and
-  `keyboard-wake` of `IntegrationTests.Windows`. On a kept clone of `winbase-409f8a5`, `keyboard-wake` passed and
-  `keyboard-bugcheck` passed four times, two back to back and two 2 minutes apart, around 8 bugchecks by hand that
-  probed the misses; the probe ran on this change's build, whose NVMe and serial port code is main's. The Ubuntu test
-  failed on the build before this change, Linux logging "remote wakeup needed for autosuspend" for both devices. On
-  the final tree a new kept clone passed `keyboard-wake`, both ports resumed by their devices after about 630 s in U3,
-  and then `keyboard-bugcheck` twice in a row; the base run passed 37 steps with `install` skipped, and the ISO run
-  passed 38 of 38, both before `elements` ([ADR-0058](0058-windows-accessibility-tree.md)).
+# ADR-0059: The engine's USB keyboard and tablet wake their suspended ports
 
 ## Context
 
-QA-08's `keyboard-bugcheck` sets `CrashOnCtrlScroll`, holds Right Ctrl and presses Scroll Lock twice through
+The Windows suite later adds `elements` as described in
+[ADR-0058](0058-windows-accessibility-tree.md).
+
+The Windows suite's `keyboard-bugcheck` sets `CrashOnCtrlScroll`, holds Right Ctrl and presses Scroll Lock twice through
 `input_actions`, and waited 300 seconds for Windows Error Reporting's event 1001 with bugcheck 0xE2, read through the
 guest agent. On a kept clone it missed twice in six runs. `input_actions` reported no error, the keyboard's
 `Device Parameters` read `DeviceSelectiveSuspended` 1, and the engine's keyboard declared no remote wakeup, so lost keys
@@ -61,7 +31,7 @@ missing twice, each time for a bugcheck whose boot the next keys followed by 28 
 System log kept what the event log service wrote as it started and lost what came after, the 1001 among it, over the
 23 and 13 seconds before the next bugcheck; the next boot's records took their numbers. The engine writes to the
 image every command it has taken, even when a reset drops its completion, so Windows had not written those records
-to the disk. The two runs that followed read the same count before the keys and for 180 seconds after: QA-08's
+to the disk. The two runs that followed read the same count before the keys and for 180 seconds after: the Windows suite's
 misses were the previous run's 1001 lost from the event log, not the agent channel or the crash dump on the NVMe
 disk.
 
@@ -132,7 +102,7 @@ USB 2.0 and xHCI 1.2 say what each side does:
 10. **Kept.** No USB2 link power management, HCIVERSION 1.0 without U3 Entry Capability, the wake enables stored and
     unused, no PME and no system wake. Windows has no sleep state on the engine (its FADT is not
     `LOW_POWER_S0_IDLE_CAPABLE`). A Linux guest can suspend to idle, which halts the controller with its ports in U3;
-    a key then sets Resume without an interrupt and does not wake Linux; guest sleep and wake are WE-08's. HID idle,
+    a key then sets Resume without an interrupt and does not wake Linux; guest sleep and wake need separate support. HID idle,
     GET_REPORT and the LEDs are unchanged.
 11. **The suite.** `keyboard-bugcheck` judges by Windows' boot: the agent answers with a later boot within 300 seconds,
     then Kernel-Power 41 for that boot carries BugcheckCode 226 (0xE2) within 60 seconds. WER 1001 is a note. A failure
@@ -147,8 +117,22 @@ USB 2.0 and xHCI 1.2 say what each side does:
     it finds otherwise before it starts, and on both at its end. Its notes are `DeviceSelectiveSuspended`, the devices'
     power data and the ports' link lines.
 
-Not taken:
+## Consequences
 
+- A Linux guest that allows autosuspend (`power/control` set to `auto`) suspends the keyboard and the tablet after
+  their idle delay, and the first input after it waits for a remote wakeup: Ubuntu 26.04 finishes the resume about
+  45 ms after the device signals it. Linux's default keeps them active, as before.
+- Windows keeps both devices active on its defaults, as before. With HID selective suspend on, it suspends them about 5
+  seconds after the last input, and the first input after that wakes the port, back in U0 about 50 ms later.
+- Windows writes U3 to the keyboard's, the tablet's and the serial port's ports, remote wakeup off, before each restart,
+  and the worker logs those lines too; a bugcheck writes none.
+- Windows and Linux see the keyboard and the tablet as able to wake the system. Guest sleep and its wake need separate support.
+- Input to a device the guest suspended without remote wakeup still waits, and the worker says so.
+- The controller posts a Port Status Change Event from its own queue, off the vCPU threads, as device input already
+  does; a RAM snapshot quiesces that queue with the controller.
+- `keyboard-wake` adds about 22 minutes to every base and ISO run, 20 of them without input.
+
+## Alternatives
 - Windows' HID selective suspend through a Microsoft OS descriptor, as QEMU's devices have: Microsoft keeps it off for
   HID to avoid resume latency, and the engine's controller costs the host nothing while a guest waits for input.
 - Waking the port at once on the U3 write when input waits: a device waits for 5 ms of idle bus first, and a guest that
@@ -161,17 +145,33 @@ Not taken:
   would vanish without a trace.
 - Sending the keys again in `keyboard-bugcheck`.
 
-## Consequences
+## Amendments
 
-- A Linux guest that allows autosuspend (`power/control` set to `auto`) suspends the keyboard and the tablet after
-  their idle delay, and the first input after it waits for a remote wakeup: Ubuntu 26.04 finishes the resume about
-  45 ms after the device signals it. Linux's default keeps them active, as before.
-- Windows keeps both devices active on its defaults, as before. With HID selective suspend on, it suspends them about 5
-  seconds after the last input, and the first input after that wakes the port, back in U0 about 50 ms later.
-- Windows writes U3 to the keyboard's, the tablet's and the serial port's ports, remote wakeup off, before each restart,
-  and the worker logs those lines too; a bugcheck writes none.
-- Windows and Linux see the keyboard and the tablet as able to wake the system. Guest sleep and its wake are WE-08's.
-- Input to a device the guest suspended without remote wakeup still waits, and the worker says so.
-- The controller posts a Port Status Change Event from its own queue, off the vCPU threads, as device input already
-  does; a RAM snapshot (WE-03) quiesces that queue with the controller.
-- `keyboard-wake` adds about 22 minutes to every base and ISO run, 20 of them without input.
+- Amends [ADR-0020](0020-hypervisor-devices.md) points 5 and 6: the xHCI controller suspends and resumes its
+  USB 2.0 ports, and the keyboard and the tablet declare remote wakeup and wake their port when they have
+  input.
+- Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): a report waits up to 1 second while the other
+  device wakes its port.
+- Amends point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md): `keyboard-bugcheck` judges by the
+  boot after the keys and its Kernel-Power 41, and `keyboard-wake` is a new step. Points 6 and 8, and points 5
+  and 6 of ADR-0020, now specify that an interrupt endpoint moves one TD per service interval of the guest's
+  counter (xHCI 4.14.2), an action ends once the guest has taken its reports, and input waits for a device
+  while the guest takes them, until 100 ms pass without one taken or since its port returned to U0, 1 second
+  while it wakes its port; reports lost to a full queue are logged
+  (`XHCITests.typesALongTextOneReportPerInterval`). On a Windows clone, a 1000-character string reaches a
+  WinForms text box exact, where main delivered 1890 characters; Windows 11 Notepad still drops keys at one
+  report per millisecond.
+- Points 6 and 8 are amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next report waits
+  until the guest took the one before and for its slot, a key interval after the slot before, within the
+  request's keyboard budget; a keyboard the guest reads is waited for without the 100 ms memo; and a cancelled
+  task's waits end at once.
+- Point 11 is amended by
+  [ADR-0074](0074-input-lifetime-and-background-windows.md):
+  `keyboard-wake` takes the window's move before, between or after the keys, and low-level hooks must see the
+  move once. Guest sleep is separate from host sleep:
+  [ADR-0109](0109-machine-sleep-and-wake-behavior.md) covers the Mac's sleep, and
+  a Linux guest's suspend to idle on the engine needs separate support.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) holds the devices' wakes while a machine is saved, serves
+  every port once a restored one runs, and logs each port restored in U3.
+
+Tests: `XHCITests`, `wakesASuspendedPortForInput`, `waitsFiveMillisecondsOfGuestTimeBeforeWaking`, `holdsInputOfAPortSuspendedWithoutRemoteWakeup`, `servesAWaitingTDWhenItsPortReturnsToU0`, `clearsRemoteWakeupOnAPortReset`, `deliversEachReportOnceAcrossTwoSuspends`, `setsResumeWithoutAnEventWhileHalted`, `resetsAPortSuspendedInTheSameWrite`, `neverWakesADisabledPort`, `writesNothingAfterItStops`, `boundsChecksAndLinesUnderALinkLoop`, `wakesThePortFromItsOwnQueue`, `MachineHoldsTests.standsTheGuestsCounterStillDuringAHold`, `USBHIDDeviceTests`, `USBInputTests`, `aShiftClickKeepsItsOrderWhileTheKeyboardWakes`, `stopsWaitingForADeviceThatDoesNotWake`, `WindowsSuitePlanTests.listsTheSuitesSteps`, `IntegrationTests.HypervisorEngine.wakesTheSuspendedKeyboardAndTablet`, `IntegrationTests.Windows`, `XHCITests.typesALongTextOneReportPerInterval`.

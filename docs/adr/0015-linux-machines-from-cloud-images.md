@@ -1,29 +1,13 @@
-# ADR-0015: Linux machines come from vendor cloud images, verified, cloned and configured by cloud-init
+---
+status: accepted
+date: 2026-10-07
+---
 
-- Status: accepted. Point 7 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a new machine's
-  account gets the Mac user's ID.
-  Points 5 and 6 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): every disk, the
-  seed too, is attached cached, and the seed sets the kernel's console on `hvc0` beside `tty0` from the second boot.
-  Point 5 is amended by [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md): a stopped
-  machine's disk also grows by truncation after its creation.
-  Points 1 and 3 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Debian 13 is Debian's
-  `generic` image, 286 MiB as `.tar.xz`, whose kernel drives the display, the USB keyboard and pointer, which
-  `genericcloud`'s does not; offline, the cache takes only an image of the file the catalog names.
-  Points 1 to 5 and 7 are amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): a machine also
-  comes from a disk image the person hands over or names by an https URL with a checksum, every image unpacks in a
-  process of its own with every field bounded, a machine's disk is at least its image's size, rounded up to a MiB,
-  and the seed joins the person's user-data to OSMates' own.
-  Points 1 and 7 are amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): a
-  catalog template names the image it downloads, so `debian-13-desktop` takes Debian's, and a desktop template adds its
-  parts to OSMates' part of the seed.
-- Date: 2026-10-07
-- Evidence: probe [P1](../spikes/probes/p1), `IntegrationTests.CloudImages`, `OSMatesImagesTests` (with
-  `VendorImageTests` on Debian's archive and Ubuntu's qcow2 image, and `OpenPGPTests` on Ubuntu's and Fedora's
-  signed checksums), `OSMatesStorageTests`; research below
+# ADR-0015: Linux machines come from vendor cloud images, verified, cloned and configured by cloud-init
 
 ## Context
 
-Phase 1 creates Linux machines that boot without an installer. Vendors publish arm64 cloud images for this, and
+Linux machines need to boot without an installer. Vendors publish arm64 cloud images for this, and
 cloud-init configures them from a NoCloud seed. Each vendor's files were checked:
 
 | Vendor | arm64 image | Integrity | Authenticity |
@@ -35,7 +19,7 @@ cloud-init configures them from a NoCloud seed. Each vendor's files were checked
 Virtualization.framework reads RAW disks. None of the tools verifies OpenPGP signatures. Several distributions
 send their kernel console to `ttyAMA0`, which a Virtualization.framework machine does not have.
 
-Probe P1 and the integration test established:
+Checks and the integration test established:
 
 - Debian's `genericcloud` image boots with `VZEFIBootLoader` on virtio-blk in about 4 seconds. cloud-init finds an
   ISO 9660 seed labelled `cidata` that `hdiutil makehybrid` writes, and it grows the root partition to the disk.
@@ -43,12 +27,12 @@ Probe P1 and the integration test established:
   disk, so `tar` turns Debian's 3 GiB disk into 2.8 GB on disk. Punching holes (`F_PUNCHHOLE`) where nothing was
   written brings it to 981 MB.
 - On this host the NAT gateway refuses DNS. The gateway's DNS proxy is mDNSResponder on 192.168.64.1:53, and it
-  starts no IPv4 listener when another process already holds an IPv4 address on port 53. Here that process is
+  starts no IPv4 listener when another process already binds an IPv4 address on port 53. Here that process is
   dnsmasq from Laravel Valet. apple/container#402 describes the same cause.
 
 ## Decision
 
-1. **Catalog.** The domain holds the catalog of images (`GuestImage.catalog`):
+1. **Catalog.** The domain keeps the catalog of images (`GuestImage.catalog`):
    - Debian 13 `genericcloud` as `.tar.xz`, the smallest download that needs no format conversion;
    - Ubuntu 26.04 and Fedora 44 `Generic`, as qcow2.
 2. **Verification.** OSMates fetches the vendor's checksum file over HTTPS from the vendor's own host and hashes the
@@ -62,7 +46,7 @@ Probe P1 and the integration test established:
 3. **Cache.** Base images live in `~/Library/Caches/OSMates/Images/<algorithm>-<digest>/` as a read-only RAW
    `disk.img`, next to a record of where they came from. A partial download resumes with an HTTP range request.
    When the checksum file cannot be fetched, the newest cached image of that catalog entry is used.
-4. **Unpacking.** Only blocks that hold data are written, and every other range is punched as a hole.
+4. **Unpacking.** Only blocks that contain data are written, and every other range is punched as a hole.
    - xz is decompressed with the Compression framework, whose LZMA algorithm reads the xz format, and tar is read
      by OSMates, including GNU sparse entries.
    - qcow2 is read by OSMates following QEMU's specification: versions 2 and 3, with plain, zero and
@@ -76,7 +60,7 @@ Probe P1 and the integration test established:
 6. **Boot.** A generic platform with the machine's kept identifier, `VZEFIBootLoader` with its variable store
    (ADR-0014), the root disk, the seed as a read-only disk, and a virtio console written to `serial.log`.
 7. **Seed.** A NoCloud ISO 9660 volume labelled `cidata`, written with `hdiutil makehybrid`, which every Mac has. It
-   holds:
+   contains:
    - `meta-data`: the machine's identifier as `instance-id`, and its name as host name;
    - `user-data`: one account, named after the host user when that is a valid name, with sudo and the SSH keys the
      client passed, and the readiness script;
@@ -84,7 +68,7 @@ Probe P1 and the integration test established:
 
    Every string is a double-quoted YAML scalar, so no value can change a document's structure.
 8. **Readiness.** Superseded by [ADR-0016](0016-guest-agent.md): a machine is ready when its guest agent answers.
-   Before the agent, cloud-init's final stage ran a per-boot script that wrote `OSMATES-READY` and the guest's
+   Before the agent, cloud-init's final step ran a per-boot script that wrote `OSMATES-READY` and the guest's
    addresses to `/dev/hvc0`. A systemd unit was tried for it first, and it failed: ordered after
    `cloud-final.service` and wanted by `multi-user.target`, it forms an ordering cycle, because cloud-final runs
    after `multi-user.target`, and systemd drops the unit on every boot after the first.
@@ -104,3 +88,27 @@ Probe P1 and the integration test established:
   whose kernel console is `ttyAMA0`.
 - Fedora publishes a new signing key and a new respin name with each release, so a release's catalog entry pins
   both, and a new release needs a catalog change.
+
+## Amendments
+
+- Points 5 and 6 are amended by [ADR-0073](0073-guest-disk-space-and-kernel-faults.md): every disk,
+  the seed too, is attached cached, and the seed sets the kernel's console on `hvc0` beside `tty0` from the
+  second boot.
+- Point 7 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): a new machine's account
+  gets the Mac user's ID.
+- Point 5 is amended by [ADR-0088](0088-growing-machine-disks-and-guest-volumes.md): a
+  stopped machine's disk also grows by truncation after its creation.
+- Points 1 and 3 are amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 13: Debian 13 is
+  Debian's `generic` image, 286 MiB as `.tar.xz`, whose kernel drives the display, the USB keyboard and
+  pointer, which `genericcloud`'s does not; offline, the cache takes only an image of the file the catalog
+  names.
+- Points 1 to 5 and 7 are amended by [ADR-0090](0090-linux-machines-from-arm-disk-images.md): a machine
+  also comes from a disk image the person hands over or names by an https URL with a checksum, every image
+  unpacks in a process of its own with every field bounded, a machine's disk is at least its image's size,
+  rounded up to a MiB, and the seed joins the person's user-data to OSMates' own.
+- Points 1 and 7 are amended by
+  [ADR-0136](0136-debian-desktop-creation-with-xfce.md): a catalog template names
+  the image it downloads, so `debian-13-desktop` takes Debian's, and a desktop template adds its parts to
+  OSMates' part of the seed.
+
+Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`.

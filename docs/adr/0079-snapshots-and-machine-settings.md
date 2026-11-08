@@ -1,230 +1,15 @@
-# ADR-0079: The app shows each machine's snapshots and settings; snapshots keep the screen and come before reverts
+---
+status: accepted
+date: 2026-10-26
+---
 
-- Status: accepted. Roadmap UI-04 and UI-05. Amends [ADR-0013](0013-live-snapshots.md) points 4 and 6 (a revert
-  saves the machine first and brings a memory snapshot's hardware back), [ADR-0014](0014-machine-bundles.md) point 2
-  (`config.json` has `snapshotPolicy` and, for macOS, `requirements`; a snapshot keeps `screen.png`),
-  [ADR-0033](0033-clones-and-runs.md) points 5 and 7 (an ephemeral clone and a throwaway run take no automatic
-  snapshot, another clone keeps its source's policy) and point 10 of
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md) (a session's snapshot the person keeps outlives the last
-  3, and Undo Agent Session saves the machine first, then ends the session). Amends point 9 of
-  [ADR-0047](0047-library-window-and-machine-creator.md) (a request's processors and memory meet `ResourceLimits`)
-  and point 11 of [ADR-0055](0055-windows-suite-on-a-base-install.md) (`vm set` changes memory), and adds
-  `settings-and-session` to its point 1. Adds to point 2 of [ADR-0036](0036-mcp-surface.md):
-  `vm_snapshots` names snapshots by identifier with their origin, and `vm_revert`'s result names the snapshot taken
-  before. Extends [ADR-0045](0045-clipboard.md), whose `MachineSettingChange` gains the settings below;
-  [ADR-0043](0043-shared-folders.md), whose Read Only flag the window switches through a share of the same name;
-  [ADR-0044](0044-display-follows-the-window.md), whose sizes the window offers; and
-  [ADR-0046](0046-hypervisor-disk-io.md), whose paused machine can be reverted. Builds on the library window and the
-  presentation module of [ADR-0047](0047-library-window-and-machine-creator.md), the machine window and UI tests of
-  [ADR-0048](0048-the-machine-window.md), and the session snapshot, Undo Agent Session and URL scheme of
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md). [ADR-0064](0064-hypervisor-memory-and-suspend.md) part 2
-  gives the engine snapshots with memory, so the window's Include memory and the policy's memory hold on both engines.
-  Point 6 is amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): forwards apply live too, the worker
-  first, then the record, and the Network pane lists them.
-  Point 8 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the Sharing pane's shares are on
-  every library machine, and a share the guest has not mounted says why.
-  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md) checks the snapshot a revert takes first for room as
-  any snapshot: a revert whose snapshot is refused is not made.
-  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds the Storage pane after Hardware
-  and a snapshot's `partitionGrowth`, and a clone of a snapshot takes the snapshot's disk size. It amends point 6: the
-  disk grows through the `grow-disk` job, not `MachineSettingChange`.
-  Point 7 is amended for the engine's GIC layout (2026-10-26), with decision 2 of
-  [ADR-0018](0018-hypervisor-engine.md): the redistributor region's room runs from `0x0A00_0000` to the TPM, 32 MiB,
-  not below the UART, where this Mac's 32 MiB region did not fit and every engine machine was refused.
-  Point 13 is added on 2026-10-27, for Linux machines with a display on Virtualization.framework: their saved memory
-  loads only while the guest drives the USB controller of its keyboard and pointer, so Debian 13 comes from Debian's
-  `generic` image, memory is refused before it is saved when the guest has no such driver, and a memory snapshot's
-  disks are flushed first so that they boot on their own. It amends points 1 and 3 of
-  [ADR-0015](0015-linux-machines-from-cloud-images.md), point 1 of [ADR-0013](0013-live-snapshots.md), point 7 of
-  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md), point 1 of
-  [ADR-0011](0011-display-capture-and-input.md), point 14 of [ADR-0064](0064-hypervisor-memory-and-suspend.md), whose
-  guest agent now flushes first on both engines, point 15 of ADR-0064, whose suspend such a machine refuses, and point
-  5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`. A person's quit never suspends such a
-  machine, and its question offers only Shut Down, with the reason ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
-  Point 13 is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 22): the flush before a
-  snapshot waits 2 seconds at most, and a snapshot whose flush outlasts it takes crash-consistent disks.
-  Points 1 and 9 are amended on 2026-10-27, after group run 3 measured `snapshot list` over the bound the design set
-  for a listing with sizes: `vm_snapshots` leaves out what deleting each snapshot frees, which the app's windows and
-  `snapshot list` keep.
-  Points 1 and 3 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a
-  snapshot's origin may be `beforeUpdate`, taken before a machine's first start on another version of OSMates whatever
-  the policy's switches say and kept by its `keep`, as the snapshots before reverts and by schedule are.
-  Points 1, 2, 6, 8 and 9 are amended by
-  [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): a snapshot's hardware holds an
-  engine machine's processor, which a memory snapshot's revert brings back; `MachineSettingChange` gains the processor's
-  name, which changes while the machine is shut down, in the Hardware pane and with `vm set --processor-name`; MCP gets
-  no tool for it.
-  Point 2 is amended on 2026-10-28, after a revert opened the window of a machine started without one: a machine the
-  revert turns off starts again with its run's window choice ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md)
-  point 13), and from its disk without the network device its run left out
-  ([ADR-0078](0078-network-start-and-readiness.md) point 7), as the update's bring back of
-  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 does. A restarted
-  `osmatesd` takes the window choice from the worker's rejoin ([ADR-0010](0010-workers-rejoin-a-restarted-daemon.md)).
-  It amends points 4 and 7 of [ADR-0013](0013-live-snapshots.md) and point 7 of ADR-0078.
-  Points 6, 8 and 11 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
-  `MachineSettingChange` gains the recording setting, applied at any time; the Settings window gains a Recording pane,
-  with its UI test.
-  Points 6, 8 and 9 are amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md):
-  `MachineSettingChange` gains `mute` and `microphone`, applied at any time and live while the machine runs; the
-  Settings window gains a Sound pane for engine machines; `vm set` gains `--[no-]mute` and `--[no-]microphone`.
-  Points 4, 5 and 8 are amended by [ADR-0107](0107-agents-have-a-window-of-their-own-and-each-machines-settings-say-which-agents-may-use-it.md): the Agents pane, with the agents that may use
-  the machine and the recording setting, takes the Recording pane's place (`pane=agents`); a machine's links gain
-  `/activity` and `/recordings`, which open the Agents window for it, and its window's Machine menu gains Show Agent
-  Activity and Show Recordings.
-  Points 6, 8 and 9 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md):
-  `MachineSettingChange` gains `keepsMacAwake`, live on either engine; the Settings window gains a Power pane; `vm set`
-  gains `--[no-]keep-awake`.
-  Point 9 is amended by
-  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
-  `vm_snapshots` gives what each snapshot's files take, and `snapshot list` gives what deleting one frees in GiB.
-  Points 6, 8 and 9 are amended by [ADR-0123](0123-a-machine-can-start-when-the-person-logs-in.md):
-  `MachineSettingChange` gains `startsAtLogin`, recorded at any time; the Power pane gains Start at Login; `vm set`
-  gains `--[no-]start-at-login`.
-  Points 1 and 3 are amended by
-  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a snapshot's
-  origin may be `beforeDrivers`, which retention counts as its own kind; its manifest holds the machine's driver record,
-  and a revert takes it.
-  Points 6, 8 and 9 are amended by
-  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md):
-  `MachineSettingChange` gains `rosetta`, for a Linux machine while it is shut down; the Hardware pane gains Run x86_64
-  programs with Rosetta; `vm set` gains `--[no-]rosetta`.
-  Points 1 to 3 are amended by
-  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): origins `guest` and
-  `beforeGuestRevert`, each kept by the policy's Keep on its own, and `config.json`'s `guestNotice`, which every revert
-  raises.
-  Point 1 is amended by
-  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
-  on 2026-11-03: a snapshot and a revert take every disk an import brought, `disk-2.img` and on.
-  Point 8 is amended by
-  [ADR-0144](0144-a-macos-machine-on-virtualization-plays-and-records-with-the-sound-it-started-with.md) (2026-11-03):
-  the Sound pane on macOS machines on Virtualization.framework, saying what this run plays and records.
-  Point 2 is amended by
-  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
-  on 2026-11-03: saved memory records the network path it was saved on (`networkPath`: direct, detached or filtered)
-  and resumes or reverts on it, under the policy of the moment.
-  Points 6, 8 and 9 are amended by
-  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): the network setting, the
-  Network pane and `vm set --network` gain host-only, and a name another library machine uses with the other kind is
-  refused (`networkNameTaken`).
-  Point 13 and the manifest of point 1 are amended by
-  [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) (2026-11-04): a macOS machine, a Linux machine
-  with a display and a Linux machine that starts with a disc get an xHCI controller of the configuration for discs,
-  which a Linux run then has to drive before its memory saves, as one with a display already does; a memory
-  snapshot's manifest names its disc (`disc`) and whether its run had that controller (`discController`), and its
-  revert puts both back. Points 6 and 8: `MachineSettingChange` gains `disc`, live while the machine runs and recorded
-  while it is shut down; the library's machine pane gains a Disc row.
-  Point 5 is amended on 2026-11-05 (roadmap FX-133), after a link for an open snapshots window left Settings in
-  front of it: an open machine's window prefers its own links, so SwiftUI hands them to it and not to the library
-  window, and it comes forward, a settings link's pane selected. Evidence: `AppLinkUITests`
-  (`testALinkForAnOpenWindowBringsItToTheFront`, `testAPaneLinkForAnOpenSettingsWindowSelectsThePaneInFront`).
-  Points 2 and 4 are amended on 2026-11-06 (roadmap UI-17, part 2 of the UI overhaul), with point 10 of
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): Undo Agent Session checks that the snapshot the person
-  confirmed is still the latest session snapshot before it saves anything, and the Snapshots window's Undo Session…
-  asks again about the one that replaced it. Evidence: `SnapshotsModelTests` and the other tests of ADR-0077's note.
-  Amended by [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md) (2026-11-06, roadmap UI-17 part 4): the Snapshots window is gone; a machine's snapshots are its
-  Snapshots view in the library, which `osmates://machine/<id>/snapshots` selects, and `osmates://machine/<id>` selects
-  the machine. Machine Settings stays a window per machine, titled after it.
-  Points 4, 6, 8 and 9 are amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 parts 6, 8, 9 and 15). Point 4: the library's Snapshots view, a `ListingTable` of Name,
-  Created, Contents, Origin, Size and Keep with an inspector for the screen, the files and the caveat, takes the
-  window's place: Take Snapshot… and Revert… in its toolbar, Revert…, Rename…, Keep or Don't Keep, Quick Look and
-  Delete… in a row's context menu, Return and a double-click open Rename… in a sheet, Space is Quick Look and the Delete
-  key Delete…; the banner is gone, Undo Agent Session… being in the Machine menu and Overview. The machine window's Take
-  Snapshot… now takes the disks of a stopped library machine too, its sheet reading the engine's memory rule. Point 6: a
-  share's Read Only changes through `shareReadOnly` ([ADR-0043](0043-shared-folders.md)), and the policy through
-  `snapshotPolicy(SnapshotPolicyEdit)`, which sets only the fields it names, so each control of the Snapshots pane sends
-  its own and lowering Keep, after its question, sends only Keep. Point 8: the window is titled "ubuntu Settings"; the
-  panes' changes run one at a time in the person's order, an answer showing only when no later change waits, and the
-  window reads the machine again once they are all answered; while osmatesd does not answer, the panes keep their last
-  values, disabled, with a notice. Hardware offers Shut Down while the machine runs. Display's Custom… and Hardware's
-  processor name are cut from the app ([ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md),
-  [ADR-0044](0044-display-follows-the-window.md)). Point 9: `osmates snapshot auto` sends only the flags it is given.
-  Evidence: `MachineSettingsModelTests` (`twoFieldsAnsweredInReverseOrderKeepTheNewerValue`,
-  `readsTheMachineOnceTheChangesAreAnswered`, `aChangeFromElsewhereShowsOnceTheWindowsChangesAreAnswered`,
-  `keepsTheLastSettingsWhileOsmatesdIsAway`, `offersShutDownWhereTheHardwareWaits`, `eachPolicyControlSendsItsOwnField`,
-  `theKeepQuestionSendsOnlyTheKeep`), `SnapshotPolicyEditTests`,
-  `VirtualMachineSupervisorTests.aPolicyChangeSetsOnlyItsFields`, `SnapshotsModelTests`, `SnapshotSheetModelTests`; the
-  UI tests `MachineSettingsUITests` (`testTitleNamesTheMachine`, `testHardwareWaitsForShutDownWhileRunning`,
-  `testLoweringKeepWritesOnlyKeep`, `testWhileRunningWritesOnlyTheSchedule`) and `SnapshotBrowserUITests`
-  (`testShowsEachSnapshotInTheTableColumns`, `testReturnRenamesInASheetThatRefusesANameInUse`,
-  `testTheDeleteKeyDeletesTheSnapshotWhileCommandDeleteIsOff`, `testSpaceShowsQuickLookAndItsCopyGoesWhenItCloses`).
-- Date: 2026-10-26
-- Evidence: `SnapshotPolicyTests` (with `SavedBeforeRevert`), `SnapshotOriginTests`, `MachineHardwareSettingTests`,
-  `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`,
-  `HypervisorLimitsTests`, `HypervisorRestoreTests`, `VirtualMachineSupervisorTests` (the snapshot, revert, undo,
-  setting and retention tests of `VirtualMachineSupervisorSnapshotTests.swift`),
-  `VirtualMachineSupervisorLeaseTests.anUndoWhoseSaveFailsKeepsTheSession`, `AutomaticSnapshotsTests`,
-  `VirtualMachineRunnerTests.stopsWithoutBootingWhenSavedMemoryDoesNotLoad` and `failsWhenResumeFailsAfterARestore`,
-  `MachineLibraryTests`, `FileMachineStoreTests` (`FileMachineStoreSnapshotTests.swift`), `SnapshotMessageTests`,
-  `AppLinkTests`, `PeerRoleTests`, `VirtualMachineToolboxSnapshotTests`, `AgentGateTests`, `SnapshotsModelTests`,
-  `MachineSettingsModelTests`, `MachineWindowModelTests`, `MachineCreatorModelTests`; `SnapshotBrowserUITests`,
-  `MachineSettingsUITests` and `AppLinkUITests` in `UITests.xctestplan`, written and not run;
-  `IntegrationTests.Snapshots`, `MachineSettings`, `AgentSafety.theFirstChangeTakesASessionSnapshot`,
-  `DaemonRestart.aLeaseOutlivesADaemonRestart` (now comparing the session snapshots, not the listing's sizes) and
-  `AgentCore`'s revert, clone and throwaway-run tests on the Linux test guest, the `settings-and-session` step of `IntegrationTests.Windows` and `IntegrationTests.MacOS` (the restore
-  image's minimums kept, fewer processors refused), compiled and not run yet. Steps of the group run, not measured yet:
-  the size a deleted snapshot frees against the drop in the volume's used space, within 10%; the session snapshot's
-  time on a Windows clone and a macOS machine, as an agent's first change against its second, which now includes the
-  full-size screenshot of point 1 (`settings-and-session` prints it, the guest check logs it); and processors, memory,
-  network, display and reverts on a new macOS machine through the CLI.
-  `HypervisorEngineTests.pausesWhileTheHostDiskIsFull` is not extended to snapshots: the machine it starts from a spec
-  file has none. The revert of a machine held paused is unit-tested only, by
-  `VirtualMachineSupervisorTests.revertsAPausedMachineWhenTheSnapshotBeforeIsRefused`. The Network pane's note for a
-  shared network is the view's text while `MachineSettingsModel.network` is shared, which `offersKnownSharedNetworks`
-  checks; only `MachineSettingsUITests.testSharedNetworkShowsTheRestartNote` sees the note.
-  On this Mac (macOS 27, 12 cores, 24 GiB): Hypervisor.framework reports 64 vCPUs, a 36-bit default and a 40-bit
-  largest guest address size and 128 KiB redistributors in a region of 32 MiB, so the host's 12 cores and 24 GiB bind
-  first. The GIC layout's amendment: `HypervisorLimitsTests.runsMachinesOnThisMacsRedistributorRegion` and
-  `refusesARegionPastTheNextDeviceNamingBothSizes`, and ADR-0018's probe.
-  Point 13: probe [vz-restore](../spikes/probes/vz-restore); `SavedMemoryRefusalTests`, `CloudInitSeedTests`
-  (`logsTheKernelConsoleFromTheSecondBoot`), `ImageCacheTests.usesTheCachedDiskOfTheSameFileOffline`,
-  `MachineLibraryTests.estimatesTheDownloadTheCopyAndTheSystem`, `GuestAgentClientTests` (in
-  `GuestAgentClientUSBTests.swift`),
-  `VirtualMachineConfigurationBuilderTests.aLinuxDisplaysUSBDevicesNeedTheGuestsDriverForSavedMemory`,
-  `VirtualMachineRunnerTests` (in `VirtualMachineRunnerSavedMemoryTests.swift`, and
-  `flushesTheGuestsDisksBeforeASnapshot`), `VirtualMachineRunnerSuspendTests`
-  (`refusesToSuspendAGuestWithoutItsUSBDriverBeforeSaving`, `quitShutsDownAGuestWithoutItsUSBDriver`,
-  `suspendsAGuestThatDrivesItsUSBController`, `reportsWhetherAGuestThatNeedsItsUSBDriverCanSuspend`),
-  `VirtualMachineSupervisorTests.savesTheDisksBeforeRevertingWhenTheMachineRefusesItsMemory`,
-  `AutomaticSnapshotsTests.saysWhyAScheduledSnapshotHoldsTheDisksOnly`, the agent's tests
-  (`checkpoints_each_writable_file_system_on_a_device_once`, `reads_the_escapes_of_a_mount_point`,
-  `keeps_a_mount_point_that_is_not_utf_8`, `lists_usb_controllers_with_their_drivers`, `answers_only_in_linux_guests`);
-  `IntegrationTests.Snapshots` (`revertsAMachineWithADisplayToItsMemory`,
-  `refusesTheMemoryOfAGuestThatLeftItsUSBControllerWithoutADriver`,
-  `bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad`, `bootsTheSeedsMenuFromADiskSnapshotTakenWithoutAFlush`),
-  `IntegrationTests.CloudImages` and the Windows suite's `memory-snapshot` step, compiled, run in the group run on main.
-  On the item's tree on 2026-10-27, by CLI: a library Debian 13 machine with a display reverted to its memory with the
-  window closed, open and after a resize (snapshot 1 s, revert to the agent 4 s), was refused with the reason once its
-  xHCI driver was unbound, and 3 of 3 first-boot memory snapshots whose memory was spoilt booted their disks to the
-  agent in 5 s. Group run 4 on main `b309626`, 2026-10-27: the same with the window closed, open and resized to
-  1024x768 (snapshot 1 s, revert to the agent 1 to 2 s), the refusal, 3 of 3 spoilt memories and a paused machine's
-  disk snapshot booted to the agent, a suspend kept the marker and boot ID (suspend 1 s, resume to the agent 2 s) and
-  was refused without the xHCI driver, and the four `IntegrationTests.Snapshots` tests passed. Group run 5 on main
-  `e11e29d`, 2026-10-28: the Windows `memory-snapshot` step passed, the snapshot with the flush 2.65 s, the revert
-  0.79 s and the agent 2.69 s after it, at a load of 8.5 to 9; `IntegrationTests.CloudImages`' create, boot and
-  growth tests passed on 3 images.
-  Points 1 and 9's amendment: group run 3 on main `2a65f79`, 2026-10-27: `snapshot list` of a Windows clone's 6
-  snapshots, with what deleting each frees, took a median of 416 ms over 5 runs, the CLI's start included, against the
-  200 ms the design set for a listing with sizes; `VirtualMachineToolboxSnapshotTests`
-  (`snapshotsListIdsOriginAndKeptWithoutWhatDeletingFrees`, `aLineSaysWhatDeletingFreesWhenTheListingHasIt`),
-  `FileMachineStoreTests.readsWhatDeletingFreesOnlyWhenAsked`, `SnapshotMessageTests.roundTripsTheNewRequests`,
-  `PeerRoleTests.aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked`,
-  `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `SnapshotsModelTests`. In group
-  run 5 on main `e11e29d`, `vm_snapshots` took a median of 1 ms on a Windows clone with 2 snapshots, `snapshot list`
-  28 ms.
-  Point 2's amendment of 2026-10-28: `VirtualMachineSupervisorTests` (`aRevertStartsTheMachineAgainWithItsRunsWindow`,
-  `aDiskRevertStartsARunWithoutItsNetworkWithoutIt`, `aMemoryRevertOfAStoppedMachineOpensItsWindow`,
-  `aRevertAfterARejoinKeepsTheRunsWindow`, `bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad`). A library Debian
-  machine started with `--no-window`, and with `--no-network`, reverted while it runs, passed L1 of
-  group run 6 (2026-10-29, main `8da8bfb`): no window after the disk, memory and post-restart reverts, `lo` only
-  after the `--no-network` run's disk revert.
+# ADR-0079: The app shows each machine's snapshots and settings; snapshots keep the screen and come before reverts
 
 ## Context
 
-UI-04 asks for snapshots in the app: a list with images, create, revert, delete, automatic snapshots and undoing an
-agent's session. UI-05 asks for settings per machine: CPUs, memory, display, network, shares and clipboard, with disk
-resize once ST-01 lands and USB once WE-16 and NW-07 do.
+The app needs snapshots: a list with images, create, revert, delete, automatic snapshots and undoing an
+agent's session. It also needs settings per machine: CPUs, memory, display, network, shares and clipboard, with disk
+resize and USB when disk growth and USB passthrough are available.
 
 What existed:
 
@@ -264,12 +49,12 @@ What existed:
      identifiers. Take Snapshot and Rename refuse a name in use. Automatic snapshots may share names.
 2. **Reverting.**
    - First osmatesd snapshots the current state, unless the policy says no or the machine is ephemeral. If that fails,
-     nothing is reverted. A machine the host holds, for disk space or its TPM, cannot be snapshotted (ADR-0046); it is
+     nothing is reverted. A machine the host pauses, for disk space or its TPM, cannot be snapshotted (ADR-0046); it is
      reverted without, the result says so, and an `automaticSnapshotFailed` event follows. A machine that is starting
      is waited for, as ADR-0077's session snapshot waits; one that is shutting down is stopped, its disks are saved,
      and it stays stopped.
    - One domain rule, `MachineConfiguration.savedBeforeRevert`, says what is saved first: the disks, the whole
-     machine, nothing because the host holds it, or nothing asked. osmatesd acts on it, and the app's alerts, the
+     machine, nothing because the host pauses it, or nothing asked. osmatesd acts on it, and the app's alerts, the
      machine window's and `vm undo-session`'s question say it.
    - The machine counts as being reverted from that snapshot on, so that hardware changes, starts and other snapshots
      are refused meanwhile. Retention never deletes the snapshot the revert goes to, and deleting it is refused until
@@ -328,7 +113,7 @@ What existed:
    machine.
 6. **One path for settings.** `MachineSettingChange` (ADR-0045) gains CPUs, memory, network (private NAT or a shared
    network by name, with the same MAC address) and the snapshot policy. A share's Read Only flag changes through the
-   share of the same name, which already replaces the share live. ST-01 adds the disk size.
+   share of the same name, which already replaces the share live. Disk growth adds the disk size.
    - The clipboard, shares and shortcuts apply live: the worker first, then the record. CPUs, memory and network apply
      only while the machine is stopped and not being reverted, one change at a time with its starts, so that a start
      reads what a change recorded. The policy applies at any time.
@@ -360,14 +145,14 @@ What existed:
    - Sharing: ADR-0045's clipboard on Windows, and ADR-0043's shares on engine machines, each showing whether the
      worker is adding it or why it could not open the folder.
    - Snapshots: the policy of point 3, with what automatic snapshots take; a lower keep asks first.
-   - Storage and USB come with ST-01, and WE-16 and NW-07. Agents' grants stay in the app's Settings, where ADR-0077
-     put them. Shares on Virtualization machines stay with DV-02.
+   - Storage and USB come with disk growth and USB passthrough. Agents' grants stay in the app's Settings, where ADR-0077
+     put them. Shares on Virtualization machines are covered by ADR-0082.
 9. **Surfaces.** The CLI has `vm set --cpus --memory --network`, and `snapshot list`, `edit` and `auto`
    (`--[no-]before-reverting`, `--every`, `--[no-]memory`, `--keep`); `vm undo-session` asks with what is saved first
    and says which snapshot it saved, or why none. MCP gets no tool: `vm_snapshots` and `vm_revert` tell agents what
    was taken, and settings stay the person's.
    - `vm_snapshots` lists without what deleting each snapshot frees. The design bounded a listing with that size at
-     200 ms, and `snapshot list` took a median of 416 ms on a Windows clone with 6 snapshots in group run 3; the size
+     200 ms, and `snapshot list` took a median of 416 ms on a Windows clone with 6 snapshots in a measurement; the size
      takes a `getattrlist` of each file's private blocks. A listing asks for the size or not
      (`includingReclaimableBytes`), from `VirtualMachineService` down to `MachineStore`; the app's windows and
      `snapshot list` ask, MCP does not.
@@ -376,8 +161,8 @@ What existed:
     models, `SnapshotsModel` and `MachineSettingsModel`, live in `OSMatesPresentation` with unit tests; the app and the
     worker compose and draw.
 11. **UI tests.** They join `UITests.xctestplan` and run through `make uitest` against the signed app and the daemon.
-    Each test makes its own Debian machine with `vm create` and deletes it, rather than the prepared Linux machine the
-    owner's decision named: nothing to prepare or keep in step. The session test first allows the test runner with
+    Each test makes its own Debian machine with `vm create` and deletes it, rather than a prepared Linux machine:
+    nothing to prepare or keep in step. The session test first allows the test runner with
     `osmates agents allow`, as CONTRIBUTING says. They need Automation Mode, once, on the Mac that runs them.
 12. **Bundles.** Nothing is released, so `config.json` needs `snapshotPolicy` and each manifest needs `origin`,
     `hardware` and `isKept`; existing bundles are edited by hand, and one osmatesd cannot read is left out of the
@@ -414,12 +199,12 @@ What existed:
       USB controller's PCI address and the driver bound to it, from sysfs), and is refused before anything is saved
       when a controller has no driver, the guest sees none, or the agent has not answered in this run
       (`SavedMemoryRefusal`, `ServiceError.memoryNotSaved`). The check comes first in the snapshot's turn, so that a
-      stop or a host hold that comes while the guest answers is still refused. A guest the person holds paused stands
+      stop or a host pause that comes while the guest answers is still refused. A guest the person holds paused stands
       on its agent's last answer, which the worker asks at each connection.
     - An automatic snapshot whose memory is refused holds the disks only: a scheduled one (point 3), and the one before
       a revert or an Undo Agent Session (point 2), which then goes ahead. An `automaticSnapshotWithoutMemory` event
       names the reason, and so does the revert's `RevertResult`.
-    - A suspend ([ADR-0064](0064-hypervisor-memory-and-suspend.md) point 15, roadmap WE-03) saves memory through
+    - A suspend ([ADR-0064](0064-hypervisor-memory-and-suspend.md) point 15) saves memory through
       `saveMachineStateTo` as a snapshot does, and is refused on the same check, in the same order: the runner's
       `suspendRefusal()` asks `savedMemoryRefusal()` first and returns it, as `SuspendRefusal.memoryRefused`, when
       nothing else refuses, before anything is flushed or staged (`ServiceError.cannotSuspend`). A quit can then only
@@ -434,10 +219,30 @@ What existed:
       `sync` wrote, with a line in the agent's log, and only a failed thaw fails the flush. The seed's first-boot script
       freezes and thaws the file system holding `/boot` once it rewrote GRUB's menu (ADR-0073 point 7). A memory
       snapshot's disks then boot on their own when the memory does not load (point 2). The probe held the freeze across
-      the snapshot; a freeze and thaw before the hold writes the same journal out and leaves nothing frozen in the saved
+      the snapshot; a freeze and thaw before the pause writes the same journal out and leaves nothing frozen in the saved
       memory.
 
-Not chosen:
+## Consequences
+
+- A person can take back what an agent did to a machine in one step, and take back that step.
+- Every revert costs a snapshot. A disk snapshot is a clone that grows as the machine writes; retention keeps five of
+  each origin.
+- A memory snapshot's revert brings back its hardware; the alert names it first.
+- An engine machine's settings within the host's limits can still fail at start on a host whose engine allows less;
+  the error names the limit.
+- The app's link scheme is open to any app. Machine links only open windows.
+- Disk size and USB stay out of the window until their items land.
+- Bundles and manifests from before this change are not read until edited.
+- The first Debian 13 machine downloads 286 MiB instead of 207 MiB, which unpack to 1115 MiB (the catalog's
+  figure keeps 1120 MiB); a cached `genericcloud` image is not used, also offline. Machines made from it before keep
+  its kernel: with a display, their memory is refused with the reason, and disk snapshots work.
+- A memory snapshot waits for the guest's flush, as a disk-only one did, Windows' on the engine too. The added
+  time must be measured against the 10 s suspend limit.
+- A machine whose policy saves memory and whose memory is refused gets automatic snapshots of its disks only; a revert
+  to one boots its disks.
+- Agents do not see what deleting a snapshot would free; `vm_info` gives what the machine's disk takes on the Mac.
+
+## Alternatives
 
 - Snapshots as a tab of the library window: little room, and the machine window could not show it.
 - Point 9: keeping the size in `vm_snapshots` from a cache filled in the background. The size changes with every write
@@ -456,30 +261,125 @@ Not chosen:
 - Undo and Redo in the Edit menu for reverts: Command-Z would stop a running machine without a question.
 - A URL scheme of the app's own beside `osmates`: ADR-0077 already registered it for the app, and a second one would
   be a second router.
-- Shares on macOS machines now: they move the guest tools' installer and belong to DV-02.
+- Shares on macOS machines now: they move the guest tools' installer and are covered by ADR-0082.
 - Point 13: a configuration without the USB keyboard and pointer for a guest without their driver. The guest's kernel
   is known only once it runs, and a restore needs the configuration the memory was saved with.
-- Point 13: holding the guest's file systems frozen across the save. The saved memory would hold them frozen until a
+- Point 13: holding the guest's file systems frozen across the save. The saved memory would keep them frozen until a
   thaw after each restore, and a restore that never reached the agent would leave the guest unable to write.
 - Point 13: keeping `genericcloud` with a refusal alone. Its display never shows more than the EFI stub, and takes no
   input.
 
-## Consequences
+## Amendments
 
-- A person can take back what an agent did to a machine in one step, and take back that step.
-- Every revert costs a snapshot. A disk snapshot is a clone that grows as the machine writes; retention keeps five of
-  each origin.
-- A memory snapshot's revert brings back its hardware; the alert names it first.
-- An engine machine's settings within the host's limits can still fail at start on a host whose engine allows less;
-  the error names the limit.
-- The app's link scheme is open to any app. Machine links only open windows.
-- Disk size and USB stay out of the window until their items land.
-- Bundles and manifests from before this change are not read until edited.
-- The first Debian 13 machine downloads 286 MiB instead of 207 MiB, which unpack to 1115 MiB (the catalog's
-  figure keeps 1120 MiB); a cached `genericcloud` image is not used, also offline. Machines made from it before keep
-  its kernel: with a display, their memory is refused with the reason, and disk snapshots work.
-- A memory snapshot waits for the guest's flush, as a disk-only one did, Windows' on the engine too. What that adds to
-  WE-03's 10 s gate is measured in the group run.
-- A machine whose policy saves memory and whose memory is refused gets automatic snapshots of its disks only; a revert
-  to one boots its disks.
-- Agents do not see what deleting a snapshot would free; `vm_info` gives what the machine's disk takes on the Mac.
+- Amends [ADR-0013](0013-live-snapshots.md) points 4 and 6 (a revert saves the machine first and brings a memory snapshot's hardware
+  back), [ADR-0014](0014-machine-bundles.md) point 2 (`config.json` has `snapshotPolicy` and, for macOS, `requirements`; a snapshot keeps
+  `screen.png`), [ADR-0033](0033-clones-and-runs.md) points 5 and 7 (an ephemeral clone and a throwaway run take no automatic
+  snapshot, another clone keeps its source's policy) and point 10 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) (a session's snapshot the
+  person keeps outlives the last 3, and Undo Agent Session saves the machine first, then ends the session).
+- Amends point 9 of [ADR-0047](0047-library-window-and-machine-creator.md) (a request's processors and memory meet `ResourceLimits`) and point 11 of
+  [ADR-0055](0055-windows-suite-on-a-base-install.md) (`vm set` changes memory), and adds `settings-and-session` to its point 1.
+- Adds to point 2 of [ADR-0036](0036-mcp-surface.md): `vm_snapshots` names snapshots by identifier with their origin, and
+  `vm_revert`'s result names the snapshot taken before.
+- Extends [ADR-0045](0045-clipboard.md), whose `MachineSettingChange` gains the settings below; [ADR-0043](0043-shared-folders.md), whose Read Only flag the
+  window switches through a share of the same name; [ADR-0044](0044-display-follows-the-window.md), whose sizes the window offers; and
+  [ADR-0046](0046-hypervisor-disk-io.md), whose paused machine can be reverted. Builds on the library window and the presentation module
+  of [ADR-0047](0047-library-window-and-machine-creator.md), the machine window and UI tests of [ADR-0048](0048-the-machine-window.md), and the session snapshot, Undo Agent
+  Session and URL scheme of [ADR-0077](0077-agent-permissions-approvals-and-leases.md).
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) gives the engine snapshots with memory, so the window's Include memory and the policy's memory
+  apply on both engines.
+- Point 6 is amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): forwards apply live too, the worker first, then the record, and the
+  Network pane lists them.
+- Point 8 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): the Sharing pane's shares are on every library machine, and a share the
+  guest has not mounted says why.
+- [ADR-0073](0073-guest-disk-space-and-kernel-faults.md) checks the snapshot a revert takes first for room as any snapshot: a revert whose snapshot is
+  refused is not made.
+- [ADR-0088](0088-growing-machine-disks-and-guest-volumes.md) adds the Storage pane after Hardware and a snapshot's `partitionGrowth`, and a clone of a snapshot
+  takes the snapshot's disk size. It amends point 6: the disk grows through the `grow-disk` job, not
+  `MachineSettingChange`.
+- Point 7 is amended for the engine's GIC layout (2026-10-26), with decision 2 of [ADR-0018](0018-hypervisor-engine.md): the
+  redistributor region's room runs from `0x0A00_0000` to the TPM, 32 MiB, not below the UART, where this Mac's
+  32 MiB region did not fit and every engine machine was refused.
+- Point 13 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 22): the flush before a snapshot waits 2 seconds at most, and a
+  snapshot whose flush outlasts it takes crash-consistent disks.
+- [ADR-0079](0079-snapshots-and-machine-settings.md): Points 1 and 9 are amended on 2026-10-27, after guest checks measured `snapshot list` over the
+  bound the design set for a listing with sizes: `vm_snapshots` leaves out what deleting each snapshot frees,
+  which the app's windows and `snapshot list` keep.
+- Point 13 is added on 2026-10-27, for Linux machines with a display on Virtualization.framework: their saved
+  memory loads only while the guest drives the USB controller of its keyboard and pointer, so Debian 13 comes
+  from Debian's `generic` image, memory is refused before it is saved when the guest has no such driver,
+  and a memory snapshot's disks are flushed first so that they boot on their own. It amends points 1 and 3 of
+  [ADR-0015](0015-linux-machines-from-cloud-images.md), point 1 of [ADR-0013](0013-live-snapshots.md), point 7 of [ADR-0073](0073-guest-disk-space-and-kernel-faults.md), point 1 of [ADR-0011](0011-display-capture-and-input.md), point 14 of
+  [ADR-0064](0064-hypervisor-memory-and-suspend.md), whose guest agent now flushes first on both engines, point 15 of [ADR-0064](0064-hypervisor-memory-and-suspend.md), whose suspend
+  such a machine refuses, and point 5 of [ADR-0032](0032-agent-protocol-2.md), to which it adds `usb/controllers`. A person's quit never
+  suspends such a machine, and its question offers only Shut Down, with the reason ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
+- Points 1 and 3 are amended by [ADR-0094](0094-snapshots-before-machine-version-changes.md): a snapshot's origin may be `beforeUpdate`, taken before a
+  machine's first start on another version of OSMates whatever the policy's switches say and kept by its
+  `keep`, as the snapshots before reverts and by schedule are.
+- Points 1, 2, 6, 8 and 9 are amended by [ADR-0096](0096-machines-keep-their-processor-model.md): a snapshot's hardware holds an engine machine's
+  processor, which a memory snapshot's revert brings back; `MachineSettingChange` gains the processor's name, which
+  changes while the machine is shut down, in the Hardware pane and with `vm set --processor-name`; MCP gets no tool for it.
+- Point 2 is amended on 2026-10-28, after a revert opened the window of a machine started without one: a
+  machine the revert turns off starts again with its run's window choice ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) point 13), and from its
+  disk without the network device its run left out ([ADR-0078](0078-network-start-and-readiness.md) point 7), as the update's bring back of
+  [ADR-0093](0093-daemon-updates-restore-running-machines.md) point 10 does. A restarted `osmatesd` takes the window choice from the worker's rejoin
+  ([ADR-0010](0010-workers-rejoin-a-restarted-daemon.md)). It amends points 4 and 7 of [ADR-0013](0013-live-snapshots.md) and point 7 of [ADR-0078](0078-network-start-and-readiness.md).
+- Points 6, 8 and 11 are amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md): `MachineSettingChange` gains the recording setting, applied at any
+  time; the Settings window gains a Recording pane, with its UI test.
+- Points 6, 8 and 9 are amended by [ADR-0099](0099-engine-uses-usb-audio.md): `MachineSettingChange` gains `mute` and `microphone`, applied at
+  any time and live while the machine runs; the Settings window gains a Sound pane for engine machines;
+  `vm set` gains `--[no-]mute` and `--[no-]microphone`.
+- Points 4, 5 and 8 are amended by [ADR-0107](0107-agent-window-and-machine-access-settings.md): the Agents pane, with the agents that may use the machine and
+  the recording setting, takes the Recording pane's place (`pane=agents`); a machine's links gain `/activity`
+  and `/recordings`, which open the Agents window for it, and its window's Machine menu gains Show Agent
+  Activity and Show Recordings.
+- Points 6, 8 and 9 are amended by [ADR-0109](0109-machine-sleep-and-wake-behavior.md): `MachineSettingChange` gains `keepsMacAwake`, live on either engine; the
+  Settings window gains a Power pane; `vm set` gains `--[no-]keep-awake`.
+- Point 9 is amended by [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md): `vm_snapshots` gives what each snapshot's files take, and `snapshot list`
+  gives what deleting one frees in GiB.
+- Points 6, 8 and 9 are amended by [ADR-0123](0123-machine-start-at-login.md): `MachineSettingChange` gains `startsAtLogin`, recorded at any time; the
+  Power pane gains Start at Login; `vm set` gains `--[no-]start-at-login`.
+- Points 1 and 3 are amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a snapshot's origin may be `beforeDrivers`, which retention counts
+  as its own kind; its manifest holds the machine's driver record, and a revert takes it.
+- Points 6, 8 and 9 are amended by [ADR-0134](0134-optional-rosetta-for-linux-programs.md): `MachineSettingChange` gains `rosetta`, for a Linux machine while it
+  is shut down; the Hardware pane gains Run x86_64 programs with Rosetta; `vm set` gains `--[no-]rosetta`.
+- Points 1 to 3 are amended by [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): origins `guest` and `beforeGuestRevert`, each kept by the policy's
+  Keep on its own, and `config.json`'s `guestNotice`, which every revert raises.
+- Points 6, 8 and 9 are amended by [ADR-0148](0148-named-host-only-and-shared-networks.md): the network setting, the Network pane and `vm set --network` gain
+  host-only, and a name another library machine uses with the other kind is refused (`networkNameTaken`).
+- Point 1 is amended by [ADR-0147](0147-importing-machines-and-exporting-disks.md) on 2026-11-03: a snapshot and a revert take every disk an import brought,
+  `disk-2.img` and on.
+- Point 8 is amended by [ADR-0144](0144-macos-audio-configuration-at-startup.md) (2026-11-03): the Sound pane on macOS machines on
+  Virtualization.framework, saying what this run plays and records.
+- Point 2 is amended by [ADR-0086](0086-worker-enforces-network-egress-policy.md) on 2026-11-03: saved memory records the network path it was saved on
+  (`networkPath`: direct, detached or filtered) and resumes or reverts on it, under the policy of the moment.
+- Point 13 and the manifest of point 1 are amended by [ADR-0152](0152-optical-disc-changes-while-running.md) (2026-11-04): a macOS machine, a Linux
+  machine with a display and a Linux machine that starts with a disc get an xHCI controller of the
+  configuration for discs, which a Linux run then has to drive before its memory saves, as one with a display
+  already does; a memory snapshot's manifest names its disc (`disc`) and whether its run had that
+  controller (`discController`), and its revert puts both back. Points 6 and 8: `MachineSettingChange` gains `disc`,
+  live while the machine runs and recorded while it is shut down; the library's machine pane gains a Disc row.
+- [ADR-0079](0079-snapshots-and-machine-settings.md): Point 5 is amended on 2026-11-05, after a link for an open snapshots window left Settings in
+  front of it: an open machine's window prefers its own links, so SwiftUI hands them to it and not to the
+  library window, and it comes forward, a settings link's pane selected.
+- Points 2 and 4 are amended on 2026-11-06, with point 10 of [ADR-0077](0077-agent-permissions-approvals-and-leases.md): Undo Agent Session checks that the
+  snapshot the person confirmed is still the latest session snapshot before it saves anything, and the
+  Snapshots window's Undo Session… asks again about the one that replaced it.
+- Amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-06): the Snapshots window is gone; a machine's snapshots are its Snapshots
+  view in the library, which `osmates://machine/<id>/snapshots` selects, and `osmates://machine/<id>` selects the machine. Machine Settings
+  stays a window per machine, titled after it.
+- Points 4, 6, 8 and 9 are amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07). Point 4: the library's Snapshots view, a
+  `ListingTable` of Name, Created, Contents, Origin, Size and Keep with an inspector for the screen, the files
+  and the caveat, takes the window's place: Take Snapshot… and Revert… in its toolbar, Revert…, Rename…, Keep
+  or Don't Keep, Quick Look and Delete… in a row's context menu, Return and a double-click open Rename… in a
+  sheet, Space is Quick Look and the Delete key Delete…; the banner is gone, Undo Agent Session… being in the
+  Machine menu and Overview. The machine window's Take Snapshot… now takes the disks of a stopped library
+  machine too, its sheet reading the engine's memory rule. Point 6: a share's Read Only changes through
+  `shareReadOnly` ([ADR-0043](0043-shared-folders.md)), and the policy through `snapshotPolicy(SnapshotPolicyEdit)`, which sets only the fields it names, so
+  each control of the Snapshots pane sends its own and lowering Keep, after its question, sends only Keep.
+  Point 8: the window is titled "ubuntu Settings"; the panes' changes run one at a time in the person's order,
+  an answer showing only when no later change waits, and the window reads the machine again once they are all
+  answered; while osmatesd does not answer, the panes keep their last values, disabled, with a notice.
+  Hardware offers Shut Down while the machine runs. Display's Custom… and Hardware's processor name are cut
+  from the app ([ADR-0096](0096-machines-keep-their-processor-model.md), [ADR-0044](0044-display-follows-the-window.md)). Point 9: `osmates snapshot auto` sends only the flags it is given.
+
+Tests: `SnapshotPolicyTests`, `SnapshotOriginTests`, `MachineHardwareSettingTests`, `DisplaySizesTests`, `ResourceLimitsTests`, `MachineRequestValidationTests`, `MachineConfigurationTests`, `HypervisorLimitsTests`, `HypervisorRestoreTests`, `VirtualMachineSupervisorTests`, `VirtualMachineSupervisorLeaseTests.anUndoWhoseSaveFailsKeepsTheSession`, `AutomaticSnapshotsTests`, `VirtualMachineRunnerTests.stopsWithoutBootingWhenSavedMemoryDoesNotLoad`, `failsWhenResumeFailsAfterARestore`, `MachineLibraryTests`, `FileMachineStoreTests`, `SnapshotMessageTests`, `AppLinkTests`, `PeerRoleTests`, `VirtualMachineToolboxSnapshotTests`, `AgentGateTests`, `SnapshotsModelTests`, `MachineSettingsModelTests`, `MachineWindowModelTests`, `MachineCreatorModelTests`, `SnapshotBrowserUITests`, `MachineSettingsUITests`, `AppLinkUITests`, `IntegrationTests.Snapshots`, `AgentSafety.theFirstChangeTakesASessionSnapshot`, `DaemonRestart.aLeaseOutlivesADaemonRestart`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `HypervisorEngineTests.pausesWhileTheHostDiskIsFull`, `VirtualMachineSupervisorTests.revertsAPausedMachineWhenTheSnapshotBeforeIsRefused`, `offersKnownSharedNetworks`, `MachineSettingsUITests.testSharedNetworkShowsTheRestartNote`, `HypervisorLimitsTests.runsMachinesOnThisMacsRedistributorRegion`, `refusesARegionPastTheNextDeviceNamingBothSizes`, `SavedMemoryRefusalTests`, `CloudInitSeedTests`, `logsTheKernelConsoleFromTheSecondBoot`, `ImageCacheTests.usesTheCachedDiskOfTheSameFileOffline`, `MachineLibraryTests.estimatesTheDownloadTheCopyAndTheSystem`, `GuestAgentClientTests`, `VirtualMachineConfigurationBuilderTests.aLinuxDisplaysUSBDevicesNeedTheGuestsDriverForSavedMemory`, `VirtualMachineRunnerTests`, `flushesTheGuestsDisksBeforeASnapshot`, `VirtualMachineRunnerSuspendTests`, `refusesToSuspendAGuestWithoutItsUSBDriverBeforeSaving`, `quitShutsDownAGuestWithoutItsUSBDriver`, `suspendsAGuestThatDrivesItsUSBController`, `reportsWhetherAGuestThatNeedsItsUSBDriverCanSuspend`, `VirtualMachineSupervisorTests.savesTheDisksBeforeRevertingWhenTheMachineRefusesItsMemory`, `AutomaticSnapshotsTests.saysWhyAScheduledSnapshotHoldsTheDisksOnly`, `checkpoints_each_writable_file_system_on_a_device_once`, `reads_the_escapes_of_a_mount_point`, `keeps_a_mount_point_that_is_not_utf_8`, `lists_usb_controllers_with_their_drivers`, `answers_only_in_linux_guests`, `revertsAMachineWithADisplayToItsMemory`, `refusesTheMemoryOfAGuestThatLeftItsUSBControllerWithoutADriver`, `bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad`, `bootsTheSeedsMenuFromADiskSnapshotTakenWithoutAFlush`, `IntegrationTests.CloudImages`, `snapshotsListIdsOriginAndKeptWithoutWhatDeletingFrees`, `aLineSaysWhatDeletingFreesWhenTheListingHasIt`, `FileMachineStoreTests.readsWhatDeletingFreesOnlyWhenAsked`, `SnapshotMessageTests.roundTripsTheNewRequests`, `PeerRoleTests.aSnapshotListingSaysWhatDeletingFreesOnlyWhenAsked`, `MachineSettingsModelTests.automaticSnapshotsSizeCountsOnlyAutomaticSnapshots`, `aRevertStartsTheMachineAgainWithItsRunsWindow`, `aDiskRevertStartsARunWithoutItsNetworkWithoutIt`, `aMemoryRevertOfAStoppedMachineOpensItsWindow`, `aRevertAfterARejoinKeepsTheRunsWindow`, `bootsTheDiskWithItsNetworkWhenSavedMemoryDoesNotLoad`, `testALinkForAnOpenWindowBringsItToTheFront`, `testAPaneLinkForAnOpenSettingsWindowSelectsThePaneInFront`, `twoFieldsAnsweredInReverseOrderKeepTheNewerValue`, `readsTheMachineOnceTheChangesAreAnswered`, `aChangeFromElsewhereShowsOnceTheWindowsChangesAreAnswered`, `keepsTheLastSettingsWhileOsmatesdIsAway`, `offersShutDownWhereTheHardwareWaits`, `eachPolicyControlSendsItsOwnField`, `theKeepQuestionSendsOnlyTheKeep`, `SnapshotPolicyEditTests`, `VirtualMachineSupervisorTests.aPolicyChangeSetsOnlyItsFields`, `SnapshotSheetModelTests`, `testTitleNamesTheMachine`, `testHardwareWaitsForShutDownWhileRunning`, `testLoweringKeepWritesOnlyKeep`, `testWhileRunningWritesOnlyTheSchedule`, `testShowsEachSnapshotInTheTableColumns`, `testReturnRenamesInASheetThatRefusesANameInUse`, `testTheDeleteKeyDeletesTheSnapshotWhileCommandDeleteIsOff`, `testSpaceShowsQuickLookAndItsCopyGoesWhenItCloses`, `MachineSettings`, `AgentCore`, `settings-and-session`, `memory-snapshot`.

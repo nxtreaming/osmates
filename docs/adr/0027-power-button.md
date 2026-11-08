@@ -1,18 +1,9 @@
-# ADR-0027: The Hypervisor.framework engine's machines have an ACPI power button
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 2 and the first consequence are amended by
-  [ADR-0049](0049-shut-down-through-the-guest-agent.md): a Windows whose display is off only turns it on at the
-  press, so `vm stop` asks the guest agent first. Point 1 is amended by [ADR-0050](0050-hypervisor-battery.md): the
-  generic event device reads QEMU's event selector, whose bit 1 is the press. Point 3 is amended by
-  [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows at work on its shutdown is not turned off at the
-  grace, and the pointer turns a Windows display on before each press. Point 1 is amended by part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md): bit 11 of the event selector notifies the VM generation counter.
-  Part 3 of ADR-0064 amends the context: `vm stop` asks the worker's session to stop the machine, and a worker asked to
-  quit suspends it.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine` (Debian powers off), `IntegrationTests.Windows` (opt-in),
-  `ACPITablesTests`; the DSDT disassembles with ACPICA's `iasl` 20260930 without errors; Windows 11 binds its ACPI
-  Power Button and ACPI0013 drivers and shows "Shutting down" within a second of the press
+# ADR-0027: The Hypervisor.framework engine's machines have an ACPI power button
 
 ## Context
 
@@ -42,3 +33,17 @@ Windows takes about 7 seconds to shut down from its desktop, and more than 10 ri
 - `vm stop` and `vm_stop` shut Windows and Linux on the engine down as their own menus would.
 - A guest that ignores the button, such as the firmware or the test guest, stops 30 seconds after `vm stop`.
 - The button cannot wake a machine: the engine has no sleep states.
+
+## Amendments
+
+- Point 2 and the first consequence are amended by [ADR-0049](0049-shut-down-through-the-guest-agent.md): a Windows whose display is off only turns
+  it on at the press, so `vm stop` asks the guest agent first.
+- Point 1 is amended by [ADR-0050](0050-hypervisor-battery.md): the generic event device reads QEMU's event selector, whose bit 1 is
+  the press.
+- Point 3 is amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows at work on its shutdown is not turned off at the grace, and
+  the pointer turns a Windows display on before each press.
+- Point 1 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): bit 11 of the event selector notifies the VM generation counter.
+  ADR-0064 amends the context: `vm stop` asks the worker's session to stop the machine, and a worker
+  asked to quit suspends it.
+
+Tests: `IntegrationTests.HypervisorEngine`, `IntegrationTests.Windows`, `ACPITablesTests`.

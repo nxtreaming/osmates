@@ -1,7 +1,9 @@
-# ADR-0002: Public, documented APIs and open standards only
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted
-- Date: 2026-10-06
+# ADR-0002: Public, documented APIs and open standards only
 
 ## Context
 
