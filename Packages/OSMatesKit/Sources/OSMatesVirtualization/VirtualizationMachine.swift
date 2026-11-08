@@ -824,6 +824,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         return state(of: shown, undrawn: undrawn)
     }
 
+    // Frames count only while a stream or captures run for a request (ADR-0071).
+    var countedFrame: FrameID? { displayStream?.countedFrame() }
+
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         guard let displayStream else { throw VirtualizationError.displayUnavailable }
         let (shown, isSatisfied, undrawn) = await displayStream.wait(for: condition, timeout: timeout)

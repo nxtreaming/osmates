@@ -42,6 +42,8 @@ UITEST_FILTER ?=
 SCREENSHOT_FILTER ?= Screenshots
 SCREENSHOT_PART ?= $(shell git rev-parse --abbrev-ref HEAD)
 SCREENSHOTS = .build/screenshots/$(SCREENSHOT_PART)
+# Real guests' screens for the Dock tile's shots, top-bar.png (Linux) and taskbar.png (Windows); empty draws two.
+SCREENSHOT_FRAMES ?=
 
 # An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
 # MARKETING_VERSION (ADR-0118).
@@ -171,7 +173,11 @@ test: $(LIBTPMS)
 screenshots: $(LIBTPMS)
 	rm -rf $(SCREENSHOTS)
 	mkdir -p $(SCREENSHOTS)
-	OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
+	@test -d $(APP) || echo "No $(APP): the shots show the generic app icon; make build first for OSMates' own."
+	OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
+		OSMATES_SCREENSHOT_APP="$(abspath $(APP))/Contents/Helpers/OSMatesWorker.app" \
+		OSMATES_SCREENSHOT_FRAMES="$(SCREENSHOT_FRAMES)" \
+		swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
 	@echo "Screenshots in $(SCREENSHOTS)"
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in

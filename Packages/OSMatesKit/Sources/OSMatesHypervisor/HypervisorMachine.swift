@@ -823,6 +823,10 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         return state(of: display.current(fallback: specSize))
     }
 
+    public var countedFrame: FrameID? {
+        get async { display?.frame }
+    }
+
     public func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait {
         guard let display else { throw HypervisorError.unsupported("a machine without a display") }
         let (shown, isSatisfied) = try await display.wait(for: condition, timeout: timeout, fallback: specSize)

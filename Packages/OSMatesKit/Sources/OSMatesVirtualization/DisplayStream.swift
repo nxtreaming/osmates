@@ -222,6 +222,12 @@ final class DisplayStream {
         return latest
     }
 
+    // The frame a thumbnail would scale, while the stream or captures count frames for someone else (ADR-0009).
+    func countedFrame() -> FrameID? {
+        guard stream != nil || capturing != nil, isDrawn(at: .now) else { return nil }
+        return frames.latest?.frame
+    }
+
     // The newest frame of a stream or captures that run for someone else, without starting either, or one capture at
     // the thumbnail's size within the capture's deadline (ADR-0047).
     func thumbnail(maxPixelSize: Int) async throws -> Screenshot {
@@ -243,6 +249,8 @@ final class DisplayStream {
         do {
             return try await withDeadline(timing.captureDeadline) { try await thumbnail(id, configuration) }
         } catch {
+            // A caller that left says nothing of whether macOS draws the window.
+            if Task.isCancelled { throw CancellationError() }
             watch.failed(at: .now)
             throw ServiceError.displayNotDrawn(watch.reason(at: .now))
         }

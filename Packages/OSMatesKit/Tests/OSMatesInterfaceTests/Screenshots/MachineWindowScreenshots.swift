@@ -135,27 +135,30 @@ struct MachineWindowScreenshots {
         }
     }
 
-    static let machines: [(String, String)] = [
-        ("ubuntu", "0B6E2D7A-1F3C-4A5B-8C9D-0E1F2A3B4C5D"), ("win11", "9A8B7C6D-5E4F-4031-8213-A4B5C6D7E8F9"),
-        ("macos-26", "3C2B1A09-8F7E-4D6C-9B5A-4E3F2D1C0B9A"),
-    ]
-
+    // At the Dock's largest size, 128 points; the third machine has no frame yet.
     @Test func dockTilesOfThreeMachines() async throws {
+        let desktops = try DesktopFixture.desktops()
+        let appIcon = screenshots.appIcon
         try expectDrawn(
             await screenshots.shoot(
-                { Self.dockTiles() }, surface: "dock-tile", state: "three-machines",
+                { Self.dockTiles(desktops, appIcon: appIcon) }, surface: "dock-tile", state: "three-machines",
                 size: CGSize(width: 464, height: 160)))
     }
 
-    // The generic app icon stands in for OSMates', which a package test has no bundle for.
-    static func dockTiles() -> NSView {
-        let appIcon = NSWorkspace.shared.icon(for: .applicationBundle)
-        let tiles = machines.map { name, id in
-            let view = NSImageView(image: DockTile.image(appIcon: appIcon, name: name, id: UUID(uuidString: id)!))
-            view.imageScaling = .scaleProportionallyUpOrDown
-            view.widthAnchor.constraint(equalToConstant: 128).isActive = true
-            view.heightAnchor.constraint(equalToConstant: 128).isActive = true
-            return view
+    // Without a content view the Dock draws the app's icon itself.
+    static func dockTiles(_ desktops: [Screenshot], appIcon: NSImage) -> NSView {
+        let side = NSRect(x: 0, y: 0, width: 128, height: 128)
+        var tiles: [NSView] = desktops.map { screen in
+            let tile = DockTileView(frame: side, appIcon: appIcon)
+            tile.screen = screen
+            return tile
+        }
+        let plain = NSImageView(image: appIcon)
+        plain.imageScaling = .scaleProportionallyUpOrDown
+        tiles.append(plain)
+        for tile in tiles {
+            tile.widthAnchor.constraint(equalToConstant: side.width).isActive = true
+            tile.heightAnchor.constraint(equalToConstant: side.height).isActive = true
         }
         let stack = NSStackView(views: tiles)
         stack.spacing = 16
@@ -262,5 +265,71 @@ private final class Console: NSView {
             (line as NSString).draw(
                 at: NSPoint(x: 12, y: 12 + CGFloat(index) * font.pointSize * 1.5), withAttributes: attributes)
         }
+    }
+}
+
+// A Linux and a Windows desktop: real ones from SCREENSHOT_FRAMES, which no repository file holds, else drawn ones.
+private enum DesktopFixture {
+    static func desktops(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> [Screenshot] {
+        guard let folder = environment["OSMATES_SCREENSHOT_FRAMES"], !folder.isEmpty else { return [topBar, taskbar] }
+        return try ["top-bar", "taskbar"].map { name in
+            let png = try Data(contentsOf: URL(filePath: folder).appending(path: "\(name).png"))
+            let pixels = try #require(NSBitmapImageRep(data: png))
+            return Screenshot(png: png, width: pixels.pixelsWide, height: pixels.pixelsHigh)
+        }
+    }
+
+    static let topBar = screen { bounds in
+        fill(bounds, NSColor(srgbRed: 0.29, green: 0.25, blue: 0.45, alpha: 1))
+        fill(CGRect(x: 0, y: bounds.maxY - 28, width: bounds.width, height: 28), NSColor(white: 0.1, alpha: 1))
+        window(CGRect(x: 700, y: 240, width: 440, height: 360), content: NSColor(white: 0.98, alpha: 1))
+        window(CGRect(x: 160, y: 140, width: 720, height: 480), content: NSColor(white: 0.14, alpha: 1))
+        for line in 0..<9 {
+            fill(
+                CGRect(x: 184, y: 560 - CGFloat(line) * 40, width: CGFloat(200 + (line * 97) % 400), height: 14),
+                NSColor(white: 0.8, alpha: 1))
+        }
+    }
+
+    static let taskbar = screen { bounds in
+        fill(bounds, NSColor(srgbRed: 0.12, green: 0.38, blue: 0.68, alpha: 1))
+        window(CGRect(x: 240, y: 170, width: 800, height: 520), content: NSColor(white: 0.98, alpha: 1))
+        for line in 0..<7 {
+            fill(
+                CGRect(x: 272, y: 600 - CGFloat(line) * 56, width: CGFloat(300 + (line * 131) % 400), height: 18),
+                NSColor(white: 0.75, alpha: 1))
+        }
+        fill(CGRect(x: 0, y: 0, width: bounds.width, height: 48), NSColor(white: 0.94, alpha: 1))
+        let colors: [NSColor] = [.systemBlue, .systemYellow, .systemGreen, .systemOrange, .systemTeal]
+        for (index, color) in colors.enumerated() {
+            fill(CGRect(x: 540 + CGFloat(index) * 44, y: 10, width: 28, height: 28), color)
+        }
+    }
+
+    // Drawn at 1280 by 800 points into 256 by 160 pixels, and kept as the PNG a thumbnail is.
+    static func screen(_ draw: (CGRect) -> Void) -> Screenshot {
+        let (width, height) = (256, 160)
+        guard
+            let pixels = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return Screenshot(png: Data(), width: width, height: height) }
+        pixels.size = NSSize(width: 1280, height: 800)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: pixels)
+        draw(CGRect(x: 0, y: 0, width: 1280, height: 800))
+        NSGraphicsContext.restoreGraphicsState()
+        return Screenshot(
+            png: pixels.representation(using: .png, properties: [:]) ?? Data(), width: width, height: height)
+    }
+
+    static func fill(_ rect: CGRect, _ color: NSColor) {
+        color.setFill()
+        rect.fill()
+    }
+
+    static func window(_ frame: CGRect, content: NSColor) {
+        fill(frame, content)
+        fill(CGRect(x: frame.minX, y: frame.maxY - 32, width: frame.width, height: 32), NSColor(white: 0.88, alpha: 1))
     }
 }

@@ -204,9 +204,6 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
         clipboardItem?.show(model.clipboard, canChoose: model.commands.actions.canChooseClipboard)
-        if let clipboard = report.clipboard {
-            DockPresence.badge(for: clipboard)
-        }
         soundItem?.show(model.sound, changes: model.traits.changesSound)
         snapshotSheet?.model.condition = model.condition
         if let display = report.display, display != shownDisplay {

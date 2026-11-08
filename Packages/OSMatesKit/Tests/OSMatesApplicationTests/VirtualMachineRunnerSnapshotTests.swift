@@ -119,6 +119,45 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
+    var shownSpec: VirtualMachineSpec {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        return spec
+    }
+
+    // From the hold's start, not from its report a second later (ADR-0009).
+    @Test func theDockTileTakesNoScreenWhileASnapshotHoldsTheGuest() async throws {
+        let (runner, machine, run, coordinator) = try await runningMachine(shownSpec)
+        try await agentAnswers(runner)
+        #expect(try await runner.tileScreenshot(maxPixelSize: 256) != nil)
+        machine.holdSnapshots()
+        let snapshot = Task { try await runner.snapshot(into: Self.snapshotFolder, includingMemory: false).isWhole }
+        try await eventually { machine.snapshots.count == 1 }
+
+        #expect(try await runner.tileScreenshot(maxPixelSize: 256) == nil)
+        #expect(machine.screenshotSizes == [256])
+        #expect(!coordinator.reports.contains(Self.takingSnapshot))
+
+        machine.releaseSnapshots()
+        _ = try await snapshot.value
+        #expect(try await runner.tileScreenshot(maxPixelSize: 256) != nil)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test func theDockTileTakesNoScreenWhilePaused() async throws {
+        let (runner, machine, run, _) = try await runningMachine(shownSpec)
+        try await runner.pause()
+
+        #expect(try await runner.tileScreenshot(maxPixelSize: 256) == nil)
+        #expect(machine.screenshotSizes.isEmpty)
+
+        try await runner.resume()
+        #expect(try await runner.tileScreenshot(maxPixelSize: 256) != nil)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
     @Test func reportsTakingASnapshotAfterASecond() async throws {
         let (runner, machine, run, coordinator) = try await runningMachine(snapshotShownAfter: .milliseconds(100))
         try await agentAnswers(runner)

@@ -2374,6 +2374,17 @@ extension VirtualMachineRunner: MachineControl {
         return try await withRunningMachine { try await $0.waitForDisplay(condition, timeout: timeout) }
     }
 
+    // For the Dock tile, which only the worker shows: nil also without a running machine (ADR-0009).
+    public func countedFrame() async -> FrameID? {
+        try? await withRunningMachine { await $0.countedFrame }
+    }
+
+    // A snapshot holds the guest a second before its report says so (ADR-0009, ADR-0053).
+    public func tileScreenshot(maxPixelSize: Int) async throws -> Screenshot? {
+        guard state == .running, !isGuestHeld, !isPausing, !isShuttingDown else { return nil }
+        return try await screenshot(maxPixelSize: maxPixelSize)
+    }
+
     // One caller's actions at a time, in the order the callers came: a click of one must not land between another's
     // shift down and shift up.
     private func takeInputTurn() async {

@@ -1,83 +1,127 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
+import os
 
-// Only the icon can differ between instances: macOS has no public API to rename one running instance (spike S2). The
-// worker sets its own through NSApp.applicationIconImage (ADR-0009) and draws it again when the appearance changes,
-// since the app's icon has a dark variant.
+// A content view and not applicationIconImage, so the app switcher, alerts and About keep the app's icon (ADR-0009).
 @MainActor
 public enum DockPresence {
-    private static var shown: VirtualMachineSpec?
+    private static var tile: DockTileModel?
     private static var appearance: NSKeyValueObservation?
+    // The group run's checks time the reads, looks and changes against `vm wait` with `log stream --level debug`.
+    nonisolated private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "dock")
 
-    public static func show(for spec: VirtualMachineSpec) {
+    public static func source(_ runner: VirtualMachineRunner) -> DockTileModel.Source {
+        let source = DockTileModel.Source(runner: runner)
+        return DockTileModel.Source(
+            countedFrame: {
+                let frame = await source.countedFrame()
+                let text = frame.map(String.init(describing:)) ?? "none"
+                logger.debug("The Dock tile reads frame \(text, privacy: .public)")
+                return frame
+            },
+            picture: { maxPixelSize in
+                logger.debug("The Dock tile looks at the screen")
+                return try await source.picture(maxPixelSize)
+            })
+    }
+
+    public static func show(_ tile: DockTileModel) {
         NSApp.setActivationPolicy(.regular)
-        shown = spec
-        draw()
+        Self.tile = tile
+        follow()
+        // The app's icon has a dark variant.
         appearance = NSApp.observe(\.effectiveAppearance) { _, _ in
-            Task { @MainActor in draw() }
+            Task { @MainActor in
+                if NSApp.dockTile.contentView != nil {
+                    NSApp.dockTile.display()
+                }
+            }
         }
     }
 
-    private static func draw() {
-        guard let shown else { return }
-        NSApp.applicationIconImage = DockTile.image(
-            appIcon: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath), name: shown.name, id: shown.id.rawValue)
+    private static func follow() {
+        withObservationTracking {
+            draw(tile?.screen, on: NSApp.dockTile)
+        } onChange: {
+            Task { @MainActor in follow() }
+        }
     }
 
-    // A copy to the Mac shows here, since the machine's window has just gone behind (ADR-0045).
-    public static func badge(for status: ClipboardStatus) {
-        NSApp.dockTile.badgeLabel = DockTile.badge(for: status)
+    static func draw(_ screen: Screenshot?, on dockTile: NSDockTile) {
+        if let screen {
+            let view =
+                dockTile.contentView as? DockTileView
+                ?? DockTileView(
+                    frame: NSRect(origin: .zero, size: dockTile.size),
+                    appIcon: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+            view.screen = screen
+            dockTile.contentView = view
+            logger.debug("The Dock tile shows the screen at \(screen.width)x\(screen.height)")
+        } else if dockTile.contentView != nil {
+            dockTile.contentView = nil
+            logger.debug("The Dock tile shows the app's icon")
+        } else {
+            return
+        }
+        dockTile.display()
     }
 }
 
-// Each machine's tile is the app's icon with the machine's initials at its lower leading corner as SF Symbols letter
-// tiles, white on a system color its ID picks: every tile reads as OSMates and still tells its machine apart.
-public enum DockTile {
-    public static let tints: [NSColor] = [
-        .systemBlue, .systemGreen, .systemOrange, .systemPink, .systemPurple, .systemTeal, .systemIndigo, .systemBrown,
-    ]
-
-    // The first letters of two words, or the first two of one; machine names are lowercase letters, digits and hyphens,
-    // and SF Symbols has a square tile for each.
-    public static func initials(of name: String) -> [Character] {
-        let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }
-        let letters = words.count >= 2 ? words.prefix(2).compactMap(\.first) : Array(words.first?.prefix(2) ?? "")
-        return letters.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+public final class DockTileView: NSView {
+    public var screen: Screenshot? {
+        didSet {
+            image = screen.flatMap { NSImage(data: $0.png) }
+            needsDisplay = true
+        }
     }
 
-    public static func tint(for id: UUID) -> NSColor {
-        tints[Int(id.uuid.0) % tints.count]
+    private var image: NSImage?
+    private let appIcon: NSImage
+
+    public init(frame: NSRect, appIcon: NSImage) {
+        self.appIcon = appIcon
+        super.init(frame: frame)
+        // NSDockTile asks a content view to take the tile's size.
+        autoresizingMask = [.width, .height]
     }
 
-    // A percentage only while the copy knows how far it is.
-    public static func badge(for status: ClipboardStatus) -> String? {
-        guard case .copying(.toMac, let fraction?) = status.channel else { return nil }
-        return Formats.percent(fraction)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
     }
 
-    public static func image(appIcon: NSImage, name: String, id: UUID) -> NSImage {
-        let letters = initials(of: name)
-        let tint = tint(for: id)
-        return NSImage(size: NSSize(width: 512, height: 512), flipped: false) { bounds in
-            appIcon.draw(in: bounds)
-            let side = (bounds.width * 0.3).rounded()
-            let margin = (bounds.width * 0.06).rounded()
-            let configuration = NSImage.SymbolConfiguration(pointSize: side, weight: .semibold)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [.white, tint]))
-            var x = margin
-            for letter in letters {
-                guard
-                    let symbol = NSImage(systemSymbolName: "\(letter).square.fill", accessibilityDescription: nil)?
-                        .withSymbolConfiguration(configuration)
-                else { continue }
-                let scale = side / max(symbol.size.width, symbol.size.height)
-                let tile = NSRect(
-                    x: x, y: margin, width: symbol.size.width * scale, height: symbol.size.height * scale)
-                symbol.draw(in: tile)
-                x = tile.maxX + margin / 3
-            }
-            return true
+    // The margin of macOS' app icon grid: 100 of 1,024 points on each side.
+    static let gridMargin: CGFloat = 100 / 1024
+
+    struct Layout: Equatable {
+        var screen: CGRect
+        var icon: CGRect
+    }
+
+    // In the view's coordinates, y up.
+    static func layout(
+        width: Int, height: Int, in bounds: CGRect, direction: NSUserInterfaceLayoutDirection, backingScale: CGFloat
+    ) -> Layout {
+        let margin = (bounds.width * gridMargin).rounded()
+        let screen = DisplayLayout.frame(
+            width: width, height: height, in: bounds.insetBy(dx: margin, dy: margin), backingScale: backingScale)
+        let side = (bounds.width / 3).rounded()
+        let x = direction == .rightToLeft ? bounds.minX : bounds.maxX - side
+        return Layout(screen: screen, icon: CGRect(x: x, y: bounds.minY, width: side, height: side))
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        guard let screen, let image else { return }
+        let layout = Self.layout(
+            width: screen.width, height: screen.height, in: bounds, direction: userInterfaceLayoutDirection,
+            backingScale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        // A tile's view has no window to set the appearance its icon draws in.
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.current?.imageInterpolation = .high
+            image.draw(in: layout.screen)
+            appIcon.draw(in: layout.icon)
         }
     }
 }

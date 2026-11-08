@@ -43,9 +43,15 @@ public struct Screenshots {
     }
 
     public let folder: URL?
+    // A package test has no bundle; `make screenshots` names the build's, whose icon the system draws.
+    public let appIcon: NSImage
 
     public init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         folder = environment["OSMATES_SCREENSHOTS"].flatMap { $0.isEmpty ? nil : URL(filePath: $0) }
+        appIcon =
+            environment["OSMATES_SCREENSHOT_APP"].flatMap { path in
+                FileManager.default.fileExists(atPath: path) ? NSWorkspace.shared.icon(forFile: path) : nil
+            } ?? NSWorkspace.shared.icon(for: .applicationBundle)
     }
 
     // In light and dark, at `size` in points; `small` marks the smallest size a surface takes.

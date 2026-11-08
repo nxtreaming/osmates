@@ -40,7 +40,9 @@
   [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md),
   [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md),
   [ADR-0152](0152-a-disc-goes-in-and-out-while-the-machine-runs.md) and
-  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md).
+  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md). Point 19's Dock tile is amended on 2026-11-08 by
+  [ADR-0009](0009-per-vm-dock-identity.md): the owner chose the machine's screen with the app's icon over its corner,
+  and otherwise the app's icon.
 - Date: 2026-11-06
 - Evidence: the overhaul's probes P1 to P7 (2026-11-06, a scratch app on macOS 27 with the repository's Xcode: one
   search field re-scoped across five destinations, never two; ⌃⌘I from `InspectorCommands`; no Find item from
@@ -408,7 +410,7 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
     Catalogs and `scripts/check-interface*`.
 19. **Owner decisions kept.** The per-machine Dock tile stays, as the app icon with the machine's initials as SF Symbol
     letter tiles in a system color picked by the machine's ID, set through `NSApp.applicationIconImage`, redrawn when the
-    appearance changes. Quick Look of a snapshot's screen stays. The Clipboard menu's last-copy lines stay, in
+    appearance changes; since 2026-11-08 it is the running machine's screen with the app's icon over its corner, and otherwise the app's icon ([ADR-0009](0009-per-vm-dock-identity.md)). Quick Look of a snapshot's screen stays. The Clipboard menu's last-copy lines stay, in
     localized phrases. In full screen while the machine holds the keyboard and pointer, the toolbar with the title and
     the release subtitle stays shown, with a View menu item to turn it off. As built (part 14): View > Always Show
     Toolbar in Full Screen, the worker's defaults key `AlwaysShowsToolbarInFullScreen`, on by default; turned off, the
@@ -421,7 +423,7 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
 - A person finds every action of a machine in the same order with the same words in each place, and the parity
   matrix of part 1 keeps them so.
 - [ADR-0009](0009-per-vm-dock-identity.md): the Dock tile is drawn from system symbols and colors instead of a
-  hand-drawn capsule and a calibrated hue.
+  hand-drawn capsule and a calibrated hue, and from 2026-11-08 it is the machine's screen.
 - [ADR-0047](0047-library-window-and-machine-creator.md) point 3: Snapshots are a view of the machine, Agents a
   sidebar section, the inspector a destination's, and Machine Settings stays a window; point 4: the sidebar has
   sections and destinations, the search sits in the toolbar and follows the destination, ⌘⌫ follows the focus, and a

@@ -1,6 +1,6 @@
 # The app
 
-The library is OSMates' one window for your machines and your agents. Each running machine also gets a window of its own, with its menus and toolbar, and each machine has a Settings window.
+The library is OSMates' one window for your machines and your agents. Each running machine also gets a window of its own, with its menus and toolbar, and each machine has a Settings window. A running machine's Dock icon shows its screen.
 
 ## Get started
 
