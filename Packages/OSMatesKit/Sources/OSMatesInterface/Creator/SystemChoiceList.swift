@@ -123,6 +123,15 @@ struct SystemChoiceList: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: CreatorWords.title(of: choice)))
+        .accessibilityValue(Text(verbatim: accessibilityValue(of: choice)))
         .accessibilityIdentifier("creator.choice.\(choice.id)")
+    }
+
+    private func accessibilityValue(of choice: MachineCreatorModel.Choice) -> String {
+        let detail = CreatorWords.detail(
+            of: choice, latest: creator.latestRestoreImage, latestFailed: creator.latestRestoreImageProblem != nil)
+        let download = CreatorWords.download(of: choice, size: creator.downloadSizes[choice.template.id])
+        return [detail, download].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

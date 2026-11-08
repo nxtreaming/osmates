@@ -23,12 +23,13 @@ public struct ExplanationView: View {
                 Text(verbatim: explanation.problem.description)
                     .fixedSize(horizontal: false, vertical: true)
                 if let suggestion = explanation.suggestion, !suggestion.isEmpty {
+                    // The secondary color measures below 4.5:1 in a grouped form (ADR-0047 point 16).
                     Text(verbatim: suggestion)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let perform, !explanation.actions.isEmpty {
-                    HStack {
+                    ButtonRow {
                         ForEach(explanation.actions, id: \.self) { action in
                             Button(action.title(needsFile: needsFile)) { perform(action) }
                         }

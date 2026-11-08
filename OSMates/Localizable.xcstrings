@@ -83,9 +83,6 @@
     "Acknowledgments" : {
 
     },
-    "After a restart: %@" : {
-      "extractionState" : "manual"
-    },
     "Agent Question" : {
 
     },
@@ -160,15 +157,6 @@
     },
     "Installing the guest agent" : {
 
-    },
-    "It reaches none of this Mac’s services." : {
-      "extractionState" : "manual"
-    },
-    "It reaches this Mac only through its host rules, never its loopback." : {
-      "extractionState" : "manual"
-    },
-    "It reaches this Mac’s services at every address but loopback." : {
-      "extractionState" : "manual"
     },
     "Known Issues" : {
 
@@ -281,9 +269,6 @@
     "Welcome to OSMates" : {
 
     },
-    "When it starts: %@" : {
-      "extractionState" : "manual"
-    },
     "Windows" : {
 
     },
@@ -295,9 +280,6 @@
     },
     "macOS" : {
 
-    },
-    "macOS drops its packets to 127.0.0.0/8, but services on ::1 can receive its datagrams and services on other loopback addresses its connections." : {
-      "extractionState" : "manual"
     },
     "time zone %@" : {
 

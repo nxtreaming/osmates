@@ -80,7 +80,7 @@ public struct CreationDetail: View {
                     ExplanationView(refusal)
                         .accessibilityIdentifier("creation.droppedFile")
                 }
-                HStack {
+                ButtonRow {
                     ForEach(stopItems) { item in
                         MachineActionButton(item: item, entry: entry, identifier: "creation.stop")
                     }

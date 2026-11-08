@@ -140,6 +140,8 @@ public struct DiagnosticsView: View {
                                 .font(.callout)
                         }
                         .accessibilityElement(children: .combine)
+                        .accessibilityLabel(Text(verbatim: item.what))
+                        .accessibilityValue(Text(verbatim: item.why))
                     }
                 } header: {
                     Text("Left Out", bundle: .module)

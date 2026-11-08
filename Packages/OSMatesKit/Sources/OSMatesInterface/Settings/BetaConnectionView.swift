@@ -67,6 +67,7 @@ public struct BetaConnectionView: View {
         if model.isBusy || model.status == .checking {
             ProgressView()
                 .controlSize(.small)
+                .accessibilityLabel(Text("Checking the Connection", bundle: .module))
         } else {
             switch model.status {
             case .notConnected:

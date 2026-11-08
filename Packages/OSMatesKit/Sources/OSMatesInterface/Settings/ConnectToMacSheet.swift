@@ -45,6 +45,8 @@ public struct ConnectToMacSheet: View {
         }
         .frame(minWidth: Self.minimumWidth, idealWidth: Self.idealWidth)
         .presentationSizing(.fitted)
+        // Done is the default once it ended; Cancel answers Escape before.
+        .onExitCommand(perform: isDone ? { dismiss() } : nil)
         .task { await nearby.follow() }
         // A Mac that stops announcing itself is no longer the one Connect reaches.
         .onChange(of: nearby.names) { _, names in
@@ -171,6 +173,13 @@ public struct ConnectToMacSheet: View {
                 .disabled(target == nil)
                 .accessibilityIdentifier("connect.connect")
             }
+        }
+    }
+
+    private var isDone: Bool {
+        switch pairing.joining {
+        case .kept?, .failed?: true
+        default: false
         }
     }
 

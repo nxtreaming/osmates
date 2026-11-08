@@ -111,6 +111,8 @@ public struct ReportsSheet: View {
                     }
                     .tag(row.id)
                     .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text(verbatim: SettingsWords.report(row.subject)))
+                    .accessibilityValue(Text(row.date, format: .dateTime))
                     .accessibilityIdentifier("reports.row")
                 }
             } header: {

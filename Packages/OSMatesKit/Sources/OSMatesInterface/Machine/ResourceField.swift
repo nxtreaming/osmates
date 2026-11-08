@@ -35,6 +35,7 @@ public struct ResourceField: View {
                 HStack {
                     Text(verbatim: count.wrappedValue.formatted())
                         .foregroundStyle(.primary)
+                        .accessibilityHidden(true)
                     Stepper(value: count, in: range) {
                         title
                     }

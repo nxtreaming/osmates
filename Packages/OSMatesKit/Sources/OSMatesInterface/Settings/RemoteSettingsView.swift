@@ -185,6 +185,7 @@ public struct RemoteSettingsView: View {
                     if model.isAskingForKey {
                         ProgressView()
                             .controlSize(.small)
+                            .accessibilityLabel(Text("Reading the Key", bundle: .module))
                     }
                     Spacer()
                     if model.offersNewKey {
@@ -231,8 +232,7 @@ public struct RemoteSettingsView: View {
                 }
                 .accessibilityIdentifier("settings.remote.reached.\(mac.id)")
             }
-            HStack {
-                Spacer()
+            ButtonRow(alignment: .trailing) {
                 Button {
                     isConnecting = true
                 } label: {

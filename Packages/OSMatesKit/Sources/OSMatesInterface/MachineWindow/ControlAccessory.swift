@@ -55,6 +55,7 @@ public final class ControlAccessory: NSTitlebarAccessoryViewController {
         }
         recordedSymbol.image = NSImage(
             systemSymbolName: MachineStatus.Overlay.recorded.symbolName, accessibilityDescription: nil)
+        recordedSymbol.setAccessibilityElement(false)
         recordedLabel.textColor = .secondaryLabelColor
         recorded.setViews([recordedSymbol, recordedLabel], in: .leading)
         recorded.orientation = .horizontal
@@ -69,6 +70,8 @@ public final class ControlAccessory: NSTitlebarAccessoryViewController {
         symbol.image = NSImage(
             systemSymbolName: MachineStatus.Overlay.agent(name: "", isPaused: false).symbolName,
             accessibilityDescription: nil)
+        // The sentence says who drives; the symbol only marks it.
+        symbol.setAccessibilityElement(false)
         let space = NSView()
         space.setContentHuggingPriority(.init(1), for: .horizontal)
         row.setViews([symbol, headline, recorded, space, take, resume, end, undo], in: .leading)

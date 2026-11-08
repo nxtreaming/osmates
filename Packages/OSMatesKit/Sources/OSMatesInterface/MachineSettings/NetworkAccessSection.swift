@@ -1,3 +1,4 @@
+import AppKit
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -7,17 +8,15 @@ import SwiftUI
 struct NetworkAccessSection: View {
     @Bindable var model: MachineSettingsModel
     @State private var addsDestination = false
-    @State private var asksRestart = false
 
     var body: some View {
-        let restart = ConfirmationWords.networkRestart(machine: model.name)
         Section {
             Picker(
                 selection: Binding(
                     get: { model.egress.policy.mode },
                     set: { mode in
                         if model.asksBeforeLimiting(to: mode) {
-                            asksRestart = true
+                            askRestart()
                         } else {
                             Task { await model.setEgressMode(mode) }
                         }
@@ -86,24 +85,17 @@ struct NetworkAccessSection: View {
         .sheet(isPresented: $addsDestination) {
             AddDestinationSheet(model: model)
         }
-        .alert(Text(verbatim: restart.title), isPresented: $asksRestart) {
-            Button {
-                Task { await model.limitNetwork(restarting: true) }
-            } label: {
-                Text(verbatim: restart.action)
+    }
+
+    // On the Settings window, which the person changed the mode in.
+    private func askRestart() {
+        let model = model
+        RestartQuestion.ask(machine: model.name, on: NSApp.keyWindow) { answer in
+            switch answer {
+            case .restart: Task { await model.limitNetwork(restarting: true) }
+            case .later: Task { await model.limitNetwork(restarting: false) }
+            case .cancel: break
             }
-            .keyboardShortcut(.defaultAction)
-            Button {
-                Task { await model.limitNetwork(restarting: false) }
-            } label: {
-                Text(verbatim: restart.alternative ?? "")
-            }
-            Button(role: .cancel) {
-            } label: {
-                Text("Cancel", bundle: .module)
-            }
-        } message: {
-            Text(verbatim: restart.message)
         }
     }
 }

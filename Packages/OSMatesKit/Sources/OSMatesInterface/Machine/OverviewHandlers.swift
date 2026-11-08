@@ -54,11 +54,18 @@ struct MachineActionButton: View {
     var title: String?
     var identifier: String?
 
+    // A title wider than its column wraps, and the button grows, where a push button's title would be cut.
     var body: some View {
-        Button(title ?? item.action.title) { handlers.perform(item.action, entry) }
-            .disabled(!item.isEnabled || !handlers.isAvailable)
-            .help(item.refusal.flatMap { OverviewWords.reason($0, of: entry) } ?? item.action.help)
-            .accessibilityIdentifier(identifier ?? "overview.\(item.action.rawValue)")
+        Button {
+            handlers.perform(item.action, entry)
+        } label: {
+            Text(verbatim: title ?? item.action.title)
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+        }
+        .disabled(!item.isEnabled || !handlers.isAvailable)
+        .help(item.refusal.flatMap { OverviewWords.reason($0, of: entry) } ?? item.action.help)
+        .accessibilityIdentifier(identifier ?? "overview.\(item.action.rawValue)")
     }
 }
 

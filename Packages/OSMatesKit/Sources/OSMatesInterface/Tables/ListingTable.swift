@@ -27,7 +27,7 @@ public final class ListingTable: NSObject {
 
     public enum Cell: Equatable, Sendable {
         case text(String)
-        // A symbol before its word, both red for a problem.
+        // A symbol before its word; a problem's symbol in its own colors.
         case symbol(String, text: String, isProblem: Bool)
         // A checkbox whose label names its row for VoiceOver, shown without it.
         case toggle(isOn: Bool, label: String)
@@ -301,8 +301,10 @@ public final class ListingTable: NSObject {
             let view = reused(Self.symbolCell) { Self.makeCell(Self.symbolCell, symbol: true) }
             view.textField?.stringValue = text
             view.textField?.textColor = .labelColor
-            view.imageView?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            view.imageView?.contentTintColor = isProblem ? .systemRed : .labelColor
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            // A problem's symbol in the colors it defines, as a Label in .multicolor draws it; its word says it.
+            view.imageView?.image = isProblem ? image?.withSymbolConfiguration(.preferringMulticolor()) : image
+            view.imageView?.contentTintColor = isProblem ? nil : .labelColor
             return view
         case .toggle(let isOn, let label):
             let view = reused(Self.toggleCell) { self.makeToggleCell() }

@@ -135,6 +135,27 @@ import Testing
         #expect(table.tableView(table.tableView, typeSelectStringFor: name, row: 0) == "alpha")
     }
 
+    // A problem's symbol draws in the colors it defines and its word in the text color, never red (CONTRIBUTING.md).
+    @Test func aProblemsSymbolTakesItsOwnColorsAndNoRed() {
+        table.show(
+            ListingTable.Rows(
+                generation: 1, count: 2, changed: nil, id: { "\($0)" }, index: { Int($0) },
+                cell: { index, _ in
+                    index == 0
+                        ? .symbol("xmark.octagon.fill", text: "Failed", isProblem: true)
+                        : .symbol("checkmark.circle", text: "OK", isProblem: false)
+                },
+                label: { "\($0)" }))
+        window.layoutIfNeeded()
+
+        let problem = view(row: 0, column: 0) as? NSTableCellView
+        let ok = view(row: 1, column: 0) as? NSTableCellView
+        #expect(problem?.imageView?.image != nil)
+        #expect(problem?.imageView?.contentTintColor == nil)
+        #expect(problem?.textField?.textColor == .labelColor)
+        #expect(ok?.imageView?.contentTintColor == .labelColor)
+    }
+
     // #187's narrow window kept 800 points of columns and hid the last behind the scroller.
     @Test func columnsShareANarrowWidthDownToTheirMinimums() {
         let wide = ListingTable(

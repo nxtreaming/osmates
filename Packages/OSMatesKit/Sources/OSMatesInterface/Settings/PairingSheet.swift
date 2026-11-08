@@ -36,6 +36,8 @@ public struct PairingSheet: View {
         }
         .frame(minWidth: Self.minimumWidth, idealWidth: Self.idealWidth)
         .presentationSizing(.fitted)
+        // Done is the default once it ended; Cancel answers Escape before.
+        .onExitCommand(perform: isDone ? { dismiss() } : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pairing.sheet")
     }
@@ -103,6 +105,7 @@ public struct PairingSheet: View {
             if isTyping {
                 ProgressView()
                     .controlSize(.small)
+                    .accessibilityLabel(Text("Checking the Code", bundle: .module))
             }
             Spacer()
             if isDone {

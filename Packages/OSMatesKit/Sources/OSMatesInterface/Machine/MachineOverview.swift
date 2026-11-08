@@ -183,17 +183,18 @@ struct OverviewAgent: View {
                     Text(verbatim: OverviewWords.session(of: snapshot))
                         .accessibilityIdentifier("overview.agent")
                 }
-                HStack {
-                    let actions: Set<MachineAction> = [
-                        .takeControl, .resumeAgent, .endAgentSession, .undoAgentSession, .showActivity,
-                    ]
-                    ForEach(facts.items(actions, offers: handlers.offers)) { item in
+                ButtonRow {
+                    ForEach(facts.items(Self.actions, offers: handlers.offers)) { item in
                         MachineActionButton(item: item, entry: facts.entry)
                     }
                 }
             }
         }
     }
+
+    private static let actions: Set<MachineAction> = [
+        .takeControl, .resumeAgent, .endAgentSession, .undoAgentSession, .showActivity,
+    ]
 
     // A machine that records agents' sessions says so while one uses it (ADR-0101).
     private var isRecorded: Bool {
@@ -366,7 +367,7 @@ struct OverviewDiscs: View {
                     entry.disc.map(DiscFile.name(of:)) ?? String(localized: "None", bundle: .module),
                     identifier: "overview.disc.name"
                 ) { Text("Drive 1", bundle: .module) }
-                HStack {
+                ButtonRow {
                     ForEach(facts.items([.insertDisc, .ejectDisc], offers: handlers.offers)) { item in
                         MachineActionButton(
                             item: item, entry: entry,

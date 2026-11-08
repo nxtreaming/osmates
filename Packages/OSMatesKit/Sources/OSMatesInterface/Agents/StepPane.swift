@@ -98,6 +98,7 @@ private struct ScreenView: View {
                     unavailable(Text("This step has no screen.", bundle: .module))
                 } else {
                     ProgressView()
+                        .accessibilityLabel(Text("Loading the Screen", bundle: .module))
                 }
             }
         }
@@ -198,6 +199,7 @@ private struct OutputView: View {
                 }
             case nil:
                 ProgressView()
+                    .accessibilityLabel(Text("Loading the Output", bundle: .module))
             }
         }
         .task(id: step.id) { state = await model.output(of: step) }
