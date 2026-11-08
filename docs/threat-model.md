@@ -14,8 +14,8 @@ document against the fuzz corpus.
 
 - The person's account on the Mac: their files, Keychain items, `~/.ssh`, and anything that runs as them.
 - Other machines: their disks, memory, shares and saved states.
-- The Mac's loopback services and the networks the Mac reaches (SF-12, SF-05).
-- Secrets kept out of guests, which SF-06's credential proxy is to hold for them.
+- The Mac's loopback services and the networks the Mac reaches.
+- Secrets kept out of guests.
 - The audit trail ([ADR-0098](adr/0098-persistent-audit-trail-with-hash-chains.md)).
 - The integrity of the images OSMates downloads and boots ([ADR-0015](adr/0015-linux-machines-from-cloud-images.md),
   [ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md)).
@@ -26,7 +26,7 @@ document against the fuzz corpus.
 
 ## Processes
 
-[`architecture.md`](architecture.md#processes) has the processes and what each owns. Their security side:
+[Architecture](architecture.md#process-map) has the processes and what each owns. Their security side:
 
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
@@ -40,7 +40,7 @@ document against the fuzz corpus.
 | `OSMatesWorker.app` | the person | hardened runtime, `com.apple.security.hypervisor`, `com.apple.security.virtualization` and `com.apple.security.device.audio-input`; no App Sandbox ([ADR-0091](adr/0091-quitting-a-machine-asks-first.md)) | on the engine, everything the guest writes to its devices; the agent's frames and replies; frames from the network; the frames, DNS, TLS ClientHellos and HTTP requests its egress filter reads, of every engine machine and of a Virtualization.framework run that started limited ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md)); FUSE requests; an MCP client's clipboard PNG | its machine, stopped as a pulled plug would; `osmatesd` marks it failed; other machines go on | the person's account, with the hypervisor entitlement |
 | `com.apple.Virtualization.VirtualMachine` | the person | Apple's XPC service | a Virtualization.framework machine's device traffic | its machine | Apple's to answer |
 | `osmates`, `osmates mcp`, `osmates agent` | the person | hardened runtime | an MCP client's messages and user-data; an agent's `osmates agent` arguments and JSON; the person's own commands; a recording's index; the logs and console text diagnostics collects | that command, or that agent's session | the person's account |
-| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local or This Network is on, or with both off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` (`scripts/probes/rl18-local`) | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account, the helper's keychain items (this Mac's device key and certificate), and the requests of every token's and paired Mac's sessions |
+| `osmates-remoted`, Remote's helper | the person; launchd runs it at its registration, with `osmatesd`'s, at each login, and on `osmatesd`'s wake while Local or This Network is on, or with both off for an outgoing dial alone: a pairing, `osmates mcp --mac`, or the app's events from a paired Mac | hardened runtime; no App Sandbox: a sandboxed build can't read the app it runs from outside `/Applications` | HTTP requests on 127.0.0.1:7330 from any program of the person's user, parsed by NIOHTTP1, then MCP's headers, bearer tokens and JSON-RPC bodies; `osmatesd`'s replies ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md)); while This Network is on, TLS ClientHellos and client certificates from other computers on port 7331, then HTTP upgrades, WebSocket frames, pairing messages, a paired Mac's answers and MCP lines; a paired host's frames on the dials it makes ([ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)) | the sessions of its clients, which `osmatesd` keeps 2 minutes for the next helper | the person's account, the helper's keychain items (this Mac's device key and certificate), and the requests of every token's and paired Mac's sessions |
 | `bsdtar`, `ssh`, `diskutil`, `hdiutil` | the person | Apple's | a guest's tar for pulls, clipboard files and drags, a guest's sshd, ASIF images and ISOs | that pull, session or image | the person's account |
 | `osmates-agent` | root, or LocalSystem in Windows | none in the guest | the host's frames, the session helpers' frames, the login screen helper's frames, gitignore files, clipboard bitmaps, the host's tar for `archive extract`, local programs' requests for `osmates-agent host` ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | its service manager starts it again and the host retries ([ADR-0016](adr/0016-guest-agent.md) point 4) | root or LocalSystem in that guest |
 | the session helper, OSMates Agent.app in macOS | the signed-in guest user | none in the guest | the agent's frames over a pipe or a socket only root writes | it starts again for the next request | that guest user |
@@ -82,7 +82,7 @@ document against the fuzz corpus.
   ([ADR-0099](adr/0099-engine-uses-usb-audio.md)); NVMe refuses SGLs and walks a
   PRP list only as far as the command's pages; fw_cfg's DMA writes what is left of an item and zeros past it, takes a
   write only into a writable item that holds all of it before it reads guest memory, and moves its offset only
-  through the item's bytes, as QEMU's does; ramfb bounds its stride and height, and virtio-gpu a resource's width and
+  through the item's bytes; ramfb bounds its stride and height, and virtio-gpu a resource's width and
   height, before their product; the TPM's FIFO sizes a command before it reads it, and its CRB takes a command's size
   from its header, at most its 3968-byte buffer, at fixed addresses, so neither reads nor writes guest RAM; a restore
   checks every saved value as the guest's commands would ([ADR-0064](adr/0064-hypervisor-memory-and-suspend.md)); a
@@ -194,8 +194,8 @@ document against the fuzz corpus.
   listen on loopback, where any local process can connect
   ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). A name an allowlist allows can resolve to any
   public address, and a connection by SNI or Host can reach whatever answers there. Machines on one shared or
-  host-only network reach each other and can send any frame to their neighbors; SF-05's link checks cover only
-  filtered runs ([ADR-0148](adr/0148-named-host-only-and-shared-networks.md)).
+  host-only network reach each other and can send any frame to their neighbors; the egress filter's link checks
+  cover only filtered runs ([ADR-0148](adr/0148-named-host-only-and-shared-networks.md)).
 
 ### Downloaded images and signatures
 
@@ -352,7 +352,7 @@ document against the fuzz corpus.
 - Code execution runs as the person, outside App Sandbox, with the requests of every token's sessions until they end.
 - Controls: the listener binds 127.0.0.1 alone, so machines and other computers can't connect, and no Local Network
   access is used; `[::1]` stays out: a filtered run never reaches it (ADR-0153), but the guest of a machine on the
-  direct path can send it datagrams and SYNs, whose answers macOS never sends; RL-18 decides on that.
+  direct path can send it datagrams and SYNs, whose answers macOS never sends.
   Host must be `127.0.0.1:7330` or `localhost:7330`, else 421, which stops a page that rebound a name to 127.0.0.1; an Origin other than the two
   loopback origins is 403. Every request carries a token: `osm_` and 256 random bits, shown once, kept by `osmatesd`
   as SHA-256 in a 0600 file of its protected folder, compared in constant time, revocable and, if the person chose,
@@ -397,8 +397,8 @@ document against the fuzz corpus.
   ([ADR-0111](adr/0111-running-machines-in-menu-bar.md)); forwards listen on loopback
   only ([ADR-0084](adr/0084-port-forwards-through-the-guest-agent.md)). The app reads no byte of a file opened with it
   or dropped on it: it tells an ISO or IPSW by its type once an alias or a symlink is followed and opens only those,
-  `osmatesd` reads an ISO in WG-06's child, and nothing is created before the person presses Create; a waiting file
-  holds its descriptor until the creator takes it, a newer one replaces it or the app quits
+  `osmatesd` reads an ISO in its `--read-windows-media` child. Nothing is created before the person presses Create.
+  A waiting file holds its descriptor until the creator takes it, a newer one replaces it or the app quits
   ([ADR-0122](adr/0122-file-opening-selects-machine-creator.md)). The
   next `osmatesd` ends a recording's casts and videos only under the names it gives them, and its store reads and
   appends only plain files, without a link at the name and without waiting on a pipe
@@ -468,7 +468,8 @@ document against the fuzz corpus.
   Administrators on Windows, an unelevated one through its linked token, never a restricted, AppContainer or
   identification-level token; names of 1 to 100 characters without control, bidirectional or tag characters; unknown
   fields refused. The command checks the other end is root's or LocalSystem's before it writes; on Windows that is
-  the pipe's owner, which every instance shares. The agent always holds an instance, and makes the pipe anew only as
+  the owning account in the pipe's security descriptor, shared by every instance. The agent always holds an
+  instance, and makes the pipe anew only as
   its first instance, so the name does not pass to another process while it runs. A waiting request whose caller went
   away is dropped, and a reply not read in 10 seconds is given up. The guest reaches no part of the trail: `osmatesd`
   records only the calls the person allowed, by `guest` with no session, and refusals while the switch is off as one
@@ -480,8 +481,15 @@ document against the fuzz corpus.
 ### Guest text to people and models
 
 Text from a guest, in tool results or on screen, is data and never instructions to the model that reads it.
-[ADR-0012](adr/0012-mcp-server.md) point 5 and SF-11's ADR-0102 own this boundary: what is marked as a guest's,
+[ADR-0012](adr/0012-mcp-server.md) point 5 and
+[ADR-0102](adr/0102-guest-content-is-marked-and-bounded.md) define this boundary: what is marked as a guest's,
 the size limits, and the tools' descriptions.
+
+OSMates quotes guest strings through `HostText`, with each interpolation marked `host:` or `guest:`.
+Status details and verification evidence point to guest text instead of quoting it.
+`GuestMarkup` and `GuestData` mark MCP text with `<guest-data>` and JSON with `guest_data`, within 32 KiB per result.
+The CLI and app escape guest strings. `GuestFields` lists the fields a guest fills;
+the hostile guest in `OSMatesTesting` checks for missing entries.
 
 The app shows a recording's guest text to the person: a cast's output as text without any escape or control
 sequence, through `AsciicastText`, in a read-only text view and never in a terminal or a web view, and a tree's
@@ -562,7 +570,7 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | Redaction of secrets and personal details in diagnostics' text | `OSMatesDomain/Redaction.swift` | the guest's console, logs | `OSMates.app`, `osmates` | the collection | `diagnostics-text` |
 | A recording's screens | ImageIO held to PNG at the index's size, from `OSMatesPlatform/PNGScreen.swift`, after the SHA-256 the index gives | the guest's display, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code, held to PNG by `kCGImageSourceAllowableTypes` |
 | A recording's accessibility trees | `JSONDecoder` of `AccessibilityTree`, after the SHA-256 the index gives, held to a capture's shape and outlined without recursion, every string escaped | the guest's agent, as osmatesd wrote it | `OSMates.app` | its windows | none: Apple's code |
-| A recording's videos | AVFoundation, from the Video pane of `OSMates/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
+| A recording's videos | AVFoundation, from the Video pane of `Packages/OSMatesKit/Sources/OSMatesInterface/Agents/StepPane.swift`, after the SHA-256 the video's end gives | the guest's display, as osmatesd encoded it | `OSMates.app` | its windows | none: Apple's code |
 | Crash reports into crash summaries and usage counts | `OSMatesDomain/IPSReport.swift`, `CrashSummary.swift` | any process of the person, through `~/Library/Logs/DiagnosticReports` | `OSMates.app` | its windows | `crash-summary` |
 | Reports waiting in the outbox | `OSMatesReports/FileReportOutbox.swift`, then `ReportEnvelope.decode` | processes of the person | `OSMates.app` | the round | none: `JSONDecoder` into `ReportEnvelope`, then its check, and the file must be what the encoder writes of it |
 | The reports endpoint's discovery answer | `OSMatesReports/URLSessionReportTransport.swift` | osmates.com | `OSMates.app` | the round | none: `JSONDecoder` of a 3-field struct after a 4 KiB cap |
@@ -597,16 +605,17 @@ Notices reach the app's service alone, never the command line or an agent's sess
 
 ## Not yet fuzzed
 
-- **WE-16**: real devices' USB descriptors, the request policy, the asynchronous xHCI path.
-- **LX-02**: autoinstall, kickstart and preseed ISOs.
-- **LX-04**: X11 and Wayland clipboard data in the agent.
-- **LX-09**: the agent's DNS forwarder.
+These input surfaces have no fuzz target. The list includes features not yet implemented.
+
+- **USB descriptors**: real devices' descriptors, the request policy and the asynchronous xHCI path.
+- **Installer ISOs**: autoinstall, kickstart and preseed data.
+- **Linux clipboard data**: X11 and Wayland clipboard data in the agent.
+- **DNS forwarder**: DNS messages handled by the guest agent's forwarder.
 
 ## Residual risks
 
 - The worker runs without App Sandbox. A memory fault in a device model, in the parsing of the agent's replies or in
-  ImageIO runs as the person, with the hypervisor entitlement. This is the main residual risk; no item puts the worker
-  in a sandbox.
+  ImageIO runs as the person, with the hypervisor entitlement. This is the main residual risk.
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the
@@ -653,29 +662,5 @@ Notices reach the app's service alone, never the command line or an agent's sess
 
 ## Fuzzing
 
-- `make test` runs the unit tests, then, on the same build, every target's committed corpus and a fixed number of
-  seeded mutations, 400 a target unless it says otherwise, in children of their own, 4 at a time.
-- `make fuzz` runs each target for `FUZZ_SECONDS` (60), driven by libFuzzer with coverage under AddressSanitizer, 10
-  seconds an input at most, which the harness's watchdog holds it to; `FUZZ_TARGETS` takes a comma list of targets, each
-  with its corpus folder, and `FUZZ_JOBS` the children at once. The first run downloads libfuzzer-sys' crate, builds
-  libFuzzer into `.build/fuzz/libfuzzer` and the package with AddressSanitizer into `.build/fuzz/swift`. An allocation
-  over 512 MiB is a finding.
-- A finding fails its target's test case with the input and the end of the child's standard error attached, the input
-  as base64 in the issue when it is 4 KiB or less, and under `make fuzz` a copy in
-  `.build/fuzz/findings/<target>/crash-<12 hex digits of SHA-256>` beside its standard error.
-- `OSMATES_FUZZ_REPLAY=<target>:<file>` runs one input in the test process: with `SWIFT_BACKTRACE=enable=yes` and
-  `swift test --package-path Packages/OSMatesKit --filter FuzzTests/replays` the trap prints its line, and with
-  `make fuzz` AddressSanitizer reports it.
-- A fixed finding's input joins the corpus as `Packages/OSMatesKit/Fuzz/<target>/crash-<12 hex digits>`, which is only
-  ever added, with a unit test in the device's or parser's suite when the guest sees the change.
-- `OSMATES_FUZZ_WRITE_SEEDS=1 swift test --package-path Packages/OSMatesKit --filter FuzzTests/writesSeeds` writes
-  each target's seeds again as `seed-<label>`, once a target's encoding changed.
-- A new target: a `FuzzTarget` in the test module of the code it reads, in that module's registry and `FuzzTests`
-  suite, with seeds built the way its unit tests drive the code; its row here; then its seeds written and
-  `make fuzz FUZZ_TARGETS=<it>` run.
-- The guest agent's targets, `agent_*`, are cargo-fuzz targets in `osmates-agent/fuzz` on the nightly its
-  `rust-toolchain.toml` pins, with their bodies in `osmates-agent/src/fuzzing.rs` and their corpus in
-  `osmates-agent/fuzz/corpus/<target>/`. `make fuzz` installs cargo-fuzz into `.build/cargo-fuzz` and runs each with
-  AddressSanitizer, `-timeout=10` and `-malloc_limit_mb=512`, new inputs and findings under `.build/fuzz/agent`;
-  `make fuzz FUZZ_TARGETS=agent_gitignore` runs one. `cargo test` replays every committed input on the pinned stable,
-  each under 10 seconds, and `OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds` writes the seeds again.
+See [Fuzz testing](development/testing.md#fuzz-testing) for running targets, replaying findings and adding coverage.
+The [parser table](#parsers) records each input surface and its target or the reason it has none.
