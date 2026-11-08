@@ -55,7 +55,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0042 | [The engine's network is a virtio-net device, with virtio-win's NetKVM in Windows](0042-virtio-net.md) | accepted |
 | 0043 | [Windows machines see folders of the Mac through virtio-fs, and files drag both ways across their window](0043-shared-folders.md) | proposed |
 | 0044 | [Windows takes its display size from the window and its scale from the machine](0044-display-follows-the-window.md) | accepted |
-| 0045 | [A Windows guest's clipboard meets the Mac's pasteboard on ⌘V and while the machine's window is in front](0045-clipboard.md) | proposed |
+| 0045 | [Guest clipboard transfers, empty text and clear](0045-clipboard.md) | proposed |
 | 0046 | [The engine's NVMe disks work off the vCPU threads, flush to permanent storage, and pause the machine while the host's volume is full](0046-hypervisor-disk-io.md) | accepted |
 | 0047 | [The app is a library of machines over osmatesd, and a new machine is a creation the daemon keeps](0047-library-window-and-machine-creator.md) | accepted |
 | 0048 | [A machine's window holds the keyboard while its display has focus, sizes the display on both engines, and carries the machine's controls](0048-the-machine-window.md) | proposed |
@@ -140,7 +140,7 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0131 | [Programs in a guest may ask for their machine's snapshots, reverts and restarts once the person allows it](0131-guest-initiated-snapshots-reverts-and-restarts.md) | proposed |
 | 0132 | [A macOS machine starts only where its hardware model runs, and says when iCloud may ask again](0132-macos-hardware-compatibility-and-icloud-identity.md) | proposed |
 | 0134 | [A Linux machine runs x86_64 programs through Rosetta when the person turns it on](0134-optional-rosetta-for-linux-programs.md) | proposed |
-| 0136 | [A desktop machine is Debian 13 with Xfce, set up in its creation and signed in by itself](0136-debian-desktop-creation-with-xfce.md) | proposed |
+| 0136 | [Debian desktop creation with Xfce and resizing through X11 and Hyprland Lua](0136-debian-desktop-creation-with-xfce.md) | proposed |
 | 0141 | [The license file is withdrawn, and OSMates says nothing about payment until paid editions are decided](0141-license-files-and-payment-messages-removed.md) | proposed |
 | 0142 | [Element reads come interactive, as a skeleton or as the changes since a read, within a byte budget a read](0142-bounded-accessibility-reads-and-incremental-updates.md) | proposed |
 | 0143 | [Agents drive machines with `osmates agent`, in the session MCP opens, and print what the tools return](0143-agent-commands-share-mcp-sessions.md) | proposed |

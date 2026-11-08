@@ -3,7 +3,7 @@ status: proposed
 date: 2026-11-02
 ---
 
-# ADR-0136: A desktop machine is Debian 13 with Xfce, set up in its creation and signed in by itself
+# ADR-0136: Debian desktop creation with Xfce and resizing through X11 and Hyprland Lua
 
 ## Context
 
@@ -49,7 +49,7 @@ What the platform gives:
 2. **Packages on the cloud image.** The desktop is packages installed on the cloud image, not an official desktop
    image or an installer: the cloud image already brings cloud-init, OSMates' account, keys and agent, the cache, and
    the same creation. Ubuntu and Fedora get no desktop in the catalog; any desktop stays possible through user-data.
-3. **Xfce's set.** `xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr`, with Debian's
+3. **Xfce's set.** `xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr xclip`, with Debian's
    recommends (Xorg, LightDM's GTK greeter, icons, notifications). An APT pin at priority -1 in
    `/etc/apt/preferences.d/osmates-desktop` keeps out `light-locker`, `xfce4-screensaver`, `xscreensaver` and
    `mate-screensaver`, the lockers `xfce4-session` recommends.
@@ -92,11 +92,15 @@ What the platform gives:
 9. **Programs on the desktop.** The user at the screen is the user of seat0's active local session of class `user` and
    type `x11` or `wayland`. `user` names the account expected there; nobody is `-32008`, the greeter is `-32008` with a
    reason that names the next start, and another user is `-32008` with `data.user`. The environment: the account's
-   `HOME`, `USER`, `LOGNAME`, `SHELL`, a default `PATH`, `XDG_RUNTIME_DIR` and the session bus; over them the user's
+   `HOME`, `USER`, `LOGNAME`, `SHELL`, a default `PATH`, the X11 runtime path and the session bus; over them the user's
    systemd manager's `Environment`, read as the account over D-Bus as JSON within 2 seconds of a lookup that takes at
    most 5, `loginctl` included; for an X11 session `DISPLAY` from logind and `XAUTHORITY` from the home when missing,
-   for a Wayland session `WAYLAND_DISPLAY` `wayland-0` when missing and that socket exists; the request's variables
-   last. The program runs as the account, in its home, in a process group of its own, and lives as every Linux program
+   for Wayland, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR` and `HYPRLAND_INSTANCE_SIGNATURE` come from the session's
+   environment, with no guessed socket or runtime path. Updated 2026-11-08: environments of processes owned by the
+   account and naming the active `XDG_SESSION_ID` supply direct desktop sessions; the user's manager supplies
+   variables imported by uwsm. A Wayland environment with `HYPRLAND_INSTANCE_SIGNATURE` identifies Hyprland.
+   The standard runtime path is used only to contact the user manager when discovering Wayland. The request's variables
+   come last. The program runs as the account, in its home, in a process group of its own, and lives as every Linux program
    does: it ends with the agent's unit, and with a signal, a timeout or a release. It is not in logind's session, so
    polkit counts it inactive. A program that hands its window to a running instance exits at once. `architecture` stays
    `-32007`; a system without logind answers `-32007`.
@@ -116,8 +120,17 @@ What the platform gives:
     so the agent applies the mode. With a local X11 user session, it lists the outputs
     as the session's user with `xrandr --query` until a connected output prefers the size, for up to 4 seconds, runs
     `xrandr --output <it> --auto`, and answers with the mode `xrandr --current` shows once it is the size or the time is
-    up. A Wayland session and a text console answer `-32007`: the compositor follows by itself, and a console keeps the
-    mode it chose at its start. The greeter, or nobody while a display manager is enabled, answers `-32008`.
+    up. Updated 2026-11-08: on Hyprland, the agent reads `hyprctl -j monitors`, selects the focused active monitor
+    or the first active monitor, and uses `hyprctl eval` to call the documented
+    [Lua monitor API](https://wiki.hypr.land/configuring/core/monitors/):
+    `hl.monitor({output="<name>",mode="<width>x<height>@<rate>",position="auto",scale=1})`.
+    The output name is quoted as a Lua string, the refresh rate comes from the monitor, and the code is one
+    argument in an argument vector. The agent requires the `ok` reply documented for
+    [eval](https://wiki.hypr.land/configuring/core/advanced-configuration/using-hyprctl/).
+    It polls the same monitor within the original six-second deadline and returns the actual
+    mode, including a size that stayed unchanged. Every command runs as the session's user with its environment.
+    A missing `hyprctl` returns `-32007` and names the tool. Other Wayland compositors and text consoles still answer
+    `-32007`. Scale remains 1. The greeter, or nobody while a display manager is enabled, answers `-32008`.
 13. **The host's step.** `DisplayResizing` runs the guest step for Linux when the agent is connected. With no agent
     yet in this run, or an agent that answers `-32007`, the step is left out and the outcome is today's; once an agent
     has connected, a resize while it restarts waits for it. `-32008` waits for the desktop as Windows' does, and a
@@ -129,7 +142,7 @@ What the platform gives:
     one. A resume after a pause or a snapshot is not an agent that connected.
 14. **Surfaces.** The creator's "Debian 13 Desktop" choice, which names the packages it downloads, `vm images`,
     `vm create --image debian-13-desktop` and `vm_create`. `vm resize`, `vm_resize` and the toolbox say that a Linux
-    X11 desktop changes its mode and a console keeps its own.
+    X11 or Hyprland desktop changes its mode and a console keeps its own.
 15. **Test matrix.** Xfce on X11 is the product. GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both Wayland,
     are rows of `IntegrationTests.LinuxDesktop`, made through user-data fixtures: screen, input, desktop programs and
     resize. Clipboard and accessibility support add clipboard and tree rows to the suite.
@@ -147,8 +160,8 @@ What the platform gives:
 - A Log Out or Switch User leaves the machine at LightDM's greeter: `vm info` says the login screen shows, desktop
   programs answer `-32008`, and a resize waits until the machine or LightDM restarts.
 - A program an agent opened on the desktop ends when the agent restarts, as at an update of OSMates.
-- `vm resize` on a Linux X11 desktop says whether the guest followed. A console and a Wayland desktop report what
-  the display shows, as before. A Linux display on Virtualization.framework takes widths in steps of 8.
+- `vm resize` on a Linux X11 or Hyprland desktop says whether the guest followed. A console and other Wayland
+  desktops report what the display shows, as before. A Linux display on Virtualization.framework takes widths in steps of 8.
 - Linux draws at one pixel a point; a Retina window shows it at twice the size, soft.
 - KDE or GNOME rows that do not follow a resize become known issues with what was measured.
 - Usage statistics count a desktop machine as `other`: ADR-0126's list of catalog images names the three cloud images.
@@ -183,7 +196,7 @@ What the platform gives:
 - This decision changes points 2 and 13 of [ADR-0041](0041-programs-on-the-users-desktop.md): Linux runs `desktop` programs, and a
   throwaway run from a Linux source waits for its autologin; macOS answers `-32007` until desktop programs are supported;
 - This decision changes point 5 of [ADR-0044](0044-display-follows-the-window.md) and point 11 of
-  [ADR-0048](0048-the-machine-window.md): a Linux X11 desktop answers `display/set`;
+  [ADR-0048](0048-the-machine-window.md): Linux X11 and Hyprland desktops answer `display/set`;
 - This decision changes point 10 of [ADR-0047](0047-library-window-and-machine-creator.md): the creator offers the desktop;
 - This decision changes points 1 and 7 of [ADR-0063](0063-creation-workers-end-with-creation.md): a desktop creation has an
   install worker, as Windows' has, and a restarted daemon takes it back with its own checks;
@@ -195,4 +208,4 @@ What the platform gives:
   [ADR-0146](0146-linux-accessibility-through-user-session-helper.md):
   the greeter's `-32008` carries `loginScreen` in its data, and the host says to restart the machine only then.
 
-Tests: `IntegrationTests.LinuxDesktop`, `MachineTemplateTests.theDesktopTemplateDownloadsDebiansImage`, `DisplayTests.linuxWidthsOnVirtualizationGoInStepsOfEight`, `DisplayPresetTests.aDesktopHasNoHeadlessPreset`, `CloudInitSeedTests`, `DesktopSetUpReportTests`, `MachineCreationTests.installingDesktop`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `VirtualMachineRunnerDisplayTests`, `GuestAgentClientTests`, `JobQueueTests`, `DisplayStreamTests`, `MachineCreatorModelTests`, `CloudInitSeedTests.aDesktopSeedSetsUpXfce`, `CloudInitSeedTests.theSetUpUnitAvoidsTheBootCycle`, `CloudInitSeedTests.theSetUpReportsOnTheConsole`, `CloudInitSeedTests.theSetUpHoldsOffAptDaily`, `CloudInitSeedTests.theSetUpMasksSleep`, `CloudInitSeedTests.aPlainImageHasNoDesktopParts`, `MachineLibraryTests.aDesktopRecordsItsTemplateAsItsImage`, `MachineLibraryTests.aSeedWrittenAgainKeepsTheDesktop`, `MachineLibraryTests.aCloneSeedHasTheDesktopAndNoUserData`, `MachineLibraryTests.aDesktopNeedsRoomForItsPackages`, `VirtualMachineSupervisorTests.createsADesktopInAnInstallWorker`, `VirtualMachineSupervisorTests.failsWithTheGuestsWordsOnAFailedLine`, `VirtualMachineSupervisorTests.failsWhenTheGuestStopsBeforeInstalled`, `VirtualMachineSupervisorTests.resumeStagesTheDesktopAgain`, `VirtualMachineSupervisorTests.theDesktopSetUpHasItsOwnLimit`, `VirtualMachineSupervisorTests.cancellingADesktopSetUpEndsTheWorkerFirst`, `VirtualMachineSupervisorTests.aStoppedDesktopSetUpSaysSo`, `VirtualMachineSupervisorTests.adoptedDesktopCreationKeepsItsChecks`, `VirtualMachineSupervisorTests.readsTheConsoleAtMostOnceASecond`, `VirtualMachineRunnerDisplayTests.linuxRunsTheGuestStepWithAnAgent`, `VirtualMachineRunnerDisplayTests.linuxWithoutAnAgentKeepsItsOutcome`, `VirtualMachineRunnerDisplayTests.linuxWithoutAnAgentKeepsItsOutcomeAfterAPauseAndASnapshot`, `VirtualMachineRunnerDisplayTests.aLinuxResizeWhileTheAgentRestartsWaits`, `VirtualMachineRunnerDisplayTests.anOlderLinuxAgentIsNotNeeded`, `VirtualMachineRunnerDisplayTests.aLinuxGuestThatKeepsItsModeFails`, `VirtualMachineRunnerDisplayTests.aLinuxDesktopNotSignedInYetWaits`, `VirtualMachineRunnerDisplayTests.theDisplayIsBetweenSizesUntilTheGuestAnswers`, `VirtualMachineRunnerDisplayTests.aFailedLinuxSetNamesLinux`, `VirtualMachineRunnerDisplayTests.aSignInRunsTheLinuxStepAgain`, `GuestAgentClientTests.aLinuxDisplayAnswerMayDifferFromTheRequest`, `GuestAgentClientTests.aLinuxAnswerOutOfRangeClosesTheConnection`, `GuestAgentClientTests.aWindowsAnswerStillMustMatch`, `JobQueueTests.aLinuxCloneWaitsForItsAutologin`, `JobQueueTests.aLinuxLoginScreenIsRefused`, `JobQueueTests.aLinuxCloneWaitsThroughAnswersThatAreNotGraphicalYet`, `JobQueueTests.aLinuxCloneWithoutADisplayDoesNotWait`, `DisplayStreamTests.aGuestModeInsideTheSameSizeStartsAnEpoch`, `DisplayStreamTests.aGuestStepWithoutAnAnswerKeepsTheEpoch`, `MachineCreatorModelTests.theDesktopChoiceTakesItsDisplay`, `MachineCreatorModelTests.theDesktopDetailNamesThePackages`, `desktop`, `display`, `session`, `a_session_that_still_opens_names_no_user`.
+Tests: `display::hyprland::tests`, `desktop::discovery::tests`, `IntegrationTests.LinuxDesktop`, `MachineTemplateTests.theDesktopTemplateDownloadsDebiansImage`, `DisplayTests.linuxWidthsOnVirtualizationGoInStepsOfEight`, `DisplayPresetTests.aDesktopHasNoHeadlessPreset`, `CloudInitSeedTests`, `DesktopSetUpReportTests`, `MachineCreationTests.installingDesktop`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `VirtualMachineRunnerDisplayTests`, `GuestAgentClientTests`, `JobQueueTests`, `DisplayStreamTests`, `MachineCreatorModelTests`, `CloudInitSeedTests.aDesktopSeedSetsUpXfce`, `CloudInitSeedTests.theSetUpUnitAvoidsTheBootCycle`, `CloudInitSeedTests.theSetUpReportsOnTheConsole`, `CloudInitSeedTests.theSetUpHoldsOffAptDaily`, `CloudInitSeedTests.theSetUpMasksSleep`, `CloudInitSeedTests.aPlainImageHasNoDesktopParts`, `MachineLibraryTests.aDesktopRecordsItsTemplateAsItsImage`, `MachineLibraryTests.aSeedWrittenAgainKeepsTheDesktop`, `MachineLibraryTests.aCloneSeedHasTheDesktopAndNoUserData`, `MachineLibraryTests.aDesktopNeedsRoomForItsPackages`, `VirtualMachineSupervisorTests.createsADesktopInAnInstallWorker`, `VirtualMachineSupervisorTests.failsWithTheGuestsWordsOnAFailedLine`, `VirtualMachineSupervisorTests.failsWhenTheGuestStopsBeforeInstalled`, `VirtualMachineSupervisorTests.resumeStagesTheDesktopAgain`, `VirtualMachineSupervisorTests.theDesktopSetUpHasItsOwnLimit`, `VirtualMachineSupervisorTests.cancellingADesktopSetUpEndsTheWorkerFirst`, `VirtualMachineSupervisorTests.aStoppedDesktopSetUpSaysSo`, `VirtualMachineSupervisorTests.adoptedDesktopCreationKeepsItsChecks`, `VirtualMachineSupervisorTests.readsTheConsoleAtMostOnceASecond`, `VirtualMachineRunnerDisplayTests.linuxRunsTheGuestStepWithAnAgent`, `VirtualMachineRunnerDisplayTests.linuxWithoutAnAgentKeepsItsOutcome`, `VirtualMachineRunnerDisplayTests.linuxWithoutAnAgentKeepsItsOutcomeAfterAPauseAndASnapshot`, `VirtualMachineRunnerDisplayTests.aLinuxResizeWhileTheAgentRestartsWaits`, `VirtualMachineRunnerDisplayTests.anOlderLinuxAgentIsNotNeeded`, `VirtualMachineRunnerDisplayTests.aLinuxGuestThatKeepsItsModeFails`, `VirtualMachineRunnerDisplayTests.aLinuxDesktopNotSignedInYetWaits`, `VirtualMachineRunnerDisplayTests.theDisplayIsBetweenSizesUntilTheGuestAnswers`, `VirtualMachineRunnerDisplayTests.aFailedLinuxSetNamesLinux`, `VirtualMachineRunnerDisplayTests.aSignInRunsTheLinuxStepAgain`, `GuestAgentClientTests.aLinuxDisplayAnswerMayDifferFromTheRequest`, `GuestAgentClientTests.aLinuxAnswerOutOfRangeClosesTheConnection`, `GuestAgentClientTests.aWindowsAnswerStillMustMatch`, `JobQueueTests.aLinuxCloneWaitsForItsAutologin`, `JobQueueTests.aLinuxLoginScreenIsRefused`, `JobQueueTests.aLinuxCloneWaitsThroughAnswersThatAreNotGraphicalYet`, `JobQueueTests.aLinuxCloneWithoutADisplayDoesNotWait`, `DisplayStreamTests.aGuestModeInsideTheSameSizeStartsAnEpoch`, `DisplayStreamTests.aGuestStepWithoutAnAnswerKeepsTheEpoch`, `MachineCreatorModelTests.theDesktopChoiceTakesItsDisplay`, `MachineCreatorModelTests.theDesktopDetailNamesThePackages`, `desktop`, `display`, `session`, `a_session_that_still_opens_names_no_user`.

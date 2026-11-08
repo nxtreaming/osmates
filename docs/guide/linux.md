@@ -208,11 +208,11 @@ The `debian-13`, `ubuntu-26.04` and `fedora-44` images create servers with a con
 osmates vm create desk --display 1600x900
 ```
 
-A console keeps the mode it chose at startup. After `vm resize`, it appears inside the new size with bars around it. A [desktop machine](#create-a-desktop-machine) changes its mode. Linux display widths use multiples of eight.
+A console keeps the mode it chose at startup. After `vm resize`, it appears inside the new size with bars around it. An X11 desktop or a Hyprland desktop changes its mode. Hyprland needs `hyprctl` and an active Wayland session. Other Wayland desktops choose their own mode. Linux display widths use multiples of eight and scale stays at 1.
 
 For saving memory with a display, see [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine).
 
-`osmates vm type` can't paste in Linux; use `--method keys`. See [clipboard support](files.md#use-the-clipboard-with-windows).
+Linux desktops support plain-text clipboard reads, writes and paste-based typing. X11 needs `xclip`, included in the Debian desktop template. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when clipboard tools are unavailable. Images and files are not supported. Automatic sharing with your Mac remains unavailable; use `osmates vm clipboard read` and `osmates vm clipboard write` for explicit transfers. See [clipboard support](files.md#use-the-clipboard-with-windows).
 
 ## Use a disc
 
