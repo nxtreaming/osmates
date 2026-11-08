@@ -1,76 +1,9 @@
-# ADR-0054: Keyboard shortcuts per machine, the Mac's system shortcuts, ISO and JIS keys, and no key left held
+---
+status: proposed
+date: 2026-10-14
+---
 
-- Status: proposed. Amends point 4 of [ADR-0011](0011-display-capture-and-input.md): a Linux guest on
-  Virtualization.framework gets events made from the window's key transitions. Amends point 6 of
-  [ADR-0020](0020-hypervisor-devices.md): the keyboard declares usages up to `0xFF`, and the engine's view takes no keys
-  itself. Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): `hold_key` lets its keys go when its call is
-  cancelled, and a pause or the end of the worker's session with `osmatesd` lets go of what callers' actions left down.
-  Amends points 1, 5, 7, 9, 12 and 19 of [ADR-0048](0048-the-machine-window.md): `KeyRouter` emits key
-  transitions and applies the machine's keyboard shortcuts, Shift, Option and Control no longer wait behind Command,
-  capture's end lets go of buttons too, Send Keys has more keys, the engine's view takes no keys itself, the Mac's
-  system shortcuts while the window holds the keyboard are this ADR's, captured full screen turns the app switcher
-  off, and the display's accessibility value says where the system shortcuts go. Closes the path that, as the code
-  and the probes suggest, left WE-11's Windows key held. Point 6 and its consequence on `hold_key` are amended by
-  [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md): the runner books each
-  key and button by its caller, and what only a caller holds goes up when its session with osmatesd ends; a pause and
-  osmatesd's end leave what only the window holds to capture's end. Point 8 is amended by
-  [ADR-0081](0081-macos-accessibility-tree.md): later picks name System Settings > Privacy & Security > Device Control
-  and Data Access, the list's name from macOS 27, which every host OSMates runs on has.
-  Decision 2 is amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): in Mac Style a
-  lone Control waits for the next event, and Control-click is the secondary click; ⌃⌘P is Machine > Capture Pointer on
-  engine windows.
-  Point 4 is amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
-  on Windows, letter and digit keys held with Control, Alt or the Windows key go to the key with that letter on the
-  guest's layout.
-  Point 13 is amended by
-  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
-  text on a macOS machine is typed on the guest's layout through the Mac's copy of it. Point 4 is amended by the same
-  ADR: on macOS, agents' and clients' letter and digit keys held with Command or Control go to the key that gives that
-  letter on the guest's layout, and so does the paste shortcut.
-  Point 6 is amended on 2026-11-07 (roadmap FX-146): `hold_key` lets its keys go also when the cancel or a failure
-  lands during its key-down, which may have reached the guest, and the call reports the key-down's error. Evidence:
-  `VirtualMachineToolboxTests` (`aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo`,
-  `aHoldWhoseKeyDownFailsStillSendsItsRelease`).
-  Points 1 and 8 and decision 2's amendment above are amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 15): the window's Keyboard Shortcuts submenu, with Mac Style, PC Style and Allow
-  System Shortcuts…, and Capture Pointer (⌃⌘P) move from Machine to the new I/O menu, which holds the person's input;
-  the Keys toolbar menu still ends with the styles. Capture Keyboard's help tag and the announcement at a capture say
-  which system shortcuts stay with the Mac, the capture notice being gone (ADR-0048 point 19). Evidence:
-  `KeyboardShortcutsUITests.testSwitchingInIOKeyboardShortcutsTakesEffectAtTheNextPress`,
-  `MachineWindowSubtitleTests.theAnnouncementAndTheHelpTagSayWhatStaysWithTheMac`.
-- Date: 2026-10-14
-- Evidence: `KeyRouterTests` (`aMenuOrWindowDragLetsGoOfKeysAndButtons`), `SystemShortcutPolicyTests`,
-  `SystemShortcutsTests` (`popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`,
-  `readsTrustAtEachCaptureStart`), `FullScreenPresentationTests`, `MachineCommandsTests`,
-  `MacKeyCodesTests`, `SendKeysTests`, `ShortcutProfileTests`, `KeystrokeTests` (`namesTheISOAndJISKeys`,
-  `keystrokesTakeTheNewKeys`), `MachineSettingChangeTests`, `MachineConfigurationTests`
-  (`decodesAConfigurationWithoutShortcuts`), `MacKeyEventTests`, `USBInputTests` (`reportsTheISOAndJISUsages`,
-  `descriptorDeclaresUsagesUpTo0xFF`, `everyKeysUsageIsInTheDeclaredRange`), `FramebufferKeyTests`,
-  `FramebufferDropTests`, `PersonInputTests`, `InputSynthesizerTests`, `MachineWindowModelTests`
-  (`aMacOSBootWithoutASystemHasNoShortcuts`), `HeldInputTests`, `VirtualMachineRunnerTests`
-  (`shortcutsChangeReachesTheReports`, `letsGoOfCallersKeysAndButtonsBeforeThePersonsPause`,
-  `letsGoOfCallersKeysAndButtonsWhenTheHostHoldsTheGuest`, `letsGoOfWhatAnInputInFlightPressesOnceItIsDone`,
-  `letsGoOfCallersKeysAndButtonsWhenOsmatesdGoesAway`, `letsGoOfAButtonWhereThePointerIs`),
-  `VirtualMachineSupervisorTests` (`shortcutsChangeGoesToTheWorkerThenTheLibrary`,
-  `shortcutsChangeOfAStoppedMachineIsRecorded`, `shortcutsChangeIsRefusedForMacOS`), `VirtualMachineToolboxTests`
-  (`keysAreSentAsNamed`, `aCancelledHoldStillLetsItsKeysGo`, `describeNamesTheShortcutsForWindowsAndLinuxOnly`);
-  `IntegrationTests.HypervisorEngine` (`reportsISOAndJISKeysToUbuntu`), `IntegrationTests.DisplayControl`
-  (`isoKeysReachALinuxGuestAndTheOthersAreRefused`), `IntegrationTests.Windows` (`checksTheKeyboardLayouts`);
-  `KeyboardShortcutsUITests` on the Linux test guest on Virtualization.framework, before and after the worker is
-  trusted for Accessibility, with the engine's key path left to `EngineWindowUITests`
-  (`testTypesIntoTheShellAfterAClick`) and the unit tests; the probes below; on
-  2026-10-14 on a clone of windev, Windows 11 24H2 on the engine, the steps of `checksTheKeyboardLayouts` by hand
-  ("zy<>|@^" with the German layout, "|_" and the hook's scan codes and virtual keys with the Japanese 106/109 one, no
-  key injected), `vm set --shortcuts` stopped and running, and a cancelled `hold_key` whose Left Windows Windows saw go
-  up; on the Linux test guest on Virtualization.framework, `grave` and `intl-backslash` as `KEY_GRAVE` and
-  `KEY_102ND`, the keys its USB keyboard drops refused, and `cmd+q` as `KEY_LEFTMETA`; after the runner's book of
-  what callers hold, on a clone of windev, an agent's Left Windows key went up at `vm pause`, after which Windows saw
-  no input for 10 seconds, and an agent's Shift and left button at a restart of `osmatesd`, `GetAsyncKeyState`
-  showing none; on an Ubuntu 26.04 machine on Virtualization.framework, an agent's Shift and left button went up after
-  `vm pause` was asked and before it returned, and at a restart of `osmatesd`
+# ADR-0054: Keyboard shortcuts per machine, the Mac's system shortcuts, ISO and JIS keys, and no key left held
 
 ## Context
 
@@ -78,7 +11,7 @@
   Screen, Pause, Scroll Lock or menu key. A Mac user expects ⌘C to copy, ⌘Tab to switch apps and ⌘Space to search.
 - [ADR-0048](0048-the-machine-window.md)'s window holds the keyboard: a local monitor feeds `KeyRouter`, which holds
   Command until the next event and sends it as the GUI key, the Windows or Super key. macOS kept ⌘Tab, ⌘Space and
-  Mission Control. The owner decided that every key goes to the guest while the window holds the keyboard, Mac Style
+  Mission Control. Every key goes to the guest while the window holds the keyboard, Mac Style
   is the default for Windows and Linux machines, captured full screen takes ⌘Tab with no permission, and Accessibility
   is asked for only when the person picks it, after an alert that says what it costs.
 - macOS names keys by virtual key code. Its layouts put the key left of 1 at code 50 on ANSI keyboards and at code 10
@@ -99,8 +32,8 @@
   the event names. AppKit posts `NSMenu.didBeginTrackingNotification` when the main menu or a pop-up menu starts
   tracking, and `NSWindow.willMoveNotification` when a window is about to move; on this Mac on 2026-10-15 a window
   moved by `setFrameOrigin`, `setFrame` or `center()` posted no `willMove`.
-- On 2026-10-14 WE-11's verification found windev holding Left Windows (VK `0x5B`), repeated by Windows at 30 Hz, while
-  its window was on the owner's screen and the pointer outside it, so Windows' idle timer never ran out. Nothing in the
+- On 2026-10-14 a check found windev holding Left Windows (VK `0x5B`), repeated by Windows at 30 Hz, while
+  its window was on the person's screen and the pointer outside it, so Windows' idle timer never ran out. Nothing in the
   suite pressed the Windows key before that step. The window server's log of the run shows other apps coming to the
   front around the worker, which got a lone modifier change after it came to the front and before the next app did;
   the log names no key.
@@ -133,7 +66,7 @@ Seen on this Mac and windev on 2026-10-14, in the probes:
   the test types once the form reports it.
 
 Seen in the verification of this ADR's first build on 2026-10-14: on a clone of windev, an agent's Left Windows key
-kept Windows' idle timer from running out, its last input changing 277 times in 10 seconds, as in WE-11, and stayed
+kept Windows' idle timer from running out, its last input changing 277 times in 10 seconds, as in the earlier check, and stayed
 down through a restart of `osmatesd`; an agent's Shift and left button stayed down through a pause. On an Ubuntu 26.04
 machine on Virtualization.framework, an agent's Shift went up at `vm pause`, before the guest stopped, and its left
 button stayed down through the pause, a resume and a restart of `osmatesd`.
@@ -143,7 +76,7 @@ Inferred from the code before this ADR, the probes and the window server's log, 
 that named another window or none, which AppKit still dispatches to the key window's first responder, that view. Such
 a press reached the guest past the router, and nothing let it go. The probes did not reproduce it: an event posted to
 the window while it was not key reached neither the view nor the keyboard. That is the path this ADR closes for
-WE-11's held key; the owner's ⌘Tab check below would confirm it.
+the held Windows key; the person's ⌘Tab check below would confirm it.
 
 ## Decision
 
@@ -211,16 +144,7 @@ WE-11's held key; the owner's ⌘Tab check below would confirm it.
 12. **Send Keys.** Windows: Ctrl+Alt+Delete and Ctrl+Shift+Esc; then Windows, Windows+Tab, +V, +L, +R, +E, +D,
     +Shift+S and Alt+Tab. Engine windows add a Keys a Mac Keyboard Lacks submenu: Print Screen, Alt+Print Screen,
     Insert, Pause, Break, Scroll Lock, Num Lock and Menu.
-13. **Text.** Typing text on the guest's layout is WG-05's; this gives its scan code map the keys above.
-
-Not chosen:
-
-- `capturesSystemKeys` for Linux guests: its way to the guest is undocumented, and keys it hands the guest past the
-  router would skip the keyboard shortcuts and the router's book of what to let go.
-- An event tap: it needs the same trust and sees every key of the session.
-- Setting an ANSI keyboard type on the framework's events: the framework's table ignored the event's type.
-- A submenu of keys a Mac keyboard lacks on Virtualization.framework: of its keys, only Num Lock reaches a Linux guest,
-  and a Mac's full keyboard has it as Clear.
+13. **Text.** Typing text on the guest's layout is separate; this gives its scan code map the keys above.
 
 ## Consequences
 
@@ -236,17 +160,16 @@ Not chosen:
   starts goes up in the guest then, even while the person still holds it; the guest gets it again at its next press.
 - `hold_key` waits in the `osmates mcp` process. One killed during a hold, or one that ends after a `key_down` or a
   `left_mouse_down` it never let up, leaves them down until another caller lets them go, the machine pauses or
-  `osmatesd` restarts: requests reach the worker without their caller, and a key one caller holds may be another's. FX-24 on the roadmap
-  takes this.
+  `osmatesd` restarts: requests reach the worker without their caller, and a key one caller holds may be another's. The caller tracking in [ADR-0074](0074-input-lifetime-and-background-windows.md) takes this.
 - ¥ and ろ need Windows' Japanese 106/109 hardware layout. A Linux guest on Virtualization.framework gets no JIS key
-  from an ANSI Mac; whether a JIS Mac's own keys reach it is the owner's hand check.
+  from an ANSI Mac; whether a JIS Mac's own keys reach it is the person's hand check.
 - Agents' keys never change with the style.
 
 `IntegrationTests.HypervisorEngine` (`reportsISOAndJISKeysToUbuntu`) and `IntegrationTests.DisplayControl`
 (`isoKeysReachALinuxGuestAndTheOthersAreRefused`) passed on 2026-10-18. The first sends one `vm key` per key: the 66
 input events of one call with all 11 keys overflow a slow evdev reader's 64-event buffer.
 
-Not seen on a guest yet, with `KeyboardShortcutsUITests` and the owner's checks as their canaries: that WE-11's held key
+Not seen on a guest yet, with `KeyboardShortcutsUITests` and the person's checks as their canaries: that the held Windows key
 took the path above, which ⌘Tab through a captured engine window several times, then `GetAsyncKeyState` showing no key
 down in Windows, confirms; whether captured full screen with `disableProcessSwitching` hands ⌘Tab to the app as a key
 event, and whether its hidden Dock leaves Mission Control with the Mac; which shortcuts the pushed hot key mode leaves
@@ -260,3 +183,59 @@ down or repeating in Windows (`GetAsyncKeyState`); ISO and JIS keyboards of Appl
 Virtualization.framework and in a macOS guest, where a key let go of with Command keeps its press's code; a Linux guest
 on Virtualization.framework letting go of the person's keys at a pause, where the router's releases reach the view while
 the machine is paused (only the engine on windev was seen).
+
+## Alternatives
+- `capturesSystemKeys` for Linux guests: its way to the guest is undocumented, and keys it hands the guest past the
+  router would skip the keyboard shortcuts and the router's book of what to let go.
+- An event tap: it needs the same trust and sees every key of the session.
+- Setting an ANSI keyboard type on the framework's events: the framework's table ignored the event's type.
+- A submenu of keys a Mac keyboard lacks on Virtualization.framework: of its keys, only Num Lock reaches a Linux guest,
+  and a Mac's full keyboard has it as Clear.
+
+## Amendments
+
+- Amends point 4 of [ADR-0011](0011-display-capture-and-input.md): a Linux guest on Virtualization.framework
+  gets events made from the window's key transitions.
+- Amends point 6 of [ADR-0020](0020-hypervisor-devices.md): the keyboard declares usages up to `0xFF`, and the
+  engine's view takes no keys itself.
+- Amends point 4 of [ADR-0035](0035-frames-events-and-input.md): `hold_key` lets its keys go when its call is
+  cancelled, and a pause or the end of the worker's session with `osmatesd` lets go of what callers' actions
+  left down.
+- Amends points 1, 5, 7, 9, 12 and 19 of [ADR-0048](0048-the-machine-window.md): `KeyRouter` emits key
+  transitions and applies the machine's keyboard shortcuts, Shift, Option and Control no longer wait behind
+  Command, capture's end lets go of buttons too, Send Keys has more keys, the engine's view takes no keys
+  itself, the Mac's system shortcuts while the window holds the keyboard are this ADR's, captured full screen
+  turns the app switcher off, and the display's accessibility value says where the system shortcuts go. Closes
+  the path that, as the code and the probes suggest, left the Windows key held.
+- [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): Point 4 is amended by the same ADR: on macOS, agents'
+  and clients' letter and digit keys held with Command or Control go to the key that gives that letter on the
+  guest's layout, and so does the paste shortcut.
+- Point 6 and its consequence on `hold_key` are amended by
+  [ADR-0074](0074-input-lifetime-and-background-windows.md): the runner
+  books each key and button by its caller, and what only a caller holds goes up when its session with osmatesd
+  ends; a pause and osmatesd's end leave what only the window holds to capture's end.
+- Point 8 is amended by [ADR-0081](0081-macos-accessibility-tree.md): later picks name System Settings >
+  Privacy & Security > Device Control and Data Access, the list's name from macOS 27, which every host OSMates
+  runs on has.
+- Decision 2 is amended by
+  [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md): in
+  Mac Style a lone Control waits for the next event, and Control-click is the secondary click; ⌃⌘P is Machine
+  > Capture Pointer on engine windows.
+- Point 4 is amended by
+  [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
+  on Windows, letter and digit keys held with Control, Alt or the Windows key go to the key with that letter
+  on the guest's layout.
+- Point 13 is amended by
+  [ADR-0125](0125-macos-creation-applies-regional-settings.md): text
+  on a macOS machine is typed on the guest's layout through the Mac's copy of it.
+- [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): Point 6 is amended on 2026-11-07: `hold_key` lets its
+  keys go also when the cancel or a failure lands during its key-down, which may have reached the guest, and
+  the call reports the key-down's error.
+- Points 1 and 8 and decision 2's amendment above are amended by
+  [ADR-0155](0155-library-window-and-shared-engine.md)
+  (2026-11-07): the window's Keyboard Shortcuts submenu, with Mac Style, PC Style and Allow System Shortcuts…,
+  and Capture Pointer (⌃⌘P) move from Machine to the new I/O menu, which holds the person's input; the Keys
+  toolbar menu still ends with the styles. Capture Keyboard's help tag and the announcement at a capture say
+  which system shortcuts stay with the Mac, the capture notice being gone (ADR-0048 point 19).
+
+Tests: `KeyRouterTests`, `aMenuOrWindowDragLetsGoOfKeysAndButtons`, `SystemShortcutPolicyTests`, `SystemShortcutsTests`, `popsAtReleaseResignKeyPauseStopAndClose`, `pushesOncePerCapture`, `readsTrustAtEachCaptureStart`, `FullScreenPresentationTests`, `MachineCommandsTests`, `MacKeyCodesTests`, `SendKeysTests`, `ShortcutProfileTests`, `KeystrokeTests`, `namesTheISOAndJISKeys`, `keystrokesTakeTheNewKeys`, `MachineSettingChangeTests`, `MachineConfigurationTests`, `decodesAConfigurationWithoutShortcuts`, `MacKeyEventTests`, `USBInputTests`, `reportsTheISOAndJISUsages`, `descriptorDeclaresUsagesUpTo0xFF`, `everyKeysUsageIsInTheDeclaredRange`, `FramebufferKeyTests`, `FramebufferDropTests`, `PersonInputTests`, `InputSynthesizerTests`, `MachineWindowModelTests`, `aMacOSBootWithoutASystemHasNoShortcuts`, `HeldInputTests`, `VirtualMachineRunnerTests`, `shortcutsChangeReachesTheReports`, `letsGoOfCallersKeysAndButtonsBeforeThePersonsPause`, `letsGoOfCallersKeysAndButtonsWhenTheHostHoldsTheGuest`, `letsGoOfWhatAnInputInFlightPressesOnceItIsDone`, `letsGoOfCallersKeysAndButtonsWhenOsmatesdGoesAway`, `letsGoOfAButtonWhereThePointerIs`, `VirtualMachineSupervisorTests`, `shortcutsChangeGoesToTheWorkerThenTheLibrary`, `shortcutsChangeOfAStoppedMachineIsRecorded`, `shortcutsChangeIsRefusedForMacOS`, `VirtualMachineToolboxTests`, `keysAreSentAsNamed`, `aCancelledHoldStillLetsItsKeysGo`, `describeNamesTheShortcutsForWindowsAndLinuxOnly`, `IntegrationTests.HypervisorEngine`, `reportsISOAndJISKeysToUbuntu`, `IntegrationTests.DisplayControl`, `isoKeysReachALinuxGuestAndTheOthersAreRefused`, `IntegrationTests.Windows`, `checksTheKeyboardLayouts`, `KeyboardShortcutsUITests`, `EngineWindowUITests`, `testTypesIntoTheShellAfterAClick`, `KeyboardShortcutsUITests.testSwitchingInIOKeyboardShortcutsTakesEffectAtTheNextPress`, `MachineWindowSubtitleTests.theAnnouncementAndTheHelpTagSayWhatStaysWithTheMac`, `aHoldCancelledDuringItsKeyDownStillLetsItsKeysGo`, `aHoldWhoseKeyDownFailsStillSendsItsRelease`.

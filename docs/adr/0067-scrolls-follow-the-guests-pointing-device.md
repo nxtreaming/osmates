@@ -1,38 +1,17 @@
-# ADR-0067: Agents' scrolls on Virtualization.framework follow the guest's pointing device
+---
+status: accepted
+date: 2026-10-20
+---
 
-- Status: accepted. Roadmap FX-30. Amends points 4 and 5 of [ADR-0011](0011-display-capture-and-input.md): a scroll is
-  a wheel event of the machine's window at the action's point; a part of a line is a whole line, away from zero, and
-  a macOS guest's notch is one line, which scrolls down when positive.
-- Date: 2026-10-20
-- Evidence: `FrameworkPointerTests` (each pointing device's lines, a part of a line, the wheels a report holds),
-  `FrameworkDevicesTests` (the devices read from the configuration), `InputSynthesizerTests`
-  (`aScrollIsAWheelEventOfTheWindowAtItsPoint` and `aLinuxScrollKeepsItsLines`, whose deltas are a plain wheel
-  event's, `aLinuxScrollOfTheMostNotchesGoesInWheelsItsReportHolds` and `aScrollCarriesTheHeldModifiers`);
-  `IntegrationTests.MacOS`, whose scroll step failed on main at 96a7c82 (the list did not move,
-  and `--dy 1000` stopped the worker) and passed on this change, both from `OSMATES_MACOS_IPSW=latest` (26A434):
-  Finder's list down and up, 1000 notches to the list's end, Finder's column view left and right, Privacy & Security
-  down and up, Wallpaper's rows right and left, through `vm scroll` and `input_actions` in notches and in pixels;
-  `IntegrationTests.DisplayControl` (`pointerActionsLandOnTheGuestPixel`: Linux's wheel values and the pointer at the
-  scroll's point, on main and on this change; `pointerActionsHoldModifiersAndScrollByPartOfANotch`: 1000 notches
-  reached Linux as `REL_WHEEL_HI_RES` +11072 and `REL_WHEEL` +91 in one wheel, -120000 wrapped in 16 bits; in wheels
-  of 3276 lines as -32760 three times and -21720, but with `REL_WHEEL` +272, -272, +272 and -180, as Linux's sum of
-  the 60 a half notch left and -32760 wrapped; in wheels of 3264 lines as `REL_WHEEL` -272 three times and -184, 1000
-  in all; 9 of 9 on this change). Probes on macOS 27.0.1 (26A434), the guest's natural scrolling as installed: with
-  main's build `--dy 10` (-120 lines) left Finder's list and a System Settings pane at their tops, `--dy -3` (+36
-  lines) moved the list down 15 rows, `--dx -10` (-120 lines) scrolled Finder's columns left, and `--dy 1000` (12000
-  lines) stopped the worker with a trap in the framework's HID reports; with this change a line moved Finder's list
-  and the pane about 10 points, 36 notches about 16 rows, 1000 notches to the list's end, a positive horizontal line
-  scrolled Finder's columns and Wallpaper's rows right, and 20 of 20 wheels right after a move landed.
+# ADR-0067: Agents' scrolls on Virtualization.framework follow the guest's pointing device
 
 ## Context
 
-Spike S1 found that a scroll's units and direction differ per guest, and ADR-0011 point 5 recorded them: a Linux
-guest takes 12 lines per notch and scrolls up on a positive line; a macOS guest with the Mac trackpad counts a line as
-a notch and, with the natural scrolling it starts with, scrolls down on a positive line. S1 left the macOS direction to
-the macOS phase, which did not build it, so `InputSynthesizer` gave every guest Linux's mapping. On a macOS machine
-`vm scroll --dy 36` sent one event of -432 lines, which scrolls up: at the top of a System Settings pane nothing
-moved, also after `vm move`. S1's macOS probe read only Terminal's xterm reports of 3 lines, and
-`IntegrationTests.MacOS` sent no pointer input, so no test failed.
+A scroll's units and direction differ per guest (ADR-0011 point 5). A Linux guest takes 12 lines per notch and
+scrolls up on a positive line. A macOS guest with the Mac trackpad counts a line as a notch and, with its default
+natural scrolling, scrolls down on a positive line. Applying Linux's mapping to a macOS guest sends
+`vm scroll --dy 36` as one event of -432 lines, which scrolls up. At the top of a System Settings pane, nothing
+moves, even after `vm move`.
 
 The event had no window either. `CGEvent(scrollWheelEvent2Source:)` takes the location of the Mac's pointer, wherever
 the person left it, while agents' clicks and moves are events of the machine's window at their point. Apple documents
@@ -99,3 +78,11 @@ person asking reported that a guest with it shows no Mouse or Trackpad settings.
 - The macOS suite needs about 27 GB for the restore image, which `latest` keeps in `osmatesd`'s image cache, and
   about 27 GiB for the install (macOS 27.0.1); a file adds its copy in the staging bundle while the install runs.
 - A macOS update that changes how the view handles synthesized scrolls fails the canary.
+
+## Amendments
+
+- Amends points 4 and 5 of [ADR-0011](0011-display-capture-and-input.md): a scroll is a wheel event of the
+  machine's window at the action's point; a part of a line is a whole line, away from zero, and a macOS
+  guest's notch is one line, which scrolls down when positive.
+
+Tests: `FrameworkPointerTests`, `FrameworkDevicesTests`, `InputSynthesizerTests`, `aScrollIsAWheelEventOfTheWindowAtItsPoint`, `aLinuxScrollKeepsItsLines`, `aLinuxScrollOfTheMostNotchesGoesInWheelsItsReportHolds`, `aScrollCarriesTheHeldModifiers`, `IntegrationTests.MacOS`, `IntegrationTests.DisplayControl`, `pointerActionsLandOnTheGuestPixel`, `pointerActionsHoldModifiersAndScrollByPartOfANotch`.

@@ -1,7 +1,7 @@
 # Swift Crypto
 
 `Crypto` and `_CryptoExtras`, which swift-certificates' `X509` takes in, linked by `osmates-remoted` alone
-([ADR-0151](../../docs/adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)).
+([ADR-0151](../../docs/adr/0151-mac-pairing-and-remote-machine-control.md)).
 On macOS `Crypto` calls CryptoKit; `_CryptoExtras` builds the BoringSSL the package vendors, which is a component of its
 own in `../boringssl`. The build reads its version from the project's `Package.resolved`.
 

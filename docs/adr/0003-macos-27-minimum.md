@@ -1,7 +1,9 @@
-# ADR-0003: Require macOS 27 on Apple silicon
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted
-- Date: 2026-10-06
+# ADR-0003: Require macOS 27 on Apple silicon
 
 ## Context
 

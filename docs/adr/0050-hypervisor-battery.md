@@ -1,37 +1,9 @@
-# ADR-0050: Machines on the Hypervisor.framework engine see the Mac's battery
+---
+status: accepted
+date: 2026-10-13
+---
 
-- Status: accepted. Amends point 1 of [ADR-0027](0027-power-button.md): the generic event device reads an event
-  selector, whose bit 1 is the press; [ADR-0049](0049-shut-down-through-the-guest-agent.md) keeps the press as the
-  fallback of `vm stop`, and [ADR-0048](0048-the-machine-window.md) as the window's Shut Down. Adds a battery, an AC
-  adapter and their registers to the DSDT of [ADR-0021](0021-hypervisor-acpi.md), point 2. Amends point 3 of
-  [ADR-0024](0024-windows-machines.md): the first logon sets the critical battery action on battery. Roadmap WE-10.
-  Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds bit 11 to the event selector, for the VM generation
-  counter, and saves what the guest saw of the battery.
-- Date: 2026-10-13
-- Evidence: `ACPITablesTests` (the event device, the battery, the AC adapter and their region are the bytes ACPICA's
-  `iasl` 20260930 compiles from the same ASL with `-on`); ACPICA's `acpiexec` 20260930 evaluates `_STA`, `_BIX`,
-  `_BST`, `_PSR`, `_BTP` and `_EVT` of the engine's DSDT without a warning; `GenericEventDeviceTests`,
-  `PowerSupplyTests`, `HostPowerSourceTests` (`agreesWithPmset`: the reading matches `pmset -g batt`),
-  `WindowsAnswerFileTests`; `IntegrationTests.HypervisorEngine` (`reportsTheMacsBattery`: Ubuntu's power supplies
-  match the Mac's, and with `OSMATES_PULL_ADAPTER` ADP0's `change` uevent, which only `_EVT`'s notification makes,
-  comes within 5 seconds of the pull, and within 5 seconds of `vm resume` for the plug going back in during
-  `vm pause`; `bootsLinuxWithSecureBootAndATPM`: Debian still powers off at the press);
-  `IntegrationTests.Windows` (`checksThePowerSupply`: WMI and `powercfg /batteryreport` match the Mac's, and the
-  critical battery action on battery is Do Nothing; `followsTheAdapter`, with `OSMATES_PULL_ADAPTER` on a Mac with a
-  battery: WMI follows the adapter within 5 seconds). On 2026-10-13 on a Mac mini (Mac16,11), which has no battery:
-  `reportsTheMacsBattery` took its branch without one, Ubuntu 26.04's kernel having `CONFIG_ACPI_AC` and
-  `CONFIG_ACPI_BATTERY` and no power supply; Debian powered off at the press through the selector; windev (Windows 11
-  24H2) showed its ACPI Power Button and generic event device working, no battery or adapter device and no
-  `Win32_Battery`, and with its agent's service stopped and its display on, `vm stop` pressed the button and Windows
-  powered off in 4 seconds, with a User32 1074 from `winlogon.exe` and no new Kernel-Power 41 at the next boot;
-  the answer file's `powercfg /setdcvalueindex SCHEME_CURRENT SUB_BATTERY BATACTIONCRIT 0` exited 0 there and WMI read
-  the DC index 0 back, which was then set back to its 2; `agreesWithPmset` took its branch without a battery.
-  `IntegrationTests.Windows` from a 26300 ISO passed `checksThePowerSupply` (no battery, critical action on battery 0),
-  and with the agent's service stopped a press powered the fresh install off in 9 seconds without a Kernel-Power 41;
-  the run itself stopped later, at a 0xEF bugcheck after `osmates run --desktop` cloned the machine. No check
-  that needs a battery has run yet. The guests are compared with `HostPowerSource`, so on a MacBook `agreesWithPmset`
-  is the check that holds `HostPowerSource` to macOS's own `pmset`. ACPI 6.5's chapter 10 is cited through Linux's
-  `battery.c` and `ac.c`, ACPICA's predefined names, QEMU and Microsoft's battery guidance.
+# ADR-0050: Machines on the Hypervisor.framework engine see the Mac's battery
 
 ## Context
 
@@ -71,7 +43,7 @@ seconds to find the battery after the Mac starts. A Mac mini, Mac Studio, Mac Pr
 Virtualization.framework has no API for a guest's battery or power source.
 
 Windows machines have hibernation turned off ([ADR-0043](0043-shared-folders.md)), so Windows' default critical
-battery action, hibernate, becomes a shutdown. A Mac sleeps when its own battery runs low, which holds a machine's
+battery action, hibernate, becomes a shutdown. A Mac sleeps when its own battery runs low, which pauses a machine's
 vCPUs with its state.
 
 ## Decision
@@ -79,7 +51,7 @@ vCPUs with its state.
 1. **Devices.** Every machine's DSDT has `\_SB.BAT0` (`PNP0C0A`) and `\_SB.ADP0` (`ACPI0003`). Their `_STA` reads a
    register that says present when the Mac had an internal battery as the machine started, and absent otherwise, as
    on a desktop PC. The DSDT is then the same on every Mac. A UPS is not a battery. There is no setting.
-2. **Registers.** A read-only page at `0x090D_0000`, which QEMU's virt machine leaves free, holds 32-bit words: QEMU's
+2. **Registers.** A read-only page at `0x090D_0000`, which QEMU's virt machine leaves free, keeps 32-bit words: QEMU's
    proposed `BSTA` (`_BST`'s state in bits 0 to 2, the battery present in bit 4), `BRTE` (rate, mW), `BCRG` (remaining
    capacity, mWh) and `PWRS` (1 on external power), then `PSTA` (both devices' `_STA`). The AML reads them through a
    `SystemMemory` region, since Arm has no I/O space. Without a battery they read 0, 0, 0, 1 and 0.
@@ -93,7 +65,7 @@ vCPUs with its state.
    full, and at least 1 mW. While macOS calculates, the rate stays as it was if the battery kept its direction, and is
    unknown otherwise. Its voltage is the design voltage.
 5. **Low battery.** The battery is never critical, and Windows' answer file sets its critical battery action on
-   battery to Do Nothing (`BATACTIONCRIT` 0). When the Mac runs low, the Mac's own sleep holds the machine.
+   battery to Do Nothing (`BATACTIONCRIT` 0). When the Mac runs low, the Mac's own sleep pauses the machine.
 6. **Departures from Microsoft's guidance.** The cycle count is unknown: macOS documents none, and a made-up count
    would be false. The rate is 0 when the battery neither charges nor discharges, and unknown from a change of
    direction until macOS's first estimate. The second granularity is the 0.25% the guidance asks for, though the
@@ -111,7 +83,7 @@ vCPUs with its state.
    nothing when nothing the guest reads changed. Every level `_BTP` could set is then crossed with a notification, so
    `_BTP` keeps nothing. While the vCPUs are held, by the person's pause ([ADR-0048](0048-the-machine-window.md)), a
    full volume or a snapshot, the selector keeps its events and the GIC the edge, so the guest takes them when it runs
-   again and reads the registers as they are then. A hold leaves the line enabled, so a press waits it out too.
+   again and reads the registers as they are then. A pause leaves the line enabled, so a press waits it out too.
 9. **Host.** The worker reads the power sources as the machine starts and, when the Mac had a battery then, again at
    each notification of `kIOPSNotifyAnyPowerSource`, on a queue of its own, never on a vCPU thread. The narrower keys
    do not promise a change of charging. `HostBattery` is a value of the domain; the worker's composition root hands
@@ -140,3 +112,14 @@ vCPUs with its state.
   IOKit found the battery, has none until its next start; a clone's battery has its own serial number.
 - Snapshots with memory will have to keep the pending events and raise the three power events after a restore.
 - Linux and macOS machines on Virtualization.framework show no battery.
+
+## Amendments
+
+- Amends point 1 of [ADR-0027](0027-power-button.md): the generic event device reads an event selector, whose bit 1 is the
+  press; [ADR-0049](0049-shut-down-through-the-guest-agent.md) keeps the press as the fallback of `vm stop`, and [ADR-0048](0048-the-machine-window.md) as the window's Shut
+  Down. Adds a battery, an AC adapter and their registers to the DSDT of [ADR-0021](0021-hypervisor-acpi.md), point 2.
+- Amends point 3 of [ADR-0024](0024-windows-machines.md): the first logon sets the critical battery action on battery.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) adds bit 11 to the event selector, for the VM generation counter, and saves what the guest
+  saw of the battery.
+
+Tests: `ACPITablesTests`, `GenericEventDeviceTests`, `PowerSupplyTests`, `HostPowerSourceTests`, `agreesWithPmset`, `WindowsAnswerFileTests`, `IntegrationTests.HypervisorEngine`, `reportsTheMacsBattery`, `bootsLinuxWithSecureBootAndATPM`, `IntegrationTests.Windows`, `checksThePowerSupply`, `followsTheAdapter`.

@@ -1,80 +1,9 @@
-# ADR-0084: Port forwards listen on the Mac's loopback and reach the guest through its agent
+---
+status: accepted
+date: 2026-10-26
+---
 
-- Status: accepted. Roadmap DV-01.
-  - Amends point 3 of [ADR-0008](0008-vmnet-network-ownership.md) and its consequence. There is no vmnet port
-    forwarding rule, `NetworkSpec` has none, and a forward goes through the guest agent rather than to the guest's
-    address.
-  - Adds `tunnel/*` to [ADR-0032](0032-agent-protocol-2.md), in the style of
-    [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md).
-  - Amends point 5 of [ADR-0056](0056-ssh.md). ssh reaches a machine through its agent when the dial cannot, and no
-    longer waits for Local Network.
-  - Uses scope `network` of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) for forwards, adds `forward` to
-    the operator profile, and asks the person for each request of an agent that adds one.
-  - Adds `forwards` after `ssh` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md).
-  - Amends point 2 of [ADR-0014](0014-machine-bundles.md): `config.json` has `forwards`.
-  - Amends points 3 and 7 of [ADR-0033](0033-clones-and-runs.md): a clone and a throwaway run get no forwards.
-  - Adds `vm_forward` to point 1 of [ADR-0036](0036-mcp-surface.md): 35 tools.
-  - Adds `forward` and `unforward` to the `MachineSettingChange` of [ADR-0045](0045-clipboard.md).
-  - Amends point 6 of [ADR-0079](0079-snapshots-and-machine-settings.md): `forward` and `unforward` are live setting
-    changes, and the Network pane lists the forwards.
-  - Roadmap FX-75, 2026-11-02: in group runs 6 and 8 a Mac client of a forward to a closed Windows guest port read the
-    end instead of a reset, 3 times in 4 in run 8. `DescriptorStream.close(reset:)` set `SO_LINGER` 0 in a block on
-    the stream's queue only while the stream was open, and the forward released the stream at once, so its deinit
-    marked it closed before the block ran. On the Mac, with that close, a client of a stream closed with a reset and
-    released at once read the end 200 times in 200, in each of two runs. The first close now records under the
-    stream's lock whether to reset, and the cancel handler that closes the socket sets `SO_LINGER` 0 first. Point 6 is
-    unchanged.
-  Point 10 is amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: a socket also goes from `osmates-remoted` through `osmatesd` to the
-  CLI or the app, for a paired Mac's events, a pairing or `osmates mcp --mac`, refused unless it is a socket.
-- Date: 2026-10-26
-- Evidence:
-  - Unit tests: `PortForwardTests`, `IPv6AddressTests`, `GuestTunnelFramesTests`, `GuestTextTests`,
-    `MachineSettingChangeTests` (`addsReplacesAndRemovesForwards`, `forwardsChangeLiveAndSayWhatTheyDo`),
-    `MachineConfigurationTests` (`writesForwardsOnlyWhenThereAreSome`), `VirtualMachineSpecTests`
-    (`aSpecFileMayForwardPorts`), `AgentOperationTests` (`forwardsNeedNetworkAndAskForEachAddition`),
-    `PortForwardingTests`, `LoopbackListenersTests`, `DescriptorStreamTests`, `GuestAgentClientTunnelTests`,
-    `VirtualMachineRunnerTests` (in `VirtualMachineRunnerForwardTests.swift`), `VirtualMachineSupervisorTests` (in
-    `VirtualMachineSupervisorForwardTests.swift`, `changesASpecFileMachineOnlyWhileItRuns` and
-    `clonesAndThrowawayRunsGetNoForwards` among them, and `answersAtOnceForAMachineWithoutANetworkDevice` and
-    `answersAGuestWithoutAnIPv4AddressWithNone` in `VirtualMachineSupervisorSSHTests.swift`), `AgentGateTests`
-    (`anAdditionNeedsNetworkAndAsksEachTime`, `aReadOnlySessionCannotForward`), `MessageEnvelopeTests`
-    (`carriesASocketInAReply`, `refusesADescriptorThatIsNoSocket`), `PeerRoleTests`, `VirtualMachineToolboxTests` (in
-    `VirtualMachineToolboxForwardTests.swift`), `MCPApprovalTests.vmForwardAsksThePersonForEachAddition`,
-    `SSHDialerTests.aDeniedLocalNetworkEndsTheDialAtOnce`, `SSHProxyRouteTests`,
-    `MachineSettingsModelTests.listsForwardsAndWhatTheWorkerServes`, `WindowsSuitePlanTests`, and the agent's `stream`
-    and `tunnel` tests.
-  - Not run yet: `IntegrationTests.PortForwards` on a library Debian 13 machine (Virtualization.framework), the Windows
-    suite's `ssh` and `forwards` steps on a clone of a base (the engine), and `IntegrationTests.MacOSForwards`, which
-    run on main after the merge. The throughput of 1 GiB through a TCP forward on Debian and of 256 MiB on Windows is
-    recorded here then, with how long a forward to a service on Windows' ::1 alone takes to answer.
-  - Probes on macOS 27.0.1 (26A434), loopback only, on 2026-10-24:
-    - Two `NWListener`s in one process cannot hold 127.0.0.1:P and [::1]:P: the second fails with `EADDRINUSE`, in
-      either order, for TCP and UDP. Two BSD sockets can.
-    - bind(2) as a user to 127.0.0.1 or ::1 at port 80 or 1023 gives `EACCES`. An `NWListener` on 127.0.0.1:80 becomes
-      ready.
-    - After a connection the listening side closed first, a bind without `SO_REUSEADDR` fails with `EADDRINUSE`, a
-      connect is refused, and a bind with `SO_REUSEADDR` succeeds.
-    - A same-user bind of *:P with `SO_REUSEADDR` after the forward's binds succeeds, and loopback clients still reach
-      the forward.
-    - UDP: the default send buffer stops at 9216 bytes; with a 65,535-byte buffer the limit is 65,507 bytes to
-      127.0.0.1.
-  - `LoopbackListenersTests` repeats the probes that bear on the product: `rebindsOverTimeWait`,
-    `aLaterWildcardServiceLosesLoopbackClients`, `refusesAPortAListenerHoldsOnEveryAddress`,
-    `refusesAPortBoundButNotListening`, `mapsEACCESToDenied` and `udpCarries65507Bytes`.
-  - `followups-1-rebind.sh` on a library Debian 13 machine, main `e11e29d`, 2026-10-28: 20/20 one-command re-adds of
-    18002 after a server-first close bound at once.
-  - DV-01's final check found that a listener's stop closed its sockets later, on its Dispatch queue: an addition of
-    the same port in the same request could bind first, have its probe accepted by the old socket and fail as in use.
-    The stop now returns once both sockets are closed (point 3).
-    `LoopbackListenersTests.aStopReturnsOnceItsSocketsAreClosed` reads the process's descriptors,
-    `LoopbackListenersTests.aStopReturnsWhileReadsNeverRunDry` stops a socket that reads at once every time, and
-    `PortForwardingTests.aRemovalReturnsOnceItsSocketsAreClosed` holds the close. A bind right after the close is no
-    test of it, since a process spawned meanwhile holds every descriptor until its exec: in the probe
-    [`docs/spikes/probes/dv01`](../spikes/probes/dv01) on 2026-10-26, 45 to 111 of 20,000 binds right after closing a
-    listener failed in each of four runs while another thread started `/usr/bin/true` in a loop, through `posix_spawn`
-    and through `Process`, the listener close-on-exec, and none failed without.
-  - XNU's `in_pcb.c`, `in6_pcb.c` and `ip6_input.c`, the vmnet header of the macOS 27 SDK, spike S3, the vmnet probes of
-    the 2026-10-06 research, and Apple's forum thread 847642.
+# ADR-0084: Port forwards listen on the Mac's loopback and reach the guest through its agent
 
 ## Context
 
@@ -87,7 +16,7 @@ outside network", to an address and port inside a vmnet network. Since macOS 27 
 over loopback (release note 64203273). OSMates cannot use them:
 
 - A rule set with the network's configuration needs the guest's address before the network exists. That takes an
-  explicit subnet, which carries no traffic on 27.0 (spike S3, ADR-0008).
+  explicit subnet, which carries no traffic on 27.0 (ADR-0008).
 - Rules added to a running interface fail on interfaces started on a network (FB24895264), and Virtualization.framework
   does not expose its interface.
 - A network drops its rules when its last interface stops (FB24895271). The device is detached after a memory restore
@@ -111,7 +40,7 @@ On the Mac:
 - With `SO_REUSEADDR`, a bind to 127.0.0.1 succeeds over the same user's wildcard listener and takes its loopback
   clients.
 - XNU takes IPv6 addressed to ::1 from any interface, so a guest's datagram can reach a socket on [::1] until the
-  loopback filter of the egress work (SF-12) drops such frames.
+  loopback filter of the egress work drops such frames.
 
 `localhost` is both 127.0.0.1 and ::1, and clients try both. Listening on loopback needs no Local Network permission
 (TN3179).
@@ -129,12 +58,12 @@ On the Mac:
    - A machine has one forward per transport and Mac port, and 32 at most.
    - A Mac port below 1024 is refused: "macOS lets only root bind ports below 1024 to 127.0.0.1 and ::1, and OSMates
      listens on no other address."
-3. **Mac sockets.** They are BSD sockets with Dispatch read sources, since Network framework cannot hold both
+3. **Mac sockets.** They are BSD sockets with Dispatch read sources, since Network framework cannot bind both
    addresses at one port (TN3151 keeps BSD Sockets for such needs).
    - The first bind sets no `SO_REUSEADDR`, so a forward never takes the clients of a Mac service already bound to
      every address.
    - On `EADDRINUSE` for TCP, the worker connects to the address once, within a second. A refusal means only
-     connections hold the port, such as TIME_WAIT, and the worker binds again with `SO_REUSEADDR`. Anything else is in
+     connections occupy the port, such as TIME_WAIT, and the worker binds again with `SO_REUSEADDR`. Anything else is in
      use.
    - A forward whose port is in use at start retries while the machine runs, after 1, 2, 4, 8 and 16 seconds and then
      every 30, without the probe. A change while running fails at once, naming the address and how to find its
@@ -142,12 +71,12 @@ On the Mac:
    - Replacing a forward's target keeps its sockets. A removal and a stop reset their connections, and return once
      the sockets are closed, so that a removal and an addition of the same port in one request bind again.
    - A listener takes at most 64 connections or datagrams a pass. The close waits for the pass under way, so a flood
-     cannot hold a removal, and every connection accepted before the close is reset.
+     cannot delay a removal, and every connection accepted before the close is reset.
 4. **Peers.** A connection or datagram whose peer is not on the Mac's loopback is dropped before it takes a slot, and
    counted.
 5. **Agent.**
    - `tunnel/open` takes an id the host picks and `again`, and opens nothing twice; an `again` for an id it does not
-     hold is `-32013`.
+     retain is `-32013`.
    - `tunnel/send` takes bytes at an offset, never waits, and answers `taken` and the send queue's room.
    - `tunnel/read` reads at an offset, reports `taken`, the send queue's room and the datagrams it dropped, and with
      `room` also wakes when the queue has 256 KiB free. It ends with eof, reset, refused or failed.
@@ -160,7 +89,7 @@ On the Mac:
      which bounds how long a connection rides out a silent agent and clears tunnels a memory restore brings back.
    - Each tunnel has one thread that polls its non-blocking socket and a waker, so a request never waits for the
      guest's side and a close resets at once.
-   - Tunnels outlive a connection, and end with the agent's process. The buffers are FX-36's, now `stream::Held` and
+   - Tunnels outlive a connection, and end with the agent's process. The buffers are `stream::Held` and
      `stream::Queue`, which programs and tunnels share.
    - Targets are the guest itself only, checked at each open against the addresses `guest/info` reads.
    - `localhost` is refused when either address refuses, also where the guest's ::1 is unusable. Windows sends a SYN
@@ -218,19 +147,19 @@ On the Mac:
     connection there is the one probe of a port the person names. The agent connects only to the guest itself. Bytes
     flow only in connections from the Mac's loopback. There is no reverse forward. Forwards cross no guest network
     device, so egress modes and a start without a network keep them.
-12. **Built on main.** The design was written while FX-36, SF-01 to SF-04 and NW-03 were in flight:
+12. **Integration with guest programs, permissions and networking.**
     - The tunnel calls follow ADR-0071's ids, `again`, offsets and `taken`, and ADR-0077's `AgentGate`,
       `AgentOperation` and `AgentProfile`.
     - Every session of `osmates mcp` is an agent's (ADR-0077), so `IntegrationTests.PortForwards` answers an
       addition in the sheet through Accessibility, and leaves it to the person otherwise.
-    - ssh keeps NW-03's wait for an address after a verdict of no address (`waitsForAnAddressAfterTheVerdict`), up to
+    - ssh keeps ADR-0078's wait for an address after a verdict of no address (`waitsForAnAddressAfterTheVerdict`), up to
       its 30 seconds, and then goes through the agent.
     - `sshGoesThroughTheAgent` moves the guest's sshd to `ListenAddress 127.0.0.1` and `::1` instead of the design's
-      nft drop of port 22. W1's ssh step covers the firewall-drop path on Windows.
-13. **The owner's decisions** took the design's defaults: every forward goes through the agent on both engines, with
+      nft drop of port 22. The Windows suite's ssh step covers the firewall-drop path on Windows.
+13. **Defaults.** Every forward goes through the agent on both engines, with
     no vmnet rule; a clone and a throwaway run get none, and `vm clone` says so; an agent adds a forward with the
     operator profile, scope `network` and the person's answer each time, removes one with `network` and lists with
-    `observe`; and the item has its full scope, ssh's path through the agent included.
+    `observe`; and ssh's path through the agent is included.
 
 ## Consequences
 
@@ -259,8 +188,37 @@ On the Mac:
 - If Apple fixes FB24895264 and FB24895271, and a probe shows that a vmnet rule stays on loopback for both families,
   rules can come back as a faster path to the guest's own address, behind the same model.
 
-## After SF-12 (2026-11-05)
+## The guest's loopback (2026-11-05)
 
 The context's last point holds for direct runs only: a filtered run drops a guest's frames to `::1` in every mode
-([ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md)). The peer
+([ADR-0153](0153-guest-isolation-from-host-loopback.md)). The peer
 check stays, for open Linux and macOS machines on Virtualization.framework's own path.
+
+## Amendments
+
+- Amends point 3 of [ADR-0008](0008-vmnet-network-ownership.md) and its consequence. There is no vmnet port forwarding rule, `NetworkSpec` has
+  none, and a forward goes through the guest agent rather than to the guest's address.
+- Adds `tunnel/*` to [ADR-0032](0032-agent-protocol-2.md), in the style of [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md).
+- Amends point 5 of [ADR-0056](0056-ssh.md). ssh reaches a machine through its agent when the dial cannot, and no longer
+  waits for Local Network.
+- Uses scope `network` of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) for forwards, adds `forward` to the operator profile, and asks
+  the person for each request of an agent that adds one.
+- Adds `forwards` after `ssh` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md).
+- Amends point 2 of [ADR-0014](0014-machine-bundles.md): `config.json` has `forwards`.
+- Amends points 3 and 7 of [ADR-0033](0033-clones-and-runs.md): a clone and a throwaway run get no forwards.
+- Adds `vm_forward` to point 1 of [ADR-0036](0036-mcp-surface.md): 35 tools.
+- Adds `forward` and `unforward` to the `MachineSettingChange` of [ADR-0045](0045-clipboard.md).
+- Amends point 6 of [ADR-0079](0079-snapshots-and-machine-settings.md): `forward` and `unforward` are live setting changes, and the Network pane
+  lists the forwards.
+- [ADR-0084](0084-port-forwards-through-the-guest-agent.md): Point 6 is unchanged.
+- [ADR-0084](0084-port-forwards-through-the-guest-agent.md): On 2026-11-02, checks found that a Mac client of a forward to a closed Windows guest port read
+  the end instead of a reset, 3 times in 4 in the later check. `DescriptorStream.close(reset:)` set `SO_LINGER` 0 in a block on
+  the stream's queue only while the stream was open, and the forward released the stream at once, so its
+  deinit marked it closed before the block ran. On the Mac, with that close, a client of a stream closed with
+  a reset and released at once read the end 200 times in 200, in each of two runs. The first close now records
+  under the stream's lock whether to reset, and the cancel handler that closes the socket sets `SO_LINGER` 0
+  first.
+- Point 10 is amended by [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on 2026-11-04: a socket also goes from `osmates-remoted` through `osmatesd`
+  to the CLI or the app, for a paired Mac's events, a pairing or `osmates mcp --mac`, refused unless it is a socket.
+
+Tests: `PortForwardTests`, `IPv6AddressTests`, `GuestTunnelFramesTests`, `GuestTextTests`, `MachineSettingChangeTests`, `addsReplacesAndRemovesForwards`, `forwardsChangeLiveAndSayWhatTheyDo`, `MachineConfigurationTests`, `writesForwardsOnlyWhenThereAreSome`, `VirtualMachineSpecTests`, `aSpecFileMayForwardPorts`, `AgentOperationTests`, `forwardsNeedNetworkAndAskForEachAddition`, `PortForwardingTests`, `LoopbackListenersTests`, `DescriptorStreamTests`, `GuestAgentClientTunnelTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `changesASpecFileMachineOnlyWhileItRuns`, `clonesAndThrowawayRunsGetNoForwards`, `answersAtOnceForAMachineWithoutANetworkDevice`, `answersAGuestWithoutAnIPv4AddressWithNone`, `AgentGateTests`, `anAdditionNeedsNetworkAndAsksEachTime`, `aReadOnlySessionCannotForward`, `MessageEnvelopeTests`, `carriesASocketInAReply`, `refusesADescriptorThatIsNoSocket`, `PeerRoleTests`, `VirtualMachineToolboxTests`, `MCPApprovalTests.vmForwardAsksThePersonForEachAddition`, `SSHDialerTests.aDeniedLocalNetworkEndsTheDialAtOnce`, `SSHProxyRouteTests`, `MachineSettingsModelTests.listsForwardsAndWhatTheWorkerServes`, `WindowsSuitePlanTests`, `IntegrationTests.PortForwards`, `IntegrationTests.MacOSForwards`, `rebindsOverTimeWait`, `aLaterWildcardServiceLosesLoopbackClients`, `refusesAPortAListenerHoldsOnEveryAddress`, `refusesAPortBoundButNotListening`, `mapsEACCESToDenied`, `udpCarries65507Bytes`, `LoopbackListenersTests.aStopReturnsOnceItsSocketsAreClosed`, `LoopbackListenersTests.aStopReturnsWhileReadsNeverRunDry`, `PortForwardingTests.aRemovalReturnsOnceItsSocketsAreClosed`, `stream`, `tunnel`, `ssh`, `forwards`.

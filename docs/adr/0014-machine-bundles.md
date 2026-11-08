@@ -1,50 +1,19 @@
-# ADR-0014: Each machine is a bundle in a library that osmatesd owns
+---
+status: accepted
+date: 2026-10-07
+---
 
-- Status: accepted. Amended by [ADR-0047](0047-library-window-and-machine-creator.md): a bundle keeps `thumbnail.png`,
-  a creation's staging bundle its `creation.json`, and point 2's package type moves to ST-02. Point 2 is amended by
-  [ADR-0056](0056-ssh.md): a bundle keeps `ssh/`, the machine's SSH key and its guest's pinned host keys. A staging
-  bundle holds `worker.lock` while its installation runs
-  ([ADR-0063](0063-a-creations-worker-ends-with-its-creation.md)). Point 1 is amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): a worker also writes the machine's `clock`. Point 2 is amended by
-  [ADR-0079](0079-snapshots-and-machine-settings.md): `config.json` has `snapshotPolicy` and a macOS machine's
-  `requirements`, and a snapshot keeps `screen.png` and its origin, hardware and whether it is kept. Point 2 is amended
-  by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): `config.json` has `forwards` when the machine has
-  any.
-  Points 2 and 4 are amended by [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md):
-  `config.json`'s `diskSize` is the disk image's size, `partitionGrowth` records a growth the guest has yet to make, and
-  a macOS disk's growth leaves `.disk.img.growing` while it works. Points 1 and 2 are amended by part 3 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a bundle holds `suspended/`, a suspended machine's saved state with
-  `suspension.json`, which its worker writes and deletes.
-  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the worker of a running
-  library machine holds `worker.lock`, which names its process, build and machine, and a bundle may hold
-  `after-update.json`; clones and snapshots leave both out.
-  Points 2 and 4 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md):
-  `config.json` has `lastBuild`, the build of OSMates that made, last started or last reverted the machine, and from the
-  first release on its version moves only for a change the release before cannot read and rewrite, with a line under
-  Changed in that release's text.
-  Point 2 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): an engine
-  machine's `config.json` has `processor`, its maker, name, speed and MIDR_EL1, written when it is made, and a
-  snapshot's hardware holds it.
-  Point 2 is amended by
-  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md):
-  `config.json` has `windowsDrivers`, the app's Windows driver set the guest got, and `windowsDriversUndone`, a set a
-  revert took away.
-  Point 1 is amended by
-  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
-  on 2026-11-03: an imported machine's bundle holds `disk-2.img` and on for the disks its import brought, which
-  `config.json` lists as `dataDisks`, and an export's clone, `.export-<job>.img`, only between its clone and its unlink.
-- Date: 2026-10-07
-- Evidence: the bundle layouts of four open-source tools on Virtualization.framework; probe [P1](../spikes/probes/p1); `IntegrationTests.CloudImages`, `OSMatesStorageTests`
+# ADR-0014: Each machine is a bundle in a library that osmatesd owns
 
 ## Context
 
 Until now a machine existed only as a `VirtualMachineSpec` that a client sent with `start`, and its disk was
-whatever file the spec named. Phase 1 needs machines that persist: created once from an image, started and stopped
+whatever file the spec named. Machines need to persist: created once from an image, started and stopped
 by name, snapshotted (ADR-0013) and cloned.
 
 Machines on Virtualization.framework need the same few things from their files:
 
-- **One folder per machine** that holds its configuration, disk, EFI variable store and logs.
+- **One folder per machine** that keeps its configuration, disk, EFI variable store and logs.
 - **The machine identifier and the EFI variable store are created once and kept.** Without a kept identifier the
   guest sees a new machine on every boot; a recreated variable store loses the boot entries.
 - **A clone gets a new identity.** A clone that keeps the identifier and the MAC address looks like the same machine
@@ -89,3 +58,46 @@ Machines on Virtualization.framework need the same few things from their files:
 - A bundle can be copied or backed up as one item. Moving it to another Mac keeps its identity, which is what a
   user expects from a copy, but a copy running next to its original needs `clone`.
 - The daemon serialises changes to the library, so two clients cannot create the same name at the same time.
+
+## Amendments
+
+- Amended by [ADR-0047](0047-library-window-and-machine-creator.md): a bundle keeps `thumbnail.png`, a
+  creation's staging bundle its `creation.json`, and point 2's package type is deferred.
+- Point 2 is amended by [ADR-0056](0056-ssh.md): a bundle keeps `ssh/`, the machine's SSH key and its guest's
+  pinned host keys.
+- A staging bundle keeps `worker.lock` while its installation runs
+  ([ADR-0063](0063-creation-workers-end-with-creation.md)).
+- Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a worker also writes the machine's
+  `clock`.
+- Point 2 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md): `config.json` has `snapshotPolicy`
+  and a macOS machine's `requirements`, and a snapshot keeps `screen.png` and its origin, hardware and whether
+  it is kept.
+- Point 2 is amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): `config.json` has
+  `forwards` when the machine has any.
+- Points 2 and 4 are amended by
+  [ADR-0088](0088-growing-machine-disks-and-guest-volumes.md): `config.json`'s `diskSize`
+  is the disk image's size, `partitionGrowth` records a growth the guest has yet to make, and a macOS disk's
+  growth leaves `.disk.img.growing` while it works.
+- Points 1 and 2 are amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): a bundle keeps
+  `suspended/`, a suspended machine's saved state with `suspension.json`, which its worker writes and deletes.
+- Amended by [ADR-0093](0093-daemon-updates-restore-running-machines.md): the worker of
+  a running library machine keeps `worker.lock`, which names its process, build and machine, and a bundle may
+  contain `after-update.json`; clones and snapshots leave both out.
+- Points 2 and 4 are amended by [ADR-0094](0094-snapshots-before-machine-version-changes.md):
+  `config.json` has `lastBuild`, the build of OSMates that made, last started or last reverted the machine,
+  and from the first release on its version moves only for a change the release before cannot read and
+  rewrite, with a line under Changed in that release's text.
+- Point 2 is amended by [ADR-0096](0096-machines-keep-their-processor-model.md): an
+  engine machine's `config.json` has `processor`, its maker, name, speed and MIDR_EL1, written when it is
+  made, and a snapshot's hardware keeps it.
+- Point 2 is amended by
+  [ADR-0114](0114-windows-driver-updates-and-display-recovery.md):
+  `config.json` has `windowsDrivers`, the app's Windows driver set the guest got, and `windowsDriversUndone`,
+  a set a revert took away.
+- Point 1 is amended by
+  [ADR-0147](0147-importing-machines-and-exporting-disks.md)
+  on 2026-11-03: an imported machine's bundle keeps `disk-2.img` and on for the disks its import brought,
+  which `config.json` lists as `dataDisks`, and an export's clone, `.export-<job>.img`, only between its clone
+  and its unlink.
+
+Tests: `IntegrationTests.CloudImages`, `OSMatesStorageTests`.

@@ -20,7 +20,7 @@ Build it with `swiftc -O -o .build/vz-restore-probe docs/spikes/probes/vz-restor
 Variants: `none`, `gpu`, `usb` (USB keyboard and pointer), `usb-keyboard`, `usb-pointer`, `both` (`gpu` and `usb`),
 `both-xhci`, `usb-xhci`, `xhci` (an xHCI controller alone), `gpu-mac` (Mac keyboard and trackpad), `usbdisk`,
 `vinput` (virtio-input through `VZCustomVirtioDevice`), `gpu-vinput`, and for
-[ADR-0134](../../../adr/0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md)
+[ADR-0134](../../../adr/0134-optional-rosetta-for-linux-programs.md)
 `rosetta` and `both-rosetta`, which add Rosetta for Linux's share after the virtio-fs device as the worker does. The
 group run's `validate` with these two answers whether the framework saves a machine with the share; what a guest does
 across a save is measured with OSMates itself on a library Debian 13 machine.

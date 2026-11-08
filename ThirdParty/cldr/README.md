@@ -1,7 +1,7 @@
 # Unicode CLDR
 
 A new Windows machine's time zone is the Mac's IANA zone mapped to a Windows time zone ID, which the answer file's
-`TimeZone` takes ([ADR-0115](../../docs/adr/0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)).
+`TimeZone` takes ([ADR-0115](../../docs/adr/0115-windows-installation-media-and-regional-settings.md)).
 CLDR keeps that mapping; ICU's own is not public on macOS.
 
 - Taken from: `common/supplemental/windowsZones.xml` and `common/bcp47/timezone.xml` of the `release-49` tag

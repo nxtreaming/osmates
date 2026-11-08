@@ -1,9 +1,9 @@
-# ADR-0061: One Icon Composer icon for the app and the worker; a machine's Dock icon is it with a name tag
+---
+status: accepted
+date: 2026-10-18
+---
 
-- Status: accepted. Point 3 is amended on 2026-11-08 by [ADR-0009](0009-per-vm-dock-identity.md) (roadmap UI-17): a
-  running machine's Dock tile is its screen with this icon over its corner, and otherwise this icon; no name tag.
-- Date: 2026-10-18
-- Evidence: renders of `Icon/OSMates.icon` in all six appearances and at 16 to 1024 px with Icon Composer's `ictool`
+# ADR-0061: One Icon Composer icon for the app and the worker; a machine's Dock icon is it with a name tag
 
 ## Context
 
@@ -32,4 +32,9 @@ icon on the Mac and ignored light and dark (ADR-0009).
 
 The app, every worker and the stopped-machine view show the same mark. Two running machines are told apart by their
 screens in the Dock and by their window titles. The `.osmate` document icon comes with the package
-type in ST-02.
+type for machine bundles.
+
+## Amendments
+
+- Point 3 is amended on 2026-11-08 by [ADR-0009](0009-per-vm-dock-identity.md): a running machine's Dock tile
+  is its screen with this icon over its corner, and otherwise this icon; no name tag.

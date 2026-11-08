@@ -1,23 +1,9 @@
-# ADR-0030: Windows draws on a virtio GPU, with the display driver of virtio-win
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Points 1 and 2 are amended by [ADR-0042](0042-virtio-net.md): the transport has indirect
-  descriptors, the event index and a size for each queue, and the GPU has a fixed slot, ahead of the network device.
-  Points 1, 2, 3, 4, 6 and 7 and the consequence that the size is fixed are amended by
-  [ADR-0044](0044-display-follows-the-window.md): a 64 MiB BAR 0, a size that changes with display events, an EDID
-  for any size of the display rule, the GPU's last frame while its framebuffer is replaced, a `display` command that
-  takes the scale beside the agent's `display/set`, which sets the topology too, and 2880x1800 at 200% for new
-  machines. The consequence on `0x1AF4` and `OSM` is amended by [ADR-0057](0057-device-ids.md): the GPU has
-  OSMates' subsystem `1af4:1101`, and its table records `OSM`. Part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the GPU's resources, scanout, cursor and preferred size for
-  snapshots with memory.
-  Points 4 and 5 are amended by
-  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): the display
-  reports which framebuffer it shows and, for Windows, the engine checks it twice a second once the GPU drew in the
-  boot, whoever looks; the app's drivers reach machines made before them.
-- Date: 2026-10-08
-- Evidence: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`; Windows 11
-  on the development machine binding the driver, drawing its desktop at 1920x1200 and keeping that display over
-  restarts
+# ADR-0030: Windows draws on a virtio GPU, with the display driver of virtio-win
 
 ## Context
 
@@ -89,5 +75,22 @@ Manager draws through the ramfb's GOP.
   (`WindowsDrivers/virtio-win-LICENSE.txt`) and must stay in a release.
 - `0x1AF4` is the vendor ID VIRTIO assigns to every virtio device, not one OSMates has to register. The EDID's
   manufacturer ID `OSM` is not registered: the UEFI Forum stopped issuing three-letter PNP IDs at the end of 2024,
-  and no company holds `OSM`.
+  and no company has `OSM`.
 - The virtio transport is there for a block or network device later.
+
+## Amendments
+
+- Points 1 and 2 are amended by [ADR-0042](0042-virtio-net.md): the transport has indirect descriptors, the event index and a
+  size for each queue, and the GPU has a fixed slot, ahead of the network device.
+- Points 1, 2, 3, 4, 6 and 7 and the consequence that the size is fixed are amended by [ADR-0044](0044-display-follows-the-window.md): a 64
+  MiB BAR 0, a size that changes with display events, an EDID for any size of the display rule, the GPU's
+  last frame while its framebuffer is replaced, a `display` command that takes the scale beside the
+  agent's `display/set`, which sets the topology too, and 2880x1800 at 200% for new machines.
+- The consequence on `0x1AF4` and `OSM` is amended by [ADR-0057](0057-device-ids.md): the GPU has OSMates'
+  subsystem `1af4:1101`, and its table records `OSM`.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the GPU's resources, scanout, cursor and preferred size for snapshots with memory.
+- Points 4 and 5 are amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): the display reports which framebuffer it shows and, for
+  Windows, the engine checks it twice a second once the GPU drew in the boot, whoever looks; the app's
+  drivers reach machines made before them.
+
+Tests: `VirtioGPUTests`, `MachineDisplayTests`, `WindowsDriverTests`, `FileMachineStoreTests`.

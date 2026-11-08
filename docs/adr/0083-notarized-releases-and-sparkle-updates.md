@@ -1,72 +1,9 @@
-# ADR-0083: A release is signed with Developer ID, notarized once as its disk image, and updates through Sparkle
+---
+status: accepted
+date: 2026-10-25
+---
 
-- Status: accepted. Roadmap RL-01 and the Sparkle part of RL-02; updating while machines run is decided in a later ADR,
-  with WE-03's suspension. Point 5 is amended by [ADR-0087](0087-open-source-notices-and-sbom.md): Sparkle's license
-  is one of the app's acknowledgments, not a copy in `Resources/Licenses/Sparkle`. Points 6, 7 and 8 are amended by
-  ADR-0087: every release has notes, `docs/releases`' text if there is any, then links to its SBOM and WinFsp's source
-  (6); the bucket holds both beside the disk image, and `make publish` uploads them (7); `make release` writes the SPDX
-  document and puts it and the source beside the disk image, and the workflow keeps the SBOM with its artifacts and
-  attests it once the repository is public (8). Point 6 is amended by
-  [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): after `docs/releases`' text, the
-  notes say that the Windows agent is unsigned and link to what that means. Points 3, 6 and 8 are amended by
-  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md): every release has
-  `docs/releases/<version>.md`, and its notes carry the known issues of `docs/guide` (6); `make release` sets the build
-  setting `OSMATES_RELEASE_CHANNEL` to its channel (8), and the release checks it as `OSMatesReleaseChannel` in the
-  app's and the worker's Info.plist (3); the release workflow skips the build of the version published last and moves
-  the branch `site` to the tag (8). The last consequence, that `osmatesd` keeps the earlier build until it restarts, is
-  replaced by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): an `osmatesd` whose
-  bundle was replaced launches nothing, the new app drains it and registers the LaunchAgent again, and the machines come
-  back; point 10's drag over a running copy and copies elsewhere are checked there. Amends:
-  - the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release
-    version, the app's Info.plist file also holds Sparkle's keys, and a tag runs the release workflow;
-  - the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of
-    [ADR-0040](0040-guest-agent-updates-itself.md): a release signs the agent's package with Developer ID Installer
-    when it builds it, and the package is notarized inside the disk image, not on its own.
-  Point 7 is amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): no script deletes
-  or rewrites a published disk image, so every release stays at its URL.
-  Point 5 is amended by
-  [ADR-0106](0106-the-first-run-registers-osmatesd-and-makes-a-first-machine-in-one-click.md): Sparkle no longer asks
-  at the second launch, and the welcome turns automatic checks on next to the line that says so. ADR-0106 adds to
-  point 3 that `make release` checks `LSMinimumSystemVersion` 27.0 in the app and the worker, and amends points 9 and
-  10: from a read-only volume there is no Register, only the background service's explanation that says to move
-  OSMates, and on the clean Mac the copy in Applications shows the welcome and registers without Register.
-  Point 3 is amended by [ADR-0118](0118-every-release-passes-a-nights-soak-of-windows-on-the-engine.md):
-  `make release`, beta or not, also refuses a version without a committed, passing soak record of its code.
-  Point 8 is amended by [ADR-0127](0127-osmates-goes-on-the-path-through-a-link-and-a-homebrew-cask.md):
-  `make release` also writes the Homebrew cask of a release on the default channel, beside `feed/` and not in it, and
-  the release workflow commits it to the tap once the tap is set up.
-  Points 3 and 8 are amended by [ADR-0126](0126-crash-reports-and-usage-statistics-stay-off-until-the-person-turns-them-on.md):
-  `make release` builds the app with `OSMatesReportsURL`, checks it in the built app as it checks Sparkle's keys,
-  and fails when `osmatesd`, `osmates` or the worker carries `OSMatesReports`.
-  Point 5 is amended by roadmap QA-10 (2026-11-02): Sparkle 2.10.1, pinned exactly, for its fix of an update that
-  installed before the app quit when the app's path was NFC-encoded (sparkle-project/Sparkle#2943). Its `LICENSE` is
-  unchanged; `Package.resolved` pins the tag's commit `ab7d7129`, whose `Package.swift` names the archive's SHA-256.
-  Points 3, 5, 6, 7 and 8 are amended in place by
-  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md)
-  (2026-11-05): `SUFeedURL` is the build setting `OSMATES_FEED_URL`, which only `make release` sets, and the release
-  checks the built app against it (3, 5); an app without a feed never starts its updater, a beta's requests carry its
-  Mac's token in `OSMates-Beta-Token`, set before Sparkle starts, a beta build takes the beta channel without Include
-  beta versions, and the app drives Sparkle's `SPUUpdater` through the port `SparkleUpdater`, a start Sparkle refuses
-  saying why in the Updates pane in place of `SPUStandardUpdaterController`'s alert (5); the
-  release reads the published appcast and disk images through R2's S3 API and names the files under `OSMATES_DOWNLOADS`,
-  while the beta is private the folder `beta/` of `osmates-downloads` behind osmates.com's gated routes (6, 7); the release needs the R2
-  values to build, and the workflow posts the notes to Discord after Publish (8).
-- Date: 2026-10-25
-- Evidence: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh` (in `make test`), `UpdatesUITests` (compiled; it
-  runs with `make uitest`), `FinderListTests` (the disk image's rows `ReleaseInstall` drags between, as group run 1
-  read them on macOS 27); on the development Mac, a Release archive made by `scripts/release.sh`'s steps with the
-  team's Developer ID Application and Installer identities, which its checks accepted, and its disk image, which passed
-  `hdiutil verify`, was notarized in 82 seconds with no issue, stapled, and passed `stapler validate` and `spctl` as
-  `Notarized Developer ID` with the app inside it; the same steps up to the disk image again with the key passed by
-  `release.sh` and no `--timestamp` flag of its own, where every Mach-O carried a secure timestamp and the Info.plist
-  checks passed; two releases written by `scripts/appcast.sh` to a trial feed with a throwaway key; `actionlint` on
-  `.github/workflows/release.yml`. To come: `IntegrationTests.ReleaseInstall.installsOnACleanMac` on a macOS 27
-  machine installed from an IPSW, the first release's appcast in the bucket, and
-  `IntegrationTests.ReleaseInstall.updatesThroughSparkle` once the feed has a second release. Roadmap QA-10:
-  `SBOMBuilderTests.linksAreStaticOrDynamic` expects Sparkle's purl at 2.10.1;
-  `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent` compares each embedded framework's
-  `CFBundleShortVersionString` with its component's version; the app of `make build` embeds `Sparkle.framework` 2.10.1
-  and its SPDX document gives `SPDXRef-Component-sparkle` 2.10.1.
+# ADR-0083: A release is signed with Developer ID, notarized once as its disk image, and updates through Sparkle
 
 ## Context
 
@@ -94,7 +31,7 @@ updates from the earlier archives in the folder it works in, keeps the three new
 item on the channel it was first published on. It asks on the second launch whether to check automatically, and has
 automatic download and install off.
 
-The owner decided (2026-10-25): each beta is `0.N.0` counting up from 0.1.0, fixes `0.N.P`, 1.0.0 at M8, with
+The release rules (2026-10-25) are: each beta is `0.N.0` counting up from 0.1.0, fixes `0.N.P`, 1.0.0 for the stable release, with
 `MARKETING_VERSION` as the source and `CFBundleVersion` equal to it; downloads and the appcast on Cloudflare R2 at
 `https://downloads.osmates.com`, with Sparkle's deltas; the stricter feed checks and Sparkle's defaults; one
 notarization of the disk image, with a clean Mac's offline check to decide whether the app needs its own; a tag that
@@ -167,11 +104,11 @@ builds and publishes, with repository secrets while the repository is private.
    describes the local file, and the release needs a new version.
 8. **One way to release.** `make release VERSION=<version> [CHANNEL=beta]` runs `scripts/release.sh` and
    `make publish VERSION=<version>` runs `scripts/publish.sh`, on a Mac with the identities in the login keychain, the
-   notarytool profile `osmates-notary` and the Sparkle key, or in `.github/workflows/release.yml`. That workflow runs on
+   notarytool profile `osmates-notary` and the Sparkle key, or in `.github/workflows/release.yml`. That automation runs on
    a `v*` tag of a commit on `main`, imports one `.p12` with both identities into a keychain of its own, writes the
    notary API key to a file, runs the same two targets with repository secrets, then `make announce` (ADR-0154), keeps
    the dSYMs, the notary log and the appcast as artifacts, and deletes the keychain. Before it builds, `release.sh`
-   checks that the tree is committed and that the folders the build reads hold no file outside the commit, and names
+   checks that the tree is committed and that the folders the build reads contain no file outside the commit, and names
    every credential that is missing: an identity, the private key, the notary credentials, the bucket's R2 values. It
    takes `SPARKLE_PRIVATE_KEY` and the R2 values out of the environment of the build, whose scripts include the build
    scripts of the agent's dependencies, and hands them to `appcast.sh` alone.
@@ -198,20 +135,6 @@ builds and publishes, with repository secrets while the repository is private.
     Dragging a new copy over a running old one and copies elsewhere leaving `osmatesd` alone are checked with the
     later item that updates while machines run.
 
-Not chosen:
-
-- The tag's version, with the commit count as `CFBundleVersion`: two numbers, and betas of one version that look alike.
-- GitHub Pages and GitHub Releases: R2 keeps the earlier disk images that Sparkle's deltas are made from, and the
-  repository is private.
-- Notarizing the app, then the disk image, which Apple's guide does not ask for. It stays the fallback of point 4.
-- Stapling the agent's package, which changes the app's seal.
-- The key in every build, or in every Release build, Xcode's Profile action among them: either would offer releases to
-  a build folder and ask Sparkle's question in UI tests.
-- Release notes from an environment variable, which a release by tag cannot set.
-- `wrangler` for the upload: the S3 API needs only R2's keys, the same on a Mac and in CI.
-- Keeping every item in the appcast: a client needs only the newest, and deltas cover the three before it.
-- Xcode's upload at export: `notarytool` is Apple's tool for a scripted build.
-
 ## Consequences
 
 - A downloaded release opens with Gatekeeper's question once it is in Applications. Opened on the disk image, or as a
@@ -234,3 +157,74 @@ Not chosen:
   `osmatesd`, which keeps the old build until it restarts, at logout or with Unregister and Register. Meanwhile the
   machines it starts run the new bundle's worker, and the relaunched app talks to the old daemon, so a release that
   changes the messages between them fails until `osmatesd` restarts.
+
+## Alternatives
+
+- The tag's version, with the commit count as `CFBundleVersion`: two numbers, and betas of one version that look alike.
+- GitHub Pages and GitHub Releases: R2 keeps the earlier disk images that Sparkle's deltas are made from, and the
+  repository is private.
+- Notarizing the app, then the disk image, which Apple's guide does not ask for. It stays the fallback of point 4.
+- Stapling the agent's package, which changes the app's seal.
+- The key in every build, or in every Release build, Xcode's Profile action among them: either would offer releases to
+  a build folder and ask Sparkle's question in UI tests.
+- Release notes from an environment variable, which a release by tag cannot set.
+- `wrangler` for the upload: the S3 API needs only R2's keys, the same on a Mac and in CI.
+- Keeping every item in the appcast: a client needs only the newest, and deltas cover the three before it.
+- Xcode's upload at export: `notarytool` is Apple's tool for a scripted build.
+
+## Amendments
+
+- [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Updating while machines run is decided in a later ADR, with suspension.
+- Amends the build settings and CI of [ADR-0006](0006-project-structure-and-tooling.md): `CFBundleVersion` is the release version, the app's Info.plist
+  file also holds Sparkle's keys, and a tag runs the release automation;
+- Amends the consequence of [ADR-0019](0019-macos-guest-agent.md) on releases, and point 11 of [ADR-0040](0040-guest-agent-updates-itself.md): a release signs the
+  agent's package with Developer ID Installer when it builds it, and the package is notarized inside the disk
+  image, not on its own.
+- Point 5 is amended by [ADR-0087](0087-open-source-notices-and-sbom.md): Sparkle's license is one of the app's acknowledgments, not a copy in
+  `Resources/Licenses/Sparkle`.
+- Points 6, 7 and 8 are amended by [ADR-0087](0087-open-source-notices-and-sbom.md): every release has notes, `docs/releases` ' text if there is any,
+  then links to its SBOM and WinFsp's source (6); the bucket holds both beside the disk image, and
+  `make publish` uploads them (7); `make release` writes the SPDX document and puts it and the source beside the
+  disk image, and the automation keeps the SBOM with its artifacts and attests it once the repository is
+  public (8).
+- Point 6 is amended by [ADR-0089](0089-windows-agent-versioning-and-signing.md): after `docs/releases` ' text, the notes say that the Windows agent is
+  unsigned and link to what that means.
+- Points 3, 6 and 8 are amended by [ADR-0092](0092-publishing-docs-with-each-release.md): every release has `docs/releases/<version>.md`, and its notes carry the known
+  issues of `docs/guide` (6); `make release` sets the build setting `OSMATES_RELEASE_CHANNEL` to its channel (8), and the
+  release checks it as `OSMatesReleaseChannel` in the app's and the worker's Info.plist (3); the release automation skips
+  the build of the version published last and moves the branch `site` to the tag (8). The last
+  consequence, that `osmatesd` keeps the earlier build until it restarts, is replaced by [ADR-0093](0093-daemon-updates-restore-running-machines.md): an
+  `osmatesd` whose bundle was replaced launches nothing, the new app drains it and registers the LaunchAgent
+  again, and the machines come back; point 10's drag over a running copy and copies elsewhere are checked
+  there.
+- Point 7 is amended by [ADR-0094](0094-snapshots-before-machine-version-changes.md): no script deletes or rewrites a published disk image, so every release
+  stays at its URL.
+- Point 5 is amended by [ADR-0106](0106-first-launch-setup-and-machine-creation.md): Sparkle no longer asks at the second launch, and the welcome turns
+  automatic checks on next to the line that says so.
+- [ADR-0106](0106-first-launch-setup-and-machine-creation.md) adds to point 3 that `make release` checks `LSMinimumSystemVersion` 27.0 in the app and the worker, and
+  amends points 9 and 10: from a read-only volume there is no Register, only the background service's
+  explanation that says to move OSMates, and on the clean Mac the copy in Applications shows the welcome and
+  registers without Register.
+- Point 3 is amended by [ADR-0118](0118-windows-overnight-soak-before-release.md): `make release`, beta or not, also refuses a version without a committed,
+  passing soak record of its code.
+- Point 8 is amended by [ADR-0127](0127-command-line-installation-and-homebrew-cask.md): `make release` also writes the Homebrew cask of a release on the default
+  channel, beside `feed/` and not in it, and the release automation commits it to the tap once the tap is
+  set up.
+- Points 3 and 8 are amended by [ADR-0126](0126-optional-crash-reports-and-usage-statistics.md): `make release` builds the app with `OSMatesReportsURL`, checks it in the
+  built app as it checks Sparkle's keys, and fails when `osmatesd`, `osmates` or the worker carries
+  `OSMatesReports`.
+- [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Point 5 is amended on 2026-11-02: Sparkle 2.10.1, pinned exactly, for its fix of an update
+  that installed before the app quit when the app's path was NFC-encoded (sparkle-project/Sparkle#2943). Its
+  `LICENSE` is unchanged; `Package.resolved` pins the tag's commit `ab7d7129`, whose `Package.swift` names the
+  archive's SHA-256.
+- Points 3, 5, 6, 7 and 8 are amended in place by [ADR-0154](0154-beta-updates-and-release-announcements.md) (2026-11-05): `SUFeedURL` is the build setting
+  `OSMATES_FEED_URL`, which only `make release` sets, and the release checks the built app against it (3, 5); an app
+  without a feed never starts its updater, a beta's requests carry its Mac's token in `OSMates-Beta-Token`, set before
+  Sparkle starts, a beta build takes the beta channel without Include beta versions, and the app drives
+  Sparkle's `SPUUpdater` through the port `SparkleUpdater`, a start Sparkle refuses saying why in the Updates pane
+  in place of `SPUStandardUpdaterController`'s alert (5); the release reads the published appcast and disk images through R2's
+  S3 API and names the files under `OSMATES_DOWNLOADS`, while the beta is private the folder `beta/` of
+  `osmates-downloads` behind osmates.com's gated routes (6, 7); the release needs the R2 values to build, and the
+  automation posts the notes to Discord after Publish (8).
+
+Tests: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh`, `UpdatesUITests`, `FinderListTests`, `IntegrationTests.ReleaseInstall.installsOnACleanMac`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent`, `ReleaseInstall`.

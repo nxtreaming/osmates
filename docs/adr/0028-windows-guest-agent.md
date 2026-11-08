@@ -1,30 +1,9 @@
-# ADR-0028: Windows guests run the agent as a service over a USB serial port
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 6 and the consequence that a machine keeps its agent are amended by
-  [ADR-0040](0040-guest-agent-updates-itself.md), point 4 and the consequence that commands run as LocalSystem in
-  session 0 by [ADR-0041](0041-programs-on-the-users-desktop.md), point 1 by [ADR-0042](0042-virtio-net.md): the
-  serial port is always on root hub port 3. Points 1 and 3 are amended by [ADR-0057](0057-device-ids.md): the port's
-  IDs are in its table and may change, and the agent finds the port by its product string, `OSMates Serial Port`.
-  Point 2 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored serial port has no
-  connection and tells the guest that DCD and DSR dropped.
-  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which makes WinRE's
-  partition again at the disk's end as KB5028997 does and extends C:. Point 3 is amended by
-  [ADR-0089](0089-the-windows-agent-carries-a-version-resource-and-ships-unsigned.md): the agent carries a version
-  resource that llvm-mingw's `windres` compiles.
-  Amended by [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md):
-  `install` puts the agent's folder on the machine's `Path`, and the service serves `\\.\pipe\osmates-agent-host` for
-  `osmates-agent host`.
-  Roadmap QA-10 measured `windows-service` 0.8.1 for the service control manager part of `service.rs` on 2026-11-02
-  and kept `service.rs`. The crate takes `windows-sys` 0.61, as the agent does, but adds three crates
-  (`windows-service`, `bitflags`, `widestring`; 24,064 lines of source) to replace about 130 of about 440 lines, and
-  lacks two things [ADR-0040](0040-guest-agent-updates-itself.md) point 8's restore uses: a reader for the service's
-  description, and a way to set back the command it read, which `change_config` quotes again.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.Windows` (opt-in), `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`,
-  `WindowsAnswerFileTests`, the agent's own tests; Windows 11 running commands, copying 50 MB each way and updating
-  its agent through itself. Roadmap QA-10: `cargo tree` on a scratch copy of the agent's manifest with
-  `windows-service` 0.8.1, which showed one `windows-sys`, 0.61.2, with the features it had, and no crate that
-  compiles C
+# ADR-0028: Windows guests run the agent as a service over a USB serial port
 
 ## Context
 
@@ -47,7 +26,7 @@ Rust's platform notes name llvm-mingw as its toolchain. `windows-sys` is Microso
    Management (line coding, control lines, serial state) and Union descriptors and an interrupt endpoint, and a data
    interface with a bulk pair, joined by an interface association. It keeps the line coding the guest sets, takes
    encapsulated commands and has no response to them, and has no break.
-2. **Connection.** The host end is a stream socket. The worker gets a connection only while the guest holds DTR up
+2. **Connection.** The host end is a stream socket. The worker gets a connection only while the guest keeps DTR high
    after having lowered it since the last one: the port then raises DCD and DSR, and carries bytes both ways, at most
    1 MiB waiting in either direction. The connection ends when the host closes its end, the guest lowers DTR, or the
    device resets; the port drops DCD and DSR, and discards what either end had not read. While there is no
@@ -59,7 +38,7 @@ Rust's platform notes name llvm-mingw as its toolchain. `windows-sys` is Microso
    ADR-0016 until DCD drops; then it lowers DTR once no response is being written, and waits again.
 4. **Methods.** The same five. `exec` runs as LocalSystem, with the service's environment and the request's
    variables, in `C:\` unless the request names a directory, in a job object that a timeout terminates; it refuses
-   another account, which would need its password. `file/write` leaves out the POSIX mode and refuses an owner.
+   another account, which would need its password. `file/write` leaves out the POSIX mode and refuses an owning account.
    `guest/info` reads the name, the version from the registry, and every adapter's addresses but loopback and IPv6
    link-local ones. `clock/set` enables the system time privilege and sets the time in UTC.
 5. **Paths.** The host takes POSIX absolute paths and Windows ones on a drive or a share; the agent refuses a path
@@ -77,3 +56,27 @@ Rust's platform notes name llvm-mingw as its toolchain. `windows-sys` is Microso
 - Building OSMates downloads llvm-mingw, about 130 MB, once.
 - A machine keeps the agent it was installed with until something runs `install` with a newer one.
 - Commands in Windows run as LocalSystem, in session 0, without the logged-in user's desktop.
+
+## Alternatives
+
+An evaluation measured `windows-service` 0.8.1 for the service control manager part of `service.rs` on 2026-11-02 and kept `service.rs`. The crate takes `windows-sys` 0.61, as the agent does, but adds three crates (`windows-service`, `bitflags`, `widestring`; 24,064 lines of source) to replace about 130 of about 440 lines, and lacks two things [ADR-0040](0040-guest-agent-updates-itself.md) point 8's restore uses: a reader for the service's description, and a way to set back the command it read, which `change_config` quotes again.
+
+## Amendments
+
+- Point 6 and the consequence that a machine keeps its agent are amended by [ADR-0040](0040-guest-agent-updates-itself.md): the host updates
+  the guest agent automatically when its build differs.
+- Point 4 and the consequence that commands run as LocalSystem in session 0 are amended by [ADR-0041](0041-programs-on-the-users-desktop.md):
+  commands may run on the signed-in user's desktop.
+- Point 1 is amended by [ADR-0042](0042-virtio-net.md): the serial port is always on root hub port 3.
+- Points 1 and 3 are amended by [ADR-0057](0057-device-ids.md): the port's IDs are in its table and may change, and the agent
+  finds the port by its product string, `OSMates Serial Port`.
+- Point 2 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored serial port has no connection and tells the guest that DCD
+  and DSR dropped.
+- [ADR-0088](0088-growing-machine-disks-and-guest-volumes.md) adds `disk/grow`, which makes WinRE's partition again at the disk's end as KB5028997 does
+  and extends C:.
+- Point 3 is amended by [ADR-0089](0089-windows-agent-versioning-and-signing.md): the agent carries a version resource that llvm-mingw's `windres`
+  compiles.
+- Amended by [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): `install` puts the agent's folder on the machine's `Path`, and the
+  service serves `\\.\pipe\osmates-agent-host` for `osmates-agent host`.
+
+Tests: `IntegrationTests.Windows`, `USBSerialPortTests`, `GuestFileTests`, `FileMachineStoreTests`, `WindowsAnswerFileTests`, `osmates-agent tests`.

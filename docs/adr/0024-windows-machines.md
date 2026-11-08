@@ -1,27 +1,9 @@
-# ADR-0024: Windows machines install from the user's ISO image with an answer file
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Points 2 and 3 are amended by [ADR-0042](0042-virtio-net.md): the network is a virtio-net
-  device with virtio-win's NetKVM, which the first logon installs. Point 3 is amended by
-  [ADR-0043](0043-shared-folders.md): the first logon installs `viofs`, WinFsp and the shares' service too, and turns
-  hibernation off. Points 1, 4 and 5 and the consequence on Downloads are amended by
-  [ADR-0047](0047-library-window-and-machine-creator.md): the ISO is handed to `osmatesd` as a descriptor, and a
-  creation is recorded and resumes. Point 3 is amended by [ADR-0050](0050-hypervisor-battery.md): the first logon
-  sets the critical battery action on battery to Do Nothing. Points 3 and 4 are amended by
-  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the first logon asks Windows for its Secure Boot servicing,
-  and the answer disc, in the first drive with the media's boot files, boots Setup without a key. Point 3 is amended by
-  [ADR-0060](0060-stops-wait-for-windows-servicing.md): the first logon sets `bootstatuspolicy DisplayBootFailures`
-  and no longer turns Windows RE off. Point 4 is amended by
-  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
-  has exited. Point 3 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the answer file sets the time
-  zone in specialize too. Point 4 is amended by [ADR-0072](0072-guest-side-faults.md): only the guest's own shutdown
-  ends Setup, and a stop someone asks for fails the creation.
-  Point 3 and the consequence "Only US English and Windows 11 Pro for now" are amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md):
-  the ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone chosen,
-  from the ISO and the Mac.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.Windows` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`,
-  `FileMachineStoreTests`, `WindowsAnswerFileTests`; spike S6
+# ADR-0024: Windows machines install from the user's ISO image with an answer file
 
 ## Context
 
@@ -30,8 +12,8 @@ DVD-ROM drives ([ADR-0018](0018-hypervisor-engine.md) to [ADR-0023](0023-optical
 ISO image to whoever accepts its license on its download page; OSMates may not hand it on, and has no address to
 fetch it from that lasts.
 
-Windows Setup installs without questions when a disc holds `autounattend.xml`, whose settings Microsoft's
-Unattended Windows Setup Reference documents. Spike S6 installed Windows 11 Pro that way without passing over any
+Windows Setup installs without questions when a disc contains `autounattend.xml`, whose settings Microsoft's
+Unattended Windows Setup Reference documents. Windows 11 Pro was installed that way without passing over any
 hardware requirement.
 
 Microsoft's media boots only if a key is pressed while its loader shows "Press any key to boot from CD or DVD",
@@ -81,3 +63,32 @@ would use; EDK2 boots the one that asks.
   in 1024x768. Windows then draws on the virtio GPU at 1920x1200 ([ADR-0030](0030-virtio-gpu.md)).
 - macOS asks the user before the daemon reads an image in Downloads, Documents or the Desktop.
 - Only US English and Windows 11 Pro for now; both are single values in `WindowsAnswerFile`.
+
+## Amendments
+
+- Points 2 and 3 are amended by [ADR-0042](0042-virtio-net.md): the network is a virtio-net device with
+  virtio-win's NetKVM, which the first logon installs.
+- Point 3 is amended by [ADR-0043](0043-shared-folders.md): the first logon installs `viofs`, WinFsp and the
+  shares' service too, and turns hibernation off.
+- Points 1, 4 and 5 and the consequence on Downloads are amended by
+  [ADR-0047](0047-library-window-and-machine-creator.md): the ISO is handed to `osmatesd` as a descriptor, and
+  a creation is recorded and resumes.
+- Point 3 is amended by [ADR-0050](0050-hypervisor-battery.md): the first logon sets the critical battery
+  action on battery to Do Nothing.
+- Points 3 and 4 are amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): the first logon asks
+  Windows for its Secure Boot servicing, and the answer disc, in the first drive with the media's boot files,
+  boots Setup without a key.
+- Point 3 is amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): the first logon sets
+  `bootstatuspolicy DisplayBootFailures` and no longer turns Windows RE off.
+- Point 4 is amended by [ADR-0063](0063-creation-workers-end-with-creation.md): the bundle joins the
+  library once the install worker has exited.
+- Point 3 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the answer file sets the time zone
+  in specialize too.
+- Point 4 is amended by [ADR-0072](0072-guest-side-faults.md): only the guest's own shutdown ends Setup, and a
+  stop someone asks for fails the creation.
+- Point 3 and the consequence "Only US English and Windows 11 Pro for now" are amended by
+  [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
+  the ISO is read before its copy, and Windows installs the edition, language, region, keyboards and time zone
+  chosen, from the ISO and the Mac.
+
+Tests: `IntegrationTests.Windows`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `FileMachineStoreTests`, `WindowsAnswerFileTests`.

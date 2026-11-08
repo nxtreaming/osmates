@@ -1,50 +1,9 @@
-# ADR-0065: A Windows machine's real-time clock keeps local time in the zone its agent reports
+---
+status: accepted
+date: 2026-10-19
+---
 
-- Status: accepted. Roadmap FX-26. Amends point 1 of [ADR-0014](0014-machine-bundles.md): a worker also writes the
-  machine's `clock`. Amends point 4 of [ADR-0016](0016-guest-agent.md): the worker sets the guest's clock at the
-  agent's first answer of every run and after each restart of the guest. Amends decision 2 of
-  [ADR-0018](0018-hypervisor-engine.md): the PL031 keeps its time in the machine's bundle. Amends point 3 of
-  [ADR-0024](0024-windows-machines.md): the answer file sets the time zone in specialize too. Amends points 2 and 3 of
-  [ADR-0029](0029-hypervisor-snapshots.md): a snapshot holds the clock, and a revert puts it back. Amends point 1 of
-  [ADR-0033](0033-clones-and-runs.md): a clone copies the clock. Amends point 3 of
-  [ADR-0034](0034-signing-in.md): Windows' `session/state` also gives its offset from UTC. Amends point 1 of
-  [ADR-0049](0049-shut-down-through-the-guest-agent.md): for Windows on the engine the worker reads `session/state`
-  before `power/off`, within the same 5 seconds. Adds the step `clock` after `smbios` to point 1 of
-  [ADR-0055](0055-windows-suite-on-a-base-install.md), 45 steps in all. Part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the PL031's offset from the Mac's clock with a snapshot's
-  memory, and a restore takes it back.
-  Decision 3 is amended by
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md): a
-  new machine's clock starts at the offset of the zone chosen.
-- Date: 2026-10-19
-- Evidence: `RealTimeClockOffsetTests`, `RealTimeClockTests`,
-  `WindowsAnswerFileTests.setsTheTimeZoneInSpecializeAndOOBE`,
-  `MachineConfigurationTests.runsWindowsOnItsOwnFirmwareWithATPM`,
-  `VirtualMachineSpecTests.decodesAFirmwareSpecWithAndWithoutTheClocksFile`, `FileMachineStoreTests`
-  (`keepsTheClockWithASnapshotAndRevertsIt`, `clonesCopyTheClock`,
-  `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `restagesAnInstallationsDiskAndFirmwareState`),
-  `GuestAgentClientTests.readsWindowsZone`, `VirtualMachineRunnerTests` (`setsTheClockAtTheAgentsFirstAnswer`,
-  `setsTheClockOnAHeartbeatAfterAFailure`, `keepsWindowsZoneInTheClock`,
-  `readsWindowsZoneAtTheFirstAnswerAndBeforeAStop`, `pressesThePowerButtonWhenTheZoneIsNotRead`,
-  `leavesTheClockWhenWindowsReportsNoZone`, `leavesTheClockForAnOffsetBeyondAnyZone`, `leavesALinuxClockAtUTC`,
-  `setsTheClockAgainAfterTheGuestRestarts`),
-  `WindowsSuitePlanTests`, the agent's `turns_windows_biases_into_seconds_east_of_utc`; `IntegrationTests.Windows`
-  steps `clock`, `install` and `snapshot-revert`, `IntegrationTests.HypervisorEngine` (`reportsTheMacsBattery`, whose
-  Ubuntu reads its clock). Before the change, Windows installed on a Mac at UTC+7 ran 7 hours ahead of UTC until
-  oobeSystem, where one Kernel-General 1 moved its clock back by 25,200,004 ms, and Kernel-Boot 238 read "EFI time
-  zone bias: 2047. Daylight flags: 0." On main's build, on a clone of the suite's base with W32Time stopped, Windows
-  11 26H2 never wrote its clock: after `Set-Date` an hour ahead and a restart, which keeps the PL031 in the worker,
-  Kernel-Boot 238's firmware time was the Mac's UTC; after `tzutil /s "SE Asia Standard Time"` and a restart it was
-  the Mac's UTC again and Windows came up 25,201.5 s behind, as it did after a stop and a start. Each change logged a
-  Kernel-General 1 with the clock's new "RTC time", and no load reached the PL031. With the PL031 of decision 2 and
-  no worker setting it, no load came either from a W32Time resync, 5 idle minutes or a clean shutdown, while Ubuntu's
-  `RTC_SET_TIME`, through the firmware's `SetTime`, moved the PL031 by 3,599 s and the bundle's `clock` within a
-  second. With this decision, on a clone of the base with W32Time disabled: a cold start's first `clock/set` moved
-  Windows' clock by 784 ms and left it 0.4 s from the Mac's UTC; `tzutil /s "SE Asia Standard Time"` reached the
-  bundle's `clock` as 25200 within 2.7 s while Windows ran; a restart in the same run booted from a firmware time 7
-  hours ahead of the Mac's UTC, and the set after the agent answered again moved the clock by 727 ms; a stop and a
-  start in that zone, 167 ms; Pacific time, which the stop read, gave -25200; with Windows' time set 30 s before
-  daylight saving time began in March 2027, the clock read -28800 and then -25200 once Windows crossed it.
+# ADR-0065: A Windows machine's real-time clock keeps local time in the zone its agent reports
 
 ## Context
 
@@ -112,26 +71,6 @@ part of the year it returns.
    runs, a restart and a start in that zone, and puts the zone and W32Time back, also when a check fails. It leaves
    the machine stopped.
 
-Not chosen:
-
-- `RealTimeIsUniversal`: undocumented, and it could not be in the registry of Windows PE or of Setup's first start
-  without changing Microsoft's image.
-- Leaving the clock to Windows' own writes: Windows on the engine makes none.
-- The clock at UTC, with Windows' time set at each first answer: Windows would run off by its zone from every boot
-  until its agent answers.
-- The firmware's time zone: only the operating system's `SetTime` stores one in EDK2's own variable, which Windows
-  never calls here, and Linux ignores the field.
-- The Mac's local time at each start, as QEMU's `-rtc base=localtime` gives: wrong for a guest in another zone than
-  the Mac.
-- The guest's zone set to the Mac's at every start through the agent: it would follow a travelling Mac, but override
-  a zone the person chose in Windows.
-- A windowsPE command that sets Windows PE's zone: no answer file setting does, and Microsoft documents no `tzutil`
-  in Windows PE.
-- A new machine's clock at Pacific time, with the zone left in oobeSystem only: Windows PE and specialize would read
-  it right, but the clock would jump twice, at oobeSystem's time zone step and at the first logon's `clock/set`, and
-  stay wrong when the agent does not answer then. Microsoft documents Setup's default zone only as a rule with two
-  examples (en-US, en-AU), and Windows PE's not at all, so other languages could not be staged.
-
 ## Consequences
 
 - From specialize's time zone step on, Windows' time is right at every start, before the agent answers. The clock
@@ -156,3 +95,47 @@ Not chosen:
   answer of a run, and a machine on the engine another after each restart of its guest.
 - Linux on the engine reads UTC, as before, and its own `SetTime` still reaches the clock.
 - A base made before this answer file is stale for the suite, which refuses it.
+
+## Alternatives
+- `RealTimeIsUniversal`: undocumented, and it could not be in the registry of Windows PE or of Setup's first start
+  without changing Microsoft's image.
+- Leaving the clock to Windows' own writes: Windows on the engine makes none.
+- The clock at UTC, with Windows' time set at each first answer: Windows would run off by its zone from every boot
+  until its agent answers.
+- The firmware's time zone: only the operating system's `SetTime` stores one in EDK2's own variable, which Windows
+  never calls here, and Linux ignores the field.
+- The Mac's local time at each start, as QEMU's `-rtc base=localtime` gives: wrong for a guest in another zone than
+  the Mac.
+- The guest's zone set to the Mac's at every start through the agent: it would follow a travelling Mac, but override
+  a zone the person chose in Windows.
+- A windowsPE command that sets Windows PE's zone: no answer file setting does, and Microsoft documents no `tzutil`
+  in Windows PE.
+- A new machine's clock at Pacific time, with the zone left in oobeSystem only: Windows PE and specialize would read
+  it right, but the clock would jump twice, at oobeSystem's time zone step and at the first logon's `clock/set`, and
+  stay wrong when the agent does not answer then. Microsoft documents Setup's default zone only as a rule with two
+  examples (en-US, en-AU), and Windows PE's not at all, so other languages could not be staged.
+
+## Amendments
+
+- Amends point 1 of [ADR-0014](0014-machine-bundles.md): a worker also writes the machine's `clock`.
+- Amends point 4 of [ADR-0016](0016-guest-agent.md): the worker sets the guest's clock at the agent's first
+  answer of every run and after each restart of the guest.
+- Amends decision 2 of [ADR-0018](0018-hypervisor-engine.md): the PL031 keeps its time in the machine's
+  bundle.
+- Amends point 3 of [ADR-0024](0024-windows-machines.md): the answer file sets the time zone in specialize
+  too.
+- Amends points 2 and 3 of [ADR-0029](0029-hypervisor-snapshots.md): a snapshot holds the clock, and a revert
+  puts it back.
+- Amends point 1 of [ADR-0033](0033-clones-and-runs.md): a clone copies the clock.
+- Amends point 3 of [ADR-0034](0034-signing-in.md): Windows' `session/state` also gives its offset from UTC.
+- Amends point 1 of [ADR-0049](0049-shut-down-through-the-guest-agent.md): for Windows on the engine the
+  worker reads `session/state` before `power/off`, within the same 5 seconds.
+- Adds the step `clock` after `smbios` to point 1 of [ADR-0055](0055-windows-suite-on-a-base-install.md), 45
+  steps in all.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves the PL031's offset from the Mac's clock with a
+  snapshot's memory, and a restore takes it back.
+- Decision 3 is amended by
+  [ADR-0115](0115-windows-installation-media-and-regional-settings.md):
+  a new machine's clock starts at the offset of the zone chosen.
+
+Tests: `RealTimeClockOffsetTests`, `RealTimeClockTests`, `WindowsAnswerFileTests.setsTheTimeZoneInSpecializeAndOOBE`, `MachineConfigurationTests.runsWindowsOnItsOwnFirmwareWithATPM`, `VirtualMachineSpecTests.decodesAFirmwareSpecWithAndWithoutTheClocksFile`, `FileMachineStoreTests`, `keepsTheClockWithASnapshotAndRevertsIt`, `clonesCopyTheClock`, `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `restagesAnInstallationsDiskAndFirmwareState`, `GuestAgentClientTests.readsWindowsZone`, `VirtualMachineRunnerTests`, `setsTheClockAtTheAgentsFirstAnswer`, `setsTheClockOnAHeartbeatAfterAFailure`, `keepsWindowsZoneInTheClock`, `readsWindowsZoneAtTheFirstAnswerAndBeforeAStop`, `pressesThePowerButtonWhenTheZoneIsNotRead`, `leavesTheClockWhenWindowsReportsNoZone`, `leavesTheClockForAnOffsetBeyondAnyZone`, `leavesALinuxClockAtUTC`, `setsTheClockAgainAfterTheGuestRestarts`, `WindowsSuitePlanTests`, `turns_windows_biases_into_seconds_east_of_utc`, `IntegrationTests.Windows`, `IntegrationTests.HypervisorEngine`, `reportsTheMacsBattery`.

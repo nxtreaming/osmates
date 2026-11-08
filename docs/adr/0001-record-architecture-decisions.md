@@ -1,7 +1,9 @@
-# ADR-0001: Record architecture decisions
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted
-- Date: 2026-10-06
+# ADR-0001: Record architecture decisions
 
 ## Context
 

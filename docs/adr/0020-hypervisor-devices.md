@@ -1,30 +1,9 @@
-# ADR-0020: The Hypervisor.framework engine gets QEMU's ramfb, PCIe, NVMe and xHCI with USB HID devices
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Point 1 is amended by [ADR-0039](0039-hypervisor-smbios.md), point 5 by
-  [ADR-0042](0042-virtio-net.md): the network is a virtio-net device on PCI, not on the xHCI controller. Point 4 and
-  the third consequence are amended by [ADR-0046](0046-hypervisor-disk-io.md): NVMe works off the vCPU threads. Points
-  2 and 6 are amended by [ADR-0048](0048-the-machine-window.md): the window draws only new frames, and the keyboard
-  declares usages up to `0x73` and takes the person's keys. Point 6 is amended by
-  [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): the keyboard declares usages up to `0xFF`, and the person's keys
-  reach it only from the window's router. Point 4's subsystem NQN, point 7 and the last consequence are amended by
-  [ADR-0057](0057-device-ids.md): the NQN has the UUID form, every function has OSMates' subsystem `1af4:1101`, and
-  the IDs ship as its table records them, unregistered where it says. Points 5 and 6 are amended by
-  [ADR-0059](0059-usb-remote-wakeup.md): the xHCI controller suspends and resumes its USB 2.0 ports, and the keyboard
-  and the tablet declare remote wakeup and wake their port. Point 6 is amended by
-  [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next report waits until the guest took the one before and
-  for its slot, a key interval after the slot before, within the request's keyboard budget. Part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores the state of every device of this ADR, for
-  snapshots with memory.
-  Point 5 is amended by [ADR-0099](0099-engine-machines-play-and-record-through-a-usb-audio-device.md): the root hub has
-  nine ports, sound on port 9 and discs on 4 to 8; the slot that addressed a port last owns it; isochronous transfers
-  with their bounds against the guest; MFINDEX counts the guest's counter and posts wrap events.
-  Points 5 and 6 are amended by
-  [ADR-0113](0113-engine-wheels-turn-by-parts-of-a-notch-and-capture-pointer-holds-a-relative-mouse.md): OSMates' own
-  devices take ports 1 to 10, with a relative USB mouse, `1209:0006`, on port 10; the tablet's wheel and pan take a
-  Resolution Multiplier, and the HID devices answer GET_REPORT and SET_REPORT by report type and ID.
-- Date: 2026-10-08
-- Evidence: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`; Debian 13's
-  cloud kernel on its NVMe disk
+# ADR-0020: The Hypervisor.framework engine gets QEMU's ramfb, PCIe, NVMe and xHCI with USB HID devices
 
 ## Context
 
@@ -82,3 +61,36 @@ EDK2's ArmVirtQemu firmware and Windows already have drivers for QEMU's virt dev
 - The guest drives every device through trapped MMIO on its vCPU threads, which is slower than paravirtual
   devices; virtio comes later for speed. [ADR-0030](0030-virtio-gpu.md) adds a virtio GPU beside the ramfb.
 - Before a release, OSMates must register its own PCI vendor ID and USB IDs and switch the devices to them.
+
+## Amendments
+
+- Point 1 is amended by [ADR-0039](0039-hypervisor-smbios.md): fw_cfg also carries SMBIOS tables.
+- Point 5 is amended by [ADR-0042](0042-virtio-net.md): the network is a virtio-net device on PCI, not on the
+  xHCI controller.
+- Point 4 and the third consequence are amended by [ADR-0046](0046-hypervisor-disk-io.md): NVMe works off the
+  vCPU threads.
+- Points 2 and 6 are amended by [ADR-0048](0048-the-machine-window.md): the window draws only new frames, and
+  the keyboard declares usages up to `0x73` and takes the person's keys.
+- Point 6 is amended by [ADR-0054](0054-keyboard-shortcuts-and-layouts.md): the keyboard declares usages up to
+  `0xFF`, and the person's keys reach it only from the window's router.
+- Point 4's subsystem NQN, point 7 and the last consequence are amended by [ADR-0057](0057-device-ids.md): the
+  NQN has the UUID form, every function has OSMates' subsystem `1af4:1101`, and the IDs ship as its table
+  records them, unregistered where it says.
+- Points 5 and 6 are amended by [ADR-0059](0059-usb-remote-wakeup.md): the xHCI controller suspends and
+  resumes its USB 2.0 ports, and the keyboard and the tablet declare remote wakeup and wake their port.
+- Point 6 is amended by [ADR-0066](0066-keys-at-a-measured-pace.md): the keyboard's next report waits until
+  the guest took the one before and for its slot, a key interval after the slot before, within the request's
+  keyboard budget.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves and restores the state of every device of this ADR,
+  for snapshots with memory.
+- Point 5 is amended by [ADR-0099](0099-engine-uses-usb-audio.md): the
+  root hub has nine ports, sound on port 9 and discs on 4 to 8; the slot that addressed a port last owns it;
+  isochronous transfers with their bounds against the guest; MFINDEX counts the guest's counter and posts wrap
+  events.
+- Points 5 and 6 are amended by
+  [ADR-0113](0113-precise-scrolling-and-relative-pointer-capture.md):
+  OSMates' own devices take ports 1 to 10, with a relative USB mouse, `1209:0006`, on port 10; the tablet's
+  wheel and pan take a Resolution Multiplier, and the HID devices answer GET_REPORT and SET_REPORT by report
+  type and ID.
+
+Tests: `IntegrationTests.HypervisorEngine`, `XHCITests`, `NVMeTests`, `FirmwareConfigurationTests`.

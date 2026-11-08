@@ -1,51 +1,10 @@
+---
+status: accepted
+date: 2026-10-08
+---
+
 # ADR-0032: Agent protocol 2: processes that outlive requests, bytes beside the JSON, checked transfers
 
-- Status: accepted. `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended by
-  [ADR-0040](0040-guest-agent-updates-itself.md), points 3 and 7 by [ADR-0041](0041-programs-on-the-users-desktop.md),
-  points 6 and 7 by [ADR-0045](0045-clipboard.md), and point 5 by [ADR-0043](0043-shared-folders.md): Windows'
-  `disk/flush` writes the volumes on a disk. `power/off` is added by
-  [ADR-0049](0049-shut-down-through-the-guest-agent.md). [ADR-0058](0058-windows-accessibility-tree.md) adds
-  `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User Account Control prompt.
-  [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails
-  with `ERROR_SWAPERROR`, three reads in all. [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds
-  `tunnel/open`, `tunnel/send`, `tunnel/read` and `tunnel/close`, `-32012` for a connect that failed and `-32013` for
-  no such tunnel.
-  Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes
-  the host's id and `again` and answers the PID, `process/input` takes an offset and answers `taken`, an ended program
-  is kept 70 minutes, and the host checks the id and `taken`. [ADR-0078](0078-network-start-and-readiness.md) adds
-  `network/check` and the guest's `time` in `guest/info`. [ADR-0081](0081-macos-accessibility-tree.md) adds to point
-  7 `-32011`, macOS has not allowed OSMates Agent to use accessibility features, with
-  `data {permission: "accessibility"}`. [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds
-  `share/mount`, `share/replay` and the program `osmates-agent workspace changes`.
-  [ADR-0079](0079-snapshots-and-machine-settings.md) point 13 adds `usb/controllers`, a Linux guest's USB controllers
-  with the driver bound to each, which the other agents answer with `-32007`, and amends point 5: after `sync`, Linux's
-  `disk/flush` freezes and thaws each writable file system on a device, which writes its journal out.
-  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) adds to point 2: the host cuts
-  `guest/info`'s host name, system and kernel at 256 bytes and an interface's name at 64, keeps 64 addresses that are IP
-  literals in its own spelling, as it does a name server of `network/check`, and escapes and cuts an error's message at
-  1,024 bytes; the agent is not changed.
-  [ADR-0115](0115-a-windows-iso-is-read-before-its-copy-and-installs-the-edition-region-keyboards-and-zone-chosen.md)
-  adds `keyboard/layout`, which the Windows agent answers with the layout typed keys go through.
-  [ADR-0134](0134-a-linux-machine-runs-x86-64-programs-through-rosetta-when-the-person-turns-it-on.md) adds
-  `rosetta/register`, with which the Linux agent mounts Rosetta's share and registers it with binfmt_misc, `again`
-  after a restore; the Windows and macOS agents answer it with `-32007`.
-  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md) adds `host/next`,
-  `host/answer` and `host/notice`; the host still sends every request, and one `host/next` is held on Linux and macOS
-  too.
-  Point 9 is amended by
-  [ADR-0129](0129-files-a-guest-hands-the-mac-arrive-quarantined-as-downloads-do.md): the host's bsdtar unpacks
-  without macOS metadata too, apart, and what it unpacks is quarantined before it moves in.
-  Point 9 is amended on 2026-11-02, after QA-10's design read libarchive's writer (roadmap FX-96): the host's bsdtar
-  packs with `--no-read-sparse` too, so a file with holes goes whole, its holes as zeros. By default bsdtar reads holes
-  and writes GNU's pax sparse 1.0 format, `GNU.sparse.*` records and the entry renamed `GNUSparseFile.0/<name>` with
-  its map at the start of the data, which the Windows agent's `archive extract` does not read. Measured with bsdtar
-  3.5.3 (libarchive 3.7.4) on macOS 27.0.1: a 1 MiB file of holes went as a 512-byte entry holding only the map.
-  [ADR-0145](0145-a-windows-sign-in-types-once-the-login-screens-password-box-has-the-keyboard.md)
-  adds `login/focus`, which Linux and macOS answer with `-32007`, and which answers `-32003` while another runs.
-- Date: 2026-10-08
-- Evidence: the agent's tests (`cd osmates-agent && cargo test`), `GuestAgentClientTests`, `XHCITests`,
-  `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`,
-  `IntegrationTests.Windows`, `IntegrationTests.MacOS`
 - Supersedes the protocol of ADR-0016; the channels of ADR-0016, ADR-0019 and ADR-0028 stay.
 
 ## Context
@@ -62,7 +21,7 @@ copy into the guest ran at 4 MB/s, and often stopped.
    and time on both ends.
 3. **Processes.** `process/start` returns an id. The program runs in its own process group (a job object in
    Windows), as root or a named account.
-   - Output: the agent holds up to 4 MiB of each stream. A program that writes faster than the host reads blocks.
+   - Output: the agent keeps up to 4 MiB of each stream. A program that writes faster than the host reads blocks.
      `process/output` reads at an absolute offset, at most 512 KiB, waiting up to 10 seconds; reading at an offset
      lets go of what came before it. An offset already let go answers `-32005` with the first one left.
    - Input: `process/input` takes what fits in a 1 MiB queue, waits up to `waitMs` for room and answers how much
@@ -74,7 +33,7 @@ copy into the guest ran at 4 MB/s, and often stopped.
 4. **Files.** `file/read` and `file/write` move chunks of at most 512 KiB at offsets, four at a time. `file/stat`
    tells a file from a folder. `file/digest` is the SHA-256 of a file. The agent for Windows is built with the
    CPU's SHA-2 instructions, which every Mac with Apple silicon gives its guests and Rust cannot detect there.
-5. **Disks.** `disk/flush` writes what the guest's file systems hold in memory to its disks: `sync` in Linux,
+5. **Disks.** `disk/flush` writes what the guest's file systems keep in memory to its disks: `sync` in Linux,
    `sync_volume_np` on every local writable volume in macOS, `FlushFileBuffers` on every fixed volume in Windows.
    The worker calls it before a snapshot without memory and before cloning a running machine. A snapshot taken
    without it is marked crash-consistent and says so.
@@ -105,3 +64,50 @@ copy into the guest ran at 4 MB/s, and often stopped.
 - A machine's agent and the host must be of one build's protocol. Linux and macOS guests get the app's agent from
   the seed and the shared folder; a Windows guest keeps the one Setup installed until it is updated by hand.
 - A snapshot of a running machine without memory has what the guest had written only when its agent answers.
+
+## Amendments
+
+- `hello` and the consequence that a guest keeps its agent until it is updated by hand are amended by
+  [ADR-0040](0040-guest-agent-updates-itself.md): `hello` supports agent updates, and the host updates a guest automatically.
+- Points 3 and 7 are amended by [ADR-0041](0041-programs-on-the-users-desktop.md): process requests accept `desktop` and `architecture`, and a
+  locked or signed-out desktop answers `-32008`.
+- Points 6 and 7 are amended by [ADR-0045](0045-clipboard.md): clipboard requests carry text, images and files, with bounded
+  transfers and checked replies.
+- Point 5 is amended by [ADR-0043](0043-shared-folders.md): Windows' `disk/flush` writes the volumes on a disk.
+- `power/off` is added by [ADR-0049](0049-shut-down-through-the-guest-agent.md).
+- [ADR-0058](0058-windows-accessibility-tree.md) adds `accessibility/tree` and `accessibility/act`, `-32010` for a stale ref and `-32008` for a User
+  Account Control prompt.
+- [ADR-0062](0062-share-reads-that-viofs-fails.md) adds to point 4: the Windows agent reads again a read that fails with `ERROR_SWAPERROR`, three
+  reads in all.
+- Points 3, 7 and 8 are amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): `process/start` takes the host's id and `again` and
+  answers the PID, `process/input` takes an offset and answers `taken`, an ended program is kept 70
+  minutes, and the host checks the id and `taken`.
+- [ADR-0078](0078-network-start-and-readiness.md) adds `network/check` and the guest's `time` in `guest/info`.
+- [ADR-0079](0079-snapshots-and-machine-settings.md) point 13 adds `usb/controllers`, a Linux guest's USB controllers with the driver bound to each,
+  which the other agents answer with `-32007`, and amends point 5: after `sync`, Linux's
+  `disk/flush` freezes and thaws each writable file system on a device, which writes its journal out.
+- [ADR-0081](0081-macos-accessibility-tree.md) adds to point 7 `-32011`, macOS has not allowed OSMates Agent to use accessibility
+  features, with `data {permission: "accessibility"}`.
+- [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) adds `share/mount`, `share/replay` and the program `osmates-agent workspace changes`.
+- [ADR-0084](0084-port-forwards-through-the-guest-agent.md) adds `tunnel/open`, `tunnel/send`, `tunnel/read` and `tunnel/close`, `-32012` for a connect
+  that failed and `-32013` for no such tunnel.
+- [ADR-0102](0102-guest-content-is-marked-and-bounded.md) adds to point 2: the host cuts `guest/info`'s host name, system and kernel at 256 bytes and
+  an interface's name at 64, keeps 64 addresses that are IP literals in its own spelling, as it does a name
+  server of `network/check`, and escapes and cuts an error's message at 1,024 bytes; the agent is not changed.
+- [ADR-0115](0115-windows-installation-media-and-regional-settings.md) adds `keyboard/layout`, which the Windows agent answers with the layout typed keys go through.
+- Point 9 is amended by [ADR-0129](0129-quarantining-files-transferred-from-guests.md): the host's bsdtar unpacks without macOS metadata too, apart, and what
+  it unpacks is quarantined before it moves in.
+- [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md) adds `host/next`, `host/answer` and `host/notice`; the host still sends every request, and one
+  `host/next` is held on Linux and macOS too.
+- [ADR-0134](0134-optional-rosetta-for-linux-programs.md) adds `rosetta/register`, with which the Linux agent mounts Rosetta's share and registers it with
+  binfmt_misc, `again` after a restore; the Windows and macOS agents answer it with `-32007`.
+- [ADR-0145](0145-windows-login-waits-for-password-focus.md) adds `login/focus`, which Linux and macOS answer with `-32007`, and which answers
+  `-32003` while another runs.
+- [ADR-0032](0032-agent-protocol-2.md): Point 9 is amended on 2026-11-02, after checking libarchive's writer: the host's bsdtar
+  packs with `--no-read-sparse` too, so a file with holes goes whole, its holes as zeros. By default bsdtar reads
+  holes and writes GNU's pax sparse 1.0 format, `GNU.sparse.*` records and the entry renamed `GNUSparseFile.0/<name>` with
+  its map at the start of the data, which the Windows agent's `archive extract` does not read. Measured with
+  bsdtar 3.5.3 (libarchive 3.7.4) on macOS 27.0.1: a 1 MiB file of holes went as a 512-byte entry holding
+  only the map.
+
+Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

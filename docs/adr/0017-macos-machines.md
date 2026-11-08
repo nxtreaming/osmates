@@ -1,30 +1,14 @@
-# ADR-0017: macOS machines are installed from Apple's restore images and provisioned on first boot
+---
+status: accepted
+date: 2026-10-07
+---
 
-- Status: accepted. Points 1 and 2 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): an IPSW is
-  handed to `osmatesd` as a descriptor and installed from its copy in the staging bundle. Point 4 is amended by
-  [ADR-0048](0048-the-machine-window.md): a new machine's Mac display is 2880 x 1800 at scale 2, 160 pixels per inch,
-  and its window can make it for the screen it is on. Point 2 is amended by
-  [ADR-0063](0063-a-creations-worker-ends-with-its-creation.md): the bundle joins the library once the install worker
-  has exited. Point 1 is amended by [ADR-0068](0068-the-newest-restore-image-is-looked-up-in-a-process-of-its-own.md):
-  `osmatesd` looks the newest restore image up in a process of its own. Point 5 is amended by
-  [ADR-0080](0080-a-new-macos-machine-installs-its-guest-agent-in-its-creation.md): for macOS 27 or later the
-  creation's set-up boot makes the account, a password is required, and Remote Login is on only when asked.
-  Its consequence on two macOS machines is amended by
-  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): a third is refused with the names
-  of the two that run, or waits in osmatesd's line. Point 3 is amended by
-  [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
-  `config.json` records the restore image's version and the Mac's macOS at the installation.
-  Point 5 holds per
-  [ADR-0125](0125-a-new-macos-machine-takes-its-language-region-time-zone-and-keyboard-in-its-set-up.md):
-  the account is named after the Mac's user, and the set-up also sets the language, region, time zone and keyboard.
-- Date: 2026-10-07
-- Evidence: `IntegrationTests.MacOS` (opt-in), `MachineLibraryTests`, `VirtualMachineSupervisorTests`; spike S1 and
-  S4 for display, input and snapshots of macOS guests
+# ADR-0017: macOS machines are installed from Apple's restore images and provisioned on first boot
 
 ## Context
 
-Phase 2 adds macOS guests. Virtualization documents one way to make them, which Apple's sample "Installing macOS on
-a virtual machine" follows:
+OSMates needs to support macOS guests. Virtualization documents one way to make them, which Apple's sample
+"Installing macOS on a virtual machine" follows:
 
 1. `VZMacOSRestoreImage.latestSupported` names the newest restore image for the host, on Apple's network.
    `VZMacOSRestoreImage.image(from:)` loads a local one. Both need the `com.apple.security.virtualization`
@@ -70,3 +54,29 @@ Apple's license does not allow redistributing restore images, and Apple publishe
   on this Mac; the CLI prints the progress.
 - Virtualization runs at most two macOS machines at once.
 - The guest agent needs one installation in the guest (ADR-0019).
+
+## Amendments
+
+- Points 1 and 2 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): an IPSW is handed to
+  `osmatesd` as a descriptor and installed from its copy in the staging bundle.
+- Point 4 is amended by [ADR-0048](0048-the-machine-window.md): a new machine's Mac display is 2880 x 1800 at
+  scale 2, 160 pixels per inch, and its window can make it for the screen it is on.
+- Point 2 is amended by [ADR-0063](0063-creation-workers-end-with-creation.md): the bundle joins the
+  library once the install worker has exited.
+- Point 1 is amended by [ADR-0068](0068-restore-image-lookup-process.md):
+  `osmatesd` looks the newest restore image up in a process of its own.
+- Point 5 is amended by [ADR-0080](0080-macos-creation-installs-guest-agent.md): for
+  macOS 27 or later the creation's set-up boot makes the account, a password is required, and Remote Login is
+  on only when asked.
+- Its consequence on two macOS machines is amended by
+  [ADR-0104](0104-shared-errors-and-recovery-actions.md): a third is refused with the
+  names of the two that run, or waits in osmatesd's line.
+- Point 3 is amended by
+  [ADR-0132](0132-macos-hardware-compatibility-and-icloud-identity.md):
+  `config.json` records the restore image's version and the Mac's macOS at the installation.
+- Point 5 follows
+  [ADR-0125](0125-macos-creation-applies-regional-settings.md): the
+  account is named after the Mac's user, and the set-up also sets the language, region, time zone and
+  keyboard.
+
+Tests: `IntegrationTests.MacOS`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`.

@@ -439,6 +439,11 @@ format:
 ## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089). The interface
 ## check holds CONTRIBUTING.md's interface conventions and the String Catalogs' keys.
 lint:
+	@missing=0; for file in docs/adr/[0-9]*.md; do \
+		if ! grep -Fq "$${file##*/}" docs/adr/README.md; then \
+			printf 'ADR missing from docs/adr/README.md: %s\n' "$$file" >&2; missing=1; \
+		fi; \
+	 done; exit $$missing
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
 	scripts/check-interface.sh
 	scripts/fetch-llvm-mingw.sh .build/llvm-mingw

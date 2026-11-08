@@ -1,67 +1,9 @@
-# ADR-0049: `vm stop` shuts a guest down through its agent, and presses the power button when it cannot
+---
+status: accepted
+date: 2026-10-12
+---
 
-- Status: accepted. Amends [ADR-0027](0027-power-button.md) point 2 and its first consequence, and adds `power/off`
-  to the protocol of [ADR-0032](0032-agent-protocol-2.md). Keeps point 10 of
-  [ADR-0046](0046-hypervisor-disk-io.md) for a paused machine. Fixes roadmap FX-18. Point 5 is amended by
-  [ADR-0048](0048-the-machine-window.md): the shutdown lifts the person's pause first, also one still being applied,
-  and asks the guest as for a running machine; only the host's hold, or a person's pause that cannot be lifted, turns
-  the machine off at once. ADR-0048 reads point 4's "once it runs" as once the guest can be asked. ADR-0048's window
-  Shut Down sends no `power/off`. Point 4 is amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a
-  stop during a snapshot waits for it, up to 2 minutes, and the grace starts after it. Points 4 and 5 and the
-  consequences on the grace are amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows machine on
-  the engine whose agent has taken the shutdown, or that shows its update work, is not turned off at the grace or while
-  the host holds it, but waits while it makes progress, up to 2 hours; input turns its display on before a press; the
-  grace does not count a sleep of the Mac; a stop can be forced. Point 1 is amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): for Windows on the engine the worker reads `session/state` before
-  `power/off`, within the same 5 seconds. Point 5 is amended by
-  [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): a Virtualization.framework machine paused before
-  its volume filled is resumed for the shutdown on the room it kept, and cut only when that runs out. Point 2 is
-  amended by ADR-0073: the macOS agent takes `power/off` and runs `shutdown -h now`, since macOS did not shut down at
-  `requestStop` within the grace, and since 2026-10-27 answers before it runs it (ADR-0073 point 3). The first
-  consequence is amended by part 3 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): the worker's Quit suspends a
-  machine that can, and shuts down only one that cannot. It is amended again by
-  [ADR-0091](0091-quitting-a-machine-asks-first.md): a person's Quit asks first or follows the Quit setting, and
-  macOS's quit suspends a machine that can, or shuts it down under Shut Down.
-  The first consequence is amended by part 4 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert
-  turns a running machine off without its guest's shutdown.
-  Point 5 does not cover the Mac's sleep, which a stop waits through and leaves out of its grace
-  ([ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md)).
-- Date: 2026-10-12
-- Evidence: `VirtualMachineRunnerTests` (`asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`,
-  `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`,
-  `pressesThePowerButtonWhenTheAgentDeclines`, `reportsWhatTheAgentSaidPrintableAndShort`,
-  `turnsOffAGuestThatSaidYesAndRunsOn`, `shutDownStopsAGuestThatIgnoresTheRequest`,
-  `reportsTheForcedStopBeforeTheRunEnds`, `waitsForTheReportOfAGuestThatHasJustStopped`,
-  `reportsNothingAfterTheGuestHasStopped`, `pressesThePowerButtonWhileTheAgentIsUpdated`,
-  `pressesThePowerButtonWhenTheAgentIsRefused`, `shutsDownAMachineThatRunsAfterTheStopCame`,
-  `turnsOffAMachineThatDoesNotRunInTime`, `shutsDownOnce`, `pressesThePowerButtonOnce`,
-  `reportsNothingButTheShutdownOnceItStarts`, `stopsWatchingTheGuestOnceItShutsDown`, `stopsAPausedMachineAtOnce`,
-  `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked`),
-  `GuestAgentClientTests.powersTheGuestOff`, the agent's tests (`power_off_takes_no_parameters`,
-  `power_off_is_left_to_the_power_button_in_linux`, `every_method_refuses_unknown_fields`); `IntegrationTests.Windows`
-  (opt-in: a Windows whose power plan has turned its
-  display off shuts down through its agent on the desktop, with programs that refuse to close in the user's session and
-  in session 0, and at the login screen, with no Kernel-Power 41 at the next boot; with its agent's service stopped and
-  its display on, it shuts down at the press), `IntegrationTests.CloudImages` (Linux's agent declines and the press
-  shuts it down), `IntegrationTests.HypervisorEngine` (the firmware is turned off after 30 seconds and its stopped state
-  says so). On 2026-10-13, at host load 15, the FX-18 steps of `IntegrationTests.Windows` passed on a fresh install: the
-  desktop with both forms stopped in 13 seconds, the login screen in 3, the press in 3 and the stop for a snapshot
-  revert in 6; the suite failed later on the display size after the revert, which is UI-03's. In that run a throwaway
-  clone of `osmates run`, just restarted for its new devices, took `power/off` and was cut at 30 seconds, and a machine
-  hung in the firmware after a bugcheck was pressed and cut at 30 seconds, each saying so. FX-18 on windev (Windows 11
-  24H2) with ETW traces of Kernel-Acpi, Kernel-Power, UserModePowerService and Winlogon. With this decision on windev,
-  idle until the power plan turned the display off after 5 minutes (Kernel-Power 566, MonitorReason 12): on a quiet
-  host, `vm stop` stopped the signed-in machine through its agent in 3.1 to 3.4 seconds seven times, as
-  `shutdown.exe /s /f /t 0` did in 2.9 to 3.8, in 3.6 and 4.3 seconds with a form that cancels its closing on the
-  desktop and another in session 0, and in 2.3 seconds at the login screen after a cold boot. With 16 busy loops and a
-  writer that syncs every 64 MiB beside other builds on the host, load average 7 to 26, the agent's stops took 6.3 and
-  15.8 seconds and `shutdown.exe`'s 21.2 and 25.2; Diagnostics-Performance 200 puts the extra time in Windows' user
-  session and kernel phases. No next boot had a Kernel-Power 41 or EventLog 6008, and each of these `vm stop`s logged a
-  User32 1074 power off from `osmates-agent.exe`. At the login screen, with the worker hidden until App Nap held it at
-  priority 4 and 12 spinners on the host, the stops took 4.5 to 6.2 seconds: the stop's request raised the worker to
-  priority 31 for the shutdown. On a clone of windev with a user signed in and a restart that `shutdown.exe /r /t 600`
-  had scheduled, the machine powered off in 7.1 seconds (Kernel-Power 109, ShutdownActionType 6), logged no 1074 for it
-  and did not restart.
+# ADR-0049: `vm stop` shuts a guest down through its agent, and presses the power button when it cannot
 
 ## Context
 
@@ -104,7 +46,7 @@ shutdown, with flags to force the sessions and to override a scheduled grace. Fo
 - `ERROR_NOT_READY` can come with fast user switching on and nobody signed in; the page says no more of it. On
   Windows XP and Server 2003, `InitiateSystemShutdownEx` answered it to a request that came as a user logged on, and
   said to wait a short while and call again. At windev's login screen after a cold boot, nobody signed in, the
-  agent's call shut Windows down (Evidence).
+  agent's call shut Windows down.
 
 The worker reported `stopped` after it stopped the machine, while the run loop reported the engine's own stop, so
 a worker could exit before its last report reached osmatesd, and a late report of a lost network could show a
@@ -148,7 +90,7 @@ stopping machine as running.
 
 ## Consequences
 
-- `vm stop`, `vm_stop`, the worker's Quit, the stop of a clone whose owner exited and `snapshot revert` of a running
+- `vm stop`, `vm_stop`, the worker's Quit, the stop of a clone whose controlling process exited and `snapshot revert` of a running
   machine shut a Windows machine with its agent down whatever its display shows: on the desktop, locked or at the
   login screen.
 - A Windows without an answering agent (during Setup, while its agent is being updated after an app update, or with
@@ -169,3 +111,35 @@ stopping machine as running.
   to answer and ignores the press, boots again and is turned off after 30 seconds, which its `stopped` state says.
 - `vm stop` and `vm_stop` still return at once; `vm info`, `vm_info`, `vm list --json` and the events show how the
   stop went.
+
+## Amendments
+
+- Amends [ADR-0027](0027-power-button.md) point 2 and its first consequence, and adds `power/off` to the protocol of
+  [ADR-0032](0032-agent-protocol-2.md). Keeps point 10 of [ADR-0046](0046-hypervisor-disk-io.md) for a paused machine.
+- Point 5 is amended by [ADR-0048](0048-the-machine-window.md): the shutdown lifts the person's pause first, also one still being
+  applied, and asks the guest as for a running machine; only the host's pause, or a person's pause that
+  cannot be lifted, turns the machine off at once. ADR-0048 reads point 4's "once it runs" as once the guest
+  can be asked. ADR-0048's window Shut Down sends no `power/off`.
+- Point 4 is amended by [ADR-0053](0053-disk-image-cloning-and-compaction.md): a stop during a snapshot waits for it, up to 2 minutes, and the grace
+  starts after it.
+- Points 4 and 5 and the consequences on the grace are amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): a Windows machine on the
+  engine whose agent has taken the shutdown, or that shows its update work, is not turned off at the grace
+  or while the host pauses it, but waits while it makes progress, up to 2 hours; input turns its display on
+  before a press; the grace does not count a sleep of the Mac; a stop can be forced.
+- The first consequence is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): the worker's Quit suspends a machine that can, and shuts
+  down only one that cannot.
+- The first consequence is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md) (point 20): a revert turns a running machine off without
+  its guest's shutdown.
+- Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): for Windows on the engine the worker reads `session/state` before
+  `power/off`, within the same 5 seconds.
+- Point 5 is amended by [ADR-0073](0073-guest-disk-space-and-kernel-faults.md): a Virtualization.framework machine paused before its volume filled is
+  resumed for the shutdown on the room it kept, and cut only when that runs out.
+- Point 2 is amended by [ADR-0073](0073-guest-disk-space-and-kernel-faults.md): the macOS agent takes `power/off` and runs `shutdown -h now`, since macOS
+  did not shut down at `requestStop` within the grace, and since 2026-10-27 answers before it runs it
+  (ADR-0073 point 3).
+- The first consequence is amended again by [ADR-0091](0091-quitting-a-machine-asks-first.md): a person's Quit asks first or follows the Quit
+  setting, and macOS's quit suspends a machine that can, or shuts it down under Shut Down.
+- Point 5 does not cover the Mac's sleep, which a stop waits through and leaves out of its grace
+  ([ADR-0109](0109-machine-sleep-and-wake-behavior.md)).
+
+Tests: `VirtualMachineRunnerTests`, `asksTheAgentToPowerTheGuestOff`, `shutDownAsksTheGuestFirst`, `pressesThePowerButtonWhenTheAgentRefuses`, `pressesThePowerButtonWhenTheAgentDoesNotAnswer`, `pressesThePowerButtonWhenTheAgentDeclines`, `reportsWhatTheAgentSaidPrintableAndShort`, `turnsOffAGuestThatSaidYesAndRunsOn`, `shutDownStopsAGuestThatIgnoresTheRequest`, `reportsTheForcedStopBeforeTheRunEnds`, `waitsForTheReportOfAGuestThatHasJustStopped`, `reportsNothingAfterTheGuestHasStopped`, `pressesThePowerButtonWhileTheAgentIsUpdated`, `pressesThePowerButtonWhenTheAgentIsRefused`, `shutsDownAMachineThatRunsAfterTheStopCame`, `turnsOffAMachineThatDoesNotRunInTime`, `shutsDownOnce`, `pressesThePowerButtonOnce`, `reportsNothingButTheShutdownOnceItStarts`, `stopsWatchingTheGuestOnceItShutsDown`, `stopsAPausedMachineAtOnce`, `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `stopsAtOnceWhenTheMachinePausesWhileTheAgentIsAsked`, `GuestAgentClientTests.powersTheGuestOff`, `power_off_takes_no_parameters`, `power_off_is_left_to_the_power_button_in_linux`, `every_method_refuses_unknown_fields`, `IntegrationTests.Windows`, `IntegrationTests.CloudImages`, `IntegrationTests.HypervisorEngine`, `osmates-agent tests`.

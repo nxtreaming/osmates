@@ -1,66 +1,9 @@
-# ADR-0046: The engine's NVMe disks work off the vCPU threads, flush to permanent storage, and pause the machine while the host's volume is full
+---
+status: accepted
+date: 2026-10-11
+---
 
-- Status: accepted. Amends [ADR-0020](0020-hypervisor-devices.md) point 4 and its third consequence, and
-  [ADR-0029](0029-hypervisor-snapshots.md) points 1 and 2. Follows the rules of [ADR-0042](0042-virtio-net.md) for
-  guest memory. Point 10 settles what a paused machine does with the shares and drops of
-  [ADR-0043](0043-shared-folders.md), the display of [ADR-0044](0044-display-follows-the-window.md), the clipboard of
-  [ADR-0045](0045-clipboard.md) and the library and creations of
-  [ADR-0047](0047-library-window-and-machine-creator.md). Fixes roadmap FX-09. Point 10 is amended by
-  [ADR-0048](0048-the-machine-window.md): the person's pause is a second reason, a machine the person paused takes
-  snapshots, and Shut Down and `vm stop` resume it first. Points 4, 7 and 8 are amended by
-  [ADR-0052](0052-nvme-resets-without-waiting-for-the-host.md): data moves through a buffer of the I/O thread with
-  `pread` and `pwrite`, a write completes when `pwrite` returns, and CSTS.RDY and resets no longer wait for transfers
-  in flight. The consequence on the TPM's state is amended by
-  [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails holds the machine too. Points 9 and
-  10 are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): the snapshot's hold stops the guest's
-  counter too, and gives each copy its own data before it ends. Points 4 and 11 and the consequence on the vCPU
-  threads' QoS are amended by [ADR-0070](0070-engine-threads-run-at-user-initiated-qos.md): the vCPU and I/O threads
-  run at user-initiated QoS, and `IntegrationTests.Windows` reads at random once more with every processor of the Mac
-  busy. Roadmap FX-02 adds to point 10, in place, that a wait for a display's size ends at a pause only while the guest
-  is still held. Part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves each NVMe controller's registers,
-  queues and outstanding event requests once it has quiesced.
-  Point 10 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a request about a program waits
-  for a held guest through its follower, which asks again. The closing paragraph's Dataset Management is amended by
-  [ADR-0075](0075-disks-give-freed-blocks-back.md): it and Write Zeroes punch holes in the disk image.
-  [ADR-0079](0079-snapshots-and-machine-settings.md): a machine paused for disk space is reverted without the snapshot
-  before, and the result says so.
-  Point 10 is amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): a Virtualization.framework
-  machine pauses for room before its volume fills, with `volumeLow`, and shuts down on the room it kept; the engine's
-  serial console appends to a log that a thread of its own writes.
-- Date: 2026-10-11
-- Evidence: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests` and `PCISlotsTests`, also under Thread Sanitizer,
-  `VirtualMachineRunnerTests` (`reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`,
-  `refusesSnapshotsAndInputWhilePaused`, `setsTheGuestClockAfterAPause`, `reportsThePauseAgainAfterARejoin`,
-  `reportsAPauseWhileTheClockIsBeingSet`, `setsTheClockOnAHeartbeatAfterAFailure`,
-  `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `refusesThePersonsPasteWhilePaused`,
-  `stopsWatchingTheGuestsClipboardWhilePaused`, `refusesTheGuestsClipboardRequestsWhilePaused`,
-  `appliesSettingChangesWhilePaused`, `refusesDropsAndDragsWhilePaused`, `dropsTheWindowsInputWhilePaused`,
-  `refusesInputThatWaitedForItsTurnThroughAPause`, `finishesADropTheGuestTookBeforeThePause`),
-  `VirtualMachineRunnerDisplayTests` (`refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`,
-  `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`,
-  `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`,
-  `showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay`, `leavesTheDeviceAloneForAChangeQueuedThroughAPause`,
-  `resizesOnceResumedBeforeOsmatesdHears`),
-  `ClipboardSyncTests` (`copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`),
-  `VirtualMachineSupervisorTests` (`stopsAPausedMachine`, `showsWhyAMachineIsPaused`,
-  `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`,
-  `refusesClipboardRequestsWhilePaused`, `refusesAResizeWhilePaused`, `appliesSettingChangesWhilePaused`,
-  `thumbnailsPausedMachines`, `showsAPausedInstallationInItsCreation`,
-  `finishesAnInstallationPausedPastItsTimeLimit`), `JobQueueCreationTests.jobProgressShowsThePauseOfAnInstallation`,
-  `LibraryModelTests` (`thumbnailsPausedMachines`, `showsAPausedInstallation`, `thumbnailsAPausedInstallationOnce`),
-  `GuestAgentClientTests` (`waitsThroughAHoldOfTheGuest`, `runsTheDeadlineOnTheGuestsClock`,
-  `looksAtTheDeadlineRarelyDuringAHold`), `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`,
-  `IntegrationTests.HypervisorEngine` with `pausesWhileTheHostDiskIsFull`, and `joinsItsNetworkThroughVirtioNet` eight
-  times against main's five for the PCI paths virtio-net shares (roadmap FX-17), `IntegrationTests.Windows` with its
-  fio runs (`measuresTheDisk`); on the development machine, Windows 11 24H2 with the engine before and after: fio,
-  DiskSpd 2.3 for Arm64, `sample` of the worker and counts of its exits, doorbells and interrupts, fio with crc32c
-  verification for 10 minutes while a snapshot was taken, the revert and `chkdsk /scan`, two restarts and a shutdown,
-  no stornvme or disk events in the System log, and a copy of it whose data disk filled its volume, paused for a
-  minute while a streamed `vm exec`, a `vm exec --json` and a job ran, all of which finished after it; macOS 27 on the
-  Virtualization engine started, snapshotted, reverted and stopped without being `paused`; `F_FULLFSYNC` on APFS,
-  ExFAT and FAT image volumes; `hv_vcpu_get_exec_time` and `hv_vcpu_get_wait_for_interrupt_time` of each vCPU during
-  fio; the controller's log of the admin commands of Windows, over a boot and a restart, and of Ubuntu, while it
-  offered Doorbell Buffer Config
+# ADR-0046: The engine's NVMe disks work off the vCPU threads, flush to permanent storage, and pause the machine while the host's volume is full
 
 ## Context
 
@@ -121,11 +64,11 @@ Disks are sparse files and APFS clones ([ADR-0014](0014-machine-bundles.md),
 [ADR-0033](0033-clones-and-runs.md)), and a snapshot clones the running disk. When the volume is full, a write into
 a hole fails with ENOSPC or EDQUOT. An overwrite of blocks a clone shares succeeds, and the error comes from the
 next `fsync` or `F_FULLFSYNC`. Once there is room, the same call succeeds and the data is kept. The controller
-answered a failed write with a data transfer error, and Windows retried until it hung (FX-09). The serial console
+answered a failed write with a data transfer error, and Windows retried until it hung. The serial console
 wrote its log with a call that raises on failure, on a vCPU thread, on the same volume.
 
 The engine never moved the guest's virtual counter, so a guest whose vCPUs are held for minutes would see every
-outstanding request as old as the hold. Linux times an NVMe request out after 30 seconds.
+outstanding request as old as the pause. Linux times an NVMe request out after 30 seconds.
 
 [ADR-0042](0042-virtio-net.md) moves virtio queue work off the vCPU threads. A doorbell only schedules work, what
 the device reads is copied first, and guest memory is written only under the device's lock and in the reset
@@ -179,7 +122,7 @@ generation the work started in.
    Flush, for namespace 1 or FFFFFFFFh, and a Read with FUA complete only after an `F_FULLFSYNC` that started after
    they were fetched. A Write with FUA, and any write while Set Features 06h has the cache off, complete only after
    one that started after the write. One call serves every command waiting when it starts. A call that fails with
-   ENOSPC or EDQUOT holds its commands (point 10); another error fails them with Write Fault, or Internal Error for a
+   ENOSPC or EDQUOT keeps its commands pending (point 10); another error fails them with Write Fault, or Internal Error for a
    read. A file system that answers
    `F_FULLFSYNC` with ENOTSUP or ENOTTY gets `fsync`, and the worker says so in its log once.
 8. **Reset, shutdown, stop.** Clearing CC.EN, a PCI reset or a machine reset moves the generation on. It drops the
@@ -188,23 +131,23 @@ generation the work started in.
    `F_FULLFSYNC`, then reports 10b; it stays at 01b while that call waits for space. Delete I/O Submission Queue
    completes once its commands have, and entries of it still waiting for room in a full completion queue are
    dropped with it. A stopping machine drains every controller before its memory is unmapped.
-9. **Snapshots and clones.** Holding the vCPUs out of the guest becomes a set of holds, one for a snapshot and one
+9. **Snapshots and clones.** Holding the vCPUs out of the guest becomes a set of pauses, one for a snapshot and one
    for space. Once the vCPUs are held, each writable disk's controller stops taking commands, waits for those it
    took and calls `F_FULLFSYNC` on its own descriptor. The files are cloned, the controllers take commands again,
-   then the hold goes. If a write or that call finds the disk full, the snapshot fails with the reason and the hold
+   then the pause goes. If a write or that call finds the disk full, the snapshot fails with the reason and the pause
    for space takes over. While the machine waits for space, snapshots and clones of it are refused.
 10. **Host volume full.** A write or a sync that fails with ENOSPC or EDQUOT is held, a write with the part a short
-    write left. The machine adds the hold for space and reports state `paused`: "the volume holding <path> is full;
-    the machine continues once there is room". Every 2 seconds the controller tries what it holds again, in order,
-    until something still finds no room. Once all of it has gone through, the hold goes and the state is `running`
+    write left. The machine adds the pause for space and reports state `paused`: "the volume holding <path> is full;
+    the machine continues once there is room". Every 2 seconds the controller tries what it keeps again, in order,
+    until something still finds no room. Once all of it has gone through, the pause goes and the state is `running`
     again.
     - The vCPUs are held, so only commands already taken go on.
-    - The guest's virtual counter stands still for this hold from the moment the last vCPU has left the guest, so it
+    - The guest's virtual counter stands still for this pause from the moment the last vCPU has left the guest, so it
       never goes back. Before a vCPU enters the guest again, it adds that time to its timer offset on its own thread.
     - The guest agent then sets the guest's clock. The worker does it off its event loop, so a pause while the agent
       answers is reported at once, and tries again on the next heartbeat when the agent does not answer.
     - With more than one disk waiting for room, the reason names the one that filled first until it has room. The
-      machine reports under the lock that holds the vCPUs, so the worker hears each change in the order it happened.
+      machine reports under the lock that pauses the vCPUs, so the worker hears each change in the order it happened.
     - Stopping happens at once and is a power cut for the guest, also when the pause comes while a shutdown waits for
       the guest; the state stays `stopping`. New guest commands, input, display waits, sign-in, snapshots and clones
       are refused with the reason, screenshots still work. `vm list`, `vm info`, their MCP tools and the app show the
@@ -219,7 +162,7 @@ generation the work started in.
       does. The worker tells its clipboard and its display of a pause or a resume before osmatesd, so that a request
       meanwhile finds them in step. What later items added is either refused with the reason, as input is, or taken
       and waits for the guest, as a running process's requests do:
-      - The guest's clipboard through osmatesd (state, read, stage and set, `vm_read_clipboard` and
+      - The guest's clipboard through osmatesd (state, read, buffer transfer and set, `vm_read_clipboard` and
         `vm_write_clipboard`) is refused ([ADR-0045](0045-clipboard.md)).
       - Edit > Paste is refused as input is: the clipboard's channel says the machine is paused, which turns the
         menu item off, and a paste that comes anyway is dropped ([ADR-0045](0045-clipboard.md)).
@@ -232,7 +175,7 @@ generation the work started in.
       - A display change under way waits: a device step, a `display/set` or a wait for the size to show that the
         pause cut, or one that would start, waits as for the agent, and runs again once the guest does
         ([ADR-0044](0044-display-follows-the-window.md)). A wait for the size ends at a pause only while the guest is
-        still held, so one whose pause ended before it looked again goes on (roadmap FX-02).
+        still held, so one whose pause ended before it looked again goes on.
       - The window's size requests wait, and the last is asked for once the guest runs; a size the GPU showed
         meanwhile is looked at then too ([ADR-0044](0044-display-follows-the-window.md)).
       - The window's input is dropped without an error. A key or button let go still goes, so that nothing stays
@@ -256,8 +199,7 @@ generation the work started in.
     that the state of the host's page cache, which the disk image goes through, does not decide the result. Then it
     makes three runs of 10 seconds per job, and asserts the best:
     - 1 MiB sequential reads at a depth of 8 reach at least 1.5 GB/s;
-    - 4 KiB random reads from four jobs at a depth of 8 each, 32 in all, reach at least 60,000 IOPS, WE-04's
-      criterion (Consequences).
+    - 4 KiB random reads from four jobs at a depth of 8 each, 32 in all, reach at least 60,000 IOPS, the criterion (Consequences).
 
     Both thresholds are asserted on every Mac. They need a quiet host with memory to spare.
 
@@ -268,8 +210,7 @@ generation the work started in.
     guest's uptime grows at least 30 seconds less than the host's time.
 
 Identify Controller reports what 1.4 requires of it: an I/O controller, one firmware slot, read only, as log page
-03h shows it, and VWC 07h. The LBA size stays 512 bytes and MDTS 128 KiB. Dataset Management stays as it is until
-WE-06.
+03h shows it, and VWC 07h. The LBA size stays 512 bytes and MDTS 128 KiB. Dataset Management stays as it is until discard support is added.
 
 ## Consequences
 
@@ -277,10 +218,10 @@ WE-06.
   In Windows on the development machine fio reads 1 MiB blocks in order at 4.1 to 4.5 GB/s, from 1.6, and 4 KiB at
   random, 32 outstanding, at 67,000 to 86,000 IOPS, from 68,500, in Debug builds; a Release build gets 4.9 to 7.8 GB/s
   and 77,000 to 86,000 IOPS. Runs differ by up to a tenth, and other work on the host takes time from the vCPU
-  threads, which run at the default QoS until WE-17. With other projects' builds holding the host's load average at
+  threads, which run at the default QoS until thread priority is changed. With other projects' builds holding the host's load average at
   60 to 90, a Debug build read 1.0 GB/s in order and 21,000 to 31,000 IOPS at random, and one run of the Windows
   suite measured 14,000 to 30,000, so the suite's checks need a quiet host.
-- WE-04 first asked for 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
+- The first target was 100,000 IOPS, which Windows does not reach on this engine with Hypervisor.framework on the
   development machine. The criterion became what the platform reaches: 4 KiB at random, 32
   outstanding, at 60,000 IOPS or more in a Debug build on a quiet host, as `IntegrationTests.Windows` asserts.
   Interrupts are not held back to reach more, since StorNVMe asks for none. During the random reads the four vCPU threads
@@ -292,10 +233,10 @@ WE-06.
   Without a doorbell buffer in StorNVMe nothing the controller offers removes them. Each queue's vector reaches the
   CPU that submits on it. Waiting for the head doorbell brings interrupts from one per completion to about 0.7.
   Holding each interrupt back about 20 µs more brought them to 0.3 and reached 114,000 to 116,000 IOPS in a Release
-  build and 93,000 in a Debug build, but StorNVMe sets the aggregation time to 0, and the engine holds back no
+  build and 93,000 in a Debug build, but StorNVMe sets the aggregation time to 0, and the engine delays no
   interrupt the guest did not ask it to. Without the PMU, Windows' boot manager stops with a Synchronous Exception, so
   its trapped counter reads stay ([ADR-0018](0018-hypervisor-engine.md)).
-- The controller does not offer Doorbell Buffer Config. Linux would use it, but Windows, whose disk WE-04 measures,
+- The controller does not offer Doorbell Buffer Config. Linux would use it, but Windows, whose disk is measured here,
   does not.
 - A flush, a write with FUA and every write with the cache off cost a drive cache flush, about 4 ms on the
   development machine's SSD, as with Virtualization.framework's default. StorNVMe sent neither for fio's
@@ -309,7 +250,41 @@ WE-06.
   and its clock is set again once the agent answers. The variable store, mapped from its file, and the TPM's state
   are not covered.
 - Each disk has 32 threads in the worker.
-- WE-06 adds Dataset Management on the same path, WE-03 can save a controller once it is quiet, and WE-08 can hold
+- Dataset Management can use the same path, memory snapshots can save a controller once it is quiet, and host sleep can pause
   the vCPUs over host sleep with the same counter rule.
 - The integration suite downloads fio, a GPLv2 program, for the Windows test. It is not in the repository or the
   app.
+
+## Amendments
+
+- Amends [ADR-0020](0020-hypervisor-devices.md) point 4 and its third consequence, and [ADR-0029](0029-hypervisor-snapshots.md) points 1 and 2. Follows the rules
+  of [ADR-0042](0042-virtio-net.md) for guest memory. Point 10 settles what a paused machine does with the shares and drops of
+  [ADR-0043](0043-shared-folders.md), the display of [ADR-0044](0044-display-follows-the-window.md), the clipboard of [ADR-0045](0045-clipboard.md) and the library and creations of
+  [ADR-0047](0047-library-window-and-machine-creator.md).
+- Point 10 is amended by [ADR-0048](0048-the-machine-window.md): the person's pause is a second reason, a machine the person paused
+  takes snapshots, and Shut Down and `vm stop` resume it first.
+- The consequence on the TPM's state is amended by [ADR-0051](0051-firmware-trust-setup-and-tpm-state.md): a save of it that fails pauses the machine
+  too.
+- Points 4, 7 and 8 are amended by [ADR-0052](0052-nvme-resets-without-host-waits.md): data moves through a buffer of the I/O thread with
+  `pread` and `pwrite`, a write completes when `pwrite` returns, and CSTS.RDY and resets no
+  longer wait for transfers in flight.
+- Points 9 and 10 are amended by [ADR-0053](0053-disk-image-cloning-and-compaction.md): the snapshot's pause stops the guest's counter too, and gives
+  each copy its own data before it ends.
+- [ADR-0064](0064-hypervisor-memory-and-suspend.md) saves each NVMe controller's registers, queues and outstanding event requests once it has
+  quiesced.
+- Points 4 and 11 and the consequence on the vCPU threads' QoS are amended by [ADR-0070](0070-engine-threads-use-user-initiated-qos.md): the vCPU and I/O
+  threads run at user-initiated QoS, and `IntegrationTests.Windows` reads at random once more with every processor of the
+  Mac busy.
+- [ADR-0046](0046-hypervisor-disk-io.md): Point 10 now says that a wait for a display's size ends at a pause only while the guest is
+  still held.
+- Point 10 is amended by [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md): a request about a program waits for a held guest through its
+  follower, which asks again.
+- Point 10 is amended by [ADR-0073](0073-guest-disk-space-and-kernel-faults.md): a Virtualization.framework machine pauses for room before its volume
+  fills, with `volumeLow`, and shuts down on the room it kept; the engine's serial console appends to a log
+  that a thread of its own writes.
+- The closing paragraph's Dataset Management is amended by [ADR-0075](0075-disks-give-freed-blocks-back.md): it and Write Zeroes punch holes in
+  the disk image.
+- [ADR-0079](0079-snapshots-and-machine-settings.md): a machine paused for disk space is reverted without the snapshot before, and the result says
+  so.
+
+Tests: `NVMeTests`, `BlockStorageTests`, `MachineHoldsTests`, `PCISlotsTests`, `VirtualMachineRunnerTests`, `reportsAPauseWhileTheHostDiskIsFull`, `stopsAPausedMachineAtOnce`, `refusesSnapshotsAndInputWhilePaused`, `setsTheGuestClockAfterAPause`, `reportsThePauseAgainAfterARejoin`, `reportsAPauseWhileTheClockIsBeingSet`, `setsTheClockOnAHeartbeatAfterAFailure`, `stopsAtOnceWhenTheMachinePausesWhileShuttingDown`, `refusesThePersonsPasteWhilePaused`, `stopsWatchingTheGuestsClipboardWhilePaused`, `refusesTheGuestsClipboardRequestsWhilePaused`, `appliesSettingChangesWhilePaused`, `refusesDropsAndDragsWhilePaused`, `dropsTheWindowsInputWhilePaused`, `refusesInputThatWaitedForItsTurnThroughAPause`, `finishesADropTheGuestTookBeforeThePause`, `VirtualMachineRunnerDisplayTests`, `refusesAResizeWhilePaused`, `asksForTheWindowsSizeOnceResumed`, `takesTheSizeShownDuringAPauseOnceResumed`, `setsTheDisplayAgainAfterAPauseCutItsGuestStep`, `waitsForTheGuestWhenAPauseCutsTheDeviceStep`, `waitsForTheGuestWhenAPauseComesBeforeTheSizeShows`, `showsTheSizeWhenAPauseEndsWithinOneReadOfTheDisplay`, `leavesTheDeviceAloneForAChangeQueuedThroughAPause`, `resizesOnceResumedBeforeOsmatesdHears`, `ClipboardSyncTests`, `copiesFilesPendingBeforeAPauseOnceItEnds`, `letsACopyUnderWayGoOnThroughAPause`, `VirtualMachineSupervisorTests`, `stopsAPausedMachine`, `showsWhyAMachineIsPaused`, `showsTheScreenOfAPausedMachine`, `refusesGuestCommandsWhilePaused`, `letsAProcessThatRunsWaitForTheGuest`, `refusesClipboardRequestsWhilePaused`, `thumbnailsPausedMachines`, `showsAPausedInstallationInItsCreation`, `finishesAnInstallationPausedPastItsTimeLimit`, `JobQueueCreationTests.jobProgressShowsThePauseOfAnInstallation`, `LibraryModelTests`, `showsAPausedInstallation`, `thumbnailsAPausedInstallationOnce`, `GuestAgentClientTests`, `waitsThroughAHoldOfTheGuest`, `runsTheDeadlineOnTheGuestsClock`, `looksAtTheDeadlineRarelyDuringAHold`, `VirtualMachineToolboxTests.listsWhyAMachineIsPaused`, `IntegrationTests.HypervisorEngine`, `pausesWhileTheHostDiskIsFull`, `joinsItsNetworkThroughVirtioNet`, `IntegrationTests.Windows`, `measuresTheDisk`.

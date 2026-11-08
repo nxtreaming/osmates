@@ -17,7 +17,7 @@ Drivers for the virtio devices of OSMates' engine in Windows 11 on Arm, from the
 - Signature: Microsoft's attestation. Each catalog, and the files' embedded signatures, are signed by Microsoft
   Windows Hardware Compatibility Publisher with the key usage Windows Hardware Driver Attested Verification
   (`1.3.6.1.4.1.311.10.3.5.1`), from one dashboard submission. They are not WHQL-signed
-  ([spike S8](../../docs/spikes/2026-10-09-s8-virtio-win-arm64.md)). Windows checks the signature when it installs a
+  ([ADR-0042](../../docs/adr/0042-virtio-net.md)). Windows checks the signature when it installs a
   driver.
 
 To take a newer release, replace every driver's files together, and the digests in `component.json` and in

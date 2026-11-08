@@ -1,6 +1,6 @@
 # Spike S4 probes
 
-Single-file programs that measured live snapshots for [spike S4](../../2026-10-07-s4-live-snapshots.md). They are
+Single-file programs that measured live snapshots. They are
 evidence, not product code, and are kept as they were run.
 
 Build one with `swiftc -O -o probe <file>.swift` and sign it with

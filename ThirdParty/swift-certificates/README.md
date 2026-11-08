@@ -2,7 +2,7 @@
 
 The X.509 library `osmates-remoted` makes its self-signed device certificate with: a P-256 key in the login keychain,
 subject `OSMates device` and a random serial, which This Network's listener and its dials present
-([ADR-0151](../../docs/adr/0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md)).
+([ADR-0151](../../docs/adr/0151-mac-pairing-and-remote-machine-control.md)).
 Only the helper links it. Its `X509` takes in swift-asn1 and swift-crypto's `Crypto` and `_CryptoExtras`, which builds
 BoringSSL. The build reads its version from the project's `Package.resolved`.
 

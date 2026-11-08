@@ -1,61 +1,9 @@
-# ADR-0044: Windows takes its display size from the window and its scale from the machine
+---
+status: accepted
+date: 2026-10-11
+---
 
-- Status: accepted. Amends points 1, 2, 3, 4, 6 and 7 of [ADR-0030](0030-virtio-gpu.md) and its consequence that the
-  size is fixed for a machine's life; point 5 of [ADR-0011](0011-display-capture-and-input.md) for what input
-  coordinates refer to on the engine; point 1 of [ADR-0036](0036-mcp-surface.md) for `vm_resize`; points 4, 9, 12 and
-  14 of [ADR-0041](0041-programs-on-the-users-desktop.md) for what the session helper serves, `-32008`, the agent's
-  message the host keeps with it, and when a login screen shows. Uses the virtio transport of
-  [ADR-0042](0042-virtio-net.md). [ADR-0046](0046-hypervisor-disk-io.md) point 10 says what a paused machine does
-  with its display. Points 1, 5, 8, 9 and 12 are amended by [ADR-0048](0048-the-machine-window.md): a macOS guest
-  takes scale 2 and a Mac display keeps its density (1), only a Windows guest gets `display/set` (5), the window's
-  sizing covers both engines and asks for nothing on opening, and `displayRequested` goes (8, 9), and
-  Virtualization.framework machines resize (12). Amended by part 2 of
-  [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored display keeps its saved size and scale, which the
-  machine's configuration takes before the agent answers. [ADR-0079](0079-snapshots-and-machine-settings.md) offers the
-  sizes of the display rule that fit the screen in the Settings window.
-  Points 2 and 11 and the consequence on AG-21 are amended by
-  [ADR-0108](0108-input-names-the-frame-its-points-come-from.md): while the last drawn frame stands in for a new scanout
-  the display is resizing, screenshots wait for it and pointer input that names a frame is refused; an agent's points
-  are pixels of the frame it names.
-  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
-  run on the basic display has no display resizing, and `vm resize` says why.
-  Point 5 is amended by [ADR-0136](0136-a-desktop-machine-is-debian-with-xfce-set-up-in-its-creation.md): the Linux
-  agent answers `display/set` in an X11 session, applying the mode with xrandr and answering with the one shown; Wayland
-  and consoles still answer `-32007`.
-  The Settings window's note is amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 8): Machine Settings > Display offers the presets that fit, This Mac's Screen and the
-  machine's own size, and no custom size, which `osmates vm resize <machine> <width>x<height>` and `vm_resize` keep. A
-  resize that osmatesd answers as pending or failed shows its reason under the picker: the size a stopped machine starts
-  with, a running guest whose agent or desktop has not shown it yet, or why it did not change; a resize made elsewhere
-  ends a pending one. Evidence: `MachineSettingsModelTests` (`offersTheScreenAndTheMachinesOwnSize`,
-  `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`,
-  `aResizeFromElsewhereEndsAPendingOne`), `MachineSettingsUITests.testDisplayPaneOffersSizesWithoutCustom`.
-- Date: 2026-10-11
-- Evidence: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`,
-  `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`,
-  `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`,
-  `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`; the agent's tests (`cargo test`), and
-  `set_mode_reads_back_the_source_mode` from `vm exec --desktop`; `IntegrationTests.HypervisorEngine`
-  (`aResizeInTheFirmwareWaitsForADriver`), `IntegrationTests.DisplayControl`
-  (`resizeIsNotAvailableAndInputFollowsTheShownSize`), `IntegrationTests.Windows` from the ISO image. On Windows 11
-  Pro 24H2 (build 26100): 20 `vm resize` from
-  1024x720 to 4088x4095 at scale 1 and 2, each shown and drawn, in 118 to 231 ms from the CLI (median 170), none of
-  the first screenshots after them black, where 5 of 8 were before the GPU waited for a frame with colour; the
-  device's acknowledgement in 5 to 6 ms, `display/set` in 51 to 120 ms (median 69), and Windows' first frame with
-  colour 40 to 90 ms after the new scanout. A waiting `display/set` after a sign-in, an unlock or a closed prompt took
-  41 to 631 ms (median 159, 33 runs), the first after a boot the longest; of 12 sign-ins, 4 met `-32008` for 1.4 to
-  3.5 seconds and took 4 to 8 tries, while `vm exec --desktop` already ran in the session; in 3 more that took 3
-  tries, the worker logged each refused try as the agent's "a secure desktop shows"; in 3 with a program on the user's
-  desktop watching, it could not open the input desktop (`ERROR_ACCESS_DENIED`) until `Default` took it, 0.2 to 0.7
-  seconds before the mode was set. Also by hand: the pointer where `cursor_position` says; a size shown at once at the
-  lock screen, and 2 seconds after the elevation prompt closed; five sign-outs, each followed by a resize and a
-  verified sign-in; a scale asked for at the login screen drawn from the second sign-in; a display the power plan had
-  turned off; 1680x1050 chosen on the user's desktop kept and 800x600 refused; a 3840x2400 machine opening as
-  1648x1030; restarts; a cold start whose login screen showed 1440x900 from Windows' display database a second after
-  the agent answered, which the worker took for the guest's choice before it read the session, and 12 boots and
-  restarts since in which that size came before the agent and was not kept either. Still to do: 20 drags of the
-  window's corner and full screen in and out, by a person.
+# ADR-0044: Windows takes its display size from the window and its scale from the machine
 
 ## Context
 
@@ -80,13 +28,6 @@ aspect ratio and its layer scales the frame, so on a Retina screen a 100% deskto
 A probe on the development machine with the build before this change: `SetDisplayConfig` took 15 to 121 ms, a
 desktop `vm exec` about 35 ms more than one as LocalSystem, the DPI values applied after signing out and in, the
 lock screen took a mode and the elevation prompt refused it, and Windows gave the GPU MSI-X.
-
-Not chosen: a CTA-861 block to raise `viogpudo`'s memory, which its parser misreads; sizes past that memory at the
-driver's next start, seconds of a dark screen; a LocalSystem helper on the Winlogon desktop, unproven and
-privileged, which WE-20 takes after a probe; an EDID physical size for Windows' own per-monitor scale, an
-unpublished formula; a display helper that stays in the session, which the 35 ms start does not call for; writing
-the scale into a signed-out user's registry hive from the service, which a sign-in at that moment would find loaded
-and give a temporary profile.
 
 ## Decision
 
@@ -160,12 +101,12 @@ and give a temporary profile.
 12. **Surfaces.** `osmates vm resize <machine> <width>x<height> [--scale 1|2]`, `vm create --display WxH --scale N`,
     `vm_resize` in the operator profile, and `scale` in `vm_create`. `vm info`, `vm_info` and the events show the
     size, the scale and whether Windows uses it. Virtualization.framework machines answer that `vm resize` is not
-    available until UI-03.
+    available until window resizing is implemented.
 
 ## Consequences
 
 - `vm resize` changes Windows' mode, drawn, in about a sixth of a second at a user's desktop, and a drag asks for its
-  size when it ends. A scale 2 machine is drawn one guest pixel per Retina pixel. FX-03 is closed with WE-02.
+  size when it ends. A scale 2 machine is drawn one guest pixel per Retina pixel.
 - At the login screen and the elevation prompt a new size shows once the user's desktop is back, unless Windows
   shows it first. A scale change shows from the next sign-in when it is made on the user's desktop, and from the
   second when it is made at the login screen or on a stopped machine.
@@ -178,13 +119,51 @@ and give a temporary profile.
 - A resolution chosen in Windows' Settings becomes the machine's size within the rule; a scale chosen there lasts
   until the next sign-in.
 - Sizes past 4088x4095 are refused and modes above about 4000x2500 are at 30 Hz; on a 5K or 6K screen the window
-  scales the display up. A DisplayID extension can lift both; WE-19 needs one for 120 Hz.
+  scales the display up. A DisplayID extension can lift both; 120 Hz needs one.
 - Every Windows machine gives `viogpudo` 64 MiB of non-paged memory, and live changes depend on MSI-X.
 - 2880x1800 has 2.25 times the pixels of 1920x1200, for WARP in the guest and for each frame the host copies.
 - An agent that clicks from a screenshot taken before a resize lands in the new layout; `displayChanged` tells it,
   and an action that names its screenshot's frame is refused instead
-  ([ADR-0108](0108-input-names-the-frame-its-points-come-from.md)).
-- Snapshots with memory (WE-03) must save the GPU's preferred size and pending event.
+  ([ADR-0108](0108-input-coordinates-reference-display-frames.md)).
+- Snapshots with memory must save the GPU's preferred size and pending event.
 - A machine made before this change needs `scale` in its configuration's display, added by hand.
 - The behaviour follows `viogpudo` 0.1.302; a driver update that changes its mode list, its framebuffer memory or
   its interrupts needs this ADR revisited.
+
+## Alternatives
+
+a CTA-861 block to raise `viogpudo`'s memory, which its parser misreads; sizes past that memory at the
+driver's next start, seconds of a dark screen; a LocalSystem helper on the Winlogon desktop, unproven and
+privileged, which needs validation first; an EDID physical size for Windows' own per-monitor scale, an
+unpublished formula; a display helper that stays in the session, which the 35 ms start does not call for; writing
+the scale into a signed-out user's registry hive from the service, which a sign-in at that moment would find loaded
+and give a temporary profile.
+
+## Amendments
+
+- Amends points 1, 2, 3, 4, 6 and 7 of [ADR-0030](0030-virtio-gpu.md) and its consequence that the size is fixed for a
+  machine's life; point 5 of [ADR-0011](0011-display-capture-and-input.md) for what input coordinates refer to on the engine; point 1 of
+  [ADR-0036](0036-mcp-surface.md) for `vm_resize`; points 4, 9, 12 and 14 of [ADR-0041](0041-programs-on-the-users-desktop.md) for what the session helper serves,
+  `-32008`, the agent's message the host keeps with it, and when a login screen shows. Uses the virtio
+  transport of [ADR-0042](0042-virtio-net.md).
+- [ADR-0046](0046-hypervisor-disk-io.md) point 10 says what a paused machine does with its display.
+- Points 1, 5, 8, 9 and 12 are amended by [ADR-0048](0048-the-machine-window.md): a macOS guest takes scale 2 and a Mac display keeps
+  its density (1), only a Windows guest gets `display/set` (5), the window's sizing covers both engines and
+  asks for nothing on opening, and `displayRequested` goes (8, 9), and Virtualization.framework machines resize
+  (12).
+- Amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): a restored display keeps its saved size and scale, which the machine's
+  configuration takes before the agent answers.
+- [ADR-0079](0079-snapshots-and-machine-settings.md) offers the sizes of the display rule that fit the screen in the Settings window.
+- Points 2 and 11 and the consequence on input coordinates are amended by [ADR-0108](0108-input-coordinates-reference-display-frames.md): while the last drawn
+  frame stands in for a new scanout the display is resizing, screenshots wait for it and pointer input that
+  names a frame is refused; an agent's points are pixels of the frame it names.
+- Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a run on the basic display has no display resizing, and `vm resize` says why.
+- Point 5 is amended by [ADR-0136](0136-debian-desktop-creation-with-xfce.md): the Linux agent answers `display/set` in an X11 session, applying the
+  mode with xrandr and answering with the one shown; Wayland and consoles still answer `-32007`.
+- The Settings window's note is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): Machine Settings > Display offers the
+  presets that fit, This Mac's Screen and the machine's own size, and no custom size, which `osmates vm resize <machine> <width>x<height>` and
+  `vm_resize` keep. A resize that osmatesd answers as pending or failed shows its reason under the picker:
+  the size a stopped machine starts with, a running guest whose agent or desktop has not shown it yet, or
+  why it did not change; a resize made elsewhere ends a pending one.
+
+Tests: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`, `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `set_mode_reads_back_the_source_mode`, `IntegrationTests.HypervisorEngine`, `aResizeInTheFirmwareWaitsForADriver`, `IntegrationTests.DisplayControl`, `resizeIsNotAvailableAndInputFollowsTheShownSize`, `IntegrationTests.Windows`, `osmates-agent tests`, `MachineSettingsModelTests`, `offersTheScreenAndTheMachinesOwnSize`, `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`, `aResizeFromElsewhereEndsAPendingOne`, `MachineSettingsUITests.testDisplayPaneOffersSizesWithoutCustom`.

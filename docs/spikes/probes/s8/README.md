@@ -1,6 +1,6 @@
 # Spike S8 probes
 
-The vmnet probe and the signature checks of [spike S8](../../2026-10-09-s8-virtio-win-arm64.md). They are
+The vmnet and driver signature checks for Windows on Arm64. They are
 evidence, not product code.
 
 | File | Arguments | Use |

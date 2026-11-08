@@ -1,61 +1,9 @@
-# ADR-0087: The build writes the open-source notices and an SPDX SBOM, and each release puts its SBOM and WinFsp's source beside the disk image
+---
+status: accepted
+date: 2026-10-26
+---
 
-- Status: accepted. Roadmap RL-06; the public repository of RL-14 is decided later, in its own ADR. Point 7 is amended
-  by [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md): Known Issues, which
-  opens `https://osmates.com/docs/known-issues`, follows the separator, before Acknowledgments. Amends:
-  - [ADR-0006](0006-project-structure-and-tooling.md): a build tool target, `OSMatesSBOMTool`, which no bundle
-    carries, and `make sbom`;
-  - point 5 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Sparkle's `LICENSE` is in the app's
-    acknowledgments, not in `Resources/Licenses/Sparkle`; point 6: every release has notes, `docs/releases`' text if
-    there is any, then links to its SBOM and WinFsp's source; point 7: the bucket holds both beside the disk image, and
-    `make publish` uploads them; point 8: `make release` writes the SPDX document and puts it and the source beside the
-    disk image, and the workflow keeps the SBOM with its artifacts and attests it once the repository is public;
-  - the consequence of [ADR-0043](0043-shared-folders.md) on WinFsp: the app's notices are Help > Acknowledgments,
-    and the source is GitHub's archive of the `v2.1` tag.
-  Point 7 is amended by [ADR-0100](0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md):
-  Collect Diagnostics… follows Known Issues, and a separator comes before Acknowledgments.
-  Roadmap FX-117 amends point 7 in place (2026-11-03): on macOS 27 a `Window` scene whose commands are removed is in no
-  Window menu list, so Acknowledgments keeps its scene's command: the Window menu lists it as it lists Agents and opens
-  it or brings it forward, and Help > Acknowledgments stays.
-  `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that. Evidence: the U1 run of 2026-11-03
-  listed the Window menu without it while it was open.
-  Amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on 2026-11-04:
-  swift-nio (with llhttp, MIT), swift-nio-transport-services, swift-atomics, swift-collections and swift-system are
-  components, linked only into `osmates-remoted`, which `make release` checks.
-  Amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: swift-certificates, swift-asn1, swift-crypto and the BoringSSL it vendors are
-  components, linked into `osmates-remoted` alone.
-  Amended by [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md) on 2026-11-05: the first DMG outside goes to the private beta's
-  testers before the repository is public, and the SBOM's download locations are under `OSMATES_DOWNLOADS`.
-  Point 7 is amended by
-  [ADR-0155](0155-the-library-is-the-one-window-for-machines-and-agents-and-every-surface-takes-its-actions-and-words-from-one-engine.md)
-  (2026-11-07, roadmap UI-17 part 17): the window's views, `AcknowledgmentsView` and `NoticeTextView`, live in
-  `OSMatesInterface/Acknowledgments`. The search matches each word of the query, in any order, in
-  `AcknowledgmentsModel`, and the SBOM's `groups()` no longer searches; Edit > Find (⌘F) goes to the search field. The
-  detail is a `Form` of the component's facts above its notice, in a split the person resizes; the Window menu still
-  lists the window as it lists the library. Evidence: `AcknowledgmentsModelTests.searchesWordByWord`,
-  `MenuBarScreenshots.acknowledgments`, `AcknowledgmentsUITests` (`testFindSearchesWordByWord`,
-  `testTheDetailIsAFormAboveTheNotice`).
-- Date: 2026-10-26
-- Evidence:
-  - Unit tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`,
-    `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`,
-    `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`,
-    `FirmwarePackageTests.matchesTheComponentManifest`.
-  - `make build`, signed and unsigned: the build phase wrote `Contents/Resources/Acknowledgments`, 45 packages and 64
-    notice files in 2.1 MB, and `pyspdxtools` 0.8.5 found the document valid; two builds gave two namespaces and the
-    same packages and relationships. `make sbom` on a disk image of that build wrote a release's document, which
-    `pyspdxtools` found valid. `osmates-sbom` refused a GPL-3.0-only crate in the Linux agent's `cargo metadata`, and
-    the tests failed for a changed Rust pin and for a changed digest in a manifest.
-  - The agents' link, read with `rustc --print link-args`, with clang's `-v` for Windows: musl's `crt1.o`, `crti.o`,
-    `crtn.o` and `libc.a`, compiler-rt's `crtbegin.o` and `crtend.o` and LLVM's `libunwind.a` for Linux; Rust's
-    `compiler_builtins`, which carries compiler-rt's C builtins, on all three targets; for Windows mingw-w64's
-    `crt2.o`, `crtbegin.o`, `crtend.o`, `libmingw32.a`, `libmingwex.a` and import libraries, llvm-mingw's
-    `libunwind.a` and `libclang_rt.builtins-aarch64.a`, and no `libuuid.a`; for macOS only `libSystem`.
-    `llvm-objdump -p` of the Windows agent names only Windows' DLLs and the UCRT's `api-ms-win-crt-*`.
-  - Compiled, to run: `IntegrationTests.Acknowledgments` (`make integration`: `theBundleCarriesAValidDocument`,
-    `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`,
-    `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`) and
-    `AcknowledgmentsUITests` (`make uitest`); a release's document, attested once the repository is public.
+# ADR-0087: The build writes the open-source notices and an SPDX SBOM, and each release puts its SBOM and WinFsp's source beside the disk image
 
 ## Context
 
@@ -88,7 +36,7 @@ What their licenses ask of a binary:
   and a link to WinFsp's repository in its UI and documentation, and is not linked or distributed with proprietary
   software. Under GPLv3 6(d), object code offered for download needs its source offered from the same place.
 
-The owner decided (owner-decisions, 2026-10-11): official builds are MIT like the source, and companies pay per user
+The licensing decision (2026-10-11) is: official builds are MIT like the source, and companies pay per user
 for the official builds' service under service terms, so WinFsp stays in the disk image. The notices open from the
 Help menu, with one line in About; each release's SBOM is `OSMates-<version>.spdx.json` beside the disk image and each
 enclosure, linked in the release notes; `winfsp-2.1-source.tar.gz` sits beside the disk image of every release that
@@ -98,7 +46,7 @@ SPDX 2.3 is what GitHub exports and what SPDX's Python tools validate; they writ
 SwiftPM's `generate-sbom` writes SPDX 3.0.1 for package dependencies only, and Xcode has no SBOM. In SPDX 2.3, `WITH`
 takes only an exception from SPDX's list, other terms are one `LicenseRef-` with its text, and a document's namespace
 is unique to the document and its version. GitHub stores artifact attestations for public repositories on every plan
-and for private ones only on Enterprise Cloud; this repository is private until RL-14.
+and for private ones only on Enterprise Cloud; this repository is private until publication.
 
 AppKit's standard About panel shows `NSHumanReadableCopyright` and the main bundle's `Credits.rtf`. The HIG lets
 "YourAppName Help" open the documentation and puts other Help items after a separator. A SwiftUI `Window` puts its
@@ -156,7 +104,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 
    The namespace is `https://osmates.com/spdx/OSMates-<version>-<UUID>` and `created` the time of writing, so every
    build writes a new document. Sparkle's `LICENSE` is one of the notices, and the app no longer copies it on its own.
-7. **The window.** The Help menu has "OSMates Help", which opens `https://osmates.com/docs` (RL-04), a separator and
+7. **The window.** The Help menu has "OSMates Help", which opens `https://osmates.com/docs`, a separator and
    "Acknowledgments", which opens one `Window`; the Window menu lists it as it lists Agents and opens it or brings it
    forward. `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that. The sidebar groups the
    components into OSMates, Guest Agents, Windows Answer Disc and Downloaded on First Use, each in the first that
@@ -167,7 +115,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
    `OSMatesPresentation` holds the search, the selection and the notices with the component they were read for, read off
    the main actor and dropped when the selection changes; the app target words the sections and usages.
 8. **The build's license and About.** Official builds are MIT, like the source, and carry nothing proprietary, which
-   meets WinFsp's conditions and binds RL-03's terms. `NSHumanReadableCopyright` is "Copyright © 2026 Ngo Quoc Dat.
+   meets WinFsp's conditions and binds the service terms. `NSHumanReadableCopyright` is "Copyright © 2026 Ngo Quoc Dat.
    Released under the MIT License.", and `Credits.rtf` says that OSMates includes open-source software and to choose
    Help > Acknowledgments.
 9. **`osmates --version`** prints `CFBundleShortVersionString` of the CLI's embedded Info.plist, which is
@@ -185,11 +133,30 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
 
     The release puts both beside the disk image in its feed only after `generate_appcast`, which would take a
     `.tar.gz` there for an update, and its notes end with links to both. `make publish` uploads them with the disk
-    image and deltas, never writing a file the bucket has. The release workflow attests the SBOM to the disk image and
-    the deltas with `actions/attest@v4`; the step runs once the repository is public (RL-14), since GitHub stores no
+    image and deltas, never writing a file the bucket has. The release automation attests the SBOM to the disk image and
+    the deltas with `actions/attest@v4`; the step runs once the repository is public, since GitHub stores no
     attestation for a private repository on this plan.
 
-Not chosen:
+## Consequences
+
+- A dependency update changes the window and the SBOM with no edit. A crate under a license outside the policy fails
+  the build and CI; one without a license file too.
+- A new vendored or downloaded component is a folder with a manifest; the tests say what is missing.
+- The app grows by about 2 MB of notices, 1.4 MB of them Rust's. Every build writes a new document and takes a few
+  seconds more for `cargo metadata` and `textutil`.
+- EDK2's notice is Debian's copyright file of 2025.02-8+deb13u1, and the window calls it Debian's current build.
+- While the app carries WinFsp, official builds stay MIT with nothing proprietary in them, every release keeps
+  WinFsp's source beside it for as long as it is offered, through the appcast too, and a Mac App Store edition
+  cannot carry it.
+- `OSMates Help` opens a page that must be published before release.
+- Until the repository is public, releases have their SBOM and source but no attestation. Amended by
+  [ADR-0154](0154-beta-updates-and-release-announcements.md)
+  on 2026-11-05: the private beta gives testers in the OSMates Discord
+  gated DMGs before the repository is public; anyone else still waits for it.
+- The window's words are in the app's String Catalog; notices are never translated. `AcknowledgmentsUITests` needs a
+  signed app and Automation Mode, so it runs with `make uitest` on the development Mac.
+
+## Alternatives
 
 - SPDX 3.0.1, which SwiftPM writes: SPDX's validator cannot read it, GitHub exports 2.3, and SwiftPM sees only
   package dependencies.
@@ -204,20 +171,35 @@ Not chosen:
   its header, and its pinned SHA-256 stops a release if GitHub ever serves other bytes.
 - A fake or skipped attestation while the repository is private: the step is written and runs once it is public.
 
-## Consequences
+## Amendments
 
-- A dependency update changes the window and the SBOM with no edit. A crate under a license outside the policy fails
-  the build and CI; one without a license file too.
-- A new vendored or downloaded component is a folder with a manifest; the tests say what is missing.
-- The app grows by about 2 MB of notices, 1.4 MB of them Rust's. Every build writes a new document and takes a few
-  seconds more for `cargo metadata` and `textutil`.
-- EDK2's notice is Debian's copyright file of 2025.02-8+deb13u1, and the window calls it Debian's current build.
-- While the app carries WinFsp, official builds stay MIT with nothing proprietary in them, every release keeps
-  WinFsp's source beside it for as long as it is offered, through the appcast too, and a Mac App Store edition (HZ-09)
-  cannot carry it.
-- `OSMates Help` opens a page RL-04 has to make.
-- Until RL-14 makes the repository public, releases have their SBOM and source but no attestation. Amended by
-  [ADR-0154](0154-a-beta-mac-links-to-osmates-com-for-its-gated-updates-and-each-release-is-announced-in-discord.md) on 2026-11-05: the owner's private beta gives testers in the OSMates Discord
-  gated DMGs before the repository is public; anyone else still waits for it.
-- The window's words are in the app's String Catalog; notices are never translated. `AcknowledgmentsUITests` needs a
-  signed app and Automation Mode, so it runs with `make uitest` on the owner's Mac.
+- [ADR-0087](0087-open-source-notices-and-sbom.md): Making the repository public is decided later, in its own ADR.
+- [ADR-0006](0006-project-structure-and-tooling.md): a build tool target, `OSMatesSBOMTool`, which no bundle carries, and `make sbom`;
+- Amends point 5 of [ADR-0083](0083-notarized-releases-and-sparkle-updates.md): Sparkle's `LICENSE` is in the app's acknowledgments, not in `Resources/Licenses/Sparkle`;
+  point 6: every release has notes, `docs/releases` ' text if there is any, then links to its SBOM and WinFsp's
+  source; point 7: the bucket holds both beside the disk image, and `make publish` uploads them; point 8:
+  `make release` writes the SPDX document and puts it and the source beside the disk image, and the automation
+  keeps the SBOM with its artifacts and attests it once the repository is public;
+- Amends the consequence of [ADR-0043](0043-shared-folders.md) on WinFsp: the app's notices are Help > Acknowledgments, and the
+  source is GitHub's archive of the `v2.1` tag.
+- Point 7 is amended by [ADR-0092](0092-publishing-docs-with-each-release.md): Known Issues, which opens `https://osmates.com/docs/known-issues`, follows the separator, before
+  Acknowledgments.
+- Point 7 is amended by [ADR-0100](0100-shared-diagnostics-archive-for-all-clients.md): Collect Diagnostics… follows Known Issues, and a separator comes before
+  Acknowledgments.
+- [ADR-0087](0087-open-source-notices-and-sbom.md): Point 7 is amended on 2026-11-03: on macOS 27 a `Window` scene whose commands are removed
+  is in no Window menu list, so Acknowledgments keeps its scene's command: the Window menu lists it as it
+  lists Agents and opens it or brings it forward, and Help > Acknowledgments stays. `AcknowledgmentsUITests.testWindowMenuListsItAndBringsItForward` checks that.
+- Amended by [ADR-0150](0150-local-mcp-over-authenticated-http.md) on 2026-11-04: swift-nio (with llhttp, MIT), swift-nio-transport-services,
+  swift-atomics, swift-collections and swift-system are components, linked only into `osmates-remoted`, which
+  `make release` checks.
+- Amended by [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on 2026-11-04: swift-certificates, swift-asn1, swift-crypto and the BoringSSL it
+  vendors are components, linked into `osmates-remoted` alone.
+- Amended by [ADR-0154](0154-beta-updates-and-release-announcements.md) on 2026-11-05: the first DMG outside goes to the private beta's testers before the
+  repository is public, and the SBOM's download locations are under `OSMATES_DOWNLOADS`.
+- Point 7 is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the window's views, `AcknowledgmentsView` and `NoticeTextView`, live in
+  `OSMatesInterface/Acknowledgments`. The search matches each word of the query, in any order, in `AcknowledgmentsModel`, and the SBOM's
+  `groups()` no longer searches; Edit > Find (⌘F) goes to the search field. The detail is a `Form` of
+  the component's facts above its notice, in a split the person resizes; the Window menu still lists the
+  window as it lists the library.
+
+Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.

@@ -1,22 +1,9 @@
-# ADR-0016: A Rust guest agent serves JSON-RPC over vsock to the host alone
+---
+status: accepted
+date: 2026-10-07
+---
 
-- Status: accepted. The protocol of point 3 is superseded by [ADR-0032](0032-agent-protocol-2.md). Point 4 is amended by
-  [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets the guest's clock at the agent's first answer of
-  every run and after each restart of the guest. Point 6 is amended by [ADR-0078](0078-network-start-and-readiness.md):
-  `--wait agent` and `wait_for: agent` return once the worker has a verdict on the guest's network, whatever it is, and
-  ssh waits up to 30 seconds for the address.
-  [ADR-0088](0088-a-stopped-machines-disk-grows-and-its-guests-volume-with-it.md) adds `disk/grow`, which grows the
-  guest's system volume to fill a grown disk.
-  Point 7 is amended by [ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md): the per-boot script, also on
-  the seed as `osmates-install`, runs the agent under systemd or OpenRC and repairs the account's shell, password lock
-  and doas rule first.
-  Point 2 is amended by
-  [ADR-0131](0131-programs-in-a-guest-may-ask-for-their-machines-snapshots-reverts-and-restarts.md): the agent also
-  listens inside the guest, on a socket or pipe only it can make, for `osmates-agent host`, and queues programs'
-  requests for the host's `host/next`.
-- Date: 2026-10-07
-- Evidence: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`,
-  `OSMatesGuestAgentTests`, the agent's own tests (`cd osmates-agent && cargo test`)
+# ADR-0016: A Rust guest agent serves JSON-RPC over vsock to the host alone
 
 ## Context
 
@@ -26,9 +13,9 @@ connections to guest addresses (`docs/architecture.md`). A memory snapshot also 
 from when it was taken, and only something inside the guest can set it.
 
 Virtualization.framework gives each machine a virtio socket device (`VZVirtioSocketDevice`): the host connects
-to a port in the guest, without a network. Research §5.2 chose a Rust core for the agent, JSON-RPC 2.0 messages
-with a length prefix, a `hello` that starts every connection, and a guest that the host does not trust. It
-noted that Linux lets only root listen on vsock ports below 1024.
+to a port in the guest, without a network. The agent uses a Rust core, JSON-RPC 2.0 messages
+with a length prefix, and a `hello` that starts every connection. The host does not trust the guest.
+Linux lets only root listen on vsock ports below 1024.
 
 ## Decision
 
@@ -47,7 +34,7 @@ noted that Linux lets only root listen on vsock ports below 1024.
      its own process group, and the group is killed when the timeout passes, at most an hour. Each output
      stream keeps at most the requested limit, at most 256 KiB, and the rest is read and dropped.
    - `file/read` and `file/write`: one chunk of at most 512 KiB, at an offset. A file's first chunk creates or
-     empties it and sets its mode and owner.
+     empties it and sets its mode and owning user.
    - `clock/set`: sets `CLOCK_REALTIME`.
    - `guest/info`: the host name, the system's name, the kernel release, and the addresses of every interface
      but loopback, without IPv6 link-local ones.
@@ -88,3 +75,24 @@ noted that Linux lets only root listen on vsock ports below 1024.
   controlling the machine's keyboard; a policy layer for agents is planned separately.
 - macOS guests get the agent as an installer package (ADR-0019), and Windows guests as a service over a USB serial
   port (ADR-0028).
+
+## Amendments
+
+- The protocol of point 3 is superseded by [ADR-0032](0032-agent-protocol-2.md): version 2 supports processes
+  that outlive requests, binary bytes beside JSON, and checked transfers.
+- Point 4 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): the worker sets the guest's clock
+  at the agent's first answer of every run and after each restart of the guest.
+- Point 6 is amended by [ADR-0078](0078-network-start-and-readiness.md): `--wait agent` and `wait_for: agent`
+  return once the worker has a verdict on the guest's network, whatever it is, and ssh waits up to 30 seconds
+  for the address.
+- [ADR-0088](0088-growing-machine-disks-and-guest-volumes.md) adds `disk/grow`, which
+  grows the guest's system volume to fill a grown disk.
+- Point 7 is amended by [ADR-0090](0090-linux-machines-from-arm-disk-images.md): the per-boot script,
+  also on the seed as `osmates-install`, runs the agent under systemd or OpenRC and repairs the account's
+  shell, password lock and doas rule first.
+- Point 2 is amended by
+  [ADR-0131](0131-guest-initiated-snapshots-reverts-and-restarts.md): the agent
+  also listens inside the guest, on a socket or pipe only it can make, for `osmates-agent host`, and queues
+  programs' requests for the host's `host/next`.
+
+Tests: `IntegrationTests.GuestAgent`, `IntegrationTests.Snapshots`, `IntegrationTests.CloudImages`, `OSMatesGuestAgentTests`, the agent's tests (`cd osmates-agent && cargo test`).

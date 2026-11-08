@@ -1,14 +1,9 @@
-# ADR-0004: Layered architecture with ports and adapters
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted. The adapter rule is refined by [ADR-0011](0011-display-capture-and-input.md): an adapter
-  covers one technology area.
-  The table is amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): the domain
-  imports Apple's pure frameworks Compression ([ADR-0090](0090-linux-machines-from-any-arm64-disk-image.md)) and
-  CryptoKit besides Foundation; and by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md):
-  `OSMatesVideo` is the adapter for AVFoundation's HEVC writer and the frameworks it takes (CoreMedia, CoreVideo,
-  VideoToolbox), one technology area, which the worker hands both engines.
-- Date: 2026-10-06
-- Evidence: a survey of the architecture of open-source macOS apps (2026-10-06)
+# ADR-0004: Layered architecture with ports and adapters
 
 ## Context
 
@@ -57,3 +52,14 @@ Use cases are unit-tested with fakes in milliseconds, and the behaviour that nee
 integration tests. Adding the Hypervisor.framework engine means adding one adapter module and one line in the
 worker's composition root; use cases and messages do not change. The cost is a few small protocols and the
 discipline not to add more of them than rule 3 allows.
+
+## Amendments
+
+- The adapter rule is refined by [ADR-0011](0011-display-capture-and-input.md): an adapter covers one
+  technology area.
+- The table is amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): the
+  domain imports Apple's pure frameworks Compression
+  ([ADR-0090](0090-linux-machines-from-arm-disk-images.md)) and CryptoKit besides Foundation.
+- The adapter table is amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md):
+  `OSMatesVideo` is the adapter for AVFoundation's HEVC writer and the frameworks it takes (CoreMedia,
+  CoreVideo, VideoToolbox), one technology area, which the worker hands both engines.

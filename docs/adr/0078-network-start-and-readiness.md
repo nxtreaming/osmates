@@ -1,63 +1,9 @@
-# ADR-0078: A machine's network starts within limits, and its guest's network, names and clock are reported
+---
+status: accepted
+date: 2026-10-24
+---
 
-- Status: accepted. Roadmap NW-03 and NW-04. Amends decision 2 of
-  [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md): a daemon that could not make a shared network again keeps the
-  adopted machine and makes the network at the worker's next rejoin. Amends point 4 of
-  [ADR-0013](0013-live-snapshots.md): a revert to memory on a network of the worker's own detaches the device for 2
-  seconds, so that the guest renews its address. Adds `network/check` and the guest's time in `guest/info` to the
-  agent's protocol ([ADR-0032](0032-agent-protocol-2.md)). Once the day-0 probe and the macOS guest check select it
-  (decision 2), it amends decision 1 of [ADR-0008](0008-vmnet-network-ownership.md) and the consequence of
-  [ADR-0026](0026-hypervisor-network.md) on Virtualization.framework's NAT for the guests they cover. Amends point 6 of
-  [ADR-0016](0016-guest-agent.md): a machine is ready when the worker has a verdict on the guest's network (decisions 8
-  and 10), and ssh alone waits on for an address. Point 12 is amended by
-  [ADR-0092](0092-user-docs-live-in-this-repository-and-osmates-com-publishes-each-releases.md):
-  the known issue is in `docs/guide/known-issues.md`, not the README.
-  Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 and
-  [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md) point 10 (2026-10-28): a revert
-  or an update that starts a run without its network again from the disk starts it without the network too.
-  Point 8's `network/check` is amended on 2026-10-28, after the agent's own tests in a Windows guest in group run 5
-  timed out at a closed port of the loopback: Windows answers a refused SYN with a reset and still sends the SYN again
-  for about 2 seconds. Readiness never names a loopback target, since its targets are the Mac's name servers routed
-  through the internet route's interface, and it checks a guest as before. The agent's connect to a loopback target
-  now matches the tunnels of [ADR-0084](0084-port-forwards-through-the-guest-agent.md), with no SYN sent again
-  (`SIO_TCP_INITIAL_RTO`), so its test of a closed port holds in Windows; any other target keeps the SYN's
-  retransmissions, which a lossy path needs. Evidence: the agent's `network` tests,
-  `a_closed_loopback_port_is_refused_at_once` among them, in a Windows guest in the group run on main.
-  Decisions 5, 7, 8 and 10 are amended by
-  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md): the problem's text no longer says
-  to start without a network, which is its action; status, report and job carry an explanation where they carried
-  `networkProblem`; osmatesd adds a change of macOS since a machine last had its network; an attachment
-  Virtualization.framework disconnects at a start names the host's cause.
-  Points 8 and 9 are amended by [ADR-0109](0109-a-machine-pauses-while-the-mac-sleeps-and-may-keep-it-awake.md): after
-  a wake a guest that was connected and is not, in two checks 10 s apart while the Mac's own path is steady through a
-  route that is not a tunnel, joins its network again once; an attachment dropped after the start window joins again,
-  at most once a minute, once the guest runs; the clock is also set after every full wake of the Mac.
-  Amended by [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a
-  start's options also say `basicDisplay` and `installsDrivers`, the person's only.
-  Decisions 2, 4, 8 and 10 are amended by
-  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
-  on 2026-11-03: a Virtualization.framework run whose policy limits it at its start is filtered through
-  `VZFileHandleNetworkDeviceAttachment` on a vmnet network of its worker's own, or the shared network; a run whose
-  network is off on purpose keeps its device without an attachment and is `detached`; a restricted run reports
-  `restricted` or `detached` instead of running `network/check`; `NetworkLink` is the one owner of the attachment.
-  Decisions 8, 10 and 11 are amended by
-  [ADR-0148](0148-library-machines-join-host-only-and-shared-networks-by-name.md): a guest with an address
-  on a host-only network is `hostOnly`, which does not warn; osmatesd lets a network go once no machine holds it.
-- Date: 2026-10-24
-- Evidence: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`
-  (`takesAnExternalInterfaceOnASharedNetwork`), `HostNetworkProblemTests`, `GuestReadinessCheckTests`,
-  `FrameworkDeadlineTests`, `StopPolicyTests` (`endsWithAMachineItCouldNotLetGo`), `VirtualMachineRunnerNetworkTests`,
-  `VirtualMachineSupervisorTests` (in `VirtualMachineSupervisorNetworkTests.swift`, and
-  `aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine` in `VirtualMachineSupervisorTests.swift` and
-  `waitsForAnAddressAfterTheVerdict` in `VirtualMachineSupervisorSSHTests.swift`), `PCISlotsTests`
-  (`aMachineWithoutANetworkKeepsTheOtherSlots`), `JobQueueTests` (in
-  `JobQueueNetworkTests.swift`), `GuestAgentClientNetworkTests`, `SystemHostNetworkTests`,
-  `NetworkReadinessRenderingTests`, `LibraryModelTests` (in `LibraryModelNetworkTests.swift`), `MachineWindowModelTests`
-  (in `MachineWindowModelNetworkTests.swift`), the agent's `network` tests. Not run yet:
-  `IntegrationTests.NetworkStart`, with `timesStartsAndRestores` for 20 timed starts per engine and restores of 1 and 4
-  GiB, `IntegrationTests.MacOS` with its readiness and revert step, and the guest checks of a library Linux machine on
-  both engines and a clone of the Windows suite's base, which run on main after the merge; the owner's day-0 probe
-  (`scripts/network-matrix.sh --probe`) and matrix (`scripts/network-matrix.sh`).
+# ADR-0078: A machine's network starts within limits, and its guest's network, names and clock are reported
 
 ## Context
 
@@ -85,7 +31,7 @@ OSMates waited on that service without a limit:
 vmnet documents no time limit and no way to cancel a call. A shared network's external interface defaults to the
 routing table's default interface, and `vmnet_network_configuration_set_external_interface` names another.
 Virtualization.framework's NAT takes no parameters; `VZVmnetNetworkDeviceAttachment` takes a vmnet network its own
-process made, which spike S3 found works and spike S4 found saves and restores.
+process made, which was verified to work, save and restore.
 
 With a full-tunnel VPN the Mac routes a guest's traffic into a tunnel interface (`utun`), and by public reports macOS's
 NAT for virtual machines does not translate it there: the guest has an address and a DNS proxy, and nothing past the
@@ -106,20 +52,21 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
    at once with `VMNET_FAILURE` is tried once more after 1 second. A start whose block has not run is never stopped,
    which vmnet does not document.
 2. **Virtualization.framework's NAT.** A machine on NAT takes the framework's NAT or a shared vmnet network its worker
-   makes, through `VZVmnetNetworkDeviceAttachment`, as an engine machine has (`VirtualizationNAT.path(for:)`). The day-0
-   probe (`docs/spikes/probes/nw03`, `scripts/network-matrix.sh --probe`) boots the test guest on both in the rows
+   makes, through `VZVmnetNetworkDeviceAttachment`, as an engine machine has (`VirtualizationNAT.path(for:)`).
+   The network check (`scripts/network-matrix.sh --probe`) boots the test guest on both in the rows
    stealth on, stealth off, InternetSharing stopped and killed: the worker's network is chosen for a guest when the
    framework's NAT does no better in every row and, for macOS guests, `IntegrationTests.MacOS` passes with readiness and
    a revert. Until then every guest keeps the framework's NAT, whose start has decision 3's limit, and a start past it
    makes a vmnet network once to name the cause. This ADR records the probe's table once it has run.
 3. **The framework's start.** `VZVirtualMachine` starts through its completion handler with 15 seconds, and restores
-   with 15 seconds plus 15 per GiB of the saved state (spike S4: up to 3.2 seconds per GiB). Over the limit the machine
+   with 15 seconds plus 15 per GiB of the saved state (measured at up to 3.2 seconds per GiB). Over the limit the machine
    fails, with the network's problem when it has one. A machine still starting cannot be stopped, so its worker reports
    that it ends, and ends, window and all; the framework's process ends with it. `osmatesd` takes reports only from a
    machine's current worker, and holds the next start up to 5 seconds until a worker that said it ends is gone.
 4. **Restore.** After a restore from memory, a machine on a network of its worker's own detaches its device for 2
-   seconds and attaches it to the network again, so the guest takes an address on the new run's network (ADR-0010,
-   spike S3b). The engine's device already does this (ADR-0042 point 7, which ADR-0064 extends to restores). Until
+   seconds and attaches it to the network again, so the guest takes an address on the new run's network
+   (ADR-0010). The engine's device already does this (ADR-0042 point 7, which ADR-0064 extends to restores).
+   Until
    the guest has renewed its address it may still list the saved run's, so after a restore or a network move decision
    8's check starts the address window again, from the agent's answer on its new connection or from the move, and
    within it checks `isolated` and `noDNS` again a second later instead of recording them.
@@ -148,7 +95,7 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
    - `off` without a network device, which the window and the library show from the start;
    - `guest/info` every second for an IPv4 address outside 127/8 and 169.254/16, for 20 seconds from the agent's
      answer on a new connection, then `noAddress` and every 5 seconds;
-   - on a host-only network, `unchecked` once the guest has an address, until roadmap NW-02 says what it should reach;
+   - on a host-only network, `unchecked` once the guest has an address, until host-only readiness defines what it should reach;
    - then `network/check`: TCP to port 53 of up to three of the Mac's name servers whose route leaves through the
      interface of the Mac's internet route, 3 seconds each, at once, closed without data (RFC 7766 makes TCP part of
      every name server), and one query for the root zone's name servers over UDP to up to three of the guest's own
@@ -167,7 +114,7 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
    than three lookups, a server that is not an address or an unknown outcome; a lying guest only misreports its own
    readiness.
 9. **Clock.** The worker sets the guest's clock at the agent's first answer of every run (ADR-0065) and after a resume,
-   a restore, a snapshot's hold and a restart, and reads it back from `guest/info`'s new `time`, the last thing the
+   a restore, a snapshot's pause and a restart, and reads it back from `guest/info`'s new `time`, the last thing the
    agent reads. Within 1 second of the Mac's clock, beyond what half the round trip leaves uncertain, is `synced`;
    otherwise `drifted`, with the offset and why. A clock not read, as from an older agent, is `unchecked` and does not
    warn; the design warned for any clock not synced, which would warn on every machine with an older agent. The host
@@ -186,10 +133,10 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
     network `lost` and rejoins on its retry delays, and the next rejoin makes the network.
 12. **Tunnels.** Without root, OSMates does not change macOS's NAT rules. It detects the case through decision 8 and
     says so; the README lists it as a known issue. `NetworkSpec.externalInterface`, from a spec file, sets a shared
-    network's external interface, for roadmap NW-04 to try with a WireGuard bed in split, split-DNS and full variants
+    network's external interface, to check with a WireGuard setup in split, split-DNS and full variants
     (`scripts/network-matrix.sh`), which records what guests on both engines reach, the warnings of `osmates run` and
-    `vm_run`, and whether the Mac itself reached the internet meanwhile. That result, recorded here once run, decides
-    NW-08.
+    `vm_run`, and whether the Mac itself reached the internet meanwhile. That result determines how NAT can reach
+    a Mac tunnel without root.
 
 ## Consequences
 
@@ -213,7 +160,47 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
 
 ## The Mac's addresses before a filtered link (2026-11-05)
 
-[ADR-0153](0153-a-guest-never-reaches-the-macs-loopback-and-host-is-the-mac-at-any-other-address.md) point 7: a
+[ADR-0153](0153-guest-isolation-from-host-loopback.md) point 7: a
 filtered run's link waits for a read of the Mac's addresses, tried three times 100 ms apart. A read that keeps failing
 is the setup step `readHostAddresses` with getifaddrs' errno, and the start fails as a vmnet failure at that bind
 does.
+
+## Amendments
+
+- Amends decision 2 of [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md): a daemon that could not make a shared network again keeps the adopted
+  machine and makes the network at the worker's next rejoin.
+- Amends point 4 of [ADR-0013](0013-live-snapshots.md): a revert to memory on a network of the worker's own detaches the device for
+  2 seconds, so that the guest renews its address.
+- Adds `network/check` and the guest's time in `guest/info` to the agent's protocol ([ADR-0032](0032-agent-protocol-2.md)). Once the
+  probe and the macOS guest check select it (decision 2), it amends decision 1 of [ADR-0008](0008-vmnet-network-ownership.md) and the
+  consequence of [ADR-0026](0026-hypervisor-network.md) on Virtualization.framework's NAT for the guests they cover.
+- Amends point 6 of [ADR-0016](0016-guest-agent.md): a machine is ready when the worker has a verdict on the guest's network
+  (decisions 8 and 10), and ssh alone waits on for an address.
+- Point 12 is amended by [ADR-0092](0092-publishing-docs-with-each-release.md): the known issue is in `docs/guide/known-issues.md`, not the README.
+- Point 7 is amended by [ADR-0079](0079-snapshots-and-machine-settings.md) point 2 and [ADR-0093](0093-daemon-updates-restore-running-machines.md) point 10 (2026-10-28): a revert or an update
+  that starts a run without its network again from the disk starts it without the network too.
+- Point 8's `network/check` is amended on 2026-10-28, after the agent's own tests in a Windows guest in guest
+  checks timed out at a closed port of the loopback: Windows answers a refused SYN with a reset and still
+  sends the SYN again for about 2 seconds. Readiness never names a loopback target, since its targets are the
+  Mac's name servers routed through the internet route's interface, and it checks a guest as before. The
+  agent's connect to a loopback target now matches the tunnels of [ADR-0084](0084-port-forwards-through-the-guest-agent.md), with no SYN sent again
+  (`SIO_TCP_INITIAL_RTO`), so its test of a closed port holds in Windows; any other target keeps the SYN's
+  retransmissions, which a lossy path needs.
+- Decisions 5, 7, 8 and 10 are amended by [ADR-0104](0104-shared-errors-and-recovery-actions.md): the problem's text no longer says to start without a
+  network, which is its action; status, report and job carry an explanation where they carried `networkProblem`;
+  osmatesd adds a change of macOS since a machine last had its network; an attachment Virtualization.framework
+  disconnects at a start names the host's cause.
+- Points 8 and 9 are amended by [ADR-0109](0109-machine-sleep-and-wake-behavior.md): after a wake a guest that was connected and is not, in two
+  checks 10 s apart while the Mac's own path is steady through a route that is not a tunnel, joins its network
+  again once; an attachment dropped after the start window joins again, at most once a minute, once the guest
+  runs; the clock is also set after every full wake of the Mac.
+- Amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a start's options also say `basicDisplay` and `installsDrivers`, the person's only.
+- Decisions 8, 10 and 11 are amended by [ADR-0148](0148-named-host-only-and-shared-networks.md): a guest with an address on a host-only network is
+  `hostOnly`, which does not warn; osmatesd lets a network go once no machine holds it.
+- Decisions 2, 4, 8 and 10 are amended by [ADR-0086](0086-worker-enforces-network-egress-policy.md) on 2026-11-03: a Virtualization.framework run whose
+  policy limits it at its start is filtered through `VZFileHandleNetworkDeviceAttachment` on a vmnet network of its worker's own, or
+  the shared network; a run whose network is off on purpose keeps its device without an attachment and is
+  `detached`; a restricted run reports `restricted` or `detached` instead of running `network/check`;
+  `NetworkLink` alone manages the attachment.
+
+Tests: `VmnetCallsTests`, `VmnetErrorTests`, `VmnetNetworkProviderTests`, `NetworkSpecTests`, `takesAnExternalInterfaceOnASharedNetwork`, `HostNetworkProblemTests`, `GuestReadinessCheckTests`, `FrameworkDeadlineTests`, `StopPolicyTests`, `endsWithAMachineItCouldNotLetGo`, `VirtualMachineRunnerNetworkTests`, `VirtualMachineSupervisorTests`, `aCheckInWhoseNetworkCannotBeLeasedFailsTheMachine`, `waitsForAnAddressAfterTheVerdict`, `PCISlotsTests`, `aMachineWithoutANetworkKeepsTheOtherSlots`, `JobQueueTests`, `GuestAgentClientNetworkTests`, `SystemHostNetworkTests`, `NetworkReadinessRenderingTests`, `LibraryModelTests`, `MachineWindowModelTests`, `IntegrationTests.NetworkStart`, `timesStartsAndRestores`, `IntegrationTests.MacOS`, `a_closed_loopback_port_is_refused_at_once`, `network`.

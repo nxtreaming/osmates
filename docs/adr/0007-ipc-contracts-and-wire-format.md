@@ -1,16 +1,9 @@
-# ADR-0007: IPC contracts and the XPC wire format
+---
+status: accepted
+date: 2026-10-06
+---
 
-- Status: accepted. The Mach service and the peer requirement are amended by
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): one service per program, each held to that program's
-  signing identifier, and clients hold osmatesd to its own.
-  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): the envelope carries
-  `build`, the sender's signature, instead of `DaemonContract.version`; a message of another build is answered with the
-  bootstrap's `otherBuild` before its body is read, and the bootstrap's messages are plain XPC values that stay as they
-  are from the first release on.
-  Amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): a request carries its
-  sender's process identifier under `process` and, inside an agent's MCP request, the tool or method and the request's
-  id under `tool`.
-- Date: 2026-10-06
+# ADR-0007: IPC contracts and the XPC wire format
 
 ## Context
 
@@ -43,3 +36,16 @@ worker started by one version of OSMates can still be running after an update in
 Adding an operation is a compile-checked change to two enumerations and one switch. XPC-native objects
 travel without being copied or reinterpreted. Changing the meaning of an existing message means incrementing
 `DaemonContract.version`.
+
+## Amendments
+
+- The Mach service and the peer requirement are amended by
+  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): one service per program, each held to that
+  program's signing identifier, and clients require osmatesd to use its own.
+- Amended by [ADR-0093](0093-daemon-updates-restore-running-machines.md): the envelope
+  carries `build`, the sender's signature, instead of `DaemonContract.version`; a message of another build is
+  answered with the bootstrap's `otherBuild` before its body is read, and the bootstrap's messages are plain
+  XPC values that stay as they are from the first release on.
+- Amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): a request
+  carries its sender's process identifier under `process` and, inside an agent's MCP request, the tool or
+  method and the request's id under `tool`.

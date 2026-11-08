@@ -1,65 +1,9 @@
-# ADR-0033: Clones get a new identity, may be ephemeral and owned, and serve throwaway runs
+---
+status: accepted
+date: 2026-10-08
+---
 
-- Status: accepted. Its third consequence is amended by [ADR-0039](0039-hypervisor-smbios.md), point 7 by
-  [ADR-0041](0041-programs-on-the-users-desktop.md), and points 3 and 7 by [ADR-0045](0045-clipboard.md) and by
-  [ADR-0043](0043-shared-folders.md): a clone keeps its source's shares, and a throwaway run has none. Points 2 and 5
-  are amended by [ADR-0053](0053-disk-image-copies-take-the-clone-work.md): a running source's copy gets its own data
-  inside the hold, and a deleted clone leaves through the library's trash. Point 5 is amended by
-  [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of an ephemeral machine is forced once it outlasts
-  ADR-0049's old bound. Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a clone also copies
-  the real-time clock's file. Point 3 is amended by part 2 of [ADR-0064](0064-hypervisor-memory-and-suspend.md): a
-  clone of a Windows machine gets a new VM generation. Point 7 is amended by
-  [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's clone has no shares and its clipboard off, and
-  is the agent's.
-  Points 5 and 7 are also amended by [ADR-0079](0079-snapshots-and-machine-settings.md): an ephemeral clone and a
-  throwaway run take no automatic snapshot, another clone keeps its source's snapshot policy, and a clone is checked
-  against the host's limits. Points 3 and 7 are amended by
-  [ADR-0084](0084-port-forwards-through-the-guest-agent.md): a clone and a throwaway run get no forwards, and `vm clone`
-  says so. Points 5 and 7 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): an ephemeral
-  machine whose workspace's diff was not taken is kept until it is, and a throwaway run can take a workspace in and its
-  diff out.
-  Points 1, 2 and 7 are amended by [ADR-0073](0073-machines-keep-room-consoles-and-kernel-faults.md): osmatesd refuses a
-  clone, also a throwaway run's, and the run's start while the library's volume has less than 6 GiB free.
-  Point 7 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person has taken
-  from the agent stays until they give control back, close its window or stop it, or the agent's session ends while
-  the window does not show.
-  Points 1, 5 and 7 are amended by [ADR-0094](0094-a-machines-first-start-on-another-version-saves-it-first.md): a clone
-  of a machine keeps its source's `lastBuild`, a clone of a snapshot has the build that made it and an ephemeral clone
-  has none, and an ephemeral machine and a throwaway run are never saved before a start on another version of OSMates.
-  Point 3 is amended by [ADR-0096](0096-a-machine-on-the-engine-keeps-the-processor-it-was-made-with.md): a clone and a
-  throwaway run keep their source's processor, which the UUID and serial number tell apart.
-  Points 5 and 7 are amended by [ADR-0098](0098-osmatesd-keeps-a-chained-audit-trail-that-outlives-machines.md): what an
-  ephemeral machine and a throwaway run did stays in the audit trail after they are deleted.
-  Points 3, 5 and 7 are amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): a clone
-  keeps its source's recording setting, which only a preset sets otherwise, and the recording of an ephemeral machine
-  or a throwaway run outlives it.
-  Points 5 to 7 are amended by
-  [ADR-0124](0124-a-listing-opens-no-disk-space-is-counted-as-du-counts-it-and-machine-bundles-stay-out-of-backups.md):
-  an owner that ended while `osmatesd` was away stops its machine once its worker rejoins or a worker of another build
-  shows it, and a throwaway run's clone is owned by the `osmatesd` that runs it.
-  Point 3 is amended by
-  [ADR-0132](0132-a-macos-machine-starts-only-where-its-hardware-model-runs-and-says-when-icloud-may-ask-again.md):
-  `vm clone` and `vm_clone` of a macOS machine that is not ephemeral say that iCloud in the clone may ask for the
-  Apple Account again; and by
-  [ADR-0114](0114-windows-drivers-change-after-a-snapshot-and-the-firmware-framebuffer-is-the-way-back.md): a clone
-  keeps its source's driver record, one of a snapshot the snapshot's, and a Windows clone's result says it needs a
-  license of its own.
-  Point 6 is amended by [ADR-0143](0143-agents-drive-machines-with-osmates-agent-in-the-session-mcp-opens.md):
-  `bind_to_session` makes the agent's session's process the owner, which `osmatesd` sets; only the person names a pid.
-  Point 1 is amended by
-  [ADR-0147](0147-linux-and-macos-machines-from-other-apps-come-in-by-their-disks-and-disks-go-out-as-raw-or-qcow2.md)
-  on 2026-11-03: a clone copies every disk an import brought; a clone of an imported Linux machine is a plain Linux
-  machine with a seed, whose account takes the default name when the import named none.
-  Point 3 is amended by
-  [ADR-0086](0086-egress-is-filtered-in-the-worker-and-on-virtualization-only-while-a-policy-limits-it.md)
-  on 2026-11-03: a clone and a throwaway run keep their source's network access, and an agent's clone may only narrow
-  it.
-  Point 6 is amended by [ADR-0150](0150-mcp-clients-on-this-mac-reach-osmates-over-http-through-osmates-remoted.md) on
-  2026-11-04: `bind_to_session` is refused to a session over HTTP, which has no process for its clone to end with.
-  Point 6 is amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: a paired Mac's session binds no clone either.
-- Date: 2026-10-08
-- Evidence: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`,
-  `IntegrationTests.AgentCore` (`clonesRunningMachines`, `runsInAThrowawayClone`)
+# ADR-0033: Clones get a new identity, may be ephemeral and owned, and serve throwaway runs
 
 ## Context
 
@@ -79,8 +23,8 @@ keeps its source's addresses collides with it on the network.
    The seed asks for `dhcp-identifier: mac`, so a clone gets a lease of its own.
 5. **Ephemeral.** A machine marked ephemeral is deleted when it stops. A daemon that restarts deletes the stopped
    ephemeral machines it finds, after the time workers have to rejoin.
-6. **Owner.** A machine may have an owner, a host process by its identifier and start time. The daemon watches
-   the process and stops the machine when it exits. `bind_to_session` makes the MCP server process the owner;
+6. **Controlling process.** A machine may have a controlling process, a host process by its identifier and start time. The daemon watches
+   the process and stops the machine when it exits. `bind_to_session` makes the MCP server process the controlling process;
    `--owner-pid` names another.
 7. **Runs.** `DisposableRun` clones a machine as ephemeral, starts it, waits for its agent, copies files in, runs
    one command with its output in the job (ADR-0031), copies files out, and stops the clone. The clone is stopped
@@ -91,6 +35,64 @@ keeps its source's addresses collides with it on the network.
 
 - A clone of a running Debian machine takes under a second and boots with its own host name and address.
 - systemd's `/etc/machine-id` stays the source's. A guest that needs its own regenerates it.
-- The engine gives a Windows machine no SMBIOS tables yet (roadmap WE-01), so a clone's identity there is its MAC
+- The engine gives a Windows machine no SMBIOS tables yet, so a clone's identity there is its MAC
   address and its disks' namespace identifiers.
 - A clone shares disk blocks with its source until either changes them.
+
+## Amendments
+
+- Its third consequence is amended by [ADR-0039](0039-hypervisor-smbios.md): Windows machines have SMBIOS tables and distinct clone
+  identities.
+- Point 7 is amended by [ADR-0041](0041-programs-on-the-users-desktop.md): a desktop run waits for sign-in and copies files for the account
+  running its program.
+- Points 3 and 7 are amended by [ADR-0045](0045-clipboard.md): a CLI clone keeps its source's clipboard setting; MCP clones and throwaway runs have it off.
+- Points 3 and 7 are amended by [ADR-0043](0043-shared-folders.md): a clone keeps its source's shares, and a throwaway run has
+  none.
+- Points 2 and 5 are amended by [ADR-0053](0053-disk-image-cloning-and-compaction.md): a running source's copy gets its own data inside the pause,
+  and a deleted clone leaves through the library's trash.
+- Point 5 is amended by [ADR-0060](0060-stops-wait-for-windows-servicing.md): the stop of an ephemeral machine is forced once it outlasts ADR-0049's
+  old bound.
+- Point 3 is amended by [ADR-0064](0064-hypervisor-memory-and-suspend.md): a clone of a Windows machine gets a new VM generation.
+- Point 1 is amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a clone also copies the real-time clock's file.
+- Points 1, 2 and 7 are amended by [ADR-0073](0073-guest-disk-space-and-kernel-faults.md): osmatesd refuses a clone, also a throwaway run's, and the
+  run's start while the library's volume has less than 6 GiB free.
+- Point 7 is amended by [ADR-0077](0077-agent-permissions-approvals-and-leases.md): an agent's clone has no shares and its clipboard off, and is the
+  agent's.
+- Points 5 and 7 are also amended by [ADR-0079](0079-snapshots-and-machine-settings.md): an ephemeral clone and a throwaway run take no automatic
+  snapshot, another clone keeps its source's snapshot policy, and a clone is checked against the host's
+  limits.
+- Points 5 and 7 are amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): an ephemeral machine whose workspace's diff was not taken is
+  kept until it is, and a throwaway run can take a workspace in and its diff out.
+- Points 3 and 7 are amended by [ADR-0084](0084-port-forwards-through-the-guest-agent.md): a clone and a throwaway run get no forwards, and `vm clone`
+  says so.
+- Point 7 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person has taken from the agent stays until they
+  give control back, close its window or stop it, or the agent's session ends while the window does not
+  show.
+- Points 1, 5 and 7 are amended by [ADR-0094](0094-snapshots-before-machine-version-changes.md): a clone of a machine keeps its source's `lastBuild`, a
+  clone of a snapshot has the build that made it and an ephemeral clone has none, and an ephemeral machine
+  and a throwaway run are never saved before a start on another version of OSMates.
+- Point 3 is amended by [ADR-0096](0096-machines-keep-their-processor-model.md): a clone and a throwaway run keep their source's processor, which the
+  UUID and serial number tell apart.
+- Points 5 and 7 are amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): what an ephemeral machine and a throwaway run did stays in the
+  audit trail after they are deleted.
+- Points 3, 5 and 7 are amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md): a clone keeps its source's recording setting, which only a
+  preset sets otherwise, and the recording of an ephemeral machine or a throwaway run outlives it.
+- Points 5 to 7 are amended by [ADR-0124](0124-machine-listing-storage-accounting-and-backups.md): a controlling process that ended while `osmatesd` was away
+  stops its machine once its worker rejoins or a worker of another build shows it, and a throwaway run's
+  clone is owned by the `osmatesd` that runs it.
+- Point 3 is amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a clone keeps its source's driver record, one of a snapshot the
+  snapshot's, and a Windows clone's result says it needs a license of its own.
+- Point 3 is amended by [ADR-0132](0132-macos-hardware-compatibility-and-icloud-identity.md): `vm clone` and `vm_clone` of a macOS machine that is not ephemeral
+  say that iCloud in the clone may ask for the Apple Account again.
+- Point 6 is amended by [ADR-0143](0143-agent-commands-share-mcp-sessions.md): `bind_to_session` makes the agent's session's process the controlling
+  process, which `osmatesd` sets; only the person names a pid.
+- Point 3 is amended by [ADR-0086](0086-worker-enforces-network-egress-policy.md) on 2026-11-03: a clone and a throwaway run keep their source's network
+  access, and an agent's clone may only narrow it.
+- Point 1 is amended by [ADR-0147](0147-importing-machines-and-exporting-disks.md) on 2026-11-03: a clone copies every disk an import brought; a clone of
+  an imported Linux machine is a plain Linux machine with a seed, whose account takes the default name when
+  the import named none.
+- Point 6 is amended by [ADR-0150](0150-local-mcp-over-authenticated-http.md) on 2026-11-04: `bind_to_session` is refused to a session over HTTP, which
+  has no process for its clone to end with.
+- Point 6 is amended by [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on 2026-11-04: a paired Mac's session binds no clone either.
+
+Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.

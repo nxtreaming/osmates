@@ -1,148 +1,13 @@
-# ADR-0082: Workspaces come out of a machine as a git diff, and Virtualization.framework machines get shares
+---
+status: proposed
+date: 2026-10-26
+---
 
-- Status: proposed. Roadmap DV-02. Amends [ADR-0043](0043-shared-folders.md) point 5 (a time equal to the file's at 100
-  ns is left as it is), point 7 (machines on Virtualization.framework refuse shares) and point 9 (`sharesRoot` is the
-  mount point on Linux and macOS); [ADR-0033](0033-clones-and-runs.md) points 5 and 7 (an ephemeral machine whose
-  workspace did not come out is kept, and a throwaway run takes a workspace);
-  [ADR-0015](0015-linux-machines-from-cloud-images.md) point 7 (the account's user ID);
-  [ADR-0013](0013-live-snapshots.md) point 4 (shares are set before a restored machine resumes);
-  [ADR-0060](0060-stops-wait-for-windows-servicing.md) point 4 (an ephemeral machine's bound starts after its diff);
-  [ADR-0055](0055-windows-suite-on-a-base-install.md) point 1 (the suite's `workspace` and `share-events` steps);
-  [ADR-0079](0079-snapshots-and-machine-settings.md) point 8 (the Settings window's shares on every library machine).
-  Adds `share/mount`, `share/replay` and the program `osmates-agent workspace changes` to
-  [ADR-0032](0032-agent-protocol-2.md); machines get them through the agent's own update
-  ([ADR-0040](0040-guest-agent-updates-itself.md)). Programs it starts in the guest are followed as
-  [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) has it. Adds `vm_workspace_push` and
-  `vm_workspace_diff` to the guest group of [ADR-0036](0036-mcp-surface.md) point 1, 37 tools, and to the
-  `host_transfer` row of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 3. SF-09 completes the agent
-  sandbox preset this ADR starts. Point 12 is amended by
-  [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person took from the agent stops only
-  once they let it go, and that stop takes the diff its run did not take.
-  Amended by [ADR-0093](0093-an-update-drains-the-old-osmatesd-and-brings-the-machines-back.md): a macOS machine gets
-  the `MacGuestTools` share only at a cold boot whose last run saw no answer from its agent; a suspension and a snapshot
-  with memory record whether their run had it.
-  Point 12 is amended by [ADR-0101](0101-an-agents-session-is-recorded-beside-the-audit-trail.md): the agent sandbox
-  preset records agents' sessions.
-  Point 4 is amended on 2026-10-28, after group run 5, where a deletion directly in a share's root reached no watch:
-  Virtualization.framework's virtio-fs refuses a time on a share's own folder, the root of the share in the guest, so
-  the agent's replay of it failed every time. A probe on a library Debian 13 machine got `EPERM` for `utimensat` and
-  `futimens`, with the Mac's time and with `UTIME_NOW`, as root and as the account through `setfsuid`, and a watch of
-  the share's root heard nothing of the Mac's deletions there. A macOS guest was not probed; it uses the same device. On
-  Virtualization.framework the worker replays nothing for a share's own folder: a deletion directly in it, and a change
-  there that more than 2,048 paths collapse to, reach no watcher in the guest. A deletion one folder down replays that
-  folder, which the watch hears. The engine's file server takes the time, so the engine replays the share's folder as
-  before.
-  [ADR-0102](0102-what-a-guest-made-reaches-agents-marked-bounded-and-apart.md) amends what a result carries: the
-  workspace report first, its paths marked within 8 KiB, and what the 32 KiB budget leaves of the patch, not 256 KiB.
-  Point 11 is amended by [ADR-0110](0110-osmatesd-decides-what-the-person-is-told-and-only-the-app-tells-them.md):
-  osmatesd decides a diff's notification, which the app posts also when it was not running when the diff was taken.
-  Point 8 is amended by [ADR-0103](0103-every-parser-of-untrusted-bytes-has-a-fuzz-target.md) (SF-10 part 3): the
-  agent reads a folder's `.gitignore` as git does, never through a link, and `.git/info/exclude` only through plain
-  folders and without a link, where git follows one; either is read only as a plain file and not past 100 MiB, and
-  its rules are not applied otherwise. The wildmatch prunes as git's does.
-  Point 7 is amended on 2026-11-02 (roadmap FX-96): the baseline reaches the guest with its files' holes as zeros
-  ([ADR-0032](0032-agent-protocol-2.md) point 9). Before, Windows got a file with holes as its sparse map and data,
-  under `GNUSparseFile.0/<name>` for a short ASCII name, and the diff would have shown it changed.
-  Point 8 is amended in place by roadmap QA-10 (2026-11-03): gix-ignore 0.24.1 with gix-glob 0.29.1 was tried in
-  place of the agent's matcher, the order of the ignore files kept in `Matcher`, on a branch that was measured and
-  dropped. Of git's t3070-wildmatch vectors (190, with and without case folding, 380 checks) the agent missed 15 and
-  the crate none; the existing tests passed on both, the crate's once it ended a file with a newline as git does;
-  release bytes went from 3,270,976 to 3,277,248 for Linux, from 1,608,192 to 1,613,824 for Windows and from
-  1,502,848 to 1,519,376 for macOS; `cargo tree` went from 85 to 100 crates for Linux, from 33 to 50 for Windows and
-  from 21 to 38 for macOS, none compiling C and every license in policy. Both grew, so the agent keeps its own
-  matcher, which now answers as git's wildmatch on every vector. Against a transcription of git's wildmatch on 320,000
-  random checks, the agent's matcher now differs on none, the crate on 262 and the matcher before on 1,099.
-- Date: 2026-10-26
-- Evidence: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests` (lines of git 2.54.0's `git
-  diff --binary`), `LineDiffTests`, `WorkspaceStreamTests` (`refusesAStreamPastWhatTheAgentSends`), `WorkspaceTests`,
-  `GitConfigTemplateTests`, `MachinePresetTests`, `SharePathsTests`, `ShareGenerationTests`, `SharedFolderTests`,
-  `MachineSettingChangeTests`, `CloudInitSeedTests.givesTheAccountTheMacUsersID`, `AgentOperationWorkspaceTests`,
-  `AgentGateTests` (the workspace calls, `anAllowedFolderCoversAWorkspace`, `anAgentsStopTakesTheDiff`,
-  `anAgentsDiffOfAStoppedMachineNeedsTheLifecycle`), `WorkspaceSyncTests` (`aSplitIndexTakesItsSharedPart`,
-  `leavesOutNamesGitApplyRefuses`, `aRevertToBeforeThePushForgetsTheWorkspace`), `ShareEventReplayTests`
-  (`turnsItselfOffWhenTheGuestReadsStaleTimes`, `staysOnWhenOnlySomeItemsReadStale`), `VirtualMachineRunnerTests` (in
-  `VirtualMachineRunnerShareMountTests.swift`: `setsTheSharesBeforeTheMachineStartsOrResumes`,
-  `theAgentMountsEachNewSetOfShares`, `aMountThatFailsLeavesTheNewShareUnmounted`, `aMountInUseTakesTheNewShare`,
-  `replaysTheMacsChangesOnceTheSharesAreMounted`), `VirtualMachineSupervisorTests.sharesMachinesOnVirtualization`,
-  `VirtualMachineSupervisorWorkspaceTests` (`aStopAnswersBeforeItsDiffEnds`,
-  `anAgentThatDoesNotAnswerKeepsTheMachineWithItsWorkspace`, `aStopOfASandboxThePersonPausedTakesTheDiff`,
-  `aStopOfASandboxThePersonResumedMeanwhileTakesTheDiff`, `aStopOfASandboxTheHostHoldsKeepsItAndSaysWhy`,
-  `anAgentThatFailsKeepsTheMachineWithItsReason`, `aListThatSendsNothingKeepsTheMachine`,
-  `aDiffMayOutlastTheStopsBound`, `aStopsDiffHasABound`, `oneWorkspaceOperationAtATime`,
-  `aDiffOfAStoppedMachineThatStaysIsNeverForced`, `anOwnersEndTakesTheDiff`),
-  `JobQueueWorkspaceTests` (`takesTheWorkspaceOutAfterTheCommand`, `keepsTheCloneWhenTheDiffFails`,
-  `deletesTheCloneWhenItsStopTakesTheDiff`, `discardsTheWorkspaceWhenCancelled`, `deletesACloneThatNeverStarted`),
-  `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `MachineWindowModelWorkspaceTests`, `MachineSettingsModelTests`
-  (`sharesOnEveryLibraryMachine`, `showsWhyTheGuestHasNotMountedAShare`),
-  `LibraryModelTests.announcesOnlyTheDiffsTakenAtAStop`, `GuestAgentClientTests` (`mountsTheSharesAtTheMountPoint`,
-  `refusesAMountElsewhere`, `replaysAndRefusesMoreAnswersThanItems`), `SystemGitTests` (a `core.fsmonitor` program in
-  the repository and its submodule that never runs, `readsTheExcludesFileTheTreesGitReads`,
-  `knowsASHA256RepositoryItsHooksPathAndAlternates`), `GitPatchCompatibilityTests` (Xcode's `git apply` on every patch
-  the writer makes for its corpus in both object formats, and `refusesTheNamesGitApplyRefuses`),
-  `FSEventsFolderWatcherTests`, `HostFilesTests` (`clonesFilesAndLinksAndLeavesOutSpecialFiles`,
-  `refusesAFolderSwappedForALink`, `buildsAGitFolderFromItsPlanOnly`, `refusesALinkOnTheWayIntoTheGitFolder`,
-  `renamesEntriesButNotLinkTargets`), `FUSEServerTests.leavesATimeEqualAtAHundredNanoseconds`,
-  `VirtualMachineConfigurationBuilderTests` (the assembled configuration; its `validate()` needs the virtualization
-  entitlement, so the guest suites' machines check it), `VirtualMachineToolboxWorkspaceTests`
-  (`escapesWhatTheGuestNamed`, `quotesThePatchForTheShell`, `saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents`),
-  `WindowsSuitePlanTests`; the agent's tests (`cargo test`: `ignores_as_gitignore_says`, `escapes_and_trailing_spaces`,
-  `folds_case_when_the_guest_does`, `matches_git_t3070_vectors` (git's t3070-wildmatch vectors as gitoxide carries
-  them at `5c88568c`, in `osmates-agent/tests/fixtures/t3070-wildmatch.txt`), `follows_git_beyond_t3070`,
-  `skips_a_byte_order_mark`, `reads_a_line_up_to_a_nul`, `cannot_reinclude_under_an_excluded_folder`,
-  `checks_every_listed_path_even_if_ignored`, `leaves_out_special_files_and_nested_repositories`,
-  `leaves_out_names_that_are_not_utf8`, `streams_changes_with_their_digests`, `fails_when_the_root_is_gone`,
-  `links_and_modes`, `a_folder_swapped_for_a_link_is_not_followed`, `a_file_gone_while_it_is_read_is_left_out`,
-  `keeps_within_the_hosts_bounds_and_says_it_is_alive`, `replays_only_an_unchanged_time`,
-  `refuses_a_path_outside_the_shares`, `mounts_again_when_the_generation_differs`,
-  `a_mount_in_use_takes_a_new_set_it_lists`, `a_mount_names_a_bounded_set`, `a_replay_takes_a_bounded_batch`,
-  `extracts_links_as_files_owned_by_the_account`; in guests: `a_replay_reaches_an_inotify_watch` in Linux,
-  `a_replay_reaches_a_kqueue_watch` in macOS, `a_link_file_holding_its_target_is_unchanged` in Windows);
-  `IntegrationTests.CloudImages` (`sharesAFolderUnderAGitWorkload`, `replaysTheMacsChangesToAWatcher`,
-  `keepsSharesThroughAMemorySnapshot`), `IntegrationTests.AgentCore` (`takesASandboxWorkspaceOutAsADiff`,
-  `keepsASandboxThatStoppedByItself`, `takesThePausedSandboxsDiffAtItsStop`, `runsWithAWorkspace`), the share and
-  workspace checks of `IntegrationTests.MacOS.checksMacOS`, and the Windows suite's `share-events`
-  and `workspace` steps on a clone of the base install; `takesASandboxWorkspaceOutAsADiff`,
-  `keepsASandboxThatStoppedByItself`, `runsWithAWorkspace` and `keepsSharesThroughAMemorySnapshot` passed on library
-  Debian 13 machines on 2026-10-26, `takesThePausedSandboxsDiffAtItsStop` passed on a library Debian 13 machine on
-  2026-10-28, and the rest run in the group run on main. The day 0 probe of
-  Virtualization.framework's shares, [`docs/spikes/probes/dv02`](../spikes/probes/dv02), on a library Debian 13 machine
-  (2026-10-26): a share set at runtime shows after 0.17 s; a mount made before a change lists the new share without a
-  remount; the Mac's rewrites, of the same size, longer and cut, read new at once and after 30 s; the Mac's time reads
-  afresh at once; a save by rename reads after 0.77 s without events and 0.14 s with the replay; a remount while a
-  shell's folder is on the mount is refused (`EBUSY`); memory snapshots with shares in use and with the empty device
-  save; a revert with another set of shares lists the current set, and a file a program held open from before the save
-  takes no more writes, while files opened again do; a share set before the start shows 0.21 s after the agent answers.
-  On macOS 27 its results come here from the group run. Sources: Virtualization's headers in the macOS 27 SDK
-  (`VZVirtioFileSystemDevice.h`, `VZMultipleDirectoryShare.h`, `VZVirtioFileSystemDeviceConfiguration.h`); `FSEvents.h`;
-  `compression.h`; `sys/clonefile.h`, `sys/fcntl.h`; tar(1), copyfile(3), git-config(1), gitignore(5); Linux
-  `fs/utimes.c`, `include/linux/fsnotify.h`, `fs/read_write.c`, `fs/fuse/dir.c`, `fs/fuse/virtio_fs.c`,
-  `Documentation/filesystems/virtiofs.rst`; libuv `src/unix/linux.c`; git `apply.c`, and `wildmatch.c`, `dir.c`,
-  `ctype.c` and `sane-ctype.h` at `ebdc087d`; WinFsp 2.1 `src/sys/fileinfo.c`;
-  virtio-win `viofs/svc/virtiofs.cpp` at `mm322`; cloud-init's users and groups schema.
-  - Point 4's amendment (2026-10-28): `ShareEventReplayTests.aDeletionInAShareRootReplaysTheRootOnTheEngineOnly`,
-    `SharePathsTests.knowsAShareFolderFromWhatItHolds`, and a probe of a share's root on a library Debian 13 machine,
-    kernel 6.12.113. Group run 5's other share failures were the tests': Apple Git 2.54's detached automatic
-    maintenance dropped objects of `sharesAFolderUnderAGitWorkload`'s repository while the Mac made it, the guest's
-    `git status` read the index the Mac's status had just replaced, and the Windows `workspace` step expected a clean
-    status of a push that carries the Mac's uncommitted, untracked and ignored files (point 6). The repository now runs
-    no automatic maintenance, the guest's status is read before the Mac's and compared by line count and SHA-256, and
-    the step compares the guest's status with the Mac's; `replaysTheMacsChangesToAWatcher` deletes in a subfolder and
-    records the root's case as a known issue. This passed L2 twice and the `workspace` step with Git for Windows in
-    group run 6 (2026-10-29, main `8da8bfb`).
-  - Point 8's amendment (QA-10, 2026-11-03): the agent's tests above, `matches_git_t3070_vectors` first run on the
-    matcher before the fix (15 of 380 checks differed), and the port measured on the Mac with rustc 1.98.1: `cargo
-    build --release --locked` for each target as `scripts/build-guest-agent.sh` builds it, `cargo tree -e normal
-    --target <target>`, and `cargo test` (every test passed but `follows_git_beyond_t3070`, which the crate fails on a
-    `[:` after another member, on folded ranges and on folded bracket members and escaped letters). The port and the
-    kept matcher it was weighed against came off one scratch commit, before the NUL cut, `reads_a_line_up_to_a_nul`
-    and the last `follows_git_beyond_t3070` checks were added. The 320,000 checks
-    are a one-off differential, run once and not committed: 160,000 random bracket- and star-heavy patterns and texts
-    from seeds 1 to 4, each with and without case folding, against a Python transcription of git's `dowild` at
-    `ebdc087d`.
+# ADR-0082: Workspaces come out of a machine as a git diff, and Virtualization.framework machines get shares
 
 ## Context
 
-DV-02 asks for three things: a folder of the Mac copied into a machine whose changes come back as a diff that knows
+Three things are needed: a folder of the Mac copied into a machine whose changes come back as a diff that knows
 git, shares on the library's Linux and macOS machines, which run on Virtualization.framework, and change events from
 the Mac in the guest, where a share has none.
 
@@ -176,7 +41,7 @@ What a diff that knows git must respect:
 
 - A repository's own configuration can run programs. `git ls-files --others` runs the `core.fsmonitor` command, and
   so does each submodule's `ls-files`; `-c core.fsmonitor=false` stops it, in submodules too. A `.git` file can point
-  at any repository of the Mac. Any folder a guest can write through a share can hold all of these.
+  at any repository of the Mac. Any folder a guest can write through a share can contain all of these.
 - `copyfile(3)` with `COPYFILE_NOFOLLOW` leaves only the last name unfollowed. `openat` with `O_NOFOLLOW` of each name
   from its folder's descriptor follows no link on the way; `clonefileat` clones a link itself with `CLONE_NOFOLLOW`,
   and with `CLONE_NOFOLLOW_ANY` alone fails on one with `ELOOP`.
@@ -194,10 +59,9 @@ What a diff that knows git must respect:
 
 The guest is untrusted. An agent in a throwaway clone that is deleted at its stop takes its work with it.
 
-The owner took the design's defaults: the agent sandbox preset comes now, with an ephemeral clone, no shares and the
-clipboard off, and SF-09 adds its egress allowlist and screen lock; the replay of the Mac's changes is on for every
-writable share, and `--no-events` turns it off for one; the full scope, macOS guests' mount and replay included, which
-makes DV-02 XL.
+The defaults are: the agent sandbox preset comes now, with an ephemeral clone, no shares and the
+clipboard off, and the preset will also get an egress allowlist and screen lock; the replay of the Mac's changes is on for every
+writable share, and `--no-events` turns it off for one; macOS guests' mount and replay are included.
 
 ## Decision
 
@@ -254,7 +118,7 @@ makes DV-02 XL.
    - The round trip gives the guest the file's attributes again. The agent refuses a path outside the shares' root.
    - Echo: the worker keeps each replayed path's modification time and size for 5 seconds, 65,536 paths at most, and
      drops an event whose `lstat` gives the same.
-   - More than 2,048 paths in a window replay the folders that hold them, once each. A folder FSEvents says to scan
+   - More than 2,048 paths in a window replay the folders that contain them, once each. A folder FSEvents says to scan
      again is replayed itself.
    - A read-only share gets no event: the guest refuses the time. On Linux its changed files' pages are still dropped.
    - A share's `events` is on by default; `vm set --share name=folder --no-events` turns it off for that share.
@@ -350,10 +214,10 @@ makes DV-02 XL.
 
 11. **Nothing is lost.** A stop of an ephemeral machine with a workspace takes the diff first, whoever asks for it:
     `vm stop`, `vm_stop`, the machine window's Shut Down, which goes to osmatesd's stop for such a machine, or the end
-    of its owner process or MCP session. The stop answers at once and names where the diff goes; the machine is
+    of the process that created it or MCP session. The stop answers at once and names where the diff goes; the machine is
     stopping meanwhile, and ADR-0060's bound starts once the diff ends. The person's pause ends first, as it does for
     any stop ([ADR-0048](0048-the-machine-window.md) point 15), and the machine stays stopping while its worker reports
-    it running. A hold of the host's stays: the stop names no diff, and the machine is kept with the hold as the
+    it running. A pause from the host stays: the stop names no diff, and the machine is kept with the pause as the
     reason. A push or a diff under way ends first. When the agent does not answer within 10 seconds, the program sends
     nothing for 60 seconds, the whole takes more than 30 minutes, or the diff fails, the machine stops and is kept with
     its workspace outstanding, and its events say why.
@@ -370,7 +234,7 @@ makes DV-02 XL.
     with the clone. A diff that fails fails the run; the clone's stop takes the diff once more and, if that fails too,
     keeps the clone, which the error names. This amends point 7 of ADR-0033. `vm clone <source> <name> --preset
     agent-sandbox` makes an ephemeral clone with no shares and the clipboard off; its workspace goes in with `workspace
-    push` once it runs. SF-09 adds the egress allowlist and the guest's screen lock to the preset; until then `vm info`
+    push` once it runs. The preset will also get the egress allowlist and the guest's screen lock; until then `vm info`
     says its network is the source's.
 13. **MCP.** `vm_workspace_push` and `vm_workspace_diff` are jobs. As ADR-0077 has it, a push is a copy to the guest
     of its folder, a diff a copy to the Mac of its output or OSMates' folder of diffs, and `vm_run`'s `workspace` adds
@@ -435,3 +299,55 @@ makes DV-02 XL.
   slow guest, which a stop's 30 minutes bound.
 - The rules know the files listed in point 10, every executable and every link; a program that runs another file of
   the tree on the Mac is not caught.
+
+## Amendments
+
+- Amends [ADR-0043](0043-shared-folders.md) point 5 (a time equal to the file's at 100 ns is left as it is), point 7 (machines on
+  Virtualization.framework refuse shares) and point 9 (`sharesRoot` is the mount point on Linux and macOS);
+  [ADR-0033](0033-clones-and-runs.md) points 5 and 7 (an ephemeral machine whose workspace did not come out is kept, and a throwaway
+  run takes a workspace); [ADR-0015](0015-linux-machines-from-cloud-images.md) point 7 (the account's user ID); [ADR-0013](0013-live-snapshots.md) point 4 (shares are set
+  before a restored machine resumes); [ADR-0060](0060-stops-wait-for-windows-servicing.md) point 4 (an ephemeral machine's bound starts after its
+  diff); [ADR-0055](0055-windows-suite-on-a-base-install.md) point 1 (the suite's `workspace` and `share-events` steps); [ADR-0079](0079-snapshots-and-machine-settings.md) point 8 (the
+  Settings window's shares on every library machine).
+- Adds `share/mount`, `share/replay` and the program `osmates-agent workspace changes` to [ADR-0032](0032-agent-protocol-2.md); machines get them through the
+  agent's own update ([ADR-0040](0040-guest-agent-updates-itself.md)). Programs it starts in the guest are followed as [ADR-0071](0071-guest-programs-outlive-a-silent-agent.md) has it.
+- Adds `vm_workspace_push` and `vm_workspace_diff` to the guest group of [ADR-0036](0036-mcp-surface.md) point 1, 37 tools, and to the
+  `host_transfer` row of [ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 3. The agent sandbox preset still needs its egress allowlist and
+  screen lock.
+- Point 12 is amended by [ADR-0085](0085-the-agents-pointer-and-taking-control.md): a run's clone the person took from the agent stops only once they let
+  it go, and that stop takes the diff its run did not take.
+- Amended by [ADR-0093](0093-daemon-updates-restore-running-machines.md): a macOS machine gets the `MacGuestTools` share only at a cold boot whose last run saw
+  no answer from its agent; a suspension and a snapshot with memory record whether their run had it.
+- Point 12 is amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md): the agent sandbox preset records agents' sessions.
+- Point 4 is amended on 2026-10-28, after guest checks where a deletion directly in a share's root reached no
+  watch: Virtualization.framework's virtio-fs refuses a time on a share's own folder, the root of the share in
+  the guest, so the agent's replay of it failed every time. A probe on a library Debian 13 machine got
+  `EPERM` for `utimensat` and `futimens`, with the Mac's time and with `UTIME_NOW`, as root and as
+  the account through `setfsuid`, and a watch of the share's root heard nothing of the Mac's deletions
+  there. A macOS guest was not probed; it uses the same device. On Virtualization.framework the worker replays
+  nothing for a share's own folder: a deletion directly in it, and a change there that more than 2,048 paths
+  collapse to, reach no watcher in the guest. A deletion one folder down replays that folder, which the watch
+  hears. The engine's file server takes the time, so the engine replays the share's folder as before.
+  [ADR-0102](0102-guest-content-is-marked-and-bounded.md) amends what a result carries: the workspace report first, its paths marked within 8 KiB, and
+  what the 32 KiB budget leaves of the patch, not 256 KiB.
+- Point 8 is amended by [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md): the agent reads a folder's `.gitignore` as git does, never through a
+  link, and `.git/info/exclude` only through plain folders and without a link, where git follows one; either is read
+  only as a plain file and not past 100 MiB, and its rules are not applied otherwise. The wildmatch prunes as
+  git's does.
+- Point 11 is amended by [ADR-0110](0110-daemon-decides-app-delivers-notifications.md): osmatesd decides a diff's notification, which the app posts also when
+  it was not running when the diff was taken.
+- Point 7 is amended on 2026-11-02: the baseline reaches the guest with its files' holes as zeros
+  ([ADR-0032](0032-agent-protocol-2.md) point 9). Before, Windows got a file with holes as its sparse map and data, under `GNUSparseFile.0/<name>`
+  for a short ASCII name, and the diff would have shown it changed.
+- [ADR-0082](0082-workspaces-and-shares-on-virtualization.md): Point 8 is amended on 2026-11-03: gix-ignore 0.24.1 with gix-glob 0.29.1 was tried in place of
+  the agent's matcher, the order of the ignore files kept in `Matcher`, in a measured comparison. Of git's
+  t3070-wildmatch vectors (190, with and without case folding, 380 checks) the agent missed 15 and the crate
+  none; the existing tests passed on both, the crate's once it ended a file with a newline as git does;
+  release bytes went from 3,270,976 to 3,277,248 for Linux, from 1,608,192 to 1,613,824 for Windows and from
+  1,502,848 to 1,519,376 for macOS; `cargo tree` went from 85 to 100 crates for Linux, from 33 to 50 for
+  Windows and from 21 to 38 for macOS, none compiling C and every license in policy. Both grew, so the agent
+  keeps its own matcher, which now answers as git's wildmatch on every vector. Against a transcription of
+  git's wildmatch on 320,000 random checks, the agent's matcher now differs on none, the crate on 262 and the
+  matcher before on 1,099.
+
+Tests: `ReturnPathTests`, `WorkspaceCollisionsTests`, `GitPatchTests`, `Base85Tests`, `LineDiffTests`, `WorkspaceStreamTests`, `refusesAStreamPastWhatTheAgentSends`, `WorkspaceTests`, `GitConfigTemplateTests`, `MachinePresetTests`, `SharePathsTests`, `ShareGenerationTests`, `SharedFolderTests`, `MachineSettingChangeTests`, `CloudInitSeedTests.givesTheAccountTheMacUsersID`, `AgentOperationWorkspaceTests`, `AgentGateTests`, `anAllowedFolderCoversAWorkspace`, `anAgentsStopTakesTheDiff`, `anAgentsDiffOfAStoppedMachineNeedsTheLifecycle`, `WorkspaceSyncTests`, `aSplitIndexTakesItsSharedPart`, `leavesOutNamesGitApplyRefuses`, `aRevertToBeforeThePushForgetsTheWorkspace`, `ShareEventReplayTests`, `turnsItselfOffWhenTheGuestReadsStaleTimes`, `staysOnWhenOnlySomeItemsReadStale`, `VirtualMachineRunnerTests`, `setsTheSharesBeforeTheMachineStartsOrResumes`, `theAgentMountsEachNewSetOfShares`, `aMountThatFailsLeavesTheNewShareUnmounted`, `aMountInUseTakesTheNewShare`, `replaysTheMacsChangesOnceTheSharesAreMounted`, `VirtualMachineSupervisorTests.sharesMachinesOnVirtualization`, `VirtualMachineSupervisorWorkspaceTests`, `aStopAnswersBeforeItsDiffEnds`, `anAgentThatDoesNotAnswerKeepsTheMachineWithItsWorkspace`, `aStopOfASandboxThePersonPausedTakesTheDiff`, `aStopOfASandboxThePersonResumedMeanwhileTakesTheDiff`, `aStopOfASandboxTheHostHoldsKeepsItAndSaysWhy`, `anAgentThatFailsKeepsTheMachineWithItsReason`, `aListThatSendsNothingKeepsTheMachine`, `aDiffMayOutlastTheStopsBound`, `aStopsDiffHasABound`, `oneWorkspaceOperationAtATime`, `aDiffOfAStoppedMachineThatStaysIsNeverForced`, `anOwnersEndTakesTheDiff`, `JobQueueWorkspaceTests`, `takesTheWorkspaceOutAfterTheCommand`, `keepsTheCloneWhenTheDiffFails`, `deletesTheCloneWhenItsStopTakesTheDiff`, `discardsTheWorkspaceWhenCancelled`, `deletesACloneThatNeverStarted`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `MachineWindowModelWorkspaceTests`, `MachineSettingsModelTests`, `sharesOnEveryLibraryMachine`, `showsWhyTheGuestHasNotMountedAShare`, `LibraryModelTests.announcesOnlyTheDiffsTakenAtAStop`, `GuestAgentClientTests`, `mountsTheSharesAtTheMountPoint`, `refusesAMountElsewhere`, `replaysAndRefusesMoreAnswersThanItems`, `SystemGitTests`, `readsTheExcludesFileTheTreesGitReads`, `knowsASHA256RepositoryItsHooksPathAndAlternates`, `GitPatchCompatibilityTests`, `refusesTheNamesGitApplyRefuses`, `FSEventsFolderWatcherTests`, `HostFilesTests`, `clonesFilesAndLinksAndLeavesOutSpecialFiles`, `refusesAFolderSwappedForALink`, `buildsAGitFolderFromItsPlanOnly`, `refusesALinkOnTheWayIntoTheGitFolder`, `renamesEntriesButNotLinkTargets`, `FUSEServerTests.leavesATimeEqualAtAHundredNanoseconds`, `VirtualMachineConfigurationBuilderTests`, `VirtualMachineToolboxWorkspaceTests`, `escapesWhatTheGuestNamed`, `quotesThePatchForTheShell`, `saysWhenTheGuestHasNotMountedASharesOrHearsNoEvents`, `WindowsSuitePlanTests`, `ignores_as_gitignore_says`, `escapes_and_trailing_spaces`, `folds_case_when_the_guest_does`, `matches_git_t3070_vectors`, `follows_git_beyond_t3070`, `skips_a_byte_order_mark`, `reads_a_line_up_to_a_nul`, `cannot_reinclude_under_an_excluded_folder`, `checks_every_listed_path_even_if_ignored`, `leaves_out_special_files_and_nested_repositories`, `leaves_out_names_that_are_not_utf8`, `streams_changes_with_their_digests`, `fails_when_the_root_is_gone`, `links_and_modes`, `a_folder_swapped_for_a_link_is_not_followed`, `a_file_gone_while_it_is_read_is_left_out`, `keeps_within_the_hosts_bounds_and_says_it_is_alive`, `replays_only_an_unchanged_time`, `refuses_a_path_outside_the_shares`, `mounts_again_when_the_generation_differs`, `a_mount_in_use_takes_a_new_set_it_lists`, `a_mount_names_a_bounded_set`, `a_replay_takes_a_bounded_batch`, `extracts_links_as_files_owned_by_the_account`, `a_replay_reaches_an_inotify_watch`, `a_replay_reaches_a_kqueue_watch`, `a_link_file_holding_its_target_is_unchanged`, `IntegrationTests.CloudImages`, `sharesAFolderUnderAGitWorkload`, `replaysTheMacsChangesToAWatcher`, `keepsSharesThroughAMemorySnapshot`, `IntegrationTests.AgentCore`, `takesASandboxWorkspaceOutAsADiff`, `keepsASandboxThatStoppedByItself`, `takesThePausedSandboxsDiffAtItsStop`, `runsWithAWorkspace`, `IntegrationTests.MacOS.checksMacOS`, `ShareEventReplayTests.aDeletionInAShareRootReplaysTheRootOnTheEngineOnly`, `SharePathsTests.knowsAShareFolderFromWhatItHolds`, `workspace`, `share-events`.

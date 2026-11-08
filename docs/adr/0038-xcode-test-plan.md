@@ -1,12 +1,9 @@
-# ADR-0038: Xcode runs the package's unit tests through a test plan
+---
+status: accepted
+date: 2026-10-09
+---
 
-- Status: accepted. Amends [ADR-0006](0006-project-structure-and-tooling.md): project file, automation, tests and CI.
-  Points 2, 4, 5 and 7 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): a second plan,
-  `UITests.xctestplan`, has the app's UI tests, which `make uitest` runs; testing with it builds the app; CI builds
-  both plans.
-- Date: 2026-10-09
-- Evidence: `make build-tests`; `GetTestList` and `RunAllTests` on the `OSMates` scheme (445 tests in 11 targets, as
-  `make test`); `xcodebuild -list` lists `OSMates` alone
+# ADR-0038: Xcode runs the package's unit tests through a test plan
 
 ## Context
 
@@ -50,14 +47,6 @@ needs the app. The integration tests do: they need a signed app at `OSMATES_APP`
    when the project or the scheme no longer gives Xcode the test targets.
 8. **Make stays the reference.** `make test` still runs `swift test` and `cargo test`; the plan runs the Swift half.
 
-Not chosen:
-
-- A committed workspace that lists the package folder: a second file to open, and the project alone would still have
-  no tests.
-- A separate test scheme: Product > Test on `OSMates` would still find nothing.
-- Test targets in the scheme itself: they work, but Xcode offers to convert such schemes to test plans.
-- A script or test that reads the plan and compares it with `Package.swift`: a check of our own over Xcode's file.
-
 ## Consequences
 
 - Product > Test, `xcodebuild test -scheme OSMates` and the MCP test tools run the 445 Swift tests that `make test`
@@ -74,3 +63,17 @@ Not chosen:
 - CI takes about 20 seconds more.
 - The guest agent's tests do not run in Xcode.
 - The move to `project.xcproj` (ADR-0006) has to keep the package folder and the plan.
+
+## Alternatives
+
+- A committed workspace that lists the package folder: a second file to open, and the project alone would still have
+  no tests.
+- A separate test scheme: Product > Test on `OSMates` would still find nothing.
+- Test targets in the scheme itself: they work, but Xcode offers to convert such schemes to test plans.
+- A script or test that reads the plan and compares it with `Package.swift`: a check of our own over Xcode's file.
+
+## Amendments
+
+- Amends [ADR-0006](0006-project-structure-and-tooling.md): project file, automation, tests and CI.
+- Points 2, 4, 5 and 7 are amended by [ADR-0047](0047-library-window-and-machine-creator.md): a second plan, `UITests.xctestplan`, has the app's UI tests,
+  which `make uitest` runs; testing with it builds the app; CI builds both plans.
