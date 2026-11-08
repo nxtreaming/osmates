@@ -498,3 +498,13 @@ holds the keyboard. Probes P1 to P7 measured the shapes it depends on first.
 - Part 17's deviations: a Show Window osmatesd refuses is the library's alert, which changes
   [ADR-0074](0074-held-input-ends-with-its-caller-and-background-windows-wait-for-the-person.md) point 8; the
   Acknowledgments views move into `OSMatesInterface`; `AgentText` is deleted.
+
+Note of 2026-11-08 (accessibility and keyboard):
+- Rows of push buttons go in `ButtonRow`, which stacks them when their titles don't fit.
+- Activity's problem symbol draws in its own system colours, not red; its word stays in the text colour. Evidence:
+  `ListingTableTests.aProblemsSymbolTakesItsOwnColorsAndNoRed`.
+- `HelpLinks.guide` is the one help URL, for the app and the worker.
+- New Token, Pair a Mac and Connect to a Mac close with Escape once they show Done. Evidence:
+  `RemoteSettingsUITests.testEscapeClosesNewTokenOnceItShows`, `PairingUITests.testEscapeEndsAPairingThatHasBegun`.
+- The snapshot inspector has a Keep switch, since Tab doesn't reach a table cell's checkbox. Evidence:
+  `KeyboardAccessUITests.testPreviewsKeepsDeletesAndRevertsASnapshotByKeyboard`.

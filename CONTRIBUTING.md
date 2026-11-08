@@ -423,8 +423,13 @@ macOS machine, such as the macOS base, which it clones three times. The plan end
 and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
 clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
 naming it. It scrolls a text its window does not show whole into view before it judges its contrast, and fails one no
-scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AccessibilityAuditTests`
-checks that reading without the app. CI compiles the UI tests with `make build-tests` and does not run them.
+scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AuditReadingTests`
+holds the audit logic's own tests, which need no app. `AccessibilityAuditTests` and
+`MachineWindowAccessibilityAuditTests` audit every window and sheet. `KeyboardAccessUITests` walks the main flows by
+keyboard: it needs Keyboard navigation on in System Settings > Keyboard, which AppKit reads from the global settings
+alone (`-AppleKeyboardUIMode 2` in the argument domain leaves it off), and fails at once with that reason otherwise. It
+reaches toolbar items with ⌃F5, so "Move focus to the window toolbar" must be on too, and reads focus through the
+Accessibility API, so the test runner needs Accessibility access. CI compiles the UI tests with `make build-tests` and does not run them.
 Every UI test class is a `UITestCase`, which turns continueAfterFailure off only for a sync test's body: a failure in
 async code on the main actor with it off hangs XCTest until the 20-minute allowance kills the runner. Async code fails
 a precondition with `UITestSupport.require`, which throws, and an async test turns continueAfterFailure on first.
@@ -723,18 +728,18 @@ Enforcement:
 - `make build` runs `scripts/sync-strings.sh`, which brings each String Catalog in step with the strings the build
   extracted, as only an Xcode IDE build does by itself. Commit what it writes; a rebase takes main's catalog and builds
   again rather than merging one by hand.
-- `make lint` runs `scripts/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`: red text,
-  color literals, drawn shapes, corner radii, shadows, gradients, fixed font sizes, fixed widths, an em dash or a
+- `make lint` runs `scripts/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`: red text
+  (also `.red` and `.systemRed` as implicit members), color literals, drawn shapes, corner radii, shadows, gradients, fixed font sizes, fixed widths, an em dash or a
   middle dot in a string, and a status word written outside `OSMatesInterface` fail, and so does a key the code uses
   that its catalog lacks, an interpolation of a type the check can't tell matching any format specifier
   (`scripts/test-check-interface.sh`). An offender that stays takes one line in
-  `scripts/check-interface/allow/permanent.txt`, which holds the measured exceptions, none today: the agent's pointer,
-  the one drawing no system control replaces, shapes its name's material with a mask image. UI-17's per-part lists are
+  `scripts/check-interface/allow/permanent.txt`, the only allow list, which holds the measured exceptions, none today;
+  a line whose file or offender is gone fails too: the agent's pointer, the one drawing no system control replaces, shapes its name's material with a mask image. UI-17's per-part lists are
   gone with their parts. `--list` prints every offender.
 - A pull request that changes what a person sees carries before and after images. A view in `OSMatesInterface` has a
   suite in `Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift` over fixture models: `make screenshots`
-  writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in
-  `OSMatesTesting`, which draws in a window never put on screen and needs no Screen Recording permission;
+  draws in en_US whatever the Mac's region and writes `<surface>-<state>-<light|dark>[-small].png` into
+  `.build/screenshots/<branch>`, through `Screenshots` in `OSMatesTesting`, which draws in a window never put on screen and needs no Screen Recording permission;
   `make test` runs the suites without writing. `Screenshots.appIcon` is the icon of the `make build` app, the generic
   one without it; `SCREENSHOT_FRAMES=<folder>` gives the Dock tile's shots real guests' screens, `top-bar.png` and
   `taskbar.png`, which no repository file holds. Only a window's content draws: its title bar and toolbar, menus, a
@@ -743,7 +748,10 @@ Enforcement:
   job: `LibraryShots` in `LibraryScreenshots.swift` lets a view settle in a window of its own first. A sidebar's text
   is vibrant, which only Core Animation's filters draw and a view's bitmap leaves nearly black in dark: `LibraryShots`
   hands the harness the settled layers as a `CARenderer` drew them. A selected row draws without its emphasis, as in
-  a window that is not key.
+  a window that is not key. `OSMATES_PSEUDOLANGUAGE=double` draws every string at twice its length; `accented` draws
+  from an accented copy of OSMatesInterface's catalog made by `scripts/accented-strings.py`, since Foundation's own
+  accented mode accents the letters of `%lld` and crashes on strings that mix `%lld` and `%@`. Push buttons in a row go
+  in `ButtonRow` (`OSMatesInterface/Layout`), which stacks them when their titles don't fit.
 
 ## Docs
 
