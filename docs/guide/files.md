@@ -88,7 +88,7 @@ osmates vm clipboard read win
 echo hello | osmates vm clipboard write win
 ```
 
-`vm clipboard` reads or writes only the guest's clipboard. It doesn't touch the clipboard on your Mac. Linux and macOS guests don't share their clipboard with your Mac yet.
+`vm clipboard` reads or writes only the guest's clipboard. It doesn't touch the clipboard on your Mac. Linux desktops support plain text through these commands, using `xclip` on X11 or `wl-clipboard` on Wayland. Automatic clipboard sharing with your Mac remains unavailable for Linux and macOS.
 
 ## Open files copied from a guest
 

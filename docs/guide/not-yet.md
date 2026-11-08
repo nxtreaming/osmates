@@ -8,7 +8,7 @@ Check these limits before you plan a task around OSMates. For problems with feat
 - Linux machines using Apple's Virtualization framework have no sound.
 - Linux machines have no 3D.
 - Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
-- Linux and macOS machines don't share a clipboard with your Mac.
+- Linux supports explicit plain-text clipboard reads and writes. Automatic clipboard sharing with your Mac remains unavailable for Linux and macOS; Linux clipboard images and files are also unavailable.
 - Linux desktops draw at one pixel per point. In a Retina window, they appear at twice the size.
 
 ## Choose a Linux desktop

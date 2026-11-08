@@ -5,6 +5,8 @@ pub use osmates_agent::clipboard_formats as formats;
 pub use osmates_agent::clipboard_limits::{
     MAX_PIXELS, MAX_PNG, MAX_SIDE, MAX_STAGE, MAX_TEXT, fits,
 };
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -128,13 +130,21 @@ const SYSTEM: System = System::MacOS;
 #[cfg(windows)]
 const SYSTEM: System = System::Windows;
 
-// Linux has no clipboard support in the agent, and macOS only accepts text.
+// Linux transfers plain text; macOS only accepts text.
 pub fn refusal(system: System, method: &str, set: Option<&SetParams>) -> Option<RpcError> {
     match system {
         System::Windows => None,
-        System::Linux => Some(RpcError::unavailable(
-            "the agent has no clipboard in Linux guests",
-        )),
+        System::Linux => {
+            if set
+                .is_some_and(|set| set.image.is_some() || set.png.is_some() || set.files.is_some())
+            {
+                Some(RpcError::unavailable(
+                    "the agent shares only plain text on the Linux clipboard",
+                ))
+            } else {
+                None
+            }
+        }
         System::MacOS => match method {
             "clipboard/watch" | "clipboard/read" => Some(RpcError::unavailable(
                 "the agent cannot read the clipboard in macOS guests",
@@ -179,8 +189,12 @@ pub fn watch(params: WatchParams) -> Result<Value, RpcError> {
         fields.insert("user".into(), Value::from(helper.user()));
         Ok(state)
     }
-    #[cfg(not(windows))]
-    unreachable!("only Windows' agent watches the clipboard")
+    #[cfg(target_os = "linux")]
+    {
+        linux::watch(params)
+    }
+    #[cfg(target_os = "macos")]
+    unreachable!("macOS cannot watch the clipboard")
 }
 
 pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
@@ -195,8 +209,12 @@ pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
         let helper = resident()?;
         named_lock(helper.call("read", serde_json::to_value(&params)?, &[], Duration::ZERO))
     }
-    #[cfg(not(windows))]
-    unreachable!("only Windows' agent reads the clipboard")
+    #[cfg(target_os = "linux")]
+    {
+        linux::read(params)
+    }
+    #[cfg(target_os = "macos")]
+    unreachable!("macOS cannot read the clipboard")
 }
 
 pub fn write(connection: u64, params: WriteParams, data: &[u8]) -> Result<(), RpcError> {
@@ -230,7 +248,19 @@ pub fn set(connection: u64, params: SetParams) -> Result<Value, RpcError> {
         Ok(serde_json::json!({ "sequence": 0 }))
     }
     #[cfg(target_os = "linux")]
-    unreachable!("Linux's agent has no clipboard")
+    {
+        let text = params.text.map(|range| {
+            if range.length == 0 {
+                &[][..]
+            } else {
+                stage
+                    .as_ref()
+                    .expect("nonempty text has a stage")
+                    .bytes(range)
+            }
+        });
+        linux::set(&params, text)
+    }
 }
 
 #[cfg(windows)]
@@ -653,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn linux_has_no_clipboard() {
+    fn linux_shares_text_only() {
         let text = set(serde_json::json!({ "origin": "host" }));
         for method in [
             "clipboard/watch",
@@ -661,8 +691,26 @@ mod tests {
             "clipboard/write",
             "clipboard/set",
         ] {
-            let error = refusal(System::Linux, method, Some(&text)).unwrap();
-            assert_eq!(error.code, RpcError::UNAVAILABLE, "{method}");
+            assert!(
+                refusal(System::Linux, method, Some(&text)).is_none(),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn linux_refuses_images_and_files() {
+        for json in [
+            serde_json::json!({ "png": { "offset": 0, "length": 8 }, "origin": "host" }),
+            serde_json::json!({ "files": ["/tmp/file"], "origin": "host" }),
+        ] {
+            let params = set(json);
+            assert_eq!(
+                refusal(System::Linux, "clipboard/set", Some(&params))
+                    .unwrap()
+                    .code,
+                RpcError::UNAVAILABLE
+            );
         }
     }
 
