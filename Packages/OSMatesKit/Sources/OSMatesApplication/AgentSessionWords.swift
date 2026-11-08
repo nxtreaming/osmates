@@ -3,7 +3,7 @@ import OSMatesDomain
 
 // Errors only an agent's session gets. Their words name MCP's tools, which `osmates agent call <tool>` runs on the
 // command line too (ADR-0104 point 2, ADR-0143).
-enum AgentSessionWords {
+public enum AgentSessionWords {
     static func notPermitted(_ denial: PermissionDenial) -> Explanation {
         let problem =
             switch denial.reason {
@@ -31,7 +31,39 @@ enum AgentSessionWords {
         Explanation(
             problem: "OSMates is asking the person on the Mac whether to \(ticket.summary) (question \(ticket.id), "
                 + "open until \(ticket.expiresAt.formatted(.iso8601))).",
-            suggestion: "Call again with the same arguments once they answered.", kind: .temporary)
+            suggestion: "Call again with the same arguments once they answered." + allowingAhead(ticket),
+            kind: .temporary)
+    }
+
+    // A 2026-07-28 client's decline or cancel: the question stays (ADR-0077 point 8).
+    public static func linkNotOpened(_ ticket: ApprovalTicket) -> Explanation {
+        Explanation(
+            problem: "The link to OSMates' question was not opened. The question (\(ticket.id)) stays open in OSMates "
+                + "on this Mac until \(ticket.expiresAt.formatted(.iso8601)).",
+            suggestion: "Call again with the same arguments once the person answered." + allowingAhead(ticket),
+            kind: .temporary)
+    }
+
+    // A client nobody answers in, such as `claude -p` or `codex exec`, is told how the person lets it go ahead.
+    private static func allowingAhead(_ ticket: ApprovalTicket) -> String {
+        guard let ahead = ticket.allowAhead else { return "" }
+        return " The person answers in OSMates, or allows you ahead by running this themselves on the Mac: "
+            + GrantRequest.allowing(ahead).map(command(granting:)).joined(separator: " && ")
+    }
+
+    // Each request's folders share one mode.
+    private static func command(granting request: GrantRequest) -> String {
+        let target =
+            switch request.target {
+            case .machine(let name): ["--vm", name]
+            case .newMachines: ["--new-machines"]
+            }
+        let folders = request.folders.flatMap { ["--folder", $0.path] }
+        let readOnly = request.folders.first?.readOnly == true ? ["--read-only"] : []
+        return ShellWords.command(
+            ["osmates", "agents", "allow", request.client] + target
+                + ["--scope", request.scopes.sorted().map(\.rawValue).joined(separator: ",")] + folders + readOnly
+                + ["--for", request.duration.rawValue])
     }
 
     static func approvalRefused(_ summary: String, until: Date) -> Explanation {

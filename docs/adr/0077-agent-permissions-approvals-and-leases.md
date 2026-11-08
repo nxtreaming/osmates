@@ -158,6 +158,22 @@
   `testAQuestionWaitsWhileThePersonChecksActivityAndRevokes`),
   `MenuBarUITests.testAQuestionWithTheLibraryClosedOpensItsWindow` and
   `SnapshotBrowserUITests.testTheMachineMenuUndoesTheAgentSessionTheTableShows`.
+  Point 8 is amended on 2026-11-08 for roadmap AG-18: a client nobody answers in learns how the person lets it go
+  ahead. Claude Code 2.1.319 in `claude -p` serves no elicitation and retries the call at once with `cancel`, so the
+  question's link only ever came back as not opened. A question that a grant answers now carries that grant for 24
+  hours, `AllowAhead`: the client by its key, so the build that asked even after the file at its path changed or went,
+  the machine, the scopes it needs, and its shares' or its copy's folders, each in its own mode. The pending text and a
+  decline's or cancel's end with it as `osmates agents allow` commands, a second one with `host_transfer` when the
+  folders have both modes, as that command gives all its folders one. A decline or cancel reads the question again
+  first, and runs the call when the person answered meanwhile. What asks each time, a machine after End Session or
+  Undo, and a client that gets only its session have no grant. The words name the person's command, as an error only
+  an agent's session gets may (point 2 of
+  [ADR-0104](0104-a-failure-says-what-to-do-once-and-every-surface-renders-it.md)).
+  Evidence: `ApprovalTests` (`aQuestionSaysHowToAllowTheClientAhead`, `onlyWhatCanBeAllowedAheadSaysHow`),
+  `AllowAheadTests`, `ShellWordsTests`, `AgentAccessTests` (`allowingAheadNamesTheBuildThatAsked`,
+  `allowingAheadKeepsEachSharesMode`), `MCPApprovalTests` (`aDeclinedOrCancelledLinkLeavesTheQuestionOpen`,
+  `aDeclineAfterTheAnswerRunsTheCall`, `noURLElicitationWithoutTheCapability`),
+  `IntegrationTests.ClientContract.claudeCodePrintModeEndsAtAQuestion`.
 - Date: 2026-10-24
 - Evidence: `AgentOperationTests`, `AgentProfileTests`, `PermissionGrantTests`, `LeaseBookTests`, `ApprovalTests`,
   `AgentClientTests`, `SnapshotRecordTests`, `MachineConfigurationTests.keepsTheCreatorAndTheAdministrator`,
@@ -365,10 +381,12 @@ user cannot already do.
      answers;
    - to any other client, by waiting `wait_seconds`, then saying in text which question is open and how to go on.
 
-   A client's decline or cancel means the link was not opened: that call fails and the question stays open in the
-   app. The id needs no MAC: osmatesd binds the question to its session, so a changed id only fails the call. Only the
-   sheet allows, and only the sheet and the notification refuse. No tool sets `anthropic/requiresUserInteraction`: the
-   Mac decides, and a prompt in the client as well would ask twice for one action.
+   A client's decline or cancel means the link was not opened: that call fails and the question stays open in the app,
+   unless the person answered it meanwhile, when the call runs. The pending text and the not-opened failure end with the
+   `osmates agents allow` commands that answer the question, where a grant can. The id needs no MAC: osmatesd binds the
+   question to its session, so a changed id only fails the call. Only the sheet allows, and only the sheet and the
+   notification refuse. No tool sets `anthropic/requiresUserInteraction`: the Mac decides, and a prompt in the client as
+   well would ask twice for one action.
 9. **Leases.** One agent session drives a machine at a time.
    - A changing operation (point 3) needs the session to hold the machine's lease, and takes it when it is free; each
      call of the holder renews it. `control_acquire` takes it for 1 to 240 minutes, 30 by default, waiting up to 30

@@ -44,9 +44,20 @@ extension VirtualMachineToolbox {
                     Explanation(problem: "The retry's requestState names no question of OSMates.", kind: .wrongInput)))
         }
         if let action = context.inputResponses[MCPInputRequired.key]?["action"]?.stringValue, action != "accept" {
-            return .result(.failure(Self.notOpened(id)))
+            return await notOpened(id, name, arguments, context)
         }
         return await answered(id, name, arguments, context, waiting: Self.approvalWait, pending: nil)
+    }
+
+    // A decline or a cancel only means the link was not opened. A client nobody answers in, such as `claude -p`,
+    // cancels it at once, so the question's own words say how the person lets the client go ahead.
+    private func notOpened(
+        _ id: ApprovalID, _ name: String, _ arguments: [String: JSONValue], _ context: MCPCallContext
+    ) async -> MCPToolOutcome {
+        if case .pending(let ticket)? = try? await access?.waitForApproval(id, waiting: .zero) {
+            return .result(.failure(AgentSessionWords.linkNotOpened(ticket)))
+        }
+        return await answered(id, name, arguments, context, waiting: .zero, pending: nil)
     }
 
     private func answered(
@@ -99,14 +110,6 @@ extension VirtualMachineToolbox {
                 suggestion: "Call again with the same arguments once they answered.", kind: .temporary)
         }
         return ServiceError.approvalPending(ticket).explanation
-    }
-
-    // A decline only means the link was not opened: the question stays (ADR-0077 point 8).
-    static func notOpened(_ id: ApprovalID) -> Explanation {
-        Explanation(
-            problem: "The link to OSMates' question was not opened. The question (\(id)) stays open in OSMates on this "
-                + "Mac for up to 10 minutes, and the person can answer it there.",
-            suggestion: "Call again with the same arguments then.", kind: .temporary)
     }
 
     func acquireControl(_ arguments: [String: JSONValue]) async throws -> MCPToolResult {

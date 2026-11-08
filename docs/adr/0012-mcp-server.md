@@ -13,6 +13,14 @@
   `MCPServer`, whose sink names the request each message belongs to.
   Point 3 is amended by [ADR-0151](0151-the-persons-macs-pair-on-this-network-and-an-agent-drives-another-macs-machines.md) on 2026-11-04: MCP also runs as lines between two Macs' helpers, for
   `osmates mcp --mac`, served on the paired Mac by the same `MCPServer` in stdio's mode.
+  The Context's eras were checked on 2026-11-08 for roadmap AG-18, against the installed clients and with no model
+  behind them. Claude Code 2.1.319 asks a stdio server `server/discover` and speaks 2026-07-28, declaring URL
+  elicitation, and the tasks extension only in a session that takes MCP tasks: a `claude -p` that reads stream-json
+  with `CLAUDE_AUTO_BACKGROUND_TASKS=1` and keeps its built-in tools, not a one-shot one nor one with `--tools ""`.
+  It reads a finished task's result from `tasks/get`. Codex 0.167.0 still opens with `initialize` and 2025-06-18; with
+  its feature `mcp_connection_sharing`, off by default and settable in the person's `config.toml`, it asks
+  `server/discover` first and speaks 2026-07-28. Evidence: `IntegrationTests.ClientContract`
+  (`claudeCodeFollowsATaskToItsResult`, both passes of `codexSeesTheScreen`).
 - Date: 2026-10-07
 - Evidence: [spike S5](../spikes/2026-10-07-s5-mcp.md), `IntegrationTests.AgentProtocol`, `OSMatesMCPTests`
 

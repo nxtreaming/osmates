@@ -1,4 +1,5 @@
 import AppKit
+import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
@@ -175,7 +176,7 @@ private struct PlanSections: View {
         if !plan.commands.isEmpty {
             Section {
                 ForEach(plan.commands, id: \.self) { command in
-                    Text(verbatim: AgentAppWords.command(command))
+                    Text(verbatim: ShellWords.command(command))
                         .font(.body.monospaced())
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)

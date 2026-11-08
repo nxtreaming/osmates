@@ -127,6 +127,52 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
             return "forward \(question.summary)"
         }
     }
+
+    // What the person grants to let the client do it without asking, which answers this question too (point 4 of
+    // ADR-0077); nil where only an answer to each request does, or the client cannot be allowed for 24 hours.
+    public func allowAhead(by client: AgentClient) -> AllowAhead? {
+        guard client.kind != .guest, client.kind.durations.contains(.day) else { return nil }
+        switch self {
+        case .grant(let question) where question.target == .newMachines:
+            return AllowAhead(client: client.key, target: .newMachines, scopes: question.needed)
+        case .grant(let question):
+            guard let machine = question.machineName else { return nil }
+            return AllowAhead(
+                client: client.key, target: .machine(machine), scopes: question.needed,
+                folders: question.shares.map(FolderAllowance.init))
+        case .copy(let question):
+            guard let folder = question.folder else { return nil }
+            return AllowAhead(
+                client: client.key, target: .machine(question.machineName), scopes: [.hostTransfer],
+                folders: [FolderAllowance(path: folder, readOnly: question.direction == .toGuest)])
+        case .hostFile, .deleteMachine, .useAgain, .forward:
+            return nil
+        }
+    }
+}
+
+// The grant for 24 hours that lets a client go ahead, as the person makes it with `osmates agents allow` (ADR-0077
+// point 8). The client is its key: the program at its path may have changed since it asked.
+public struct AllowAhead: Codable, Hashable, Sendable {
+    public enum Target: Codable, Hashable, Sendable {
+        case machine(String)
+        case newMachines
+    }
+
+    public var client: String
+    public var target: Target
+    public var scopes: Set<AgentScope>
+    // Each keeps its share's mode, or its copy's: a folder copies may only leave stays read-only.
+    public var folders: [FolderAllowance]
+
+    public init(client: String, target: Target, scopes: Set<AgentScope>, folders: [FolderAllowance] = []) {
+        self.client = client
+        self.target = target
+        self.scopes = scopes
+        self.folders = folders
+    }
+
+    public var duration: GrantDuration { .day }
 }
 
 public enum ApprovalState: String, Codable, Hashable, Sendable, CaseIterable {
@@ -182,7 +228,8 @@ public struct ApprovalRequest: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var ticket: ApprovalTicket {
-        ApprovalTicket(id: id, summary: subject.summary, expiresAt: expiresAt)
+        ApprovalTicket(
+            id: id, summary: subject.summary, expiresAt: expiresAt, allowAhead: subject.allowAhead(by: client))
     }
 }
 
@@ -199,11 +246,14 @@ public struct ApprovalTicket: Codable, Hashable, Sendable {
     public var id: ApprovalID
     public var summary: String
     public var expiresAt: Date
+    // What lets the client go ahead, for a client nobody answers the link in.
+    public var allowAhead: AllowAhead?
 
-    public init(id: ApprovalID, summary: String, expiresAt: Date) {
+    public init(id: ApprovalID, summary: String, expiresAt: Date, allowAhead: AllowAhead? = nil) {
         self.id = id
         self.summary = summary
         self.expiresAt = expiresAt
+        self.allowAhead = allowAhead
     }
 
     public var url: URL { id.url }

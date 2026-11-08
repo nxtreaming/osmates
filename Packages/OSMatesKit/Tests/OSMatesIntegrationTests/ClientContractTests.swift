@@ -4,10 +4,7 @@ import OSMatesClients
 import OSMatesDomain
 import Testing
 
-// AG-01, AG-18, AG-22: real MCP clients, headless, against a machine that shows the test pattern. A client passes when
-// its model reads the yellow square's colour and place from screen_capture's image alone, which Codex drops when a
-// result also has structured content (openai/codex#10334). They call models, so they run only for the clients
-// OSMATES_CONTRACT_CLIENTS names, such as "claude,codex,gemini,cursor,hermes"; `make contract` runs them.
+// AG-01, AG-18, AG-22: real MCP clients against a test-pattern machine; they call models, so only OSMATES_CONTRACT_CLIENTS run.
 extension IntegrationTests {
     @Suite struct ClientContract {
         static let clients = Set(
@@ -49,9 +46,18 @@ extension IntegrationTests {
             #expect(fields["Y"].flatMap { Int($0) }.map { abs($0 - 100) <= 15 } == true, "\(answer)")
         }
 
+        static func installed(_ name: String) -> URL? {
+            (try? IntegrationEnvironment.run(URL(filePath: "/usr/bin/which"), [name])).map {
+                URL(filePath: $0.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+
+        static func installed(_ names: String...) -> Bool {
+            names.allSatisfy { installed($0) != nil }
+        }
+
         func program(_ name: String) throws -> URL {
-            let path = try IntegrationEnvironment.run(URL(filePath: "/usr/bin/which"), [name])
-            return URL(filePath: path.trimmingCharacters(in: .whitespacesAndNewlines))
+            try #require(Self.installed(name), "\(name) is not on PATH")
         }
 
         // The person allows the client before its first call, by its program; a client a script runs in an interpreter is
@@ -84,46 +90,406 @@ extension IntegrationTests {
             return try #require(reply[key] as? String, "\(output)")
         }
 
-        @Test(.enabled(if: clients.contains("claude")), .timeLimit(.minutes(10)))
+        // An empty input, so a headless run never waits for one.
+        @Test(
+            .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
+            .timeLimit(.minutes(10)))
         func claudeCodeSeesTheScreen() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-claude", in: environment)
             defer { environment.stop(spec) }
             try allow(["claude"], on: spec.name, in: environment)
-            let configuration = try JSONSerialization.data(withJSONObject: ["mcpServers": ["osmates": server]])
 
             let output = try IntegrationEnvironment.run(
                 try program("claude"),
                 [
-                    "-p", Self.prompt(spec.name), "--mcp-config", String(decoding: configuration, as: UTF8.self),
-                    "--strict-mcp-config", "--allowedTools", "mcp__osmates__screen_capture", "--output-format", "json",
-                ])
+                    "-p", Self.prompt(spec.name), "--mcp-config", try claudeConfiguration(), "--strict-mcp-config",
+                    "--allowedTools", "mcp__osmates__screen_capture", "--output-format", "json",
+                ], input: "")
 
             check(try result(of: output))
         }
 
-        @Test(.enabled(if: clients.contains("codex")), .timeLimit(.minutes(10)))
-        func codexSeesTheScreen() async throws {
+        func claudeConfiguration(server custom: [String: Any]? = nil) throws -> String {
+            let entry = try custom ?? server
+            return String(
+                decoding: try JSONSerialization.data(withJSONObject: ["mcpServers": ["osmates": entry]]), as: UTF8.self)
+        }
+
+        // A library Debian machine, whose agent runs vm_exec's programs.
+        func libraryMachine(_ prefix: String, in environment: IntegrationEnvironment) throws -> String {
+            let name = "\(prefix)-\(UUID().uuidString.prefix(6).lowercased())"
+            try environment.run(
+                environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--user", "osmates")
+            do {
+                try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
+            } catch {
+                environment.remove(name)
+                throw error
+            }
+            return name
+        }
+
+        static let taskArgv = ["sh", "-c", "sleep 20; cat /proc/sys/kernel/random/boot_id"]
+
+        static func taskPrompt(_ machine: String) -> String {
+            """
+            Use only the osmates MCP tools. Call vm_exec once for the virtual machine named \(machine), with argv \
+            ["sh", "-c", "sleep 20; cat /proc/sys/kernel/random/boot_id"]. It takes about 20 seconds: wait for its \
+            result, then reply with one line and nothing else: BOOT=<the line it printed>
+            """
+        }
+
+        // `claude -p` takes a task only reading stream-json with CLAUDE_AUTO_BACKGROUND_TASKS=1 (code.claude.com/docs/en/mcp).
+        @Test(
+            .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
+            .timeLimit(.minutes(15)))
+        func claudeCodeFollowsATaskToItsResult() async throws {
             let environment = try #require(environment)
-            let spec = try await startMachine("contract-codex", in: environment)
+            let claude = try program("claude")
+            let name = try libraryMachine("contract-tasks", in: environment)
+            defer { environment.remove(name) }
+            try environment.allowAgents(on: name, scopes: [.observe, .execUser, .execAdmin], client: claude.path)
+            let boot = try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id")
+            let sent = environment.workDirectory.appending(path: "\(name).requests")
+            let received = environment.workDirectory.appending(path: "\(name).responses")
+            defer {
+                for file in [sent, received] { try? FileManager.default.removeItem(at: file) }
+            }
+            let teed: [String: Any] = [
+                "command": "/bin/sh",
+                "args": [
+                    "-c", #"/usr/bin/tee -a "$0" | "$1" mcp | /usr/bin/tee -a "$2""#, sent.path, environment.cli.path,
+                    received.path,
+                ],
+            ]
+
+            let run = try streamed(
+                [
+                    "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--no-session-persistence", "--mcp-config", try claudeConfiguration(server: teed),
+                    "--strict-mcp-config", "--allowedTools", "mcp__osmates__vm_exec",
+                ],
+                adding: ["CLAUDE_AUTO_BACKGROUND_TASKS": "1", "MCP_PROTOCOL_NEGOTIATION": "auto"],
+                prompt: Self.taskPrompt(name), timeout: .seconds(600)
+            ) { event in
+                // The answer, not a turn that only says it waits for the task.
+                event["type"] as? String == "result"
+                    && (event["result"] as? String)?.contains(#/BOOT=[0-9a-f-]{36}/#) == true
+            }
+
+            #expect(run.status == 0 && !run.timedOut, "\(run.errors)")
+            let uses = Self.uses(of: "mcp__osmates__vm_exec", in: run.events)
+            #expect(uses.count == 1, "\(uses.map(\.input))")
+            let use = try #require(uses.first)
+            #expect(
+                use.input["vm"] as? String == name && use.input["argv"] as? [String] == Self.taskArgv, "\(use.input)")
+            let task = try #require(
+                run.events.first {
+                    Self.isSystem($0, "task_started") && $0["task_type"] as? String == "mcp_task"
+                        && $0["tool_use_id"] as? String == use.id
+                }?["task_id"] as? String, "no MCP task: \(run.events.compactMap { $0["subtype"] as? String })")
+            #expect(
+                run.events.contains {
+                    Self.isSystem($0, "task_notification") && $0["task_id"] as? String == task
+                        && $0["status"] as? String == "completed"
+                })
+
+            let requests = Self.events(in: try String(contentsOf: sent, encoding: .utf8))
+            let responses = Self.events(in: try String(contentsOf: received, encoding: .utf8))
+            let calls = requests.filter {
+                $0["method"] as? String == "tools/call"
+                    && ($0["params"] as? [String: Any])?["name"] as? String == "vm_exec"
+            }
+            #expect(calls.count == 1, "\(calls)")
+            let call = try #require(calls.first)
+            let job = try #require(
+                (Self.response(to: call, in: responses)?["result"] as? [String: Any])?["taskId"] as? String,
+                "vm_exec became no task: \(Self.response(to: call, in: responses) ?? [:])")
+            let polls = requests.filter {
+                $0["method"] as? String == "tasks/get" && ($0["params"] as? [String: Any])?["taskId"] as? String == job
+            }
+            let done = polls.compactMap { Self.response(to: $0, in: responses)?["result"] as? [String: Any] }
+                .filter { $0["status"] as? String == "completed" }
+            #expect(done.contains { Self.mentions($0["result"] ?? "", boot) }, "\(done)")
+            let answer = try #require(run.events.last { $0["type"] as? String == "result" }?["result"] as? String)
+            #expect(answer.contains("BOOT=\(boot)"), "\(answer)")
+            let ran = try jobs(in: environment).first { $0["id"] as? String == job }
+            #expect(
+                ran?["machine"] as? String == name && ran?["kind"] as? String == "exec"
+                    && ran?["state"] as? String == "succeeded", "\(ran ?? [:])")
+        }
+
+        static func askingPrompt(_ machine: String) -> String {
+            """
+            Use only the osmates MCP tools. Call vm_exec once for the virtual machine named \(machine), with argv \
+            ["true"]. If it fails, do not call it again: reply with its error text exactly and nothing else.
+            """
+        }
+
+        // `claude -p` serves no elicitation, so the call fails naming `osmates agents allow` (ADR-0077 point 8).
+        @Test(
+            .enabled(if: clients.contains("claude")), .enabled(if: installed("claude"), "claude is not on PATH"),
+            .timeLimit(.minutes(10)))
+        func claudeCodePrintModeEndsAtAQuestion() async throws {
+            let environment = try #require(environment)
+            let claude = try program("claude")
+            let spec = try await startMachine("contract-claude-ask", in: environment)
+            defer { environment.stop(spec) }
+            try allow(["claude"], on: spec.name, in: environment)
+            let grants = try self.grants(in: environment)
+            let before = Set(try jobs(in: environment).compactMap { $0["id"] as? String })
+
+            let ended = try IntegrationEnvironment.finished(
+                claude,
+                [
+                    "-p", Self.askingPrompt(spec.name), "--mcp-config", try claudeConfiguration(),
+                    "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__osmates__vm_exec",
+                    "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+                ], input: "", timeout: .seconds(300))
+
+            #expect(ended.worked, "\(ended.errors)")
+            let events = Self.events(in: ended.output)
+            let refusals = Self.results(
+                of: Set(Self.uses(of: "mcp__osmates__vm_exec", in: events).map(\.id)), in: events)
+            #expect(!refusals.isEmpty, "\(ended.output)")
+            for refusal in refusals {
+                #expect(refusal.isError, "\(refusal.text)")
+                #expect(refusal.text.contains("was not opened"), "\(refusal.text)")
+                #expect(
+                    refusal.text.contains("osmates agents allow ")
+                        && refusal.text.contains("--vm \(spec.name) --scope "),
+                    "\(refusal.text)")
+            }
+            let answer = try #require(
+                events.last { $0["type"] as? String == "result" }?["result"] as? String, "\(ended.output)")
+            #expect(
+                answer.contains("osmates agents allow ") && answer.contains("--vm \(spec.name) --scope "), "\(answer)")
+            #expect(try self.grants(in: environment) == grants, "the run changed what clients may do")
+            let ran = try jobs(in: environment).filter {
+                !before.contains($0["id"] as? String ?? "") && $0["machine"] as? String == spec.name
+            }
+            #expect(ran.isEmpty, "\(ran)")
+            #expect(
+                try await environment.eventually { try questions(on: spec.name, in: environment).isEmpty },
+                "a question on \(spec.name) outlived the run")
+        }
+
+        // What a stream-json run printed, an event a line, and how it ended.
+        struct Streamed {
+            var events: [[String: Any]]
+            var status: Int32
+            var timedOut: Bool
+            var errors: String
+        }
+
+        // A task needs the input open, so it stays open until `done` takes an event.
+        func streamed(
+            _ arguments: [String], adding variables: [String: String], prompt: String, timeout: Duration,
+            until done: ([String: Any]) -> Bool
+        ) throws -> Streamed {
+            let environment = try #require(environment)
+            let process = Process()
+            process.executableURL = try program("claude")
+            process.arguments = arguments
+            var inherited = ProcessInfo.processInfo.environment
+            inherited["CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND"] = nil
+            inherited["CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS"] = nil
+            process.environment = inherited.merging(variables) { _, new in new }
+            let errorFile = environment.workDirectory.appending(path: "contract-claude-stream.err")
+            try Data().write(to: errorFile)
+            defer { try? FileManager.default.removeItem(at: errorFile) }
+            let input = Pipe()
+            let output = Pipe()
+            let errors = try FileHandle(forWritingTo: errorFile)
+            defer { try? errors.close() }
+            process.standardInput = input
+            process.standardOutput = output
+            process.standardError = errors
+            let started = ContinuousClock.now
+            try process.run()
+            let deadline = DispatchWorkItem { [process] in process.terminate() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout.components.seconds), execute: deadline)
+            defer { deadline.cancel() }
+            let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": prompt]]
+            input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
+
+            var events: [[String: Any]] = []
+            var buffer = Data()
+            var open = true
+            while true {
+                let data = output.fileHandleForReading.availableData
+                guard !data.isEmpty else { break }
+                buffer.append(data)
+                while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                    let line = Data(buffer[..<newline])
+                    buffer = Data(buffer[(newline + 1)...])
+                    guard let event = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                    events.append(event)
+                    if open, done(event) {
+                        try? input.fileHandleForWriting.close()
+                        open = false
+                    }
+                }
+            }
+            if open {
+                try? input.fileHandleForWriting.close()
+            }
+            process.waitUntilExit()
+            let took = ContinuousClock.now - started
+            return Streamed(
+                events: events, status: process.terminationStatus,
+                timedOut: process.terminationReason == .uncaughtSignal && took >= timeout,
+                errors: (try? String(contentsOf: errorFile, encoding: .utf8)) ?? "")
+        }
+
+        static func events(in output: String) -> [[String: Any]] {
+            output.split(whereSeparator: \.isNewline).compactMap {
+                try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+            }
+        }
+
+        static func isSystem(_ event: [String: Any], _ subtype: String) -> Bool {
+            event["type"] as? String == "system" && event["subtype"] as? String == subtype
+        }
+
+        static func blocks(of event: [String: Any]) -> [[String: Any]] {
+            ((event["message"] as? [String: Any])?["content"] as? [[String: Any]]) ?? []
+        }
+
+        // The model's calls of `tool`.
+        static func uses(of tool: String, in events: [[String: Any]]) -> [(id: String, input: [String: Any])] {
+            events.filter { $0["type"] as? String == "assistant" }.flatMap(blocks(of:))
+                .filter { $0["type"] as? String == "tool_use" && $0["name"] as? String == tool }
+                .map { ($0["id"] as? String ?? "", $0["input"] as? [String: Any] ?? [:]) }
+        }
+
+        // A JSON-RPC response to `request`, from what the server sent.
+        static func response(to request: [String: Any], in sent: [[String: Any]]) -> [String: Any]? {
+            guard let id = request["id"] as? NSObject else { return nil }
+            return sent.first { $0["method"] == nil && id.isEqual($0["id"]) }
+        }
+
+        static func mentions(_ value: Any, _ text: String) -> Bool {
+            switch value {
+            case let string as String: string.contains(text)
+            case let values as [Any]: values.contains { mentions($0, text) }
+            case let object as [String: Any]: object.values.contains { mentions($0, text) }
+            default: false
+            }
+        }
+
+        // What Claude Code gave the model back for those calls.
+        static func results(of calls: Set<String>, in events: [[String: Any]]) -> [(isError: Bool, text: String)] {
+            events.filter { $0["type"] as? String == "user" }.flatMap(blocks(of:))
+                .filter { $0["type"] as? String == "tool_result" && calls.contains($0["tool_use_id"] as? String ?? "") }
+                .map { block in
+                    let text =
+                        switch block["content"] {
+                        case let text as String: text
+                        case let parts as [[String: Any]]: parts.compactMap { $0["text"] as? String }.joined()
+                        default: ""
+                        }
+                    return (block["is_error"] as? Bool ?? false, text)
+                }
+        }
+
+        // The jobs osmatesd keeps, as the person lists them.
+        func jobs(in environment: IntegrationEnvironment) throws -> [[String: Any]] {
+            let output = try environment.run(environment.cli, "job", "list", "--json")
+            return try #require(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [[String: Any]])
+        }
+
+        // What clients may do, as `osmates agents list` shows it, with each grant's scopes, a set, in one order.
+        func grants(in environment: IntegrationEnvironment) throws -> [String] {
+            let output = try environment.run(environment.cli, "agents", "list", "--json")
+            let permissions = try #require(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+            return try ((permissions["grants"] as? [[String: Any]]) ?? []).map { grant in
+                var grant = grant
+                grant["scopes"] = (grant["scopes"] as? [String])?.sorted()
+                return String(
+                    decoding: try JSONSerialization.data(withJSONObject: grant, options: .sortedKeys), as: UTF8.self)
+            }.sorted()
+        }
+
+        // The open questions about a machine, as `osmates agents list` shows them.
+        func questions(on machine: String, in environment: IntegrationEnvironment) throws -> [[String: Any]] {
+            let output = try environment.run(environment.cli, "agents", "list", "--json")
+            let permissions = try #require(try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+            return ((permissions["questions"] as? [[String: Any]]) ?? []).filter { Self.holds($0, machine) }
+        }
+
+        static func holds(_ value: Any, _ text: String) -> Bool {
+            switch value {
+            case let string as String: string == text
+            case let values as [Any]: values.contains { holds($0, text) }
+            case let object as [String: Any]: object.values.contains { holds($0, text) }
+            default: false
+            }
+        }
+
+        // Codex 0.167.0 speaks 2025-06-18 unless mcp_connection_sharing is on (codex-rs/rmcp-client/src/protocol_mode.rs).
+        enum CodexPass: String, CaseIterable, Sendable {
+            case plain
+            case connectionSharing = "connection-sharing"
+        }
+
+        @Test(
+            .enabled(if: clients.contains("codex")), .enabled(if: installed("codex"), "codex is not on PATH"),
+            .timeLimit(.minutes(10)), arguments: CodexPass.allCases)
+        func codexSeesTheScreen(_ pass: CodexPass) async throws {
+            let environment = try #require(environment)
+            let spec = try await startMachine(
+                pass == .plain ? "contract-codex" : "contract-codex-sharing", in: environment)
             defer { environment.stop(spec) }
             try allow(["codex"], on: spec.name, in: environment)
-            let answer = environment.workDirectory.appending(path: "contract-codex.txt")
-            defer { try? FileManager.default.removeItem(at: answer) }
+            let answer = environment.workDirectory.appending(path: "\(spec.name).txt")
+            let sent = environment.workDirectory.appending(path: "\(spec.name).requests")
+            try? FileManager.default.removeItem(at: sent)
+            defer {
+                for file in [answer, sent] { try? FileManager.default.removeItem(at: file) }
+            }
+            let launch = ["-c", "/usr/bin/tee -a \"$0\" | \"$1\" mcp", sent.path, environment.cli.path]
 
             try IntegrationEnvironment.run(
                 try program("codex"),
-                [
-                    "exec", "--skip-git-repo-check", "--sandbox", "read-only",
-                    "-c", "mcp_servers.osmates.command=\"\(environment.cli.path)\"",
-                    "-c", "mcp_servers.osmates.args=[\"mcp\"]", "-o", answer.path, Self.prompt(spec.name),
-                ])
+                ["exec", "--skip-git-repo-check", "--sandbox", "read-only"]
+                    + [pass == .connectionSharing ? "--enable" : "--disable", "mcp_connection_sharing"]
+                    + [
+                        "-c", "mcp_servers.osmates.command=\"/bin/sh\"", "-c",
+                        "mcp_servers.osmates.args=\(Self.toml(launch))",
+                        "-o", answer.path, Self.prompt(spec.name),
+                    ], input: "")
 
             check(try String(contentsOf: answer, encoding: .utf8))
+            let requests = Self.events(in: try String(contentsOf: sent, encoding: .utf8))
+            let first = requests.first
+            let call = requests.first { $0["method"] as? String == "tools/call" }
+            let version =
+                ((call?["params"] as? [String: Any])?["_meta"] as? [String: Any])?[
+                    "io.modelcontextprotocol/protocolVersion"] as? String
+            switch pass {
+            case .plain:
+                #expect(first?["method"] as? String == "initialize", "\(first ?? [:])")
+                #expect((first?["params"] as? [String: Any])?["protocolVersion"] as? String == "2025-06-18")
+                #expect(call != nil && version == nil, "\(call ?? [:])")
+            case .connectionSharing:
+                #expect(first?["method"] as? String == "server/discover", "\(first ?? [:])")
+                #expect(version == "2026-07-28", "\(call ?? [:])")
+            }
+        }
+
+        // A TOML array of basic strings, as `codex -c` reads a value.
+        static func toml(_ words: [String]) -> String {
+            let quoted = words.map { "\"" + $0.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
+            return "[" + quoted.joined(separator: ", ") + "]"
         }
 
         // Gemini CLI, which shares its MCP client with Antigravity, reads the workspace's settings once trusted.
-        @Test(.enabled(if: clients.contains("gemini")), .timeLimit(.minutes(10)))
+        @Test(
+            .enabled(if: clients.contains("gemini")),
+            .enabled(if: installed("gemini", "node"), "gemini or node is not on PATH"),
+            .timeLimit(.minutes(10)))
         func geminiCLISeesTheScreen() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-gemini", in: environment)
@@ -143,7 +509,10 @@ extension IntegrationTests {
             check(try result(of: output, key: "response"))
         }
 
-        @Test(.enabled(if: clients.contains("cursor")), .timeLimit(.minutes(10)))
+        @Test(
+            .enabled(if: clients.contains("cursor")),
+            .enabled(if: installed("cursor-agent", "node"), "cursor-agent or node is not on PATH"),
+            .timeLimit(.minutes(10)))
         func cursorAgentSeesTheScreen() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine("contract-cursor", in: environment)
@@ -229,7 +598,9 @@ extension IntegrationTests {
             return files
         }
 
-        @Test(.enabled(if: clients.contains("hermes")), .timeLimit(.minutes(10)))
+        @Test(
+            .enabled(if: clients.contains("hermes")), .enabled(if: installed("hermes"), "hermes is not on PATH"),
+            .timeLimit(.minutes(10)))
         func hermesReadsTheEntry() throws {
             let environment = try #require(environment)
             let logins = try loginFiles()
@@ -255,7 +626,9 @@ extension IntegrationTests {
         }
 
         // No `auth.json`: a refresh would spend the person's own token.
-        @Test(.enabled(if: clients.contains("hermes")), .timeLimit(.minutes(10)))
+        @Test(
+            .enabled(if: clients.contains("hermes")), .enabled(if: installed("hermes"), "hermes is not on PATH"),
+            .timeLimit(.minutes(10)))
         func hermesSeesTheScreen() async throws {
             let environment = try #require(environment)
             let logins = try loginFiles()
