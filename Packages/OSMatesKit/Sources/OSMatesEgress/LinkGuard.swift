@@ -63,6 +63,9 @@ struct LinkGuard: Sendable {
             guard arp.senderAddress == 0 || arp.senderAddress == lease else { return .drop(.spoofed) }
         case .ip(let ip):
             if let verdict = checkSource(ip, frame) { return verdict }
+            if isClientDHCP(frame, ip), parsed.destination != .broadcast, parsed.destination != macMAC {
+                return .drop(.link)
+            }
             learnOwn(frame, ip)
         case .other:
             break
@@ -83,7 +86,7 @@ struct LinkGuard: Sendable {
             return .pass
         case .ip(let ip):
             if isClientDHCP(frame, ip) {
-                let server = macMAC == nil ? !parsed.destination.isGroup : parsed.destination == macMAC
+                let server = parsed.destination == macMAC
                 return server || parsed.destination == .broadcast ? .pass : .drop(.link)
             }
             if isDHCPServerReply(ip) || isRouterMessage(ip) { return .drop(.link) }
@@ -249,9 +252,10 @@ struct LinkGuard: Sendable {
             ip.destination == .v4(0xFFFF_FFFF) || gateway.map { ip.destination == .v4($0) } == true,
             let message = DHCPMessage.parse(frame, ip), message.operation == 1,
             message.client == guestMAC, message.yourAddress == 0,
+            message.relayAddress == 0, message.hops == 0, !message.hasRelayAgentInformation,
             [UInt8(1), 3, 4, 7, 8].contains(message.type ?? 0)
         else { return false }
-        return source == message.clientAddress
+        return source == message.clientAddress && (source == 0 || source == lease)
     }
 
     // IPv4 from the lease, or 0.0.0.0 for DHCP; IPv6 from a link-local address or the network's prefix, or :: for
@@ -260,6 +264,11 @@ struct LinkGuard: Sendable {
         switch ip.source {
         case .v4(let value):
             if isClientDHCP(frame, ip) { return nil }
+            if case .udp(let udp) = ip.transport, udp.sourcePort == 68, udp.destinationPort == 67,
+                ip.destination == .v4(0xFFFF_FFFF) || gateway.map { ip.destination == .v4($0) } == true
+            {
+                return .drop(.spoofed)
+            }
             return value == lease ? nil : .drop(.spoofed)
         case .v6(let bits):
             if bits.isUnspecified {

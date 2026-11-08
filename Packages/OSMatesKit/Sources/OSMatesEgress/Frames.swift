@@ -514,6 +514,9 @@ struct DHCPMessage: Hashable, Sendable {
     var type: UInt8?
     var yourAddress: UInt32
     var clientAddress: UInt32
+    var relayAddress: UInt32
+    var hops: UInt8
+    var hasRelayAgentInformation: Bool
     var serverIdentifier: UInt32?
     // chaddr, when htype is Ethernet and hlen 6.
     var client: MAC?
@@ -523,12 +526,14 @@ struct DHCPMessage: Hashable, Sendable {
         let end = start + header.payloadLength
         guard start + 240 <= end, let operation = frame.u8(start), let yourAddress = frame.u32(start + 16),
             frame.u32(start + 236) == 0x6382_5363, let clientAddress = frame.u32(start + 12),
-            let transactionID = frame.u32(start + 4)
+            let transactionID = frame.u32(start + 4), let relayAddress = frame.u32(start + 24),
+            let hops = frame.u8(start + 3)
         else { return nil }
         let client = frame.u8(start + 1) == 1 && frame.u8(start + 2) == 6 ? frame.mac(start + 28) : nil
         var cursor = start + 240
         var type: UInt8?
         var serverIdentifier: UInt32?
+        var hasRelayAgentInformation = false
         while cursor < end, let code = frame.u8(cursor), code != 255 {
             if code == 0 {
                 cursor += 1
@@ -543,11 +548,13 @@ struct DHCPMessage: Hashable, Sendable {
                 guard length == 4, serverIdentifier == nil else { return nil }
                 serverIdentifier = frame.u32(cursor + 2)
             }
+            if code == 82 { hasRelayAgentInformation = true }
             cursor += 2 + Int(length)
         }
         return DHCPMessage(
             operation: operation, transactionID: transactionID, type: type, yourAddress: yourAddress,
-            clientAddress: clientAddress,
+            clientAddress: clientAddress, relayAddress: relayAddress, hops: hops,
+            hasRelayAgentInformation: hasRelayAgentInformation,
             serverIdentifier: serverIdentifier, client: client)
     }
 }

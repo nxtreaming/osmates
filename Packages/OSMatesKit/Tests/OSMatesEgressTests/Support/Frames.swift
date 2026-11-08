@@ -195,17 +195,20 @@ enum TestFrames {
     // A client's request to `server`, from the lease once the guest has one.
     static func dhcpRequest(
         from source: HostAddress = guest4, to server: HostAddress, destinationMAC: MAC = macMAC,
-        transactionID: UInt32 = 1
+        transactionID: UInt32 = 1, type: UInt8 = 3, clientAddress: UInt32? = nil,
+        hops: UInt8 = 0, relayAddress: UInt32 = 0, options: [UInt8] = []
     ) -> [UInt8] {
         var message = [UInt8](repeating: 0, count: 240)
         message[0] = 1
         message[1] = 1
         message[2] = 6
+        message[3] = hops
         message.replaceSubrange(4..<8, with: word(transactionID))
+        message.replaceSubrange(24..<28, with: word(relayAddress))
         message.replaceSubrange(28..<34, with: macBytes(guestMAC))
         message.replaceSubrange(236..<240, with: [0x63, 0x82, 0x53, 0x63])
-        message.replaceSubrange(12..<16, with: bytes(source))
-        message += [53, 1, 3, 255]
+        message.replaceSubrange(12..<16, with: clientAddress.map(word) ?? bytes(source))
+        message += [53, 1, type] + options + [255]
         return udp(
             from: source, to: server, sourcePort: 68, destinationPort: 67, payload: message,
             destinationMAC: destinationMAC)

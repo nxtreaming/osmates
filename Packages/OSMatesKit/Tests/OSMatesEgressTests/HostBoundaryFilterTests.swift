@@ -347,7 +347,7 @@ extension EgressFilterTests {
         let policy = Self.policy(.allowlist, "udp 0.0.0.0/0:5000", "udp [::/0]:5000", "udp host:5000")
         let rig = Self.onNetwork(subnet, gateway: gateway, policy: policy)
         let gatewayValue = TestFrames.fixture(IPv4Address(gateway)).value
-        _ = rig.send(TestFrames.dhcpRequest(from: .v4(0), to: .v4(gatewayValue)))
+        _ = rig.send(TestFrames.dhcpRequest(from: .v4(0), to: .v4(gatewayValue), destinationMAC: .broadcast))
         rig.link.queue(TestFrames.dhcp(type: 5, address: gatewayValue + 1, from: .v4(gatewayValue)))
         _ = rig.fromNetwork()
         let guest = HostAddress.v4(gatewayValue + 1)
@@ -380,7 +380,7 @@ extension EgressFilterTests {
         #expect(records.contains { $0.address == "ff02::1" && $0.transport == "icmpv6" && $0.reason == .link })
 
         let open = Self.onNetwork(subnet, gateway: gateway, policy: .open)
-        _ = open.send(TestFrames.dhcpRequest(from: .v4(0), to: .v4(gatewayValue)))
+        _ = open.send(TestFrames.dhcpRequest(from: .v4(0), to: .v4(gatewayValue), destinationMAC: .broadcast))
         open.link.queue(TestFrames.dhcp(type: 5, address: gatewayValue + 1, from: .v4(gatewayValue)))
         _ = open.fromNetwork()
         for group in groups {

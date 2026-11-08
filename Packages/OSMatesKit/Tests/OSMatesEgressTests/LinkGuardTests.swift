@@ -157,7 +157,7 @@ import Testing
         #expect(rig.link.frames.isEmpty)
     }
 
-    @Test func anotherNetworkRefusesTheOldAddressBeforeRenewal() {
+    @Test func anotherNetworkRequiresBootstrapBeforeLearningAnAddress() {
         let rig = Self.rig(.allowlist, "0.0.0.0/0")
         var network = TestFrames.network
         network.identity = TestClock()
@@ -169,7 +169,10 @@ import Testing
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil)
         let renewal = TestFrames.dhcpRequest(to: TestFrames.gateway4)
         renewal.withUnsafeBytes { made.link.write([$0]) }
-        #expect(rig.link.frames == [renewal])
+        #expect(rig.link.frames.isEmpty)
+        let bootstrap = TestFrames.dhcpRequest(from: .v4(0), to: .v4(0xFFFF_FFFF), destinationMAC: .broadcast)
+        bootstrap.withUnsafeBytes { made.link.write([$0]) }
+        #expect(rig.link.frames == [bootstrap])
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil, "a request grants no address")
     }
 
@@ -194,8 +197,8 @@ import Testing
         #expect(rig.send(traffic).isEmpty)
         #expect(rig.send(TestFrames.arp(sender: 0xC0A8_4102, target: 0xC0A8_4101)).isEmpty)
         let renewal = TestFrames.dhcpRequest(
-            to: broadcast ? .v4(0xFFFF_FFFF) : TestFrames.gateway4,
-            destinationMAC: broadcast ? .broadcast : TestFrames.macMAC)
+            from: .v4(0), to: broadcast ? .v4(0xFFFF_FFFF) : TestFrames.gateway4,
+            destinationMAC: .broadcast)
         #expect(rig.send(renewal).count == 1)
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil)
         #expect(rig.send(traffic).isEmpty)
@@ -218,13 +221,71 @@ import Testing
         #expect(rig.send(traffic).count == 1)
     }
 
+    @Test(arguments: EgressMode.allCases, [false, true])
+    func dhcpCannotSpoofAnotherClientsAddress(mode: EgressMode, learned: Bool) {
+        let rig = FilterRig(policy: EgressPolicy(mode: mode, rules: [try! EgressRule("0.0.0.0/0")]))
+        if learned { rig.lease() }
+        for source in [UInt32(0), 0xC0A8_4102, 0xC0A8_4109] {
+            for clientAddress in [UInt32(0), 0xC0A8_4102, 0xC0A8_4109] {
+                let request = TestFrames.dhcpRequest(
+                    from: .v4(source), to: TestFrames.gateway4, destinationMAC: .broadcast,
+                    clientAddress: clientAddress)
+                let allowed = source == clientAddress && (source == 0 || (learned && source == 0xC0A8_4102))
+                #expect(rig.send(request) == (allowed ? [request] : []))
+            }
+        }
+        #expect(rig.filter.state.withLock { $0.guardian?.lease } == (learned ? 0xC0A8_4102 : nil))
+    }
+
+    @Test(arguments: EgressMode.allCases)
+    func dhcpCannotReachAnUnvalidatedUnicastMAC(mode: EgressMode) {
+        let rig = FilterRig(policy: EgressPolicy(mode: mode, rules: [try! EgressRule("0.0.0.0/0")]))
+        for learned in [false, true] {
+            if learned { rig.lease() }
+            for destination in [TestFrames.peerMAC, TestFrames.macMAC, MAC.broadcast] {
+                let discover = TestFrames.dhcpRequest(
+                    from: .v4(0), to: .v4(0xFFFF_FFFF), destinationMAC: destination,
+                    type: 1, options: [43, 4, 1, 2, 3, 4])
+                let allowed = destination == .broadcast || (learned && destination == TestFrames.macMAC)
+                for _ in 0..<3 {
+                    #expect(rig.send(discover) == (allowed ? [discover] : []))
+                }
+            }
+            #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == (learned ? TestFrames.macMAC : nil))
+        }
+    }
+
+    @Test(arguments: EgressMode.allCases, [false, true])
+    func dhcpCannotImpersonateARelay(mode: EgressMode, learned: Bool) {
+        let rig = FilterRig(policy: EgressPolicy(mode: mode, rules: [try! EgressRule("0.0.0.0/0")]))
+        if learned { rig.lease() }
+        let source = learned ? TestFrames.guest4 : .v4(0)
+        for destination in [TestFrames.gateway4, .v4(0xFFFF_FFFF)] {
+            let client = TestFrames.dhcpRequest(from: source, to: destination, destinationMAC: .broadcast)
+            #expect(rig.send(client) == [client])
+            let attacks = [
+                TestFrames.dhcpRequest(
+                    from: source, to: destination, destinationMAC: .broadcast, type: 1, relayAddress: 0xC0A8_4109),
+                TestFrames.dhcpRequest(
+                    from: source, to: destination, destinationMAC: .broadcast, hops: 1),
+                TestFrames.dhcpRequest(
+                    from: source, to: destination, destinationMAC: .broadcast, options: [82, 3, 1, 1, 42]),
+                TestFrames.dhcpRequest(
+                    from: source, to: destination, destinationMAC: .broadcast, options: [82, 0]),
+            ]
+            for attack in attacks { #expect(rig.send(attack).isEmpty) }
+        }
+    }
+
     @Test func onlyAPendingTransactionCanGrantIdentity() {
         let rig = FilterRig(policy: .open)
         let ack = TestFrames.dhcp(type: 5, address: 0xC0A8_4102, transactionID: 42)
         _ = rig.fromNetwork([ack])
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil)
         #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == nil)
-        #expect(rig.send(TestFrames.dhcpRequest(to: TestFrames.gateway4, transactionID: 42)).count == 1)
+        let request = TestFrames.dhcpRequest(
+            from: .v4(0), to: TestFrames.gateway4, destinationMAC: .broadcast, transactionID: 42)
+        #expect(rig.send(request).count == 1)
         _ = rig.fromNetwork([TestFrames.dhcp(type: 5, address: 0xC0A8_4102, transactionID: 43)])
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil)
         #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == nil)
@@ -240,7 +301,7 @@ import Testing
     @Test(arguments: [0, 239, 240, 242])
     func dhcpMustFitInsideTheUDPPayload(payloadLength: Int) throws {
         let rig = FilterRig(policy: .blocked)
-        var request = TestFrames.dhcpRequest(to: TestFrames.gateway4)
+        var request = TestFrames.dhcpRequest(from: .v4(0), to: TestFrames.gateway4, destinationMAC: .broadcast)
         let requestIP = try #require(TestFrames.parsed(request)?.ip)
         request.replaceSubrange(
             (requestIP.transportOffset + 4)..<(requestIP.transportOffset + 6),
@@ -249,7 +310,8 @@ import Testing
         _ = rig.fromNetwork([TestFrames.dhcp(type: 5, address: 0xC0A8_4102)])
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil, "a malformed request starts no transaction")
         #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == nil)
-        #expect(rig.send(TestFrames.dhcpRequest(to: TestFrames.gateway4)).count == 1)
+        let bootstrap = TestFrames.dhcpRequest(from: .v4(0), to: TestFrames.gateway4, destinationMAC: .broadcast)
+        #expect(rig.send(bootstrap).count == 1)
         var ack = TestFrames.dhcp(type: 5, address: 0xC0A8_4102)
         let ackIP = try #require(TestFrames.parsed(ack)?.ip)
         ack.replaceSubrange(
@@ -264,7 +326,7 @@ import Testing
 
     @Test func spoofedACKsCannotGrantAnAddress() {
         let rig = FilterRig(policy: EgressPolicy(mode: .allowlist, rules: [try! EgressRule("0.0.0.0/0")]))
-        _ = rig.send(TestFrames.dhcpRequest(to: TestFrames.gateway4))
+        _ = rig.send(TestFrames.dhcpRequest(from: .v4(0), to: TestFrames.gateway4, destinationMAC: .broadcast))
         _ = rig.fromNetwork([TestFrames.dhcp(type: 5, address: 0xC0A8_4177, client: TestFrames.peerMAC)])
         #expect(rig.filter.state.withLock { $0.guardian?.macMAC } == nil)
         #expect(rig.filter.state.withLock { $0.guardian?.lease } == nil)

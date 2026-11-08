@@ -393,7 +393,10 @@ budget.
 ## Amendments
 
 - 2026-11-08: Points 9 and 10 allow validated client DHCP messages to the network's server or broadcast before
-  checking the learned IPv4 lease, including renewal from an existing address. Only a server ACK for the guest's
+  ordinary flow checks. The IPv4 source and ciaddr must both be zero or both equal the validated lease; a new
+  network permits only bootstrap DHCP from zero. Until the gateway MAC is validated, DHCP must use Ethernet
+  broadcast; afterward unicast DHCP may go only to that MAC. Guest DHCP must have zero giaddr and hops and no
+  relay-agent information option. These client checks apply in every policy mode. Only a server ACK for the guest's
   MAC and a pending validated request's transaction ID grants an address and pins the server MAC. An ACK or NAK
   consumes the request; unsolicited and replayed ACKs cannot learn identity. DHCP fields must fit inside the UDP
   payload. An attachment replacement keeps the validated identity only while the same retained
