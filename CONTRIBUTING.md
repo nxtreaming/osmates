@@ -554,10 +554,16 @@ run them from an administrator account. `ArchiveScan` unpacks every archive they
 with `file --mime-type` and looks for images with markers of its own, apart from the writer's
 ([ADR-0100](docs/adr/0100-diagnostics-are-one-archive-of-text-that-the-app-and-the-cli-gather-alike.md)).
 
-`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through
-its own command-line tool, which must be installed and signed in. Hermes Agent runs in a throwaway `HERMES_HOME` with
-its own `XDG_STATE_HOME`, whose `config.yaml` stops Hermes from using your Claude Code and Codex logins before
-`osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in, never its `auth.json`, so it needs a
+`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through its
+own command-line tool, which must be installed and signed in; a client whose tool is not on `PATH` is skipped. Claude
+Code's task row makes a library Debian machine and runs `claude -p` reading stream-json with
+`CLAUDE_AUTO_BACKGROUND_TASKS=1`, its input open until the answer comes, through `/bin/sh` and `tee`, which record what
+each side sends. Its question row runs `claude -p` with no built-in tools and leaves it a question nobody answers:
+OSMates asks you on the Mac as it would, and the question ends with the run. Codex runs twice, with its feature
+`mcp_connection_sharing` off and then on, whatever your `config.toml` says, each through `/bin/sh` and `tee`. Hermes
+Agent runs in a throwaway `HERMES_HOME` with its own `XDG_STATE_HOME`, whose `config.yaml` stops Hermes from using your
+Claude Code and Codex logins before `osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in, never
+its `auth.json`, so it needs a
 provider key there and a model that reads images; `OSMATES_CONTRACT_HERMES_MODEL` and
 `OSMATES_CONTRACT_HERMES_PROVIDER` pick them. The first `screen_text` or `vm text` of a new build
 takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background

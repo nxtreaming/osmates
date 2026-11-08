@@ -90,6 +90,8 @@ These ask each time:
 - a new forward of one of your Mac's ports;
 - deleting a machine the agent didn't make.
 
+An agent that runs with nobody at it, such as `claude -p` or `codex exec`, can't show you OSMates' question, so its call fails. Where a grant can answer the question, the failure names the `osmates agents allow` command that lets the agent go ahead; the questions above, use-again questions and session-only clients get none. Run that command, or answer in OSMates while the agent still runs.
+
 You can also allow an agent ahead, change what it may do, or take it back. In the app, select Permissions in the library. Waiting for You lists the questions waiting, with Answer…, which opens the Agent Question window. Then each agent's program, by its signature, has a row for each machine it may use: what it may do there and until when, "Partly until" when some of it ends sooner. Permissions reads again by itself, so a change from the command line shows; when it can't, it says Permissions May Be Out of Date, with Try Again.
 
 - Allow an Agent… picks a program you've seen, a machine and what it may do; if the agent may already do something there, it starts from that. To allow a program that hasn't asked yet, run `osmates agents allow` with its path.
