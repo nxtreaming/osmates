@@ -392,6 +392,15 @@ budget.
 
 ## Amendments
 
+- 2026-11-08: Points 9 and 10 allow validated client DHCP messages to the network's server or broadcast before
+  checking the learned IPv4 lease, including renewal from an existing address. Only a server ACK for the guest's
+  MAC and a pending validated request's transaction ID grants an address and pins the server MAC. An ACK or NAK
+  consumes the request; unsolicited and replayed ACKs cannot learn identity. DHCP fields must fit inside the UDP
+  payload. An attachment replacement keeps the validated identity only while the same retained
+  network object, guest MAC, subnet, gateways, prefixes and mode match. A new network learns again; a guest's first
+  ordinary packet never grants an address. Point 12 starts DNS fallback after one second, checked every 250 ms,
+  with four seconds for the resolver and six seconds for the guest's lookup. Policy checks still apply.
+
 - [ADR-0042](0042-virtio-net.md) point 4: the engine's link is a port of the worker's filter in front of the vmnet interface;
 - [ADR-0078](0078-network-start-and-readiness.md) decisions 2, 4, 8 and 10: a Virtualization.framework machine on a filtered path has a vmnet
   network of its worker's own, a detached run keeps its device without an attachment, and restricted runs

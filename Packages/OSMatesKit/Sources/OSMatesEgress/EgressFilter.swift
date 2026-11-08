@@ -12,6 +12,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     // What the network of a port gives the filter.
     public struct Network: Sendable {
         public var guestMAC: MACAddress
+        // Retained so a different network cannot reuse its object identity.
+        public var identity: (any AnyObject & Sendable)?
         // The Mac's address on the network, which DHCP names the gateway and its DNS proxy.
         public var gateway: IPv4Address?
         public var subnet: IPv4Subnet?
@@ -28,9 +30,11 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         public init(
             guestMAC: MACAddress, gateway: IPv4Address? = nil, subnet: IPv4Subnet? = nil,
             gatewayIPv6: IPv6Address? = nil, ipv6Prefix: IPRange? = nil, gatewayMAC: MACAddress? = nil,
-            mode: NetworkSpec.Mode = .shared, hostRead: HostAddressRead
+            mode: NetworkSpec.Mode = .shared, hostRead: HostAddressRead,
+            identity: (any AnyObject & Sendable)? = nil
         ) {
             self.guestMAC = guestMAC
+            self.identity = identity
             self.gateway = gateway
             self.subnet = subnet
             self.gatewayIPv6 = gatewayIPv6
@@ -38,6 +42,12 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             self.gatewayMAC = gatewayMAC
             self.mode = mode
             self.hostRead = hostRead
+        }
+
+        func hasSameIdentity(as other: Network) -> Bool {
+            identity != nil && identity === other.identity && guestMAC == other.guestMAC
+                && gateway == other.gateway && subnet == other.subnet && gatewayIPv6 == other.gatewayIPv6
+                && ipv6Prefix == other.ipv6Prefix && gatewayMAC == other.gatewayMAC && mode == other.mode
         }
 
         var hostAddresses: HostAddresses {
@@ -113,7 +123,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         (records, continuation) = AsyncStream.makeStream(of: [EgressRecord].self, bufferingPolicy: .bufferingNewest(64))
         self.makeListeners = makeListeners
         timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + .milliseconds(250), repeating: .milliseconds(250))
+        let interval = DispatchTimeInterval.nanoseconds(Int(DNSLookupBudget.tickInterval / .nanoseconds(1)))
+        timer.schedule(deadline: .now() + interval, repeating: interval)
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
     }
@@ -212,6 +223,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             state.generation += 1
             var network = network
             network.hostRead = state.hostRead
+            let previous = state.network.flatMap { network.hasSameIdentity(as: $0) ? state.guardian : nil }
             state.network = network
             let subnet = network.subnet.map {
                 AddressRange(address: .v4($0.address.value), prefixLength: $0.prefixLength)
@@ -220,6 +232,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 guestMAC: MAC(network.guestMAC), gateway: network.gateway?.value,
                 macMAC: network.gatewayMAC.map(MAC.init), subnet: subnet,
                 prefixes: network.ipv6Prefix.map { [AddressRange($0)] } ?? [])
+            if let previous { state.guardian?.inheritIdentity(from: previous) }
             state.guardian?.broadcasts = network.bridgeBroadcasts
             state.hosts = CompiledHosts(network.hostAddresses)
             state.toGuest = []
@@ -346,7 +359,10 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             refuse(&state, reason: .notInspectable, parsed: parsed, now: now)
             return .drop
         }
-        if guardian.staysOnLink(frame, parsed, ip, fromGuest: true) { return .pass }
+        if guardian.staysOnLink(frame, parsed, ip, fromGuest: true) {
+            state.guardian?.sentDHCP(frame, parsed, ip)
+            return .pass
+        }
         if parsed.destination.isGroup || guardian.isGroupAddress(ip.destination) {
             guard restricted else { return .pass }
             refuse(&state, reason: .link, parsed: parsed, now: now)

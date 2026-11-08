@@ -237,20 +237,22 @@ enum FrameParser {
         let end = offset + Int(total)
         var transport = Transport.other(protocolNumber)
         var payloadOffset = transportOffset
+        var payloadEnd = end
         if !isLater {
             guard
-                let (parsed, payload) = Self.transport(
+                let (parsed, payload, limit) = Self.transport(
                     frame, protocolNumber, at: transportOffset, end: end, wholeDatagram: !moreFragments)
             else { return nil }
             transport = parsed
             payloadOffset = payload
+            payloadEnd = limit
         }
         return IPHeader(
             source: .v4(source), destination: .v4(destination), protocolNumber: protocolNumber, offset: offset,
             headerLength: headerLength, totalLength: Int(total), hopLimit: hopLimit, hasOptions: headerLength > 20,
             isFragment: moreFragments || isLater, isLaterFragment: isLater, isFirstFragment: moreFragments && !isLater,
             transportOffset: transportOffset, transport: transport, payloadOffset: payloadOffset,
-            payloadLength: end - payloadOffset)
+            payloadLength: payloadEnd - payloadOffset)
     }
 
     // Extension headers in any order (RFC 8200 4.1); a first fragment's walk goes on, a later one's ends.
@@ -299,20 +301,22 @@ enum FrameParser {
         }
         var transport = Transport.other(next)
         var payloadOffset = cursor
+        var payloadEnd = end
         if !isLater {
             guard
-                let (parsed, payload) = Self.transport(
+                let (parsed, payload, limit) = Self.transport(
                     frame, next, at: cursor, end: end, wholeDatagram: !moreFragments)
             else { return nil }
             transport = parsed
             payloadOffset = payload
+            payloadEnd = limit
         }
         return IPHeader(
             source: .v6(source), destination: .v6(destination), protocolNumber: next, offset: offset,
             headerLength: cursor - offset, totalLength: end - offset, hopLimit: hopLimit, hasOptions: hasOptions,
             hasOnlyRouterAlert: routerAlertOnly && headers == 1 && !isFragment, isFragment: isFragment,
             isLaterFragment: isLater, isFirstFragment: moreFragments && !isLater, transportOffset: cursor,
-            transport: transport, payloadOffset: payloadOffset, payloadLength: end - payloadOffset)
+            transport: transport, payloadOffset: payloadOffset, payloadLength: payloadEnd - payloadOffset)
     }
 
     // Options of a hop-by-hop header: one Router Alert (type 5, RFC 2711) and Pad1 or PadN around it (RFC 8200 4.2).
@@ -338,7 +342,7 @@ enum FrameParser {
     // A UDP length is the whole datagram's (RFC 768), so a first fragment's may pass the fragment's end.
     static func transport(
         _ frame: UnsafeRawBufferPointer, _ protocolNumber: UInt8, at offset: Int, end: Int, wholeDatagram: Bool = true
-    ) -> (Transport, Int)? {
+    ) -> (Transport, Int, Int)? {
         switch protocolNumber {
         case IPProtocol.tcp:
             guard offset + 20 <= end, let source = frame.u16(offset), let destination = frame.u16(offset + 2),
@@ -351,19 +355,22 @@ enum FrameParser {
                 sourcePort: source, destinationPort: destination, sequence: sequence, acknowledgment: acknowledgment,
                 flags: TCPFlags(rawValue: flags & 0x3F), headerLength: headerLength,
                 hasFastOpen: fastOpen(frame, from: offset + 20, to: offset + headerLength))
-            return (.tcp(header), offset + headerLength)
+            return (.tcp(header), offset + headerLength, end)
         case IPProtocol.udp:
             guard offset + 8 <= end, let source = frame.u16(offset), let destination = frame.u16(offset + 2),
                 let length = frame.u16(offset + 4), Int(length) >= 8, !wholeDatagram || offset + Int(length) <= end
             else { return nil }
-            return (.udp(UDPHeader(sourcePort: source, destinationPort: destination)), offset + 8)
+            return (
+                .udp(UDPHeader(sourcePort: source, destinationPort: destination)), offset + 8,
+                min(end, offset + Int(length))
+            )
         case IPProtocol.icmp, IPProtocol.icmpv6:
             guard offset + 8 <= end, let type = frame.u8(offset), let code = frame.u8(offset + 1),
                 let identifier = frame.u16(offset + 4)
             else { return nil }
-            return (.icmp(ICMPHeader(type: type, code: code, identifier: identifier)), offset + 8)
+            return (.icmp(ICMPHeader(type: type, code: code, identifier: identifier)), offset + 8, end)
         default:
-            return (.other(protocolNumber), offset)
+            return (.other(protocolNumber), offset, end)
         }
     }
 
@@ -503,31 +510,44 @@ struct DHCPMessage: Hashable, Sendable {
     static let ack: UInt8 = 5
 
     var operation: UInt8
+    var transactionID: UInt32
     var type: UInt8?
     var yourAddress: UInt32
+    var clientAddress: UInt32
+    var serverIdentifier: UInt32?
     // chaddr, when htype is Ethernet and hlen 6.
     var client: MAC?
 
     static func parse(_ frame: UnsafeRawBufferPointer, _ header: IPHeader) -> DHCPMessage? {
         let start = header.payloadOffset
-        let end = header.offset + header.totalLength
+        let end = start + header.payloadLength
         guard start + 240 <= end, let operation = frame.u8(start), let yourAddress = frame.u32(start + 16),
-            frame.u32(start + 236) == 0x6382_5363
+            frame.u32(start + 236) == 0x6382_5363, let clientAddress = frame.u32(start + 12),
+            let transactionID = frame.u32(start + 4)
         else { return nil }
         let client = frame.u8(start + 1) == 1 && frame.u8(start + 2) == 6 ? frame.mac(start + 28) : nil
         var cursor = start + 240
         var type: UInt8?
+        var serverIdentifier: UInt32?
         while cursor < end, let code = frame.u8(cursor), code != 255 {
             if code == 0 {
                 cursor += 1
                 continue
             }
-            guard let length = frame.u8(cursor + 1), cursor + 2 + Int(length) <= end else { break }
-            if code == 53, length == 1 {
+            guard let length = frame.u8(cursor + 1), cursor + 2 + Int(length) <= end else { return nil }
+            if code == 53 {
+                guard length == 1, type == nil else { return nil }
                 type = frame.u8(cursor + 2)
+            }
+            if code == 54 {
+                guard length == 4, serverIdentifier == nil else { return nil }
+                serverIdentifier = frame.u32(cursor + 2)
             }
             cursor += 2 + Int(length)
         }
-        return DHCPMessage(operation: operation, type: type, yourAddress: yourAddress, client: client)
+        return DHCPMessage(
+            operation: operation, transactionID: transactionID, type: type, yourAddress: yourAddress,
+            clientAddress: clientAddress,
+            serverIdentifier: serverIdentifier, client: client)
     }
 }

@@ -170,7 +170,8 @@ struct NetworkBinder {
         }
         return EgressFilter.Network(
             guestMAC: attachment.macAddress, gateway: addresses.ipv4, subnet: network.subnet,
-            gatewayIPv6: addresses.ipv6, ipv6Prefix: network.ipv6Prefix, mode: mode, hostRead: hostRead)
+            gatewayIPv6: addresses.ipv6, ipv6Prefix: network.ipv6Prefix, mode: mode, hostRead: hostRead,
+            identity: network)
     }
 
     private static func link(_ interface: VmnetInterface) -> FrameLink {

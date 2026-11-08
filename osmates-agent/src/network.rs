@@ -381,8 +381,17 @@ fn look_up(server: SocketAddr, timeout: Duration) -> Lookup {
         SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
         SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
     };
+    let deadline = Instant::now() + timeout;
     let id = query_id();
     let sent = UdpSocket::bind(local).and_then(|socket| {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "DNS lookup deadline",
+            ));
+        }
+        socket.set_write_timeout(Some(left))?;
         socket.send_to(&query(id), server)?;
         Ok(socket)
     });
@@ -390,7 +399,6 @@ fn look_up(server: SocketAddr, timeout: Duration) -> Lookup {
         Ok(socket) => socket,
         Err(error) => return lookup(unreachable_or_timed_out(&error), None),
     };
-    let deadline = Instant::now() + timeout;
     // The largest UDP payload: Windows fails a receive into a buffer shorter than the datagram (WSAEMSGSIZE).
     let mut reply = vec![0u8; 65_535];
     loop {
@@ -691,6 +699,36 @@ mod tests {
     fn a_reply_to_another_query_is_ignored() {
         let lookup = look_up(responder(0, true, 0), Duration::from_millis(300));
         assert_eq!(lookup.outcome, LookupOutcome::TimedOut);
+    }
+
+    #[test]
+    fn a_silent_server_fails_within_the_lookup_budget() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let started = Instant::now();
+        let lookup = look_up(socket.local_addr().unwrap(), Duration::from_millis(100));
+        assert_eq!(lookup.outcome, LookupOutcome::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_delayed_fallback_answer_is_received_within_readiness_budget() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(6)))
+            .unwrap();
+        let address = socket.local_addr().unwrap();
+        let responder = std::thread::spawn(move || {
+            let mut bytes = [0u8; 512];
+            let (length, from) = socket.recv_from(&mut bytes).unwrap();
+            std::thread::sleep(Duration::from_millis(5250));
+            bytes[2] |= 0x80;
+            socket.send_to(&bytes[..length], from).unwrap();
+        });
+        let started = Instant::now();
+        let lookup = look_up(address, Duration::from_secs(6));
+        assert_eq!(lookup.outcome, LookupOutcome::Answered);
+        assert!(started.elapsed() < Duration::from_secs(6));
+        responder.join().unwrap();
     }
 
     #[test]

@@ -54,7 +54,7 @@ enum TestFrames {
     static let network = EgressFilter.Network(
         guestMAC: fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("192.168.65.1"),
         subnet: IPv4Subnet("192.168.65.0/24"), gatewayIPv6: IPv6Address("fd00:0:0:1::1"), ipv6Prefix: prefix6,
-        hostRead: HostAddressRead(sequence: 1, interfaces: hostInterfaces))
+        hostRead: HostAddressRead(sequence: 1, interfaces: hostInterfaces), identity: TestClock())
 
     static func ethernet(source: MAC, destination: MAC, type: UInt16) -> [UInt8] {
         var bytes: [UInt8] = []
@@ -176,12 +176,13 @@ enum TestFrames {
     static func dhcp(
         type: UInt8, address: UInt32, sourceMAC: MAC = macMAC, client: MAC = guestMAC,
         from server: HostAddress = gateway4,
-        to destination: HostAddress = .v4(0xFFFF_FFFF)
+        to destination: HostAddress = .v4(0xFFFF_FFFF), transactionID: UInt32 = 1
     ) -> [UInt8] {
         var message = [UInt8](repeating: 0, count: 240)
         message[0] = 2
         message[1] = 1
         message[2] = 6
+        message.replaceSubrange(4..<8, with: word(transactionID))
         message.replaceSubrange(16..<20, with: word(address))
         message.replaceSubrange(28..<34, with: macBytes(client))
         message.replaceSubrange(236..<240, with: [0x63, 0x82, 0x53, 0x63])
@@ -192,12 +193,18 @@ enum TestFrames {
     }
 
     // A client's request to `server`, from the lease once the guest has one.
-    static func dhcpRequest(from source: HostAddress = guest4, to server: HostAddress, destinationMAC: MAC = macMAC)
-        -> [UInt8]
-    {
+    static func dhcpRequest(
+        from source: HostAddress = guest4, to server: HostAddress, destinationMAC: MAC = macMAC,
+        transactionID: UInt32 = 1
+    ) -> [UInt8] {
         var message = [UInt8](repeating: 0, count: 240)
         message[0] = 1
+        message[1] = 1
+        message[2] = 6
+        message.replaceSubrange(4..<8, with: word(transactionID))
+        message.replaceSubrange(28..<34, with: macBytes(guestMAC))
         message.replaceSubrange(236..<240, with: [0x63, 0x82, 0x53, 0x63])
+        message.replaceSubrange(12..<16, with: bytes(source))
         message += [53, 1, 3, 255]
         return udp(
             from: source, to: server, sourcePort: 68, destinationPort: 67, payload: message,
@@ -207,6 +214,9 @@ enum TestFrames {
     static func dhcpDiscover() -> [UInt8] {
         var message = [UInt8](repeating: 0, count: 240)
         message[0] = 1
+        message[1] = 1
+        message[2] = 6
+        message.replaceSubrange(28..<34, with: macBytes(guestMAC))
         message.replaceSubrange(236..<240, with: [0x63, 0x82, 0x53, 0x63])
         message += [53, 1, 1, 255]
         return udp(
@@ -419,7 +429,7 @@ final class FilterRig: @unchecked Sendable {
 
     // The DHCP exchange that gives the guest its lease and pins the Mac's MAC.
     func lease(_ address: UInt32 = 0xC0A8_4102) {
-        link.queue(TestFrames.dhcp(type: 2, address: address))
+        _ = send(TestFrames.dhcpRequest(from: .v4(0), to: .v4(0xFFFF_FFFF), destinationMAC: .broadcast))
         link.queue(TestFrames.dhcp(type: 5, address: address))
         _ = fromNetwork()
         link.clear()

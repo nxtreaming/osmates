@@ -15,13 +15,15 @@ import Testing
     func makeRunner(
         _ coordinator: FakeWorkerCoordinator, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
-        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil
+        heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
+        probeTimeout: Duration? = .milliseconds(100)
     ) -> VirtualMachineRunner {
         var timing = VirtualMachineRunner.Timing(
             guestAgentWait: .seconds(10), heartbeatInterval: .milliseconds(20), heartbeatTimeout: heartbeatTimeout,
             addressWithin: addressWithin, addressPoll: .milliseconds(10), addressRecheck: .milliseconds(20),
-            readinessRecheck: readinessRecheck, probeTimeout: .milliseconds(100), startNetworkWindow: startNetworkWindow
+            readinessRecheck: readinessRecheck, startNetworkWindow: startNetworkWindow
         )
+        if let probeTimeout { timing.probeTimeout = probeTimeout }
         if let macTime {
             timing.hostTime = { macTime }
         }
@@ -50,13 +52,15 @@ import Testing
         _ spec: VirtualMachineSpec? = nil, addressWithin: Duration = .seconds(5),
         readinessRecheck: Duration = .seconds(30), startNetworkWindow: Duration = .zero,
         heartbeatTimeout: Duration = .milliseconds(500), macTime: Date? = nil,
+        probeTimeout: Duration? = .milliseconds(100),
         before start: @escaping @Sendable (FakeGuestAgent) -> Void = { _ in }
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         let spec = spec ?? self.spec
         let coordinator = FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec))
         let runner = makeRunner(
             coordinator, addressWithin: addressWithin, readinessRecheck: readinessRecheck,
-            startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout, macTime: macTime)
+            startNetworkWindow: startNetworkWindow, heartbeatTimeout: heartbeatTimeout, macTime: macTime,
+            probeTimeout: probeTimeout)
         engine.prepareGuest = start
         let run = Task { await runner.run(MachineAssignment(spec: spec)) }
         try await eventually { coordinator.reportedStates == [.running] }
@@ -103,6 +107,39 @@ import Testing
         #expect(await runner.stopEndsWorker)
         await runner.releaseMachine()
         #expect(await runner.machineIsRunning)
+    }
+
+    @Test(arguments: [false, true])
+    func readinessUsesTheProductionDNSBudget(unavailable: Bool) async throws {
+        let started = ContinuousClock.now
+        let (_, machine, run, coordinator) = try await running(probeTimeout: nil) { guest in
+            guest.networkLookupDelay = unavailable ? .seconds(60) : .milliseconds(5250)
+        }
+        defer {
+            machine.finish(with: .stopped)
+            run.cancel()
+        }
+        try await eventually { !machine.guest.networkCheckTimeouts.isEmpty }
+        let timeout = try #require(machine.guest.networkCheckTimeouts.first)
+        #expect(timeout == .seconds(6), "the runner must send the full production budget to the guest")
+        try await eventually { !networks(coordinator).isEmpty }
+        let totalElapsed = ContinuousClock.now - started
+        #expect(totalElapsed < .seconds(8), "DNS failure and fallback must both finish boundedly")
+        // The guest's budget excludes runner startup and the test's polling delay.
+        let elapsed = try #require(machine.guest.networkCheckDurations.first)
+        if unavailable {
+            guard case .noDNS? = networks(coordinator).first else {
+                Issue.record("unavailable DNS must fail readiness: \(networks(coordinator))")
+                return
+            }
+            #expect(elapsed >= timeout)
+        } else {
+            #expect(networks(coordinator) == [.connected])
+            #expect(elapsed >= .milliseconds(5250))
+            #expect(elapsed < timeout)
+        }
+        machine.finish(with: .stopped)
+        await run.value
     }
 
     @Test func aConnectedGuestIsCheckedOnce() async throws {
