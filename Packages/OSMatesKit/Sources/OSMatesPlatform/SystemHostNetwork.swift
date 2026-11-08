@@ -41,7 +41,7 @@ public struct SystemHostNetwork: HostNetwork {
 
     // An RTM_GET for the destination, which sends nothing toward it; nil when there is no route or the lookup fails.
     public func route(toward destination: IPv4Address) -> HostRoute? {
-        guard let interface = Self.interface(toward: destination) else { return nil }
+        guard let interface = RoutingSocket.get(.ipv4(destination))?.interface else { return nil }
         return HostRoute(interface: interface, isTunnel: Self.isPointToPoint(interface))
     }
 
@@ -52,80 +52,6 @@ public struct SystemHostNetwork: HostNetwork {
                 continuation.resume(returning: Self.run(tool, arguments, within: limit))
             }
         }
-    }
-
-    // MARK: - The routing socket
-
-    private static func interface(toward destination: IPv4Address) -> String? {
-        let socket = Darwin.socket(PF_ROUTE, SOCK_RAW, AF_INET)
-        guard socket >= 0 else { return nil }
-        defer { close(socket) }
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
-        setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-
-        let headerSize = MemoryLayout<rt_msghdr>.size
-        let addressSize = MemoryLayout<sockaddr_in>.size
-        let linkSize = MemoryLayout<sockaddr_dl>.size
-        var request = [UInt8](repeating: 0, count: headerSize + addressSize + linkSize)
-        let sequence = Int32.random(in: 1...Int32.max)
-        let process = getpid()
-        request.withUnsafeMutableBytes { bytes in
-            var header = rt_msghdr()
-            header.rtm_msglen = UInt16(bytes.count)
-            header.rtm_version = UInt8(RTM_VERSION)
-            header.rtm_type = UInt8(RTM_GET)
-            header.rtm_addrs = RTA_DST | RTA_IFP
-            header.rtm_pid = process
-            header.rtm_seq = sequence
-            bytes.storeBytes(of: header, as: rt_msghdr.self)
-            var address = sockaddr_in()
-            address.sin_len = UInt8(addressSize)
-            address.sin_family = sa_family_t(AF_INET)
-            address.sin_addr = in_addr(s_addr: destination.value.bigEndian)
-            bytes.storeBytes(of: address, toByteOffset: headerSize, as: sockaddr_in.self)
-            var link = sockaddr_dl()
-            link.sdl_len = UInt8(linkSize)
-            link.sdl_family = sa_family_t(AF_LINK)
-            bytes.storeBytes(of: link, toByteOffset: headerSize + addressSize, as: sockaddr_dl.self)
-        }
-        guard request.withUnsafeBytes({ write(socket, $0.baseAddress, $0.count) }) == request.count else { return nil }
-
-        var reply = [UInt8](repeating: 0, count: 2048)
-        while true {
-            let count = reply.withUnsafeMutableBytes { read(socket, $0.baseAddress, $0.count) }
-            guard count >= headerSize else { return nil }
-            let header = reply.withUnsafeBytes { $0.loadUnaligned(as: rt_msghdr.self) }
-            guard header.rtm_pid == process, header.rtm_seq == sequence else { continue }
-            guard header.rtm_errno == 0, header.rtm_type == UInt8(RTM_GET) else { return nil }
-            return linkName(in: reply[headerSize..<min(count, Int(header.rtm_msglen))], addresses: header.rtm_addrs)
-                ?? indexName(header.rtm_index)
-        }
-    }
-
-    // The addresses follow the header in the order of their bits, each padded to four bytes. A sockaddr_dl has the
-    // name's length at byte 5 and the name from byte 8.
-    private static func linkName(in bytes: ArraySlice<UInt8>, addresses: Int32) -> String? {
-        var offset = bytes.startIndex
-        for bit in 0..<RTAX_MAX where addresses & (1 << bit) != 0 {
-            guard offset < bytes.endIndex else { return nil }
-            let length = Int(bytes[offset])
-            if 1 << bit == RTA_IFP {
-                let end = min(offset + length, bytes.endIndex)
-                guard length >= 8, offset + 8 <= end, bytes[offset + 1] == UInt8(AF_LINK) else { return nil }
-                let nameLength = Int(bytes[offset + 5])
-                guard nameLength > 0, offset + 8 + nameLength <= end else { return nil }
-                return String(decoding: bytes[(offset + 8)..<(offset + 8 + nameLength)], as: UTF8.self)
-            }
-            offset += length == 0 ? 4 : (length + 3) & ~3
-        }
-        return nil
-    }
-
-    private static func indexName(_ index: UInt16) -> String? {
-        guard index > 0 else { return nil }
-        var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
-        guard if_indextoname(UInt32(index), &name) != nil else { return nil }
-        return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     // A tunnel is told by its flags, not its name.
