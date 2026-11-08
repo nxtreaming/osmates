@@ -29,7 +29,7 @@ public struct LinuxDesktop: Codable, Hashable, Sendable, Identifiable {
     // Xfce 4.20 on X11 under LightDM, with Firefox ESR for the web.
     public static let xfce = LinuxDesktop(
         id: "xfce", title: "Xfce", session: "xfce",
-        packages: ["xfce4", "xfce4-terminal", "lightdm", "at-spi2-core", "dbus-user-session", "firefox-esr"],
+        packages: ["xfce4", "xfce4-terminal", "lightdm", "at-spi2-core", "dbus-user-session", "firefox-esr", "xclip"],
         withoutPackages: ["light-locker", "xfce4-screensaver", "xscreensaver", "mate-screensaver"],
         packagesDownload: 331_225_732)
 

@@ -385,7 +385,7 @@ import Testing
     @Test func theSetUpReportsOnTheConsole() {
         let script = LinuxDesktop.xfce.setUpScript
         #expect(script.hasPrefix("#!/bin/sh\nset -u\nexport DEBIAN_FRONTEND=noninteractive\nconsole=/dev/hvc0\n"))
-        #expect(script.contains("packages='xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr'"))
+        #expect(script.contains("packages='xfce4 xfce4-terminal lightdm at-spi2-core dbus-user-session firefox-esr xclip'"))
         #expect(script.contains("-o APT::Status-Fd=3 install $packages 3>&1 > \"$console\" 2>&1"))
         #expect(script.contains("printf '\\nOSMATES-DESKTOP %s\\n' \"$*\" > \"$console\""))
         #expect(script.contains("say \"progress $n\""))
