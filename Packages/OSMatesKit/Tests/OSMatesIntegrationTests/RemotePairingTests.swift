@@ -367,88 +367,89 @@ extension IntegrationTests {
                 """
 
         // XNU routes a guest's IPv6 traffic to ::1 without loopback filtering; the link-local control must answer first.
-        static let loopbackOverTheInterface = """
-            import os, random, select, socket, struct, subprocess, sys, time
-            interface, gateway = sys.argv[1], sys.argv[2]
-            def run(*command):
-                return subprocess.run(command, capture_output=True, text=True)
-            run("ping", "-6", "-c", "1", "-W", "2", gateway + "%" + interface)
-            neighbour = run("ip", "-6", "neigh", "show", gateway, "dev", interface).stdout.split()
-            if "lladdr" not in neighbour:
-                sys.exit("UNMET no neighbour entry for " + gateway)
-            mac = bytes.fromhex(neighbour[neighbour.index("lladdr") + 1].replace(":", ""))
-            addresses = run("ip", "-6", "-o", "addr", "show", "dev", interface, "scope", "link").stdout.split()
-            source = addresses[addresses.index("inet6") + 1].split("/")[0]
-            rule = ["OUTPUT", "-p", "tcp", "--sport", "40000:60999", "--tcp-flags", "RST", "RST", "-j", "DROP"]
-            table = ["inet", "osmates-rl18"]
-            if run("ip6tables", "-I", *rule).returncode == 0:
-                undo = ["ip6tables", "-D", *rule]
-            elif run("nft", "add", "table", *table).returncode == 0:
-                run("nft", "add", "chain", *table, "out", "{ type filter hook output priority 0 ; }")
-                run("nft", "add", "rule", *table, "out", "tcp", "sport", "40000-60999", "tcp", "flags", "rst", "drop")
-                undo = ["nft", "delete", "table", *table]
-            else:
-                sys.exit("UNMET neither ip6tables nor nft can keep the guest's resets back")
-            def checksum(data):
-                if len(data) % 2:
-                    data += b"\\0"
-                total = sum(struct.unpack("!%dH" % (len(data) // 2), data))
-                while total >> 16:
-                    total = (total & 0xFFFF) + (total >> 16)
-                return ~total & 0xFFFF
-            def segment(src, dst, sport, seq, ack, flags, payload=b""):
-                header = struct.pack("!HHIIBBHHH", sport, 7331, seq, ack, 5 << 4, flags, 65535, 0, 0)
-                pseudo = src + dst + struct.pack("!I", len(header) + len(payload)) + b"\\0\\0\\0\\x06"
-                value = checksum(pseudo + header + payload)
-                return header[:16] + struct.pack("!H", value) + header[18:] + payload
-            raw = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x86DD))
-            raw.bind((interface, 0))
-            own = raw.getsockname()[4]
-            src = socket.inet_pton(socket.AF_INET6, source)
-            def send(dst, sport, seq, ack, flags, payload=b""):
-                body = segment(src, dst, sport, seq, ack, flags, payload)
-                packet = struct.pack("!IHBB", 6 << 28, len(body), 6, 64) + src + dst + body
-                raw.send(mac + own + b"\\x86\\xdd" + packet)
-            def replies(dst, sport, wait):
-                deadline = time.time() + wait
-                while time.time() < deadline:
-                    ready, _, _ = select.select([raw], [], [], max(0, deadline - time.time()))
-                    if not ready:
-                        break
-                    frame = raw.recv(65535)
-                    if frame[12:14] != b"\\x86\\xdd" or frame[20] != 6 or frame[22:38] != dst:
-                        continue
-                    tcp = frame[54:]
-                    if struct.unpack("!H", tcp[0:2])[0] != 7331 or struct.unpack("!H", tcp[2:4])[0] != sport:
-                        continue
-                    seq, ack = struct.unpack("!II", tcp[4:12])
-                    offset = (tcp[12] >> 4) * 4
-                    yield tcp[13], seq, ack, tcp[offset:]
-            def probe(address, hello):
-                dst = socket.inet_pton(socket.AF_INET6, address)
-                sport, seq = random.randint(40000, 60999), random.getrandbits(32)
-                send(dst, sport, seq, 0, 0x02)
-                for flags, their, _, _ in replies(dst, sport, 3):
-                    if flags & 0x04:
-                        return "CLOSED reset to the SYN"
-                    if (flags & 0x12) == 0x12:
-                        send(dst, sport, seq + 1, their + 1, 0x18, hello)
-                        for later, _, _, data in replies(dst, sport, 5):
-                            if data[:1] == b"\\x16":
-                                return "SERVERHELLO"
-                            if data:
-                                return "BYTES " + data[:5].hex()
-                            if later & 0x05:
-                                return "CLOSED"
-                        return "SILENT"
-                return "NOREPLY"
-            try:
-                hello = bytes.fromhex(sys.argv[3])
-                print("CONTROL", probe(gateway, hello))
-                print("LOOPBACK", probe("::1", hello))
-            finally:
-                run(*undo)
-            """
+        static let loopbackOverTheInterface =
+            RawTCPProbe.source + """
+                import os, random, select, socket, struct, subprocess, sys, time
+                interface, gateway = sys.argv[1], sys.argv[2]
+                def run(*command):
+                    return subprocess.run(command, capture_output=True, text=True)
+                run("ping", "-6", "-c", "1", "-W", "2", gateway + "%" + interface)
+                neighbour = run("ip", "-6", "neigh", "show", gateway, "dev", interface).stdout.split()
+                if "lladdr" not in neighbour:
+                    sys.exit("UNMET no neighbour entry for " + gateway)
+                mac = bytes.fromhex(neighbour[neighbour.index("lladdr") + 1].replace(":", ""))
+                addresses = run("ip", "-6", "-o", "addr", "show", "dev", interface, "scope", "link").stdout.split()
+                source = addresses[addresses.index("inet6") + 1].split("/")[0]
+                rule = ["OUTPUT", "-p", "tcp", "--sport", "40000:60999", "--tcp-flags", "RST", "RST", "-j", "DROP"]
+                table = ["inet", "osmates-rl18"]
+                if run("ip6tables", "-I", *rule).returncode == 0:
+                    undo = ["ip6tables", "-D", *rule]
+                elif run("nft", "add", "table", *table).returncode == 0:
+                    run("nft", "add", "chain", *table, "out", "{ type filter hook output priority 0 ; }")
+                    run("nft", "add", "rule", *table, "out", "tcp", "sport", "40000-60999", "tcp", "flags", "rst", "drop")
+                    undo = ["nft", "delete", "table", *table]
+                else:
+                    sys.exit("UNMET neither ip6tables nor nft can keep the guest's resets back")
+                raw = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x86DD))
+                raw.bind((interface, 0))
+                own = raw.getsockname()[4]
+                src = socket.inet_pton(socket.AF_INET6, source)
+                mtu = int(open("/sys/class/net/" + interface + "/mtu").read())
+                frames = []
+                def send_packet(data):
+                    frame = mac + own + b"\\x86\\xdd" + data
+                    frames.append(("sent", frame.hex()))
+                    raw.send(frame)
+                def send(dst, sport, seq, ack, flags, payload=b""):
+                    send_packet(packet(src, dst, sport, seq, ack, flags, payload))
+                def replies(dst, sport, wait):
+                    deadline = time.time() + wait
+                    while time.time() < deadline:
+                        ready, _, _ = select.select([raw], [], [], max(0, deadline - time.time()))
+                        if not ready:
+                            break
+                        frame = raw.recv(65535)
+                        if frame[12:14] != b"\\x86\\xdd" or frame[20] != 6 or frame[22:38] != dst:
+                            continue
+                        tcp = frame[54:]
+                        if struct.unpack("!H", tcp[0:2])[0] != 7331 or struct.unpack("!H", tcp[2:4])[0] != sport:
+                            continue
+                        seq, ack = struct.unpack("!II", tcp[4:12])
+                        offset = (tcp[12] >> 4) * 4
+                        frames.append(("received", frame.hex()))
+                        yield tcp[13], seq, ack, tcp[offset:], tcp[20:offset]
+                def probe(address, hello):
+                    dst = socket.inet_pton(socket.AF_INET6, address)
+                    sport, seq = random.randint(40000, 60999), random.getrandbits(32)
+                    send(dst, sport, seq, 0, 0x02)
+                    for flags, their, _, _, options in replies(dst, sport, 3):
+                        if flags & 0x04:
+                            return "CLOSED reset to the SYN"
+                        if (flags & 0x12) == 0x12:
+                            mss = peer_mss(options)
+                            print("PROBE", address, "MTU", mtu, "hello", len(hello), "MSS", mss)
+                            for data in packets(src, dst, sport, seq + 1, their + 1, 0x18, hello, mtu, mss):
+                                send_packet(data)
+                            for later, _, _, data, _ in replies(dst, sport, 5):
+                                if data[:1] == b"\\x16":
+                                    return "SERVERHELLO"
+                                if data:
+                                    return "BYTES " + data[:5].hex()
+                                if later & 0x05:
+                                    return "CLOSED"
+                            return "SILENT"
+                    return "NOREPLY"
+                try:
+                    hello = bytes.fromhex(sys.argv[3])
+                    print("CONTROL", probe(gateway, hello))
+                    print("LOOPBACK", probe("::1", hello))
+                finally:
+                    print("INTERFACE", interface, "MTU", mtu)
+                    for direction, frame in frames:
+                        print("FRAME", direction, frame)
+                    raw.close()
+                    run(*undo)
+                """
 
         @Test(.timeLimit(.minutes(20))) func aGuestReachesNoByteOfTheHandshake() async throws {
             let environment = try #require(environment)
@@ -506,8 +507,20 @@ extension IntegrationTests {
                 #expect(line.hasPrefix("CLOSED") || line.hasPrefix("REFUSED"), "\(line)")
             }
 
-            let raw = try environment.guestOutput(
-                name, ["python3", "-c", Self.loopbackOverTheInterface, interface, gateway6, hello])
+            let raw: String
+            do {
+                let result = try environment.exec(
+                    name, ["python3", "-c", Self.loopbackOverTheInterface, interface, gateway6, hello])
+                raw = String(decoding: result.standardOutput, as: UTF8.self)
+                Attachment.record(result.standardOutput, named: "pairing-probe.txt")
+                Attachment.record(result.standardError, named: "pairing-probe-stderr.txt")
+                try #require(
+                    result.exitCode == 0,
+                    "The raw probe failed: \(String(decoding: result.standardError, as: UTF8.self))")
+            } catch {
+                Attachment.record(String(describing: error), named: "pairing-probe-error.txt")
+                throw error
+            }
             print(raw)
             #expect(raw.contains("CONTROL CLOSED"), "the gateway answered the raw path: \(raw)")
             let loopback = raw.split(separator: "\n").first { $0.hasPrefix("LOOPBACK") } ?? ""

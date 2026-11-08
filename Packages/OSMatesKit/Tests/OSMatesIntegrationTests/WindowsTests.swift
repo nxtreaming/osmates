@@ -57,7 +57,7 @@ extension IntegrationTests {
         // A program with unsaved work, whose window cancels its own closing.
         static let refusesToClose = """
             Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; \
-            $f.Text = 'FX-18'; $f.Add_FormClosing({ $_.Cancel = $true }); [System.Windows.Forms.Application]::Run($f)
+            $f.Text = 'Unsaved Work'; $f.Add_FormClosing({ $_.Cancel = $true }); [System.Windows.Forms.Application]::Run($f)
             """
 
         enum PowerLog {
@@ -1296,7 +1296,7 @@ extension IntegrationTests {
                 "paste": { try await pastes($0) },
                 "audit": { try checksTheAuditTrail($0) },
                 "recording": { try await recordsTheSession($0) },
-                "clipboard": { try await checksTheClipboard($0.name, in: $0.environment) },
+                "clipboard": { try await checksTheClipboard($0) },
                 "elements": { try await checksTheElements($0.name, in: $0.environment) },
                 "guest-data": { try await checksGuestData($0) },
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
@@ -1921,7 +1921,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.guestOutput(
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-18').Count") == "1"
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'Unsaved Work').Count") == "1"
                 }, "the form on the desktop")
             #expect(
                 try environment.run(environment.cli, "job", "status", sessionZero)
@@ -2174,7 +2174,7 @@ extension IntegrationTests {
         // A window of the click's own on top, which repaints when clicked, so that the click needs no other step's.
         static let clickTarget = """
             Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; \
-            $f.Text = 'AG-07'; $f.TopMost = $true; $f.WindowState = 'Maximized'; $f.BackColor = 'White'; \
+            $f.Text = 'Click Target'; $f.TopMost = $true; $f.WindowState = 'Maximized'; $f.BackColor = 'White'; \
             $f.Add_Click({ $f.BackColor = if ($f.BackColor.Name -eq 'White') { 'Black' } else { 'White' } }); \
             [System.Windows.Forms.Application]::Run($f)
             """
@@ -2189,7 +2189,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.guestOutput(
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-                        "@(Get-Process powershell | ? MainWindowTitle -eq 'AG-07').Count") == "1"
+                        "@(Get-Process powershell | ? MainWindowTitle -eq 'Click Target').Count") == "1"
                 }, "the window to click")
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
@@ -2938,7 +2938,8 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.guestOutput(
                         name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-                        "@(Get-Process powershell | ? MainWindowTitle -eq 'FX-23').Count") == "1"
+                        "@(Get-Process powershell | ? MainWindowTitle -eq '\(WindowsInputRecorder.title)').Count")
+                        == "1"
                 }, "the window that records input")
             return recorder
         }

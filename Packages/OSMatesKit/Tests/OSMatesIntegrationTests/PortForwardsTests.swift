@@ -257,23 +257,37 @@ extension IntegrationTests {
             try await waitForGuestPort(5300, udp: true, in: name, environment)
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
+            let replies = QuestionReplies()
             let text = MCPSession.text(of:)
 
-            let privileged = try session.call("vm_forward", ["vm": name, "add": ["443:443"]])
+            let privileged = try replies.call(session, "vm_forward", ["vm": name, "add": ["443:443"]])
             #expect(text(privileged).contains("macOS lets only root bind ports below 1024"), "\(text(privileged))")
 
             // The call waits up to 20 seconds for the person's answer, as for a client without URL elicitation.
-            let call = Task.detached {
-                text(try session.call("vm_forward", ["vm": name, "add": ["18004:8000", "15301:5300/udp"]]))
+            let call = Task {
+                text(try replies.call(session, "vm_forward", ["vm": name, "add": ["18004:8000", "15301:5300/udp"]]))
             }
             if Accessibility.isTrusted {
-                try #require(try await environment.openQuestion() != nil)
-                let allow = try #require(
-                    try await Accessibility.waitForElement("question.allow", in: "com.osmates.OSMates"))
+                let requested = try ["18004:8000", "15301:5300/udp"].map { try PortForward(parsing: $0) }
+                let window = try #require(
+                    try await environment.openQuestion(
+                        session: session, machine: name, replies: replies,
+                        matching: {
+                            if case .forward(let question) = $0 {
+                                Set(question.forwards) == Set(requested)
+                            } else {
+                                false
+                            }
+                        }))
+                let allow = try #require(try await window.waitForElement("question.allow"))
                 #expect(Accessibility.press(allow))
             }
             let answered = try await call.value
-            if answered.contains("asking the person") {
+            if Accessibility.isTrusted {
+                try #require(
+                    !answered.contains("asking the person"), "The window did not approve the forwards: \(answered)")
+                #expect(answered.contains("tcp 18004 to localhost:8000 in the guest: listening"), "\(answered)")
+            } else if answered.contains("asking the person") {
                 // Without Accessibility the person answers by hand, a manual check; the CLI adds them for the rest.
                 withKnownIssue("The addition through MCP needs the person's answer, which only Accessibility gives") {
                     Issue.record("vm_forward asked the person: \(answered)")

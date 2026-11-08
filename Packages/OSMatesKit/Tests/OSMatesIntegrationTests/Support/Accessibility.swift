@@ -14,23 +14,31 @@ enum Accessibility {
         }
     }
 
-    static func attribute<Value>(_ element: AXUIElement, _ name: String) -> Value? {
+    static func attribute<Value>(
+        _ element: AXUIElement, _ name: String, errors: (String) -> Void = { _ in }
+    ) -> Value? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        guard result == .success else {
+            errors("\(name): AXError \(result.rawValue)")
+            return nil
+        }
         return value as? Value
     }
 
     // The first element below `root` with this identifier, breadth first.
-    static func element(_ identifier: String, in root: AXUIElement) -> AXUIElement? {
-        var queue = [root]
+    static func element(
+        _ identifier: String, in root: AXUIElement, errors: (String) -> Void = { _ in }
+    ) -> AXUIElement? {
+        var queue = [root] + ((attribute(root, kAXWindowsAttribute, errors: errors) as [AXUIElement]?) ?? [])
         var seen = 0
         while !queue.isEmpty, seen < 5000 {
             let element = queue.removeFirst()
             seen += 1
-            if (attribute(element, kAXIdentifierAttribute) as String?) == identifier {
+            if (attribute(element, kAXIdentifierAttribute, errors: errors) as String?) == identifier {
                 return element
             }
-            queue += (attribute(element, kAXChildrenAttribute) as [AXUIElement]?) ?? []
+            queue += (attribute(element, kAXChildrenAttribute, errors: errors) as [AXUIElement]?) ?? []
         }
         return nil
     }
@@ -46,6 +54,29 @@ enum Accessibility {
             try await Task.sleep(for: .milliseconds(250))
         }
         return nil
+    }
+
+    static func dump(_ root: AXUIElement) -> String {
+        var lines: [String] = []
+        let errors: (String) -> Void = { lines.append($0) }
+        let windows: [AXUIElement] = attribute(root, kAXWindowsAttribute, errors: errors) ?? []
+        lines.append("Windows: \(windows.count)")
+        var queue = [(root, 0)] + windows.map { ($0, 1) }
+        var seen = 0
+        while !queue.isEmpty, seen < 5000 {
+            let (element, depth) = queue.removeFirst()
+            seen += 1
+            var fields: [String] = []
+            for name in [kAXRoleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
+                let value: String? = attribute(element, name, errors: errors)
+                fields.append("\(name)=\(value ?? "nil")")
+            }
+            lines.append("depth \(depth): " + fields.joined(separator: "; "))
+            let children: [AXUIElement] = attribute(element, kAXChildrenAttribute, errors: errors) ?? []
+            queue += children.map { ($0, depth + 1) }
+        }
+        if !queue.isEmpty { lines.append("Tree truncated at 5000 elements") }
+        return lines.joined(separator: "\n")
     }
 
     static func press(_ element: AXUIElement) -> Bool {

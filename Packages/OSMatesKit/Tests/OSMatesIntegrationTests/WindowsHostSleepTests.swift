@@ -31,12 +31,17 @@ extension IntegrationTests.Windows {
             try environment.guestOutput(name, ["powershell.exe", "-NoProfile", "-Command", script])
         }
 
+        let evidence = WindowsNetworkEvidence(machine: name, environment: environment)
+        var evidenceFinished = false
+        defer { if !evidenceFinished { evidence.finish(keeping: true) } }
         let stream = try GuestStream(machine: name, GuestStream.windows, in: environment)
         defer { stream.stop() }
         try await Task.sleep(for: .seconds(5))
         for cycle in 1...5 {
             if cycle == 5 {
+                evidence.start()
                 _ = try environment.guestOutput(name, "route.exe", "delete", "0.0.0.0")
+                evidence.snapshot("after-route-deletion")
             }
             let asked = Date.now
             try feign("asleep")
@@ -72,19 +77,21 @@ extension IntegrationTests.Windows {
                 #expect(growth < 1, "cycle \(cycle): the engine's counter stands still")
             }
         }
-        #expect(
-            try await environment.eventually(timeout: .seconds(40)) {
-                let events = try environment.events(of: name).joined(separator: "\n")
-                return events.contains("The network did not come back after the Mac woke")
-                    && events.contains("Joined the network again.")
-            }, "the last cycle's join")
-        #expect(
-            try await environment.eventually(timeout: .seconds(60)) {
-                try environment.info(of: name).agent?.readiness?.network == .connected
-            }, "connected within 60 s of the join")
-        #expect(
-            !(try system("Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue").isEmpty),
-            "Windows has its default route again")
+        let joined = try await environment.eventually(timeout: .seconds(40)) {
+            let events = try environment.events(of: name).joined(separator: "\n")
+            return events.contains("The network did not come back after the Mac woke")
+                && events.contains("Joined the network again.")
+        }
+        #expect(joined, "the last cycle's join")
+        let connected = try await environment.eventually(timeout: .seconds(60)) {
+            try environment.info(of: name).agent?.readiness?.network == .connected
+        }
+        #expect(connected, "connected within 60 s of the join")
+        let route = try system("@(Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue).Count")
+        let hasRoute = (Int(route) ?? 0) > 0
+        #expect(hasRoute, "Windows has its default route again: \(route)")
+        evidence.finish(keeping: !joined || !connected || !hasRoute)
+        evidenceFinished = true
         let answers = try sleep.answers(of: name, since: began, in: environment)
         #expect(answers.count == 5 && answers.allSatisfy { $0.milliseconds < 5000 && $0.outcome == "held" })
         #expect(stream.isUnbroken, "the stream is unbroken: \(stream.summary)")
