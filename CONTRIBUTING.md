@@ -735,7 +735,9 @@ Enforcement:
   suite in `Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift` over fixture models: `make screenshots`
   writes `<surface>-<state>-<light|dark>[-small].png` into `.build/screenshots/<branch>`, through `Screenshots` in
   `OSMatesTesting`, which draws in a window never put on screen and needs no Screen Recording permission;
-  `make test` runs the suites without writing. Only a window's content draws: its title bar and toolbar, menus, a
+  `make test` runs the suites without writing. `Screenshots.appIcon` is the icon of the `make build` app, the generic
+  one without it; `SCREENSHOT_FRAMES=<folder>` gives the Dock tile's shots real guests' screens, `top-bar.png` and
+  `taskbar.png`, which no repository file holds. Only a window's content draws: its title bar and toolbar, menus, a
   sheet's presentation and glass behind other windows don't draw off screen, and the pull request says so. A `List`
   fills its rows on later turns of the main queue, which the harness's own turns don't reach from a test's main-actor
   job: `LibraryShots` in `LibraryScreenshots.swift` lets a view settle in a window of its own first. A sidebar's text

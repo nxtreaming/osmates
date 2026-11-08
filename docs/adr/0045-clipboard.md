@@ -44,6 +44,8 @@
   a Last Copy header what the last carry took, which way and when, and a line for each part it left out, in localized
   phrases. Evidence: `MachineWindowMenusTests` (`clipboardChoicesFollowTheMachine`, `clipboardSaysItsStatusAndLastCopy`,
   `clipboardWithoutAReportOffersNothing`), `SharedWordsTests`.
+  Point 5 is amended on 2026-11-08 by [ADR-0009](0009-per-vm-dock-identity.md) (roadmap UI-17): a copy's progress
+  shows in the window's toolbar only; the machine's Dock tile is its screen and carries no percentage.
 - Date: 2026-10-10
 - Evidence: the agent's tests (`cd osmates-agent && cargo test`: `clipboard_methods_refuse_unknown_fields`,
   `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`,
@@ -231,10 +233,9 @@ person copies passwords and tokens on the same Mac.
      the agent leaves such names to Windows: Windows 11 takes `CON` or `LPT1` there as a name, and `NUL` as its
      device, which the agent refuses.
    - While files are copied, the destination's clipboard is empty, and the copy's progress shows in the window's
-     toolbar and, for a copy to the Mac, on the machine's Dock tile. A copy to the Mac goes on the pasteboard only
-     while the setting still carries to the Mac and nobody copied on the Mac since it began; otherwise its folder
-     goes. The helper deletes the guest's older folders when it sets new files. The worker deletes the Mac's at the
-     next copy and when the machine starts.
+     toolbar. A copy to the Mac goes on the pasteboard only while the setting still carries to the Mac and nobody
+     copied on the Mac since it began; otherwise its folder goes. The helper deletes the guest's older folders when it
+     sets new files. The worker deletes the Mac's at the next copy and when the machine starts.
    - Files in a share are copied too. WG-02's drag and drop brings the mapping of share paths to both.
 6. **Marks.** What the host puts in Windows carries `CanUploadToCloudClipboard` 0, and
    `ExcludeClipboardContentFromMonitorProcessing` when the Mac had it concealed. What the guest gives the Mac is
