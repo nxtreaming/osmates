@@ -6,13 +6,13 @@ import OSMatesTesting
 import Testing
 
 // The Network, Sharing, Snapshots and Agents panes' rules: one field a change, selections that go with their rows, and
-// checks that refuse blank text (UI-17 part 9).
+// checks that refuse blank text.
 extension MachineSettingsModelTests {
     func share(_ name: String, at path: String, readOnly: Bool = false) -> SharedFolder {
         SharedFolder(name: name, folder: URL(filePath: path), readOnly: readOnly)
     }
 
-    // A-D05: the restart that applies an allowlist follows only a policy osmatesd took. A stopped machine's restart is
+    // The restart that applies an allowlist follows only a policy osmatesd took. A stopped machine's restart is
     // refused at once, which shows that it was asked.
     @Test func aRestartFollowsOnlyAPolicyOsmatesdTook() async throws {
         let (model, traced) = try await tracedModel(try await machine())
@@ -75,7 +75,7 @@ extension MachineSettingsModelTests {
         #expect(traced.changes.isEmpty && count("restartMachine", in: traced) == 0)
     }
 
-    // A-D16: spaces are no destination; a typed one is trimmed, one the policy has says so, and an unreadable one
+    // Spaces are no destination; a typed one is trimmed, one the policy has says so, and an unreadable one
     // says why.
     @Test func aDestinationIsTrimmedTextItCanRead() async throws {
         var machine = try await machine()
@@ -89,7 +89,7 @@ extension MachineSettingsModelTests {
         #expect(model.checkDestination("example.com:99999") == .refused(.badPorts("99999")))
     }
 
-    // A-D17: spaces are no name, and a name another machine holds with the other kind says so before osmatesd
+    // Spaces are no name, and a name another machine holds with the other kind says so before osmatesd
     // refuses it.
     @Test func aNetworkNameIsTrimmedAndNotTakenByTheOtherKind() async throws {
         let web = try await machine("web")
@@ -103,7 +103,7 @@ extension MachineSettingsModelTests {
         #expect(model.checkNetworkName("lab", mode: .hostOnly) == .name("lab"), "joining it is fine")
     }
 
-    // A-R14: the table's selection is the rules themselves, and a rule removed elsewhere leaves it.
+    // The table's selection is the rules themselves, and a rule removed elsewhere leaves it.
     @Test func aRuleRemovedElsewhereLeavesTheSelection() async throws {
         var machine = try await machine()
         let first = try EgressRule("example.com")
@@ -123,7 +123,7 @@ extension MachineSettingsModelTests {
         #expect(try await library.machine(named: machine.name).egress?.rules.isEmpty ?? true)
     }
 
-    // A-D09: Remove takes the selected share, and the selection goes with it, as it goes with a share removed
+    // Remove takes the selected share, and the selection goes with it, as it goes with a share removed
     // elsewhere.
     @Test func theShareSelectionGoesWithItsShare() async throws {
         var machine = try await machine()
@@ -143,7 +143,7 @@ extension MachineSettingsModelTests {
         #expect(model.shareSelection == nil && model.selectedShare == nil, "removed elsewhere")
     }
 
-    // A-R14: another folder under a removed share's name is another row, which the selection does not take.
+    // Another folder under a removed share's name is another row, which the selection does not take.
     @Test func anotherFolderUnderTheSameNameIsAnotherRow() async throws {
         var machine = try await machine()
         machine.shares = [share("src", at: "/Users/alex/src")]
@@ -160,7 +160,7 @@ extension MachineSettingsModelTests {
         #expect(model.shareSelection == nil)
     }
 
-    // A-R02: Read Only sends only the flag, so a folder changed elsewhere since the window read it stays.
+    // Read Only sends only the flag, so a folder changed elsewhere since the window read it stays.
     @Test func readOnlySendsOnlyTheFlag() async throws {
         var machine = try await machine()
         machine.shares = [share("src", at: "/Users/alex/src")]
@@ -194,7 +194,7 @@ extension MachineSettingsModelTests {
         #expect(model.shares.map(\.share) == [share("src", at: "/Users/alex/src", readOnly: true)])
     }
 
-    // A-R01: each control sends its own field, so a field changed elsewhere since the window read the policy stays.
+    // Each control sends its own field, so a field changed elsewhere since the window read the policy stays.
     @Test func eachPolicyControlSendsItsOwnField() async throws {
         let machine = try await machine()
         let (model, traced) = try await tracedModel(machine)
@@ -224,7 +224,7 @@ extension MachineSettingsModelTests {
         #expect(traced.changes.count == 4, "the same value sends nothing")
     }
 
-    // A-R01: the question about a lower keep holds only the keep, and its answer sends only that.
+    // The question about a lower keep holds only the keep, and its answer sends only that.
     @Test func theKeepQuestionSendsOnlyTheKeep() async throws {
         let machine = try await machine()
         for _ in 0..<3 {
@@ -245,7 +245,7 @@ extension MachineSettingsModelTests {
         #expect(try await supervisor.snapshots(of: machine.name, includingReclaimableBytes: false).count == 1)
     }
 
-    // A-D14: recordings that can't be read say so and turn Show Recordings off; none yet is no reason to.
+    // Recordings that can't be read say so and turn Show Recordings off; none yet is no reason to.
     @Test func recordingsThatCannotBeReadSaySo() async throws {
         let machine = try await machine()
         let store = FakeRecordingStore()

@@ -17,7 +17,7 @@ const SYSTEM: &str = "Linux";
 const SYSTEM: &str = "macOS";
 
 // In Linux the desktop is the session of the user at seat0's screen (ADR-0136); macOS needs an app in the user's
-// session (MG-03).
+// session.
 pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     #[cfg(target_os = "macos")]
     if params.desktop {

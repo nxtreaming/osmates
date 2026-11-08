@@ -303,7 +303,7 @@ import Testing
     }
 
     // A volume that fills as the writer sets the disk's size, which ExFAT allocates, is a full volume as a full write
-    // is: group run 10's import that filled the Mac said it could not read the files (ADR-0104).
+    // is, so the error must report lack of space rather than unreadable files (ADR-0104).
     @Test func theWriterTellsAVolumeThatFillsAsItFinishes() throws {
         let volume = try AttachedVolume(in: root, size: "32m", fileSystem: "ExFAT")
         defer { #expect(throws: Never.self) { try volume.detach() } }

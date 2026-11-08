@@ -4,7 +4,7 @@ import OSMatesImages
 import OSMatesTesting
 import Testing
 
-// WG-05: text typed on the guest's layout, and a machine installed with an edition, region, keyboard and zone chosen
+// Text typed on the guest's layout, and a machine installed with an edition, region, keyboard and zone chosen
 // (ADR-0115).
 extension IntegrationTests.Windows {
     // typing-layouts: with the KeyRecorder's French layout in the foreground, the agent reports it and keys type French
@@ -53,7 +53,7 @@ extension IntegrationTests.Windows {
             URL(filePath: "/usr/bin/log"), "show", "--start", Self.logDate(since), "--style", "compact", "--predicate",
             "subsystem == \"com.osmates.OSMates\" AND category == \"guest-agent\" AND eventMessage BEGINSWITH \"keyboard/layout\""
         )
-        print("WG-05 layouts: \(logged.split(separator: "\n").suffix(3).joined(separator: " | "))")
+        print("Windows setup layouts: \(logged.split(separator: "\n").suffix(3).joined(separator: " | "))")
         #expect(logged.contains("040C"), "the worker logs the French layout")
 
         try await records(name, layout: "00000407", in: environment)
@@ -104,7 +104,7 @@ extension IntegrationTests.Windows {
         #expect(Self.languageList("en-US 0409:0000040C") == nil)
     }
 
-    // install-choices, WG-05's criterion: from the ISO, Education with region en-DE, only the French keyboard and the
+    // install-choices, from the ISO, Education with region en-DE, only the French keyboard and the
     // Mac's zone, on a machine of its own while the run's is stopped; deleted at the end.
     func installsTheChoices(_ run: WindowsRun) async throws {
         let environment = run.environment
@@ -147,7 +147,7 @@ extension IntegrationTests.Windows {
         #expect(
             setup.edition == "Education" && setup.region == "en-DE" && setup.keyboards == ["0409:0000040C"]
                 && setup.timeZone == zone)
-        // WG-06: the build osmatesd recorded is the one the ISO holds, read here in under 2 s.
+        // The build osmatesd recorded is the one the ISO holds, read here in under 2 s.
         let reading = ContinuousClock.now
         let media = try await WindowsMediaReader.inThisProcess.read(try FileHandle(forReadingFrom: iso)).result()
         #expect(ContinuousClock.now - reading < .seconds(2), "the ISO's read took \(ContinuousClock.now - reading)")
@@ -174,13 +174,13 @@ extension IntegrationTests.Windows {
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
             "\"$((Get-Culture).Name) $((Get-ItemProperty 'HKCU:\\Control Panel\\International').LocaleName) "
                 + "$((Get-WinHomeLocation).GeoId)\"")
-        print("WG-05 install-choices: culture, LocaleName and GeoId: \(culture)")
+        print("Windows setup install-choices: culture, LocaleName and GeoId: \(culture)")
         #expect(culture.split(separator: " ").first.map(String.init) == setup.region, "\(culture)")
         let languages = try environment.guestOutput(
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
             "(Get-WinUserLanguageList | ForEach-Object { \"$($_.LanguageTag)=$($_.InputMethodTips -join ',')\" }) "
                 + "-join ' '")
-        print("WG-05 install-choices: languages \(languages)")
+        print("Windows setup install-choices: languages \(languages)")
         let list = try #require(Self.languageList(languages), "each language with its keyboards: \(languages)")
         #expect(list.first?.tag == setup.language, "the display language first: \(languages)")
         #expect(
@@ -227,7 +227,7 @@ extension IntegrationTests.Windows {
                 return records.contains(where: \.isClockChange)
             })
         let changes = records.compactMap(\.change)
-        print("WG-05 install-choices: the boot's clock changes \(changes) ms.")
+        print("Windows setup install-choices: the boot's clock changes \(changes) ms.")
         #expect(changes.allSatisfy { abs($0) <= 2500 }, "\(changes)")
         try environment.run(environment.cli, "vm", "stop", name)
     }

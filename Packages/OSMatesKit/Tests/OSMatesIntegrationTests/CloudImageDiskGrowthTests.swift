@@ -21,7 +21,7 @@ extension IntegrationTests.CloudImages {
         func rootSize() throws -> UInt64 {
             let size = try environment.guestOutput(name, "findmnt", "-bno", "SIZE", "/")
             let free = try environment.guestOutput(name, "df", "-B1", "--output=size", "/")
-            print("ST-01 \(image): findmnt / \(size), df \(free.split(separator: "\n").last ?? "").")
+            print("Disk growth \(image): findmnt / \(size), df \(free.split(separator: "\n").last ?? "").")
             return try #require(UInt64(size))
         }
 
@@ -53,7 +53,7 @@ extension IntegrationTests.CloudImages {
             grew = try environment.run(environment.cli, "vm", "set", name, "--disk", "40G")
         }
         let took = ContinuousClock.now - started
-        print("ST-01 \(image): \(grew.trimmingCharacters(in: .whitespacesAndNewlines)) (\(took) with the CLI)")
+        print("Disk growth \(image): \(grew.trimmingCharacters(in: .whitespacesAndNewlines)) (\(took) with the CLI)")
         #expect(grew.contains("Grew the disk of \(name) to 40 GiB"), "\(grew)")
         #expect(took < .seconds(10), "the job took \(took)")
         #expect(try environment.info(of: name).configuration?.partitionGrowth == .pending(40 * Self.gibibyte))
@@ -70,7 +70,7 @@ extension IntegrationTests.CloudImages {
         let answers = try environment.workerLog(of: name, since: startedAt).filter {
             $0.contains("The guest answered the disk growth")
         }
-        print("ST-01 \(image): \(answers.joined(separator: "\n"))")
+        print("Disk growth \(image): \(answers.joined(separator: "\n"))")
         if agentGrows {
             #expect(answers.contains { $0.contains(": grown, / ") }, "the agent's growpart and resize2fs: \(answers)")
         }
@@ -79,7 +79,7 @@ extension IntegrationTests.CloudImages {
         let info = try environment.info(of: name)
         #expect(info.configuration?.diskSize == 40 * Self.gibibyte && info.configuration?.partitionGrowth == nil)
         #expect(info.disk?.size == 40 * Self.gibibyte)
-        print("ST-01 \(image): / grew from \(before) to \(after) bytes.")
+        print("Disk growth \(image): / grew from \(before) to \(after) bytes.")
 
         try environment.run(environment.cli, "vm", "clone", name, copy, "--snapshot", "before")
         #expect(try environment.info(of: copy).configuration?.diskSize == 32 * Self.gibibyte)

@@ -474,7 +474,7 @@ public final class PermissionsModel {
 
     // What changed, in a request or a few: scopes unticked are revoked and scopes ticked added, so what the client got
     // elsewhere while the sheet was open stays. A Save that replaces every grant there, or copies with their folders,
-    // first reads osmatesd again and stops if they changed since the sheet opened (A-R04). A failure stays on the
+    // first reads osmatesd again and stops if they changed since the sheet opened. A failure stays on the
     // editor, which the sheet shows.
     @discardableResult
     public func save(_ editor: inout GrantEditor) async -> Bool {

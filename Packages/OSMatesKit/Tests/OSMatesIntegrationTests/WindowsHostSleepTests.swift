@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WE-08, ADR-0109: Windows on the engine through the Mac's sleep, feigned with the Debug worker's TestHostSleep
+// ADR-0109: Windows on the engine through the Mac's sleep, feigned with the Debug worker's TestHostSleep
 // default: five holds of 30 s with the guest's counter standing still, its clock set and its network up after each,
 // the last after its default route was deleted, the keep-awake assertion, and a stop that waits through a hold.
 extension IntegrationTests.Windows {

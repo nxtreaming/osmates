@@ -6,7 +6,7 @@ import SwiftUI
 
 // What a machine's window shows in the display's place while the machine is paused, and as its content once it stopped,
 // failed or was suspended: why, and Start or Resume, which Return presses (ADR-0048). It is window content, so Full
-// Keyboard Access reaches its buttons and VoiceOver reads it (probe P4).
+// Keyboard Access reaches its buttons and VoiceOver reads it.
 public struct MachineStatePage: View {
     public struct Content: Hashable, Sendable {
         public var symbol: String
@@ -123,7 +123,7 @@ public struct MachineStatePage: View {
         }
     }
 
-    // The window keeps its frame, the page filling the display's place whatever its own size (probe P4), and its own
+    // The window keeps its frame, the page filling the display's place whatever its own size, and its own
     // title, subtitle and toolbar, which SwiftUI would otherwise take over as the window's content.
     @MainActor
     public static func hostingView(_ page: MachineStatePage) -> NSHostingView<MachineStatePage> {

@@ -5,7 +5,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // Agents' recorded sessions, newest first; one opens pushed on the list, which the system's back button returns to
-// (ADR-0107 point 10, design 4.8).
+// (ADR-0107 point 10).
 public struct RecordingsView: View {
     @Environment(RecordingsModel.self) private var model
 

@@ -5,7 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// The image's URL and user-data stay with the command line and MCP for the first beta (ADR-0090, UI-17 A2, A3).
+// The image's URL and user-data stay with the command line and MCP for the first beta (ADR-0090).
 extension MachineCreatorModelTests {
     func linux() async throws -> MachineCreatorModel {
         let model = try await makeModel()

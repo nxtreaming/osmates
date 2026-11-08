@@ -57,7 +57,7 @@ public struct LibrarySidebar: View {
                 handlers.primary(entry)
             }
         }
-        // "Permissions" with its badge and a throwaway clone's name fit at the narrowest (probe P2).
+        // "Permissions" with its badge and a throwaway clone's name fit at the narrowest.
         .navigationSplitViewColumnWidth(min: 180, ideal: 220)
         .focusedValue(\.libraryFocusArea, .sidebar)
         .accessibilityIdentifier("library.sidebar")

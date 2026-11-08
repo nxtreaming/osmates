@@ -374,7 +374,7 @@ extension XHCITests {
         #expect(memory.read(Self.buffer + 0x100, count: 8) == USBInput.keyboardReport(modifiers: 0, keys: [0x04]))
     }
 
-    // FX-35: a report that waited in the keyboard at the save reaches the guest at resume, with no other key, from a
+    // A report that waited in the keyboard at the save reaches the guest at resume, with no other key, from a
     // controller and devices of a new machine.
     @Test(.timeLimit(.minutes(1))) func servesAReportThatWaitedAtTheSave() throws {
         let slot = try configuredHID(port: 1, armed: false)

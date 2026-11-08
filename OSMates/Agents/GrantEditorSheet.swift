@@ -4,7 +4,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // The grant editor as a machine's Settings presents it, with the machine fixed; Permissions presents its own
-// (ADR-0107 point 4). `.form` is a fixed 470 x 400 sheet, so it takes its own size (probe P5).
+// (ADR-0107 point 4). `.form` is a fixed 470 x 400 sheet, so it takes its own size.
 struct GrantEditorSheet: View {
     let model: PermissionsModel
     let fixedTarget: Bool

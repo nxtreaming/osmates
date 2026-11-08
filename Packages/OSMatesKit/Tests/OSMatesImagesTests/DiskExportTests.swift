@@ -425,13 +425,14 @@ final class ExportCrossCheckTests {
             _ = try await DiskExport().write(handle, format: format, into: destination) { _, _ in }
             try destination.close()
             print(
-                "ST-05 cross-check: \(format.rawValue) export of \(size >> 20) MiB in \(ContinuousClock.now - started)")
+                "Disk export cross-check: \(format.rawValue) export of \(size >> 20) MiB in \(ContinuousClock.now - started)"
+            )
             switch format {
             case .raw:
                 #expect(try ImportCrossCheckTests.sha256(of: output) == expected)
             case .qcow2:
                 let (status, said) = try qemuImg(["check", "-f", "qcow2", output.path])
-                print("ST-05 cross-check: qemu-img check: \(said)")
+                print("Disk export cross-check: qemu-img check: \(said)")
                 #expect(status == 0 && said.contains("No errors were found") && !said.contains("leaked"))
                 let back = root.appending(path: "back.raw")
                 let (converted, _) = try qemuImg(["convert", "-f", "qcow2", "-O", "raw", output.path, back.path])

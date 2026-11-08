@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// The Mac's own Gatekeeper is the owner's hand check; this one runs in the guest.
+// The Mac's own Gatekeeper is a manual check; this one runs in the guest.
 extension IntegrationTests.MacOS {
     // Made.app and tool.command touch /private/tmp/<marker>-app and -command when they run.
     static func makesItems(in folder: String, marker: String) -> String {
@@ -73,7 +73,7 @@ extension IntegrationTests.MacOS {
         for item in ["Made.app", "tool.command", "hello"] {
             let attribute = try environment.osmatesSSH(
                 name, "xattr -p com.apple.quarantine ~/Back/sf13/\(item) 2>&1; true")
-            print("SF-13: in the guest, ~/Back/sf13/\(item) has com.apple.quarantine \(attribute)")
+            print("Quarantine: in the guest, ~/Back/sf13/\(item) has com.apple.quarantine \(attribute)")
             #expect(attribute.contains(";"), "\(item): \(attribute)")
         }
 
@@ -95,12 +95,12 @@ extension IntegrationTests.MacOS {
                         lines.contains { Self.isGatekeepersRefusal($0.text) }
                     }, "Gatekeeper's refusal of \(item): \(screen.textOrError())")
                 try screen.clicks("Done")
-                print("SF-13: Gatekeeper refused \(item) carrying OSMates' quarantine.")
+                print("Quarantine: Gatekeeper refused \(item) carrying OSMates' quarantine.")
             }
         }
         for folder in ["\(home)/Back/sf13", "\(home)/plain"] {
             let hello = try environment.osmatesSSH(name, "\(folder)/hello hi 2>&1; echo \"exit $?\"")
-            print("SF-13: \(folder)/hello from a shell: \(hello)")
+            print("Quarantine: \(folder)/hello from a shell: \(hello)")
             if folder.hasSuffix("plain") {
                 #expect(
                     hello.contains("hi") && hello.contains("exit 0"), "\(folder)/hello without quarantine: \(hello)")

@@ -205,7 +205,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case rememberRemoteMac(RemoteMac)
     case remoteDialed(RemoteDialID, RemoteDialOutcome)
     case deviceConnection(RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool)
-    // What came of the person's ask of the device key, which the helper's state carried (FX-128).
+    // What came of the person's ask of the device key, which the helper's state carried.
     case deviceKeyDone(DeviceKeyRequest, DeviceKeyOutcome)
     // A paired Mac's request as the person within limits: the library, the questions and their answers.
     case asDevice(RemoteDeviceID, DaemonRequest)

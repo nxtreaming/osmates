@@ -38,7 +38,7 @@ public enum CreationKind: Codable, Hashable, Sendable {
     case imported
 }
 
-// What a notice is about, which osmatesd words, as it words failures (ADR-0104); UI-15 can localize from it.
+// Structured notice details let clients localize the text; osmatesd supplies the default wording (ADR-0104).
 public enum NoticeSubject: Codable, Hashable, Sendable {
     case ready(machine: VirtualMachineID, name: String, kind: CreationKind)
     case creationStopped(machine: VirtualMachineID, name: String, explanation: Explanation)

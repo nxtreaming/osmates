@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// SF-11: what Windows shows and returns reaches `osmates mcp` marked and bounded: a window's title in the elements, the
+// What Windows shows and returns reaches `osmates mcp` marked and bounded: a window's title in the elements, the
 // clipboard, a program's output and a file with a byte order mark (ADR-0102).
 extension IntegrationTests.Windows {
     func checksGuestData(_ run: WindowsRun) async throws {

@@ -98,7 +98,7 @@ import Testing
         }
     }
 
-    // SF-10's three parts are in, and its parsers have their rows (ADR-0103).
+    // The fuzzed parsers belong in the coverage table (ADR-0103).
     @Test func notYetFuzzedHasNoSF10() {
         #expect(!section("Not yet fuzzed").contains { $0.contains("**SF-10**") })
     }

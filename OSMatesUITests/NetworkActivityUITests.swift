@@ -2,7 +2,7 @@ import AppKit
 import OSMatesDomain
 import XCTest
 
-// SF-05's Network Access from a library machine's window: I/O > Network Access and its restart question, and the
+// Network Access from a library machine's window: I/O > Network Access and its restart question, and the
 // Network Activity window with its Allow sheet, checked against `osmates vm egress --json` (ADR-0086). Run by `make
 // uitest`; the machine is deleted after.
 final class NetworkActivityUITests: MachineWindowUITestCase {
@@ -104,7 +104,7 @@ final class NetworkActivityUITests: MachineWindowUITestCase {
         XCTAssertEqual(try egress().policy.mode, .open)
     }
 
-    // No button takes Return: programs in the machine quit (design 7.3). The question stays and the machine runs on;
+    // No button takes Return: programs in the machine quit. The question stays and the machine runs on;
     // audited while it asks, and Escape cancels.
     func testReturnLeavesTheRestartQuestionUnanswered() throws {
         chooseNetworkAccess("Allowed Destinations Only")

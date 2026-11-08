@@ -16,7 +16,7 @@ extension IntegrationTests {
         static let tunnel = IntegrationEnvironment.setting("OSMATES_NETWORK_TUNNEL")
         static let marker = IntegrationEnvironment.setting("OSMATES_NETWORK_MARKER").map { URL(filePath: $0) }
         static let timesStarts = IntegrationEnvironment.setting("OSMATES_NETWORK_TIMING") != nil
-        // The group run seeds osmatesd's LastNetworkedSystem with another macOS first, which the failure names
+        // Seed osmatesd's LastNetworkedSystem with another macOS first, so the failure names that system
         // (ADR-0104).
         static let seededSystem = IntegrationEnvironment.setting("OSMATES_NETWORK_SEEDED_SYSTEM") != nil
         static let startBound = Duration.seconds(30)
@@ -45,8 +45,8 @@ extension IntegrationTests {
         }
 
         // ADR-0008 decision 1 for machines on NAT: on a network of the worker's own, two machines get /24s of their
-        // own. Whether the second reaches the first is recorded, not asserted. It runs only once the probe's table moves
-        // Virtualization.framework machines to the worker's network.
+        // own. Whether the second reaches the first is recorded, not asserted. This applies when
+        // Virtualization.framework machines use the worker's network.
         @Test(
             .timeLimit(.minutes(5)),
             .requiresTwoGuests("Its check is that two machines on NAT get networks of their own"))

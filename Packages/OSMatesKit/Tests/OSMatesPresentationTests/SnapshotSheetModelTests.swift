@@ -22,7 +22,7 @@ import Testing
         #expect(running.includesMemory && running.savesMemory)
     }
 
-    // B-D26: memory goes when the machine no longer has it, and a machine that cannot be saved now waits.
+    // Memory goes when the machine no longer has it, and a machine that cannot be saved now waits.
     @Test func followsTheMachine() {
         let sheet = SnapshotSheetModel(condition: Self.condition(MachineReport(state: .running))) { _, _ in }
         #expect(sheet.savesMemory)
@@ -68,7 +68,7 @@ import Testing
         }
     }
 
-    // B-D25: the take passes the trimmed name and the memory; the sheet cannot go while it takes, and takes again after
+    // The take passes the trimmed name and the memory; the sheet cannot go while it takes, and takes again after
     // a failure.
     @Test func takesOnceWithTheNameAndMemory() async throws {
         let taker = Taker()

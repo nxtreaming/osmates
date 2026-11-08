@@ -123,7 +123,7 @@ fn mount_with(mounter: &impl Mounter, params: &MountParams) -> Result<Mount, Rpc
     }
     if mounted && let Err(error) = mounter.unmount() {
         let busy = error.kind() == std::io::ErrorKind::ResourceBusy;
-        // A mount in use lists the shares set while the machine runs (the day 0 probe): it shows the new set as is.
+        // A mounted share lists changes made while the machine runs without a remount.
         if busy && !params.force && lists(mounter, &params.names) {
             record(mounter, &params.generation)?;
             return Ok(kept);

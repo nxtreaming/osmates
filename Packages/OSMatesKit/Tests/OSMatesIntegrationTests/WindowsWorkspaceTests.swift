@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-02, ADR-0082. share-events: a Mac edit of a writable share reaches a FileSystemWatcher in Windows as Changed within
+// ADR-0082. share-events: a Mac edit of a writable share reaches a FileSystemWatcher in Windows as Changed within
 // a second, and the Mac file keeps its modification time to the nanosecond. workspace: a repository pushed with a link,
 // which Windows gets as a file holding its target, every item the account's, and `git status` as the account the same
 // as the Mac's once the clone has Git for Windows (OSMATES_WINDOWS_GIT=1 says it must); PowerShell's changes come back
@@ -125,7 +125,7 @@ extension IntegrationTests.Windows {
             let macHash = SHA256.hash(data: try Data(contentsOf: applied.appending(path: path)))
                 .map { String(format: "%02x", $0) }.joined()
             #expect(guestHash == macHash, "\(path)")
-            // SF-13: what git apply makes of a patch carries no quarantine; OSMates applies nothing.
+            // What git apply makes of a patch carries no quarantine; OSMates applies nothing.
             Quarantine.expectNone(applied.appending(path: path))
         }
         Quarantine.expectNone(URL(filePath: output))

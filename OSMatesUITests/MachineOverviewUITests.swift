@@ -122,7 +122,7 @@ final class MachineOverviewUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? agent.answer("input_actions", click))?.isError == false })
     }
 
-    // An engine machine that runs shows how busy it is (ADR-0076), and no power draw, which the app cut (A11).
+    // An engine machine that runs shows how busy it is (ADR-0076), and omits power draw.
     @MainActor
     func testShowsTheUsageOfARunningEngineMachine() async throws {
         // Async code on the main actor, where a failure must not stop the test (UITestCase).
@@ -324,7 +324,7 @@ final class MachineOverviewUITests: UITestCase {
         try MachineOverviewUITestSupport.jobs(of: name).first { $0.kind == .compactDisk }
     }
 
-    // ADR-0104: two macOS guests at once, so it runs only with the owner's exception to one guest at a time.
+    // This check needs two macOS guests running at once to fill the available slots (ADR-0104).
     @MainActor
     func testAThirdMacOSMachineWaitsForOneToStop() throws {
         let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_MACOS_MACHINE"] ?? ""

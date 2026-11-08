@@ -6,8 +6,7 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// The Recordings list, its stack and Export…, over recordings as earlier sessions left them (ADR-0107 point 10,
-// design 4.8).
+// Earlier sessions' recordings remain available in the list, stack and export (ADR-0107 point 10).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct RecordingsModelTests {
     static let dev = RecordedMachine(

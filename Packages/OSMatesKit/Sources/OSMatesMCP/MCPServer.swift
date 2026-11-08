@@ -307,7 +307,7 @@ public protocol MCPToolbox: Sendable {
     func changes(of uris: [String]) -> AsyncStream<String>
 }
 
-// An MCP server that speaks both protocol eras (spike S5):
+// An MCP server that supports both protocol eras (ADR-0012):
 //
 // - modern (2026-07-28): every request names its version in `_meta`; the server answers `server/discover` and
 //   keeps no session;

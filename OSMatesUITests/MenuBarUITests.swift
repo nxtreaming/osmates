@@ -6,7 +6,7 @@ import XCTest
 // ADR-0111, ADR-0155: the menu bar extra against the build's daemon. Each test runs at most one machine, which it makes
 // with the CLI and deletes; the Windows test clones the stopped machine OSMATES_UITEST_WINDOWS_MACHINE names. The menu
 // shows what the library had when it opened, so a test opens it again after each change. Its identifiers name a
-// machine by its ID (B-D28).
+// machine by its ID.
 final class MenuBarUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -127,7 +127,7 @@ final class MenuBarUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { finder.state == .runningForeground })
     }
 
-    // "Claude Code asks for permission…" for one question, "2 questions are waiting…" for more (design 7.2).
+    // "Claude Code asks for permission…" for one question, "2 questions are waiting…" for more.
     @MainActor
     private var questionItem: XCUIElement {
         app.menuItems.matching(
@@ -339,7 +339,7 @@ final class MenuBarUITests: UITestCase {
     }
 
     // Every question that waits counts, and the item opens the Agent Question window at the first; the window says how
-    // many more wait (design 7.2, ADR-0155 point 11).
+    // many more wait (ADR-0155 point 11).
     @MainActor
     func testTwoQuestionsSayHowManyWait() throws {
         launch()

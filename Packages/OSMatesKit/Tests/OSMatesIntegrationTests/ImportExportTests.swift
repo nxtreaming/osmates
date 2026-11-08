@@ -6,7 +6,7 @@ import OSMatesTesting
 import Testing
 import Virtualization
 
-// ST-05 (ADR-0147): Linux and macOS machines from other apps come in by their disks, and a machine's disk goes out as
+// ADR-0147: Linux and macOS machines from other apps come in by their disks, and a machine's disk goes out as
 // RAW or qcow2. The other app's machine is made from a library machine or a clone of the macOS suite's base, which is
 // deleted before its import; each import is deleted before the next. One guest at a time.
 enum ImportExport {

@@ -147,7 +147,7 @@ private struct ForwardState: View {
 }
 
 // A name for a network of the kind picked, which osmatesd makes at the machine's next start; a blank or unusable
-// name says why and leaves the sheet open (A-D17).
+// name says why and leaves the sheet open.
 struct NewNetworkSheet: View {
     let model: MachineSettingsModel
     let mode: NetworkSpec.Mode

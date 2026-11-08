@@ -529,7 +529,7 @@ import Testing
         #expect(keys.up(.q) == [], "already up in the guest")
     }
 
-    // MARK: - Releases that went elsewhere (WE-11's held Windows key)
+    // MARK: - Releases that went elsewhere (ADR-0054)
 
     // The Dock's switcher took Command's release while the window stayed key: the next key is not a shortcut.
     @Test(arguments: [ShortcutProfile.mac, .pc])

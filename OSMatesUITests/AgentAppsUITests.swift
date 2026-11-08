@@ -53,7 +53,7 @@ final class AgentAppsUITests: UITestCase {
         return window
     }
 
-    // Read the file the change names, not the sheet's words: Return must not save a change of tools (probe P5).
+    // Read the file the change names, not the sheet's words: Return must not save a change of tools.
     @MainActor
     func testConnectsChangesAndDisconnectsAnApp() throws {
         app.launch()

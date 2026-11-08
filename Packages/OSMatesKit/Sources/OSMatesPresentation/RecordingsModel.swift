@@ -72,7 +72,7 @@ public final class RecordingsModel {
     }
 
     // Navigating here for a machine shows the list again, filtered to it, without an older search; a recording opens
-    // alone on the stack, at its step (design 4.7, 4.8).
+    // alone on the stack, at its step.
     public func take(_ request: LibraryNavigation.Request, machineName: String? = nil) {
         switch request {
         case .machine(let id):

@@ -289,7 +289,7 @@ import Testing
     }
 
     // An update unregisters and registers both agents, osmatesd's first; the login job's failure fails nothing
-    // (ADR-0123 point 7, rl-distribution Q4).
+    // (ADR-0123 point 7).
     @Test func anUpdateRegistersBothAgentsAgain() async throws {
         drainsAndRestarts()
         let (agent, order) = (agent, Locked<[String]>([]))

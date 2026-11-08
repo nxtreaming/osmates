@@ -24,13 +24,11 @@ struct AppSettingsScreenshots {
             let fixture = try await SettingsFixtures(service: status)
             try await shoot(fixture.general(), "settings-general", state)
         }
-        // New in UI-17 part 12: the service's Details, and the line when macOS turned notifications off.
         let fixture = try await SettingsFixtures()
         try await shoot(fixture.general(showsDetails: true), "settings-general", "details")
         try await shoot(fixture.general(notificationsAreOff: true), "settings-general", "notifications-off")
     }
 
-    // New surface in UI-17 part 12: before, these were General's last two sections.
     @Test func commandLine() async throws {
         let states: [(String, SettingsFixtures.CommandLine, Bool, [String])] = [
             ("off", .off, false, []), ("on", .on, true, []), ("homebrew", .homebrew, false, []),
@@ -98,7 +96,6 @@ struct AppSettingsScreenshots {
         await empty.model.reload()
         try await shootSheet(empty.sheet(), "empty")
 
-        // New in UI-17 part 12: an outbox that can't be read.
         let failed = try SettingsFixtures.Privacy(reports: true)
         failed.outbox.readFailure = CocoaError(.fileReadNoPermission)
         await failed.model.reload()
@@ -132,7 +129,7 @@ struct AppSettingsScreenshots {
     }
 }
 
-// None is the owner's: the account is alex, the machines are named after their system, paths under /Users/alex.
+// Synthetic accounts, machines and paths keep personal data out of screenshots.
 @MainActor
 struct SettingsFixtures {
     enum CommandLine: Equatable {

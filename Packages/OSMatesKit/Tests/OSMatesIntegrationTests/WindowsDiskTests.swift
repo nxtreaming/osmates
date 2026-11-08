@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// FX-21: on a disk in many pieces, a snapshot, a running clone, a throwaway run and the deletions while the machine
+// On a disk in many pieces, a snapshot, a running clone, a throwaway run and the deletions while the machine
 // writes leave no reset, no write of a second on the guest's clock for what a hold or a delete up to its return causes,
 // and none of 10 seconds while a copy's guest boots or the trash removes what a delete left, and compaction puts the
 // disk back in few pieces (ADR-0053). Each is a step, from disk-fragment to disk-compact, whose bounds the step table
@@ -56,7 +56,7 @@ extension IntegrationTests.Windows {
     func bootsTheCopy(_ run: WindowsRun) async throws {
         let environment = run.environment
         let copy = try await hasACopy(run)
-        // Before the step's window, which holds the start alone (FX-40).
+        // Before the step's window, which holds the start alone.
         try await run.keepsOneGuest(starting: copy)
         try await checksADiskStep(
             run,
@@ -77,7 +77,7 @@ extension IntegrationTests.Windows {
     }
 
     func runsADesktopProgramInACopy(_ run: WindowsRun) async throws {
-        // Before the step's window, which holds `osmates run` alone (FX-40).
+        // Before the step's window, which holds `osmates run` alone.
         try await run.keepsOneGuest(starting: nil)
         try await checksADiskStep(
             run,
@@ -138,7 +138,7 @@ extension IntegrationTests.Windows {
         let summary = "\(compaction), \(compacted.allocated >> 20) MiB allocated, \(free >> 30) GiB free after"
         #expect(!compacted.isFragmented, "\(summary)")
         #expect(compaction.extentsBefore >= WindowsSuitePlan.fragmentedExtents)
-        print("FX-21: \(summary).")
+        print("Disk writes: \(summary).")
         run.note(
             "\(compaction.extentsBefore) to \(compaction.extentsAfter) extents in "
                 + IntegrationBase.duration(Double(compaction.elapsed.count) / 1000))
@@ -214,7 +214,7 @@ extension IntegrationTests.Windows {
                 emptied = counted
             }
             print(
-                "FX-21: \(step.name) took \(took) on a disk of \(pieces) extents; it started "
+                "Disk writes: \(step.name) took \(took) on a disk of \(pieces) extents; it started "
                     + "\(started - timeline.mark.asked) after the mark was asked for.")
             try await checksTheSource(
                 name, since: mark, loaded: true, after: step.name, allowsResets: false, in: environment)
@@ -295,11 +295,11 @@ extension IntegrationTests.Windows {
             "a write of \(longest.took) ms on the guest's clock in \(window.name) of \(step.name), \(timeline.place(longest.at))"
         )
         print(
-            "FX-21: the longest write in \(window.name) of \(step.name) took \(longest.took) ms on the guest's "
+            "Disk writes: the longest write in \(window.name) of \(step.name) took \(longest.took) ms on the guest's "
                 + "clock (\(window.limits)), \(timeline.place(longest.at)).")
         guard longest.took >= window.bound else { return longest.took }
         for write in all where window.span.contains(write.at) && write.took >= window.bound / 4 {
-            print("FX-21:   \(write.took) ms, \(timeline.place(write.at))")
+            print("Disk writes:   \(write.took) ms, \(timeline.place(write.at))")
         }
         Attachment.record(log, named: "\(name)-writes-\(step.name.filter(\.isLetter)).txt")
         return longest.took
@@ -348,7 +348,7 @@ extension IntegrationTests.Windows {
         #expect(
             (shortest - held - 1...longest - held + 1).contains(ran),
             "the counter ran \(ran) s in \(host) with \(held) s held, after \(step)")
-        print("FX-21: after \(step) the guest's counter ran \(ran) s in the host's \(host), with \(held) s held.")
+        print("Disk writes: after \(step) the guest's counter ran \(ran) s in the host's \(host), with \(held) s held.")
         return holds
     }
 

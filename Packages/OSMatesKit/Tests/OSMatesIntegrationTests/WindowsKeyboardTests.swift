@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WG-04: keys by their places reach Windows' German and Japanese 106/109 layouts (ADR-0054). A recorder on the desktop,
+// Keys by their places reach Windows' German and Japanese 106/109 layouts (ADR-0054). A recorder on the desktop,
 // a form with a text box and a low-level keyboard hook, tells the characters and what the hook saw of each key.
 extension IntegrationTests.Windows {
     static let recorderPath = "C:\\Users\\Public\\osmates-keys.ps1"
@@ -256,7 +256,7 @@ extension IntegrationTests.Windows {
         }
     }
 
-    // FX-35 (ADR-0066): 1000 printable characters reach Notepad exact at the keyboard's pace, four times through
+    // ADR-0066: 1000 printable characters reach Notepad exact at the keyboard's pace, four times through
     // `vm type` and four through MCP's type_text, each typed within 30 seconds. Notepad's spell check drops keys at any
     // pace the probe tried, up to 30 ms, so the step turns it off first.
     func typesIntoNotepad(_ run: WindowsRun) async throws {

@@ -114,7 +114,6 @@ struct MachineSettingsScreenshots {
         try await shoot(model, "machine-settings", "unreachable")
     }
 
-    // New in UI-17 part 8: before the first load, and osmatesd away before it.
     @Test func beforeTheLoad() async throws {
         try await shoot(nil, "machine-settings", "loading")
         let machine = try await debian()
@@ -124,7 +123,6 @@ struct MachineSettingsScreenshots {
         try await shoot(model, "machine-settings", "unavailable")
     }
 
-    // New in UI-17 part 8: a resize not shown yet (A-D04), no display, a suspended machine's hardware.
     @Test func displayAndHardwareStates() async throws {
         let windows = try await windows()
         try await run(windows)

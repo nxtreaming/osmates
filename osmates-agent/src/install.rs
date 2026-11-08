@@ -757,7 +757,7 @@ mod tests {
         assert_eq!(guest.file(NEXT), None);
     }
 
-    // FX-31: Windows' shutdown is no failure of the new agent, so the old one serves after the boot naming none.
+    // Windows' shutdown is no failure of the new agent, so the old one serves after the boot naming none.
     #[test]
     fn a_shutdown_at_the_stop_outlasts_the_old_agent_without_a_record() {
         let guest = Guest::with(|state| {

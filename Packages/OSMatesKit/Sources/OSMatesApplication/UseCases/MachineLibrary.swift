@@ -53,7 +53,7 @@ public actor MachineLibrary {
     private let gate: UpdateGate
     // OSMates' own folders, the audit trail's among them (ADR-0098 point 12).
     private let protecting: [URL]
-    // HostRoom.toRun, which a Debug osmatesd reads from its defaults for the group run's checks (ADR-0104).
+    // HostRoom.toRun, which Debug defaults can override to simulate a shortfall (ADR-0104).
     private let roomToRun: @Sendable () -> UInt64
     // osmatesd's log, which keeps each refused hardware model (ADR-0132).
     private let log: @Sendable (String) -> Void

@@ -4,7 +4,7 @@ import Testing
 
 // What servicing-stop takes from the start after its forced stop (ADR-0060 decision 11).
 struct ForcedStartOutcomeTests {
-    // The ISO run of 2026-10-18: Windows RE's Startup Repair rolled the update back and powered the clone off.
+    // Windows RE's Startup Repair can roll back an update and power off the clone.
     @Test func aGuestThatTurnsItselfOffAnswersOnlyThroughItsNextStart() {
         let outcome = ForcedStartOutcome(state: .stopped, detail: nil)
         #expect(outcome == .turnedItselfOff)

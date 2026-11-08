@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// FX-36: programs outlive a silent or restarted guest agent, and every wait on the guest ends with a reason
+// Programs outlive a silent or restarted guest agent, and every wait on the guest ends with a reason
 // (ADR-0071), on a Debian machine from the library.
 extension IntegrationTests.AgentCore {
     func finished(_ arguments: [String], in environment: IntegrationEnvironment) throws
@@ -112,7 +112,7 @@ extension IntegrationTests.AgentCore {
         #expect(answered.errors.contains("The guest agent has not answered for"), "\(answered.errors)")
     }
 
-    // FX-29's power cut: the worker ends on SIGTERM, the machine starts again, and vm exec answers within 2 minutes.
+    // Power loss: the worker ends on SIGTERM, the machine starts again, and vm exec answers within 2 minutes.
     @Test(.timeLimit(.minutes(10))) func execAnswersAfterAPowerCut() async throws {
         let environment = try #require(environment)
         let name = try machine("fx36-cut", in: environment)

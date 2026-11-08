@@ -2,7 +2,7 @@ import AppKit
 import OSMatesDomain
 import XCTest
 
-// The machine window's menus as part 15 split them: the machine's actions in Machine, the person's input, discs,
+// The machine window's menus separate actions: the machine's actions in Machine, the person's input, discs,
 // clipboard, sound and network in I/O (ADR-0048).
 extension MachineWindowUITestCase {
     func openIOMenu() -> XCUIElement {

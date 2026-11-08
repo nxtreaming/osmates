@@ -117,7 +117,7 @@ extension FileMachineStoreTests {
             #expect(!fixture.exists(destination))
         }
 
-        // The move is made in a clone, which a volume of another file system cannot make at once (ST-02).
+        // The move is made in a clone, which a volume of another file system cannot make at once.
         @Test func refusesAMacOSDiskOnAVolumeThatCannotClone() async throws {
             let volume = try AttachedVolume(in: fixture.root, size: "32m", fileSystem: "ExFAT")
             defer { #expect(throws: Never.self) { try volume.detach() } }

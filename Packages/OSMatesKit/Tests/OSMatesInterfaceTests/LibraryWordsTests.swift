@@ -24,7 +24,7 @@ import Testing
         #expect(LibraryWords.status(of: try entry("debian-desktop")) == "Failed")
     }
 
-    // A-D07: the search matches "Unknown system", the word of a machine osmatesd does not describe.
+    // The search matches "Unknown system", the word of a machine osmatesd does not describe.
     @Test func theSearchMatchesTheRowsWords() throws {
         let words = LibraryWords.rowWords
         let ci = try entry("ci-runner")
@@ -42,7 +42,7 @@ import Testing
         #expect(LibraryWords.searchPrompt(SidebarItem.permissions.scope) == "Search Permissions")
     }
 
-    // The badge alone reads only its number (probe P2).
+    // The badge alone reads only its number.
     @Test func thePermissionsBadgeReadsWhatWaits() {
         #expect(LibraryWords.waiting(2) == "2 waiting")
         #expect(LibraryWords.title(of: .permissions) == "Permissions")

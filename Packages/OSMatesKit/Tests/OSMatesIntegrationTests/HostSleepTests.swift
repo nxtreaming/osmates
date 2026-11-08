@@ -4,7 +4,7 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// WE-08, ADR-0109: a Debian 13 library machine on Virtualization.framework through the Mac's sleep, which the Debug
+// ADR-0109: a Debian 13 library machine on Virtualization.framework through the Mac's sleep, which the Debug
 // worker's TestHostSleep default feigns for its machine alone: the hold and its report before the answer, the guest
 // still while held, the clock and the network after the wake, a stop that waits, a resume that ends the hold, and the
 // keep-awake assertion. Real sleeps run at night through scripts/sleep-cycles.swift.

@@ -72,7 +72,7 @@ struct PrivacyLogTests {
         #expect(PrivacyLog.requests(in: asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 2)
     }
 
-    // Group run 6's W1 (w1-tcc-194709.txt): tccd's policy line names the worker and the service without a msgID, on the
+    // The tccd policy line names the worker and the service without a msgID, on the
     // thread of the preflight before it; a forwarded preflight comes back on the first thread.
     static let workerPath =
         "/Applications/OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"
@@ -111,7 +111,7 @@ struct PrivacyLogTests {
             PrivacyLog.requests(in: log + "\n" + asked, for: ["kTCCServiceMicrophone"], preflights: false).count == 1)
     }
 
-    // MG-14's probe 2: the framework's service preflights the microphone at the start of a run whose output has a sink,
+    // The framework's service preflights the microphone at the start of a run whose output has a sink,
     // as the requesting process, with the process that configured the machine as the responsible one, here the
     // worker (ADR-0144).
     static func frameworkMicrophone(_ id: String, preflight: Bool) -> String {

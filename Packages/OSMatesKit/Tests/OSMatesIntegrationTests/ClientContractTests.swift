@@ -4,7 +4,7 @@ import OSMatesClients
 import OSMatesDomain
 import Testing
 
-// AG-01, AG-18, AG-22: real MCP clients against a test-pattern machine; they call models, so only OSMATES_CONTRACT_CLIENTS run.
+// Real MCP clients against a test-pattern machine; they call models, so only OSMATES_CONTRACT_CLIENTS run.
 extension IntegrationTests {
     @Suite struct ClientContract {
         static let clients = Set(

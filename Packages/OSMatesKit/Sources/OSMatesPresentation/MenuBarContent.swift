@@ -125,7 +125,7 @@ public struct MenuBarContent: Hashable, Sendable {
     }
 
     // The new failure the action left, which the library's alert shows on its machine, selected, with a search that
-    // hid it cleared (B-D18); one that stood before is not the action's.
+    // hid it cleared; one that stood before is not the action's.
     @MainActor
     public static func perform(_ action: Action, on item: LibraryEntry, in model: LibraryModel) async
         -> LibraryModel.Failure?

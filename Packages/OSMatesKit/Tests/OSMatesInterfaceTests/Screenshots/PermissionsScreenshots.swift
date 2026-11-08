@@ -159,7 +159,7 @@ struct PermissionsScreenshots {
     }
 }
 
-// An app's agents, their grants and questions; none of it is the owner's.
+// Synthetic agents, grants and questions keep personal data out of screenshots.
 @MainActor
 enum PermissionsFixtures {
     static let now = Date(timeIntervalSince1970: 1_794_045_600)

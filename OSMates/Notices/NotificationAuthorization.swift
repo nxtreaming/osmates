@@ -25,7 +25,7 @@ final class NotificationAuthorization {
         }
     }
 
-    // A refusal is the person's, which Settings > General words; an error is logged (B-D21).
+    // A refusal is the person's, which Settings > General words; an error is logged.
     private nonisolated static func requestAuthorization() async {
         do {
             _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])

@@ -3,7 +3,7 @@ import UserNotifications
 import os
 
 // Every request goes to the notification center through here: one it refuses is logged with its identifier and asked
-// for once more (ADR-0110, B-D02).
+// for once more (ADR-0110).
 @MainActor
 enum NotificationRequests {
     static let retry = Duration.seconds(2)

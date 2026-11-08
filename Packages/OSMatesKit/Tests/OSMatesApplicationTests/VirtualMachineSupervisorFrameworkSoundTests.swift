@@ -140,7 +140,7 @@ import Testing
         #expect(snapshot.frameworkSound == FrameworkSound(plays: true, records: true, source: false))
     }
 
-    // Whatever a spec file says of the streams, osmatesd decides them; Linux gets none until LX-08.
+    // Whatever a spec file says of the streams, osmatesd decides them; Linux sound is not supported yet (ADR-0144 point 10).
     @Test func aSpecFilesFrameworkSoundIsReplaced() async throws {
         var spec = VirtualMachineSpec(
             name: "file-mac", cpuCount: 4, memorySize: 8 << 30,
@@ -229,7 +229,7 @@ import Testing
         #expect(snapshot.frameworkSound == spec.frameworkSound)
     }
 
-    // MARK: - Saved memory (ADR-0144 point 8, probe 3: another sink or source fails the restore)
+    // MARK: - Saved memory (ADR-0144 point 8: another sink or source fails the restore)
 
     @Test func aResumeKeepsTheSavedRunsSound() async throws {
         let mac = try await mac()

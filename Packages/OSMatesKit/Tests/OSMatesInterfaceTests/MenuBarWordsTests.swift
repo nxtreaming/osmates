@@ -6,7 +6,7 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The menu bar extra's lines: the questions as design 7.2 words them, and each machine's status (ADR-0111, ADR-0155).
+// The menu bar extra's lines: the questions, and each machine's status (ADR-0111, ADR-0155).
 @MainActor
 @Suite struct MenuBarWordsTests {
     static let studio = RemoteDeviceID()

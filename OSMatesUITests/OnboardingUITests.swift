@@ -4,7 +4,7 @@ import OSMatesPresentation
 import XCTest
 
 // The first launch: osmatesd registered without a click, one welcome sheet whose background service part shows only a
-// problem, a Debian machine in one click, and a copy on a disk image that registers nothing (ADR-0106, design 4.15).
+// problem, a Debian machine in one click, and a copy on a disk image that registers nothing (ADR-0106).
 // Each test puts the person's WelcomeShown back, and the build `make uitest` registered.
 final class OnboardingUITests: UITestCase {
     private var app: XCUIApplication!

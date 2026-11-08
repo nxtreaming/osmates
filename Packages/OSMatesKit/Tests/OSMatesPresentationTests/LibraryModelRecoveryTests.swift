@@ -42,7 +42,7 @@ extension LibraryModelTests {
     }
 
     // A notice's Start acts on its machine by ID: one renamed since starts, and one that took its name does not, also
-    // while the listing still has the old name (ADR-0110 point 11, B-D31).
+    // while the listing still has the old name (ADR-0110 point 11).
     @Test func aNoticesActionTargetsItsMachineWhateverItsName() async throws {
         var dev = try await machine("dev")
         let model = makeModel()

@@ -4,8 +4,8 @@ import OSMatesDomain
 @preconcurrency import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-// Captures the part of a worker's own window that shows a machine's display, with ScreenCaptureKit (spike S1,
-// ADR-0011). A process may capture its own windows without the Screen Recording permission, also while they are
+// Captures the part of a worker's own window that shows a machine's display, with ScreenCaptureKit (ADR-0011).
+// A process may capture its own windows without the Screen Recording permission, also while they are
 // hidden, minimised or covered; DisplayStream bounds each capture (ADR-0071).
 @MainActor
 enum DisplayCapture {

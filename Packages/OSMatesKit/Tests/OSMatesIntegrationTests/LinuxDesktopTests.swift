@@ -5,7 +5,7 @@ import OSMatesDomain
 import Synchronization
 import Testing
 
-// LX-03: desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
+// Desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
 // product row, made from the catalog with no step by hand; GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
 // Wayland, are made through the user-data fixtures, and a desktop there that keeps its mode is a known issue with what
 // was measured. The MCP rows read the screen and click and type in the guest only, never on the Mac.
@@ -110,15 +110,15 @@ extension IntegrationTests {
             return drawn * 10 >= height * columns * 2 * 9
         }
 
-        // OSMATES_LINUX_DESKTOP_KEEP=1 keeps a row's machine, stopped, for the group run's raw AT-SPI answers, which
-        // then delete it.
+        // OSMATES_LINUX_DESKTOP_KEEP=1 keeps a stopped machine for raw AT-SPI inspection.
+        // Delete it manually after inspection.
         func release(_ name: String, row: String, in environment: IntegrationEnvironment) {
             guard ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_KEEP"] == "1" else {
                 environment.remove(name)
                 return
             }
             _ = try? environment.run(environment.cli, "vm", "stop", name)
-            print("LX-05 \(row) kept \(name)")
+            print("Desktop accessibility \(row) kept \(name)")
         }
 
         func guest(_ name: String, _ script: String, in environment: IntegrationEnvironment) throws -> String {
@@ -140,7 +140,7 @@ extension IntegrationTests {
                     "--image", "debian-13-desktop", "--user", Self.account, "--memory", "4G", "--user-data",
                     Self.fixtures.appending(path: "desktop-zenity.yaml").path,
                 ], name: name, timeout: .seconds(2700), in: environment)
-            print("LX-03 Xfce creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
+            print("Linux desktop Xfce creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
             let machine = created.machine
             #expect(machine.source?.image == "debian-13-desktop")
             #expect(machine.display == DisplaySpec(width: 1280, height: 800))
@@ -162,7 +162,9 @@ extension IntegrationTests {
                 try environment.info(of: name).agent?.session?.user == Self.account
             }
             #expect(signedIn, "the account's session within 90 s")
-            print("LX-03 Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s")
+            print(
+                "Linux desktop Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s"
+            )
             try checkTheSession(of: name, in: environment)
             try await checkTheAgentAtTheScreen(of: name, in: environment)
             try await checkTheAccessibilityBus(of: name, in: environment)
@@ -236,7 +238,7 @@ extension IntegrationTests {
         }
 
         // zenity's entry as an agent works it over `osmates mcp`. With `typingFirst`, the answer is whether keys typed
-        // before any click reached it (probe 3); Select All then replaces them.
+        // before any click reached it; Select All then replaces them.
         func checkTheDialog(
             on name: String, typingFirst: Bool = false, session: MCPSession, in environment: IntegrationEnvironment
         ) async throws -> Bool? {
@@ -391,7 +393,7 @@ extension IntegrationTests {
                 })
             let refused = environment.failure(["vm", "exec", name, "--desktop", "--", "id", "-un"])
             #expect(refused?.contains("signs in by itself at its next start") == true, "\(refused ?? "it ran")")
-            // LX-05: the login screen stays until a restart (ADR-0146).
+            // The login screen stays until a restart (ADR-0146).
             let greeter = environment.failure(["vm", "elements", name])
             #expect(
                 greeter?.contains("Restart the machine: its desktop signs in by itself") == true,
@@ -429,7 +431,7 @@ extension IntegrationTests {
                 return
             }
             let lock = try await screenFinds("Lock Screen", on: name, session: session, in: environment)
-            print("LX-03 Xfce user menu: \(try environment.screenText(of: name))")
+            print("Linux desktop Xfce user menu: \(try environment.screenText(of: name))")
             guard let lock else {
                 Issue.record("Lock Screen in the user menu")
                 try environment.run(environment.cli, "vm", "key", name, "esc")
@@ -464,14 +466,14 @@ extension IntegrationTests {
             var image: String { self == .gnome ? "ubuntu-26.04" : "fedora-44" }
             var fixture: String { "desktop-\(rawValue).yaml" }
 
-            // OSMATES_LINUX_DESKTOP_ROWS=gnome or kde runs one row, so that each fits a lane hold.
+            // Run one desktop at a time with OSMATES_LINUX_DESKTOP_ROWS=gnome or kde to limit VM resource use.
             static var selected: [WaylandRow] {
                 let named = ProcessInfo.processInfo.environment["OSMATES_LINUX_DESKTOP_ROWS"]?.split(separator: ",")
                 return named.map { names in allCases.filter { names.contains(Substring($0.rawValue)) } } ?? allCases
             }
         }
 
-        // Probe 3's runs: the time to a session, the display manager, the session's type and user, first-login windows,
+        // Compare the time to a session, the display manager, the session's type and user, first-login windows,
         // lock or blank after 10 idle minutes, the dialog, the resize and the power key's stop.
         @Test(.timeLimit(.minutes(80)), arguments: WaylandRow.selected)
         func wayland(_ row: WaylandRow) async throws {
@@ -483,26 +485,28 @@ extension IntegrationTests {
                     "--image", row.image, "--user", Self.account, "--memory", "6G", "--display", "1280x800",
                     "--user-data", Self.fixtures.appending(path: row.fixture).path,
                 ], name: name, timeout: .seconds(600), in: environment)
-            print("LX-03 \(row.rawValue) creation: \(created.seconds) s")
+            print("Linux desktop \(row.rawValue) creation: \(created.seconds) s")
             let started = ContinuousClock.now
             // The fixture installs the desktop before cloud-final installs the agent, then reboots.
             try environment.run(environment.cli, "vm", "start", name, "--no-window")
             let signedIn = try await environment.eventually(timeout: .seconds(2400), every: .seconds(10)) {
                 try environment.info(of: name).agent?.session?.user == Self.account
             }
-            print("LX-03 \(row.rawValue) start to a session: \((ContinuousClock.now - started).components.seconds) s")
+            print(
+                "Linux desktop \(row.rawValue) start to a session: \((ContinuousClock.now - started).components.seconds) s"
+            )
             #expect(signedIn, "\(row.rawValue): the account's session")
             guard signedIn else { return }
             let manager = try guest(
                 name, "systemctl status display-manager.service --no-pager | head -3", in: environment)
-            print("LX-03 \(row.rawValue) display manager: \(manager)")
+            print("Linux desktop \(row.rawValue) display manager: \(manager)")
             let seat = try guest(
                 name,
                 "\(Self.activeSession) -p Type -p Name; id -u \(Self.account)",
                 in: environment)
             #expect(seat.contains("Type=wayland") && seat.contains("Name=\(Self.account)"), "\(seat)")
-            print("LX-03 \(row.rawValue) session: \(seat)")
-            print("LX-03 \(row.rawValue) first screen: \(try environment.screenText(of: name))")
+            print("Linux desktop \(row.rawValue) session: \(seat)")
+            print("Linux desktop \(row.rawValue) first screen: \(try environment.screenText(of: name))")
             #expect(try desktop(name, "echo $WAYLAND_DISPLAY", in: environment).isEmpty == false)
 
             let session = try MCPSession(environment: environment, machine: name)
@@ -510,7 +514,7 @@ extension IntegrationTests {
             let keysWithoutAClick = try await checkTheDialog(
                 on: name, typingFirst: true, session: session, in: environment)
             print(
-                "LX-03 \(row.rawValue) the dialog takes keys without a click: "
+                "Linux desktop \(row.rawValue) the dialog takes keys without a click: "
                     + "\(keysWithoutAClick.map { "\($0)" } ?? "the dialog did not show")")
             try await checkTheWaylandTree(row, of: name, in: environment)
 
@@ -519,7 +523,7 @@ extension IntegrationTests {
                 try await Task.sleep(for: .seconds(sleep))
                 let shot = try screenshot(of: name, in: environment)
                 print(
-                    "LX-03 \(row.rawValue) \(wait) s after 1600x900: \(shot.width)x\(shot.height), edges drawn "
+                    "Linux desktop \(row.rawValue) \(wait) s after 1600x900: \(shot.width)x\(shot.height), edges drawn "
                         + "\(Self.edgesDrawn(shot))")
             }
             let mode =
@@ -530,7 +534,7 @@ extension IntegrationTests {
                     "gdbus call --session --dest org.gnome.Mutter.DisplayConfig --object-path "
                         + "/org/gnome/Mutter/DisplayConfig --method org.gnome.Mutter.DisplayConfig.GetCurrentState",
                     in: environment)
-            print("LX-03 \(row.rawValue) mode: \(mode ?? "unread")")
+            print("Linux desktop \(row.rawValue) mode: \(mode ?? "unread")")
             let follows = Self.edgesDrawn(try screenshot(of: name, in: environment))
             withKnownIssue("\(row.rawValue) keeps its mode after a resize: \(mode ?? "unread")", isIntermittent: true) {
                 #expect(follows)
@@ -539,16 +543,17 @@ extension IntegrationTests {
             if let resized = try? environment.elements(of: name, ["--scope", "screen"]).tree {
                 #expect(
                     resized.displayWidth == 1600 && resized.displayHeight == 900,
-                    "LX-05 \(row.rawValue): \(resized.displayWidth)x\(resized.displayHeight) after 1600x900")
+                    "Desktop accessibility \(row.rawValue): \(resized.displayWidth)x\(resized.displayHeight) after 1600x900"
+                )
             } else {
-                Issue.record("LX-05 \(row.rawValue): a screen read after the resize")
+                Issue.record("Desktop accessibility \(row.rawValue): a screen read after the resize")
             }
 
             try await Task.sleep(for: .seconds(600))
-            print("LX-03 \(row.rawValue) after 10 idle minutes: \(try environment.screenText(of: name))")
+            print("Linux desktop \(row.rawValue) after 10 idle minutes: \(try environment.screenText(of: name))")
             let stopped = ContinuousClock.now
             try environment.run(environment.cli, "vm", "stop", name, timeout: .seconds(180))
-            print("LX-03 \(row.rawValue) vm stop: \((ContinuousClock.now - stopped).components.seconds) s")
+            print("Linux desktop \(row.rawValue) vm stop: \((ContinuousClock.now - stopped).components.seconds) s")
         }
     }
 }

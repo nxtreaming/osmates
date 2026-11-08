@@ -87,7 +87,7 @@ extension IntegrationTests {
             let pushed = try finished(pushing, in: session)
             #expect(
                 (pushed["structuredContent"] as? [String: Any])?["state"] as? String != "running", "\(text(pushed))")
-            // SF-13: a pull under host_transfer arrives quarantined, as a download does.
+            // A pull under host_transfer arrives quarantined, as a download does.
             let pulledFile = folder.appending(path: "pulled.txt")
             let pulling = try session.call(
                 "vm_pull",

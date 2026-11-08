@@ -233,7 +233,7 @@ extension VirtualMachineToolbox {
                 ? Verification(.verified, "The guest agent reports the clipboard as set by the host.")
                 : Verification(.unverified, "The guest's clipboard changed again since it was set.")
         } catch ServiceError.guestFeatureUnavailable {
-            // macOS's agent sets text but cannot read the clipboard back (MG-03); evidence never quotes the guest
+            // macOS's agent sets text but cannot read the clipboard back; evidence never quotes the guest
             // (ADR-0102).
             verification = Verification(.unverified, "The guest cannot read its clipboard back.")
         }

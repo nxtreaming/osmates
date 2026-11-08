@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WE-03 part 3: `vm suspend` saves the machine while Notepad holds typed text, `vm stop` refuses it, a restart of
+// `vm suspend` saves the machine while Notepad holds typed text, `vm stop` refuses it, a restart of
 // osmatesd lists it suspended, `vm start` resumes it with the text, its uptime, its generation and its clock set, and
 // the worker's Quit, the Dock's, suspends it again (ADR-0064).
 extension IntegrationTests.Windows {
@@ -88,7 +88,7 @@ extension IntegrationTests.Windows {
 }
 
 extension IntegrationTests {
-    // WE-03 part 3 on Virtualization.framework: a Debian machine suspends through `vm suspend` and its worker's quit and
+    // On Virtualization.framework: a Debian machine suspends through `vm suspend` and its worker's quit and
     // resumes where it was, also after osmatesd restarted; `vm stop --discard` throws the memory away (ADR-0064). The
     // worker's quit does what the Quit setting says, and asks under Ask (ADR-0091).
     @Suite struct Suspend {
@@ -312,7 +312,7 @@ extension IntegrationTests {
 }
 
 extension IntegrationTests.HypervisorEngine {
-    // WE-03 part 3 on the engine: Linux writes, hashes and counts on its NVMe disk without a pause up to the suspend.
+    // On the engine: Linux writes, hashes and counts on its NVMe disk without a pause up to the suspend.
     // The suspend keeps the disk's queued requests in the saved state, not in a copy of the disk, and the resume carries
     // them out on the same disk: every file reads back as written, the count goes on in the same boot, CLOCK_MONOTONIC
     // skips the time suspended, CLOCK_MONOTONIC_RAW never goes back from one vCPU to another, the TPM's PCRs stay, and

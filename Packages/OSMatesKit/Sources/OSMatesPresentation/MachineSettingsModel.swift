@@ -28,7 +28,7 @@ public final class MachineSettingsModel {
 
     // A share as its row shows it: applying, or why the guest does not see it.
     public struct ShareRow: Identifiable, Hashable, Sendable {
-        // A share's name and its folder: another folder under a removed share's name is another row (A-R14).
+        // A share's name and its folder: another folder under a removed share's name is another row.
         public struct ID: Hashable, Sendable {
             public var name: String
             public var folder: String
@@ -45,7 +45,7 @@ public final class MachineSettingsModel {
         }
     }
 
-    // A lower keep deletes snapshots at once, so the window asks first; the answer sends only the keep (A-R01).
+    // A lower keep deletes snapshots at once, so the window asks first; the answer sends only the keep.
     public struct KeepConfirmation: Hashable, Sendable {
         public var keep: Int
         public var deletes: Int
@@ -56,7 +56,7 @@ public final class MachineSettingsModel {
         }
     }
 
-    // What a typed destination is: nothing yet, a rule, one the policy has, or why it is none (A-D16).
+    // What a typed destination is: nothing yet, a rule, one the policy has, or why it is none.
     public enum DestinationCheck: Hashable, Sendable {
         case blank
         case rule(EgressRule)
@@ -64,7 +64,7 @@ public final class MachineSettingsModel {
         case refused(EgressRuleError)
     }
 
-    // What a typed network name is: nothing yet, a name other machines hold with the other kind, or a name (A-D17).
+    // What a typed network name is: nothing yet, a name other machines hold with the other kind, or a name.
     public enum NetworkNameCheck: Hashable, Sendable {
         case blank
         case taken(NetworkSpec.Mode)
@@ -153,7 +153,7 @@ public final class MachineSettingsModel {
         return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
     public private(set) var snapshots: [SnapshotDetails] = []
-    // How many recordings the machine has, and why they could not be read, which turns Show Recordings off (A-D14).
+    // How many recordings the machine has, and why they could not be read, which turns Show Recordings off.
     public private(set) var recordingCount: Int?
     public private(set) var recordingsProblem: (any Error)?
     // The Agents pane's clients that may use the machine, and its creator's access (ADR-0107 point 6).
@@ -568,8 +568,8 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.egress(.mode(mode))), field: .egress)
     }
 
-    // Allowed Destinations Only, then the restart that applies it, which runs only once osmatesd took the policy
-    // (A-D05). An allowlist set elsewhere while the question was open needs no write, only the restart it waits for.
+    // Restart only after osmatesd accepts Allowed Destinations Only. If another client already set it, skip the write
+    // and restart only if needed.
     public func limitNetwork(restarting: Bool) async {
         if egress.policy.mode == .allowlist {
             guard restarting, egress.restartNeeded else { return }
@@ -601,7 +601,7 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.egress(.remove(rules))), field: .egress)
     }
 
-    // The table's selection, by the rules themselves; one that went elsewhere is no part of it (A-R14).
+    // The table's selection, by the rules themselves; one that went elsewhere is no part of it.
     public var ruleSelection: Set<EgressRule> {
         get { chosenRules.intersection(egressRules) }
         set { chosenRules = newValue }
@@ -716,14 +716,14 @@ public final class MachineSettingsModel {
         await enqueue(.setting(.unshare(name: name)), field: .share(name.lowercased()))
     }
 
-    // Only the flag, which the worker switches live; osmatesd keeps the folder it has (A-R02).
+    // Only the flag, which the worker switches live; osmatesd keeps the folder it has.
     public func setReadOnly(_ readOnly: Bool, of name: String) async {
         guard let row = shares.first(where: { $0.id.name == name.lowercased() }), row.share.readOnly != readOnly
         else { return }
         await enqueue(.setting(.shareReadOnly(name: row.share.name, readOnly: readOnly)), field: .share(row.id.name))
     }
 
-    // The list's selection; a share that went is no selection, so Remove turns off (A-D09).
+    // The list's selection; a share that went is no selection, so Remove turns off.
     public var shareSelection: ShareRow.ID? {
         get { chosenShare.flatMap { id in shares.contains { $0.id == id } ? id : nil } }
         set { chosenShare = newValue }
@@ -750,7 +750,7 @@ public final class MachineSettingsModel {
         snapshots.filter { $0.record.origin.isAutomatic }.compactMap(\.reclaimableBytes).reduce(0, +)
     }
 
-    // Each control sends its own field, so a field changed elsewhere meanwhile stays (A-R01).
+    // Each control sends its own field, so a field changed elsewhere meanwhile stays.
     public func setBeforeReverting(_ on: Bool) async {
         await change(SnapshotPolicyEdit(beforeReverting: on))
     }
@@ -825,7 +825,7 @@ public final class MachineSettingsModel {
 
     // MARK: - Sound (ADR-0099, ADR-0144)
 
-    // Engine and macOS machines have the sound device; Linux machines on Virtualization.framework get it with LX-08.
+    // Linux machines on Virtualization.framework have no sound device yet (ADR-0144 point 10).
     public var hasSound: Bool {
         configuration?.takesSound == true
     }
@@ -933,7 +933,7 @@ public final class MachineSettingsModel {
 
     // MARK: - Changes
 
-    // An answer read before a later change cannot replace `info`; the refresh reads what changed elsewhere (A-R03).
+    // An answer read before a later change cannot replace `info`; the refresh reads what changed elsewhere.
     // True when osmatesd took the change.
     @discardableResult
     private func enqueue(_ request: Mutation.Request, field: Field) async -> Bool {

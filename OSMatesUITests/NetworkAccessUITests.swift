@@ -43,7 +43,7 @@ final class NetworkAccessUITests: UITestCase {
         window.outlines["settings.egress.rules"].outlineRows.containing(UITestSupport.texts("==", rule)).firstMatch
     }
 
-    // Add Destination takes trimmed text it can read and says why it can't (A-D16); Remove and the Delete key take
+    // Add Destination takes trimmed text it can read and says why it can't; Remove and the Delete key take
     // the selected rule.
     @MainActor
     func testAStoppedMachineTakesAnAllowlistAndItsRules() throws {
@@ -135,7 +135,7 @@ final class NetworkAccessUITests: UITestCase {
         XCTAssertEqual(window.radioButtons["Open"].value as? Int, 1)
     }
 
-    // No button of the question takes Return: programs in the machine quit (design 7.3). Audited while it asks; Escape
+    // No button of the question takes Return: programs in the machine quit. Audited while it asks; Escape
     // cancels.
     @MainActor
     func testReturnLeavesTheRestartQuestionUnanswered() throws {

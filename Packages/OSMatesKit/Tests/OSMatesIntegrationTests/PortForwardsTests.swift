@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-01: forwards of the Mac's 127.0.0.1 and ::1 to services on a Debian guest's loopback, through its agent, added
+// Forwards of the Mac's 127.0.0.1 and ::1 to services on a Debian guest's loopback, through its agent, added
 // and removed while the machine runs, from the CLI and MCP; and ssh's path through the agent (ADR-0084). One guest at a
 // time. The suite uses Mac ports 18000 to 18010 and 15300 to 15301, and fails when another program holds them.
 extension IntegrationTests {
@@ -217,7 +217,7 @@ extension IntegrationTests {
             let inUse = environment.failure(["vm", "set", name, "--forward", "18005"])
             #expect(inUse?.contains("127.0.0.1:18005 (tcp) is in use") == true, "\(inUse ?? "")")
 
-            // A guest port where nothing listens resets each connection and says why, once (FX-75).
+            // A guest port where nothing listens resets each connection and says why, once.
             _ = try set(name, "--forward", "18006:7999", environment: environment)
             let endings = try (0..<10).map { _ in try LoopbackClient("127.0.0.1", port: 18006).ending() }
             #expect(endings.allSatisfy { $0 == ECONNRESET }, "\(endings)")
@@ -274,7 +274,7 @@ extension IntegrationTests {
             }
             let answered = try await call.value
             if answered.contains("asking the person") {
-                // Without Accessibility the person answers by hand, an owner check; the CLI adds them for the rest.
+                // Without Accessibility the person answers by hand, a manual check; the CLI adds them for the rest.
                 withKnownIssue("The addition through MCP needs the person's answer, which only Accessibility gives") {
                     Issue.record("vm_forward asked the person: \(answered)")
                 }
@@ -310,7 +310,7 @@ extension IntegrationTests {
             return (finished.status, String(decoding: finished.errorData, as: UTF8.self))
         }
 
-        // DV-06 left this to DV-01: sshd that serves only the guest's own loopback is reached through the agent.
+        // An sshd that serves only the guest's own loopback is reached through the agent.
         @Test(.timeLimit(.minutes(10))) func sshGoesThroughTheAgent() async throws {
             let environment = try #require(environment)
             let name = try machine("dv01-ssh", in: environment)

@@ -93,7 +93,7 @@ import Testing
         leftOut: [ClipboardLeftOut(.files, "Too large to copy.")],
         date: Date(timeIntervalSince1970: 1_793_973_720))
 
-    // B-D04: the choices are on while the machine runs or is paused, in I/O and the toolbar alike.
+    // The choices are on while the machine runs or is paused, in I/O and the toolbar alike.
     @Test func clipboardChoicesFollowTheMachine() {
         let status = ClipboardStatus(sharing: .both, channel: .ready(user: "alex"))
         for (state, enabled) in [
@@ -109,7 +109,7 @@ import Testing
         }
     }
 
-    // B-D30: what the channel does under Status, and what it last carried and left out under Last Copy.
+    // What the channel does under Status, and what it last carried and left out under Last Copy.
     @Test func clipboardSaysItsStatusAndLastCopy() throws {
         var status = ClipboardStatus(sharing: .toMac, channel: .ready(user: "alex"))
         status.lastCarry = Self.carry
@@ -181,7 +181,7 @@ import Testing
         #expect(NetworkActivityWords.allowQuestion(udp) == "Allow UDP 123 to 203.0.113.9?")
     }
 
-    // B-D11: a record without a decision is Unknown, never Allowed.
+    // A record without a decision is Unknown, never Allowed.
     @Test func eachResultHasItsWordAndSymbol() {
         let results: [NetworkActivityModel.Result] = [.allowed, .refused, .unknown]
         #expect(results.map(NetworkActivityWords.result) == ["Allowed", "Refused", "Unknown"])

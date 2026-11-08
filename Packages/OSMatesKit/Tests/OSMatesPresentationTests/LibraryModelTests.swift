@@ -366,7 +366,7 @@ import Testing
         running.cancel()
     }
 
-    // B-D17: the person's Show Window that osmatesd refused is the library's alert, and no worker comes forward.
+    // The person's Show Window that osmatesd refused is the library's alert, and no worker comes forward.
     @Test func aRefusedShowWindowIsTheLibrarysFailure() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))
         try await runMachine(desk)
@@ -405,7 +405,7 @@ import Testing
         running.cancel()
     }
 
-    // Owner's rule for the library: a window never takes the focus from another app (ADR-0047). The library's scene
+    // A library window never takes the focus from another app (ADR-0047). The library's scene
     // stays active while another app is in use.
     @Test func startShowsTheWindowOnlyWhileActive() async throws {
         let desk = try await machine("desk", display: DisplaySpec(width: 1280, height: 800))

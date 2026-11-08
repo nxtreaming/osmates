@@ -6,7 +6,7 @@ import OSMatesTesting
 import Testing
 
 // What a machine's Overview reads of the library: a refresh that fails says so, a compaction keeps its progress until
-// its result is read, a worker's exit has its words, and Undo asks with the machine as it is now (ADR-0155, A-D08).
+// its result is read, a worker's exit has its words, and Undo asks with the machine as it is now (ADR-0155).
 extension LibraryModelTests {
     @Test func aFailedRefreshSaysTheDetailsMayBeOutOfDate() async throws {
         let dev = try await machine("dev")

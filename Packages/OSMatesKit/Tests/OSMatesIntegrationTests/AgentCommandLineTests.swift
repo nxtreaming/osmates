@@ -11,7 +11,7 @@ extension IntegrationTests {
     @Suite(.serialized) struct AgentCommandLine {
         let environment = IntegrationEnvironment.current
 
-        // A running clone of the Windows base the group run made for the Windows test, which it deletes after.
+        // Use a running clone so the Windows base stays unchanged.
         static let windows = IntegrationEnvironment.setting("OSMATES_AGENT_CLI_WINDOWS")
 
         static var imageFolder: String {
@@ -336,7 +336,7 @@ extension IntegrationTests {
             #expect(opened.count == 1 && opened.first?.detail["transport"] == "command", "\(opened)")
         }
 
-        // On a clone of the Windows base the group run started: the element tools, the clipboard and the sign-in.
+        // Use a clone for element, clipboard and sign-in checks so the Windows base stays unchanged.
         @Test(.enabled(if: windows != nil), .timeLimit(.minutes(20))) func windowsElementsClipboardAndSignIn()
             async throws
         {

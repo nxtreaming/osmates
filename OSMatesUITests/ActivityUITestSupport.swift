@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-// Activity's toolbar and the Debug trail it can show instead of osmatesd's (ADR-0107 point 7, design 4.7).
+// Activity's toolbar and the Debug trail it can show instead of osmatesd's (ADR-0107 point 7).
 extension UITestSupport {
     // The Debug build's trail in `folder`, with `rows` calls today and, with `deleted`, a throwaway clone of that name
     // made, used and deleted two days before (TestActivityTrail).

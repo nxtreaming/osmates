@@ -36,7 +36,7 @@ public enum WindowsSuitePlan {
         public var writes: DiskStepBounds?
         // The modes whose runs take the step unless OSMATES_WINDOWS_STEPS names it; nil for all.
         public var modes: Set<Mode>?
-        // Why the step starts another machine while the run's own runs; nil keeps one guest at a time (FX-40).
+        // Why the step starts another machine while the run's own runs; nil keeps one guest at a time.
         public var secondGuest: String?
 
         public init(
@@ -59,26 +59,26 @@ public enum WindowsSuitePlan {
         Step("secure-boot-store"),
         Step("first-desktop", needs: [.firstStart]),
         Step("agent", needs: [.agent]),
-        // RL-08: the installed agent's version resource and signature, and Defender's and Code Integrity's view of it
+        // The installed agent's version resource and signature, and Defender's and Code Integrity's view of it
         // (ADR-0089).
         Step("agent-file", needs: [.agent]),
         Step("network", needs: [.agent]),
         Step("ssh", needs: [.agent]),
         // TCP and UDP from the Mac's 127.0.0.1 and ::1 to the guest's loopback through the agent (ADR-0084).
         Step("forwards", needs: [.agent]),
-        // SF-05: an allowlist, blocked and open on the running machine, all through the filter (ADR-0086).
+        // An allowlist, blocked and open on the running machine, all through the filter (ADR-0086).
         Step("egress", needs: [.agent]),
-        // SF-12: the Mac's .1 and LAN services in Open and through a host rule, never through a range (ADR-0153).
+        // The Mac's .1 and LAN services in Open and through a host rule, never through a range (ADR-0153).
         Step("host-loopback", needs: [.agent]),
         Step("smbios", needs: [.agent]),
         Step("processors", needs: [.agent]),
         Step("clock", needs: [.agent]),
         Step("device-ids", needs: [.agent]),
-        // WG-09: the app's driver set at a cold start after a snapshot, and with --install-drivers, before the agent
+        // The app's driver set at a cold start after a snapshot, and with --install-drivers, before the agent
         // serves; no pass after a restart (ADR-0114).
         Step("windows-drivers", needs: [.agent]),
         Step("file-copy", needs: [.agent]),
-        // DV-02: a repository in and its changes out as a patch, links as files the account owns, and `git status`
+        // A repository in and its changes out as a patch, links as files the account owns, and `git status`
         // as the account at the screen (ADR-0082).
         Step("workspace", needs: [.desktop]),
         Step("agent-update", needs: [.agent], setting: "OSMATES_AGENT_VARIANT"),
@@ -86,32 +86,32 @@ public enum WindowsSuitePlan {
         Step("agent-silence", needs: [.agent]),
         Step("agent-down", needs: [.agent]),
         Step("stops", needs: [.desktop]),
-        // UI-10: the guest part of `osmates diagnostics` holds the 1074 of the step's own stop (ADR-0100).
+        // The guest part of `osmates diagnostics` holds the 1074 of the step's own stop (ADR-0100).
         Step("diagnostics", needs: [.agent]),
-        // FX-10: 20 restarts, about 7 minutes.
+        // 20 restarts, about 7 minutes.
         Step("restarts", needs: [.agent], modes: [.iso]),
         Step("power-supply", needs: [.agent]),
         Step("secure-boot", needs: [.desktop]),
         Step("display", needs: [.desktop]),
-        // WG-10: Direct3D 9Ex, 11 and 12 on WARP, dxdiag, WebView2 in WPF and Edge on the DevTools Protocol's browser
+        // Direct3D 9Ex, 11 and 12 on WARP, dxdiag, WebView2 in WPF and Edge on the DevTools Protocol's browser
         // target, and OpenGL of x64 and Arm64 programs before and after Microsoft's Compatibility Pack (ADR-0114).
         Step("graphics", needs: [.desktop], setting: "OSMATES_GRAPHICS_PROBES"),
-        // WG-09: the GPU disabled in the guest falls back to the firmware framebuffer, and comes back (ADR-0114).
+        // The GPU disabled in the guest falls back to the firmware framebuffer, and comes back (ADR-0114).
         Step("display-fallback", needs: [.desktop]),
-        // WG-09: a start without the virtio GPU, on Basic Display at 1024x768, then one with it (ADR-0114).
+        // A start without the virtio GPU, on Basic Display at 1024x768, then one with it (ADR-0114).
         Step("basic-display", needs: [.desktop]),
         // Tones both ways through the USB audio device, the switches and a suspend, then Core Audio (ADR-0099).
         Step("sound", needs: [.desktop]),
-        // FX-04: the empty DVD drive, a disc in, changed, ejected by Explorer and by the Mac, locked, reverted to and
+        // The empty DVD drive, a disc in, changed, ejected by Explorer and by the Mac, locked, reverted to and
         // suspended with, and a link in its place (ADR-0152).
         Step("disc", needs: [.desktop]),
         Step("pause", needs: [.agent]),
         Step("activity", needs: [.agent]),
-        // WE-08: five feigned sleeps of the Mac, the last after the default route went, keep-awake, and a stop through
+        // Five feigned sleeps of the Mac, the last after the default route went, keep-awake, and a stop through
         // a hold (ADR-0109).
         Step("host-sleep", needs: [.agent]),
         Step("desktop-programs", needs: [.desktop]),
-        // FX-40: stops the machine before its throwaway clone starts, so it needs no desktop of its own.
+        // Stops the machine before its throwaway clone starts, so it needs no desktop of its own.
         Step("desktop-run", needs: [.agent]),
         Step("paste", needs: [.desktop]),
         // The trail of the clone's copy, throwaway run and paste, and of a password and an agent's clipboard text
@@ -121,40 +121,40 @@ public enum WindowsSuitePlan {
         Step("recording", needs: [.desktop]),
         Step("clipboard", needs: [.desktop]),
         Step("elements", needs: [.desktop]),
-        // SF-11: a window title, the clipboard, output and a file with a byte order mark the guest made, read through
+        // A window title, the clipboard, output and a file with a byte order mark the guest made, read through
         // `osmates mcp` marked and bounded (ADR-0102).
         Step("guest-data", needs: [.desktop]),
         Step("shares", needs: [.desktop]),
         Step("shares-reads", needs: [.agent]),
-        // DV-02: a Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).
+        // A Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).
         Step("share-events", needs: [.agent]),
         Step("click", needs: [.desktop]),
-        // WE-09: the tablet's wheel in parts of a notch, through WH_MOUSE_LL (ADR-0113).
+        // The tablet's wheel in parts of a notch, through WH_MOUSE_LL (ADR-0113).
         Step("wheel", needs: [.desktop]),
         Step("keyboard-wake", needs: [.desktop]),
         Step("typing", needs: [.desktop]),
         Step("throughput", needs: [.agent]),
         Step("disk", needs: [.agent], setting: "OSMATES_FIO_MSI"),
-        // WE-06: 5 GiB written on C: and freed (ADR-0075).
+        // 5 GiB written on C: and freed (ADR-0075).
         Step("trim", needs: [.agent]),
         Step("disk-fragment", needs: [.agent]),
         Step("disk-snapshot", needs: [.fragmentedDisk, .desktop], writes: .held),
         Step("disk-clone", needs: [.fragmentedDisk, .desktop], writes: .held),
         Step(
             "disk-clone-boot", needs: [.fragmentedDisk, .desktop], writes: .booting,
-            secondGuest: "its check is the machine's writes while its copy's guest boots (FX-21)"),
+            secondGuest: "its check is the machine's writes while its copy's guest boots"),
         Step("disk-clone-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
         Step(
             "disk-desktop-run", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.booting.deleting,
-            secondGuest: "its check is the machine's writes while `osmates run` boots its clone and deletes it (FX-21)"),
+            secondGuest: "its check is the machine's writes while `osmates run` boots its clone and deletes it"),
         Step("disk-snapshot-delete", needs: [.fragmentedDisk, .desktop], writes: DiskStepBounds.held.deleting),
         Step("disk-compact", needs: [.fragmentedDisk, .agent]),
         Step("restart-loop", needs: [.agent]),
         Step("bitlocker", needs: [.agent]),
-        // ST-01: grown by 8 GiB while stopped, WinRE made again at the end and C: extended, BitLocker on (ADR-0088).
+        // Grown by 8 GiB while stopped, WinRE made again at the end and C: extended, BitLocker on (ADR-0088).
         Step("disk-grow", needs: [.bitLocker, .desktop]),
         Step("keyboard-layouts", needs: [.desktop]),
-        // WG-05: text on the KeyRecorder's French layout, then US, and what auto pastes (ADR-0115).
+        // Text on the KeyRecorder's French layout, then US, and what auto pastes (ADR-0115).
         Step("typing-layouts", needs: [.desktop], modes: [.base, .machine]),
         Step("lock-and-sign-out", needs: [.desktop]),
         Step("power-button", needs: [.agent]),
@@ -163,7 +163,7 @@ public enum WindowsSuitePlan {
         Step("memory-snapshot", needs: [.desktop]),
         // 50 snapshots with memory and reverts of an 8 GiB machine, 35 to 50 minutes, only when named (ADR-0064).
         Step("memory-snapshot-loop", needs: [.desktop], modes: []),
-        // AG-24: the account at the screen asks for a snapshot, a revert and a restart with osmates-agent host
+        // The account at the screen asks for a snapshot, a revert and a restart with osmates-agent host
         // (ADR-0131).
         Step("guest-requests", needs: [.desktop]),
         // A suspend, a restart of osmatesd and a resume with Notepad's text, then the worker's quit (ADR-0064).
@@ -173,7 +173,7 @@ public enum WindowsSuitePlan {
         Step("clone", needs: [.agent]),
         Step("keyboard-bugcheck", needs: [.agent]),
         Step("moved-bundle", needs: [.bitLocker]),
-        // WG-05's criterion: a machine of its own from OSMATES_WINDOWS_ISO with Education, en-DE, only French and the
+        // A machine of its own from OSMATES_WINDOWS_ISO with Education, en-DE, only French and the
         // Mac's zone, made while the run's machine is stopped and deleted after, only when named (ADR-0115).
         Step("install-choices", modes: []),
         // Stages a cumulative update, so it runs from the ISO, and from a base when OSMATES_WINDOWS_STEPS names it, as
@@ -181,7 +181,7 @@ public enum WindowsSuitePlan {
         Step("servicing-stop", needs: [.agent], setting: "OSMATES_WINDOWS_UPDATE", modes: [.iso]),
     ]
 
-    // FX-21's disk steps run on a disk in more pieces than this (ADR-0053): more than a Windows disk reaches without
+    // Disk steps use more fragments than this (ADR-0053), exceeding what a Windows disk reaches without
     // disk-fragment's rewrites, 170,320 for the base and 334,613 for a copy of windev, and less than they leave, 704,343
     // to 971,771.
     public static let fragmentedExtents = 400_000
@@ -275,7 +275,7 @@ public enum WindowsSuitePlan {
         return workerStarted < built
     }
 
-    // FX-40: `starting` nil is a machine the run does not name, such as `osmates run`'s clone.
+    // `starting` nil is a machine the run does not name, such as `osmates run`'s clone.
     public static func machinesInTheWay(
         of starting: String?, run machine: String, among machines: [VirtualMachineStatus], step: Step?
     ) -> [String] {

@@ -104,7 +104,7 @@ final class InstallUITests: UITestCase {
         expectTheMachine(machine, system: "macOS")
     }
 
-    // WG-06: the ISO dragged from a Finder window onto the creator's file row is read as one chosen in the open panel:
+    // The ISO dragged from a Finder window onto the creator's file row is read as one chosen in the open panel:
     // its build, Arm64, the editions OSMates names and its language, with this Mac's region, keyboards and zone. The
     // Education choice starts the creation (ADR-0115).
     @MainActor

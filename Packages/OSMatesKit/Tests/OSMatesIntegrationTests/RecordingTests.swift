@@ -259,7 +259,7 @@ extension IntegrationTests {
                     atPath: IntegrationEnvironment.recordingsFolder.appending(path: id).path(percentEncoded: false)))
         }
 
-        // What the ADR's Evidence takes: a typed key's call time with recording off and on, a 100 ms hold, a lease's
+        // Compare a typed key's call time with recording off and on, a 100 ms hold, a lease's
         // first change with and without its screen, the bytes of a screen and a step, and the export's time.
         @Test(.timeLimit(.minutes(20))) func measuresWhatRecordingAddsToASession() async throws {
             let environment = try #require(environment)
@@ -297,7 +297,7 @@ extension IntegrationTests {
             let imageBytes = try images.reduce(0) { $0 + (try Data(contentsOf: $1).count) }
             let steps = try IntegrationEnvironment.trajectory(in: folder).steps.filter { $0.source == .agent }.count
             print(
-                "SF-08 measure (Debian, cursor blink off): typed key off p50 \(Self.percentile(typedOff, 50)) "
+                "Recording measure (Debian, cursor blink off): typed key off p50 \(Self.percentile(typedOff, 50)) "
                     + "p95 \(Self.percentile(typedOff, 95)), on p50 \(Self.percentile(typedOn, 50)) "
                     + "p95 \(Self.percentile(typedOn, 95)); lease's first change off \(leaseOff), on \(leaseOn); "
                     + "100 ms hold off \(holdOff), on \(holdOn); \(images.count) screens, "
@@ -316,7 +316,7 @@ extension IntegrationTests {
             return sorted[min(sorted.count - 1, (sorted.count * percent) / 100)]
         }
 
-        // Part 2: macOS never shows the machine's window, so the video's frames come from a capture a second, each on a
+        // macOS never shows the machine's window, so the video's frames come from a capture a second, each on a
         // change the agent's typing made, on the hardware encoder; the export names the file (ADR-0101 point 13).
         @Test(.timeLimit(.minutes(15))) func recordsVideoWithoutAWindow() async throws {
             let environment = try #require(environment)
@@ -352,7 +352,7 @@ extension IntegrationTests {
             #expect(abs(video.duration - (end.duration ?? 0)) < 0.5, "\(video), \(end)")
         }
 
-        // What the ADR's Evidence takes for part 2: the worker's CPU time and largest footprint while an agent types
+        // Compare the worker's CPU time and largest footprint while an agent types
         // for OSMATES_VIDEO_MEASURE_SECONDS (600 by default) with screens only and then with video, the window never
         // shown, and the video's bytes a minute.
         @Test(.timeLimit(.minutes(30))) func measuresTheWorkerWithVideoWithoutAWindow() async throws {
@@ -371,7 +371,7 @@ extension IntegrationTests {
             let end = try #require(try IntegrationEnvironment.index(of: recording).first { $0.type == .videoEnd })
             let minutes = max((end.duration ?? 0) / 60, 1 / 60)
             print(
-                "SF-08 part 2 measure (Debian, no window, \(seconds) s each): worker CPU screens \(screens.cpu), video "
+                "Recording video measure (Debian, no window, \(seconds) s each): worker CPU screens \(screens.cpu), video "
                     + "\(video.cpu); largest footprint screens \(screens.footprint), video \(video.footprint) bytes; "
                     + "video \(end.bytes ?? 0) bytes, \(end.frames ?? 0) frames, \(end.duration ?? 0) s, "
                     + "\(Int(Double(end.bytes ?? 0) / minutes)) bytes a minute")

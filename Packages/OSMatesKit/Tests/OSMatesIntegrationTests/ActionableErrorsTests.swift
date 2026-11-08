@@ -183,7 +183,7 @@ extension IntegrationTests.HostStorage {
     }
 }
 
-// MG-05 in ADR-0104: two macOS clones run; the third's start is refused at once, an agent's waits, and it runs once a
+// ADR-0104: two macOS clones run; the third's start is refused at once, an agent's waits, and it runs once a
 // guest's own shutdown stops one whose window stays and whose worker lets go of its machine. OSMATES_MACOS_QUEUE_MACHINE
 // names a stopped macOS machine to clone.
 extension IntegrationTests {

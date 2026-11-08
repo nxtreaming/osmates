@@ -21,7 +21,6 @@ struct AgentsRemoteScreenshots {
         for (state, apps, canRegister) in [
             ("installed", AgentAppsFixtures.installed, true), ("not-installed", AgentAppsFixtures.notInstalled, true),
             ("unknown", AgentAppsFixtures.unknown, true), ("disk-image", AgentAppsFixtures.installed, false),
-            // New in UI-17 part 13: Xcode's two files, one connected.
             ("mixed-files", AgentAppsFixtures.mixed, true),
         ] {
             let fixture = try await AgentAppsFixtures(apps: apps, canRegister: canRegister)
@@ -65,7 +64,7 @@ struct AgentsRemoteScreenshots {
             await fixture.settings.reload()
             try await shootPane(fixture.pane(), "settings-remote", state)
         }
-        // New in UI-17 part 13: osmatesd didn't answer, above what the pane last knew.
+        // osmatesd didn't answer, above what the pane last knew.
         let failed = try await RemoteFixtures()
         await failed.service.failing(.remoteUnavailable("osmatesd didn’t answer"))
         await failed.settings.reload()
@@ -117,7 +116,6 @@ struct AgentsRemoteScreenshots {
 
     @Test func connectToMacSheet() async throws {
         let fixture = try await RemoteFixtures()
-        // New in UI-17 part 13: before any Mac announced itself.
         try await shootSheet(
             fixture.connectSheet(announcing: []), "connect-to-mac-sheet", "looking",
             ideal: ConnectToMacSheet.idealWidth, smallest: ConnectToMacSheet.minimumWidth)
@@ -200,8 +198,7 @@ struct AgentsRemoteScreenshots {
     }
 }
 
-// The apps `osmates mcp install` knows, as a Mac with some of them shows them. None is the owner's: the home is
-// /Users/alex.
+// Synthetic app installations keep personal paths out of screenshots.
 @MainActor
 struct AgentAppsFixtures {
     static let home = "/Users/alex"

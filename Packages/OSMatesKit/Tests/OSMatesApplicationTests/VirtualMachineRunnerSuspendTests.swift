@@ -708,7 +708,7 @@ import Testing
         #expect(await runner.stopEndsWorker)
     }
 
-    // The quit's question words each refusal; part 3's words stay the log's and `vm suspend`'s.
+    // The quit dialog formats each refusal separately from the log and `vm suspend`.
     @Test func refusalsAreTyped() async throws {
         let full = PauseReason.volumeFull(path: "/Volumes/Full/disk.img")
         #expect(

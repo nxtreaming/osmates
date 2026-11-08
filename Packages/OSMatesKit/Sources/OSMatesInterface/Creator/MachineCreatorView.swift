@@ -2,7 +2,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The sheet's buttons sit at the bottom as in Xcode's new-project sheet; the content scrolls (ADR-0047, probe P5).
+// The sheet's buttons sit at the bottom as in Xcode's new-project sheet; the content scrolls (ADR-0047).
 public struct MachineCreatorView: View {
     @Bindable var creator: MachineCreatorModel
     let host: CreatorHost

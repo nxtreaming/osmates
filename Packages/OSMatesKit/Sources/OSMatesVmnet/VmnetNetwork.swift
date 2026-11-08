@@ -4,8 +4,8 @@ import XPC
 import vmnet
 
 // A vmnet logical network, made through `VmnetCalls`. The owning process creates it from a `NetworkSpec`; other
-// processes rebuild it from the owner's serialisation, but the network ends when its owner releases it or exits (spike
-// S3). Requires the `com.apple.security.virtualization` entitlement.
+// processes rebuild it from that process's serialisation. The network ends when that process releases it or exits
+// (ADR-0008). Requires the `com.apple.security.virtualization` entitlement.
 public final class VmnetNetwork: @unchecked Sendable {
     // Sendable because a vmnet network object is immutable after creation. This class only reads it
     // (subnet, serialisation) and releases it exactly once, on `releaseQueue`.
@@ -26,7 +26,7 @@ public final class VmnetNetwork: @unchecked Sendable {
                 vmnet_network_configuration_set_external_interface(configuration, externalInterface))
         }
         // vmnet takes a subnet by the Mac's address on it, as it reports one it chose; by the network's address no
-        // interface starts (probe NW-02 P1, roadmap FX-129).
+        // interface starts (ADR-0148).
         if let subnet = spec.subnet {
             var address = in_addr(subnet.hostAddress)
             var mask = in_addr(subnet.mask)
@@ -84,7 +84,7 @@ public final class VmnetNetwork: @unchecked Sendable {
         return Self.subnet(reported: UInt32(bigEndian: address.s_addr), mask: UInt32(bigEndian: mask.s_addr))
     }
 
-    // vmnet reports a subnet by the Mac's address on it, as 192.168.64.1 (probe NW-02 P1, roadmap FX-129).
+    // vmnet reports a subnet by the Mac's address on it, as 192.168.64.1 (ADR-0148).
     static func subnet(reported address: UInt32, mask: UInt32) -> IPv4Subnet {
         IPv4Subnet(address: IPv4Address(address & mask), prefixLength: mask.nonzeroBitCount)
     }
@@ -102,7 +102,7 @@ public final class VmnetNetwork: @unchecked Sendable {
 
     // The Mac's addresses on the network: the subnet's host address, and an IPv6 one of the prefix on the interface
     // that holds it. The interface's link address is not read: macOS gives a process that is not Apple's
-    // 02:00:00:00:00:00 for every bridge (probe P1 (a)).
+    // 02:00:00:00:00:00 for every bridge.
     public func hostAddresses(in interfaces: [HostInterfaceRange]) -> (ipv4: IPv4Address, ipv6: IPv6Address?) {
         let ipv4 = subnet.hostAddress
         guard let prefix = ipv6Prefix,

@@ -139,7 +139,7 @@ final class SnapshotBrowserUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { SnapshotsUITestSupport.quickLookCopies.isEmpty })
     }
 
-    // The menu acts on the row it was opened on, not the selection (probe P6).
+    // The menu acts on the row it was opened on, not the selection.
     @MainActor
     func testTheContextMenuActsOnTheClickedRow() throws {
         let (_, table) = try snapshotsView()

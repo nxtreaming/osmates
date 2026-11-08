@@ -46,7 +46,7 @@ final class AgentPermissionsUITests: UITestCase {
         return row
     }
 
-    // Choose Program… is cut (A8): the runner is an agent OSMates saw, which the Agent pop-up lists.
+    // The Agent pop-up lists known agents, so the runner must already have contacted OSMates.
     @MainActor
     func testAllowsAheadEditsAndRevokes() throws {
         let name = try machine()
@@ -62,7 +62,7 @@ final class AgentPermissionsUITests: UITestCase {
         UITestSupport.choose(containing: name, in: sheet.popUpButtons["grant.target"])
         sheet.checkBoxes["scope.observe"].click()
         try UITestSupport.audit(app)
-        // Return never grants (probe P5).
+        // Return must not grant access by accident.
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(sheet.exists)
         XCTAssertTrue(try UITestSupport.runnerGrants(on: name).isEmpty)
@@ -179,7 +179,7 @@ final class AgentPermissionsUITests: UITestCase {
         XCTAssertTrue(rows(name).firstMatch.exists, "the chosen machine's row stays")
     }
 
-    // The Access Limit the command line set shows read only in the inspector and on the agent's rows (A9).
+    // The Access Limit the command line set shows read only in the inspector and on the agent's rows.
     @MainActor
     func testTheInspectorShowsTheAccessLimit() throws {
         let name = try machine()

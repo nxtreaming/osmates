@@ -108,7 +108,7 @@ public final class WelcomeModel {
 
     public var createsByDefault: Bool { library.isEmpty }
 
-    // A problem, or a registration the person undid; the first run registers by itself (design 2.5).
+    // A problem, or a registration the person undid; the first run registers by itself.
     public var showsService: Bool {
         registration.problem != nil || (!registration.isEnabled && !registration.isRegistering)
     }

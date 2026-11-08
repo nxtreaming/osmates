@@ -15,7 +15,7 @@ public enum ClipboardSharing: String, Codable, Hashable, Sendable, CaseIterable 
         system == .windows ? .both : .off
     }
 
-    // Only a Windows guest has the agent's side of it, until LX-04 and MG-03.
+    // Only a Windows guest supports the agent's side of clipboard sharing.
     public func validate(for system: GuestOperatingSystem?) throws {
         guard self == .off || system == .windows else { throw ClipboardError.notOnThisGuest(system) }
     }

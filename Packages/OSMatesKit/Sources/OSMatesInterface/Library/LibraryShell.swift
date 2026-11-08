@@ -126,7 +126,7 @@ public struct LibraryShell<Destination: View, UpdatePending: View, ServiceAction
         }
     }
 
-    // The destinations that have an inspector, which ⌃⌘I and the toolbar's button show and hide (probe P2).
+    // The destinations that have an inspector, which ⌃⌘I and the toolbar's button show and hide.
     private var hasInspector: Bool {
         switch detail {
         case .machine(_, .overview), .destination(.permissions), .destination(.activity): true
@@ -176,7 +176,7 @@ private struct LibraryToolbarActions: ToolbarContent {
         }
     }
 
-    // What stays out of the overflow when the toolbar is narrow (probe P2).
+    // What stays out of the overflow when the toolbar is narrow.
     private static func keeps(_ action: MachineAction) -> Bool {
         switch action {
         case .start, .resume, .shutDown, .forceStop, .takeControl, .resumeAgent: true

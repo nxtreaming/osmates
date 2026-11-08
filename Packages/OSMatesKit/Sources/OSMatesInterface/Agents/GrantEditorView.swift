@@ -3,7 +3,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // Allow an Agent…, Edit… and a machine's Settings share it. No button takes Return, so Return never grants; Escape
-// cancels. A failure stays in the sheet (ADR-0107 point 4, ADR-0155 point 11, probe P5).
+// cancels. A failure stays in the sheet (ADR-0107 point 4, ADR-0155 point 11).
 public struct GrantEditorView: View {
     public static let idealSize = CGSize(width: 520, height: 620)
     public static let minimumSize = CGSize(width: 460, height: 420)

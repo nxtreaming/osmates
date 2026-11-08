@@ -4,7 +4,7 @@ import OSMatesTesting
 import XCTest
 
 // Help > Collect Diagnostics… and `osmates diagnostics` make the same archive (ADR-0100 points 1 and 14); the sheet
-// chooses, collects and says what it saved in one form (design 4.17). In Debug builds both read their report folders
+// chooses, collects and says what it saved in one form. In Debug builds both read their report folders
 // from OSMATES_TEST_DIAGNOSTIC_REPORTS, here the anonymized reports of macOS 27.0.1, the panic of 2026-10-26 among
 // them.
 final class DiagnosticsUITests: UITestCase {

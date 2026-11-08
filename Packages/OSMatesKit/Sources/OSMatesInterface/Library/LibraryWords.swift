@@ -68,7 +68,7 @@ public enum LibraryWords {
         return ([status(of: entry)] + overlays).joined(separator: ", ")
     }
 
-    // The words a search matches, as the row and its detail show them (design 3.1, A-D07).
+    // The words a search matches, as the row and its detail show them.
     public static var rowWords: LibraryModel.RowWords {
         LibraryModel.RowWords(status: { status(of: $0) }, system: { system($0) })
     }
@@ -82,7 +82,7 @@ public enum LibraryWords {
         }
     }
 
-    // The Permissions row's badge as VoiceOver reads it: the badge alone reads only the number (probe P2).
+    // The Permissions row's badge as VoiceOver reads it: the badge alone reads only the number.
     public static func waiting(_ count: Int) -> String {
         String(localized: "\(count) waiting", bundle: .module, comment: "Questions of agents that wait for an answer")
     }

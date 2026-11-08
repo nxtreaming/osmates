@@ -396,7 +396,7 @@ import Testing
     }
 
     // Each side is bounded before their product, which a guest's 32-bit sizes would overflow; a restore keeps the same
-    // bounds (SF-10).
+    // bounds.
     @Test func refusesAResourceTooLargeToHold() {
         start()
         #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 0xFFFF_FFFF, 0xFFFF_FFFF))) == 0x1205)
@@ -437,7 +437,7 @@ import Testing
         #expect(try pixel(30, 40) == [0x80, 0x80, 0x80], "resource 0 hides it")
     }
 
-    // A flush and a cursor move each wake the window's view, which draws nothing otherwise (FX-07).
+    // A flush and a cursor move each wake the window's view, which draws nothing otherwise.
     @Test func tellsOfEachFlushAndCursorMove() {
         start()
         #expect(type(of: send(Self.header(0x0101) + Self.words(1, 2, 64, 48))) == 0x1100)

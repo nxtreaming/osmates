@@ -2,7 +2,6 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The fields the machine's window shares, with this sheet's buttons as toolbar placements (probe P1).
 struct TakeSnapshotSheet: View {
     let model: SnapshotsModel
     @Environment(\.dismiss) private var dismiss

@@ -50,7 +50,7 @@ extension IntegrationEnvironment {
         }
         if !stalls.isEmpty {
             print(
-                "FX-21: before \(step.name) writes took \(stalls) ms with no step running; "
+                "Disk writes: before \(step.name) writes took \(stalls) ms with no step running; "
                     + "it waited \(ContinuousClock.now - started) for 30 s with none of \(quiet) ms.")
         }
     }

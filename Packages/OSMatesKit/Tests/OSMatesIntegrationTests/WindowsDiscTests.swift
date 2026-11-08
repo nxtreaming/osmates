@@ -57,7 +57,7 @@ extension IntegrationTests.Windows {
         #expect(try environment.events(of: name, after: beforeEject).contains { $0.contains("the guest ejected") })
 
         // (4) A disc Windows locks: Explorer's Eject leaves it in, and Windows answers no eject request, so the eject
-        // exits 75 naming the forced command, and --force takes it, recorded as forced (probe W1); unlocked, a plain
+        // exits 75 naming the forced command, and --force takes it, recorded as forced; unlocked, a plain
         // eject at once.
         try disc("insert", name, first.path)
         #expect(try await environment.eventually(timeout: .seconds(10)) { try drive().label == "OSMDISC1" })

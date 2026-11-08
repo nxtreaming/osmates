@@ -23,7 +23,7 @@ public struct MenuBarHandlers {
 
 // The menu bar extra's menu: the questions and the update first, the machines that run, each a submenu of its status
 // lines and its actions from the engine, the library's machines to start, and Show Library (ADR-0111, ADR-0155).
-// Identifiers name a machine by its ID, which a rename keeps (B-D28).
+// Identifiers name a machine by its ID, which a rename keeps.
 public struct MenuBarMenu: View {
     private let content: MenuBarContent
     private let update: UpdateModel

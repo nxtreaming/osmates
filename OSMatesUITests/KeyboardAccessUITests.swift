@@ -6,11 +6,10 @@ import OSMatesPresentation
 import OSMatesTesting
 import XCTest
 
-// Each main flow of design 2.5 by the keyboard alone: Tab and Shift-Tab, the arrows, Space, Return, Escape, the menu
-// shortcuts of design 7.3, the menu bar through ⌃F2 for a command with none and the toolbar through ⌃F5. Tab reaches
+// Each main flow by the keyboard alone: Tab and Shift-Tab, the arrows, Space, Return, Escape, the menu
+// shortcuts, the menu bar through ⌃F2 for a command with none and the toolbar through ⌃F5. Tab reaches
 // every control with Keyboard navigation on, which only the person can turn on; each walk asserts the focus reaches the
-// controls its flow needs, read through the Accessibility API. Full Keyboard Access itself and VoiceOver are the
-// owner's walk (TRAIN).
+// controls its flow needs, read through the Accessibility API. Full Keyboard Access and VoiceOver need manual checks.
 final class KeyboardAccessUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []

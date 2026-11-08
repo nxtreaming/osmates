@@ -41,7 +41,7 @@ extension IntegrationTests {
             var memory: UInt64
         }
 
-        // WG-03: a program the agent names fails before anyone is signed in at the screen.
+        // A program the agent names fails before anyone is signed in at the screen.
         func expectsNotSignedIn(_ name: String, in environment: IntegrationEnvironment) {
             let failure = environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"])
             #expect(failure?.contains("Nobody is signed in") == true, "\(failure ?? "it ran")")
@@ -54,13 +54,12 @@ extension IntegrationTests {
             try environment.detach(name, argv, options: options)
         }
 
-        // FX-18: a program with unsaved work, whose window cancels its own closing.
+        // A program with unsaved work, whose window cancels its own closing.
         static let refusesToClose = """
             Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; \
             $f.Text = 'FX-18'; $f.Add_FormClosing({ $_.Cancel = $true }); [System.Windows.Forms.Application]::Run($f)
             """
 
-        // FX-18: what Windows logs about its power.
         enum PowerLog {
             // Kernel-Power 41: a start after a stop that was not a shutdown.
             static let crashes = """
@@ -90,7 +89,7 @@ extension IntegrationTests {
             try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", script)
         }
 
-        // FX-18: once the power plan has turned the display off, a minute after the last input, `vm stop` has the
+        // Once the power plan has turned the display off, a minute after the last input, `vm stop` has the
         // agent shut Windows down, without a press of the power button, which would only turn the display on.
         func stopsWithTheDisplayOff(_ run: WindowsRun, at screen: String) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
@@ -160,7 +159,7 @@ extension IntegrationTests {
                 .contains(image.lowercased())
         }
 
-        // WG-03: a desktop program runs as the user at the screen, with their profile, groups, folder and PATH; the
+        // A desktop program runs as the user at the screen, with their profile, groups, folder and PATH; the
         // same program without desktop runs as LocalSystem. `user` names who is expected, and needs desktop.
         func checksTheDesktop(_ name: String, in environment: IntegrationEnvironment) throws {
             let desktopUser = try environment.guestOutput(name, options: ["--desktop"], "whoami.exe")
@@ -192,7 +191,7 @@ extension IntegrationTests {
             #expect(needsDesktop?.contains("desktop") == true, "\(needsDesktop ?? "it ran")")
         }
 
-        // WG-03: the machine type picks which code of a multi-architecture program runs. An Arm64X image is Arm64 by
+        // The machine type picks which code of a multi-architecture program runs. An Arm64X image is Arm64 by
         // default and Arm64EC under x64; an x64 image is x64; an image without the asked code fails with 216,
         // ERROR_EXE_MACHINE_TYPE_MISMATCH.
         func checksTheArchitecture(_ name: String, in environment: IntegrationEnvironment) throws {
@@ -219,7 +218,7 @@ extension IntegrationTests {
             }
         }
 
-        // WG-03: a signal, a timeout and job cancel end the whole job in the user's session from session 0; what a
+        // A signal, a timeout and job cancel end the whole job in the user's session from session 0; what a
         // launcher starts goes with it, and a packaged app the system starts for it does not; starts do not inherit
         // each other's pipes; an elevation-manifest program fails with 740 and raises consent through cmd.
         func checksTheLifetime(_ name: String, in environment: IntegrationEnvironment) async throws {
@@ -312,7 +311,7 @@ extension IntegrationTests {
                 }, "the elevated program outlived the job that asked for it")
         }
 
-        // WG-03, ADR-0041: a throwaway clone boots to its login screen and is signed in with the password it kept. The
+        // ADR-0041: a throwaway clone boots to its login screen and is signed in with the password it kept. The
         // run stops the clone, which is deleted once its worker stops (ADR-0033).
         func checksADesktopRun(_ name: String, in environment: IntegrationEnvironment) async throws {
             let user = try environment.run(environment.cli, "run", name, "--desktop", "--", "whoami.exe")
@@ -323,7 +322,7 @@ extension IntegrationTests {
                 }, "the throwaway clone was not deleted")
         }
 
-        // FX-19: keeps the disk busy while the host clones or deletes files that share the machine's blocks. FX-21: logs
+        // Keep writes active while the host clones or deletes shared disk blocks. Record
         // the longest write of each second, timed on the guest's own counter, to writes.txt, with the counter at its
         // end in seconds.
         static let diskLoad = """
@@ -474,11 +473,11 @@ extension IntegrationTests {
                 application: try snapshot?.application ?? #require(Int(lines[3]), "\(lines)"), isBoot: snapshot != nil)
         }
 
-        // FX-19: after a clone, a snapshot or a clone's deletion, which can hold the running machine's disk on the
+        // After a clone, a snapshot or a clone's deletion, which can hold the running machine's disk on the
         // host for tens of seconds, the machine answers within a minute, the load goes on, it started no more, and its
         // logs have no storage or NTFS event but the resets', no service that ended and no failed page-in (ADR-0052).
         // Other warnings and errors pass: Windows on the engine logs TPM 15, TPM-WMI and DCOM 10016 ones anyway.
-        // FX-21: without resets, when the disk should never have stalled (ADR-0053).
+        // Without resets, when the disk should never have stalled (ADR-0053).
         func checksTheSource(
             _ name: String, since mark: SourceMark, loaded: Bool, after trigger: String, allowsResets: Bool = true,
             in environment: IntegrationEnvironment
@@ -520,7 +519,7 @@ extension IntegrationTests {
                     }
                 case ("System", "microsoft-windows-kernel-power", 41):
                     if !mark.isBoot { failures.append(line) }
-                // Windows reports older dumps again too (spike S10); without a new boot it is not this one.
+                // Windows can report older crash dumps again; without a new boot, they are not from this boot.
                 case ("System", "microsoft-windows-wer-systemerrorreporting", 1001):
                     if mark.isBoot { failures.append(line) }
                 // STATUS_IN_PAGE_ERROR: a process could not page its code in.
@@ -541,7 +540,7 @@ extension IntegrationTests {
             print("The source after \(trigger): \(allowed.isEmpty ? "no resets" : "\(allowed)").")
         }
 
-        // WG-03: a locked screen does not stop a desktop program, a disconnected session is not signed in, and signing
+        // A locked screen does not stop a desktop program, a disconnected session is not signed in, and signing
         // out ends the session's programs. A window opened while the screen is locked is on the user's desktop once it
         // is unlocked, behind the window that was active before the lock (ADR-0041).
         func checksLockAndSignOut(_ name: String, in environment: IntegrationEnvironment) async throws {
@@ -551,7 +550,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(30)) {
                     try environment.run(environment.cli, "vm", "info", name).contains("screen is locked")
                 }, "the screen did not lock")
-            // WG-08: the agent answers for the lock before it asks the session helper (ADR-0058), and the failure's
+            // The agent answers for the lock before it asks the session helper (ADR-0058), and the failure's
             // line signs in at the lock screen (ADR-0104).
             let elements = environment.failure(["vm", "elements", name])
             let locked = [
@@ -596,7 +595,7 @@ extension IntegrationTests {
                 "the screen did not return after signing in: \((try? environment.screenText(of: name)) ?? "")")
         }
 
-        // WE-05, ADR-0042: NetKVM, which the answer file put in the driver store, is attestation-signed and loads, as
+        // ADR-0042: NetKVM, which the answer file put in the driver store, is attestation-signed and loads, as
         // viogpudo does; it drives the virtio-net device with the spec's MAC address; and the guest downloads from a
         // server in the test process at 3 Gbit/s or more, in frames that Windows' segment coalescing takes whole.
         // What it downloads and uploads arrives unchanged.
@@ -666,7 +665,7 @@ extension IntegrationTests {
             print("Windows uploaded at \((Int(sent) ?? 0) * 8 / 1_000_000) Mbit/s.")
         }
 
-        // DV-06, ADR-0056: without OpenSSH Server, or with it stopped, `osmates ssh` gives Microsoft's commands, which
+        // ADR-0056: without OpenSSH Server, or with it stopped, `osmates ssh` gives Microsoft's commands, which
         // end by letting the firewall rule cover OSMates' network. After them the machine's key opens the
         // administrator's account, in a file only Administrators and SYSTEM may access, once however often ssh
         // connects. On a public network, the rule narrowed back to private ones times out with the line that widens it.
@@ -725,7 +724,7 @@ extension IntegrationTests {
             _ = try environment.guestOutput(
                 name, "powershell.exe", "-NoProfile", "-Command",
                 "Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -Profile Private")
-            // DV-01: the firewall drops the direct path, and ssh goes through the guest agent within the dial's budget
+            // The firewall drops the direct path, and ssh goes through the guest agent within the dial's budget
             // and 10 s more, naming the path and the rule (ADR-0084).
             let started = ContinuousClock.now
             let through = try IntegrationEnvironment.finished(
@@ -742,7 +741,7 @@ extension IntegrationTests {
                 try environment.osmatesSSHDirectly(name, "whoami").lowercased().hasSuffix(account), "the direct path")
         }
 
-        // A just-installed Windows is busy for a while, so the best of three fio runs counts (WE-04, ADR-0046). One
+        // A just-installed Windows is busy for a while, so the best of three fio runs counts (ADR-0046). One
         // more random run with every processor of the Mac busy at the default QoS keeps most of that: the engine's
         // vCPU and disk threads run at user-initiated (ADR-0070).
         func measuresTheDisk(_ name: String, in environment: IntegrationEnvironment) throws {
@@ -788,7 +787,7 @@ extension IntegrationTests {
             ]
             let random = try runs(randomJob) { $0.iops }
             print("fio read 4 KiB at random at \(random.map { Int($0) }) IOPS.")
-            // WE-04's criterion, what the platform reaches: Debug builds get 67,000 to 86,000 on the development
+            // The platform baseline: Debug builds get 67,000 to 86,000 on the development
             // machine while the host is quiet (ADR-0046).
             #expect((random.max() ?? 0) >= 60_000, "\(random)")
             let loaded = try HostLoad.during { try runs(randomJob, times: 1) { $0.iops } }.first ?? 0
@@ -828,9 +827,9 @@ extension IntegrationTests {
             ).trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
-        // WE-02, ADR-0044: the first logon gave the account 200%; the virtio GPU takes new sizes over MSI-X and Windows
+        // ADR-0044: the first logon gave the account 200%; the virtio GPU takes new sizes over MSI-X and Windows
         // shows them within a second, past the 16 MiB viogpudo starts with; the pointer stays where it is reported; a
-        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in. AG-21: a pointer
+        // size waits for the user's desktop at the login screen; a scale applies at the next sign-in. A pointer
         // action from a screenshot before a resize is refused and leaves Windows' pointer where it was; one from a
         // screenshot after it lands (ADR-0108).
         func checksTheDisplay(_ name: String, in environment: IntegrationEnvironment) async throws {
@@ -997,7 +996,7 @@ extension IntegrationTests {
             return try JSONDecoder().decode(Trust.self, from: Data(output.utf8))
         }
 
-        // WE-11, WE-12: tpm.sys logs event 15 at every boot when the TPM has no physical presence interface (ADR-0051).
+        // tpm.sys logs event 15 at every boot when the TPM has no physical presence interface (ADR-0051).
         func checksSecureBootAndTheTPM(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             var trust = try trust(of: name, in: environment)
@@ -1037,7 +1036,7 @@ extension IntegrationTests {
             #expect(trust.capable == 2 && trust.updated > 0, "\(trust)")
             #expect(trust.tpmReady && trust.tpmErrors == 0, "\(trust)")
 
-            // WE-11: only the screenshot shows whether Windows Security marks Secure Boot green.
+            // Only the screenshot shows whether Windows Security marks Secure Boot green.
             try environment.run(
                 environment.cli, "vm", "exec", name, "--desktop", "--", "cmd.exe", "/c", "start",
                 "windowsdefender://devicesecurity")
@@ -1113,7 +1112,7 @@ extension IntegrationTests {
             return encryption
         }
 
-        // WE-12: BitLocker binds PCR 7 and 11 to Secure Boot when it can (ADR-0051).
+        // BitLocker binds PCR 7 and 11 to Secure Boot when it can (ADR-0051).
         func checksBitLocker(_ name: String, in environment: IntegrationEnvironment) async throws {
             let encryption = try await turnsBitLockerOn(name, in: environment)
             #expect(encryption?.protectors.contains("Tpm") == true, "\(String(describing: encryption))")
@@ -1165,7 +1164,7 @@ extension IntegrationTests {
             var criticalAction: Int?
         }
 
-        // WE-10: Windows binds the battery and the AC adapter with its inbox cmbatt and shows the Mac's charge and power,
+        // Windows binds the battery and the AC adapter with its inbox cmbatt and shows the Mac's charge and power,
         // or sees neither on a Mac without a battery; on battery it does nothing at the critical level.
         func checksThePowerSupply(_ name: String, id: VirtualMachineID, in environment: IntegrationEnvironment) throws {
             let script = """
@@ -1207,7 +1206,7 @@ extension IntegrationTests {
             #expect(listed == "1 10000 \(id.deviceSerial(of: "battery/0"))", "\(listed)")
         }
 
-        // WE-10: WMI follows the adapter being pulled and put back within 5 seconds, on the Mac's clock.
+        // WMI follows the adapter being pulled and put back within 5 seconds, on the Mac's clock.
         func followsTheAdapter(_ name: String, in environment: IntegrationEnvironment) async throws {
             try #require(HostPowerSource().battery()?.isOnExternalPower == true, "The adapter is to be in first.")
             let milliseconds = "[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()"
@@ -1355,7 +1354,7 @@ extension IntegrationTests {
         // servicing-stop stages an update on the machine and then on a clone, and starts both again (ADR-0060).
         // `typing` types 1000 characters eight times, about 5 minutes (ADR-0066). `restarts`, from the ISO, restarts
         // Windows 20 times, about 7 minutes (ADR-0018). One guest at a time: desktop-run, restart-loop, clone and
-        // servicing-stop stop the machine before another starts (FX-40). ISO runs of every step took up to 186
+        // servicing-stop stop the machine before another starts. ISO runs of every step took up to 186
         // minutes, and `memory-snapshot-loop`, which only a run that names it takes, 35 to 50 more on a calm host and
         // longer under load (ADR-0064).
         @Test(
@@ -1510,7 +1509,7 @@ extension IntegrationTests {
             for file in [bundle.installationMedia, bundle.answerFile] {
                 #expect(!FileManager.default.fileExists(atPath: file.path), "left \(file.lastPathComponent)")
             }
-            // WE-13: the firmware's first boot was Setup's, from the answer disc, and the ISO is as it was (ADR-0051).
+            // The firmware's first boot was Setup's, from the answer disc, and the ISO is as it was (ADR-0051).
             let installation = environment.console(of: try run.spec).split(whereSeparator: \.isNewline).filter {
                 $0.contains("BdsDxe: starting")
             }
@@ -1519,13 +1518,13 @@ extension IntegrationTests {
                 "\(installation)")
             #expect(try WindowsLibrary.sha256(of: iso) == media)
 
-            // WG-01: a Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
+            // A Windows machine the CLI makes shares both ways. Off for the run, so a click on its window
             // cannot put the guest's clipboard on the Mac's pasteboard.
             #expect(machine.clipboard == .both)
             try environment.run(environment.cli, "vm", "set", run.name, "--clipboard", "off")
         }
 
-        // WE-11: Setup's servicing may have added to db and dbx already (ADR-0051).
+        // Setup's servicing may have added to db and dbx already (ADR-0051).
         func checksTheSecureBootStore(_ run: WindowsRun) throws {
             let variables = try FirmwareVariableStore(image: Data(contentsOf: try run.bundle.variableStore))
             let (global, images) = (SecureBoot.globalVariable, SecureBoot.imageSecurityDatabase)
@@ -1602,7 +1601,7 @@ extension IntegrationTests {
             }
         }
 
-        // RL-08: what Windows, Defender and Code Integrity make of the installed agent (ADR-0089).
+        // What Windows, Defender and Code Integrity make of the installed agent (ADR-0089).
         static let agentFile = """
             $file = 'C:\\Program Files\\OSMates\\osmates-agent.exe'
             $v = (Get-Item -LiteralPath $file).VersionInfo
@@ -1626,7 +1625,7 @@ extension IntegrationTests {
               -ErrorAction SilentlyContinue | ? { $_.Message -match 'osmates-agent' }).Count
             """
 
-        // RL-08: the app's agent, named for the release, unsigned unless OSMATES_WINDOWS_AGENT_PUBLISHER says (ADR-0089).
+        // The app's agent, named for the release, unsigned unless OSMATES_WINDOWS_AGENT_PUBLISHER says (ADR-0089).
         func checksTheAgentFile(_ run: WindowsRun) throws {
             let (environment, name) = (run.environment, run.name)
             let agent = try environment.guestAgent(for: .windows)
@@ -1659,8 +1658,8 @@ extension IntegrationTests {
             run.note("Smart App Control \(mode) (\(defender))")
         }
 
-        // WE-01: Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
-        // the firmware the machine was installed with. WE-21: the processor is the one config.json names, its ID the
+        // Windows sees the machine's identifier as its UUID, and the serial number made from it; the BIOS is
+        // the firmware the machine was installed with. The processor is the one config.json names, its ID the
         // MIDR_EL1 and then zero, every CPU's `CP 4000` that MIDR_EL1, and its speed known (ADR-0096).
         func checksTheSMBIOS(_ run: WindowsRun) throws {
             let machine = try run.configuration()
@@ -1769,7 +1768,7 @@ extension IntegrationTests {
             try environment.run(
                 environment.cli, "vm", "copy", "\(name):C:\\Users\\Public\\\(name).bin", returned.path)
             #expect(try Data(contentsOf: returned) == contents)
-            // SF-13: what comes from the guest is quarantined, as a download is.
+            // What comes from the guest is quarantined, as a download is.
             #expect(QuarantineReading.isFromAGuest(returned))
             Quarantine.expectNone(file)
         }
@@ -1813,7 +1812,7 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(name, "cmd.exe", "/c", "ver").contains("Microsoft Windows"))
         }
 
-        // FX-36: a debugger holds the agent's service for 45 s, or each of its threads where Windows refuses that.
+        // A debugger holds the agent's service for 45 s, or each of its threads where Windows refuses that.
         static let holdsTheAgent = """
             Add-Type -Namespace OSMates -Name Hold -MemberDefinition @'
             [DllImport("kernel32.dll", SetLastError = true)] public static extern bool DebugActiveProcess(uint pid);
@@ -1850,7 +1849,7 @@ extension IntegrationTests {
         static let agentProcess =
             "(Get-Process osmates-agent | Where-Object SessionId -eq 0 | Select-Object -First 1).Id"
 
-        // FX-36: a minute of ping outlives 45 s of a held agent, which never restarts; the job ends with ping's own
+        // A minute of ping outlives 45 s of a held agent, which never restarts; the job ends with ping's own
         // status and every reply (ADR-0071).
         func outlivesAHeldAgent(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
@@ -1869,7 +1868,7 @@ extension IntegrationTests {
             let replies = try environment.run(environment.cli, "job", "output", ping)
                 .split(whereSeparator: \.isNewline).filter { $0.hasPrefix("Reply from 127.0.0.1") }
             #expect(replies.count == 61, "\(replies.count) replies")
-            print("FX-36: the agent was held by \(try environment.run(environment.cli, "job", "output", hold))")
+            print("Agent silence: the agent was held by \(try environment.run(environment.cli, "job", "output", hold))")
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Self.agentProcess)
                     == before, "the agent restarted")
@@ -1877,7 +1876,7 @@ extension IntegrationTests {
             #expect(try environment.event("connected", of: name, after: lost) != nil)
         }
 
-        // FX-36: with the agent's service stopped for two minutes, `vm exec` says so with exit 125 within 75 s, and
+        // With the agent's service stopped for two minutes, `vm exec` says so with exit 125 within 75 s, and
         // works once the service is back (ADR-0071).
         func answersWhileTheAgentIsStopped(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
@@ -1905,7 +1904,7 @@ extension IntegrationTests {
                 })
         }
 
-        // FX-18: Windows shuts down through its agent, before the worker would stop the machine, also with its
+        // Windows shuts down through its agent, before the worker would stop the machine, also with its
         // display turned off and programs that refuse to close in the user's session and in session 0, and the next
         // start boots it again rather than resuming it: the first logon turned Fast Startup off (ADR-0043). From the
         // second start on, it asks for the password.
@@ -1930,7 +1929,7 @@ extension IntegrationTests {
             let crashes = try powerLog(PowerLog.crashes, of: name, in: environment)
             try await stopsWithTheDisplayOff(run, at: "at the desktop")
             try await run.startsAlone(name)
-            // AG-15, AG-17: the agent sees the login screen, and signing in types the password from the Keychain.
+            // The agent sees the login screen, and signing in types the password from the Keychain.
             // The first boot's events have shown it already, so it is the screen now that tells.
             #expect(
                 try await environment.eventually(timeout: .seconds(300)) {
@@ -1939,7 +1938,7 @@ extension IntegrationTests {
             #expect(
                 try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", lastBoot) != booted,
                 "resumed from a hibernation")
-            // FX-18: and at the login screen, nobody signed in, once the display has turned off there too.
+            // Also check shutdown with no signed-in user and the display off.
             try await stopsWithTheDisplayOff(run, at: "at the login screen")
             try await run.startsAlone(name)
             #expect(
@@ -1954,7 +1953,7 @@ extension IntegrationTests {
             #expect(
                 initiators.count == 2 && initiators.allSatisfy { $0.lowercased().contains("osmates-agent.exe") },
                 "\(initiators)")
-            // WG-03: a desktop program is refused while nobody is signed in.
+            // A desktop program is refused while nobody is signed in.
             expectsNotSignedIn(name, in: environment)
             try refusedPasswordKeepsTheKeyboard(run)
             try await run.showsTheDesktop()
@@ -1982,7 +1981,7 @@ extension IntegrationTests {
             try IntegrationEnvironment.run(environment.cli, ["vm", "password", name], input: Self.password + "\n")
         }
 
-        // UI-10: a clean stop through the agent, then `osmates diagnostics`: the guest part has that stop's 1074 and the
+        // A clean stop through the agent, then `osmates diagnostics`: the guest part has that stop's 1074 and the
         // storage and service queries' headers, and no name of the clone, its computer or the person (ADR-0100 point 7).
         func collectsDiagnostics(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
@@ -2033,7 +2032,7 @@ extension IntegrationTests {
 
         static let restarts = 20
 
-        // FX-10: Windows' restarts leave no active priority, so this checks the reset path, not the GIC's restore.
+        // Windows' restarts leave no active priority, so this checks the reset path, not the GIC's restore.
         func restartsRepeatedly(_ run: WindowsRun) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
             func starts() -> Int {
@@ -2089,7 +2088,7 @@ extension IntegrationTests {
             }
         }
 
-        // WG-03: programs on the user's desktop, the architecture choice, and the job's lifetime, whose elevation part
+        // Programs on the user's desktop, the architecture choice, and the job's lifetime, whose elevation part
         // runs the probe the architecture part copies.
         func runsDesktopPrograms(_ run: WindowsRun) async throws {
             try checksTheDesktop(run.name, in: run.environment)
@@ -2100,14 +2099,14 @@ extension IntegrationTests {
             try await checksTheLifetime(run.name, in: run.environment)
         }
 
-        // disk-desktop-run runs `osmates run` while the machine writes (FX-19, FX-21, FX-40).
+        // disk-desktop-run runs `osmates run` while the machine writes.
         func runsInAClone(_ run: WindowsRun) async throws {
             try await run.stops()
             try await run.keepsOneGuest(starting: nil)
             try await checksADesktopRun(run.name, in: run.environment)
         }
 
-        // AG-06: text in any layout arrives through the signed-in user's clipboard. The number is this paste's, since
+        // Text in any layout arrives through the signed-in user's clipboard. The number is this paste's, since
         // Notepad restores an earlier one's text.
         func pastes(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
@@ -2180,7 +2179,7 @@ extension IntegrationTests {
             [System.Windows.Forms.Application]::Run($f)
             """
 
-        // AG-07: a click shows in a new frame within 200 ms.
+        // A click shows in a new frame within 200 ms.
         func showsAClick(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let target = try detach(
@@ -2206,7 +2205,7 @@ extension IntegrationTests {
             #expect(latency < .milliseconds(200), "a new frame after \(latency)")
         }
 
-        // AG-03, AG-13: a program streams 1 GiB both ways, and files go in at 40 MB/s or more.
+        // A program streams 1 GiB both ways, and files go in at 40 MB/s or more.
         func streams(_ run: WindowsRun) throws {
             let (environment, name) = (run.environment, run.name)
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
@@ -2267,7 +2266,7 @@ extension IntegrationTests {
             return armed < boot
         }
 
-        // FX-18: without its agent, a Windows whose display is on shuts down at the press of the power button. The
+        // Without its agent, a Windows whose display is on shuts down at the press of the power button. The
         // restart loads the keyboard's bugcheck, which keyboard-bugcheck needs.
         func pressesThePowerButton(_ run: WindowsRun) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
@@ -2388,7 +2387,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
         }
 
-        // AG-24: the account at the screen, an administrator whose token UAC limits, asks through the agent's pipe,
+        // The account at the screen, an administrator whose token UAC limits, asks through the agent's pipe,
         // finding osmates-agent on the machine's Path. Its Administrators and label rows answer the probe
         // windows-unelevated-admin-token (ADR-0131).
         func takesTheGuestsRequests(_ run: WindowsRun) async throws {
@@ -2403,7 +2402,7 @@ extension IntegrationTests {
                 name, "reg.exe", "query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment",
                 "/v", "Path")
             #expect(path.contains("C:\\Program Files\\OSMates"), "\(path)")
-            // FX-40: the revert and the restart start the machine again in a new worker.
+            // A new worker can overlap the previous one during revert and restart.
             try await run.keepsOneGuest(starting: name)
             let marker = "C:\\Users\\Public\\guest-requests-marker.txt"
             try await GuestRequestChecks(
@@ -2443,7 +2442,7 @@ extension IntegrationTests {
             let copied = "copied-\(run.id)"
             let snapshot = try environment.run(environment.cli, "snapshot", "create", name, "--name", copied)
             #expect(!snapshot.contains("power cut"), "\(snapshot)")
-            // FX-26: the snapshot holds the clock as the bundle keeps it, but for the second the bundle's file waits.
+            // The snapshot holds the clock as the bundle keeps it, but for the second the bundle's file waits.
             let listed = try run.decoder.decode(
                 [SnapshotDetails].self,
                 from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
@@ -2467,7 +2466,7 @@ extension IntegrationTests {
             try await checksTheSource(name, since: mark, loaded: true, after: "a snapshot", in: environment)
             try stopsTheDiskLoad(load, in: name, environment)
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(after)")
-            // FX-40: the revert starts the machine again in a new worker.
+            // A revert creates a new worker, so check that the previous guest has stopped.
             try await run.keepsOneGuest(starting: name)
             try environment.run(environment.cli, "snapshot", "revert", name, copied)
             // Read before the reverted Windows answers, whose zone the worker loads again.
@@ -2483,13 +2482,13 @@ extension IntegrationTests {
             #expect(try environment.guestOutput(name, "cmd.exe", "/c", "type \(before)") == run.id)
             let revertedZone = try guestZone(of: name, in: environment)
             #expect(abs(revertedZone.offset - held) <= 2, "\(revertedZone), the zone the snapshot kept")
-            // FX-19: the reverted disk's boot is the first write to it after a clone.
+            // The reverted disk's boot is the first write to it after a clone.
             mark = try marksTheSource(name, bootedFrom: mark, in: environment)
             try await checksTheSource(name, since: mark, loaded: false, after: "a revert", in: environment)
             #expect(try hardware(of: name, in: environment) == identity, "after a revert")
-            // WG-12: Windows' license row and client machine ID are the snapshot's (ADR-0114).
+            // Windows' license row and client machine ID are the snapshot's (ADR-0114).
             #expect(try licensing(of: name, in: environment) == license, "the license row after a revert")
-            // WE-12: BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
+            // BitLocker unlocked the reverted drive by itself, with its TPM state reverted beside it.
             #expect(try encryption(of: name, in: environment).protection == protection)
             // ADR-0044: the machine starts with the display it had last, which Windows shows at the latest once
             // someone signs in; the login screen may show a mode Windows' display database keeps.
@@ -2674,7 +2673,7 @@ extension IntegrationTests {
             }
             #expect(created.contains("memory"), "\(created)")
             try environment.run(environment.cli, "vm", "exec", name, "--", "cmd.exe", "/c", "echo after>\(marker)")
-            // FX-40: the revert starts the machine again; checked before its timing and event mark.
+            // The revert starts the machine again; checked before its timing and event mark.
             try await run.keepsOneGuest(starting: name)
             let (mark, revertedAt) = (try environment.lastEvent(of: name), Date.now)
             let reverting = clock.now
@@ -2735,14 +2734,14 @@ extension IntegrationTests {
             try await environment.emptiesTheTrash(after: "deleting \(snapshotName)")
         }
 
-        // A clone is another machine to Windows. FX-19: it is taken and deleted while the source writes;
-        // disk-clone-boot boots a copy while the source writes (FX-21, FX-40). WE-21: it keeps the source's processor,
+        // A clone is another machine to Windows. It is taken and deleted while the source writes;
+        // disk-clone-boot boots a copy while the source writes. It keeps the source's processor,
         // whose name the person changes only while a machine is shut down (ADR-0096).
         func clonesWhileItWrites(_ run: WindowsRun) async throws {
             let (environment, name) = (run.environment, run.name)
             let source = try hardware(of: name, in: environment)
             let license = try licensing(of: name, in: environment)
-            // WG-12: a Windows clone's result says it needs a license of its own (ADR-0114).
+            // A Windows clone's result says it needs a license of its own (ADR-0114).
             let said = try environment.run(environment.cli, "vm", "clone", name, "\(name)-license")
             environment.delete("\(name)-license")
             #expect(said.contains("Windows sees the clone as another PC, which needs a license of its own."), "\(said)")
@@ -2944,7 +2943,7 @@ extension IntegrationTests {
             return recorder
         }
 
-        // WE-09 (ADR-0113): Windows sets the tablet's Resolution Multiplier, so `vm scroll` reaches applications in
+        // ADR-0113: Windows sets the tablet's Resolution Multiplier, so `vm scroll` reaches applications in
         // parts of a WHEEL_DELTA, and each whole notch is one message of 120; the hooks see none injected. Both HID mice,
         // the tablet and the relative mouse, are working.
         func turnsTheWheelByParts(_ run: WindowsRun) async throws {
@@ -3042,7 +3041,7 @@ extension IntegrationTests {
             try recordedInput(in: name, environment).dropFirst(count).compactMap(RecordedInput.init)
         }
 
-        // FX-23 (ADR-0059): keys and a move sent after 10 minutes without input reach a window once each, the keys in
+        // ADR-0059: keys and a move sent after 10 minutes without input reach a window once each, the keys in
         // order, and low-level hooks see the move once (ADR-0074): on Windows' defaults, and with HID selective suspend
         // on for the keyboard and the tablet, which Windows then suspends; their ports wake for the input. The worker's
         // link lines and Windows' power data are notes.
@@ -3160,7 +3159,7 @@ extension IntegrationTests {
             }
         }
 
-        // WE-12: nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle. WE-21: the
+        // Nothing measured names where the machine's files are, so BitLocker unlocks a moved bundle. The
         // processor, which config.json holds, stays as it was (ADR-0096).
         func unlocksAMovedBundle(_ run: WindowsRun) async throws {
             let (environment, name, spec) = (run.environment, run.name, try run.spec)
@@ -3172,7 +3171,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(60)) {
                     try environment.status(of: spec)?.state == .stopped
                 })
-            // FX-40: before the move, while the library still lists the machine.
+            // Check before the move, while the library still lists the machine.
             try await run.keepsOneGuest(starting: name)
             let moved = MachineBundle(
                 library: environment.workDirectory.appending(path: "\(name)-moved"), id: machine.id)
@@ -3207,7 +3206,7 @@ extension IntegrationTests {
                 })
         }
 
-        // MARK: - FX-29 (ADR-0060)
+        // MARK: - Recovery (ADR-0060)
 
         static let withoutItsDisk = [
             "reg.exe", "add", "HKLM\\SYSTEM\\CurrentControlSet\\Services\\stornvme", "/v", "Start", "/t", "REG_DWORD",
@@ -3219,7 +3218,7 @@ extension IntegrationTests {
         ]
 
         // A Windows that cannot reach its disk stops at INACCESSIBLE_BOOT_DEVICE at every start. With failed starts
-        // ignored, as machines made before FX-29 have them, the worker turns it off after 5 quick restarts and names
+        // ignored, as older machines do, the worker turns it off after 5 quick restarts and names
         // the stop code; with the answer file's policy Windows RE takes the failed start first.
         func stopsARestartLoop(_ run: WindowsRun) async throws {
             let name = run.name
@@ -3231,12 +3230,12 @@ extension IntegrationTests {
                 try await failsOverToRecovery("\(name)-loop-b", of: run)
             } else {
                 run.note(
-                    "\(name) ignores failed starts, as a machine made before FX-29 does, so Windows RE is not checked")
+                    "\(name) ignores failed starts, as an older machine does, so Windows RE is not checked")
             }
         }
 
         // A clone of the run's machine that restarts into a start without its disk; `ignoringFailures` sets the pair
-        // of machines made before FX-29.
+        // of older machines.
         func breaksTheStart(of clone: String, from run: WindowsRun, ignoringFailures: Bool) async throws -> UInt64 {
             let environment = run.environment
             try environment.run(environment.cli, "vm", "clone", run.name, clone)
@@ -3292,7 +3291,7 @@ extension IntegrationTests {
                 try await environment.eventually(timeout: .seconds(10)) { kill(worker, 0) != 0 },
                 "\(name)'s worker \(worker) still runs")
             print(
-                "FX-29: vm stop --force stopped \(name) in "
+                "Recovery: vm stop --force stopped \(name) in "
                     + "\(IntegrationBase.duration((ContinuousClock.now - forced).seconds)).")
         }
 
@@ -3392,7 +3391,7 @@ extension IntegrationTests {
                     try environment.status(of: spec)?.state == .stopped
                 }, "the next stop took longer than 28 s")
             print(
-                "FX-29: the stop after the update took "
+                "Recovery: the stop after the update took "
                     + "\(IntegrationBase.duration((ContinuousClock.now - next).seconds)).")
             try await run.stops()
             let created = try environment.lastEvent(of: forced)
@@ -3448,7 +3447,7 @@ extension IntegrationTests {
             } else {
                 #expect(outcome?.isAnswer == true, "\(met)")
             }
-            print("FX-29: forced at \(percent)%, the next start of \(clone): \(met); quick restarts \(counts).")
+            print("Recovery: forced at \(percent)%, the next start of \(clone): \(met); quick restarts \(counts).")
         }
 
         // What a start met within 20 minutes; nil for nothing.

@@ -3,8 +3,8 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// MG-01's macOS machines have the agent; one with Remote Login, named by OSMATES_MACOS_MACHINE, is reached through a
-// forward of its port 22, and a UDP datagram reaches nc in the guest (ADR-0084). Optional for DV-01's criterion. It
+// macOS machines have the agent; one with Remote Login, named by OSMATES_MACOS_MACHINE, is reached through a
+// forward of its port 22, and a UDP datagram reaches nc in the guest (ADR-0084). Optional for port forwarding checks. It
 // uses Mac ports 12222 and 15310.
 extension IntegrationTests {
     @Suite(

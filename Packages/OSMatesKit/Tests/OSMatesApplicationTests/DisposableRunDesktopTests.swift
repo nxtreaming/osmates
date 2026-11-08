@@ -26,7 +26,7 @@ extension JobQueueTests {
     }
 
     // Early in its boot a clone may answer that it is not graphical yet, then show its login screen: the program waits
-    // for the account's session (group run 10's Xfce row).
+    // for the account's session.
     @Test(.timeLimit(.minutes(1)))
     func aLinuxCloneWaitsThroughAnswersThatAreNotGraphicalYet() async throws {
         let source = try await source(.linux)

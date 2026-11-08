@@ -2,8 +2,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// When osmatesd snapshots the machine by itself, and how many it keeps; each control sends only its field (ADR-0079,
-// A-R01).
+// Each control sends only its own snapshot policy field, preserving concurrent changes (ADR-0079).
 struct SnapshotPolicyPane: View {
     let model: MachineSettingsModel
 

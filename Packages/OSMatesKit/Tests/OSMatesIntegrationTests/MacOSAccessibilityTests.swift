@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesImages
 import Testing
 
-// MG-04: a macOS guest's controls through AX, once a person allows OSMates Agent, which the test does as a person
+// A macOS guest's controls through AX, once a person allows OSMates Agent, which the test does as a person
 // through the guest's own pointer and keyboard (ADR-0081).
 extension IntegrationTests.MacOS {
     // macOS 27 asks '"OSMates Agent" would like to control this Mac and access your data.' under the title Device
@@ -212,7 +212,7 @@ extension IntegrationTests.MacOS {
         _ = try environment.osmatesSSH(name, "pkill -x 'System Settings'")
     }
 
-    // AG-26: Notes with one note and System Settings at General, in each mode and as changes (ADR-0142).
+    // Notes with one note and System Settings at General, in each mode and as changes (ADR-0142).
     private func readsLean(_ screen: MacScreen, _ session: MCPSession) async throws {
         let environment = screen.environment
         let name = screen.machine
@@ -373,7 +373,7 @@ extension IntegrationTests.MacOS {
 
     // A clone carries the grant on its disk, under a new machine identifier: no request shows (ADR-0081). It keeps the
     // source's hardware model, which RestoreImages reads as one this Mac runs, and says that iCloud may ask again;
-    // probe P1 records which identity reads it keeps (ADR-0132).
+    // identity checks show which values the clone preserves (ADR-0132).
     func cloneIsAllowed(of name: String, identity: MacIdentity) async throws {
         let environment = try #require(self.environment)
         let clone = "\(name)-clone"

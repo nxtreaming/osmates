@@ -11,7 +11,7 @@ import X509
 
 @Suite(.timeLimit(.minutes(1))) struct DeviceKeychainTests {
     @Test func aRefusalWithTheDialogsOffNeedsThePersonAndWithOneShownIsTheirNo() {
-        // What probe nw-tls-identity got for a rebuilt helper: errSecAuthFailed, CSSMERR_CSP_OPERATION_AUTH_DENIED.
+        // A rebuilt helper can receive errSecAuthFailed with CSSMERR_CSP_OPERATION_AUTH_DENIED.
         for status in [errSecAuthFailed, errSecInteractionNotAllowed, -2_147_416_032] {
             #expect(KeychainIdentities.problem(of: status, withDialog: false) == .needsPermission)
             #expect(KeychainIdentities.problem(of: status, withDialog: true) == .denied)

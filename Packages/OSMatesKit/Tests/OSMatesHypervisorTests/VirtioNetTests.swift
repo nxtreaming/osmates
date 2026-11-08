@@ -259,7 +259,7 @@ import Testing
         #expect(field == ~TestFrames.fold(TestFrames.sum(Array(check[34...]))))
     }
 
-    // Full frames as NetKVM and Linux send them, with each offered offload, reach the link whole (FX-34).
+    // NetKVM and Linux offloads must preserve complete frames on the link (ADR-0042).
     @Test(arguments: [false, true])
     func sendsFullFramesWhole(linux: Bool) {
         start(linux ? Self.linux : Self.netkvm)

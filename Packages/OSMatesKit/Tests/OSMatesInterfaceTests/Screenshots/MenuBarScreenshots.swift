@@ -8,8 +8,7 @@ import SwiftUI
 import Testing
 
 // Help > Acknowledgments over an SPDX document the test writes. The menu bar extra is an NSMenu, which draws only on
-// screen: its items per state are in the part's owner checks. The window's title bar and the search field's place in
-// it do not draw here.
+// screen, so its states need manual checks. The window's title bar and its search field do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(5)))
 struct MenuBarScreenshots {

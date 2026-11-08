@@ -80,7 +80,7 @@ extension IntegrationEnvironment {
     }
 }
 
-// AG-26's lean part on one window, the same in Windows, macOS and a Linux desktop: 10 reads in each mode and of changes
+// Lean element reads on one window, the same in Windows, macOS and a Linux desktop: 10 reads in each mode and of changes
 // with their sizes and medians, the rules each mode holds, the change one action makes, one read through MCP and the
 // CLI, and a read too old to compare with (ADR-0142). Each read's JSON and text go to the run's attachments, for the
 // tokens counted offline.
@@ -120,7 +120,7 @@ struct LeanElementReads {
             first = first ?? series.first
             last[mode] = series.last
             print(
-                "AG-26 \(label) \(mode.rawValue): \(series[0].tree.listed) elements, \(series[0].json.count) bytes of "
+                "Element reads \(label) \(mode.rawValue): \(series[0].tree.listed) elements, \(series[0].json.count) bytes of "
                     + "JSON, \(text.joined(separator: "\n").utf8.count) of text; medians of \(Self.reads) reads "
                     + "\(Self.median(series.map(\.elapsed.duration))) in the guest, "
                     + "\(Self.median(series.map(\.roundTrip))) through the CLI.")
@@ -147,7 +147,7 @@ struct LeanElementReads {
         }
         Attachment.record(changes[0].json, named: "\(label)-since.json")
         print(
-            "AG-26 \(label) since: \(changes[0].json.count) bytes of JSON; medians of \(Self.reads) reads "
+            "Element reads \(label) since: \(changes[0].json.count) bytes of JSON; medians of \(Self.reads) reads "
                 + "\(Self.median(changes.map(\.elapsed.duration))) in the guest, "
                 + "\(Self.median(changes.map(\.roundTrip))) through the CLI.")
         for read in changes {
@@ -164,7 +164,9 @@ struct LeanElementReads {
         let whole = try environment.elements(of: machine)
         Attachment.record(after.json, named: "\(label)-since-action.json")
         Attachment.record(whole.json, named: "\(label)-after-action.json")
-        print(after.summary("AG-26 \(label) after the action") + " \(after.json.count) of \(whole.json.count) bytes.")
+        print(
+            after.summary("Element reads \(label) after the action")
+                + " \(after.json.count) of \(whole.json.count) bytes.")
         let listed = try #require(after.read.changes)
         #expect(expected(listed), "\(after.summary(label))")
         #expect(after.json.count < whole.json.count)

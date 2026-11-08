@@ -460,7 +460,7 @@ extension IntegrationEnvironment {
         }
     }
 
-    // WG-03: a guest that cannot run a program on the desktop of the user at the screen or choose its architecture
+    // A guest that cannot run a program on the desktop of the user at the screen or choose its architecture
     // says so.
     func expectsNoDesktopOrArchitecture(in machine: String, sourceLocation: SourceLocation = #_sourceLocation) {
         for options in [["--desktop"], ["--arch", "x64"]] {

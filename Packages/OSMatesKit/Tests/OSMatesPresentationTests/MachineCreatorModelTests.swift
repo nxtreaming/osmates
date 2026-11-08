@@ -475,7 +475,7 @@ extension MachineCreatorModelTests {
         #expect(!folder.offersDiskImage)
     }
 
-    // The app replaces the file the person chose only when osmatesd wrote the whole disc (A-D12).
+    // The app replaces the file the person chose only when osmatesd wrote the whole disc.
     @Test func savesThePreparationDiscThroughOsmatesd() async throws {
         let model = try await makeModel()
         try choose(MachineTemplate.importID, in: model)

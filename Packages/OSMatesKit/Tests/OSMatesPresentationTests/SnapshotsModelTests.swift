@@ -127,7 +127,7 @@ import Testing
 
         try await run(machine)
         model = try await self.model(machine)
-        // The engine saves memory too since WE-03 (ADR-0064): only a stopped machine has none.
+        // The engine saves memory too (ADR-0064): only a stopped machine has none.
         #expect(memory(of: model).canInclude && memory(of: model).includesByDefault)
         #expect(model.memorySize == 2 << 30)
     }
@@ -293,7 +293,7 @@ import Testing
         #expect(!model.isNameInUse("c", besides: first.id), "its own name is no other's")
     }
 
-    // MARK: - The engine's Take Snapshot (A-D03, A-R13)
+    // MARK: - The engine's Take Snapshot
 
     // Same rule as the library and the window.
     @Test func takeSnapshotFollowsTheEngine() async throws {
@@ -331,7 +331,6 @@ import Testing
 
     // MARK: - Selection, order and the table's generation
 
-    // One snapshot is chosen, and a deleted one is chosen no more (A-D02).
     @Test func aDeletedSnapshotIsNoLongerChosen() async throws {
         let machine = try await machine()
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
@@ -415,7 +414,7 @@ import Testing
         #expect(model.generation > generation)
     }
 
-    // MARK: - Quick Look (A-D20)
+    // MARK: - Quick Look
 
     @Test func quickLookCopiesTheScreenUnderItsNameAndRemovesItWhenClosed() async throws {
         let machine = try await machine()

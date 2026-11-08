@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// SF-11: a Debian guest of the library writes the hostile text wherever an agent reads it, and the real `osmates mcp`
+// A Debian guest of the library writes the hostile text wherever an agent reads it, and the real `osmates mcp`
 // marks and bounds it in both forms of every result, through the same scan as the unit tests (ADR-0102).
 extension IntegrationTests {
     @Suite(.serialized) struct GuestData {

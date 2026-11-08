@@ -33,7 +33,7 @@ struct DesktopSetUpReportTests {
     }
 
     // The set-up writes a newline before each line: the getty's prompt and systemd's terminal resets leave the line
-    // open, as on probe 1's console.
+    // open.
     @Test func aLineAfterAnOpenLineIsRead() {
         let reset = "\u{1B}[!p\u{1B}]104\u{07}\u{1B}[?7h\u{1B}[6n\u{1B}[32766;32766H\u{1B}[6n"
         let failed = "\(reset)\r\nOSMATES-DESKTOP failed update: exit 100\r\n"

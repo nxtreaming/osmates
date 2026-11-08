@@ -63,7 +63,7 @@ extension IntegrationTests {
                         elements?.contains("a Linux guest without a desktop has no accessibility tree") == true,
                         "\(elements ?? "it read the elements")")
                 }
-                // FX-18: Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).
+                // Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).
                 let mark = try environment.lastEvent(of: name)
                 try environment.run(environment.cli, "vm", "stop", name)
                 #expect(
@@ -167,7 +167,7 @@ extension IntegrationTests {
         }
 
         // ADR-0073: a guest kernel that panics and stays down fails its machine with the panic, within 10 seconds of
-        // the command that crashes it (roadmap FX-37).
+        // the command that crashes it.
         func checkKernelPanic(of name: String, in spec: VirtualMachineSpec, _ environment: IntegrationEnvironment)
             async throws
         {

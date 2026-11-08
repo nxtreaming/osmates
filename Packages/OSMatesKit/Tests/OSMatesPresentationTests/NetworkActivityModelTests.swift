@@ -90,7 +90,7 @@ import Testing
         #expect(model.rows.count == 3)
     }
 
-    // B-D12: the selection goes with its row, when the filter hides it or the run's buffer drops it.
+    // The selection goes with its row, when the filter hides it or the run's buffer drops it.
     @Test func theSelectionGoesWithItsRow() async {
         let source = Source(Self.mixed)
         let model = source.model()
@@ -150,7 +150,7 @@ import Testing
         #expect(model.empty == .notLimited)
     }
 
-    // B-D10: Allow… asks first, with the rule, and adds it only when the person allows it.
+    // Allow… asks first, with the rule, and adds it only when the person allows it.
     @Test func allowAsksBeforeItAdds() async {
         let source = Source(Self.mixed)
         let model = source.model()
@@ -171,7 +171,7 @@ import Testing
         #expect(model.allowing == nil)
     }
 
-    // B-D13: osmatesd's refusal stays in the sheet with why, and the sheet holds while the rule is added.
+    // osmatesd's refusal stays in the sheet with why, and the sheet holds while the rule is added.
     @Test func aRefusedRuleKeepsTheSheetWithWhy() async {
         let source = Source(Self.mixed)
         source.failure = ServiceError.invalidInput("The rule is not allowed here.")

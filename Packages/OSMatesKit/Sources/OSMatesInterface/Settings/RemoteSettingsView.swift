@@ -177,7 +177,7 @@ public struct RemoteSettingsView: View {
                     Text("This Mac’s Key", bundle: .module)
                 }
             }
-            // Also from a dial with This Network off: the keychain asks again after a rebuild (FX-128).
+            // Also from a dial with This Network off: the keychain asks again after a rebuild.
             if let problem = model.keyProblem {
                 Warning(Text(verbatim: RemoteWords.keyAdvice(problem)))
                     .accessibilityIdentifier("settings.remote.keyProblem")

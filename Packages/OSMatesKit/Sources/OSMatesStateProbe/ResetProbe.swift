@@ -4,7 +4,7 @@ import Hypervisor
 
 @testable import OSMatesHypervisor
 
-// FX-10 (ADR-0018): a reset with an interrupt active on vCPU 0, then EDK2's GIC setup waiting for its timer.
+// Reproduces a reset with an interrupt active on vCPU 0, then EDK2's GIC setup waiting for its timer (ADR-0018).
 struct ResetProbe {
     struct Interface: Codable, Equatable {
         // ICC_AP1R0_EL1, a bit for each group 1 priority active.

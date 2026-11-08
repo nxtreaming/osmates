@@ -220,7 +220,7 @@ import Testing
         #expect(state.paired.isEmpty && state.machineNetworks.isEmpty && state.pairingUntil == nil)
     }
 
-    // MARK: - The device key (FX-128)
+    // MARK: - The device key
 
     func keyRequest(_ remote: RemoteSessions) async throws -> DeviceKeyRequest {
         try await eventually { try await remote.helperState(after: nil, waiting: .zero).keyRequest != nil }

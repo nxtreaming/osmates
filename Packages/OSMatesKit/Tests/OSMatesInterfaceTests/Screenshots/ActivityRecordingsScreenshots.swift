@@ -136,7 +136,7 @@ struct ActivityRecordingsScreenshots {
     }
 }
 
-// A trail and recordings in memory. None is the owner's: user alex, machines named after their system.
+// Synthetic trail and recordings keep personal data out of screenshots.
 @MainActor
 final class AgentsFixtures {
     static let claude = AuditActor(

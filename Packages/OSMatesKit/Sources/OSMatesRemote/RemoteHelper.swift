@@ -223,7 +223,7 @@ public actor RemoteHelper {
                     Self.logger.notice("osmates-remoted listens on port \(DeviceProtocol.port, privacy: .public)")
                     await report(.listening, to: network)
                 } catch let failure as DeviceKeyFailure {
-                    // Asking again won't change it: the person allows the key or makes a new one (FX-128).
+                    // Asking again won't change it: the person allows the key or makes a new one.
                     Self.logger.error("This Network waits for its key: \(failure.problem.rawValue, privacy: .public)")
                     await report(.keyRefused(failure.problem), to: network)
                     break

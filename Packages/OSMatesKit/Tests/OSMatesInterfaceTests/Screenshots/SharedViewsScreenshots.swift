@@ -6,7 +6,7 @@ import OSMatesTesting
 import SwiftUI
 import Testing
 
-// Part 3's shared views in light and dark, which `make screenshots` writes for the pull request.
+// Light and dark rendering catches contrast problems in shared views.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct SharedViewsScreenshots {

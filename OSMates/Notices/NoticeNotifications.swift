@@ -6,7 +6,7 @@ import UserNotifications
 import os
 
 // osmatesd's notices in the notification center: their content, their fixed categories and what a response does, on
-// the machine the notice is about whatever its name is now (ADR-0110 points 10 and 11, B-D31).
+// the machine the notice is about whatever its name is now (ADR-0110 points 10 and 11).
 @MainActor
 final class NoticeNotifications {
     // A fixed set, registered at the app's start with the others: the center replaces its categories whole.

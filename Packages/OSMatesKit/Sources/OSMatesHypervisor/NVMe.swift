@@ -892,7 +892,7 @@ final class NVMeController: PCIFunction, StatefulDevice, @unchecked Sendable {
         self.generation.load(ordering: .acquiring) == generation
     }
 
-    // MARK: - Syncs and a full volume (FX-09)
+    // MARK: - Syncs and a full volume
 
     // A sync that starts from now on; one that finds the volume full holds the waiter until there is room.
     private func synchronize(_ waiter: Waiter) {

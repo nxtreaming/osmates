@@ -1,7 +1,7 @@
 import Foundation
 
 // A notification the center did not take is asked for once more after `wait`; each refusal is reported with the
-// request's identifier and whether it is asked for again, so none goes unsaid (ADR-0110, B-D02). A cancelled post asks
+// request's identifier and whether it is asked for again, so none goes unsaid (ADR-0110). A cancelled post asks
 // no more.
 public enum NotificationPosting {
     public typealias Refused = @MainActor (_ identifier: String, _ error: any Error, _ retries: Bool) -> Void

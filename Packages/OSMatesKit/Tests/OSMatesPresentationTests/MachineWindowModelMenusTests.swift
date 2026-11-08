@@ -8,7 +8,7 @@ import Testing
 // What the window's menus and sheets read of its model: osmatesd's record once the run ended, the quit's remembered
 // choice, the snapshot names and Network Activity (ADR-0048, ADR-0086, ADR-0091).
 extension MachineWindowModelTests {
-    // B-D05: a window kept after the stop shows what a change from its own menus and from elsewhere recorded.
+    // A window kept after the stop shows what a change from its own menus and from elsewhere recorded.
     @Test func aStoppedWindowFollowsItsSettings() async throws {
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
@@ -84,7 +84,7 @@ extension MachineWindowModelTests {
         try await stop(model, machine, run)
     }
 
-    // B-D27: the choice the person asked to keep is kept once the machine ended its way, and not after a failed
+    // The choice the person asked to keep is kept once the machine ended its way, and not after a failed
     // suspend.
     @Test func aQuitKeepsItsChoiceOnlyOnceTheMachineEnded() async throws {
         let suite = "com.osmates.tests.quit.\(UUID().uuidString)"

@@ -1,6 +1,6 @@
 import Foundation
 
-// The ramfb tells of no change, so the view samples it; the GPU wakes the view itself (FX-07, ADR-0048).
+// The ramfb tells of no change, so the view samples it; the GPU wakes the view itself (ADR-0048).
 struct RedrawSchedule: Equatable {
     enum Link: Equatable {
         case paused

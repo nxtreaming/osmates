@@ -7,7 +7,7 @@ import Testing
 @testable import OSMatesInterface
 
 struct SharedWordsTests {
-    // An ellipsis only where the action asks for more before it acts (design 7.2).
+    // An ellipsis only where the action asks for more before it acts.
     @Test func actionsThatAskEndInAnEllipsis() {
         let asking: Set<MachineAction> = [
             .forceStop, .undoAgentSession, .takeSnapshot, .openSettings, .insertDisc, .compactDisk, .exportDisk,

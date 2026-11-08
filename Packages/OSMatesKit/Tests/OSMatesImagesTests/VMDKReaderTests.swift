@@ -377,7 +377,7 @@ struct ImportCrossCheckTests {
             let writer = try SparseFileWriter(creating: output, stop: nil, limit: .max)
             try disk.copy(into: writer)
             #expect(try Self.sha256(of: output) == String(parts[1]), "\(name)")
-            print("WG-11 cross-check: \(name) converted in \(ContinuousClock.now - started)")
+            print("VMDK conversion cross-check: \(name) converted in \(ContinuousClock.now - started)")
         }
     }
 

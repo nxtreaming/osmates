@@ -8,7 +8,7 @@ import SwiftUI
 // background service only when it needs the person. Nothing to accept; the first machine goes online only at Create
 // Debian Machine (ADR-0106), and reports go only once the person turns their switches on (ADR-0126, ADR-0154).
 public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
-    // The content scrolls in a smaller sheet (probe P5).
+    // The content scrolls in a smaller sheet.
     public static var minimumSize: CGSize { CGSize(width: 480, height: 420) }
     public static var idealSize: CGSize { CGSize(width: 540, height: 760) }
 

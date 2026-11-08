@@ -3,7 +3,6 @@ import OSMatesInterface
 import OSMatesPresentation
 import Testing
 
-// Activity's table over the screenshots' trail (design 11.2).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ActivityTableTests {
     // No row changed, yet every Time cell and row label reads against the new day.

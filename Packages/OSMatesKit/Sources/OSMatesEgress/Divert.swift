@@ -26,7 +26,7 @@ struct DivertEntry: Hashable, Sendable {
     var remoteIsMac: Bool
 }
 
-// Never over lo0 (probe P3), never to the never set or a link-local address (ADR-0153 point 9).
+// Never over lo0, never to the never set or a link-local address (ADR-0153 point 9).
 struct UpstreamConnector: Sendable {
     var permits: @Sendable (HostAddress) -> Bool
     var parameters: @Sendable () -> NWParameters

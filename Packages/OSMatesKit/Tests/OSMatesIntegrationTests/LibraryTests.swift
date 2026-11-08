@@ -76,7 +76,7 @@ extension IntegrationTests {
                 URL(filePath: "/usr/bin/hdiutil"), ["makehybrid", "-quiet", "-o", output.path] + format + [folder.path])
         }
 
-        // WG-11: `vm import` takes one identity and a path, and --preparation-disc has osmatesd write the OSMATES disc
+        // `vm import` takes one identity and a path, and --preparation-disc has osmatesd write the OSMATES disc
         // into the file the command line opened (ADR-0117).
         @Test(.timeLimit(.minutes(5))) func importTakesOneIdentityAndSavesThePreparationDisc() throws {
             let environment = try #require(environment)
@@ -105,7 +105,7 @@ extension IntegrationTests {
                 volume.trimmingCharacters(in: .whitespaces.union(["\0"])) == AgentDisc.volumeName, "\(volume)")
         }
 
-        // WG-06: media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and
+        // Media osmatesd cannot install is refused within 5 seconds, with its reason, exit 65, no creation and
         // nothing copied (ADR-0115).
         @Test(.timeLimit(.minutes(5))) func refusesWindowsMediaItCannotInstall() async throws {
             let environment = try #require(environment)
@@ -145,7 +145,7 @@ extension IntegrationTests {
                     failure = refused
                 }
                 let took = ContinuousClock.now - started
-                print("WG-06 refusal \(label): \(took).")
+                print("Installation media refusal \(label): \(took).")
                 #expect(took < .seconds(5), "\(label) took \(took)")
                 #expect(failure?.status == 65, "\(label): \(String(describing: failure))")
                 #expect(failure?.output.contains(words) == true, "\(label): \(String(describing: failure))")
@@ -153,7 +153,7 @@ extension IntegrationTests {
             }
         }
 
-        // WG-06: Microsoft's multi-edition ISO for Arm64, cloned into Downloads, read through the descriptor the CLI
+        // Microsoft's multi-edition ISO for Arm64, cloned into Downloads, read through the descriptor the CLI
         // hands osmatesd, in under 2 seconds and without a privacy request. A choice the ISO lacks is refused with what
         // it holds, before anything is recorded.
         @Test(.timeLimit(.minutes(5)), .enabled(if: ProcessInfo.processInfo.environment["OSMATES_WINDOWS_ISO"] != nil))
@@ -181,7 +181,7 @@ extension IntegrationTests {
                     failure = refused
                 }
                 let took = ContinuousClock.now - began
-                print("WG-06 Microsoft's ISO: read and refused \(choice) in \(took).")
+                print("Installation media Microsoft's ISO: read and refused \(choice) in \(took).")
                 #expect(took < .seconds(2) + .seconds(1), "\(choice): \(took), the CLI's own start included")
                 #expect(failure?.output.contains(words) == true, "\(String(describing: failure))")
                 #expect(failure?.output.contains("Windows 11 Pro") == true || choice.first == "--language")

@@ -22,7 +22,7 @@ struct LibraryView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.diagnostics) private var diagnosticsFactory
     @Environment(\.scenePhase) private var scenePhase
-    // Written here, read once at launch by LibraryNavigation.restore(from:) (probe P2).
+    // Written here, read once at launch by LibraryNavigation.restore(from:).
     @AppStorage(LibraryNavigation.selectionKey) private var storedSelection = ""
     @AppStorage(LibraryNavigation.machineViewKey) private var storedView = LibraryNavigation.MachineView.overview
     @AppStorage(LibraryNavigation.inspectorKey) private var storedInspector = true
@@ -156,7 +156,7 @@ struct LibraryView: View {
         .onChange(of: navigation.selection) { _, selection in
             storedSelection = selection?.rawValue ?? ""
         }
-        // Their models keep their own search, which goes with the destination as LibraryNavigation's do (probe P2).
+        // Their models keep their own search, which goes with the destination as LibraryNavigation's do.
         .onChange(of: navigation.scope) { left, _ in
             switch left {
             case .activity: activity.filter.search = ""

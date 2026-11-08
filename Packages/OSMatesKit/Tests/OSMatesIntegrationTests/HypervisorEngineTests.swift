@@ -172,7 +172,7 @@ extension IntegrationTests {
             }
         }
 
-        // FX-10: hv_gic_reset keeps a vCPU's active priorities, which hide EDK2's timer unless power-on clears them.
+        // hv_gic_reset keeps a vCPU's active priorities, which hide EDK2's timer unless power-on clears them.
         @Test(.timeLimit(.minutes(5)))
         func clearsTheActivePrioritiesAResetKeeps() throws {
             _ = try #require(environment)
@@ -867,7 +867,7 @@ extension IntegrationTests {
             let report =
                 console().split(separator: "POWERPROBE-BEGIN").last?.split(separator: "POWERPROBE-END").first
                 .map(String.init) ?? ""
-            // FX-26: Linux reads the clock's count through rtc-efi as UTC, which the engine counts (ADR-0065).
+            // Linux reads the clock's count through rtc-efi as UTC, which the engine counts (ADR-0065).
             let rtc = try #require(report.firstMatch(of: /RTC (\d+)/).flatMap { Double($0.1) }, "\(report)")
             print("Ubuntu's RTC is \(rtc - seen) s from the Mac's clock.")
             #expect(abs(rtc - seen) <= 10, "RTC \(rtc), the Mac's \(seen)")
@@ -941,7 +941,7 @@ extension IntegrationTests {
             try await follows("POWERSTATE 1 ", after: count, since: resumed, "the resume")
         }
 
-        // The machine pauses twice past Linux's I/O timeout as its volume fills, and goes on intact (FX-09, ADR-0046).
+        // The machine pauses twice past Linux's I/O timeout as its volume fills, and goes on intact (ADR-0046).
         @Test(.timeLimit(.minutes(10)))
         func pausesWhileTheHostDiskIsFull() async throws {
             let environment = try #require(environment)
@@ -1052,7 +1052,7 @@ extension IntegrationTests {
         }
 
         // A guest kernel that panics and stays down turns its machine off as failed, with the panic, within 10 seconds
-        // of the panic's line on the console (ADR-0073, roadmap FX-37).
+        // of the panic's line on the console (ADR-0073).
         @Test(.timeLimit(.minutes(10)))
         func stopsAMachineWhoseKernelPanics() async throws {
             let environment = try #require(environment)
@@ -1132,7 +1132,7 @@ extension IntegrationTests {
         }
 
         // A data disk that still shares its data with a host file gets its own before the guest runs, so that no guest
-        // write waits for APFS; the host file keeps its stream (FX-21, ADR-0053).
+        // write waits for APFS; the host file keeps its stream (ADR-0053).
         @Test(.timeLimit(.minutes(10)))
         func separatesASharedDiskBeforeTheGuestRuns() async throws {
             let environment = try #require(environment)
@@ -1381,7 +1381,7 @@ extension IntegrationTests {
             #expect(Array(probed().dropFirst(expected.count)) == typed)
             #expect(!Self.text(of: environment.console(of: spec)).contains("KEYPROBE-DROPPED"))
 
-            // FX-24 (ADR-0074): an MCP session killed while hold_key holds right Control, KEY_RIGHTCTRL, lets it go.
+            // ADR-0074: an MCP session killed while hold_key holds right Control, KEY_RIGHTCTRL, lets it go.
             let before = probed().count
             let session = try MCPSession(environment: environment, machine: spec.name)
             try session.send(
@@ -1788,7 +1788,7 @@ extension IntegrationTests {
             #expect(busy.allSatisfy { $0.watts != nil } && busyWatts >= idleWatts + 1, "\(idle) \(busy)")
         }
 
-        // WE-22, ADR-0097: a page the host and the guest both touch counts once in the worker's footprint, and every
+        // ADR-0097: a page the host and the guest both touch counts once in the worker's footprint, and every
         // page the guest touches counts.
         @Test(.timeLimit(.minutes(15)))
         func countsGuestMemoryOnce() async throws {

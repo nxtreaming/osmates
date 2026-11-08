@@ -176,7 +176,7 @@ extension RemoteSessions: RemoteDeviceService, RemoteDeviceHelperService {
         pairingChanged()
     }
 
-    // MARK: - The device key (FX-128)
+    // MARK: - The device key
 
     // Reads the key once with the keychain's dialog; answers after it, or once `keyRequest` passes.
     public func allowDeviceKey() async throws -> RemoteStatus {

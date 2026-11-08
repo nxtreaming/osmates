@@ -1,7 +1,7 @@
 // The desktop of the user at a Linux guest's screen (ADR-0041, ADR-0136): logind names seat0's active session, its
 // user, type and X11 display, and the user's systemd manager holds the variables the desktop imported at its start,
 // which D-Bus gives as JSON. The agent is a static build, so it runs loginctl and busctl rather than linking them, as
-// the session's user for busctl, each within a deadline. LX-05 reads the accessibility bus through the same session.
+// the session's user for busctl, each within a deadline. Accessibility reads use the same session (ADR-0146).
 
 use std::collections::BTreeMap;
 #[cfg(target_os = "linux")]

@@ -3,7 +3,7 @@ import XCTest
 
 // Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, an
 // export as the command line writes it, a recording pushed on the list and left by navigation, and Activity's Show in
-// Recording at the call's step (ADR-0107 points 10 to 12, design 4.8).
+// Recording at the call's step (ADR-0107 points 10 to 12).
 final class AgentRecordingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []

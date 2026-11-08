@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-02, ADR-0082: the agent sandbox takes a workspace in and its changes out as a patch at its stop, which the Mac's
+// ADR-0082: the agent sandbox takes a workspace in and its changes out as a patch at its stop, which the Mac's
 // git applies to give the guest's files; a sandbox whose diff could not be taken is kept until `workspace diff`; a
 // throwaway run takes one diff.
 extension IntegrationTests.AgentCore {
@@ -104,7 +104,7 @@ extension IntegrationTests.AgentCore {
         let applied = try fixture.applied(patch)
         let macItems = try WorkspaceFixture.items(of: applied)
         #expect(macItems == guestItems, "the Mac's tree after git apply is the guest's")
-        // SF-13: the patch, its report and what git apply makes of it carry no quarantine; OSMates applies nothing.
+        // The patch, its report and what git apply makes of it carry no quarantine; OSMates applies nothing.
         Quarantine.expectNone(URL(filePath: patch))
         Quarantine.expectNone(URL(filePath: String(patch.dropLast(".patch".count)) + ".json"))
         for path in try FileManager.default.subpathsOfDirectory(atPath: applied.path(percentEncoded: false))

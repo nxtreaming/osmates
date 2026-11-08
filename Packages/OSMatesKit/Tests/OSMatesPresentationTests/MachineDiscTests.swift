@@ -175,7 +175,7 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    // osmatesd's answer to the change shows in the row before any listing comes (FX-135).
+    // osmatesd's answer to the change shows in the row before any listing comes.
     @Test func aConfirmedDiscShowsBeforeTheNextListing() async throws {
         _ = try await machine("dev")
         let model = makeModel()
@@ -191,7 +191,7 @@ extension LibraryModelTests {
         #expect(self.item(model, "dev")?.disc == disc && model.failure == nil)
     }
 
-    // A listing read before the disc change answers late and is dropped (FX-135).
+    // A listing read before the disc change answers late and is dropped.
     @Test func anOlderListingDoesNotUndoADiscChange() async throws {
         _ = try await machine("dev")
         let model = makeModel()

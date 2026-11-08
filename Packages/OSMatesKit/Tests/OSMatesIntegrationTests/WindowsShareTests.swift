@@ -4,14 +4,14 @@ import OSMatesDomain
 import Synchronization
 import Testing
 
-// WG-02, ADR-0043: viofs and WinFsp, which the answer file installed, are attestation-signed and load; virtiofs.exe
+// ADR-0043: viofs and WinFsp, which the answer file installed, are attestation-signed and load; virtiofs.exe
 // runs as the service upstream sets up, restarted when it fails, after a stop and a start; shares come and go while the
 // machine runs, under a drive the agent names, for the service and for the user's desktop alike; a 1 GiB file round
 // trips, a rename stays inside its share, names are found ignoring case, and a read-only share answers Access denied.
-// shares-reads: two readers and an agent copy of one file at once, every read hash-checked (FX-25, ADR-0062).
+// shares-reads: two readers and an agent copy of one file at once, every read hash-checked (ADR-0062).
 extension IntegrationTests.Windows {
     static let viofsReads: Comment =
-        "FX-25: viofs locks a read's buffer outside the reader's context (virtio-win #1659)"
+        "Shared file reads: viofs locks a read's buffer outside the reader's context (virtio-win #1659)"
 
     func checksTheShares(_ name: String, in environment: IntegrationEnvironment) async throws {
         let drivers = try environment.guestOutput(name, "pnputil.exe", "/enum-drivers")
@@ -65,7 +65,7 @@ extension IntegrationTests.Windows {
             name, "powershell.exe", "-NoProfile", "-Command", "Rename-Item '\(root)work\\copy.bin' 'moved.bin'")
         let moved = try Data(contentsOf: work.appending(path: "moved.bin"))
         #expect(SHA256.hash(data: moved).map { String(format: "%02x", $0) }.joined() == digest)
-        // SF-13: what a guest writes into a share carries no quarantine; the person shares that folder.
+        // What a guest writes into a share carries no quarantine; the person shares that folder.
         Quarantine.expectNone(work.appending(path: "moved.bin"))
         #expect(
             try readsTheShare(name, ["cmd.exe", "/c", "type", "\(root)work\\readme.txt"], in: environment) == "read me")
@@ -147,7 +147,7 @@ extension IntegrationTests.Windows {
         }
     }
 
-    // viofs fails a read it hands over from its completion DPC (FX-25, ADR-0062): it is read again.
+    // viofs fails a read it hands over from its completion DPC (ADR-0062): it is read again.
     func readsTheShare(_ name: String, _ arguments: [String], in environment: IntegrationEnvironment) throws -> String {
         var attempt = 1
         while true {

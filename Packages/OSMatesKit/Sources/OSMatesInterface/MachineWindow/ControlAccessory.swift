@@ -4,7 +4,7 @@ import OSMatesPresentation
 
 // Under the toolbar while an agent has the machine's lease: who, whether the session is recorded, and what the person
 // can do, in the system's text and buttons (ADR-0077 point 12). The sentence wraps rather than truncates, and below
-// about 720 points End Agent Session and Undo Agent Session… leave the row to the Machine menu (probe P4); in the
+// about 720 points End Agent Session and Undo Agent Session… leave the row to the Machine menu; in the
 // narrowest windows Recorded keeps only its symbol and Take Control or Resume Agent leaves for the Machine menu too.
 // The row is as tall as its lines, which AppKit's standard height would cut; fullScreenMinHeight keeps it in full
 // screen.

@@ -2,7 +2,7 @@ import Foundation
 import OSMatesPresentation
 import Testing
 
-// B-D02: a notification the center refuses is asked for once more, and each refusal is reported with its identifier.
+// A notification the center refuses is asked for once more, and each refusal is reported with its identifier.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct NotificationPostingTests {
     struct Refusal: Error {}

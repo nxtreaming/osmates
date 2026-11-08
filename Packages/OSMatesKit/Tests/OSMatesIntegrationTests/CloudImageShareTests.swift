@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-02, ADR-0082: shares on a library Linux machine, which runs on Virtualization.framework. The account has the Mac
+// ADR-0082: shares on a library Linux machine, which runs on Virtualization.framework. The account has the Mac
 // user's ID; shares come and go while it runs, at /mnt/osmates; a git workload in the guest beside the Mac's edits
 // leaves both sides' repositories whole and no Mac time stepped back; the Mac's edits reach an inotify watch within a
 // second, and a deletion too, but for one in the share's root; a memory snapshot's revert keeps the shares, and files
@@ -37,7 +37,7 @@ extension IntegrationTests.CloudImages {
     }
 
     // A repository of 20,000 files and 300 commits, made on the Mac without a network. Apple Git's detached automatic
-    // maintenance raced the commits and dropped objects (group run 5), so the repository runs none, for both sides.
+    // maintenance raced the commits and dropped objects, so the repository runs none, for both sides.
     func generatedRepository(at folder: URL, in environment: IntegrationEnvironment) throws {
         let script = """
             set -e
@@ -285,7 +285,7 @@ extension IntegrationTests.CloudImages {
         #expect(
             try String(contentsOf: first.appending(path: "after.txt"), encoding: .utf8) == "after\n",
             "a file opened after the revert takes the guest's writes")
-        // SF-13: what a guest writes into a share carries no quarantine; the person shares that folder.
+        // What a guest writes into a share carries no quarantine; the person shares that folder.
         Quarantine.expectNone(first.appending(path: "after.txt"))
     }
 }

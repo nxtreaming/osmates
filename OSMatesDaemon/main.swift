@@ -123,7 +123,7 @@ let networks = VmnetNetworkProvider()
 // configuration and this Mac use (ADR-0056).
 let sshConfiguration = SSHConfigEditor.defaultIncludedFile
 let hostNetwork = SystemHostNetwork()
-// The group run checks a shortfall without filling a disk, through a Debug osmatesd's defaults (ADR-0104).
+// Debug defaults simulate a disk space shortfall without filling a disk (ADR-0104).
 #if DEBUG
     let roomToRun: @Sendable () -> UInt64 = {
         let bytes = UserDefaults.standard.integer(forKey: "TestRoomToRun")

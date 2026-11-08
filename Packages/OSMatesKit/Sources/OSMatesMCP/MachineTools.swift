@@ -570,7 +570,7 @@ extension VirtualMachineToolbox {
         switch preset {
         case .agentSandbox:
             "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded; its network is its "
-                + "source's until SF-09."
+                + "source's."
         }
     }
 

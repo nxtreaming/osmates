@@ -356,7 +356,7 @@ import Testing
         #expect(await store.importStagings[machine.id]?.agentDisc == false)
     }
 
-    // Refusing a second copy's start is roadmap MG-10's decision (ADR-0132 point 7).
+    // Keeping a Mac identifier warns about iCloud but does not refuse the copy (ADR-0132 point 7).
     @Test func aKeptMacIdentifierIsNeverRefused() async throws {
         importer.setSurvey(.macOSSample())
         let first = try await importAny(importRequest(name: "first"))

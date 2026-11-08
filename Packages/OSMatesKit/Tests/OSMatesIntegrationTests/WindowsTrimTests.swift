@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WE-06: what NTFS frees leaves the disk image as it deletes and on a retrim (ADR-0075).
+// What NTFS frees leaves the disk image as it deletes and on a retrim (ADR-0075).
 extension IntegrationTests.Windows {
     static let trimFiles = (
         kept: #"C:\osmates-trim-kept.dat"#, large: #"C:\osmates-trim-4g.dat"#, small: #"C:\osmates-trim-1g.dat"#

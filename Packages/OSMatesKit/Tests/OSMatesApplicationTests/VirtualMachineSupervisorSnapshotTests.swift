@@ -409,8 +409,7 @@ extension VirtualMachineSupervisorTests {
         #expect(events.contains(.automaticSnapshotWithoutMemory(reason: reason)))
     }
 
-    // A change sets only its fields on the policy osmatesd has, so two clients' changes of different fields both stay
-    // (A-R01).
+    // A change sets only its fields on the current policy, so two clients' changes to different fields both stay.
     @Test func aPolicyChangeSetsOnlyItsFields() async throws {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)

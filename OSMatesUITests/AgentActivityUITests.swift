@@ -289,7 +289,7 @@ final class AgentActivityUITests: UITestCase {
         }
     }
 
-    // Timed by the app's journal; FX-135 wants every step's main-thread stall under 250 ms.
+    // The app's journal measures stalls against the 250 ms limit (ADR-0107 point 7).
     @MainActor
     func testTenThousandRowsChangeWithoutHoldingTheApp() throws {
         let bound = 1.0

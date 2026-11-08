@@ -4,7 +4,7 @@ import OSMatesDomain
 import Observation
 
 // What a step of a recording has to show, in the step pane's order. The accessibility tree and the requests' details
-// stay in Export… and `osmates recordings show` (design 6, A10).
+// stay in Export… and `osmates recordings show`.
 public enum RecordingMedia: String, CaseIterable, Hashable, Sendable {
     case screen
     // The display's video at the step's time (ADR-0101 point 13).

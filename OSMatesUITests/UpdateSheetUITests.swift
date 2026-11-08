@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 
-// ADR-0093 point 17, design 4.16: the sheet's table of rows and choices, Return and Escape, and the library's pending
+// ADR-0093 point 17: the sheet's table of rows and choices, Return and Escape, and the library's pending
 // view with the same rows read only, against the Debug build's TestUpdatePlan, a plan file the app serves as an earlier
 // osmatesd; a drain writes its choices beside it.
 final class UpdateSheetUITests: UITestCase {

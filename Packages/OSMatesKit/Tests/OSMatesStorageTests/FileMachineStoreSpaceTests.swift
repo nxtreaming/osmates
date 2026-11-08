@@ -56,7 +56,7 @@ extension FileMachineStoreTests {
     }
 
     // The key's setter writes the attribute, then again from a queue, so a folder switched back can show the first
-    // value again for milliseconds to seconds (macOS 27, FX-118). Read at each change of its attributes.
+    // value again for milliseconds to seconds (macOS 27). Read at each change of its attributes.
     func isExcludedFromBackup(_ folder: URL, settlingAt expected: Bool) async throws -> Bool {
         let descriptor = open(folder.path, O_EVTONLY)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }

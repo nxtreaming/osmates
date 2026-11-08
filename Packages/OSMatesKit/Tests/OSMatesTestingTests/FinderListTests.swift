@@ -2,7 +2,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// The disk image's window as `vm text` read it in group run 1 on macOS 27, the app's icon in its row, the alias's not.
+// On macOS 27, `vm text` finds the app's icon in its row but not the alias's icon.
 struct FinderListTests {
     static func line(_ text: String, x: Int, y: Int, width: Int, height: Int) -> ScreenText {
         ScreenText(text: text, confidence: 1, x: x, y: y, width: width, height: height)

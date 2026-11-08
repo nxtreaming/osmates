@@ -5,7 +5,7 @@ import Testing
 
 @testable import OSMatesPlatform
 
-// A forward that refuses a connection closes its stream with a reset and drops it at once (ADR-0084, roadmap FX-75).
+// A forward that refuses a connection closes its stream with a reset and drops it at once (ADR-0084).
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DescriptorStreamTests {
     static func listening() throws -> (listener: TestSocket, port: UInt16) {
         let held = try HeldPort()

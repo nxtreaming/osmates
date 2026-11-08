@@ -62,7 +62,7 @@ public final class LibraryModel {
         case ssh, renewHostKey
         // Inserting, changing or ejecting a disc (ADR-0152).
         case disc
-        // Showing a machine's window that osmatesd could not have its worker show (B-D17).
+        // Showing a machine's window that osmatesd could not have its worker show.
         case showWindow
     }
 
@@ -137,7 +137,7 @@ public final class LibraryModel {
             }
         }
     }
-    // The search matches a row's words as the app shows them (A-D07).
+    // The search matches a row's words as the app shows them.
     @ObservationIgnored public var rowWords = RowWords()
     public var selection: VirtualMachineID? {
         didSet {
@@ -281,7 +281,7 @@ public final class LibraryModel {
         }
     }
 
-    // While osmatesd does not answer, even after a load, the library offers nothing to do (A-D18).
+    // While osmatesd does not answer, even after a load, the library offers nothing to do.
     public var isAvailable: Bool {
         status != nil && connectionProblem == nil
     }
@@ -675,7 +675,7 @@ public final class LibraryModel {
     }
 
     // A notice's action, on the machine the notice is about whatever its name is now, and on none that took its name
-    // since (ADR-0110 point 11, B-D31).
+    // since (ADR-0110 point 11).
     @discardableResult
     public func perform(_ action: RecoveryAction, onMachine id: VirtualMachineID) async -> URL? {
         await perform(action, on: item(id), nil)
@@ -767,7 +767,7 @@ public final class LibraryModel {
     }
 
     // The person's Show Window that osmatesd refused yields nothing: it is the library's alert on the machine, selected
-    // (B-D17, B-D18). The window of a start from here still comes forward and waits for a click (ADR-0074 point 8).
+    // in the library. A window started here still comes forward and waits for a click (ADR-0074 point 8).
     private func bringForward(_ item: LibraryEntry, reporting: Bool) async {
         guard activation.isActive(), item.canShowWindow, let worker = item.worker else { return }
         do {
@@ -823,7 +823,7 @@ public final class LibraryModel {
         return isLoaded
     }
 
-    // A row the sidebar keeps after the connection ended asks nothing (A-D18).
+    // A row the sidebar keeps after the connection ended asks nothing.
     public func performPrimaryAction(on item: LibraryEntry) async {
         guard isAvailable else { return }
         switch item.primaryAction {
@@ -1042,7 +1042,7 @@ public final class LibraryModel {
 
     // Whoever started it: osmates vm compact, or this app before it was opened again. While osmatesd does not answer,
     // the progress stays and the job is asked again for the result osmatesd keeps, which the listing does not carry; a
-    // job osmatesd no longer knows ended with an osmatesd that restarted (A-D08).
+    // job osmatesd no longer knows ended with an osmatesd that restarted.
     private func followCompaction(_ job: JobID, of id: VirtualMachineID) {
         followedCompactions.insert(job)
         if compactions[id]?.job != job {

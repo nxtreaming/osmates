@@ -257,7 +257,7 @@ final class NotificationsUITests: UITestCase {
             "in front: \(UITestSupport.frontmostProcess().map(String.init) ?? "none"), the worker: \(worker)")
     }
 
-    // A notice's action acts on the machine the notice is about by its ID, whatever name it was posted with (B-D31).
+    // A notice's action acts on the machine the notice is about by its ID, whatever name it was posted with.
     @MainActor
     func testANoticesStartFindsItsMachineByID() throws {
         let (name, id) = try machine()

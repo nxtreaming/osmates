@@ -94,7 +94,7 @@ import Testing
     }
 
     // Don't Allow from a notification answers by its link with no window open; one the Mac that asked did not take is
-    // kept with why for the window, until the window answers (B-D21).
+    // kept with why for the window, until the window answers.
     @Test func aNotificationsDontAllowThatFailsWaitsInTheWindowWithWhy() async throws {
         let (questions, local) = try await questions()
         let mine = ApprovalModelTests.question(1)

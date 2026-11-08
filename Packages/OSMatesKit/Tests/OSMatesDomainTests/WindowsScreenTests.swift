@@ -60,7 +60,7 @@ import Testing
         #expect(
             WindowsScreen.updateWork(in: Self.lines("Working on updates", "30%", "Please keep your computer on."))
                 == .init(percent: 30))
-        // Windows 11 26H2's shutdown, as P1 read it (ADR-0060).
+        // Windows 11 26H2's shutdown screen (ADR-0060).
         #expect(
             WindowsScreen.updateWork(in: Self.lines("You\u{2019}re 30% there.", "Please keep your computer on."))
                 == .init(percent: 30))

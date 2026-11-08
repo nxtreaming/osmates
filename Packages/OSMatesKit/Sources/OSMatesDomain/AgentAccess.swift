@@ -1,6 +1,6 @@
 import Foundation
 
-// What an agent's client may be given on a machine, as roadmap SF-01 names them (ADR-0077).
+// What an agent's client may be given on a machine (ADR-0077).
 public enum AgentScope: String, Codable, Hashable, Sendable, CaseIterable, Comparable {
     case observe
     case input

@@ -587,7 +587,7 @@ import Testing
         #expect(manifest.leftOut.contains { $0.what == "osmatesd.json's jobs" && $0.why == Self.ranOut })
     }
 
-    // Group run 6: logd's 9 MB report was named as left out, as if one of OSMates' were missing. A resource report is
+    // A 9 MB logd report was named as left out, as if one of OSMates' were missing. A resource report is
     // read up to its first MiB, which decides whose it is (ADR-0100 point 5).
     @Test func readsTheFirstMiBOfALargeResourceReport() async throws {
         _ = try await world()

@@ -6,7 +6,7 @@ import os
 
 // The update's notifications: a call to finish it unless the library is in front, whose action opens the library with
 // the sheet, and a machine that came back from its disk or did not come back, in a category of its own without that
-// action, whose click opens the library (ADR-0093 points 5 and 17, ADR-0111, B-D01).
+// action, whose click opens the library (ADR-0093 points 5 and 17, ADR-0111).
 @MainActor
 final class UpdateNotifications {
     nonisolated static let identifier = "update"

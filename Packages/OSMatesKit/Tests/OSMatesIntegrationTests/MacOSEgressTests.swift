@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// SF-05 on a macOS machine, which keeps its allowlist on Virtualization.framework: the allowlist takes the direct run's
+// On a macOS machine, which keeps its allowlist on Virtualization.framework: the allowlist takes the direct run's
 // network off until `vm restart` puts it on the filtered path, which moves bytes both ways, memory saved there reverts
 // there, and a restart under Open gives the direct path back (ADR-0086).
 extension IntegrationTests.MacOS {
@@ -51,7 +51,7 @@ extension IntegrationTests.MacOS {
             "the upload's bytes")
         _ = try? environment.guestOutput(name, "/bin/rm", "-f", "/private/tmp/egress-upload")
         print(
-            "SF-05 macOS filtered: Mac to guest \((Double(down) ?? 0) * 8 / 1e9) Gbit/s, guest to Mac "
+            "Egress macOS filtered: Mac to guest \((Double(down) ?? 0) * 8 / 1e9) Gbit/s, guest to Mac "
                 + "\((Double(up) ?? 0) * 8 / 1e9) Gbit/s")
 
         try environment.run(environment.cli, "snapshot", "create", name, "--name", "egress-warm", "--memory")

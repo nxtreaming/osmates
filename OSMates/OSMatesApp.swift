@@ -399,7 +399,7 @@ struct OSMatesApp: App {
 
         // A waiting question in a window of its own, so the library stays usable while it waits. Opened by the
         // question's link, the notification, the menu bar extra or Answer…, never at launch; sized for the nine scopes
-        // and three folders, and it scrolls past them (ADR-0155 point 11, probe P7).
+        // and three folders, and it scrolls past them (ADR-0155 point 11).
         Window("Agent Question", id: AgentQuestionWindow.id) {
             AgentQuestionWindow()
                 .environment(questions)
