@@ -1,0 +1,23 @@
+{
+  "name": "virglrenderer",
+  "supplier": "Organization: freedesktop.org",
+  "version": "5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1",
+  "homepage": "https://gitlab.freedesktop.org/virgl/virglrenderer",
+  "source": {
+    "url": "https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1/virglrenderer-5e54bfe0bb1696cc2a62258d640259c8b8e9bbd1.tar.gz",
+    "sha256": "b16b1fc98407a5769095352000969ba1d54bfcc79cebe9ea5a5d79a5fc6961af"
+  },
+  "files": {
+    "COPYING": "3b32caf16e2402c2aff2b716858713f3e1feded85c25e71bf829816ee5009402",
+    "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
+    "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9",
+    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "ce78220749b0241ac885f8d1503a0dcd62729a1864c69afa66567c0a47b52ae8"
+  },
+  "purl": "pkg:generic/virglrenderer",
+  "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
+  "licenseComments": "The vrend OpenGL renderer and the Mesa code it takes are MIT, as COPYING says. src/virgl_iov.c is BSD-3-Clause and Mesa's copy of xxHash in src/mesa/util/xxhash.h BSD-2-Clause; LICENSE-virgl-iov and LICENSE-xxhash are their header comments, unchanged. Mesa's C11 threads emulation in src/mesa/compat/c11/threads_posix.h is BSL-1.0, which asks for no notice in object code. Built with the patches in patches/.",
+  "copyright": "Copyright (C) 2014 Red Hat Inc., and the other holders its sources name; Copyright (C) 2002 Michael Ringgaard; xxHash Copyright (C) 2012-2016, Yann Collet",
+  "notices": ["COPYING", "LICENSE-virgl-iov", "LICENSE-xxhash"],
+  "usage": ["linkedIntoOSMates"],
+  "binaryTarget": "CVirgl"
+}

@@ -1,0 +1,21 @@
+{
+  "name": "libepoxy",
+  "supplier": "Person: Emmanuele Bassi",
+  "version": "d1f952c4565c389d82fd1657153e84e050f35b27",
+  "homepage": "https://github.com/anholt/libepoxy",
+  "source": {
+    "url": "https://github.com/anholt/libepoxy/archive/d1f952c4565c389d82fd1657153e84e050f35b27.tar.gz",
+    "sha256": "a6f08482749647394c36963c030ba97710ef49355677a1564e7d6c1211d628d5"
+  },
+  "files": {
+    "COPYING": "8d5144666f9c4df9bbd69b8900086d5979259152a1060421cdcc0fb9061a1c12",
+    "LICENSE-registry": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "purl": "pkg:github/anholt/libepoxy",
+  "license": "MIT AND Apache-2.0",
+  "licenseComments": "The library is MIT. Its dispatch code is generated from the Khronos registry files gl.xml and egl.xml in registry/, whose SPDX line at this commit is Apache-2.0; COPYING still quotes their earlier terms. LICENSE-registry is the Apache License 2.0 as the Apache Software Foundation publishes it; upstream ships no copy and the registry has no NOTICE file.",
+  "copyright": "Copyright © 2013-2014 Intel Corporation; registry Copyright 2013-2025 The Khronos Group Inc.",
+  "notices": ["COPYING", "LICENSE-registry"],
+  "usage": ["linkedIntoOSMates"],
+  "binaryTarget": "CVirgl"
+}

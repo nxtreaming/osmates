@@ -9,6 +9,10 @@ RUNNER        := $(DERIVED_DATA)/Build/Products/$(CONFIGURATION)/OSMatesUITests-
 PACKAGE       := Packages/OSMatesKit
 TEST_GUEST    := .cache/guest-images/test-guest
 LIBTPMS       := $(PACKAGE)/Frameworks/CLibTPMS.xcframework
+VIRGL         := $(PACKAGE)/Frameworks/CVirgl.xcframework
+ANGLE         := $(PACKAGE)/Frameworks/libEGL.xcframework $(PACKAGE)/Frameworks/libGLESv2.xcframework
+VIRGL_INPUTS  := $(foreach id,angle libepoxy virglrenderer,ThirdParty/$(id)/component.json \
+	$(wildcard ThirdParty/$(id)/patches/*.patch))
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
 AGENT         := osmates-agent
@@ -90,8 +94,8 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: help all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
-	integration windows-base macos-base screenshots \
+.PHONY: help all build build-tests agent agent-variant update-variant libtpms virgl test fuzz fuzz-names fuzz-swift \
+	fuzz-agent integration windows-base macos-base screenshots \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
 	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check shell-check
 
@@ -144,6 +148,13 @@ libtpms: $(LIBTPMS) ## Build libtpms and libcrypto.
 
 $(LIBTPMS): scripts/build/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
 	scripts/build/build-libtpms.sh $@
+
+## virglrenderer and libepoxy, and beside them ANGLE's EGL and OpenGL ES on Metal, the renderer of accelerated Linux
+## guests. CVirgl.xcframework comes last, so a run that stops early builds again. ANGLE takes up to 30 GB of disk.
+virgl: $(VIRGL) ## Build virglrenderer, libepoxy and ANGLE.
+
+$(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
+	scripts/build/build-virgl.sh $@
 
 ## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
 ## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
@@ -408,7 +419,7 @@ lint: shell-check ## Check source formatting and conventions.
 check: lint test ## Run lint and unit tests.
 
 clean: ## Remove build outputs.
-	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(AGENT)/target
+	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(VIRGL) $(ANGLE) $(AGENT)/target
 
 help: ## List all named targets.
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

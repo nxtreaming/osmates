@@ -2,7 +2,7 @@
 /.build/
 Packages/*/.build/
 .swiftpm/
-# libtpms and libcrypto, built by scripts/build/build-libtpms.sh
+# The xcframeworks scripts/build/build-libtpms.sh and build-virgl.sh build
 Packages/OSMatesKit/Frameworks/
 DerivedData/
 

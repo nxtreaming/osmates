@@ -90,8 +90,11 @@ import Testing
                     "SPDXRef-Component-swift-atomics", "SPDXRef-Component-swift-collections",
                     "SPDXRef-Component-swift-system", "SPDXRef-Component-swift-certificates",
                     "SPDXRef-Component-swift-asn1", "SPDXRef-Component-swift-crypto", "SPDXRef-Component-boringssl",
+                    "SPDXRef-Component-virglrenderer", "SPDXRef-Component-libepoxy",
                 ])
-        #expect(Self.related(document, OSMatesElement.app, .dynamicLink) == ["SPDXRef-Component-sparkle"])
+        #expect(
+            Self.related(document, OSMatesElement.app, .dynamicLink)
+                == ["SPDXRef-Component-sparkle", "SPDXRef-Component-angle"])
         #expect(
             Self.related(document, OSMatesElement.agent(.linux), .staticLink) == [
                 "SPDXRef-Component-rust-std", "SPDXRef-Component-musl", "SPDXRef-Component-llvm-libunwind-22.1.8",
