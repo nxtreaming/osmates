@@ -26,6 +26,12 @@ public enum WindowsLocales {
         return String(format: "%04X", lcid)
     }
 
+    // The tag of an input language's LANGID: the first that [MS-LCID] lists with it.
+    public static func tag(ofLanguageID languageID: some StringProtocol) -> String? {
+        guard languageID.count == 4, let lcid = UInt16(languageID, radix: 16), lcid != unassigned else { return nil }
+        return tags.first { $0.lcid == lcid }?.tag
+    }
+
     private static let index: [String: Int] = Dictionary(
         tags.enumerated().map { ($0.element.tag.lowercased(), $0.offset) }, uniquingKeysWith: { first, _ in first })
 

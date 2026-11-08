@@ -175,15 +175,15 @@ fn run_inner(
                     .try_wait()
                     .map_err(|error| RpcError::system(program, &error))?;
             }
-            if let Some(status) = status {
-                if pending == 0 {
-                    return Ok(Output {
-                        status,
-                        bytes,
-                        oversized: false,
-                        diagnostic,
-                    });
-                }
+            if let Some(status) = status
+                && pending == 0
+            {
+                return Ok(Output {
+                    status,
+                    bytes,
+                    oversized: false,
+                    diagnostic,
+                });
             }
             if Instant::now() >= deadline {
                 return Err(timeout());

@@ -108,12 +108,12 @@ public struct WindowsInstaller: Hashable, Sendable {
 // none of which passes over a hardware requirement. It installs to the first disk and creates one administrator. At
 // that account's first logon it sets the boot manager up, turns hibernation off, installs the drivers of the virtio
 // GPU, network device and file system, WinFsp and the shares' service, and the guest agent from the disc it is on, has
-// Windows show the GPU's display alone at the machine's scale, and shuts the machine down, which is how the host knows
-// Setup is done. Setup runs without a network, so Windows binds the network driver at the next start. It sets the time
-// zone in specialize and oobeSystem, from when on Windows reads the real-time clock in it (ADR-0065). The image, its
-// language, the region, the keyboards and the zone are the setup's; Microsoft's setup key installs the image
-// unactivated unless the person's product key does, and an edition the image is not of comes from the first logon's
-// upgrade with its setup key, which activates nothing either (ADR-0115).
+// Windows show the GPU's display alone at the machine's scale, leaves the account the chosen keyboards alone, and
+// shuts the machine down, which is how the host knows Setup is done. Setup runs without a network, so Windows binds the
+// network driver at the next start. It sets the time zone in specialize and oobeSystem, from when on Windows reads the
+// real-time clock in it (ADR-0065). The image, its language, the region, the keyboards and the zone are the setup's;
+// Microsoft's setup key installs the image unactivated unless the person's product key does, and an edition the image
+// is not of comes from the first logon's upgrade with its setup key, which activates nothing either (ADR-0115).
 public struct WindowsAnswerFile: Hashable, Sendable {
     public static let fileName = "autounattend.xml"
     public static let volumeName = "UNATTEND"
@@ -285,6 +285,22 @@ public struct WindowsAnswerFile: Hashable, Sendable {
         Self.onItsDisc(Self.agentFileName, "%d:\\\(Self.agentFileName) display --scale \(scale)")
     }
 
+    // Windows adds the region's default input profile at the first logon, so the list is set to the chosen keyboards.
+    var setsTheLanguageList: String {
+        let list = setup.languageList
+        var script =
+            ["$l = New-WinUserLanguageList '\(list[0].tag)'"] + list.dropFirst().map { "$l.Add('\($0.tag)')" }
+            + ["foreach ($x in $l) { $x.InputMethodTips.Clear() }"]
+            + list.enumerated().flatMap { index, language in
+                language.keyboards.map { "$l[\(index)].InputMethodTips.Add('\($0)')" }
+            } + ["Set-WinUserLanguageList $l -Force"]
+        // The list's first keyboard is the default, and grouping by language can put another ahead of InputLocale's.
+        if let first = setup.keyboards.first, first != list.flatMap({ $0.keyboards }).first {
+            script.append("Set-WinDefaultInputMethodOverride -InputTip '\(first)'")
+        }
+        return "powershell.exe -NoProfile -NonInteractive -Command \"\(script.joined(separator: "; "))\""
+    }
+
     // Microsoft's documented edition upgrade with the edition's setup key, last before the shutdown that ends Setup: it
     // returns in seconds without a network, a restart or a window, and an upgrade that needs a restart completes at the
     // next start (ADR-0115).
@@ -310,7 +326,8 @@ public struct WindowsAnswerFile: Hashable, Sendable {
     var firstLogonCommands: String {
         let commands =
             Self.bootAndPowerSettings + WindowsDriverSet.current.steps.flatMap(Self.installation(of:))
-            + [Self.installAgent, showDisplay, Self.secureBootServicing] + upgrade + ["shutdown.exe /s /t 0"]
+            + [Self.installAgent, showDisplay, setsTheLanguageList, Self.secureBootServicing] + upgrade
+            + ["shutdown.exe /s /t 0"]
         return commands.enumerated().map { index, command in
             """
             <SynchronousCommand wcm:action="add">

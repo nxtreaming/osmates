@@ -404,6 +404,15 @@ budget.
   ordinary packet never grants an address. Point 12 starts DNS fallback after one second, checked every 250 ms,
   with four seconds for the resolver and six seconds for the guest's lookup. Policy checks still apply.
 
+- 2026-11-09: Point 8's `github` preset also allows the OCSP, CRL and issuer hosts that the certificate chains of
+  github.com, api.github.com, codeload.github.com, objects.githubusercontent.com and raw.githubusercontent.com name:
+  `ocsp.sectigo.com`, `crl.sectigo.com`, `crt.sectigo.com`, `ocsp.usertrust.com`, `crl.usertrust.com`,
+  `yr1.c.lencr.org`, `yr1.i.lencr.org`, `yr.c.lencr.org`, `yr.i.lencr.org`, `x1.c.lencr.org` and `x1.i.lencr.org`.
+  It also allows `ctldl.windowsupdate.com`, where Windows fetches a trusted root that it does not hold yet. Windows'
+  Schannel checks revocation, so `curl https://github.com` failed with `CRYPT_E_REVOCATION_OFFLINE` while these
+  were refused. The list follows the chains GitHub serves and changes with releases; a renewal from another
+  intermediate names other hosts.
+
 - [ADR-0042](0042-virtio-net.md) point 4: the engine's link is a port of the worker's filter in front of the vmnet interface;
 - [ADR-0078](0078-network-start-and-readiness.md) decisions 2, 4, 8 and 10: a Virtualization.framework machine on a filtered path has a vmnet
   network of its worker's own, a detached run keeps its device without an attachment, and restricted runs

@@ -84,24 +84,32 @@ extension IntegrationTests.Windows {
         return formatter.string(from: date)
     }
 
-    // `<tag>=<tip>,<tip>` per language; an empty field after `=` is a language without a keyboard.
+    // A line `<tag>=<tip>,<tip>` per language; an empty field after `=` is a language without a keyboard.
     static func languageList(_ text: String) -> [(tag: String, keyboards: [String])]? {
-        let entries = text.split(separator: " ").map {
-            $0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-        }
-        guard entries.allSatisfy({ $0.count == 2 }) else { return nil }
+        let entries = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.map { $0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false) }
+        guard !entries.isEmpty,
+            entries.allSatisfy({ $0.count == 2 && !$0[0].isEmpty && !$0.contains { $0.contains(" ") } })
+        else { return nil }
         return entries.map { (tag: String($0[0]), keyboards: $0[1].split(separator: ",").map(String.init)) }
     }
 
     @Test(arguments: [
         ("en-US=0409:0000040C", ["en-US"], ["0409:0000040C"]),
-        ("en-US=0409:0000040C en-DE=", ["en-US", "en-DE"], ["0409:0000040C"]),
-        ("en-US=0409:0000040C de-DE=0407:00000407", ["en-US", "de-DE"], ["0409:0000040C", "0407:00000407"]),
+        ("en-US=0409:0000040C\r\nen-DE=", ["en-US", "en-DE"], ["0409:0000040C"]),
+        ("en-US=0409:0000040C\r\nde-DE=0407:00000407", ["en-US", "de-DE"], ["0409:0000040C", "0407:00000407"]),
+        ("en-US=0409:0000040C\nen-GB=0809:00000407\n", ["en-US", "en-GB"], ["0409:0000040C", "0809:00000407"]),
     ])
     func readsTheLanguageList(text: String, tags: [String], keyboards: [String]) throws {
         let list = try #require(Self.languageList(text))
         #expect(list.map { $0.tag } == tags && list.flatMap { $0.keyboards } == keyboards)
-        #expect(Self.languageList("en-US 0409:0000040C") == nil)
+    }
+
+    // Each language's members joined into one line, as a pipeline over the list gives them, is no list.
+    @Test func refusesWhatIsNoLanguageList() {
+        for text in ["en-US 0409:0000040C", "en-US en-GB=0409:0000040C,0809:00000407", "=0409:0000040C", ""] {
+            #expect(Self.languageList(text) == nil, "\(text)")
+        }
     }
 
     // install-choices, from the ISO, Education with region en-DE, only the French keyboard and the
@@ -169,18 +177,21 @@ extension IntegrationTests.Windows {
                 == language)
         #expect(
             try await environment.eventually(timeout: .seconds(600)) { try showsTheDesktop(name, in: environment) })
-        // Windows may list a language beside the display language, but no keyboard beyond the chosen ones.
-        let culture = try environment.guestOutput(
+        // The account's format and home location, against .NET's GeoId for the region's country; its LCID is a note.
+        let country = try #require(setup.region.split(separator: "-").last.map(String.init))
+        let format = try environment.guestOutput(
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-            "\"$((Get-Culture).Name) $((Get-ItemProperty 'HKCU:\\Control Panel\\International').LocaleName) "
-                + "$((Get-WinHomeLocation).GeoId)\"")
-        print("Windows setup install-choices: culture, LocaleName and GeoId: \(culture)")
-        #expect(culture.split(separator: " ").first.map(String.init) == setup.region, "\(culture)")
+            "$i = Get-ItemProperty 'HKCU:\\Control Panel\\International'; \"$($i.LocaleName) "
+                + "$((Get-WinHomeLocation).GeoId) $([System.Globalization.RegionInfo]::new('\(country)').GeoId) "
+                + "$($i.Locale)\"")
+        print("Windows setup install-choices: LocaleName, GeoId, the region's GeoId and Locale: \(format)")
+        let fields = format.split(separator: " ").map(String.init)
+        #expect(fields.count >= 3 && fields[0] == setup.region && fields[1] == fields[2], "\(format)")
+        // Other languages may show, but only the chosen keyboards; the list is one object, so foreach takes each.
         let languages = try environment.guestOutput(
             name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command",
-            "(Get-WinUserLanguageList | ForEach-Object { \"$($_.LanguageTag)=$($_.InputMethodTips -join ',')\" }) "
-                + "-join ' '")
-        print("Windows setup install-choices: languages \(languages)")
+            "foreach ($l in Get-WinUserLanguageList) { \"$($l.LanguageTag)=$($l.InputMethodTips -join ',')\" }")
+        print("Windows setup install-choices: languages \(languages.split(whereSeparator: \.isNewline))")
         let list = try #require(Self.languageList(languages), "each language with its keyboards: \(languages)")
         #expect(list.first?.tag == setup.language, "the display language first: \(languages)")
         #expect(
@@ -197,6 +208,10 @@ extension IntegrationTests.Windows {
         try await Task.sleep(for: .seconds(5))
         let unlocked = try environment.run(environment.cli, "vm", "sign-in", name)
         #expect(unlocked.contains("verified"), "the lock screen: \(unlocked)")
+        let culture = try environment.guestOutput(
+            name, options: ["--desktop"], "powershell.exe", "-NoProfile", "-Command", "(Get-Culture).Name")
+        print("Windows setup install-choices: the culture after signing in again: \(culture)")
+        #expect(culture == setup.region, "the culture of a session after the first: \(culture)")
 
         // Notepad: text on French keys, and an agent's Ctrl+A selects all on AZERTY.
         _ = try environment.exec(

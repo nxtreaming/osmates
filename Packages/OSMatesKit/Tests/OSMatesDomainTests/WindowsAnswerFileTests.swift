@@ -123,7 +123,8 @@ import Testing
         // nothing at the critical battery level on battery, where the Mac's own sleep holds the machine (ADR-0050);
         // the drivers of the virtio GPU, network device and file system, WinFsp and the shares' service as upstream
         // sets it up, with no trigger and restarted when it fails, and the agent, from the disc the answer file is on;
-        // the GPU's display alone at the machine's scale; Secure Boot's servicing (ADR-0051); then the shutdown.
+        // the GPU's display alone at the machine's scale; the account's language list with the chosen keyboards alone
+        // (ADR-0115); Secure Boot's servicing (ADR-0051); then the shutdown.
         #expect(
             try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']") == [
                 "bcdedit.exe /set {globalsettings} highestmode on",
@@ -148,6 +149,9 @@ import Testing
                 "sc.exe failure VirtioFsSvc reset= 86400 actions= restart/5000/restart/5000/restart/5000",
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe install"),
                 Self.onItsDisc("osmates-agent.exe", "%d:\\osmates-agent.exe display --scale 2"),
+                Self.languageList(
+                    "$l = New-WinUserLanguageList 'en-US'", "foreach ($x in $l) { $x.InputMethodTips.Clear() }",
+                    "$l[0].InputMethodTips.Add('0409:00000409')", "Set-WinUserLanguageList $l -Force"),
                 "reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot /v AvailableUpdates /t REG_DWORD "
                     + "/d 0x5944 /f",
                 "shutdown.exe /s /t 0",
@@ -215,8 +219,58 @@ import Testing
         "cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist %d:\\\(file) \(command)"
     }
 
-    // The driver set's steps render as the first logon always ran them, so the answer disc and the suite's base stay as
-    // they were: the answer files of main f057865, byte for byte (ADR-0114).
+    static func languageList(_ statements: String...) -> String {
+        "powershell.exe -NoProfile -NonInteractive -Command \"\(statements.joined(separator: "; "))\""
+    }
+
+    func firstLogonCommands(_ setup: WindowsSetup) throws -> [String] {
+        try values("//*[local-name()='SynchronousCommand']/*[local-name()='CommandLine']", in: text(setup))
+    }
+
+    // Region en-DE would add en-GB with the German keyboard beside the chosen AZERTY, which stays alone.
+    @Test func keepsTheChosenKeyboardsAloneWhateverTheRegion() throws {
+        var setup = Self.pro
+        setup.region = "en-DE"
+        setup.keyboards = ["0409:0000040C"]
+        #expect(
+            try firstLogonCommands(setup).contains(
+                Self.languageList(
+                    "$l = New-WinUserLanguageList 'en-US'", "foreach ($x in $l) { $x.InputMethodTips.Clear() }",
+                    "$l[0].InputMethodTips.Add('0409:0000040C')", "Set-WinUserLanguageList $l -Force")))
+        #expect(setup.languageList.map { $0.tag } == ["en-US"])
+    }
+
+    // Other input languages follow the display language with their keyboards; InputLocale's first stays the default.
+    @Test func listsTheDisplayLanguageFirstAndEachKeyboardUnderItsLanguage() throws {
+        var setup = Self.pro
+        setup.language = "fr-FR"
+        setup.keyboards = ["0407:00000407", "040C:0000040C", "0407:00010407", "0409:00000409"]
+        let list = setup.languageList
+        #expect(list.map { $0.tag } == ["fr-FR", "de-DE", "en-US"])
+        #expect(
+            list.map { $0.keyboards } == [["040C:0000040C"], ["0407:00000407", "0407:00010407"], ["0409:00000409"]])
+        #expect(
+            try firstLogonCommands(setup).contains(
+                Self.languageList(
+                    "$l = New-WinUserLanguageList 'fr-FR'", "$l.Add('de-DE')", "$l.Add('en-US')",
+                    "foreach ($x in $l) { $x.InputMethodTips.Clear() }", "$l[0].InputMethodTips.Add('040C:0000040C')",
+                    "$l[1].InputMethodTips.Add('0407:00000407')", "$l[1].InputMethodTips.Add('0407:00010407')",
+                    "$l[2].InputMethodTips.Add('0409:00000409')", "Set-WinUserLanguageList $l -Force",
+                    "Set-WinDefaultInputMethodOverride -InputTip '0407:00000407'")))
+    }
+
+    // Before Secure Boot's servicing, and within a command line's 1024 characters with eight languages.
+    @Test func setsTheLanguageListWithinACommandLine() throws {
+        var setup = Self.pro
+        setup.keyboards = ["085F", "0850", "281A", "201A", "085D", "0443", "042C", "0409"].map { "\($0):00000409" }
+        let commands = try firstLogonCommands(setup)
+        let index = try #require(commands.firstIndex { $0.hasPrefix("powershell.exe -NoProfile") })
+        #expect(commands[index + 1].hasPrefix("reg.exe add HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot"))
+        #expect(setup.languageList.count == 8)
+        #expect(commands[index].count <= 1024, "\(commands[index].count)")
+    }
+
+    // Byte for byte as the fixtures, so the answer disc and the suite's base stay as they are (ADR-0114).
     @Test(arguments: ["pro", "education"]) func rendersTheDriverSetAsBefore(_ fixture: String) throws {
         var setup = Self.pro
         let answers: WindowsAnswerFile

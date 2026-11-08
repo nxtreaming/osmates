@@ -327,6 +327,10 @@ public enum EgressPreset: String, Codable, Hashable, Sendable, CaseIterable {
                 "mavenregistryv2prod.blob.core.windows.net", "npmregistryv2prod.blob.core.windows.net",
                 "nugetregistryv2prod.blob.core.windows.net", "rubygemsregistryv2prod.blob.core.windows.net",
                 "tcp github.com:22",
+                // Schannel checks revocation: the chains' OCSP, CRL and issuer hosts, and Windows' root list.
+                "ocsp.sectigo.com", "crl.sectigo.com", "crt.sectigo.com", "ocsp.usertrust.com", "crl.usertrust.com",
+                "yr1.c.lencr.org", "yr1.i.lencr.org", "yr.c.lencr.org", "yr.i.lencr.org", "x1.c.lencr.org",
+                "x1.i.lencr.org", "ctldl.windowsupdate.com",
             ]
         case .models:
             ["api.anthropic.com", "api.openai.com", "generativelanguage.googleapis.com"]

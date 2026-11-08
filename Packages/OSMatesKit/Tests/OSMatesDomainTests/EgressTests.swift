@@ -137,6 +137,28 @@ import Testing
         #expect(!rules.contains("*.github.io"))
     }
 
+    // The hosts GitHub's certificate chains name, over plain HTTP, and Windows' root list (ADR-0086).
+    @Test func githubReachesItsCertificatesRevocationAndIssuers() throws {
+        let rules = EgressPreset.github.rules
+        let certificateHosts = [
+            "ocsp.sectigo.com", "crl.sectigo.com", "crt.sectigo.com", "ocsp.usertrust.com", "crl.usertrust.com",
+            "yr1.c.lencr.org", "yr1.i.lencr.org", "yr.c.lencr.org", "yr.i.lencr.org", "x1.c.lencr.org",
+            "x1.i.lencr.org", "ctldl.windowsupdate.com",
+        ]
+        #expect(
+            rules.map(\.description) == [
+                "github.com", "*.github.com", "*.githubusercontent.com", "*.githubassets.com", "ghcr.io", "*.ghcr.io",
+                "mavenregistryv2prod.blob.core.windows.net", "npmregistryv2prod.blob.core.windows.net",
+                "nugetregistryv2prod.blob.core.windows.net", "rubygemsregistryv2prod.blob.core.windows.net",
+                "tcp github.com:22",
+            ] + certificateHosts)
+        for host in certificateHosts {
+            let rule = try #require(rules.first { $0.description == host })
+            #expect(rule.destination == .name(.exact(try DomainName(host))))
+            #expect(rule.allows(.tcp, port: 80), "\(host)")
+        }
+    }
+
     @Test func atMost512Rules() throws {
         let rules = try (0..<513).map { try EgressRule("n\($0).example.com") }
         #expect(throws: EgressRuleError.self) { try EgressPolicy(mode: .allowlist, rules: rules).validate() }
