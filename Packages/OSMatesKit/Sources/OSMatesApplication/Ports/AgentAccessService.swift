@@ -90,6 +90,22 @@ public struct GrantRequest: Codable, Hashable, Sendable {
         self.duration = duration
         self.replacing = replacing
     }
+
+    // The grants that let a client go ahead, as `osmates agents allow` makes them: that command gives all its folders
+    // one mode, so a folder of the other mode takes a second grant of host_transfer.
+    public static func allowing(_ ahead: AllowAhead) -> [GrantRequest] {
+        let target: Target =
+            switch ahead.target {
+            case .machine(let name): .machine(name)
+            case .newMachines: .newMachines
+            }
+        let modes = [ahead.folders.filter(\.readOnly), ahead.folders.filter { !$0.readOnly }].filter { !$0.isEmpty }
+        return (modes.isEmpty ? [[]] : modes).enumerated().map { index, folders in
+            GrantRequest(
+                client: ahead.client, target: target, scopes: index == 0 ? ahead.scopes : [.hostTransfer],
+                folders: folders, duration: ahead.duration)
+        }
+    }
 }
 
 // `client` as a grant names it: its key, a name only one client has, or the path of its executable.

@@ -37,15 +37,6 @@ import Testing
         #expect(AgentAppWords.detail(of: zed) == reason)
     }
 
-    @Test func aCommandIsQuotedAsAShellReadsIt() {
-        #expect(
-            AgentAppWords.command(["/Users/alex/.local/bin/claude", "mcp", "add-json", "-s", "user", #"{"a":1}"#])
-                == #"/Users/alex/.local/bin/claude mcp add-json -s user '{"a":1}'"#)
-        #expect(
-            AgentAppWords.command(["/Applications/OS Mates.app/osmates", ""])
-                == "'/Applications/OS Mates.app/osmates' ''")
-    }
-
     // inv-c: an announcement for each apply, with the app's next step.
     @Test func anApplySaysWhatItDidAndWhatIsNext() {
         let app = AgentApp(

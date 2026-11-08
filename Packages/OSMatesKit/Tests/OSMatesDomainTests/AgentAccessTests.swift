@@ -201,4 +201,83 @@ import Testing
             subject: .deleteMachine(machine: VirtualMachineID(), name: "dev", snapshots: 2), createdAt: created)
         #expect(deletion.durations.isEmpty)
     }
+
+    static let claude = AgentClient(
+        key: "identifier \"com.anthropic.claude-code\"", kind: .team, name: "claude-code",
+        executable: "/Users/dat/.local/share/claude/versions/2.1.319")
+
+    // A client nobody answers in, such as `claude -p`, is told what grant answers the question for 24 hours (ADR-0077
+    // point 8): what it needs on the machine with its shares, each in its own mode, or the copies in the copy's folder.
+    @Test func aQuestionSaysHowToAllowTheClientAhead() {
+        let dev = VirtualMachineID()
+        let key = Self.claude.key
+        let exec = ApprovalSubject.grant(
+            GrantQuestion(target: .machine(dev), machineName: "dev", needed: [.execAdmin, .observe], offered: []))
+        #expect(
+            exec.allowAhead(by: Self.claude)
+                == AllowAhead(client: key, target: .machine("dev"), scopes: [.observe, .execAdmin]))
+        #expect(exec.allowAhead(by: Self.claude)?.duration == .day)
+
+        let shares = [
+            SharedFolder(name: "code", folder: URL(filePath: "/Users/dat/My Code"), readOnly: true),
+            SharedFolder(name: "docs", folder: URL(filePath: "/Users/dat/docs"), readOnly: false),
+        ]
+        let shared = ApprovalSubject.grant(
+            GrantQuestion(
+                target: .machine(dev), machineName: "dev", needed: [.input, .hostTransfer], offered: [],
+                shares: shares))
+        #expect(
+            shared.allowAhead(by: Self.claude)?.folders == [
+                FolderAllowance(path: "/Users/dat/My Code", readOnly: true),
+                FolderAllowance(path: "/Users/dat/docs", readOnly: false),
+            ])
+
+        let create = ApprovalSubject.grant(
+            GrantQuestion(target: .newMachines, machineName: nil, needed: [.lifecycle], offered: []))
+        #expect(
+            create.allowAhead(by: Self.claude) == AllowAhead(client: key, target: .newMachines, scopes: [.lifecycle]))
+
+        func copy(_ direction: CopyQuestion.Direction, folder: String?) -> ApprovalSubject {
+            .copy(
+                CopyQuestion(
+                    direction: direction, machine: dev, machineName: "dev", guestPath: "/root/a",
+                    hostPath: "/Users/dat/out/a", folder: folder))
+        }
+        #expect(
+            copy(.toGuest, folder: "/Users/dat/out").allowAhead(by: Self.claude)
+                == AllowAhead(
+                    client: key, target: .machine("dev"), scopes: [.hostTransfer],
+                    folders: [FolderAllowance(path: "/Users/dat/out", readOnly: true)]))
+        #expect(
+            copy(.toMac, folder: "/Users/dat/out").allowAhead(by: Self.claude)?.folders == [
+                FolderAllowance(path: "/Users/dat/out", readOnly: false)
+            ])
+        #expect(copy(.toMac, folder: nil).allowAhead(by: Self.claude) == nil)
+    }
+
+    // What asks each time, and a client that can only be allowed for its session, have no grant.
+    @Test func onlyWhatCanBeAllowedAheadSaysHow() {
+        let dev = VirtualMachineID()
+        let web = PortForward(hostPort: 8080, guestPort: 80)
+        for subject: ApprovalSubject in [
+            .hostFile(path: "/Users/dat/Win11.iso", purpose: "installs Windows"),
+            .deleteMachine(machine: dev, name: "dev", snapshots: 1),
+            .useAgain(machine: dev, name: "dev"),
+            .forward(ForwardQuestion(machine: dev, machineName: "dev", forwards: [web])),
+        ] {
+            #expect(subject.allowAhead(by: Self.claude) == nil, "\(subject.summary)")
+        }
+
+        let observe = ApprovalSubject.grant(
+            GrantQuestion(target: .machine(dev), machineName: "dev", needed: [.observe], offered: []))
+        let owner = MachineOwner(processIdentifier: 5, startedAt: .now)
+        #expect(observe.allowAhead(by: .unidentified(session: owner, reportedName: "Claude Code")) == nil)
+        #expect(observe.allowAhead(by: .guest(of: dev, named: "dev")) == nil)
+        let paired = AgentClient(key: "remote:mac-1:identifier \"x\"", kind: .team, name: "claude-code on Studio")
+        #expect(observe.allowAhead(by: paired)?.client == paired.key)
+
+        let question = ApprovalRequest(
+            sequence: 1, client: Self.claude, session: .process(owner), subject: observe, createdAt: .now)
+        #expect(question.ticket.allowAhead == observe.allowAhead(by: Self.claude))
+    }
 }

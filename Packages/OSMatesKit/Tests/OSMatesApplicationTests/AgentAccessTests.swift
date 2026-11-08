@@ -622,6 +622,67 @@ import Testing
         #expect(try await world.person.revoke(RevokeRequest(client: "node")) == 2)
     }
 
+    // What a question says to grant names the program that asked by its key, so it allows that build though the file
+    // at its path was replaced or removed since (ADR-0077 point 8). A grant by the path would name another build, or
+    // fail.
+    @Test(arguments: [true, false]) func allowingAheadNamesTheBuildThatAsked(_ replaced: Bool) async throws {
+        let node = "/opt/homebrew/bin/node"
+        let session = try await world.session(
+            client: FakeCodeIdentity.adHoc(node, hash: String(repeating: "1", count: 40)))
+        let dev = try await world.facts(world.machine())
+        let ticket = try await world.ticket { try await access.authorize(.observe(dev), for: session, on: dev) }
+        if replaced {
+            world.identities.sign(file: node, as: FakeCodeIdentity.adHoc(node, hash: String(repeating: "2", count: 40)))
+            let byPath = try await world.person.grant(
+                GrantRequest(client: node, target: .machine("dev"), scopes: [.input], duration: .day))
+            #expect(byPath.clientKey != session.client.key)
+        } else {
+            await #expect(throws: ServiceError.self) {
+                _ = try await world.person.grant(
+                    GrantRequest(client: node, target: .machine("dev"), scopes: [.input], duration: .day))
+            }
+        }
+
+        let requests = GrantRequest.allowing(try #require(ticket.allowAhead))
+        for request in requests {
+            #expect(try await world.person.grant(request).clientKey == session.client.key)
+        }
+
+        #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .allowed)
+        try await access.authorize(.observe(dev), for: session, on: dev)
+    }
+
+    // The grants keep each share's mode: copies into a read-only share still ask.
+    @Test func allowingAheadKeepsEachSharesMode() async throws {
+        let session = try await world.session()
+        var dev = try await world.facts(world.machine())
+        world.files.addFolder("/Users/dat/Code")
+        world.files.addFolder("/Users/dat/Out")
+        dev.shares = [
+            SharedFolder(name: "Code", folder: URL(filePath: "/Users/dat/Code"), readOnly: true),
+            SharedFolder(name: "Out", folder: URL(filePath: "/Users/dat/Out")),
+        ]
+        let ticket = try await world.ticket { try await access.authorize(.input(dev), for: session, on: dev) }
+
+        for request in GrantRequest.allowing(try #require(ticket.allowAhead)) {
+            _ = try await world.person.grant(request)
+        }
+
+        #expect(try await access.waitForApproval(ticket.id, for: session, waiting: .zero) == .allowed)
+        try await access.authorize(.input(dev), for: session, on: dev)
+        try await access.authorize(
+            .copy(.toMac, on: dev, host: "/Users/dat/Out/a.txt", guest: "/tmp/a"), for: session, on: dev)
+        let into = try await world.ticket {
+            try await access.authorize(
+                .copy(.toMac, on: dev, host: "/Users/dat/Code/a.txt", guest: "/tmp/a"), for: session, on: dev)
+        }
+        guard case .copy(let copy) = try await world.question(into).subject else {
+            Issue.record("A copy into the read-only share is asked.")
+            return
+        }
+        #expect(copy.folder == "/Users/dat/Code")
+    }
+
     // The command-line tool's service holds the sender to the tool, and osmatesd holds the hello's process to it too
     // (ADR-0093 point 11, ADR-0143).
     @Test func theSessionProcessMustRun() async throws {

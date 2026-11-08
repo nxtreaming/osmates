@@ -202,9 +202,13 @@ struct GatedHarness {
         let result = try #require(response["result"])
         #expect(result["resultType"] == "complete" && result["isError"] == true)
         #expect(result["inputRequests"] == nil)
+        let text = try #require(result["content"]?.arrayValue?.first?["text"]?.stringValue)
+        #expect(text.contains("asking the person on the Mac"))
         #expect(
-            result["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("asking the person on the Mac") == true
-        )
+            text.hasSuffix(
+                "or allows you ahead by running this themselves on the Mac: osmates agents allow "
+                    + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
+                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope lifecycle --for 24h"#), "\(text)")
         #expect(result["structuredContent"]?["error"]?["code"] == "approvalPending")
         #expect(result["structuredContent"]?["error"]?["kind"] == "temporary")
     }
@@ -270,8 +274,33 @@ struct GatedHarness {
                 extra: ["requestState": state, "inputResponses": ["approval": ["action": .string(action)]]])["result"])
 
         #expect(retried["isError"] == true)
-        #expect(retried["content"]?.arrayValue?.first?["text"]?.stringValue?.contains("was not opened") == true)
+        let text = try #require(retried["content"]?.arrayValue?.first?["text"]?.stringValue)
+        #expect(text.contains("was not opened"))
+        // Claude Code 2.1.319 cancels the link in `claude -p`, so the person's command comes with the refusal.
+        #expect(
+            text.hasSuffix(
+                "or allows you ahead by running this themselves on the Mac: osmates agents allow "
+                    + #"'identifier "com.anthropic.claude-code" and anchor apple generic and certificate "#
+                    + #"leaf[subject.OU] = Q6L2SF6YDW' --vm dev --scope observe --for 24h"#), "\(text)")
         #expect(try await harness.openQuestion().state == .pending)
+    }
+
+    // The person answered before the client's decline came: the call goes ahead.
+    @Test func aDeclineAfterTheAnswerRunsTheCall() async throws {
+        let harness = try await GatedHarness()
+        let first = try #require(
+            try await harness.call(1, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true))["result"])
+        let state = try #require(first["requestState"])
+        let question = try await harness.openQuestion()
+        try await harness.access.answer(question.id, with: .allow(duration: .day, scopes: [.observe]))
+
+        let retried = try #require(
+            try await harness.call(
+                2, "vm_info", ["vm": "dev"], meta: GatedHarness.meta(url: true),
+                extra: ["requestState": state, "inputResponses": ["approval": ["action": "cancel"]]])["result"])
+
+        #expect(retried["isError"] == nil)
+        #expect(retried["content"]?.arrayValue?.first?["text"]?.stringValue?.hasPrefix("dev (") == true)
     }
 
     @Test func legacyGetsURLElicitationRequiredAndCompletion() async throws {
