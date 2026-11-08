@@ -237,7 +237,11 @@ else:
     failures.append("no read of the filtered worker's memory")
 ratio = min(median("filtered", w, "rate") / median("nat", w, "rate") for w in ("up", "down")) if median("nat", "up", "rate") and median("nat", "down", "rate") else 0
 cpu = max(median("filtered", w, "cpu") for w in ("up", "down"))
-print(f"bounds for keepsItsThroughput: OSMATES_EGRESS_RATIO={0.8 * ratio:.3f} OSMATES_EGRESS_CPU={1.25 * cpu:.2f}")
+# Bounds come only from a calibration that passed.
+if failures or not ratio or not cpu:
+    print("bounds for keepsItsThroughput: none, the calibration did not pass")
+else:
+    print(f"bounds for keepsItsThroughput: OSMATES_EGRESS_RATIO={0.8 * ratio:.3f} OSMATES_EGRESS_CPU={1.25 * cpu:.2f}")
 print("THROUGHPUT-FAIL: " + "; ".join(failures) if failures else "THROUGHPUT-PASS")
 PY
 log "== Filter throughput done"

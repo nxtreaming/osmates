@@ -142,7 +142,7 @@ accepting(47902) { fd, peer in
         total += n
     }
     let seconds = Date().timeIntervalSince(start)
-    say(String(format: "SINK %@ %d bytes in %.3f s = %.3f Gbit/s sha256 %@", peer, total, seconds, Double(total) * 8 / seconds / 1e9, hex(hasher.finalize())))
+    say(String(format: "SINK %@ %ld bytes in %.3f s = %.3f Gbit/s sha256 %@", peer, total, seconds, Double(total) * 8 / seconds / 1e9, hex(hasher.finalize())))
 }
 
 // The source repeats a block whose length is no multiple of a page or a segment size, so a lost, doubled or moved
@@ -175,7 +175,7 @@ accepting(47903) { fd, peer in
     var byte: UInt8 = 0
     while recv(fd, &byte, 1, 0) > 0 {}
     let seconds = Date().timeIntervalSince(start)
-    say(String(format: "SOURCE %@ %d bytes in %.3f s = %.3f Gbit/s sha256 %@", peer, total, seconds, Double(total) * 8 / seconds / 1e9, hex(hasher.finalize())))
+    say(String(format: "SOURCE %@ %ld bytes in %.3f s = %.3f Gbit/s sha256 %@", peer, total, seconds, Double(total) * 8 / seconds / 1e9, hex(hasher.finalize())))
 }
 
 // Each connection closed as it is taken, on the accepting thread; a line every 1,000.
