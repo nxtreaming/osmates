@@ -1,39 +1,36 @@
-# OSMates docs
+# Get started with OSMates
 
-OSMates runs Windows on its own engine on Apple's Hypervisor.framework, and Linux and macOS on Apple's Virtualization.framework; it doesn't run or include QEMU. The engine is written in Swift.
+Run Windows, Linux and macOS virtual machines on your Mac. Start here to create a machine, use it and keep your work.
 
-You make and run machines in the app, or script them with the `osmates` command. Your AI agent gets the same machines over MCP or with `osmates agent`.
+## Set up your first machine
 
-## Get started
+1. [Check the requirements](requirements.md) for your Mac and the system you want to run.
+2. [Install OSMates](install.md) and connect your private beta account for updates.
+3. [Create a machine](app.md#create-a-machine). Follow the steps for [Windows](windows.md), [Linux](linux.md) or [macOS](macos.md).
+4. [Use the app](app.md) to open the machine, change its settings and shut it down.
 
-- [Requirements](requirements.md): the Mac you need, and what each machine gets.
-- [Install OSMates](install.md): download it, open it, update it or remove it.
-- [What isn't there yet](not-yet.md): what's missing, what's planned and the limits Apple sets.
-- [Known issues](known-issues.md), each with what to do about it.
-- [Report a problem](diagnostics.md): the diagnostics archive, and the crash reports and usage statistics you can turn on.
-- [FAQ](faq.md)
+## Work with your machine
 
-## Use it
+- [Copy files and share folders](files.md), or use the Windows clipboard.
+- [Take snapshots](snapshots.md) before a change, make a clone or suspend your work.
+- [Connect to your machine](network.md) with SSH, forward a port or limit network access.
+- [Connect an AI agent](agents.md) and choose what it may do.
+- [Connect clients and other Macs](remote.md) to connect over HTTP or pair another Mac.
+- [Use the command line](cli.md) to run tasks from Terminal.
+- [Write scripts for OSMates](api.md) using the behavior OSMates keeps between releases.
 
-- [The app](app.md): the library, a machine's window and their settings.
-- [Windows](windows.md), [Linux](linux.md) and [macOS](macos.md) machines.
-- [Snapshots, clones and suspend](snapshots.md)
-- [Files, the clipboard and shared folders](files.md)
-- [Network, forwarded ports and SSH](network.md)
-- [AI agents](agents.md)
-- [Remote](remote.md): MCP over HTTP on this Mac, with a token you make.
-- [The command line](cli.md)
-- [Scripts and agents](api.md): what a script or an agent can rely on from one release to the next.
-- [The Windows guest agent](windows-guest-agent.md): what Windows does with it, and how to allow it.
+A guest is the system running inside a machine. Its guest agent runs commands and copies files for OSMates. It needs no network connection or SSH key. When a machine starts with a guest agent from another build, OSMates replaces it with the app's copy.
+
+## Find help
+
+- [Known issues](known-issues.md) lists problems and what to do about them.
+- [What isn't there yet](not-yet.md) covers missing features and limits set by Apple.
+- [Report a problem](diagnostics.md) explains diagnostics, crash reports and usage statistics.
+- [Allow the Windows guest agent](windows-guest-agent.md) explains how to let it run when Windows blocks it.
+- [FAQ](faq.md) answers common questions.
 
 ## Look something up
 
 - [Commands](https://osmates.com/docs/cli): every `osmates` command and option.
-- [MCP tools](https://osmates.com/docs/mcp): every tool, its parameters and the profiles that list it.
-- [Changelog](https://osmates.com/changelog): what each release changed.
-
-## See how it fits together
-
-Each machine runs in a process of its own, under `osmatesd`, a background service for your user. Quit the app and your machines keep running. If the service restarts, they're still there.
-
-Inside each guest, OSMates' guest agent runs programs and copies files. It needs no network or SSH key in the guest. When a machine starts with a guest agent from another build, OSMates replaces it with the app's own.
+- [MCP tools](https://osmates.com/docs/mcp): each tool, its parameters and profiles.
+- [Changelog](https://osmates.com/changelog): what changed in each release.

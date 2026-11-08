@@ -1,10 +1,22 @@
 [
   {
-    "title": "Start",
-    "pages": ["index", "requirements", "install", "not-yet", "known-issues", "diagnostics", "faq"]
+    "title": "Get started",
+    "pages": ["index", "requirements", "install"]
   },
   {
-    "title": "Use",
-    "pages": ["app", "windows", "linux", "macos", "snapshots", "files", "network", "agents", "remote", "cli", "api", "windows-guest-agent"]
+    "title": "Everyday use",
+    "pages": ["app", "files", "snapshots", "network"]
+  },
+  {
+    "title": "Guest systems",
+    "pages": ["windows", "windows-guest-agent", "linux", "macos"]
+  },
+  {
+    "title": "Agents and automation",
+    "pages": ["agents", "remote", "cli", "api"]
+  },
+  {
+    "title": "Help",
+    "pages": ["faq", "not-yet", "known-issues", "diagnostics"]
   }
 ]
