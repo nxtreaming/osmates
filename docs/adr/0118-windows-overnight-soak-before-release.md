@@ -121,16 +121,16 @@ engine's guests.
 16. **Output.** `report.json` with every cycle, and `record.json`: version, commit, build, result, partial, clean tree,
     chip and its file name, model, memory, macOS, Hypervisor.framework's limits, base, ISO, Windows builds, times,
     counts, peak load and each resume with its cause, and no account, Mac or path name.
-17. **Release gate.** `scripts/release-soak.sh record` puts a passed, full record of a clean tree in
-    `docs/soak/<version>/<chip>.json`. `scripts/release.sh` refuses a version, beta or not, unless one of its committed
+17. **Release gate.** `scripts/release/release-soak.sh record` puts a passed, full record of a clean tree in
+    `docs/soak/<version>/<chip>.json`. `scripts/release/release.sh` refuses a version, beta or not, unless one of its committed
     records passed, was a Release build of a clean tree, and names an ancestor of the release whose code inputs are the
     release's; notes, known issues and records may change after the soak. Nothing skips it, fix releases included. From
     the soak's start until the release's pull request merges, nothing that changes code merges into main.
-18. **Other chips.** `scripts/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
+18. **Other chips.** `scripts/release/release-soak.sh --app <OSMates.app>` runs the same soak on a published release on any
     Apple silicon Mac with macOS 27, Xcode 27.1, autoconf, automake, libtool, 16 GB of memory and 60 GB free beside a
     base, about 110 GB with the base's install, from the repository at that release's tag. Its record says `installed`,
     documents the chip and never gates. A chip without a record for a version is not said to be soaked for it.
-19. **Selection.** `OSMATES_SOAK_ONLY`, or `scripts/release-soak.sh --only`, runs some phases or fewer cycles, such as
+19. **Selection.** `OSMATES_SOAK_ONLY`, or `scripts/release/release-soak.sh --only`, runs some phases or fewer cycles, such as
     `restarts-1:3,cold-boots-1:2`; such a run is partial and never a record.
 
 ## Consequences

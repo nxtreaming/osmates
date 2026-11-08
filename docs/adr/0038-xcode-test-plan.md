@@ -27,7 +27,7 @@ the bundles at once in several processes, and `false` runs Swift Testing tests o
 
 Building the app runs the guest agent's build phase every time: three Cargo builds, signing and a package. No unit test
 needs the app. The integration tests do: they need a signed app at `OSMATES_APP`, the Linux test guest that only
-`scripts/make-test-guest.sh` builds, and real VMs.
+`scripts/test/make-test-guest.sh` builds, and real VMs.
 
 ## Decision
 
@@ -53,7 +53,7 @@ needs the app. The integration tests do: they need a signed app at `OSMATES_APP`
   runs, in under a minute. They build neither the app nor the guest agent, need no Rust and gather no coverage.
 - Coverage, if it is ever wanted, is turned on deliberately, with a list of targets.
 - Like `make test`, Xcode needs `CLibTPMS.xcframework`. On a fresh clone, run `make libtpms` before testing in Xcode,
-  and again after `scripts/build-libtpms.sh` changes.
+  and again after `scripts/build/build-libtpms.sh` changes.
 - The package's sources and tests show in the project navigator.
 - Nothing checks that the plan lists every test target. A new one goes into the plan, in Xcode, in the same change;
   until then only `make test` runs it.

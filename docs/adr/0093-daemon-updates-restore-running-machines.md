@@ -88,7 +88,7 @@ engine machine whose engine stays the same.
      login, and it exits 0 as it starts, which `KeepAlive` leaves alone. An `osmatesd` under a job definition without
      the service logs that and serves the other programs, as with the login job's (ADR-0123 point 6);
      `--register-daemon` keeps such a job, so the service appears once the agent is unregistered and registered again.
-     `scripts/release.sh` checks the bundle's three LaunchAgents and their programs' identifiers against
+     `scripts/release/release.sh` checks the bundle's three LaunchAgents and their programs' identifiers against
      `update-bootstrap.json`.
    - The envelope: an XPC dictionary with `build`; one with `bootstrap`, a string, is a bootstrap message, whose other
      values are plain XPC strings, integers, booleans, arrays and dictionaries.
@@ -199,7 +199,7 @@ engine machine whose engine stays the same.
     which the update deleted, and needs only that the process the session names runs.
 12. **The engine's revision.** A build phase writes into the app's `Info.plist` the SHA-256 of the sources of the
     engine's modules, of the domain files whose types its saved state holds, and of the script that builds libtpms
-    (`scripts/engine-revision.sh`). The engine's saved state records it, and before 1.0 a restore refuses another
+    (`scripts/build/engine-revision.sh`). The engine's saved state records it, and before 1.0 a restore refuses another
     revision as another format, before anything is written into the machine: a field can change its meaning and still
     decode. A Windows machine's memory then crosses only an update that left the engine as it was; its snapshots with
     memory revert to their disk otherwise, as a snapshot whose memory does not load does. At 1.0 the compatibility of

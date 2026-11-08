@@ -178,13 +178,13 @@ The contracts cover points 1, 2, 6, 8, 9, 11 and 12, the input schemas of point 
    are.
 10. **The reference.** `osmates api-reference`, hidden from help and from `cli.json`, prints the API document without
     reaching `osmatesd`: the major, each command with `--json` and its form, each command's own statuses, every status,
-    the codes and the kinds. `scripts/docs-reference.sh` writes from it `docs/reference/api.json`, the index with each
+    the codes and the kinds. `scripts/check/docs-reference.sh` writes from it `docs/reference/api.json`, the index with each
     schema file's path, and `docs/reference/schemas/<major>/`; it adds each tool's `outputSchema` to
     `mcp.json`. It fails when a command with `--json` is no `JSONCommand` or the reverse, or names a command
-    `cli.json` lacks. `scripts/check-schemas.py`, with Python's `jsonschema` at the versions and digests of
-    `scripts/jsonschema-requirements.txt`, checks every file against the 2020-12 meta-schema, its `$id` against its
+    `cli.json` lacks. `scripts/check/check-schemas.py`, with Python's `jsonschema` at the versions and digests of
+    `scripts/check/jsonschema-requirements.txt`, checks every file against the 2020-12 meta-schema, its `$id` against its
     path, its `$ref`s, that it allows no `null`, and that every path `api.json` names exists.
-11. **The check.** `scripts/api-baseline.sh` takes the highest stable release tag, or before any the highest beta,
+11. **The check.** `scripts/check/api-baseline.sh` takes the highest stable release tag, or before any the highest beta,
     and unpacks its `docs/reference` and `Configs/Shared.xcconfig` into `.build/api-baseline`. CI runs it before the
     unit tests. `APIBaselineTests` compares the committed reference with it, schemas flattened to their paths, and
     prints `::notice title=API::` with the counts and a line per change.
@@ -271,7 +271,7 @@ The contracts cover points 1, 2, 6, 8, 9, 11 and 12, the input schemas of point 
 - This decision changes point 9 of [ADR-0095](0095-paid-builds-and-license-files.md):
   `license --json` leaves out a missing license and problem;
 - This decision changes [ADR-0006](0006-project-structure-and-tooling.md): the module `OSMatesAPI`, `make api-baseline`,
-  `scripts/check-schemas.py` with `scripts/jsonschema-requirements.txt`, and CI's baseline step and Schemas job;
+  `scripts/check/check-schemas.py` with `scripts/check/jsonschema-requirements.txt`, and CI's baseline step and Schemas job;
 - This decision changes points 1 and 8 of [ADR-0120](0120-mcp-tool-list-size-budget.md): the budget and the lint cover what tools/list carries, and output schemas are not in it;
 - This decision changes point 16 of [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md):
   `vm import --check --json` prints `ImportSurvey` as a declared alternative, `vm_import`'s check gives it as

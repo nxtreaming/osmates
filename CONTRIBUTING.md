@@ -887,7 +887,7 @@ not in it, so `make publish` never uploads it: `scripts/release/cask.sh write` f
 version, the disk image's SHA-256 and the downloads URL. A beta gets none. `make test` renders it with
 `scripts/test/test-cask.sh`, which needs no Homebrew, and `make cask-check`, which `.github/workflows/cask.yml` runs when the
 cask's files change, checks the template with `brew style`, `brew audit --cask --strict` and `brew livecheck` against
-`scripts/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
+`scripts/release/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
 ([ADR-0127](docs/adr/0127-command-line-installation-and-homebrew-cask.md)).
 
 A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About says so beside its version, and Help > Known
@@ -948,7 +948,7 @@ the timestamps and the notary service, and downloads the disk images of the appc
 deltas from.
 
 Every release, beta and fix included, passes the release soak of its code first
-([ADR-0118](docs/adr/0118-windows-overnight-soak-before-release.md)). `scripts/release-soak.sh`
+([ADR-0118](docs/adr/0118-windows-overnight-soak-before-release.md)). `scripts/release/release-soak.sh`
 checks the Mac, then runs `make windows-base` and `make soak`: this tree's Release build on a throwaway clone
 `it-soak-<run>` of the Windows base with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's
 in-place upgrade from the base's ISO, 50 restarts, the pinned cumulative update, 10 cold boots and end checks, with

@@ -38,7 +38,7 @@ What the Mac side must keep:
 - open(2)'s O_NOFOLLOW_ANY fails on a link anywhere on the way. `fclonefileat` clones the file a descriptor names,
   atomically, on the same APFS volume only.
 
-A separate test program (`docs/spikes/probes/fx04-disc`) that boots a library machine's bundle with an explicit
+A separate test program (`scripts/probes/fx04-disc`) that boots a library machine's bundle with an explicit
 `VZXHCIControllerConfiguration`, attaches a clone of a 4 MiB ISO labelled OSMV1 with a fixed UUID, and saves and
 restores in new processes:
 

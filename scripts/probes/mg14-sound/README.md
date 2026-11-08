@@ -1,7 +1,7 @@
 # Probe: sound for a macOS machine on Virtualization.framework
 
 A single-file program for the probes of MG-14
-([ADR-0144](../../../adr/0144-macos-audio-configuration-at-startup.md)):
+([ADR-0144](../../../docs/adr/0144-macos-audio-configuration-at-startup.md)):
 it boots a macOS machine's bundle with the devices `VirtualMachineConfigurationBuilder` gives it, plus the design's
 sound devices, talks to the guest agent over vsock, and reads Core Audio's process objects on the Mac. It is evidence,
 not product code.

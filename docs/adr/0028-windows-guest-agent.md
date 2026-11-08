@@ -31,7 +31,7 @@ Rust's platform notes name llvm-mingw as its toolchain. `windows-sys` is Microso
    1 MiB waiting in either direction. The connection ends when the host closes its end, the guest lowers DTR, or the
    device resets; the port drops DCD and DSR, and discards what either end had not read. While there is no
    connection, what the guest sends goes nowhere.
-3. **Agent.** The agent builds for Windows on Arm with llvm-mingw 20260922, which `scripts/fetch-llvm-mingw.sh`
+3. **Agent.** The agent builds for Windows on Arm with llvm-mingw 20260922, which `scripts/build/fetch-llvm-mingw.sh`
    fetches and checks, a static C runtime, and `windows-sys`. It runs as the service `OSMatesAgent` under
    LocalSystem from `C:\Program Files\OSMates`, started automatically and again 5 seconds after a failure. It finds
    the port among the COM port interfaces by the device's IDs, raises DTR, waits for DCD, and serves the protocol of

@@ -53,7 +53,7 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
    which vmnet does not document.
 2. **Virtualization.framework's NAT.** A machine on NAT takes the framework's NAT or a shared vmnet network its worker
    makes, through `VZVmnetNetworkDeviceAttachment`, as an engine machine has (`VirtualizationNAT.path(for:)`).
-   The network check (`scripts/network-matrix.sh --probe`) boots the test guest on both in the rows
+   The network check (`scripts/test/network-matrix.sh --probe`) boots the test guest on both in the rows
    stealth on, stealth off, InternetSharing stopped and killed: the worker's network is chosen for a guest when the
    framework's NAT does no better in every row and, for macOS guests, `IntegrationTests.MacOS` passes with readiness and
    a revert. Until then every guest keeps the framework's NAT, whose start has decision 3's limit, and a start past it
@@ -134,7 +134,7 @@ Mac answers. A `pf` NAT rule fixes it, which needs root.
 12. **Tunnels.** Without root, OSMates does not change macOS's NAT rules. It detects the case through decision 8 and
     says so; the README lists it as a known issue. `NetworkSpec.externalInterface`, from a spec file, sets a shared
     network's external interface, to check with a WireGuard setup in split, split-DNS and full variants
-    (`scripts/network-matrix.sh`), which records what guests on both engines reach, the warnings of `osmates run` and
+    (`scripts/test/network-matrix.sh`), which records what guests on both engines reach, the warnings of `osmates run` and
     `vm_run`, and whether the Mac itself reached the internet meanwhile. That result determines how NAT can reach
     a Mac tunnel without root.
 

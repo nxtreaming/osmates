@@ -76,7 +76,7 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    README keeps building, testing, layout, contributing and license, and links `/docs`. The first sentence of
    `index.md` is: "OSMates runs Windows on its own engine on Apple's Hypervisor.framework, and Linux and macOS on
    Apple's Virtualization.framework; it doesn't run or include QEMU." The guides follow the public writing conventions.
-2. **Reference from the build.** `make docs-reference` builds the app and runs `scripts/docs-reference.sh` with the
+2. **Reference from the build.** `make docs-reference` builds the app and runs `scripts/check/docs-reference.sh` with the
    build's `osmates`:
    - `docs/reference/cli.json`: `osmates --experimental-dump-help`, without hidden commands and arguments,
      ArgumentParser's `help` subcommand, `-h`/`--help`, and the copies of `--version` on subcommands. Default
@@ -111,7 +111,7 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
    answers common questions.
 5. **Release notes.** Every release has `docs/releases/<version>.md`, written in its pull request: no title, and only
    the Keep a Changelog headings that apply (Added, Changed, Deprecated, Removed, Fixed, Security) as `##`.
-   `scripts/release.sh` refuses a release without it, right after its check of the Windows agent. The notes Sparkle
+   `scripts/release/release.sh` refuses a release without it, right after its check of the Windows agent. The notes Sparkle
    shows are that text, then "Known issues" with the sections of `known-issues.md` one level down and their links to
    guide pages made absolute, then the open-source links. A release whose notes don't link
    `https://osmates.com/docs/windows-guest-agent`, or keep a link without a scheme, stops; a unit test finds such a
@@ -210,4 +210,4 @@ API refuse `GITHUB_TOKEN` a move of a ref across a change to `.github/workflows`
 - Point 6 is amended in place by [ADR-0154](0154-beta-updates-and-release-announcements.md) (2026-11-05): `appcast.sh published` finds the disk image and the appcast
   in the bucket, through R2's S3 API, since osmates.com's gated routes answer 401 to the automation.
 
-Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.
+Tests: `GuideTests`, `RequirementsDocumentTests`, `ReleaseNotesTests`, `ClientListingTests`, `scripts/test/test-appcast.sh`, `GuideTests.siteLinkProblemsAreTheSitesPages`, `ReleaseStageTests`, `ReleaseChannelTests`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `AcknowledgmentsUITests`, `LibraryUITests.testSidebarSaysBetaAndLinksKnownIssues`, `EngineWindowUITests.testAboutPanelSaysBeta`.

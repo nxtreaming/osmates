@@ -1,7 +1,7 @@
 # Probe remote-helper-sandbox, the parts without launchd
 
 Whether `osmates-remoted` can run in App Sandbox, as
-[ADR-0150](../../../adr/0150-local-mcp-over-authenticated-http.md) point 2
+[ADR-0150](../../../docs/adr/0150-local-mcp-over-authenticated-http.md) point 2
 asks before it chooses. It is evidence, not product code, and is kept as it was run. It never talks to launchd or
 `osmatesd`.
 

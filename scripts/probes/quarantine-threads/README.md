@@ -1,7 +1,7 @@
 # Probe: quarantine properties written on several threads
 
 What the FX-161 note of
-[ADR-0129](../../../adr/0129-quarantining-files-transferred-from-guests.md) rests on, and Apple
+[ADR-0129](../../../docs/adr/0129-quarantining-files-transferred-from-guests.md) rests on, and Apple
 does not document: whether LaunchServices keeps every quarantine one process writes through
 `URLResourceValues.quarantineProperties` on several threads at once. It is evidence, not product code, and is kept as
 it was run.

@@ -136,7 +136,7 @@ date: 2026-10-24
   hardened runtime as the package's copy is; the host never runs it. Apple's bundle rules put a Mach-O helper in
   `Contents/MacOS` or `Contents/Helpers` and keep `Resources` for what is not code. The guest sees one shared
   folder, so the binary and the package live in one host folder; moving the binary would need a folder assembled at
-  run time or a multiple-directory share that changes the guest's path. `scripts/release.sh` checks the signature
+  run time or a multiple-directory share that changes the guest's path. `scripts/release/release.sh` checks the signature
   of every Mach-O in the bundle, this one included, and a notary log with any issue stops the release; the binary
   moves only if notarization flags it.
 - A person typing into the creation's window during the set-up can disturb it; the failure then says what the screen

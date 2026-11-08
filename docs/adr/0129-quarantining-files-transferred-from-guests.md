@@ -137,7 +137,7 @@ date: 2026-10-31
   LaunchServices kept the attribute and lost the event: the account's quarantine database had no row with the
   attribute's event identifier, and the properties read back, in that process and in a new one, as
   `LSQuarantineEventIdentifier`, `LSQuarantineIsOwnedByCurrentUser` and `LSQuarantineTimeStamp` alone, still so 5 s
-  later. The item stayed quarantined, without OSMates as its agent. The probe, `docs/spikes/probes/quarantine-threads`,
+  later. The item stayed quarantined, without OSMates as its agent. The probe, `scripts/probes/quarantine-threads`,
   lost 8 to 142 of 320 writes in each of four runs on 2026-11-07 and 37 of 27,444 in 23 runs on 2026-11-08; with a lock
   around its writes and its reads still at once, 0 of 12,640, and four processes at once, each with its own lock, 0 of
   320 each. One at a time is also quicker: 2,400 writes took 4.3 s, against 7.7 s at once.
