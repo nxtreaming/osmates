@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import OSMatesDomain
 import Testing
 
@@ -38,6 +39,62 @@ struct DNSForwarderTests {
         guard let back = rig.fromNetwork([frame]).first, let parsed = TestFrames.parsed(back), let ip = parsed.ip
         else { return nil }
         return try? DNSMessage.parse(Array(back[ip.payloadOffset..<(ip.payloadOffset + ip.payloadLength)]))
+    }
+
+    @Test(arguments: [false, true]) func aSilentProxyFinishesFallbackInsideReadinessBudget(failed: Bool) throws {
+        var forwarder = DNSForwarder()
+        let policy = CompiledPolicy(EgressPolicy(mode: .open))
+        let query = TestFrames.query("", type: 2)
+        let start: UInt64 = 1_000_000_000
+        var records: [EgressRecord] = []
+        let machine = VirtualMachineID()
+        let action = forwarder.query(
+            query, from: TestFrames.guest4, port: 50000, to: TestFrames.gateway4, gateway: TestFrames.gateway4,
+            policy: policy, macs: (TestFrames.guestMAC, TestFrames.macMAC), now: start,
+            records: &records, machine: machine)
+        guard case .forward = action else {
+            Issue.record("the query must first reach the proxy")
+            return
+        }
+        #expect(forwarder.unanswered(at: start + DNSForwarder.upstreamWait - 1).isEmpty)
+        let fallbackAt =
+            start + DNSForwarder.upstreamWait
+            + UInt64(DNSLookupBudget.tickInterval / .nanoseconds(1))
+        let pending = try #require(forwarder.unanswered(at: fallbackAt).first)
+        #expect(forwarder.resolving == 1)
+        let completedAt = fallbackAt + UInt64(DNSLookupBudget.resolverWait / .nanoseconds(1))
+        var names = NameMap()
+        let bytes = DNSForwarder.answer(
+            pending.1.query, from: failed ? .failed : .records([Self.rootServer]), policy: policy,
+            hosts: CompiledHosts(TestFrames.network.hostAddresses), names: &names, now: completedAt,
+            records: &records, machine: machine, limit: DNSMessage.maximumUDP)
+        forwarder.endResolving()
+        let reply = try DNSMessage.parse(bytes)
+        #expect(reply.id == pending.0.id)
+        #expect(reply.responseCode == (failed ? 2 : 0))
+        #expect(forwarder.resolving == 0 && forwarder.pending.isEmpty)
+        #expect(completedAt < start + UInt64(DNSLookupBudget.lookupTimeout / .nanoseconds(1)))
+        #expect(DNSLookupBudget.lookupTimeout <= .seconds(10), "the agent's supported maximum")
+        let server = IPv4Address(0xC0A8_4101)
+        let route = HostRoute(interface: "en0", isTunnel: false)
+        let readiness = GuestReadinessCheck.network(
+            addresses: [GuestAddress(interface: "eth0", address: "192.168.65.2")], internet: route,
+            servers: [server], targets: [server],
+            check: NetworkCheck(
+                probes: [NetworkProbe(target: "192.168.65.1:53", outcome: .connected)],
+                lookups: [
+                    NameLookup(
+                        server: server.description, outcome: failed ? .failed : .answered,
+                        rcode: Int(reply.responseCode))
+                ]), route: { _ in route })
+        if failed {
+            guard case .noDNS = readiness else {
+                Issue.record("unavailable DNS must fail readiness")
+                return
+            }
+        } else {
+            #expect(readiness == .connected)
+        }
     }
 
     @Test func forwardsAWellFormedQueryWithTheEDNSClamp() throws {
@@ -134,7 +191,7 @@ struct DNSForwarderTests {
         let rig = Self.rig(.open)
         rig.resolver.set(".", type: 2, .records([Self.rootServer]))
         #expect(Self.ask(rig, TestFrames.query("", type: 2)).count == 1)
-        rig.clock.advance(seconds: 5)
+        rig.clock.advance(seconds: 1.25)
         var answered: DNSMessage?
         for _ in 0..<200 where answered == nil {
             try await Task.sleep(for: .milliseconds(10))
@@ -333,7 +390,7 @@ struct DNSForwarderTests {
             "example.com",
             .records([ResolvedRecord(name: "example.com", type: 1, ttl: 900, data: [93, 184, 215, 14])]))
         Self.ask(rig, TestFrames.query("example.com"))
-        rig.clock.advance(seconds: 5)
+        rig.clock.advance(seconds: 1.25)
         var answered: DNSMessage?
         for _ in 0..<200 where answered == nil {
             try await Task.sleep(for: .milliseconds(10))

@@ -9,7 +9,7 @@ struct DNSForwarder: Sendable {
     static let maximumTTL: UInt32 = 300
     static let inFlightLimit = 64
     static let startsPerSecond = 200
-    static let upstreamWait: UInt64 = 4 * 1_000_000_000
+    static let upstreamWait = UInt64(DNSLookupBudget.upstreamWait / .nanoseconds(1))
 
     struct PendingKey: Hashable, Sendable {
         var guest: HostAddress
@@ -227,7 +227,7 @@ struct DNSForwarder: Sendable {
     // Queries the proxy left unanswered past the wait, which the Mac's resolver answers instead, each counted until
     // `endResolving`.
     mutating func unanswered(at now: UInt64) -> [(PendingKey, Pending)] {
-        let late = pending.filter { now &- $0.value.sentAt > Self.upstreamWait }
+        let late = pending.filter { now &- $0.value.sentAt >= Self.upstreamWait }
         for key in late.keys { pending[key] = nil }
         if !late.isEmpty { upstreamSilent = true }
         resolving += late.count

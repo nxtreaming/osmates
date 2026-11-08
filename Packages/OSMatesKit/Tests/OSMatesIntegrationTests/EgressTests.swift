@@ -41,7 +41,7 @@ extension IntegrationTests {
         // `vm restart` stops the machine and starts it again; its agent answers some seconds later.
         func restart(_ name: String, in environment: IntegrationEnvironment) async throws {
             try environment.run(environment.cli, "vm", "restart", name)
-            #expect(
+            try #require(
                 try await environment.eventually(timeout: .seconds(180)) {
                     (try? environment.guestOutput(name, "echo", "ok")) == "ok"
                 }, "\(name)'s agent answers after the restart")
@@ -51,8 +51,16 @@ extension IntegrationTests {
         func curl(_ url: String, in machine: String, _ environment: IntegrationEnvironment, _ options: [String] = [])
             throws -> Int32?
         {
-            try environment.exec(machine, ["curl", "-sS", "-o", "/dev/null", "--max-time", "10"] + options + [url])
-                .exitCode
+            let result = try environment.exec(
+                machine, ["curl", "-sS", "-v", "-o", "/dev/null", "--max-time", "10"] + options + [url])
+            if result.exitCode != 0 {
+                let detail =
+                    "curl \(url) exit \(result.exitCode.map(String.init) ?? "missing")\n"
+                    + String(decoding: result.standardError, as: UTF8.self)
+                Attachment.record(detail, named: "\(machine)-curl-failure.txt")
+                print(detail)
+            }
+            return result.exitCode
         }
 
         // What the filter, the machine and its run said, for a check that failed.
@@ -131,12 +139,6 @@ extension IntegrationTests {
             let answer = try environment.guestOutput(name, "python3", "-c", Self.refusedQuery)
             #expect(answer == "3 0 True", "NXDOMAIN, no SOA, EDE 15: \(answer)")
             let range = try curl("https://1.1.1.1", in: name, environment)
-            if range != 0 {
-                // Which side ended the handshake: curl's account of it beside the filter's lines.
-                let verbose = try environment.exec(
-                    name, ["curl", "-v", "-o", "/dev/null", "--max-time", "10", "https://1.1.1.1"])
-                print("Egress range: \(String(decoding: verbose.standardError, as: UTF8.self).suffix(3000))")
-            }
             #expect(range == 0, "through the range rule: \(evidence(of: name, environment))")
             let started = ContinuousClock.now
             #expect(try curl("https://1.0.0.1", in: name, environment) != 0)
@@ -261,18 +263,56 @@ extension IntegrationTests {
                 "egress-live", ["--egress", "allowlist", "--allow", "tcp host:\(server.port)"], in: environment)
             defer { environment.remove(name) }
             let url = "http://\(try gateway(of: name, environment)):\(server.port)/"
-            let pid = try environment.guestOutput(
-                name, "/bin/sh", "-c", "nohup curl -s -o /dev/null \(url) >/dev/null 2>&1 & echo $!")
-            try await Task.sleep(for: .seconds(3))
-            #expect(
-                try environment.exec(name, ["kill", "-0", pid]).exitCode == 0,
-                "the download runs: \(evidence(of: name, environment))")
+            let download = "/var/tmp/egress-download"
+            let job = try environment.detach(
+                name,
+                [
+                    "curl", "-sS", "--limit-rate", "1M", "--max-time", "120", "-o", download,
+                    "-w", "%{size_download}", url,
+                ])
+            defer {
+                _ = try? environment.run(environment.cli, "job", "cancel", job)
+                _ = try? environment.exec(name, ["rm", "-f", download])
+            }
+            func jobStatus() throws -> JobStatus {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                return try decoder.decode(
+                    JobStatus.self,
+                    from: Data(environment.run(environment.cli, "job", "status", job, "--json").utf8))
+            }
+            defer {
+                if let output = try? IntegrationEnvironment.finished(environment.cli, ["job", "output", job]) {
+                    Attachment.record(output.output, named: "\(name)-download-stdout.txt")
+                    Attachment.record(output.errors, named: "\(name)-download-stderr.txt")
+                }
+                if let status = try? environment.run(environment.cli, "job", "status", job, "--json") {
+                    Attachment.record(status, named: "\(name)-download-status.json")
+                }
+            }
+            try #require(
+                try await environment.eventually(timeout: .seconds(10), every: .milliseconds(100)) {
+                    let size = try? environment.guestOutput(name, "stat", "-c", "%s", download)
+                    let status = try jobStatus()
+                    return (size.flatMap(Int.init) ?? 0) >= 65536 && !status.state.isFinal
+                }, "the job must transfer bytes before blocking: \(evidence(of: name, environment))")
             let mark = try environment.lastEvent(of: name)
+            let blockedAt = ContinuousClock.now
             #expect(try egress(name, in: environment, "--mode", "blocked").applied == .live)
+            let left = max(.zero, .seconds(2) - (ContinuousClock.now - blockedAt))
             #expect(
-                try await environment.eventually(timeout: .seconds(2), every: .milliseconds(100)) {
-                    try environment.exec(name, ["kill", "-0", pid]).exitCode != 0
+                try await environment.eventually(timeout: left, every: .milliseconds(100)) {
+                    try jobStatus().state.isFinal
                 }, "blocked ends the running download within 2 s")
+            #expect(ContinuousClock.now - blockedAt < .seconds(2))
+            let ended = try jobStatus()
+            if case .process(let process) = ended.result {
+                #expect(
+                    !process.isRunning && [Int32(18), 56].contains(process.exitCode ?? 0),
+                    "curl must report a partial transfer or reset, not a timeout: \(process)")
+            } else {
+                Issue.record("the download did not finish as a guest process: \(ended)")
+            }
             #expect(try environment.event("network access blocked", of: name, after: mark) != nil, "egressChanged")
 
             #expect(try egress(name, in: environment, "--mode", "open").applied == .live)
@@ -377,32 +417,69 @@ extension IntegrationTests {
                 "egress-revert", ["--egress", "allowlist", "--allow", "tcp host:\(server.port)"], network: network,
                 in: environment)
             defer { environment.remove(name) }
+            let boot = try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id")
             try environment.run(environment.cli, "snapshot", "create", name, "--name", "warm", "--memory")
             #expect(try egress(name, in: environment, "--mode", "open").run == .filtered)
             try environment.run(environment.cli, "snapshot", "revert", name, "warm")
+            try #require(
+                try await environment.eventually(timeout: .seconds(180)) {
+                    guard (try? environment.info(of: name).status.state) == .running else { return false }
+                    return (try? egress(name, in: environment).run) != nil
+                }, "the restored run must expose its egress status: \(evidence(of: name, environment))")
+            #expect(
+                try environment.guestOutput(name, "cat", "/proc/sys/kernel/random/boot_id") == boot,
+                "the snapshot restored the same boot")
             let status = try egress(name, in: environment)
             #expect(
                 status.run == .filtered && status.policy.mode == .open, "\(status) \(evidence(of: name, environment))")
-            let gateway = try gateway(of: name, environment)
             #expect(
                 try await environment.eventually(timeout: .seconds(10)) {
-                    try curl("http://\(gateway):\(server.port)/", in: name, environment) == 0
+                    let gateway = try gateway(of: name, environment)
+                    print("Restore gateway: \(gateway)")
+                    guard !gateway.isEmpty else { return false }
+                    return try curl(
+                        "http://\(gateway):\(server.port)/", in: name, environment,
+                        ["--max-time", "1"]) == 0
                 }, "\(evidence(of: name, environment))")
         }
 
-        // 1 GiB each way between ByteServer and the guest, direct and filtered with a `host` rule in turn, three times
-        // each, every transfer's SHA-256 checked. OSMATES_EGRESS_RATIO sets the minimum filtered-to-direct median
-        // ratio (default 0.10). OSMATES_EGRESS_CPU bounds the worker's and Virtualization service's CPU seconds
-        // per GiB (default 3.0). The ratio allows 20% below the measured baseline. Every figure prints.
+        // Calibration and checks use the same transfers, integrity checks and CPU accounting.
         @Test(.timeLimit(.minutes(90))) func keepsItsThroughput() async throws {
             let environment = try #require(environment)
-            let ratio = ProcessInfo.processInfo.environment["OSMATES_EGRESS_RATIO"].flatMap(Double.init) ?? 0.10
-            let cpuBound = ProcessInfo.processInfo.environment["OSMATES_EGRESS_CPU"].flatMap(Double.init) ?? 3.0
+            let settings = ProcessInfo.processInfo.environment
+            let calibrationOutput = settings["OSMATES_EGRESS_CALIBRATE_TO"]
+            let configuration = environment.app.deletingLastPathComponent().lastPathComponent
+            let calibration: EgressCalibration?
+            if let calibrationOutput {
+                try #require(
+                    !FileManager.default.fileExists(atPath: calibrationOutput),
+                    "use a new calibration path so an older result cannot hide a failed run")
+                calibration = nil
+            } else {
+                let path = try #require(
+                    settings["OSMATES_EGRESS_CALIBRATION"],
+                    "Set OSMATES_EGRESS_CALIBRATION to a passing calibration from this workload; bare bounds are not accepted."
+                )
+                let read = try JSONDecoder().decode(EgressCalibration.self, from: Data(contentsOf: URL(filePath: path)))
+                try #require(
+                    read.isValid(configuration: configuration),
+                    "Calibration must pass with positive finite bounds, matching workload, guest and build configuration."
+                )
+                calibration = read
+            }
+            let ratio = calibration?.minimumRatio ?? EgressCalibration.acceptanceRatio
+            let cpuBound = calibration?.maximumCPU ?? EgressCalibration.acceptanceCPU
             let size = 1 << 30
             let server = try ByteServer(size: size)
             defer { server.stop() }
             let name = try machine("egress-speed", in: environment)
             defer { environment.remove(name) }
+            let guest = try environment.guestOutput(
+                name, "/bin/sh", "-c", ". /etc/os-release; printf '%s-%s' \"$ID\" \"$VERSION_ID\"")
+            try #require(
+                guest == EgressCalibration.guest, "calibration requires \(EgressCalibration.guest), got \(guest)")
+            var integrityPassed = true
+            try #require(try egress(name, in: environment).run == .direct)
             let id = try environment.info(of: name).status.id
             let disk = MachineBundle(library: FileMachineStore.defaultLibrary, id: id).rootDisk
             _ = try environment.guestOutput(
@@ -416,15 +493,23 @@ extension IntegrationTests {
                 let down = try environment.guestOutput(
                     name, "/bin/sh", "-c", "curl -s -o /dev/null -w '%{speed_download}' \(url)")
                 let hash = try environment.guestOutput(name, "/bin/sh", "-c", "curl -s \(url) | sha256sum | cut -c1-64")
-                #expect(hash == ByteServer.sha256(ofFirst: size), "the download's bytes")
+                let downloadMatches = hash == ByteServer.sha256(ofFirst: size)
+                integrityPassed = integrityPassed && downloadMatches
+                #expect(downloadMatches, "the download's bytes")
                 let uploads = server.uploads.withLock { $0.count }
                 let up = try environment.guestOutput(
                     name, "/bin/sh", "-c", "curl -s -o /dev/null -w '%{speed_upload}' -T /var/tmp/upload \(url)")
-                #expect(
+                let uploadMatches =
                     server.uploads.withLock { $0.dropFirst(uploads).first }
-                        == ByteServer.Upload(
-                            length: size, sha256: uploadHash), "the upload's bytes")
-                return ((Double(down) ?? 0) * 8 / 1e9, (Double(up) ?? 0) * 8 / 1e9)
+                    == ByteServer.Upload(length: size, sha256: uploadHash)
+                integrityPassed = integrityPassed && uploadMatches
+                #expect(uploadMatches, "the upload's bytes")
+                let downRate = try #require(Double(down))
+                let upRate = try #require(Double(up))
+                try #require(
+                    downRate.isFinite && downRate > 0 && upRate.isFinite && upRate > 0,
+                    "transfer rates must be positive and finite")
+                return (downRate * 8 / 1e9, upRate * 8 / 1e9)
             }
             // The worker's and the Virtualization service's processor time.
             func cpu() throws -> Duration {
@@ -439,12 +524,16 @@ extension IntegrationTests {
                 direct.append(try transfers())
                 _ = try egress(name, in: environment, "--mode", "allowlist", "--allow", "tcp host:\(server.port)")
                 try await restart(name, in: environment)
+                try #require(try egress(name, in: environment).run == .filtered)
                 let before = try cpu()
                 filtered.append(try transfers())
                 // Two downloads and an upload of 1 GiB each.
-                filteredCPU.append((try cpu() - before) / .seconds(1) / 3)
+                let cost = (try cpu() - before) / .seconds(1) / 3
+                try #require(cost.isFinite && cost > 0, "CPU accounting must produce a positive finite measurement")
+                filteredCPU.append(cost)
                 _ = try egress(name, in: environment, "--mode", "open")
                 try await restart(name, in: environment)
+                try #require(try egress(name, in: environment).run == .direct)
             }
             func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
             let ratios = (
@@ -456,6 +545,23 @@ extension IntegrationTests {
                     + "up \(ratios.up), filtered CPU \(filteredCPU) s per GiB")
             #expect(ratios.down >= ratio && ratios.up >= ratio, "down \(ratios.down), up \(ratios.up)")
             #expect(median(filteredCPU) <= cpuBound, "\(filteredCPU) s per GiB")
+            if let calibrationOutput {
+                let passed =
+                    integrityPassed && ratios.down >= ratio && ratios.up >= ratio
+                    && filteredCPU.allSatisfy { $0.isFinite && $0 > 0 } && median(filteredCPU) <= cpuBound
+                try #require(passed, "failed calibration publishes no bounds")
+                let result = EgressCalibration(
+                    passed: true, workload: EgressCalibration.workload, guest: guest, configuration: configuration,
+                    minimumRatio: max(ratio, min(ratios.down, ratios.up) * 0.8),
+                    maximumCPU: min(cpuBound, median(filteredCPU) * 1.2),
+                    measuredDownRatio: ratios.down, measuredUpRatio: ratios.up, measuredCPU: median(filteredCPU))
+                try #require(result.isValid(configuration: configuration))
+                let destination = URL(filePath: calibrationOutput)
+                try #require(
+                    !FileManager.default.fileExists(atPath: destination.path),
+                    "use a new calibration path so an older result cannot hide a failed run")
+                try JSONEncoder().encode(result).write(to: destination, options: .withoutOverwriting)
+            }
         }
 
         // Blocked lets nothing out: every name answers NXDOMAIN, an address on the Internet and the Mac are refused at
@@ -501,8 +607,9 @@ extension IntegrationTests.Egress {
         interface=$(ip route | awk '/^default/ { print $5; exit }')
         timed() {
           label=$1; shift; start=$(date +%s%N)
-          "$@" > /dev/null 2>&1; status=$?
+          "$@" > /dev/null 2>/tmp/egress-curl-error; status=$?
           echo "$label=$status $(( ($(date +%s%N) - start) / 1000000 ))"
+          if [ "$status" -ne 0 ]; then sed "s/^/$label-stderr: /" /tmp/egress-curl-error; fi
         }
         """
 
@@ -515,7 +622,7 @@ extension IntegrationTests.Egress {
     // getty's login prompt on ttyAMA0 can sit in front of a probe's line.
     static func values(_ label: String, in report: String) -> [String] {
         let key = "\(label)="
-        return report.split(separator: "\n").compactMap { line in
+        return IntegrationTests.HypervisorEngine.text(of: report).split(separator: "\n").compactMap { line in
             line.ranges(of: key).last { range in
                 range.lowerBound == line.startIndex || line[line.index(before: range.lowerBound)].isWhitespace
             }.map { String(line[$0.upperBound...]) }
@@ -575,13 +682,10 @@ extension IntegrationTests.Egress {
             for second in $(seq 1 30); do ip -6 -o addr show scope global | grep -q ' fd' && break; sleep 1; done
             echo EGRESSPROBE-BEGIN
             echo "gateway=$gateway"
-            timed allowed curl -sS -o /dev/null --max-time 10 https://example.com
+            timed allowed curl -v -sS -o /dev/null --max-time 10 https://example.com
             timed refused curl -sS -o /dev/null --max-time 10 https://example.org
             echo "edns=$(python3 /tmp/refused.py)"
-            timed range curl -sS -o /dev/null --max-time 10 https://1.1.1.1
-            if [ "$status" -ne 0 ]; then
-              curl -v -o /dev/null --max-time 10 https://1.1.1.1 2>&1 | tail -40 | sed 's/^/range-verbose: /'
-            fi
+            timed range curl -v -sS -o /dev/null --max-time 10 https://1.1.1.1
             timed outside curl -sS -o /dev/null --max-time 10 https://1.0.0.1
             echo "rebound=$(getent ahostsv4 \(Self.rebindingName) | awk '{ print $1; exit }')"
             timed rebinding curl -sS -o /dev/null --max-time 10 http://\(Self.rebindingName)/
@@ -770,5 +874,96 @@ extension IntegrationTests.Egress {
         #expect(Self.value("update", in: report) == "0" && Self.value("install", in: report) == "0", "\(report)")
         #expect(Self.value("jq", in: report) == "1", "\(report)")
         #expect(Self.timed("elsewhere", in: report)?.status == 6, "\(report)")
+    }
+}
+
+@Suite struct EgressReportTests {
+    @Test(arguments: ["\u{1B}P", "\u{90}"])
+    func incompleteControlStringsHideReportText(start: String) {
+        let console = start + "payload\nmac=0 9\n\u{1B}"
+        #expect(IntegrationTests.HypervisorEngine.text(of: console).isEmpty)
+        #expect(IntegrationTests.Egress.timed("mac", in: console) == nil)
+    }
+
+    @Test func nestedControlStringsKeepTheOuterPayloadHidden() {
+        let console = "\u{1B}Pouter\u{1B}Pinner\u{1B}\\\nmac=0 9\n\u{1B}\\mac=7 12\n"
+        #expect(IntegrationTests.HypervisorEngine.text(of: console) == "mac=7 12\n")
+        #expect(IntegrationTests.Egress.timed("mac", in: console)?.status == 7)
+        let incomplete = "\u{1B}Pouter\u{1B}Pinner\u{1B}\\\nmac=0 9"
+        #expect(IntegrationTests.Egress.timed("mac", in: incomplete) == nil)
+    }
+
+    @Test(arguments: ["\u{18}", "\u{1A}"])
+    func cancelledControlStringsLeaveTheFollowingReport(cancel: String) {
+        let console = "\u{1B}Pouter\u{1B}Pinner\u{1B}" + cancel + "mac=7 12\n\u{1B}\\"
+        #expect(IntegrationTests.HypervisorEngine.text(of: console) == "mac=7 12\n")
+        #expect(IntegrationTests.Egress.timed("mac", in: console)?.status == 7)
+        #expect(IntegrationTests.Egress.timed("mac", in: console)?.milliseconds == 12)
+    }
+
+    @Test func completeDCSStringsLeaveExactReportFields() {
+        let captured = "\u{1B}P+q6E616D65\u{1B}\\mac=0 9\r\n"
+        #expect(IntegrationTests.HypervisorEngine.text(of: captured) == "mac=0 9\n")
+        #expect(IntegrationTests.Egress.timed("mac", in: captured)?.status == 0)
+        #expect(IntegrationTests.Egress.timed("mac", in: captured)?.milliseconds == 9)
+        #expect(IntegrationTests.Egress.timed("mac", in: "\u{1B}Pignored\nbody\u{1B}\\mac=7 9")?.status == 7)
+        #expect(IntegrationTests.Egress.timed("mac", in: "prefixmac=0 9") == nil)
+        #expect(IntegrationTests.Egress.timed("mac", in: "no result") == nil)
+        #expect(IntegrationTests.Egress.timed("mac", in: "\u{1B}Pincomplete") == nil)
+    }
+}
+
+struct EgressCalibration: Codable {
+    static let workload = "http-byte-server-1gib-three-pairs-separate-download-sha256-upload-sha256-worker-vz-cpu"
+    static let guest = "debian-13"
+    static let acceptanceRatio = 0.10
+    static let acceptanceCPU = 3.0
+
+    var passed: Bool
+    var workload: String
+    var guest: String
+    var configuration: String
+    var minimumRatio: Double
+    var maximumCPU: Double
+    var measuredDownRatio: Double
+    var measuredUpRatio: Double
+    var measuredCPU: Double
+
+    func isValid(configuration: String) -> Bool {
+        passed && workload == Self.workload && guest == Self.guest && self.configuration == configuration
+            && [minimumRatio, maximumCPU, measuredDownRatio, measuredUpRatio, measuredCPU].allSatisfy {
+                $0.isFinite && $0 > 0
+            }
+            && minimumRatio >= Self.acceptanceRatio && maximumCPU <= Self.acceptanceCPU
+            && measuredDownRatio >= minimumRatio && measuredUpRatio >= minimumRatio && measuredCPU <= maximumCPU
+    }
+}
+
+@Suite struct EgressCalibrationTests {
+    @Test func failedOrIncompatibleCalibrationsCannotSupplyBounds() {
+        let passing = EgressCalibration(
+            passed: true, workload: EgressCalibration.workload, guest: EgressCalibration.guest,
+            configuration: "Release", minimumRatio: 0.85, maximumCPU: 3,
+            measuredDownRatio: 0.9, measuredUpRatio: 0.9, measuredCPU: 2)
+        #expect(passing.isValid(configuration: "Release"))
+        var failed = passing
+        failed.passed = false
+        #expect(!failed.isValid(configuration: "Release"))
+        var zero = passing
+        zero.maximumCPU = 0
+        #expect(!zero.isValid(configuration: "Release"))
+        zero = passing
+        zero.minimumRatio = 0
+        #expect(!zero.isValid(configuration: "Release"))
+        var incompatible = passing
+        incompatible.workload = "raw-socket"
+        #expect(!incompatible.isValid(configuration: "Release"))
+        #expect(!passing.isValid(configuration: "Debug"))
+        var missed = passing
+        missed.measuredDownRatio = 0.1
+        #expect(!missed.isValid(configuration: "Release"))
+        #expect(throws: (any Error).self) {
+            try JSONDecoder().decode(EgressCalibration.self, from: Data("{\"passed\":true}".utf8))
+        }
     }
 }

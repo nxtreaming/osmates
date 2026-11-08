@@ -49,7 +49,7 @@ public struct ResolvedRecord: Hashable, Sendable {
 // worker itself. It never asks for a locally served name: those need the Local Network privilege and belong to the
 // network (TN3179, RFC 6762 3).
 public final class SystemNameResolver: NameResolving, @unchecked Sendable {
-    static let deadline = DispatchTimeInterval.seconds(4)
+    static let deadline = DispatchTimeInterval.nanoseconds(Int(DNSLookupBudget.resolverWait / .nanoseconds(1)))
 
     private let queue = DispatchQueue(label: "com.osmates.egress.resolver")
 

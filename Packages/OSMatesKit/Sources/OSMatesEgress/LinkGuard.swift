@@ -1,10 +1,7 @@
 import Foundation
 import OSMatesDomain
 
-// Where frames go and where they come from, beside the flows' addresses (ADR-0086 decision 10). The Mac's MAC on the
-// network is the source of its DHCP server's first reply from the gateway's address: macOS gives a process that is not
-// Apple's 02:00:00:00:00:00 for every bridge's link address, and a neighbor answering first could take
-// that place. The guest's IPv4 address is the one an ACK for its own MAC gave.
+// The guest's IPv4 identity comes from an ACK matching its pending DHCP request.
 struct LinkGuard: Sendable {
     enum Verdict: Hashable, Sendable {
         case pass
@@ -16,6 +13,7 @@ struct LinkGuard: Sendable {
     let gateway: UInt32?
     private(set) var macMAC: MAC?
     private(set) var lease: UInt32?
+    private var pendingDHCP: UInt32?
     // The network's subnet, and its IPv6 prefixes from the Mac's router advertisements.
     var subnet: AddressRange?
     private(set) var prefixes: [AddressRange] = []
@@ -37,12 +35,21 @@ struct LinkGuard: Sendable {
         self.prefixes = prefixes
     }
 
+    mutating func inheritIdentity(from previous: LinkGuard) {
+        macMAC = previous.macMAC
+        lease = previous.lease
+        pendingDHCP = previous.pendingDHCP
+        prefixes = previous.prefixes
+        ownIPv6 = previous.ownIPv6
+    }
+
     // A new network: its subnet, the Mac's MAC and the guest's lease are learned again.
     mutating func reset(subnet: AddressRange?, prefixes: [AddressRange], macMAC: MAC?) {
         self.subnet = subnet
         self.prefixes = prefixes
         self.macMAC = macMAC
         lease = nil
+        pendingDHCP = nil
         peers = [:]
         ownIPv6 = []
     }
@@ -56,6 +63,9 @@ struct LinkGuard: Sendable {
             guard arp.senderAddress == 0 || arp.senderAddress == lease else { return .drop(.spoofed) }
         case .ip(let ip):
             if let verdict = checkSource(ip, frame) { return verdict }
+            if isClientDHCP(frame, ip), parsed.destination != .broadcast, parsed.destination != macMAC {
+                return .drop(.link)
+            }
             learnOwn(frame, ip)
         case .other:
             break
@@ -75,6 +85,10 @@ struct LinkGuard: Sendable {
             }
             return .pass
         case .ip(let ip):
+            if isClientDHCP(frame, ip) {
+                let server = parsed.destination == macMAC
+                return server || parsed.destination == .broadcast ? .pass : .drop(.link)
+            }
             if isDHCPServerReply(ip) || isRouterMessage(ip) { return .drop(.link) }
             if ip.isICMPv6, case .icmp(let icmp) = ip.transport, icmp.type == 135 || icmp.type == 136 {
                 let neighbor = FrameParser.neighbor(frame, ip)
@@ -107,8 +121,7 @@ struct LinkGuard: Sendable {
         return .pass
     }
 
-    // What the guard learns from frames the network sends the guest: the Mac's MAC from the first DHCP server reply,
-    // the lease from an ACK, the prefixes from the Mac's router advertisements, and peers' answers.
+    // Identity comes from DHCP; prefixes and peers come from validated neighbor messages.
     mutating func learn(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, allowsPeer: (HostAddress) -> Bool) {
         switch parsed.content {
         case .arp(let arp) where arp.operation == 2 && arp.senderMAC == parsed.source:
@@ -116,14 +129,24 @@ struct LinkGuard: Sendable {
             if parsed.source != macMAC, allowsPeer(address) { peers[address] = parsed.source }
         case .ip(let ip):
             if case .udp(let udp) = ip.transport, udp.sourcePort == 67, udp.destinationPort == 68,
-                isServer(ip.source), let message = DHCPMessage.parse(frame, ip), message.operation == 2
+                isServer(ip.source), !ip.isFragment, !ip.hasOptions,
+                let message = DHCPMessage.parse(frame, ip), message.operation == 2,
+                message.client == guestMAC, message.transactionID == pendingDHCP,
+                macMAC == nil || parsed.source == macMAC,
+                message.serverIdentifier.map { ip.source == .v4($0) } ?? true,
+                case .v4(let destination) = ip.destination,
+                destination == 0xFFFF_FFFF || destination == message.yourAddress || destination == lease,
+                parsed.destination == guestMAC || parsed.destination == .broadcast
             {
-                if macMAC == nil { macMAC = parsed.source }
-                // A broadcast ACK on a shared network can be another machine's.
-                if parsed.source == macMAC, message.type == DHCPMessage.ack, message.yourAddress != 0,
-                    message.client == guestMAC
+                if message.type == 6 { pendingDHCP = nil }
+                if message.type == DHCPMessage.ack, message.yourAddress != 0,
+                    subnet?.contains(.v4(message.yourAddress)) ?? true,
+                    message.yourAddress != gateway, message.yourAddress != 0xFFFF_FFFF,
+                    !broadcasts.contains(message.yourAddress)
                 {
+                    if macMAC == nil { macMAC = parsed.source }
                     lease = message.yourAddress
+                    pendingDHCP = nil
                 }
             }
             guard ip.isICMPv6, case .icmp(let icmp) = ip.transport else { return }
@@ -179,7 +202,7 @@ struct LinkGuard: Sendable {
     func staysOnLink(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader, fromGuest: Bool) -> Bool {
         switch ip.transport {
         case .udp(let udp) where fromGuest && udp.sourcePort == 68 && udp.destinationPort == 67:
-            return ip.destination == .v4(0xFFFF_FFFF) || isServer(ip.destination)
+            return isClientDHCP(frame, ip)
         case .udp(let udp) where !fromGuest && udp.sourcePort == 67 && udp.destinationPort == 68:
             guard isServer(ip.source), macMAC == nil || parsed.source == macMAC,
                 case .v4(let destination) = ip.destination,
@@ -216,16 +239,35 @@ struct LinkGuard: Sendable {
         return subnet?.contains(address) ?? true
     }
 
+    mutating func sentDHCP(_ frame: UnsafeRawBufferPointer, _ parsed: ParsedFrame, _ ip: IPHeader) {
+        guard checkDestination(frame, parsed) == .pass, isClientDHCP(frame, ip),
+            let message = DHCPMessage.parse(frame, ip)
+        else { return }
+        pendingDHCP = message.type == 3 ? message.transactionID : nil
+    }
+
+    private func isClientDHCP(_ frame: UnsafeRawBufferPointer, _ ip: IPHeader) -> Bool {
+        guard !ip.isFragment, !ip.hasOptions, case .v4(let source) = ip.source,
+            case .udp(let udp) = ip.transport, udp.sourcePort == 68, udp.destinationPort == 67,
+            ip.destination == .v4(0xFFFF_FFFF) || gateway.map { ip.destination == .v4($0) } == true,
+            let message = DHCPMessage.parse(frame, ip), message.operation == 1,
+            message.client == guestMAC, message.yourAddress == 0,
+            message.relayAddress == 0, message.hops == 0, !message.hasRelayAgentInformation,
+            [UInt8(1), 3, 4, 7, 8].contains(message.type ?? 0)
+        else { return false }
+        return source == message.clientAddress && (source == 0 || source == lease)
+    }
+
     // IPv4 from the lease, or 0.0.0.0 for DHCP; IPv6 from a link-local address or the network's prefix, or :: for
     // duplicate address detection and MLD.
     private func checkSource(_ ip: IPHeader, _ frame: UnsafeRawBufferPointer) -> Verdict? {
         switch ip.source {
         case .v4(let value):
-            if value == 0 {
-                guard case .udp(let udp) = ip.transport, udp.sourcePort == 68, udp.destinationPort == 67 else {
-                    return .drop(.spoofed)
-                }
-                return nil
+            if isClientDHCP(frame, ip) { return nil }
+            if case .udp(let udp) = ip.transport, udp.sourcePort == 68, udp.destinationPort == 67,
+                ip.destination == .v4(0xFFFF_FFFF) || gateway.map { ip.destination == .v4($0) } == true
+            {
+                return .drop(.spoofed)
             }
             return value == lease ? nil : .drop(.spoofed)
         case .v6(let bits):

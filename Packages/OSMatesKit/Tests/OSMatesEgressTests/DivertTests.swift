@@ -331,10 +331,16 @@ final class Loopback: @unchecked Sendable {
 // for DNS over TCP is answered on it until the filter stops (ADR-0086 decision 7).
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DivertTests {
     @Test func takesOnlyTheConnectionsItDiverted() async throws {
-        let filter = EgressFilter(machine: VirtualMachineID(), resolver: FakeResolver())
+        let filter = EgressFilter(
+            machine: VirtualMachineID(), resolver: FakeResolver(), clock: { DispatchTime.now().uptimeNanoseconds },
+            limits: EgressFilter.Limits(),
+            makeListeners: { filter, _, generation in
+                // The real listener uses localhost; the simulated gateway has a separate address.
+                DivertListeners(filter: filter, network: Self.loopback, generation: generation)
+            })
         filter.apply(EgressPolicy(mode: .allowlist, rules: [try EgressRule("example.com")]))
         let network = EgressFilter.Network(
-            guestMAC: TestFrames.fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("127.0.0.1"),
+            guestMAC: TestFrames.fixture(MACAddress("02:00:00:00:00:05")), gateway: IPv4Address("127.0.0.2"),
             subnet: IPv4Subnet("127.0.0.0/8"), hostRead: HostAddressRead(sequence: 1, interfaces: []))
         let link = FakeLink()
         let made = filter.port(network: network, upstream: link.link)
@@ -354,18 +360,24 @@ final class Loopback: @unchecked Sendable {
         // The guest's SYN for DNS over TCP, from the lease the Mac's DHCP reply gave, diverted to the listener.
         let lease: UInt32 = 0x7F00_0001
         let guestPort = UInt16.random(in: 40000...60000)
-        let ack = TestFrames.dhcp(type: 5, address: lease, from: .v4(lease))
+        let request = TestFrames.dhcpRequest(from: .v4(0), to: .v4(0xFFFF_FFFF), destinationMAC: .broadcast)
+        request.withUnsafeBytes { made.link.write([$0]) }
+        try #require(link.frames == [request], "the DHCP request reached the network")
+        let ack = TestFrames.dhcp(type: 5, address: lease, from: .v4(0x7F00_0002))
         _ = ack.withUnsafeBytes { bytes in
             let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 2048, alignment: 1)
             defer { buffer.deallocate() }
             buffer.copyMemory(from: bytes)
             return filter.fromNetwork([buffer], lengths: [bytes.count], generation: filter.generation)
         }
+        try #require(filter.state.withLock { $0.guardian?.lease } == lease, "the matching ACK granted the lease")
+        link.clear()
         let syn = TestFrames.tcp(
             from: .v4(lease), to: TestFrames.address("8.8.8.8"),
             TestFrames.TCP(sourcePort: guestPort, destinationPort: 53, flags: [.syn]))
         syn.withUnsafeBytes { made.link.write([$0]) }
-        #expect(link.frames.first.flatMap(TestFrames.parsed)?.tcp?.destinationPort == port, "diverted")
+        try #require(link.frames.count == 1, "one diverted SYN reached the network")
+        try #require(link.frames.first.flatMap(TestFrames.parsed)?.tcp?.destinationPort == port, "diverted")
 
         let query = TestFrames.query("example.org")
         let socket = try Self.diverted(from: guestPort, to: port)

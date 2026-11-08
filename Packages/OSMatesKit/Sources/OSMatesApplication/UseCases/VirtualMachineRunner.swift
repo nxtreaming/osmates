@@ -118,7 +118,7 @@ public actor VirtualMachineRunner {
             installRejoinLimit: Duration = VirtualMachineSupervisor.rejoinGrace,
             addressWithin: Duration = .seconds(20), addressPoll: Duration = .seconds(1),
             addressRecheck: Duration = .seconds(5), readinessRecheck: Duration = .seconds(30),
-            probeTimeout: Duration = .seconds(3),
+            probeTimeout: Duration = DNSLookupBudget.lookupTimeout,
             macOSSetUp: MacOSSetUp.Timing = MacOSSetUp.Timing(),
             agentPointerLimit: Duration = InputAction.approachLimit,
             approachBudget: Duration = InputAction.approachBudget,

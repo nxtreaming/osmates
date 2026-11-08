@@ -28,20 +28,73 @@ extension IntegrationTests.Windows {
         defer { _ = try? egress("--mode", "open") }
         #expect(try egress().run == .filtered, "an engine run is always filtered")
 
+        let capiLog = "Microsoft-Windows-CAPI2/Operational"
+        let capture = try environment.exec(
+            name,
+            [
+                "powershell.exe", "-NoProfile", "-Command",
+                "$log = Get-WinEvent -ListLog '\(capiLog)'; $log.IsEnabled; "
+                    + "wevtutil sl '\(capiLog)' /e:true",
+            ])
+        let wasEnabled =
+            String(decoding: capture.standardOutput, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "true"
+        defer {
+            if capture.exitCode == 0 && !wasEnabled {
+                _ = try? environment.exec(name, ["wevtutil.exe", "sl", capiLog, "/e:false"])
+            }
+        }
+        let validationStart = try environment.guestOutput(
+            name, "powershell.exe", "-NoProfile", "-Command", "[DateTime]::UtcNow.ToString('o')")
         let limited = try egress(
             "--mode", "allowlist", "--allow", "preset:github", "--allow", rangeRule, "--allow", rebindingName)
         #expect(limited.applied == .live)
         let github = try environment.exec(
             name, ["curl.exe", "-sS", "-v", "-o", "NUL", "--max-time", "10", "https://github.com"])
         if github.exitCode != 0 {
-            // Whole in the attachments: the filter's records by address and its connection ends name no name.
+            try await Task.sleep(for: .milliseconds(500))
             let log = try environment.run(environment.cli, "vm", "logs", name, "--source", "egress")
+            let validation = try environment.exec(
+                name,
+                [
+                    "powershell.exe", "-NoProfile", "-Command",
+                    "Get-WinEvent -FilterHashtable @{LogName='\(capiLog)'; "
+                        + "StartTime=[DateTime]::Parse('\(validationStart)')} -ErrorAction Continue | "
+                        + "ForEach-Object { $_.ToXml() }",
+                ])
+            let events = String(decoding: validation.standardOutput, as: UTF8.self)
+            let urls = events.matches(of: #/https?://[^\s"<>]+/#).map { String($0.output) }
+            let hosts = Set(
+                urls.filter {
+                    $0.localizedCaseInsensitiveContains("crl") || $0.localizedCaseInsensitiveContains("ocsp")
+                }.compactMap { URL(string: $0)?.host?.lowercased() })
+            let refusals = log.split(separator: "\n").filter { line in
+                line.contains("refused")
+                    && hosts.contains { host in
+                        line.split(whereSeparator: { $0.isWhitespace }).contains { $0 == host }
+                    }
+            }
+            let revocation =
+                refusals.isEmpty
+                ? "No confirmed CRL or OCSP policy refusal; inspect CAPI2 URLs and packet evidence."
+                : "CRL or OCSP policy refusal: \(refusals.joined(separator: "\n"))"
+            let detail =
+                "curl https://github.com exit \(github.exitCode.map(String.init) ?? "missing")\n"
+                + String(decoding: github.standardError, as: UTF8.self) + "\n" + revocation
             Attachment.record(log, named: "\(name)-egress-github.log")
-            Attachment.record(github.standardError, named: "\(name)-curl-github.txt")
-            let lines = log.split(separator: "\n").filter { $0.contains("github") }.suffix(20)
-            print(
-                "Windows egress: curl https://github.com exited \(github.exitCode.map { String($0) } ?? "-"); "
-                    + "\(lines)")
+            Attachment.record(detail, named: "\(name)-curl-github.txt")
+            Attachment.record(events, named: "\(name)-certificate-validation.xml")
+            Attachment.record(validation.standardError, named: "\(name)-certificate-validation-errors.txt")
+            Attachment.record(capture.standardError, named: "\(name)-certificate-capture-errors.txt")
+            print(detail)
+            _ = try egress("--mode", "open")
+            let control = try environment.exec(
+                name, ["curl.exe", "-sS", "-v", "-o", "NUL", "--max-time", "10", "https://github.com"])
+            Attachment.record(
+                "Open control exit \(control.exitCode.map(String.init) ?? "missing")\n"
+                    + String(decoding: control.standardError, as: UTF8.self),
+                named: "\(name)-github-open-control.txt")
+            _ = try egress("--mode", "allowlist")
         }
         #expect(github.exitCode == 0)
         #expect(try curl("https://example.org") == 6)

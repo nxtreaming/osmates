@@ -167,6 +167,11 @@ does.
 
 ## Amendments
 
+- 2026-11-08: Point 8 gives the network check six seconds per concurrent probe and lookup. This includes the
+  filtered DNS path's one-second upstream wait, at most 250 ms until its timer runs, and four-second resolver
+  budget. The outer agent request also includes the heartbeat allowance. The guest uses one absolute deadline
+  for sending and receiving; unrelated replies do not restart it. Unavailable DNS still produces a bounded failure.
+
 - Amends decision 2 of [ADR-0010](0010-workers-rejoin-a-restarted-daemon.md): a daemon that could not make a shared network again keeps the adopted
   machine and makes the network at the worker's next rejoin.
 - Amends point 4 of [ADR-0013](0013-live-snapshots.md): a revert to memory on a network of the worker's own detaches the device for

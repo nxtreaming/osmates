@@ -183,6 +183,9 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var holdsNetworkChecks = false
         var lookups = [NameLookup(server: "192.168.64.1", outcome: .answered, rcode: 0)]
         var networkChecks: [[String]] = []
+        var networkCheckTimeouts: [Duration] = []
+        var networkCheckDurations: [Duration] = []
+        var networkLookupDelay: Duration = .zero
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
         var dragged: [GuestDraggedFile] = []
@@ -1036,6 +1039,19 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         state.withLock { $0.networkChecks }
     }
 
+    public var networkCheckTimeouts: [Duration] {
+        state.withLock { $0.networkCheckTimeouts }
+    }
+
+    public var networkCheckDurations: [Duration] {
+        state.withLock { $0.networkCheckDurations }
+    }
+
+    public var networkLookupDelay: Duration {
+        get { state.withLock { $0.networkLookupDelay } }
+        set { state.withLock { $0.networkLookupDelay = newValue } }
+    }
+
     // Network checks wait, as in a guest a snapshot holds, while this is true.
     public var holdsNetworkChecks: Bool {
         get { state.withLock { $0.holdsNetworkChecks } }
@@ -1044,14 +1060,26 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
 
     public func checkNetwork(_ targets: [String], lookup: Bool, timeout: Duration) async throws -> NetworkCheck {
         try checkConnected()
-        state.withLock { $0.networkChecks.append(targets) }
+        let started = ContinuousClock.now
+        let delay = state.withLock {
+            $0.networkChecks.append(targets)
+            $0.networkCheckTimeouts.append(timeout)
+            return $0.networkLookupDelay
+        }
         while holdsNetworkChecks {
             try await Task.sleep(for: .milliseconds(10))
         }
+        if lookup, delay > .zero { try await Task.sleep(for: min(delay, timeout)) }
         return state.withLock { state in
-            NetworkCheck(
+            let lookups =
+                delay > timeout
+                ? state.lookups.map { NameLookup(server: $0.server, outcome: .timedOut) }
+                : state.lookups
+            let check = NetworkCheck(
                 probes: targets.map { NetworkProbe(target: $0, outcome: state.probeOutcome) },
-                lookups: lookup ? state.lookups : [])
+                lookups: lookup ? lookups : [])
+            state.networkCheckDurations.append(ContinuousClock.now - started)
+            return check
         }
     }
 

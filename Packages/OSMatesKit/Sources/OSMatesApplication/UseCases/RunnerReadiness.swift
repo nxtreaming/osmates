@@ -281,6 +281,7 @@ extension VirtualMachineRunner {
         let servers = hostNetwork.nameservers()
         let internet = hostNetwork.internetRoute()
         let targets = GuestReadinessCheck.targets(servers: servers, internet: internet, route: route)
+        // The guest gets the full DNS budget; the outer wait also covers the agent round trip.
         let probeTimeout = timing.probeTimeout
         let check: NetworkCheck
         do {
