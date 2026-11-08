@@ -104,6 +104,8 @@ public protocol RunningMachine: Sendable {
     func attachNetwork() async
     func screenshot(maxPixelSize: Int?) async throws -> Screenshot
     func displayState() async throws -> DisplayState
+    // Read without a capture; nil while nothing counts frames, as on Virtualization.framework (ADR-0009).
+    var countedFrame: FrameID? { get async }
     func waitForDisplay(_ condition: DisplayCondition, timeout: Duration) async throws -> DisplayWait
     // Actions arrive already validated against the display; pasting is the runner's. A cancelled task stops at the next
     // key change or pointer step and leaves what is down for `releaseHeldInput` (ADR-0066, ADR-0085). With a frame,

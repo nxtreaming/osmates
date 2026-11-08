@@ -231,7 +231,9 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.model = model
                 Task { await model.follow() }
                 Task { _ = try? await model.learnTraits() }
-                DockPresence.show(for: assignment.spec)
+                let tile = DockTileModel(source: DockPresence.source(runner))
+                Task { await tile.follow(await runner.reports()) }
+                DockPresence.show(tile)
                 NSApp.mainMenu = MainMenu.make(traits: model.traits, submenuDelegate: self)
                 // App Nap throttles a hidden worker; without .latencyCritical it still clamps it (ADR-0053).
                 let activity = ProcessInfo.processInfo.beginActivity(
