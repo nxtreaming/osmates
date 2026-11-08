@@ -134,4 +134,23 @@ final class NetworkAccessUITests: UITestCase {
         XCTAssertEqual(try MachineSettingsUITestSupport.egress(of: name).policy.mode, .open)
         XCTAssertEqual(window.radioButtons["Open"].value as? Int, 1)
     }
+
+    // No button of the question takes Return: programs in the machine quit (design 7.3). Audited while it asks; Escape
+    // cancels.
+    @MainActor
+    func testReturnLeavesTheRestartQuestionUnanswered() throws {
+        let (name, window) = try networkPane(running: true)
+        click(window.radioButtons["Allowed Destinations Only"], in: window)
+        let alert = app.sheets.firstMatch
+        XCTAssertTrue(alert.staticTexts["Restart “\(name)” to limit its network?"].waitForExistence(timeout: 5))
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertFalse(alert.waitForNonExistence(timeout: 2), "Return answers nothing")
+        XCTAssertEqual(try MachineSettingsUITestSupport.egress(of: name).policy.mode, .open)
+        XCTAssertEqual(UITestSupport.status(of: name)?.state, .running)
+        try UITestSupport.audit(app, window: window, surface: "Machine Settings' restart question")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(try MachineSettingsUITestSupport.egress(of: name).policy.mode, .open)
+        XCTAssertEqual(UITestSupport.status(of: name)?.state, .running)
+    }
 }

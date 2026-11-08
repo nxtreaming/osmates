@@ -66,6 +66,7 @@ struct RecordInspector: View {
                             Text("Show This Session", bundle: .module)
                         }
                         .disabled(model.filter.session == session)
+                        .accessibilityIdentifier("agents.activity.showSession")
                     }
                     if let recording {
                         Button {
@@ -81,6 +82,7 @@ struct RecordInspector: View {
                     } label: {
                         Text("Copy Records", bundle: .module)
                     }
+                    .accessibilityIdentifier("agents.activity.copyRecords")
                 }
             }
             .formStyle(.grouped)

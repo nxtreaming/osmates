@@ -3,19 +3,23 @@ import XCTest
 
 // A path is pasted into Go to Folder: Telex turns a typed "/Us" into "/Ú" (ADR-0047 point 16).
 extension UITestSupport {
-    // The Open panel's file or folder, then its Open, Choose or Insert.
+    // The Open panel's file or folder, then its Open, Choose or Insert; `byKeyboard` presses Return for it.
     @MainActor
-    static func choose(_ url: URL, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
+    static func choose(
+        _ url: URL, in app: XCUIApplication, byKeyboard: Bool = false, file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
         let panel = try filePanel("open-panel", in: app, file: file, line: line)
         try goTo(url.path(percentEncoded: false), in: panel, of: app, file: file, line: line)
-        try confirm(panel, file: file, line: line)
+        try confirm(panel, byKeyboard: byKeyboard, file: file, line: line)
     }
 
-    // The Save panel's folder and name, then Save, and Replace when the file is there.
+    // The Save panel's folder and name, then Save, and Replace when the file is there; `byKeyboard` presses Return
+    // for Save.
     @MainActor
     static func save(
-        as url: URL, in app: XCUIApplication, replacing: Bool = false, file: StaticString = #filePath,
-        line: UInt = #line
+        as url: URL, in app: XCUIApplication, replacing: Bool = false, byKeyboard: Bool = false,
+        file: StaticString = #filePath, line: UInt = #line
     ) throws {
         let panel = try filePanel("save-panel", in: app, file: file, line: line)
         try goTo(
@@ -25,7 +29,7 @@ extension UITestSupport {
         paste(url.lastPathComponent, into: name)
         try require(
             text(of: name) == url.lastPathComponent, "the name field reads \(text(of: name))", file: file, line: line)
-        try confirm(panel, replacing: replacing, file: file, line: line)
+        try confirm(panel, replacing: replacing, byKeyboard: byKeyboard, file: file, line: line)
     }
 
     // A sheet on a window, or a window of its own.
@@ -56,13 +60,17 @@ extension UITestSupport {
 
     @MainActor
     private static func confirm(
-        _ panel: XCUIElement, replacing: Bool = false, file: StaticString, line: UInt
+        _ panel: XCUIElement, replacing: Bool = false, byKeyboard: Bool = false, file: StaticString, line: UInt
     ) throws {
         let button = panel.buttons["OKButton"]
         try require(
             waitUntil(timeout: 10) { button.exists && button.isEnabled }, "the panel's default button is enabled",
             file: file, line: line)
-        button.click()
+        if byKeyboard {
+            panel.typeKey(.return, modifierFlags: [])
+        } else {
+            button.click()
+        }
         if replacing {
             // The panel's own sheet: an unscoped query also finds the Touch Bar's copy.
             let replace = panel.sheets.buttons["Replace"].firstMatch
@@ -76,15 +84,20 @@ extension UITestSupport {
     // failure stops the test mid-paste.
     @MainActor static var heldPasteboard: [[(NSPasteboard.PasteboardType, Data)]]?
 
+    // The person's items, before a test or the app writes the pasteboard; restorePasteboard() puts them back.
+    @MainActor
+    static func holdPasteboard() {
+        guard heldPasteboard == nil else { return }
+        heldPasteboard = (NSPasteboard.general.pasteboardItems ?? []).map { item in
+            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+        }
+    }
+
     // Through the pasteboard, which holds the person's items again after.
     @MainActor
     static func paste(_ text: String, into field: XCUIElement) {
         let pasteboard = NSPasteboard.general
-        if heldPasteboard == nil {
-            heldPasteboard = (pasteboard.pasteboardItems ?? []).map { item in
-                item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
-            }
-        }
+        holdPasteboard()
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         field.typeKey("a", modifierFlags: .command)

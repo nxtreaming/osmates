@@ -5,8 +5,11 @@ import SwiftUI
 // Screen Recording permission. The process is never the active app, so controls draw as in a window behind another
 // app's. Only the content view draws: a title bar, a toolbar, menus and a sheet's presentation are the window's frame
 // and the window server's, which AppKit documents no way to draw. With OSMATES_SCREENSHOTS naming a folder, as
-// `make screenshots` sets it, each shot is written there as `<surface>-<state>-<light|dark>[-small].png`; without it
-// the views are drawn and nothing is written.
+// `make screenshots` sets it, each shot is written there as `<surface>-<state>-<light|dark>[-small].png`, in US English
+// whatever the Mac's region, so that numbers draw alike on every Mac; without it the views are drawn and nothing is
+// written. OSMATES_PSEUDOLANGUAGE `double` draws every localized string at twice its length, as Foundation's
+// NSDoubleLocalizedStrings does; `make screenshots` draws `accented` from a catalog copy of its own, since Foundation's
+// NSAccentuateLocalizedStrings accents the letters of %lld and then reads a number as an object.
 @MainActor
 public struct Screenshots {
     public enum Appearance: String, CaseIterable, Sendable {
@@ -52,6 +55,22 @@ public struct Screenshots {
             environment["OSMATES_SCREENSHOT_APP"].flatMap { path in
                 FileManager.default.fileExists(atPath: path) ? NSWorkspace.shared.icon(forFile: path) : nil
             } ?? NSWorkspace.shared.icon(for: .applicationBundle)
+        if folder != nil {
+            Self.setLanguage(pseudolanguage: environment["OSMATES_PSEUDOLANGUAGE"])
+        }
+    }
+
+    // In the argument domain, as `-AppleLocale en_US` on the command line would put them. Foundation reads each once,
+    // at the process's first locale or localized string, which in `make screenshots` comes after the first suite made
+    // this harness: every suite makes it before its tests draw.
+    static func setLanguage(pseudolanguage: String?) {
+        var domain = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        domain["AppleLocale"] = "en_US"
+        domain["AppleLanguages"] = ["en-US"]
+        if pseudolanguage == "double" {
+            domain["NSDoubleLocalizedStrings"] = true
+        }
+        UserDefaults.standard.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
     }
 
     // In light and dark, at `size` in points; `small` marks the smallest size a surface takes.

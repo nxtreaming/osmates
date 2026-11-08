@@ -2,7 +2,7 @@ import XCTest
 
 // A Debug helper dials with a second identity, so this Mac pairs with itself (ADR-0151 point 4). Both of the app's
 // sheets live in Settings > Remote, one window that shows one sheet at a time, so `osmates remote pair` is the other
-// Mac of each test.
+// Mac of each test. Escape closes either sheet once it says Done, and keeps the pairing.
 final class PairingUITests: UITestCase {
     private static let helperDomain = "com.osmates.OSMates.Remote"
     private static let testIdentity = "OSMates device (UI test)"
@@ -76,7 +76,12 @@ final class PairingUITests: UITestCase {
         other.send("y")
         XCTAssertTrue(other.waitFor("Paired with", timeout: 10), other.text)
         XCTAssertTrue(try RemoteUITestSupport.pairedNames().paired.contains(Self.testName))
-        app.buttons["pairing.close"].firstMatch.click()
+        XCTAssertTrue(app.buttons["pairing.close"].firstMatch.exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { !SettingsUITestSupport.element("pairing.sheet", in: app).exists },
+            "Escape closes it once it says Done")
+        XCTAssertTrue(try RemoteUITestSupport.pairedNames().paired.contains(Self.testName), "the pairing stays")
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) {
                 SettingsUITestSupport.window(of: app).descendants(matching: .any)
@@ -114,7 +119,12 @@ final class PairingUITests: UITestCase {
         XCTAssertTrue(SettingsUITestSupport.element("connect.kept", in: app).waitForExistence(timeout: 10))
         let devices = try UITestSupport.osmates("remote", "devices")
         XCTAssertTrue(devices.contains("this Mac reaches it at 127.0.0.1"), devices)
-        app.buttons["connect.close"].firstMatch.click()
+        XCTAssertTrue(app.buttons["connect.close"].firstMatch.exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { !SettingsUITestSupport.element("connect.sheet", in: app).exists },
+            "Escape closes it once it says Done")
+        XCTAssertFalse(try RemoteUITestSupport.pairedNames().reached.isEmpty, "the pairing stays")
     }
 
     // Escape ends either sheet, and with it the pairing it began.

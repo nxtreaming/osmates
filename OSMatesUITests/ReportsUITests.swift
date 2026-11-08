@@ -193,7 +193,7 @@ final class ReportsUITests: UITestCase {
 
         let field = element("reports.sheet").searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the find bar opens")
-        XCTAssertEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true)
+        XCTAssertTrue(UITestSupport.hasFocus(field, in: app), "the find bar has the focus")
         field.typeText("crash")
         field.typeKey(.return, modifierFlags: [])
         XCTAssertEqual(field.value as? String, "crash")

@@ -51,6 +51,7 @@ public struct RecordingView: View {
                 }
             } else {
                 ProgressView()
+                    .accessibilityLabel(Text("Loading the Recording", bundle: .module))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

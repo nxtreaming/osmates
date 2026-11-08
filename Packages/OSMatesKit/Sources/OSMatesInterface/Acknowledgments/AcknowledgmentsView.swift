@@ -83,6 +83,8 @@ private struct ComponentRow: View {
                 .layoutPriority(1)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: component.name))
+        .accessibilityValue(Text(verbatim: component.version ?? ""))
     }
 }
 

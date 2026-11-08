@@ -87,6 +87,32 @@ final class RemoteSettingsUITests: UITestCase {
         tokenID = nil
     }
 
+    // Escape closes New Token once the token shows, as Done does, and the token stays.
+    @MainActor
+    func testEscapeClosesNewTokenOnceItShows() throws {
+        let app = UITestSupport.launch()
+        self.app = app
+        SettingsUITestSupport.open("Remote", in: app)
+        let name = UITestSupport.uniqueName("ui-token")
+        SettingsUITestSupport.click("settings.remote.newToken", in: app)
+        let field = app.textFields["settings.remote.tokenName"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.click()
+        field.typeText(name)
+        app.buttons["settings.remote.makeToken"].firstMatch.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings.remote.secret"].firstMatch.waitForExistence(timeout: 10))
+        let id = try XCTUnwrap(Self.tokenID(named: name))
+        tokenID = id
+
+        app.typeKey(.escape, modifierFlags: [])
+        let sheet = app.descendants(matching: .any)["settings.remote.tokenSheet"].firstMatch
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Escape closes it once it says Done")
+        XCTAssertEqual(try Self.tokenID(named: name), id, "the token stays")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings.remote.token.\(id)"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     // This Network shows that it listens on port 7331 and this Mac's key once osmates-remoted reports it.
     @MainActor
     func testTurningOnEachPartShowsItsState() throws {

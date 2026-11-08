@@ -20,7 +20,8 @@ extension ActivityRow.Outcome {
     public var symbolName: String {
         switch self {
         case .ok: "checkmark.circle"
-        case .refused: "hand.raised"
+        // In multicolor, as problems draw, hand.raised has no colors of its own and takes the accent color.
+        case .refused: "xmark.shield"
         case .asked: "questionmark.circle"
         case .failed: "xmark.octagon"
         case .cancelled: "slash.circle"

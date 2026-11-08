@@ -452,7 +452,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Help > OSMates Help: the guide, as the app's Help menu opens it.
     @objc func openGuide(_ sender: Any?) {
-        NSWorkspace.shared.open(MainMenu.guide)
+        NSWorkspace.shared.open(HelpLinks.guide)
     }
 
     // The menus the window fills as they open; a machine without a window still lists its actions, which then do

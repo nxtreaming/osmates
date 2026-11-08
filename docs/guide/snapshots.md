@@ -23,7 +23,7 @@ A Linux machine with a display saves its memory only while its guest drives the 
 
 ## Use the Snapshots view
 
-Select a machine in the library and choose View > Snapshots (⌘2), or Show Snapshots in its window's Machine menu. The table lists its snapshots, newest first, with their Name, when they were Created, their Contents, their Origin, their Size and Keep. Contents says Memory and disk, Disk, or "Disk, as after a power cut" when the guest agent couldn't write the machine's cached data out first. Click a column's title to sort by it. The inspector shows the snapshot's screen, what its files take, what deleting it frees and what a revert does.
+Select a machine in the library and choose View > Snapshots (⌘2), or Show Snapshots in its window's Machine menu. The table lists its snapshots, newest first, with their Name, when they were Created, their Contents, their Origin, their Size and Keep. Contents says Memory and disk, Disk, or "Disk, as after a power cut" when the guest agent couldn't write the machine's cached data out first. Click a column's title to sort by it. The inspector shows the snapshot's screen, what its files take, what deleting it frees and what a revert does. It also has Keep, a switch that does what the column's checkbox does.
 
 - Take Snapshot…, in the toolbar, the library's Machine menu or the machine's window, asks for a name and whether to include memory. A shut-down machine's snapshot holds its disks only. A temporary machine takes none. A snapshot on its way shows first, as Saving.
 - Revert… puts the machine back. The alert says what's lost and what's saved first.

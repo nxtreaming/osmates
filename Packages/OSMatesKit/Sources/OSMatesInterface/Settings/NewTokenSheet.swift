@@ -35,6 +35,8 @@ public struct NewTokenSheet: View {
         }
         .frame(minWidth: Self.minimumWidth, idealWidth: Self.idealWidth)
         .presentationSizing(.fitted)
+        // Done is the default once the token shows; Cancel answers Escape before.
+        .onExitCommand(perform: model.created == nil ? nil : { dismiss() })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.remote.tokenSheet")
     }
@@ -77,8 +79,7 @@ public struct NewTokenSheet: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings.remote.secret")
-            HStack {
-                Spacer()
+            ButtonRow(alignment: .trailing) {
                 Button {
                     copyToPasteboard(created.secret)
                 } label: {

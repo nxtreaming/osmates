@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The chosen snapshot's screen, contents, size and what a revert to it does, caveat included (ADR-0155 point 10).
+// The chosen snapshot's screen, contents, Keep, size and what a revert to it does, caveat included (ADR-0155 point 10).
 struct SnapshotInspector: View {
     let model: SnapshotsModel
 
@@ -20,6 +20,16 @@ struct SnapshotInspector: View {
                     row(Text("Created", bundle: .module), Formats.precise(details.record.createdAt))
                     row(Text("Contents", bundle: .module), SnapshotWords.contents(details.record))
                     row(Text("Origin", bundle: .module), SnapshotWords.originDetail(details.record.origin))
+                    // The Keep column's, which the keyboard reaches here: Tab does not go into a table's cells.
+                    Toggle(
+                        isOn: Binding(
+                            get: { details.record.isKept },
+                            set: { kept in Task { await model.setKept(details.record, kept) } })
+                    ) {
+                        Text("Keep", bundle: .module)
+                    }
+                    .help(String(localized: "Keep it when OSMates deletes older automatic snapshots", bundle: .module))
+                    .accessibilityIdentifier("snapshots.keep")
                 }
                 Section(String(localized: "Size", bundle: .module)) {
                     if let size = SnapshotWords.size(details) {
@@ -79,6 +89,7 @@ struct SnapshotScreen: View {
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Text("Loading the Screen", bundle: .module))
             }
         }
         .task(id: details.id) {

@@ -357,6 +357,14 @@ private struct GrantRow: View {
     let row: PermissionsModel.TargetRow
     let names: [VirtualMachineID: String]
 
+    private var value: String {
+        [
+            AgentWords.scopes(row.scopes, on: row.target), row.limit.map(AgentWords.limited(by:)),
+            AgentWords.lasting(row),
+        ]
+        .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
@@ -375,6 +383,8 @@ private struct GrantRow: View {
                 .multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: AgentWords.target(row.target, names: names)))
+        .accessibilityValue(Text(verbatim: value))
         .accessibilityIdentifier("agents.permissions.row")
     }
 }

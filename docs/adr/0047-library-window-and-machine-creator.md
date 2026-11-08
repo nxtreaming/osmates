@@ -404,6 +404,9 @@ The Human Interface Guidelines ask for:
       app shows too on the same macOS build in the same window state. `UITestSupport.audit` names each such signature
       with the build and the control run that showed it; a new macOS build keeps an entry only after its own control
       run.
+    - Audits cover every window and sheet (`AccessibilityAuditTests`, `MachineWindowAccessibilityAuditTests`). Since
+      2026-11-08 the explanation's suggestion uses the primary text colour, which passes the contrast audit in grouped
+      forms; the secondary colour does not.
     - A test scrolls a control inside a scroll view into its visible area, by the frames, before clicking it. For a
       control outside it XCTest asks for the element at points around the control, hundreds of them, and each point on
       a window whose app does not answer Accessibility costs 60 seconds.

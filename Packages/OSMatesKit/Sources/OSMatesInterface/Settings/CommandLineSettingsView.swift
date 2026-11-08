@@ -185,6 +185,10 @@ private struct SSHByNameSection: View {
                             .foregroundStyle(.primary)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text(verbatim: machine.name))
+                    .accessibilityValue(
+                        Text(verbatim: "\(SSHHostNames.qualified(machine.name)), \(machine.reason)")
+                    )
                     .accessibilityIdentifier("settings.ssh.qualified")
                 }
             } header: {

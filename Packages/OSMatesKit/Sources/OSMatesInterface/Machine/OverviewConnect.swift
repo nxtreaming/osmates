@@ -61,7 +61,7 @@ struct OverviewConnect: View {
                     .foregroundStyle(.primary)
             }
         }
-        HStack {
+        ButtonRow {
             ForEach(facts.items([.openTerminal], offers: handlers.offers)) { item in
                 MachineActionButton(item: item, entry: entry)
                     .disabled(facts.ssh.isOpening)
@@ -72,6 +72,7 @@ struct OverviewConnect: View {
             if facts.ssh.isOpening {
                 ProgressView()
                     .controlSize(.small)
+                    .accessibilityLabel(Text("Opening", bundle: .module))
             }
         }
         if let note = OverviewWords.sshNote(entry) {

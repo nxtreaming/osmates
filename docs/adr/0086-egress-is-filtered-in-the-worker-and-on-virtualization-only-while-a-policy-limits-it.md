@@ -49,7 +49,10 @@
   OSMates restarts it. Programs in it quit.", and Restart, Restart Later and Cancel; the cost in speed is the Network
   Access picker's help tag, not a note under it. Machine Settings restarts the machine only once osmatesd took the
   allowlist, and the window never limits a run's network without asking: while another sheet shows, the item is off and
-  changes nothing. The window's subtitle and the library say "Network Off Until Restart" alike. Decision 15: the
+  changes nothing. Since 2026-11-08 neither the Machine Settings alert nor the worker's `NSAlert` has a default
+  button, so Return does not restart: programs in the machine quit. Escape cancels. Evidence:
+  `NetworkAccessUITests.testReturnLeavesTheRestartQuestionUnanswered`. The window's subtitle and the library say
+  "Network Off Until Restart" alike. Decision 15: the
   window's Network Access submenu, with Open, Allowed Destinations Only, Blocked, Edit Allowed Destinations… and Show
   Network Activity, moves to the I/O menu; Restart stays in Machine. Network Activity, "dev Network Activity", is a
   `Table` of Time, Destination, Port, Result and Reason, whose columns are kept, and its frame per machine, shown All or

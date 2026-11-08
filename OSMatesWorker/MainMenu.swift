@@ -10,7 +10,6 @@ enum MainMenu {
     static let machineMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.machine")
     static let clipboardMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.clipboard")
     static let soundMenu = NSUserInterfaceItemIdentifier("com.osmates.OSMates.sound")
-    static let guide = URL(string: "https://osmates.com/docs") ?? URL(filePath: "/")
 
     @MainActor
     static func make(traits: MachineTraits, submenuDelegate: NSMenuDelegate) -> NSMenu {

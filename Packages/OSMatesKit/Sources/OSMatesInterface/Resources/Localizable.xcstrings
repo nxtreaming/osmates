@@ -986,6 +986,12 @@
     "Checking beta access…" : {
 
     },
+    "Checking the Code" : {
+
+    },
+    "Checking the Connection" : {
+
+    },
     "Checking the file…" : {
 
     },
@@ -2070,6 +2076,9 @@
     "Keep This Mac Awake While It Runs" : {
 
     },
+    "Keep it when OSMates deletes older automatic snapshots" : {
+
+    },
     "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
 
     },
@@ -2244,6 +2253,15 @@
 
     },
     "Loading the Notice" : {
+
+    },
+    "Loading the Output" : {
+
+    },
+    "Loading the Recording" : {
+
+    },
+    "Loading the Screen" : {
 
     },
     "Logs from" : {
@@ -2915,6 +2933,9 @@
     "Open the machine in VS Code over SSH" : {
 
     },
+    "Opening" : {
+
+    },
     "Opening the pairing window…" : {
 
     },
@@ -3174,6 +3195,9 @@
 
     },
     "Reading reports…" : {
+
+    },
+    "Reading the Key" : {
 
     },
     "Reading the Machine" : {
