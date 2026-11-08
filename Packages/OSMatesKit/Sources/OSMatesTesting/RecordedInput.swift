@@ -29,6 +29,14 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         hookLine?.hasPrefix("hook move ") == true
     }
 
+    // Where a low-level hook saw the pointer go, on the display.
+    public var hookMove: (x: Int, y: Int)? {
+        guard let line = hookLine, let move = line.wholeMatch(of: /hook move (-?\d+) (-?\d+) [0-9A-F]+/)?.output,
+            let x = Int(move.1), let y = Int(move.2)
+        else { return nil }
+        return (x, y)
+    }
+
     public var isWindowMove: Bool {
         if case .move = self { true } else { false }
     }
@@ -96,10 +104,24 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
+    // PowerShell's DPI virtualization scales the window's screen from the display: 2 pixels for both roundings.
+    static func windowPoint(
+        of point: (x: Int, y: Int), on display: (width: Double, height: Double), width: Double, height: Double
+    ) -> (x: Double, y: Double) {
+        ((Double(point.x) + 0.5) / display.width * width, (Double(point.y) + 0.5) / display.height * height)
+    }
+
+    func isWindowMove(to point: (x: Int, y: Int), on display: (width: Double, height: Double)) -> Bool {
+        guard case .move(let x, let y, let width, let height) = self else { return false }
+        let target = Self.windowPoint(of: point, on: display, width: width, height: height)
+        return abs(x - target.x) <= 2 && abs(y - target.y) <= 2
+    }
+
     // Windows makes WM_MOUSEMOVE when the window retrieves its messages, so its move may come before, between or after
-    // the keys.
+    // the keys. `pointer` is where the pointer was before the input.
     public static func faults(
-        in lines: [RecordedInput], keys: [String], point: (x: Int, y: Int), display: (width: Double, height: Double)
+        in lines: [RecordedInput], keys: [String], point: (x: Int, y: Int), pointer: (x: Int, y: Int),
+        display: (width: Double, height: Double)
     ) -> [String] {
         var faults: [String] = []
         let windowKeys = lines.compactMap { if case .key(let name) = $0 { name } else { nil } }
@@ -111,19 +133,24 @@ public enum RecordedInput: Hashable, Sendable, CustomStringConvertible {
         if hookMoves != 1 {
             faults.append("the hooks saw \(hookMoves) moves, not one")
         }
-        let moves = lines.filter(\.isWindowMove)
+        var moves = lines.filter(\.isWindowMove)
+        let hooked = lines.compactMap(\.hookMove)
+        // Waking the display has Windows send the window one move where the pointer stands, which no hook sees.
+        let wake = moves.firstIndex { move in
+            move.isWindowMove(to: pointer, on: display) && !move.isWindowMove(to: point, on: display)
+                && !hooked.contains { move.isWindowMove(to: $0, on: display) }
+        }
+        if let wake {
+            moves.remove(at: wake)
+        }
         if moves.count != 1 {
             faults.append("the window got \(moves.count) moves, not one")
         }
-        if case .move(let x, let y, let width, let height)? = moves.last {
-            // PowerShell's DPI virtualization scales the window's screen from the display, so 2 pixels and the
-            // rounding of both.
-            let target = (
-                x: (Double(point.x) + 0.5) / display.width * width, y: (Double(point.y) + 0.5) / display.height * height
-            )
-            if abs(x - target.x) > 2 || abs(y - target.y) > 2 {
-                faults.append("the window's move to \(Int(x)) \(Int(y)) is not at \(target.x) \(target.y)")
-            }
+        if let last = moves.last, case .move(let x, let y, let width, let height) = last,
+            !last.isWindowMove(to: point, on: display)
+        {
+            let target = windowPoint(of: point, on: display, width: width, height: height)
+            faults.append("the window's move to \(Int(x)) \(Int(y)) is not at \(target.x) \(target.y)")
         }
         return faults
     }

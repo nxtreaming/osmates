@@ -3067,9 +3067,12 @@ extension IntegrationTests {
             let session = try MCPSession(environment: environment, machine: name)
             defer { session.close() }
 
+            // Where the pointer stands before each input, where waking the display sends the window a move.
+            var pointer = (x: 400, y: 300)
             func idles(for idle: Duration, phase: String) async throws {
                 _ = try session.call(
                     "input_actions", ["vm": name, "actions": [["action": "left_click", "coordinate": [400, 300]]]])
+                pointer = (400, 300)
                 run.note("\(phase): no input from \(Date.now.formatted(.iso8601))")
                 try await Task.sleep(for: idle)
             }
@@ -3104,10 +3107,12 @@ extension IntegrationTests {
                 run.note(
                     "\(phase): \(lines.count) lines \(settledAfter) after the input; the hooks saw "
                         + (hooked.isEmpty ? "nothing" : "\(counts.joined(separator: ", ")): \(hooked)"))
-                let faults = RecordedInput.faults(in: lines, keys: keys, point: (point[0], point[1]), display: display)
+                let faults = RecordedInput.faults(
+                    in: lines, keys: keys, point: (point[0], point[1]), pointer: pointer, display: display)
                 for fault in faults {
                     Issue.record("\(phase): \(fault): \(lines)")
                 }
+                pointer = (point[0], point[1])
                 return sent.0
             }
 

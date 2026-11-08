@@ -10,10 +10,10 @@ struct RecordedInputTests {
         "hook move 700 500 0", "move 350 250 of 1440 900",
     ]
 
-    static func faults(_ lines: [String]) -> [String] {
+    static func faults(_ lines: [String], point: (x: Int, y: Int) = (700, 500)) -> [String] {
         RecordedInput.faults(
-            in: lines.compactMap(RecordedInput.init), keys: ["F", "X", "D2", "D3"], point: (700, 500),
-            display: (2880, 1800))
+            in: lines.compactMap(RecordedInput.init), keys: ["F", "X", "D2", "D3"], point: point,
+            pointer: (400, 300), display: (2880, 1800))
     }
 
     @Test func readsTheHooksAndTheWindowsLines() {
@@ -68,6 +68,48 @@ struct RecordedInputTests {
     // The window recorded the move twice while the hooks saw it once.
     @Test func aWindowMoveRecordedTwiceFails() {
         #expect(Self.faults(Self.once + ["move 350 250 of 1440 900"]) == ["the window got 2 moves, not one"])
+    }
+
+    // Waking the display has Windows send the window one move where the pointer stood, which no hook sees.
+    @Test func theWakesMoveAtThePointerIsNoSecondMove() {
+        var lines = Self.once
+        lines.insert("move 200 150 of 1440 900", at: 12)
+        #expect(Self.faults(lines).isEmpty)
+        #expect(Self.faults(["move 200 150 of 1440 900"] + Self.once).isEmpty)
+        #expect(RecordedInput("hook move 400 300 0")?.hookMove.map { [$0.x, $0.y] } == [400, 300])
+    }
+
+    // Only one such move: a second is another move.
+    @Test func twoMovesAtThePointerFail() {
+        var lines = Self.once
+        lines.insert(contentsOf: ["move 200 150 of 1440 900", "move 200 150 of 1440 900"], at: 12)
+        #expect(Self.faults(lines) == ["the window got 2 moves, not one"])
+    }
+
+    // A move back to where the pointer stood that the device reported counts, in the hooks and in the window.
+    @Test func aReportedMoveToThePointerCounts() {
+        let lines = Self.once + ["hook move 400 300 0", "move 200 150 of 1440 900"]
+        #expect(
+            Self.faults(lines) == [
+                "the hooks saw 2 moves, not one", "the window got 2 moves, not one",
+                "the window's move to 200 150 is not at 350.25 250.25",
+            ])
+        // A hook's place is compared in the window's coordinates: 403 300 on the display is 201 150 there.
+        let near = Self.once + ["hook move 403 300 0", "move 201 150 of 1440 900"]
+        #expect(
+            Self.faults(near) == [
+                "the hooks saw 2 moves, not one", "the window got 2 moves, not one",
+                "the window's move to 201 150 is not at 350.25 250.25",
+            ])
+    }
+
+    // A move asked for next to the pointer lands where a wake's would, so no move there is left out.
+    @Test func aMoveNextToThePointerIsTheOneAskedFor() {
+        let keys = Self.once.filter { !$0.contains("move") }
+        let once = keys + ["hook move 404 300 0", "move 202 150 of 1440 900"]
+        #expect(Self.faults(once, point: (404, 300)).isEmpty)
+        #expect(
+            Self.faults(once + ["move 202 150 of 1440 900"], point: (404, 300)) == ["the window got 2 moves, not one"])
     }
 
     // A hook Windows removed after its timeout sees nothing, and could not tell a report taken twice.
