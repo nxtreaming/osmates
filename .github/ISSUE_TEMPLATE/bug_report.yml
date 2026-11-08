@@ -6,8 +6,10 @@ body:
     attributes:
       value: |
         Check the [known issues](https://osmates.com/docs/known-issues) first.
+        Search [existing reports](https://github.com/osmates/osmates/issues) for the same problem.
 
-        Found a security problem? Email security@osmates.com instead. Issues are public.
+        Found a security problem? Follow the [security policy](https://github.com/osmates/osmates/security/policy).
+        Issues are public.
   - type: input
     id: version
     attributes:
@@ -63,8 +65,8 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics
+      label: Logs and screenshots
       description: >-
-        Optional. Help > Collect Diagnostics… in the app, or `osmates diagnostics`, saves a zip of OSMates' logs and
-        reports. Hide personal details is on by default, but this issue is public: look through the archive before
-        you attach it.
+        Optional. Attach logs, a diagnostics archive or screenshots that show the problem.
+        Help > Collect Diagnostics… in the app, or `osmates diagnostics`, saves a zip of logs and reports.
+        Hide personal details is on by default. Review files for private information before attaching them.

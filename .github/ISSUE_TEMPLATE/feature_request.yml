@@ -6,6 +6,7 @@ body:
     attributes:
       value: |
         Check [what isn't there yet](https://osmates.com/docs/not-yet) first.
+        Search [existing requests](https://github.com/osmates/osmates/issues) before opening a new one.
   - type: textarea
     id: task
     attributes:
