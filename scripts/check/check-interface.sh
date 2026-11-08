@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Usage: check-interface.sh [--list | --catalog <sources> <catalog>]
-# The interface conventions of CONTRIBUTING.md that a search can hold: no homemade decoration, fixed geometry, dash or
-# middle dot in a string, or status word written outside OSMatesInterface in the app's, the worker's and the shared
+# The interface conventions in docs/development/conventions.md that a search can check: no homemade decoration,
+# fixed geometry, dash or middle dot in a string, or status word outside OSMatesInterface in the app's, worker's and shared
 # views, and no key used in code that its String Catalog lacks. A measured exception is allowed one line in
 # scripts/check/check-interface/allow/permanent.txt; any other offender fails, and so does an allowed line whose file or
 # offender is gone. `--list` prints every offender in the allow list's form and checks nothing; `--catalog` checks only
@@ -91,7 +91,7 @@ sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$ALLOWED" | { grep -v '^$' || true; } |
 # Each allowed line covers one occurrence: a second one in the same file fails.
 LC_ALL=C comm -23 "$WORK/found" "$WORK/allowed" > "$WORK/new"
 if [[ -s "$WORK/new" ]]; then
-    echo "error: interface conventions broken (CONTRIBUTING.md, Interface conventions):" >&2
+    echo "error: interface conventions broken (docs/development/conventions.md#interface-conventions):" >&2
     while read -r file rule; do
         grep -nE "$(for ((i = 0; i < ${#RULES[@]}; i += 3)); do
             [[ "${RULES[i]}" == "$rule" ]] && printf '%s' "${RULES[i + 2]}"

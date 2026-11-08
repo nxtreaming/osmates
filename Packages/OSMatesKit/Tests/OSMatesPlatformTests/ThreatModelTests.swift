@@ -100,14 +100,17 @@ import Testing
 
     // The fuzzed parsers belong in the coverage table (ADR-0103).
     @Test func notYetFuzzedHasNoSF10() {
-        #expect(!section("Not yet fuzzed").contains { $0.contains("**SF-10**") })
+        #expect(
+            !section("Not yet fuzzed").contains { line in
+                targetNames.contains { name in line.contains("`\(name)`") }
+            })
     }
 
     @Test func notYetFuzzedNamesItsItem() {
         let bullets = section("Not yet fuzzed").filter { $0.hasPrefix("- ") }
         #expect(!bullets.isEmpty)
         for bullet in bullets {
-            #expect(bullet.prefixMatch(of: /- \*\*[A-Z]{2}-\d{2}\*\*/) != nil, "\(bullet)")
+            #expect(bullet.prefixMatch(of: /- \*\*[A-Za-z][^*\n]*\*\*: \S/) != nil, "\(bullet)")
         }
     }
 

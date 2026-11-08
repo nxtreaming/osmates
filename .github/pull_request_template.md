@@ -1,18 +1,23 @@
 ## What changed
 
-<!-- One bullet per change. Say why when the diff doesn't. -->
+<!-- Describe the change and why it helps. Link the issue it addresses. -->
 
 -
 
 ## How it was tested
 
-<!-- Add anything run by hand: integration tests, a machine you started, a client you connected. -->
+<!-- List checks and their results, including manual checks. If a check was skipped, say why. -->
 
 - [ ] `make check`
 
 ## Screenshots
 
-<!-- For anything a person sees: before and after, light and dark, whole windows. -->
+<!-- For visible changes, add whole-window screenshots in light and dark appearance. Remove this section otherwise. -->
+
+| Appearance | Before | After |
+| --- | --- | --- |
+| Light | | |
+| Dark | | |
 
 ## Sign-off
 

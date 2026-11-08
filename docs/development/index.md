@@ -1,0 +1,21 @@
+# Develop OSMates
+
+Use these pages to build OSMates, check a change and prepare a release. Start with
+[Contributing](../../CONTRIBUTING.md) for issues and pull requests, and
+[Architecture](../architecture.md) for the processes and module boundaries.
+
+| Job | Page |
+|---|---|
+| Install tools and configure signing | [Setup](setup.md) |
+| Build the app and find make targets | [Building](building.md) |
+| Run unit, UI, screenshot and fuzz checks | [Testing](testing.md) |
+| Run integration tests, prepare bases and soak a release | [Guest tests](guest-tests.md) |
+| Build the Rust agents and run tests inside a guest | [Guest agent development](guest-agent.md) |
+| Sign, notarize and publish a release | [Releasing](releasing.md) |
+| Place code and follow interface and API rules | [Code conventions](conventions.md) |
+| Update the guide, generated reference and decisions | [Writing docs](docs.md) |
+| Find targets and folders | [Repository layout](layout.md) |
+| Fix daemon registration and build mismatches | [Troubleshooting](troubleshooting.md) |
+
+The [ADRs](../adr/README.md) explain design decisions. The [threat model](../threat-model.md) records
+security boundaries and parser coverage. The [user guide](../guide/index.md) explains how to use OSMates.
