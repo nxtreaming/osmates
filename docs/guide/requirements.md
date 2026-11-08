@@ -1,8 +1,10 @@
 # Check what you need
 
+Check your Mac, choose resources for each machine and get an installation file.
+
 ## Check your Mac
 
-1. Check that you have a Mac with Apple silicon running macOS 27 or later.
+1. Check that you're running macOS 27 or later on a Mac with Apple silicon.
 2. Check the free space on the volume that contains your home folder. New Machine shows how much space you need before you click Create.
 
 OSMates uses public Apple APIs. It runs under your account, without root access or a privileged helper.

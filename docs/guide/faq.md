@@ -1,5 +1,7 @@
 # Questions about OSMates
 
+Find answers about supported systems, Windows graphics, licenses, remote access and data collection.
+
 ## Does it run on Linux or on an Intel Mac?
 
 No. OSMates needs macOS 27 or later on a Mac with Apple silicon.
