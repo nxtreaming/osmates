@@ -24,6 +24,22 @@ A full-tunnel VPN can leave a machine on NAT with an address but no connection b
 
 No workaround yet.
 
+## Complete connections when your Mac's MTU is below 1500
+
+Machines send packets of up to 1500 bytes. If your Mac's connection has a smaller MTU, as some PPPoE connections do at 1492, a machine's largest packets don't leave your Mac. Its connections can then stall or be reset. HTTPS from Debian 13 or current Arch Linux can fail with "Connection reset by peer", because their first TLS message doesn't fit in one packet.
+
+TCP connections of machines whose packets pass through OSMates aren't affected. See [Use a connection with an MTU below 1500](network.md#use-a-connection-with-an-mtu-below-1500).
+
+Workaround: for a Linux or macOS machine that started Open, lower the machine's MTU to your Mac's, or turn on MSS clamping on your router.
+
+1. On your Mac, run `route -n get <server>` with the name or address of a server the machine can't reach, such as `route -n get example.com`. For an IPv6 address, run `route -n get -inet6 <address>`. The number in the `mtu` column is the MTU of the route to that server. A PPPoE connection or a VPN on your Mac can make it smaller than the MTU of Wi-Fi or Ethernet.
+2. If the `mtu` column shows 0, run `ifconfig <interface>` with the name on the `interface` line, and use the number after `mtu`.
+3. In a Linux machine, run `sudo ip link set dev <interface> mtu <mtu>` with that value. It lasts until the machine restarts. To keep it, set it in the machine's network configuration.
+4. In a macOS machine, open System Settings > Network > Ethernet > Details > Hardware, choose Manually and set MTU to Custom with that value.
+5. Or turn on MSS clamping in your router's PPPoE or WAN settings. It fixes this for every device behind the router.
+
+To have OSMates handle it for one run instead, start the machine Blocked, then change it to Open. Its packets pass through OSMates until it stops, at a lower speed.
+
 ## Restore a machine's network after macOS stops answering
 
 On macOS 27.0, the network sharing service can stop answering unless the firewall's stealth mode is on. A machine then stops instead of waiting, or starts without an address. Once the service stops answering, restarting your Mac is the only way to restore it.
