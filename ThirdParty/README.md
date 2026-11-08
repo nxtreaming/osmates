@@ -12,6 +12,32 @@ Each component has a folder here:
 - `component.json`: the one place for its facts, which the build reads into the app's SPDX document and
   Help > Acknowledgments.
 
+## Licenses and notices
+
+OSMates source and official builds use the [MIT License](../LICENSE).
+Help > Acknowledgments in the app lists every component OSMates links, carries or downloads.
+Each entry gives its license, use and notices, from the SPDX 2.3 document the build writes into the app.
+Each release puts its SBOM, `OSMates-<version>.spdx.json`, beside its disk image and links it from the release notes.
+See [ADR-0087](../docs/adr/0087-open-source-notices-and-sbom.md) for how these notices are collected.
+
+The app carries these Windows guest components unchanged:
+
+- virtio-win's drivers, under BSD 3-Clause.
+- The installer of WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos,
+  <https://github.com/winfsp/winfsp>, under GPLv3 with its exception for free and open source software.
+  Each release that carries WinFsp puts `winfsp-2.1-source.tar.gz`, an archive of tag `v2.1`, beside the disk image.
+
+The app updates itself with [Sparkle](https://github.com/sparkle-project/Sparkle).
+Sparkle uses MIT and the other licenses in its `LICENSE`, including bsdiff's BSD license.
+The command-line tool links Swift Argument Parser under Apache 2.0 with its Runtime Library Exception.
+The worker links libtpms and OpenSSL's libcrypto.
+
+The guest agents link Rust's standard library and their crates, plus LLVM's compiler-rt and libunwind.
+They also link musl on Linux and the mingw-w64 runtime on Windows.
+Windows machines boot EDK2 as Debian packages it in `qemu-efi-aarch64`, downloaded on first use.
+Their Secure Boot keys and dbx come from Microsoft's `microsoft/secureboot_objects`.
+Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicode License V3.
+
 ## component.json
 
 | Field | What it holds |

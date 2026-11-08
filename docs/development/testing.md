@@ -1,0 +1,305 @@
+# Run tests
+
+Choose the unit, UI, screenshot or fuzz checks for a change. Run `make check` before opening a pull request.
+
+## Test targets
+
+| Command | What it runs |
+|---|---|
+| `make check` | Run lint and unit tests before a push or pull request. |
+| `make test` | Unit tests, isolated Activity table timing, fuzz corpus, Rust tests and script checks. |
+| `make build-tests` | Compile unit and UI test plans without running them. |
+| `make screenshots` | Render shared views off screen in light and dark into `.build/screenshots/<branch>`. |
+| `make uitest` | Run the app's UI tests with Automation Mode enabled. |
+| `make fuzz` | Run each fuzz target for `FUZZ_SECONDS` (60), with libFuzzer and AddressSanitizer. |
+| `make fuzz-swift` | Run only Swift fuzz targets. |
+| `make fuzz-agent` | Run only guest agent fuzz targets. |
+| `make integration` | Build the app, agent variant, state probe and Linux test guest; run real-machine tests. |
+| `make windows-base` | Install or find the Windows base from `OSMATES_WINDOWS_ISO`. |
+| `make macos-base` | Install or find the macOS base from `OSMATES_MACOS_IPSW`, `latest` or a file. |
+| `make contract` | Run real MCP clients that call models. |
+| `make soak` | Run Windows restarts, cold boots and updates overnight on a base clone. |
+
+For guest requirements and environment variables, see [Guest tests](guest-tests.md).
+For other targets, see [Building](building.md#make-targets) or run `make help`.
+
+## Unit tests
+
+`make test` runs Swift unit tests, then `ActivityTableTimingTests` alone on the same build, then the fuzz corpus.
+It also runs `cargo test --locked` and these script checks:
+
+- `scripts/test/test-appcast.sh`
+- `scripts/test/test-cask.sh`
+- `scripts/test/test-release.sh`
+- `scripts/test/test-announce.sh`
+- `scripts/test/test-check-interface.sh`
+
+In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
+unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
+fresh clone, and again after `scripts/build/build-libtpms.sh` or the OpenSSL or libtpms manifest in `ThirdParty` changes.
+
+See [Code conventions](conventions.md#rules-every-change-follows) for test frameworks and coverage requirements.
+
+## UI tests
+
+`make uitest` builds and signs the app, registers its daemon, runs `UITests.xctestplan` and unregisters the daemon. UI
+tests drive the app, which needs Automation Mode without authentication: `make uitest` stops first while
+`automationmodetool` says it asks for authentication, which hangs the test runner, until you run
+`sudo automationmodetool enable-automationmode-without-authentication` once and allow Xcode Helper under Privacy &
+Security > Device Control and Data Access. Keep the screen unlocked while they run. Leave no other app's window on the
+display OSMates opens on: before each click XCTest asks for the element under points there, and an app that does not
+answer costs a minute a point. The test runner runs without App Sandbox
+(`OSMatesUITests/OSMatesUITests.entitlements`), and `make uitest` stops if Xcode signs it with the sandbox: it
+starts `osmates`, `defaults` and `diskutil` as you would, and a sandboxed runner's children would inherit its sandbox.
+macOS asks you once to let the runner use your Downloads folder. Run no other `swift test` or `xcodebuild test`
+meanwhile: Xcode reports their crashes, such as the fuzz runner's deliberate ones, as the running UI test's.
+
+`MenuBarUITests` need OSMates allowed in System Settings > Menu Bar. `UITEST_FILTER` runs some classes or tests, such
+as `make uitest UITEST_FILTER="OSMatesUITests/AcknowledgmentsUITests OSMatesUITests/UpdateSheetUITests"`. They use
+your library, with machines of their own that they delete, and close a worker's window through Accessibility, which
+the test runner needs.
+
+### Installations and machine windows
+
+`OSMATES_WINDOWS_ISO` and `OSMATES_MACOS_IPSW`, naming files in `~/Downloads`, add `InstallUITests`, which install
+through the app once per item and check the privacy log as `IntegrationTests.Library` does.
+
+`OpenedFileUITests` drags files from Finder onto the library, the creator and the Dock, opens them with OSMates and
+resets the app's Downloads decisions; run it with no machine running, and with `OSMATES_WINDOWS_ISO` it opens a clone
+of Microsoft's ISO in `~/Downloads` up to the Windows form
+([ADR-0122](../adr/0122-file-opening-selects-machine-creator.md)).
+`VirtualizationWindowUITests` and `EngineWindowUITests` run the Linux test guest, which `make uitest` builds, and the
+engine's firmware in a machine's window; they skip while another machine's worker runs, so stop every other running
+machine first. A machine that an earlier UI test started from a spec file and left running is turned off before they
+decide, and a worker such a test left with its window after a stop is quit; a test that cannot end its own worker
+fails. A window the tests start with the CLI opens released and takes no keys until it is clicked while key, so a test
+clicks its display twice to type in it
+([ADR-0074](../adr/0074-input-lifetime-and-background-windows.md)).
+
+`EngineQuitUITests`, `TestGuestQuitUITests` and `HeadlessQuitUITests` skip the same way; the two that quit as a logout
+does send the worker a quit Apple event, and skip, naming the consent, unless the test runner may already send Apple
+events to the worker, which they never ask for ([ADR-0091](../adr/0091-quitting-a-machine-asks-first.md)).
+
+### Navigation and agent control
+
+`SnapshotBrowserUITests`, `MachineSettingsUITests` and `AppLinkUITests` make Debian machines of their own, and one
+allows the test runner on its machine and runs an agent session through `osmates mcp`
+([ADR-0079](../adr/0079-snapshots-and-machine-settings.md)). `KeyboardShortcutsUITests` posts ⌘Tab and ⌘Space as a
+keyboard does, which needs the test runner trusted for Accessibility too, and checks what the worker's trust gives: run
+it once before allowing OSMates in Privacy & Security > Device Control and Data Access, through Machine > Keyboard
+Shortcuts > Allow System Shortcuts…, and once after. `BackgroundWindowUITests` posts clicks, keys and ⌘Tab the same way,
+moves the library's window off the machine's display through Accessibility, and needs the same trust.
+
+`VirtualizationAgentControlUITests` and `EngineAgentControlUITests` drive the same two machines through a real
+`osmates mcp` session, which allows the test runner on its machine with `osmates agents allow`, bring Finder to the
+front and click the display as a person does, and read the worker's debug lines of the agent's pointer and its input
+with `log stream --level debug`. They never touch the display before the agent's first call, since a lease that starts
+within 30 seconds of the person's input starts paused. `LibraryAgentControlUITests` runs only with
+`OSMATES_UITEST_AGENT_MACHINE` naming a running Windows machine, signed in with Notepad in front, which it leaves
+running ([ADR-0085](../adr/0085-the-agents-pointer-and-taking-control.md)).
+
+`LibraryUITests.testAThirdMacOSMachineWaitsForOneToStop` runs only with `OSMATES_UITEST_MACOS_MACHINE` naming a stopped
+macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
+and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
+clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
+naming it. It scrolls a text its window does not show whole into view before it judges its contrast, and fails one no
+scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AuditReadingTests`
+holds the audit logic's own tests, which need no app. `AccessibilityAuditTests` and
+`MachineWindowAccessibilityAuditTests` audit every window and sheet. `KeyboardAccessUITests` walks the main flows by
+keyboard: it needs Keyboard navigation on in System Settings > Keyboard, which AppKit reads from the global settings
+alone (`-AppleKeyboardUIMode 2` in the argument domain leaves it off), and fails at once with that reason otherwise. It
+reaches toolbar items with ⌃F5, so "Move focus to the window toolbar" must be on too, and reads focus through the
+Accessibility API, so the test runner needs Accessibility access. CI compiles the UI tests with `make build-tests` and does not run them.
+
+### Writing UI tests
+
+Every UI test class is a `UITestCase`, which turns continueAfterFailure off only for a sync test's body: a failure in
+async code on the main actor with it off hangs XCTest until the 20-minute allowance kills the runner. Async code fails
+a precondition with `UITestSupport.require`, which throws, and an async test turns continueAfterFailure on first.
+
+`XCUIApplication.open(_:)` launches the app again, so a test hands a running app a file or a link with
+`UITestSupport.open(_:)`, which fails when macOS does not hand it over.
+
+A test that changes a default other tests or you read, such as `QuitChoice`, `WelcomeShown` or a Debug `osmatesd`'s
+`TestRoomToRun`, calls `restoresDefault(_:_:)` before it changes it, which registers a teardown block that writes the
+old value back, or deletes the key, after a failure too; never a `defer`, which a failure that stops the test passes
+over. Teardown blocks run last in, first out, before `tearDown`, so a clean-up that writes such a default, as
+registering `osmatesd` writes `RegisteredDaemonBuild`, is a block registered after the restore. Every test restores
+`SettingsPane`, which a click on a Settings pane saves. A Debug override an earlier test left (`TestRoomToRun`, the
+worker's `TestVolumeReserve` and `TestHostSleep`) is removed before the next test starts, which records whose it was. A
+native Open or Save panel goes through `UITestSupport.choose(_:in:)` or `save(as:in:)`: Go to Folder takes the path
+pasted, since an input method such as Telex turns a typed `/Us` into `/Ú`, and each step waits for the panel before the
+next. A menu item is found under the menu the test opened, never across the app, where the Machine menu, the status
+item's menu and a window's menus share titles. `UITestSupport.audit(_:window:)` with a window audits that window, its
+sheets and what no window holds; a window behind it is audited by its own test in front. `AgentActivityUITests` measures
+the Activity table over a Debug fixture trail of 10,000 calls in a folder of its own (`-TestActivityTrail`), never your
+trail, and times each change by the app's own journal (`-TestActivityJournal`), from the click or key to the table laid
+out and drawn with it, with the main thread answering within 250 ms; `make test` runs the same steps over the model and
+the AppKit table in `ActivityTableTimingTests`, alone after the other unit tests, whose main thread work would count as
+its own. `LibraryUITests` audits the empty library with `-TestEmptyLibrary`, which lists none of your machines. A
+machine window test writes the worker's toolbar configurations back in `tearDown`, once the worker ended. A drag into
+the app fails at once when no view of it took the file, which a Debug app logs (`-TestDropLog`).
+
+Text the person reads is in the text color: a grouped form draws a row's value, a toggle's description and a footer in
+the secondary color, which the audit measures below 4.5:1 on macOS 27. `LabeledContent(_:readable:)` draws a value in
+it.
+
+A view whose identifier names a container is `.accessibilityElement(children: .contain)`: otherwise SwiftUI gives that
+identifier to each child in place of its own. Tests read a static text through `UITestSupport.text(of:)` and match one
+through `UITestSupport.texts(_:_:)`: macOS puts its string in value, not label.
+
+### Onboarding and menu bar
+
+UI tests launch the app through `UITestSupport.application()`, which passes `-WelcomeShown YES` so that no test meets
+the welcome sheet and none writes your defaults. `OnboardingUITests` launches without it: it deletes your
+`WelcomeShown` and `RegisteredDaemonBuild` and puts them back, unregisters `osmatesd` and lets the first run register
+it, copies the app onto a read-only disk image of its own and ejects it, and downloads Debian 13 again (about 300 MB)
+for a machine of 4 CPUs, 4 GiB and 32 GiB that it starts and deletes, so run it with no other machine running
+([ADR-0106](../adr/0106-first-launch-setup-and-machine-creation.md)).
+
+`MenuBarUITests` show the menu bar extra through the argument `-ShowsMenuBarExtra YES`, which writes nothing either;
+the test that turns it on in Settings deletes your `ShowsMenuBarExtra` and puts it back, and the one whose start is
+refused sets a Debug `osmatesd`'s `TestRoomToRun` and removes it. `OSMATES_UITEST_WINDOWS_MACHINE` naming a stopped
+Windows machine, such as the Windows base, adds `testSuspendsAndResumesAWindowsClone`, which clones it, suspends and
+resumes the clone from the menu and deletes it
+([ADR-0111](../adr/0111-running-machines-in-menu-bar.md)).
+
+### Pointer input
+
+`PointerUITests` post keys, clicks, trackpad scrolls and moves as the hardware does, which needs the test runner
+trusted for Accessibility: `VirtualizationPointerUITests` on the Linux test guest, and `EnginePointerUITests` on a clone
+of the machine `OSMATES_UITEST_WINDOWS_MACHINE` names, signed in with the Windows suite's input recorder, which they
+delete after. If `testCapturePointerSendsRelativeMotion` sees no relative motion, `log stream --level debug --predicate
+'subsystem == "com.osmates.OSMates" AND category == "input"'` shows whether the posted moves reached the view as
+"held move" lines; posted moves may lose their deltas while the pointer is held, and a hand check with a real mouse
+then stands in ([ADR-0113](../adr/0113-precise-scrolling-and-relative-pointer-capture.md)).
+
+### Diagnostics, reports and notifications
+
+`DiagnosticsUITests` save Help > Collect Diagnostics…'s archive through the save panel and run `osmates diagnostics`
+beside it: in Debug builds both read their report folders from `OSMATES_TEST_DIAGNOSTIC_REPORTS`, which the tests point
+at a copy of the anonymized reports in `Packages/OSMatesKit/Tests/OSMatesDomainTests/Fixtures/Diagnostics`, as
+`UpdateSheetUITests` serve an earlier `osmatesd` from a plan file
+([ADR-0100](../adr/0100-shared-diagnostics-archive-for-all-clients.md)).
+
+`ReportsUITests` and `OnboardingUITests.testReportSwitchesStartOff` give a Debug app the `TestReportsFolder` default:
+its reports go into that folder's `posted/` in place of osmates.com, its outbox is that folder's `Reports/`, and
+`TestReportsAccepts` names the kinds the folder takes, or `none`. They delete the folder's defaults suite,
+`com.osmates.tests.<folder>`, after each test. A Debug build without the default says it doesn't send reports; only `make release` sets `OSMatesReportsURL`
+([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)).
+
+`NotificationsUITests` replay notices from the file a Debug app's `TestNoticeFixture` default names, in place of
+`osmatesd`, each step once the test made the file it waits for, and read what the app posted, skipped and withdrew from
+the lines it writes to the file its `TestNoticeLog` default names; both go in as launch arguments, so none writes your
+defaults. They make Debian machines of their own, and the hang test brings its machine's window in front through the
+worker's application proxy, so stop every other running machine first. Allow OSMates to notify in System Settings >
+Notifications and keep any Focus off while they run;
+`testTheBannerShowsInNotificationCenter` looks for the banner in Notification Center and skips when none shows within
+10 seconds. `AppLinkUITests.testAQuestionGoesToItsMachinesThread` reads the same log. `IntegrationTests.Notices` needs
+a Debug build: it writes `TestNoticeLog` to the app's defaults, since `osmatesd` opens the app, `TestLibraryFree` to
+`com.osmates.OSMates.Daemon`'s, which a Debug `osmatesd` reads as the library volume's free space at each room check,
+and `TestMemoryAllowance`, by its machine's identifier, to `com.osmates.OSMates.Worker`'s, which a Debug worker reads
+as its machine's memory allowance at each read, and deletes all three at its end
+([ADR-0110](../adr/0110-daemon-decides-app-delivers-notifications.md),
+[ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)).
+
+`CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
+`com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for
+Linux at each start, and deletes it at its end. Its x86_64 program is bytes the test writes; nothing x86_64 is
+downloaded, and `runsTheFixtureOnFedoraWithSELinux` installs podman, an arm64 package, in a guest that lacks it
+([ADR-0134](../adr/0134-optional-rosetta-for-linux-programs.md)).
+
+## Screenshots
+
+Each view in `OSMatesInterface` has fixture models and a suite in
+`Packages/OSMatesKit/Tests/OSMatesInterfaceTests/Screenshots/<Area>Screenshots.swift`.
+
+`make screenshots` uses `Screenshots` in `OSMatesTesting` to draw in an off-screen window. It needs no Screen Recording
+permission and uses en_US regardless of the Mac's region. Files go to `.build/screenshots/<branch>` as
+`<surface>-<state>-<light|dark>[-small].png`. `make test` runs the suites without writing files.
+
+`Screenshots.appIcon` uses the icon from `make build`, or a generic icon without that build.
+`SCREENSHOT_FRAMES=<folder>` supplies real guest screens for Dock tile shots: `top-bar.png` and `taskbar.png`.
+Those images are not stored in the repository.
+
+Only window content draws off screen. Note missing title bars, toolbars, menus, sheet presentation and glass behind
+other windows in the pull request. A selected row draws without emphasis, as in a window that is not key.
+
+A `List` fills its rows on later main-queue turns that the harness cannot reach from a test's main-actor job.
+`LibraryShots` in `LibraryScreenshots.swift` lets the view settle in its own window first. Vibrant sidebar text needs
+Core Animation filters and looks nearly black in a dark bitmap. `LibraryShots` gives the harness the settled layers
+rendered with `CARenderer`.
+
+Use `OSMATES_PSEUDOLANGUAGE=double` to draw every string at twice its length. Use `accented` for an accented copy of
+the interface catalog made by `scripts/test/accented-strings.py`. Foundation's accented mode changes the letters in
+`%lld` and crashes on strings that mix `%lld` and `%@`.
+
+## Fuzz testing
+
+Use the [threat model](../threat-model.md#parsers) to find a parser's target and
+[coverage gaps](../threat-model.md#not-yet-fuzzed). The design is in
+[ADR-0103](../adr/0103-fuzzing-parsers-of-untrusted-data.md).
+
+### Swift targets
+
+`make test` runs each target's committed corpus in `Packages/OSMatesKit/Fuzz` and seeded mutations after the unit
+tests, in a second `swift test` on the same build. Each target runs in its own child process, at most
+`OSMATES_FUZZ_JOBS` (4) at once, with 400 mutations unless the target sets another count.
+
+`make fuzz` runs each target for `FUZZ_SECONDS` (60) with libFuzzer's coverage under AddressSanitizer.
+`FUZZ_TARGETS=xhci,nvme-prp` selects targets; `FUZZ_JOBS` sets how many run at once. Use `make fuzz-swift` for
+Swift targets only. The first run downloads libfuzzer-sys' crate, checks its SHA-256 and builds libFuzzer with
+Xcode's clang into `.build/fuzz/libfuzzer`, with the package in `.build/fuzz/swift`.
+Each input has a 10-second limit enforced by the harness's watchdog. An allocation over 512 MiB is a finding.
+
+A finding fails its target's test case with the input and the end of the child's standard error attached.
+Inputs of 4 KiB or less also appear as base64 in the test issue. Under `make fuzz`, a copy and its standard error
+land in `.build/fuzz/findings/<target>/crash-<12 hex digits of SHA-256>`.
+
+To replay one input in the test process and print the failing line:
+
+```sh
+OSMATES_FUZZ_REPLAY=<target>:<file> SWIFT_BACKTRACE=enable=yes swift test --package-path Packages/OSMatesKit --filter FuzzTests/replays
+```
+
+Use `make fuzz OSMATES_FUZZ_REPLAY=<target>:<file>` to replay it under AddressSanitizer.
+A fixed finding joins the corpus as `Packages/OSMatesKit/Fuzz/<target>/crash-<12 hex digits>`.
+Only add to these inputs; never rewrite them. Add a unit test in the device or parser suite when the guest sees the change.
+After a target's encoding changes, regenerate its `seed-<label>` files:
+
+```sh
+OSMATES_FUZZ_WRITE_SEEDS=1 swift test --package-path Packages/OSMatesKit --filter FuzzTests/writesSeeds
+```
+
+### Guest agent targets
+
+The `agent_*` targets live in `osmates-agent/fuzz`, a cargo-fuzz crate with a pinned nightly in its
+`rust-toolchain.toml`. Their bodies are in `osmates-agent/src/fuzzing.rs` and their committed corpus in
+`osmates-agent/fuzz/corpus/<target>/`.
+
+`make fuzz` installs cargo-fuzz into `.build/cargo-fuzz` and the nightly through rustup, then runs the agent targets
+after the Swift targets with AddressSanitizer, `-timeout=10` and `-malloc_limit_mb=512`.
+`make fuzz-agent` runs only the agent targets; `make fuzz FUZZ_TARGETS=agent_gitignore` runs one.
+New inputs land under `.build/fuzz/agent`, with findings in `.build/fuzz/agent/findings/<target>/`.
+`make fuzz OSMATES_FUZZ_REPLAY=agent_<target>:<file>` replays one input through `cargo fuzz run`.
+
+`cargo test` replays every committed input on the pinned stable toolchain, each within 10 seconds,
+so `make test` and CI need no nightly. Run `OSMATES_FUZZ_WRITE_SEEDS=1 cargo test writes_seeds`
+from `osmates-agent/` to regenerate seeds.
+
+### Add or change a target
+
+New or changed code that reads untrusted bytes updates its [threat model row](../threat-model.md#parsers) and fuzz target.
+This includes guest data, disks, network traffic, downloads, handed files and links, and MCP messages.
+For Swift, add a `FuzzTarget` to the code's test module, its registry and `FuzzTests` suite, and to
+`FuzzCorpus.suites`. Build seeds as the unit tests drive the parser, write them with the command above,
+then run `make fuzz FUZZ_TARGETS=<target>`.
+
+## CI checks
+
+CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and `APIBaselineTests`, an unsigned
+`make build`, `make docs-reference` and a check that `docs/reference` is committed, `make build-tests`,
+`scripts/check/check-schemas.py` with the pinned `jsonschema`, and lychee on local Markdown links and anchors on every pull request,
+`make cask-check` when the cask's files change, and a release on every `v*` tag.
+
+See also: [Development docs](index.md), [Guest tests](guest-tests.md), [Guest agent development](guest-agent.md).

@@ -1,0 +1,547 @@
+# Run guest tests
+
+Run integration tests against real machines, prepare reusable bases and check releases with a soak.
+
+## Before you run
+
+`make integration` builds the app, agent variant, state probe and Linux test guest. It registers the
+`osmatesd` LaunchAgent, its login job and Remote helper, then unregisters them after the run.
+The first run downloads Alpine Linux into `.cache/` to build the test guest.
+Use `INTEGRATION_FILTER` to select a suite or test. See the [test target list](testing.md#test-targets).
+
+`make integration`, `make windows-base`, `make macos-base`, `make contract`, `make uitest` and `make soak` share your
+`osmatesd`, its LaunchAgent and your library, so one runs at a time per user, its build included: a second names the
+checkout and process using the lock and waits ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md)). Each
+registration of `osmatesd` runs its login job, which in a login session that had no login run yet starts the machines
+set to start at login, so the integration suites and `make uitest` refuse to register while a library machine has Start
+at Login on; turn it off for the run ([ADR-0123](../adr/0123-machine-start-at-login.md)).
+
+### Login jobs and cleanup
+
+`IntegrationTests.StartAtLogin` has launchd run the login job with `launchctl kickstart` after it removes the session
+record, which stands in for a new login. A registration or a kickstart only starts the job's run, so a test reads its
+exit code once launchd counts the run and holds no process for it (`loginJobEnded(after:)`). A test process you start
+without make, such as `swift test --package-path Packages/OSMatesKit --filter IntegrationTests/DisplayControl` with the variables `make integration` sets,
+takes the same lock. A test ends its machines with `vm stop --force` and fails when one does not end stopped. A delete
+that a revert or restart in flight refuses is tried again, the machine forced off each time, for up to 2 minutes.
+
+### Tests with two guests
+
+Tests run one guest at a time ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md) point 11): a test stops a
+machine before it starts another, such as its clone or a throwaway run of it; the Windows suite's own rule is below. A
+test whose check needs two guests running at once has the trait `.requiresTwoGuests` with its reason and runs only with
+`OSMATES_TWO_GUESTS=1`, on a Mac with room for both; otherwise it is skipped with that reason. These are
+`NetworkHandoff.workersShareANetworkOwnedByTheDaemon` and `.machinesOnAHostOnlyNetworkReachEachOther`,
+`DaemonRestart.machinesOnASharedNetworkReconnectAfterTheDaemonRestarts`,
+`MultiInstanceWorker.eachMachineRunsInAWorkerOfItsOwn` and `.killingOneWorkerLeavesTheOtherMachineRunning`, and
+`NetworkStart.aVirtualizationMachineOnNATHasANetworkOfItsOwn`. What one guest shows of them runs without the setting:
+`DaemonRestart.aMachineOnASharedNetworkReconnectsAfterTheDaemonRestarts`,
+`MultiInstanceWorker.aMachinesNameIsOnItsServiceAndOSMatesOnItsWorker` and `.killingAWorkerFailsItsMachine`. With the
+setting, `CloudImages.holdsADebianMachineOnAFragmentedDisk` also boots each clone beside its machine while it writes.
+
+## macOS installations and bases
+
+The macOS suite runs only when `OSMATES_MACOS_IPSW` is set, to `latest`, the newest image this Mac supports, or to an
+IPSW file. Alone, it installs: `osmatesd` downloads the image into its image cache once, 25.6 GB (23.8 GiB) for macOS
+27.2, and the machine keeps 28.5 to 31.8 GB (26.5 to 29.6 GiB) more; while it runs, the install holds up to 35.1 GB
+(32.7 GiB) with the installer's files in your temporary folder. An IPSW file is copied for the install, so it needs its
+size again. A creation from macOS 27 or later then boots once more and types into its own Terminal to install the
+guest agent, for a few minutes that need no answer from you; typing into its window meanwhile can disturb it
+([ADR-0080](../adr/0080-macos-creation-installs-guest-agent.md)).
+
+### Create and reuse a base
+
+`OSMATES_MACOS_IPSW=latest make macos-base` installs a base that way, runs the creation's checks on it and keeps it
+stopped under a fingerprinted name, or names the one that already matches the tree and this Mac. With the image
+setting, `OSMATES_MACOS_BASE=auto`, or a base's name, clones that base and runs every check after the creation's on the
+clone, which saves the 4.5 to 21 minutes of `vm create`. A file's build is read from its `Restore.plist` before any
+machine starts. A base is refused when the image's build, the account and its set-up, a file of
+`MacOSBaseManifest.installCodePaths`, this Mac's macOS build or the machine defaults differ, and when it was started,
+written or snapshotted; never start it. A change to how macOS installs, the creation's code in the supervisor, the
+engine or the restore image's handling, runs the suite without `OSMATES_MACOS_BASE`. A change to a file of that list
+makes the base stale on its own, and the next `make macos-base` makes it again, which runs the creation's checks. Once
+a base is made, the image's entry in the cache can go: an install or a new base downloads it again
+([ADR-0112](../adr/0112-macos-tests-use-base-install-clones.md)). The base's set-up pins languages
+en-US and en-GB, region GB, Europe/London and the Dvorak keyboard layout. `checksTheLocale` verifies those
+settings. Typing, shortcuts, paste and sign-in all use the Dvorak map. `OSMATES_MACOS_LOCALE=1` beside `OSMATES_MACOS_IPSW` runs `IntegrationTests.MacOSLocale`
+(`INTEGRATION_FILTER=IntegrationTests/MacOSLocale/`), which installs a French machine of its own; without it the test is
+skipped, even when named
+([ADR-0125](../adr/0125-macos-creation-applies-regional-settings.md)).
+
+### Base clones and accessibility
+
+`OSMATES_UPDATE_MACOS_SOURCE`,
+`OSMATES_MACOS_QUEUE_MACHINE`, whose `IntegrationTests.MacOSQueue` needs `OSMATES_TWO_GUESTS=1`, and
+`OSMATES_UITEST_MACOS_MACHINE` can name the base, which each clones. The suite also checks the forwards
+`IntegrationTests.MacOSForwards` checks, once its sshd runs. Its `elements` step
+allows OSMates Agent to use accessibility features as a person would, through the guest's own pointer and keyboard: it
+clicks macOS's request, the switch in System Settings and types the account's password; leave the machine's window alone
+meanwhile. The agent's AX code has no Rust tests that run in a guest, so this step covers it. An ad hoc build, as in CI,
+asks again after every build, and a guest moved between a development and a Developer ID build asks once
+([ADR-0081](../adr/0081-macos-accessibility-tree.md)).
+
+## Permissions, networking and tools
+
+`make integration` saves the tests' attachments, such as the Windows suite's screenshot of Device security, in
+`.cache/integration-attachments`. The CLI opens the image and hands it to `osmatesd` as a descriptor, so neither
+`osmatesd` nor a worker reads Downloads, Documents or the Desktop
+([ADR-0047](../adr/0047-library-window-and-machine-creator.md)); macOS may ask once for the app that runs the tests.
+`IntegrationTests.Library` resets the app's and the workers' Downloads decisions with `tccutil` and checks the privacy
+log for a request from `osmatesd` or a worker; allow Terminal or Xcode to write into Downloads if macOS asks. The reset
+also forgets the answer for a share in Downloads ([ADR-0043](../adr/0043-shared-folders.md)), which macOS asks again
+at the machine's next start; the test fails while a machine with shares runs. `IntegrationTests.CloudImages`,
+`IntegrationTests.MacOS`, the Windows suite's `ssh` step and the library's SSH UI tests connect from the Mac to guests
+with ssh: allow Local Network once for the app macOS names, the terminal that runs `make integration` or OSMates
+([ADR-0056](../adr/0056-ssh.md)). They leave `~/.ssh` alone, and reach machines through a configuration of their own
+that includes OSMates'. `IntegrationTests.PortForwards` and the Windows suite's `forwards` step listen on the Mac's
+loopback at ports 18000 to 18010 and 15300 to 15302, and fail when another program holds them.
+
+### Host loopback and forwards
+
+`IntegrationTests.HostLoopback` and the Windows suite's `host-loopback` step bind UDP and TCP on the Mac's loopback, the
+machine network's `.1`, its LAN address and the wildcard at 11 ports from a random base between 20000 and 40000. The
+Linux guest sends raw frames to them as root; the Windows step connects with `TcpClient`. Only the test process judges
+what arrived
+([ADR-0153](../adr/0153-guest-isolation-from-host-loopback.md)). `forwardsThroughMCP`
+opens the question's link, as the notification's click does, and answers it in the Agent Question window when the
+terminal is trusted for Accessibility; otherwise it records a known
+issue, the person's check, and adds the forwards from the command line. `OSMATES_MACOS_MACHINE=<machine>` adds
+`IntegrationTests.MacOSForwards`, which forwards ports 12222 and 15310/udp to a macOS machine with Remote Login, and
+stops the machine again when it started it ([ADR-0084](../adr/0084-port-forwards-through-the-guest-agent.md)).
+
+### Disk and graphics tools
+
+`make integration` downloads fio 3.43 for Windows into `.cache/test-tools` and checks its SHA-256: the Windows suite
+measures the disk with it. fio is GPLv2 and only for the tests; it is not committed or put in the app. Its thresholds
+need a quiet host with memory to spare, since the disk image goes through the host's page cache. The `disk` step then
+reads once more while the test keeps every processor of the Mac busy, and needs 70 percent of its quiet best
+([ADR-0070](../adr/0070-engine-threads-use-user-initiated-qos.md)).
+
+`make integration` builds the Windows suite's graphics probes into `.cache/graphics-probes` with llvm-mingw, and
+downloads Microsoft's WebView2 SDK 1.0.4314.35 from nuget.org into `.cache/test-tools/webview2`, checked against its
+SHA-256: the `graphics` step runs them on the guest's desktop, installs Microsoft's Compatibility Pack from the Store
+with winget for a while and removes it again. Neither is committed or put in the app
+([ADR-0114](../adr/0114-windows-driver-updates-and-display-recovery.md)).
+
+### Sound
+
+`make integration` downloads alsa-utils and the six libraries it needs from Ubuntu's resolute release into
+`.cache/test-tools/alsa` once, each checked against its SHA-256: `IntegrationTests.HypervisorEngine.playsAndRecordsThroughUSBAudio`
+installs them in its Ubuntu guest from its seed disc. That test and the Windows suite's `sound` step have a Debug worker
+play into a file and record from one through its `TestSound` default, keyed by machine, which only a Debug build reads;
+the step deletes it after. The step then plays an inaudible tone through the Mac's default output, and records through
+the Mac's microphone only when macOS already allows the worker, never asking.
+`IntegrationTests.CoreAudioSound` plays silence on the Mac's default output, and records from its default input only when
+macOS already allows the test process ([ADR-0099](../adr/0099-engine-uses-usb-audio.md)).
+
+The macOS suite's sound step plays a system sound at a twentieth of the guest's volume and watches Core Audio's process
+objects for the framework's service, `com.apple.Virtualization.VirtualMachine`, which runs every machine's sound on
+Virtualization.framework: run one guest at a time. Its steps with the Mac's microphone run only when macOS already
+allows the worker and the Mac has an input. Without the grant the run prints that only the Mac's side proved the
+silence; on a Mac without an input, that neither side proved it and the unit tests do
+([ADR-0144](../adr/0144-macos-audio-configuration-at-startup.md)).
+
+### Sleep and wake
+
+`IntegrationTests.HostSleep` and the Windows suite's `host-sleep` step feign the Mac's sleep for their machine alone
+through a Debug worker's `TestHostSleep` default, keyed by machine, `asleep` or `awake`, which only a Debug build reads
+and only its changes count; they delete it after. Each deletes its guest's default route once, before a sleep, and
+reads the worker's keep-awake assertion from `pmset -g assertions`. Real sleeps need a night: `sudo
+scripts/test/schedule-wakes.sh HH:MM`, the only root step, schedules 135 wakes from that time, and
+`swift scripts/test/sleep-cycles.swift --cycles 50 --keep-awake-from 26 <machine>...`, started in the background, sleeps the
+Mac with `pmset sleepnow` between them, 50 short sleeps and a long one a machine, one machine at a time, and stops at the
+first key or click; with `--injected` it holds the machines through `TestHostSleep` instead, at any time, and deletes
+it when it fails, ends or gets SIGINT, SIGTERM or SIGHUP, and with `--dry-run` it prints the plan for the
+`pmset -g sched` lines on its input, which `schedule-wakes.sh --dry-run HH:MM` prints without root
+([ADR-0109](../adr/0109-machine-sleep-and-wake-behavior.md)).
+
+### Saved processor state
+
+`make integration` also builds the state probe, `OSMatesStateProbe`, into `.build/state-probe` and signs it ad hoc with
+the hypervisor entitlement: `IntegrationTests.HypervisorEngine.restoresEveryRegisterAndTheGIC` saves a small machine's
+vCPUs and GIC with it in one process and restores them in another
+([ADR-0064](../adr/0064-hypervisor-memory-and-suspend.md)) and checks that the save and the restore's read leave the
+pages it never wrote untouched ([ADR-0097](../adr/0097-guest-memory-counted-once.md));
+`clearsTheActivePrioritiesAResetKeeps` resets one with an interrupt active on vCPU 0
+([ADR-0018](../adr/0018-hypervisor-engine.md)). The probe imports the engine for testing, so it builds in Debug only.
+
+## Linux and host checks
+
+`OSMATES_KEEP_FAILED_MACHINES=1 make integration` keeps the library machines of a test that failed, so that a guest's
+crash dump, such as a Windows bugcheck's, can be read; it stops them with a forced stop, so the next test's guest runs
+alone. Delete them with `osmates vm delete`. On a Mac with a battery, `OSMATES_PULL_ADAPTER=1 make integration` has
+`reportsTheMacsBattery` and the Windows suite ask you to pull the power adapter and plug it back in, and checks that the
+guests follow within 5 seconds ([ADR-0050](../adr/0050-hypervisor-battery.md)).
+
+### Disk space and memory pressure
+
+Each test of `IntegrationTests.VolumeRoom` makes a 16 GB disk image volume of its own and removes it at its end: the
+one without a machine writes about 12 GiB to it, and the two others boot the Linux test guest six times in all and fill
+it until the guest pauses, so the Mac needs about 16 GB free beside it. `IntegrationTests.CloudImages`
+pauses its Debian machine for room through a Debug worker's `TestVolumeReserve` default and panics each guest's kernel;
+`IntegrationTests.HypervisorEngine.bootsLinuxWhileTheHostDiskIsBusy` keeps the Mac's disk busy with four writers while
+Debian and Ubuntu boot, and is timing-sensitive
+([ADR-0073](../adr/0073-guest-disk-space-and-kernel-faults.md)).
+`IntegrationTests.HypervisorEngine.suspendsLinuxOnTheEngineInARow` is the canary of `MINCORE_PAGED_OUT`: before its
+first suspend it pauses its Debian machine and has the Mac push the worker's memory out, as `GuestMemory` does, only
+once nobody has used the Mac for 10 minutes; on a Mac in use it records a known issue and leaves the bit unchecked
+([ADR-0064](../adr/0064-hypervisor-memory-and-suspend.md) point 21).
+
+### Snapshots and image fixtures
+
+`IntegrationTests.Snapshots.revertsAMachineWithADisplayToItsMemory` opens a Debian machine's window, and
+`bootsAMemorySnapshotsDisksWhenItsMemoryDoesNotLoad` writes zeros over a snapshot's saved memory on purpose, so that
+its revert boots the disk ([ADR-0079](../adr/0079-snapshots-and-machine-settings.md) point 13).
+`IntegrationTests.CustomImages` makes Linux machines from vendors' arm64 disk images by URL, by a file it downloads and
+from an ASIF image `diskutil` makes of the Debian RAW, one at a time, and downloads about 6.5 GB into the image cache the
+first time; `runsAnImageWithoutCloudInit` presses Return through the image's first-boot questions, gives root a
+password at systemd-firstboot's question for it and logs in with it, then types the agent's install command at a Debian
+nocloud machine's console
+([ADR-0090](../adr/0090-linux-machines-from-arm-disk-images.md)). The unit tests' `ASIFImageTests` run
+`diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with `qemu-img` conversions when
+`OSMATES_VENDOR_IMAGES` names a folder of them. `Packages/OSMatesKit/Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the
+qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`. The fixtures are committed, so tests need neither tool.
+`scripts/test/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
+another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
+which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
+
+### Linux desktops
+
+`IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end: `debian-13-desktop`
+from the catalog, with Xfce on X11, in about 25 minutes, and GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
+Wayland, from the plain images with the user-data fixtures in `Packages/OSMatesKit/Tests/OSMatesIntegrationTests/Fixtures`, about 45 minutes
+each, about 115 in all. Each creation downloads its packages from Debian's, Ubuntu's or Fedora's mirror. Its MCP rows
+read the screen with text recognition and click and type in the guest only, never on the Mac
+([ADR-0136](../adr/0136-debian-desktop-creation-with-xfce.md)). Its tree rows read and
+act on the desktops' controls over AT-SPI, about 10 minutes more on Xfce and 5 on each Wayland desktop
+([ADR-0146](../adr/0146-linux-accessibility-through-user-session-helper.md)).
+`OSMATES_LINUX_DESKTOP_ROWS=gnome` or `kde` runs one Wayland row, and `OSMATES_LINUX_DESKTOP_KEEP=1` keeps each row's
+machine, stopped, instead of deleting it, for runs that read it afterwards and then delete it.
+
+### Windows imports
+
+`IntegrationTests.WindowsImport` makes another app's Windows machine from a throwaway clone of the base
+`OSMATES_WINDOWS_BASE` names, with BitLocker protecting C: and the virtio drivers and the agent removed, deletes the
+clone before its import and the import at its end: a prepared VMDK folder with a VMX file, an unprepared `.hdd` folder,
+and with `OSMATES_IMPORT_QEMU=1` a `config.plist` bundle booted first by Homebrew's `qemu-system-aarch64`.
+That boot has no TPM because version 11.1.2 refuses one under HVF. It needs Homebrew's `qemu-img` 11 and about 73 GB free, as the clone with BitLocker on holds
+13 GB of its own
+([ADR-0117](../adr/0117-imported-windows-machines-keep-system-uuid.md)).
+
+### Guest memory measurements
+
+The guest memory test runs only on request, overnight: `OSMATES_MEMORY_PROBE=1 INTEGRATION_FILTER=IntegrationTests/GuestMemory
+make integration`. It makes an 8 GiB machine of each Linux image, and a control one of Ubuntu whose disks are attached
+as the framework does by default, one at a time, runs each 8 times (`OSMATES_MEMORY_PROBE_RUNS`), and pushes about 3 GiB
+of the machine's memory out of the Mac's RAM in each run, within a budget from `vm_stat`, only after 10 minutes in which
+nobody used the Mac's keyboard, mouse or trackpad (`OSMATES_MEMORY_PROBE_IDLE` in seconds). A row starts no run
+that could end past 3 hours; `OSMATES_MEMORY_PROBE_ROW` picks rows, comma-separated (`debian-13`, `ubuntu-26.04`,
+`fedora-44`, `ubuntu-26.04-automatic`), so that each image runs on its own. Its results go to
+`.cache/integration-attachments/guest-memory`.
+
+### Network and input measurements
+
+`scripts/test/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
+the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
+split, split-DNS and full variants, then a full-tunnel VPN you already use, if any; `--probe` runs the diagnostic probe of
+`scripts/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
+`--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
+`kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
+In the sharing-hung row it asks you to press Start Without Network in the library. macOS's network sharing service,
+once it stops answering, comes back only with a restart of the Mac: the script asks it for a network after each row,
+and stops and says so when it does not answer, so a run can leave the Mac to restart. In the full bed row the Mac may
+have no internet for a few minutes. Run it with no other machine running; it writes its table and the Mac's routes to
+`.build/network-matrix` ([ADR-0078](../adr/0078-network-start-and-readiness.md)).
+
+`OSMATES_NETWORK_TIMING=1 INTEGRATION_FILTER=IntegrationTests/NetworkStart/timesStartsAndRestores make integration`
+needs no password: it times 20 starts on each engine and 3 restores each of a 1 GiB and a 4 GiB memory snapshot from
+the worker's log, and fails where a step took more than a quarter of its limit. A start that is refused or does not run
+fails it with the machine's state and detail, and the others are still timed.
+
+`INTEGRATION_FILTER=IntegrationTests/InputPath make integration` prints the median and p95 of each phase of
+`input_actions`, for 200 presses on a held lease of a Debian machine and for the first press of 20 new sessions on the
+test guest. It reads the intervals `osmates mcp`, `osmatesd` and the worker mark in category `input-path`, which
+`log stream --signpost --style ndjson --predicate 'subsystem == "com.osmates.OSMates" AND category == "input-path"'`
+shows as they come; `log stream` needs an administrator account
+([ADR-0074](../adr/0074-input-lifetime-and-background-windows.md) point 16).
+
+## Windows installations and bases
+
+The Windows suite installs Windows 11 for Arm from
+`OSMATES_WINDOWS_ISO`, which takes about 30 minutes and up to 20 more while BitLocker encrypts the drive and Secure
+Boot's servicing restarts Windows, or runs on a base clone as described below. The Windows ISO needs the servicing of
+November 2025 or later; on an older one nothing applies the 2023 Secure Boot certificates and the suite's
+`UEFICA2023Status` check fails ([ADR-0051](../adr/0051-firmware-trust-setup-and-tpm-state.md)).
+
+### Create and reuse a base
+
+The Windows suite is a table of named steps ([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md)).
+`OSMATES_WINDOWS_ISO=<iso> make windows-base` installs a base from the ISO and keeps it stopped under a fingerprinted name, or names the one that already matches the tree. With the ISO, `OSMATES_WINDOWS_BASE=auto`, or
+a base's name, clones that base and runs every step but the install, about 20 minutes less. A base is refused when
+the ISO, the firmware, the initial variable store, the answer disc or the machine defaults, its processor among them
+([ADR-0096](../adr/0096-machines-keep-their-processor-model.md)), differ, when it was
+started, written, compacted or snapshotted, after 30 days, or once a run saw Windows list other devices; never start
+or compact it, and a development machine cannot be used as a base. `OSMATES_WINDOWS_STEPS` picks steps, such as `clipboard`, `display...pause` or
+`bitlocker...`, and `OSMATES_WINDOWS_MACHINE=<name>` runs them on a kept clone of a base, cloned first when
+`OSMATES_WINDOWS_BASE` is set too. `INTEGRATION_FILTER` picks the suite or test `make integration` runs, such as
+`IntegrationTests/Windows/checksWindows`. Test installation changes and the final version of a change from the ISO. With `OSMATES_WINDOWS_ISO`, `IntegrationTests.Library` also starts five Windows creations and ends them by a
+daemon restart then a delete, by Control-C, by `vm stop`, by an unregistered daemon and with a stopped worker through a
+restart, checking that each worker is gone ([ADR-0063](../adr/0063-creation-workers-end-with-creation.md)) and
+that the stopped one fails instead of joining the library ([ADR-0072](../adr/0072-guest-side-faults.md)); they cut
+`osmatesd` for up to two minutes, and refuse to run while another creation is in progress. A base takes about the space
+of an install; a clone takes what it writes, which the `bitlocker` step gives apart from the size its `disk.img` holds,
+until a snapshot shares it. The steps `disk-fragment...disk-compact` fragment the machine's disk on the host and then
+compact it, which writes the disk's whole data again and needs that room and 20 GiB more while it runs
+([ADR-0053](../adr/0053-disk-image-cloning-and-compaction.md)). The `disk-grow` step snapshots the machine,
+grows its disk by 8 GiB while it is stopped, which needs 8 GiB more room besides what a machine needs to run, checks C:
+and WinRE after the next start, waits up to 5 minutes for BitLocker to encrypt the space C: gained and say On, restarts
+without a recovery key and reads BitLocker again, then reverts to its snapshot and deletes it
+([ADR-0088](../adr/0088-growing-machine-disks-and-guest-volumes.md)). The suite turns automatic
+updates off on the machines it runs on, so updates cannot delay the shutdowns it times. The `ssh` step adds OpenSSH Server from Windows
+Update, which can take about 9 minutes, and leaves it running; on a kept clone that has it, the step stops it first
+([ADR-0056](../adr/0056-ssh.md)). The `typing` step turns off Notepad's spell check, which loses keys at every pace
+measured, and types 1000 characters into Notepad eight times, about 5 minutes
+([ADR-0066](../adr/0066-keys-at-a-measured-pace.md)). The `device-ids` step gives the clone's serial port other IDs
+for one start through the worker's `TestSerialPortIDs` default, keyed by machine, which only a Debug build reads
+([ADR-0057](../adr/0057-device-ids.md)); the step deletes it after, and the suite deletes a leftover one when it
+starts. The `clock` step turns W32Time off and moves Windows to SE Asia Standard Time while it stops, starts and
+restarts the machine, then puts both back and leaves the machine stopped
+([ADR-0065](../adr/0065-windows-clock-keeps-local-time.md)). The `memory-snapshot` step takes a snapshot with memory
+of the running machine and reverts to it, printing how long each took. It types into Notepad before the save, as a
+control, and again after the revert; keys that miss Notepad attach a screenshot, `vm info`, the events and the worker's
+lines since the revert, and say where Windows' keyboard focus was. It needs room for the machine's memory and 1 GiB
+more, and deletes the snapshot whether it passes or fails
+([ADR-0064](../adr/0064-hypervisor-memory-and-suspend.md)). `memory-snapshot-loop` runs 50 such cycles in a row with
+the machine's memory at 8 GiB, set while it is stopped and set back after, in about 35 to 50 minutes. A run takes it
+only when `OSMATES_WINDOWS_STEPS` names it, and `...` or a range through it does, so a full base run that sets `...`
+takes those minutes too: name it in the base run of a change to `MemoryImage`, the engine's save or restore, or the
+revert. It needs the same room and 6 GiB more, attaches `memory-snapshot-loop.json`, and
+`OSMATES_MEMORY_SNAPSHOT_CYCLES` sets another number of cycles for a local run. Each revert is timed until the machine
+runs again. A cycle counts toward the 10 seconds only when it starts at a load of 8 or less with 8 GiB of free,
+inactive, speculative and purgeable memory; with fewer than 9 in 10 counted the step ends with a known issue and the
+gate is not judged, so run it while nothing else works on the Mac. The `suspend` step types into Notepad, suspends the
+machine with `vm suspend`, restarts `osmatesd` with `launchctl kickstart -k`, resumes it with `vm start` and checks the
+text, the uptime, the VM generation and the clock, then quits its worker as the Dock does and resumes it again; it needs
+the same room. `IntegrationTests.Suspend` does the same on a Debian machine on Virtualization.framework, then quits its
+worker under each Quit setting, and ends with `vm stop`; both restart `osmatesd` once. They, the macOS suite and the quit
+UI tests set OSMates' `QuitChoice` default for their quits and put yours back
+([ADR-0091](../adr/0091-quitting-a-machine-asks-first.md)). `OSMATES_MEMORY_SNAPSHOT_LOOP=1` adds
+`IntegrationTests.Snapshots.timesMemorySnapshotsInARow`, ten snapshots with memory and reverts of a Debian machine of 8
+GiB on Virtualization.framework, which it reports and does not gate. `IntegrationTests.GuestRequests` has programs in
+a library machine ask for its snapshots, reverts and restarts with `osmates-agent host`, on Debian 13 by default and on
+`OSMATES_GUEST_REQUESTS_IMAGE=fedora-44` through `osmates ssh`; it waits out the rate's minute three times. The Windows
+suite's `guest-requests` step and the macOS suite do the same as the account at the screen, and revert and restart
+their machine ([ADR-0131](../adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)).
+The `trim` step writes 5 GiB on C: and frees it, 4
+GiB with Windows' delete notifications off and then a retrim, 1 GiB with them on and then another retrim; it needs that
+room in the guest and on the Mac while it runs, and turns the notifications back on whether it passes or fails
+([ADR-0075](../adr/0075-disks-give-freed-blocks-back.md)). The `processors` step compares Windows' processors,
+caches and ACPI tables with the vCPU configuration's caches. The `activity` step keeps a thread busy on each of the
+guest's CPUs for 40 seconds, reads `vm info` every 5 seconds meanwhile and for 40 seconds after, then takes a snapshot
+with memory of the machine, which needs the same room as `memory-snapshot`, and deletes it
+([ADR-0076](../adr/0076-processors-caches-and-activity.md)). The `clone` step renames the clone's processor with
+`vm set --processor-name` before its first start and checks Windows' name for it, and the `smbios`, `stops`,
+`snapshot-revert`, `memory-snapshot` and `moved-bundle` steps compare the processor as WMI and the registry give it
+([ADR-0096](../adr/0096-machines-keep-their-processor-model.md)). The `workspace` step pushes
+a small repository with a link into the machine, checks that the link is a file holding its target and that the account
+owns every item, and that `git status` as the user signed in at the screen lists what the Mac's lists when Git for
+Windows is in the guest (with `OSMATES_WINDOWS_GIT=1` its absence fails the step), edits the copy with PowerShell and
+applies its diff on the Mac with Xcode's git; `share-events` waits in a FileSystemWatcher for the Mac's edit of a share
+and checks that the Mac's file keeps its time to the nanosecond
+([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)). The `agent-file` step checks the installed
+agent's version resource against the app's version and `GuestAgents.json`, expects it unsigned, or signed by
+`OSMATES_WINDOWS_AGENT_PUBLISHER` when that is set, and has Defender scan it. The agent is unsigned, so Windows test
+machines keep Smart App Control in evaluation or off; OSMates never changes the setting
+([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)).
+`restart-loop` boots a clone of the machine without its disk driver, and `servicing-stop` stages a pinned cumulative
+update with DISM on the machine and stops it over the update, then on a clone and forces the clone's stop in it; on a
+clone of the base allow about 7 minutes for DISM and 1 to 6 for the stop. The step runs from the ISO, and from a base or on a kept
+clone only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the stop path, the answer
+file or the agent's power methods. A selection runs only the steps it names, so a full base run sets `...` or a range
+that ends with `servicing-stop`. For any run that sets `OSMATES_WINDOWS_STEPS`, and for ISO runs, `make integration`
+downloads the update, 4.5 GB, into `.cache/test-tools` once and checks its SHA-256 ([ADR-0060](../adr/0060-stops-wait-for-windows-servicing.md)).
+`restarts` has Windows restart itself 20 times, about 7 minutes, and checks that each restart starts Windows Boot
+Manager within 2 minutes ([ADR-0018](../adr/0018-hypervisor-engine.md)). It runs from the ISO, and from a base or on a
+kept clone only when `OSMATES_WINDOWS_STEPS` names it: name it in the base run of a change to the engine's reset.
+Windows' restarts leave no active priority on a vCPU, so a change to how a vCPU gets its GIC CPU interface back at
+power-on is checked by `IntegrationTests.HypervisorEngine.clearsTheActivePrioritiesAResetKeeps` and the suite's
+`keyboard-bugcheck`.
+The suite runs one Windows guest at a time, each with 8 GiB: `desktop-run`, `clone`, `restart-loop` and
+`servicing-stop` stop the machine before another starts. A start of one of the run's machines while another of them
+runs fails the step and ends the run, unless the step table says why the step needs both, as it does for
+`disk-clone-boot` and `disk-desktop-run`, whose check is the machine's writes while its copy boots. A step that returns
+with a second of them still running fails the same way
+([ADR-0055](../adr/0055-windows-suite-on-a-base-install.md) point 11).
+
+### Agent interruptions
+
+The steps `agent-silence` and `agent-down` pause the guest agent with a debugger for 45 seconds and stop its service for
+two minutes; `IntegrationTests.AgentCore` stops a Debian machine's agent with `SIGSTOP` for 45 seconds and ends its
+worker with `SIGTERM` ([ADR-0071](../adr/0071-guest-programs-outlive-a-silent-agent.md)).
+
+## Shares and discs
+
+The share tests of `IntegrationTests.CloudImages` and the workspace tests of `IntegrationTests.AgentCore` install git in
+their Debian guests with apt, which needs the guest's network; `sharesAFolderUnderAGitWorkload` makes a repository of
+20,000 files and 300 commits on the Mac first. For the macOS suite's agent test executable and `OSMATES_AGENT_TESTS_MACOS`, see
+[macOS share tests](guest-agent.md#macos-share-tests).
+`scripts/probes/dv02/probe.sh` is the diagnostic probe of Virtualization.framework's shares, run on a Linux and a macOS
+machine ([ADR-0082](../adr/0082-workspaces-and-shares-on-virtualization.md)).
+
+`IntegrationTests.Discs` inserts, ejects and changes discs on a library Debian 13 machine it makes, and on a clone of
+the macOS base when `OSMATES_MACOS_BASE` names one; `scripts/probes/fx04-disc` is the diagnostic probe of
+Virtualization.framework's USB discs and saved memory
+([ADR-0152](../adr/0152-optical-disc-changes-while-running.md)).
+
+The tests of `GuestFileQuarantine` and `HostFilesFromGuest`, and the integration suites that copy from guests, add rows
+to your account's quarantine events database, one per copy, as downloads do, 640 of them for
+`marksCopiesThatFinishAtOnce`
+([ADR-0129](../adr/0129-quarantining-files-transferred-from-guests.md)).
+
+## Unattended guests
+
+`OSMATES_UNATTENDED=1 make integration` adds `IntegrationTests.Unattended`, which starts a library Linux machine, the
+macOS machine `OSMATES_MACOS_MACHINE` names, or a clone of the macOS base with `OSMATES_MACOS_BASE` and
+`OSMATES_MACOS_IPSW`, and the Windows machine the Windows suite's settings give, a base's clone with
+`OSMATES_WINDOWS_BASE` and `OSMATES_WINDOWS_ISO`, one at a time and without their windows, then again after it
+sleeps the Mac's displays with `pmset displaysleepnow`, which it does only once the Mac has had no input for 10 minutes;
+with `OSMATES_UNATTENDED_LOCKED=1` it holds the displays on with `caffeinate -u` and runs a third time, for a screen
+that locked, which needs a Mac that asks for its password once the display sleeps (`sysadminctl -screenLock status`
+names a delay, not `off`). Each phase ends with a suspend of each machine and its resume through `vm start --no-window`,
+in the same boot. A system or a phase it leaves out is a known issue of the run. Run it when nobody uses the Mac.
+
+`OSMATES_DISPLAY_PROBE=1` adds `IntegrationTests.DisplayProbe`, which logs what OSMates sees of a machine's display with
+its window shown and never shown, and its disk image's modification time around a guest's write
+([ADR-0071](../adr/0071-guest-programs-outlive-a-silent-agent.md)).
+
+## Agent sessions and library data
+
+Suites that start `osmates mcp` first allow the test runner on their machine with `osmates agents allow <runner>
+--for 24h`, on every run: the runner is signed ad hoc, and Xcode changes its code. `IntegrationTests.AgentSafety` also
+opens each question's link, as the notification's click does, answers it in the Agent Question window and presses the
+lease's controls through Accessibility; allow the terminal that runs `make integration` in Privacy & Security > Device
+Control and Data Access, or those tests are off and the window is checked by hand
+([ADR-0077](../adr/0077-agent-permissions-approvals-and-leases.md)). Its pause test
+moves the real pointer and clicks a machine's window through the window server, on whatever is in front there: run it
+only at an otherwise idle Mac. `make contract` allows each client by its program the same way.
+
+### Audit, backups and cleanup
+
+`IntegrationTests.Audit` reads OSMates' audit trail and checks copies of its files in a temporary folder; it never
+changes the trail, and it restarts `osmatesd` twice to close two files
+([ADR-0098](../adr/0098-persistent-audit-trail-with-hash-chains.md)).
+
+`IntegrationTests.LibrarySpace` compares what `vm list`, `vm info` and `snapshot list` count with `du`. While your
+backups are off, it switches them on with `osmates backups include` for the seconds its checks take, once
+`tmutil status` shows no backup running, then off again; so does `BackupsUITests` through Settings. With backups on,
+both leave the setting alone, since switching it would clear an exclusion you set on one bundle.
+
+`IntegrationTests.Leftovers` stops `osmatesd` and a clone's worker with `SIGSTOP`, ends the process that created the clone, kills
+`osmatesd`, plants a cut clone and a folder of another name in the library's folder, and a staged snapshot and a 1 GiB
+half-saved suspension in its own machine's bundle; each test deletes what it made
+([ADR-0124](../adr/0124-machine-listing-storage-accounting-and-backups.md)).
+
+### Recordings and diagnostics
+
+`IntegrationTests.Recording` turns recording on only for the machines it makes and exports into a temporary folder;
+the recordings stay in `~/Library/Application Support/OSMates/Recordings` until they are pruned (14 days or the
+10 GiB cap)
+([ADR-0101](../adr/0101-recording-and-exporting-agent-sessions.md)).
+`IntegrationTests.Recording.measuresTheWorkerWithVideoWithoutAWindow` types for `OSMATES_VIDEO_MEASURE_SECONDS`
+(600 by default) with screens only and again with video; the Windows suite's `recording` step does the same for 60
+seconds unless the variable says otherwise.
+
+`IntegrationTests.GuestData` makes its own library Debian machine, writes hostile text in it, reads it through
+`osmates mcp` and deletes the machine; the Windows suite's `guest-data` step needs the desktop
+([ADR-0102](../adr/0102-guest-content-is-marked-and-bounded.md)).
+
+`IntegrationTests.Diagnostics` runs `osmates diagnostics` on Debian machines of its own, one at a time, and the
+Windows suite's `diagnostics` step on the clone after a stop through its agent. Each reads the Mac's unified log, so
+run them from an administrator account. `ArchiveScan` unpacks every archive they make with `unzip`, checks each entry
+with `file --mime-type` and looks for images with markers of its own, apart from the writer's
+([ADR-0100](../adr/0100-shared-diagnostics-archive-for-all-clients.md)).
+
+## Client contract tests
+
+`make contract` runs the clients that `CLIENTS` names (`claude,codex,gemini,cursor,hermes` by default), each through its
+own command-line tool, which must be installed and signed in; a client whose tool is not on `PATH` is skipped. Claude
+Code's task row makes a library Debian machine and runs `claude -p` reading stream-json with
+`CLAUDE_AUTO_BACKGROUND_TASKS=1`, its input open until the answer comes, through `/bin/sh` and `tee`, which record what
+each side sends. Its question row runs `claude -p` with no built-in tools and leaves it a question nobody answers:
+OSMates asks you on the Mac as it would, and the question ends with the run. Codex runs twice, with its feature
+`mcp_connection_sharing` off and then on, whatever your `config.toml` says, each through `/bin/sh` and `tee`. Hermes
+Agent runs in a throwaway `HERMES_HOME` with its own `XDG_STATE_HOME`, whose `config.yaml` stops Hermes from using your
+Claude Code and Codex logins before `osmates mcp install hermes` adds the entry. Your Hermes `.env` is linked in, never
+its `auth.json`, so it needs a
+provider key there and a model that reads images; `OSMATES_CONTRACT_HERMES_MODEL` and
+`OSMATES_CONTRACT_HERMES_PROVIDER` pick them. The first `screen_text` or `vm text` of a new build
+takes minutes, while the system prepares Vision's text model for the binary. A worker readies Vision in the background
+when a Windows machine starts, for the screens it reads during a stop and after a restart
+([ADR-0060](../adr/0060-stops-wait-for-windows-servicing.md)). Vision reads no text in a virtual Mac,
+so its unit test runs only on a real one, not in CI. A virtual Mac has no hardware HEVC encoder either, so the
+`OSMatesVideoTests` that write a video run only on a real one; CI runs the writer's rules
+([ADR-0101](../adr/0101-recording-and-exporting-agent-sessions.md)).
+
+## Release soak
+
+Every release, beta and fix included, passes the release soak of its code first
+([ADR-0118](../adr/0118-windows-overnight-soak-before-release.md)). `scripts/release/release-soak.sh`
+checks the Mac, then runs `make windows-base` and `make soak`: this tree's Release build on a throwaway clone
+`it-soak-<run>` of the Windows base with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's
+in-place upgrade from the base's ISO, 50 restarts, the pinned cumulative update, 10 cold boots and end checks, with
+`osmatesd` restarted on purpose 4 times and the guest's display, network, disk, clock, devices and event log checked
+after every boot, and the worker's memory against its budget
+([ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)).
+Allow 4 to 6 hours on an M4 Pro and 60 GB free beside the base, ISO and downloaded 4.5 GB update.
+The soak uses the integration lock and runs one guest. It prevents idle sleep; keep a laptop open and plugged in. A run cut short, by its time limit or a killed process, goes on at the next `make soak`
+of the same request (commit, phases, build kind, app and ISO) in the same boot of the Mac, with its clone and the
+clone's base still there, and redoes the cut cycle; otherwise it starts again and names any panic report.
+`OSMATES_SOAK_ONLY=restarts-1:3,cold-boots-1:2`, or the script's `--only`, runs some phases, which never makes a record.
+The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release/release-soak.sh
+record <run folder>` copies a passed, full record of a tree with no uncommitted changes in its code to
+`docs/soak/<version>/<chip>.json`, and `make release` refuses a version without a committed passing record of a commit
+whose code is the release's; notes, known issues and records may change after the soak. On another Apple silicon Mac,
+`scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
+about 110 GB free with the base's install; its record says `installed` and documents that chip only.
+
+## Release install tests
+
+`IntegrationTests.ReleaseInstall` checks a release on a clean Mac: with `OSMATES_MACOS_IPSW`, it installs a new macOS
+machine and opens `OSMATES_RELEASE_APP`, the app `make release` exported, for the first time with the system in
+German, Japanese and English; `OSMATES_RELEASE_DMG`, the notarized disk image, adds Gatekeeper's checks of a download
+dragged to Applications in Finder, offline too, Register, a machine's worker launched from that copy, and a second
+account that registers its own `osmatesd`. `OSMATES_RELEASE_PREVIOUS_DMG`, a release older than the feed's newest beta,
+runs `updatesThroughSparkle` and `anUpdateGoesOnWithADownload`, each on a machine of its own: that release installed,
+then updated through Sparkle from its feed, idle or with a creation's download going at 1 MB/s. A beta's guest Mac
+reads the gated feed only once a tester connects it: with `OSMATES_RELEASE_BETA_SIGN_IN=1` the suite clicks Connect…
+in the guest's Settings > Updates and waits 15 minutes while you open the machine's window from the library and sign
+in with Discord in the guest's browser; without it the suite stops before Check for Updates…
+([ADR-0154](../adr/0154-beta-updates-and-release-announcements.md)).
+With `OSMATES_RELEASE_DMG` too, `updatesByDraggingOverTheOldCopy` drags the later release over the earlier one while it
+runs, and `copiesElsewhereLeaveTheDaemonAlone` opens a copy of the earlier one from another folder. With
+`OSMATES_RELEASE_DMG` and `OSMATES_MACOS_BASE`, `putsOsmatesOnThePath` installs the disk image on a clone of the macOS
+base as its account, with its `~/.zprofile` and `~/.local` moved aside, turns on Settings > Command Line's two
+switches, runs `osmates` by name in a new Terminal window, moves the app to `~/Applications` and opens it again, then
+turns both switches off; `OSMATES_HOMEBREW_PKG`, Homebrew's signed installer package, adds `installsWithHomebrew`, which
+installs Homebrew on another clone, then the release through a local tap with its cask, and zaps it
+([ADR-0127](../adr/0127-command-line-installation-and-homebrew-cask.md)).
+
+## Update tests
+
+`IntegrationTests.Update` updates the build under test while machines run: `make update-variant` builds the next build
+of this tree, its version's patch 99 and its guest agents of another build, into `.build/xcode-update-variant`, and
+`make integration` passes it as `OSMATES_UPDATE_VARIANT` once it is there. The suite installs the build under test in
+its work folder, swaps the variant over it with `RENAME_SWAP` and deletes the earlier copy, as Sparkle does, on library
+Debian 13 machines it makes; `OSMATES_WINDOWS_BASE` adds a throwaway clone of that base, and
+`OSMATES_UPDATE_MACOS_SOURCE`, a stopped macOS library machine such as the macOS base, a clone of it. Each machine is
+checked for the `Before OSMates <version>` snapshot its first start on the next build takes and for a revert to it,
+and a Debian machine stopped before the update is started on the next build and taken back to the earlier one, which
+the suite swaps back over it ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)). The
+Windows clone's processor is compared before the update and after the next build's cold start. To check that a
+build's standard processor reaches no machine made before it
+([ADR-0096](../adr/0096-machines-keep-their-processor-model.md)), build the variant from a
+detached worktree of this tree with `ProcessorModel.standard` edited, by
+`make update-variant UPDATE_VARIANT=<this tree>/.build/xcode-update-variant` there. It registers `OSMATES_APP`'s
+`osmatesd` again at the end of each test.
+
+See also: [Development docs](index.md), [Testing](testing.md), [Guest agent development](guest-agent.md), [Releasing](releasing.md).

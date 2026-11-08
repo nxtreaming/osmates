@@ -126,6 +126,7 @@ tree ""
 tree_passes "a tree with no offender"
 tree "" Extra.swift 'func tint(_ isOn: Bool) -> NSColor { isOn ? .systemRed : .labelColor }'
 tree_fails "red as an implicit member" "OSMates/Extra.swift:3:"
+tree_fails "an offender points to the interface rules" "docs/development/conventions.md#interface-conventions"
 tree "OSMates/Extra.swift red" Extra.swift 'func tint(_ isOn: Bool) -> NSColor { isOn ? .systemRed : .labelColor }'
 tree_passes "an allowed offender"
 tree "OSMates/Gone.swift red"

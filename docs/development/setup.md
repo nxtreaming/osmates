@@ -1,0 +1,23 @@
+# Set up a development Mac
+
+Install the tools and configure signing before you [build OSMates](building.md).
+
+## Requirements
+
+You need macOS 27 on an Apple silicon Mac, Xcode 27.1 or later with Swift 6.4, [rustup](https://rustup.rs) for the guest agent, and
+autoconf, automake and libtool (`brew install autoconf automake libtool`), with which the first build makes libtpms
+for the engine's TPM ([ADR-0022](../adr/0022-hypervisor-tpm.md)). The first build downloads llvm-mingw, about
+125 MB, into `.build/` to link the agent for Windows; `make lint` fetches it too, since the agent's build script
+compiles its version resource with llvm-mingw's `windres` and takes the product version from `MARKETING_VERSION` in
+`Configs/Shared.xcconfig`
+([ADR-0089](../adr/0089-windows-agent-versioning-and-signing.md)). Formatting uses
+`xcrun swift-format` from the Xcode toolchain and `cargo fmt`. Package dependencies are resolved by Xcode and
+SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup installs the Rust toolchain that
+`osmates-agent/rust-toolchain.toml` pins on first use.
+
+## Signing
+
+Signing uses the development team in `Configs/Shared.xcconfig`. To build without signing, run
+`make build XCODEBUILD_FLAGS=CODE_SIGNING_ALLOWED=NO`, as CI does.
+
+See also: [Development docs](index.md), [Troubleshooting](troubleshooting.md).

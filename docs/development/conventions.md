@@ -1,0 +1,233 @@
+# Code conventions
+
+Use these rules to place code, keep the interface consistent and change the API safely.
+
+## Where code goes
+
+| Change | Place |
+|---|---|
+| A value, identifier or validation rule | `OSMatesDomain` |
+| A key of `config.json` | `OSMatesDomain`; from the first release on, an optional key whose absence means what the machine did before it, or a new `MachineConfiguration` version with its migration and a line under Changed in the release's text ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)) |
+| A key or origin of a snapshot's `manifest.json` | `OSMatesDomain`; from the first release on, only optional keys and new `SnapshotOrigin` cases, whose snapshots an earlier build leaves out of its listing and keeps on disk ([ADR-0094](../adr/0094-snapshots-before-machine-version-changes.md)) |
+| An ID a guest sees, such as a USB or PCI ID | `OSMatesHypervisor/DeviceIdentifiers.swift` and the table of [ADR-0057](../adr/0057-device-ids.md); the serial port's product string is also part of the bootstrap |
+| Behavior that coordinates machines, workers or networks | a use case in `OSMatesApplication/UseCases` |
+| Something a use case needs from the outside world | a port in `OSMatesApplication/Ports`, implemented by an adapter and faked in `OSMatesTesting` |
+| A message between processes | `OSMatesContracts`; the bootstrap of [ADR-0093](../adr/0093-daemon-updates-restore-running-machines.md) in `UpdateBootstrap.swift`, `BootstrapMessages.swift` and `Packages/OSMatesKit/Tests/OSMatesXPCTests/Fixtures/update-bootstrap.json` stays as it is from the first release on |
+| Code that calls an Apple framework | the adapter module for that framework |
+| Code on a Core Audio realtime thread | `OSMatesAudioRealtime`, in C and Objective-C, which the SDK's realtime-safe initializers need, and nothing that blocks: the target treats function-effect warnings as errors ([ADR-0099](../adr/0099-engine-uses-usb-audio.md)) |
+| Code that runs in a guest | `osmates-agent/` (Rust); its protocol changes with `OSMatesGuestAgent` and ADR-0032, except the bootstrap of ADR-0040 and `osmates-agent/tests/fixtures/bootstrap.json`, which stay as they are from the first release on |
+| An MCP tool | `OSMatesMCP`, the corresponding CLI command and the plugin skill; see [MCP tools](#mcp-tools). |
+| Code or data from another project that the app links, carries or downloads | a folder in `ThirdParty` with its license and notices unchanged, a README and `component.json` ([`ThirdParty/README.md`](../../ThirdParty/README.md)); code linked into anything OSMates ships must pass the license policy, which every build checks ([ADR-0087](../adr/0087-open-source-notices-and-sbom.md)) |
+| An error a person or an agent can act on | its words in `ServiceError.explanation` or the Domain cause, its steps as `RecoveryAction`, and how each surface runs them in `CommandLineRecovery`, `MCPRecovery` and the app's `RecoveryText`; no OSMates command, flag or tool in the words, which `ServiceWordsScanTests` checks ([ADR-0104](../adr/0104-shared-errors-and-recovery-actions.md)) |
+| Wiring, argument parsing, process lifetime | the executable target |
+| A UI model: its state, its rules and the requests it makes | `OSMatesPresentation`, an `@MainActor @Observable` model that returns typed values, tested with fakes in `Packages/OSMatesKit/Tests` |
+| A view of the app or the worker, SwiftUI or AppKit, and its words | `OSMatesInterface`, with its text in `Resources/Localizable.xcstrings` and a screenshot suite in `Packages/OSMatesKit/Tests/OSMatesInterfaceTests/Screenshots` ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
+| The App, its scenes, the delegates, window controllers and menus that compose views | the `OSMates` and `OSMatesWorker` targets, their text in `OSMates/Localizable.xcstrings` and `OSMatesWorker/Localizable.xcstrings` |
+| Sending the library to a machine, one of its views or an Agents destination from any window | `LibraryNavigation` from the environment, then the library window; the destination takes what was asked once it shows ([Library navigation](#library-navigation), [ADR-0155](../adr/0155-library-window-and-shared-engine.md)) |
+| A word or symbol both the app and the worker show: a machine's status, an action's title, a confirmation, a failure's button | `OSMatesInterface`, read from the engine's types (`MachineStatus`, `MachineAction`), never a copy per surface |
+| An AppKit control that imports no model, such as `ListingTable` | `OSMatesInterface`, in `Tables/`, where package tests run it; the views hand it their rows and text ([ADR-0047](../adr/0047-library-window-and-machine-creator.md) point 2) |
+| Crash reports and usage statistics | the summaries and `ReportEnvelope` in `OSMatesDomain`, whose checks match the site's, with `Fixtures/Reports` as the contract both repositories test against; the `Reporter` use case; `OSMatesReports` (outbox, transport, MetricKit, switches), which only the app links; and `ReportsModel` in `OSMatesPresentation` ([ADR-0126](../adr/0126-optional-crash-reports-and-usage-statistics.md)) |
+
+Follow the dependency rules in [Architecture](../architecture.md#layers).
+The [module map](../architecture.md#module-map) lists the layers and their modules.
+
+### MCP tools
+
+An MCP tool needs these definitions and checks:
+
+- Define it in `OSMatesMCP/ToolDefinitions.swift`. `ToolSchemaTests` checks it, and `MCPStaticSurfaceTests` enforces
+  the `tools/list` budget: 8,000 bytes per tool and 64,000 per listing, with descriptions limited to 1,024 UTF-16
+  code units and instructions to 4,096. It prints each profile's total as a notice in CI
+  ([ADR-0120](../adr/0120-mcp-tool-list-size-budget.md)).
+- List its operation in `ToolOperations.swift`, which profiles use to select tools. A tool has one operation,
+  except `vm_run`, which has two. Classify its requests with an `AgentOperation` in osmatesd
+  ([ADR-0077](../adr/0077-agent-permissions-approvals-and-leases.md)).
+- For a computer-use tool, add an `osmates agent` command in `OSMatesCLI/AgentScreenCommands.swift` and build its
+  arguments in `OSMatesMCP/AgentCommandLine.swift`. Add a row to `AgentCommandLineTests`;
+  `AgentCommandReferenceTests` checks it against the reference.
+- Update the skill in `plugins/osmates` if tool usage changes. Keep it within the 4,096-byte limit enforced by
+  `SkillTests` ([ADR-0143](../adr/0143-agent-commands-share-mcp-sessions.md)).
+- For `screen_elements`, keep each read mode within the limits `ElementReadBudgetTests` checks against the recorded
+  trees in `OSMatesMCPTests/Fixtures/Elements`
+  ([ADR-0142](../adr/0142-bounded-accessibility-reads-and-incremental-updates.md)).
+
+## Interface conventions
+
+The app and the worker use system parts the way Apple's own apps do. `make lint` holds what a search can find
+(see [Checks](#checks)).
+
+### Appearance
+
+| Do | Don't |
+|---|---|
+| Secondary text with `.foregroundStyle(.secondary)`; values in the readable foreground `LabeledContent+Readable.swift` keeps | Red text for errors, `.foregroundStyle(.red)`, `Color.red`, `NSColor.systemRed` |
+| An error or a warning as a `Label` with `xmark.octagon.fill` or `exclamationmark.triangle.fill` in `.multicolor`, the text in the normal color, or `ExplanationView` | Color as the only signal |
+| Two facts as title and subtitle, three as title, subtitle and a trailing value, or `LabeledContent` rows | Facts joined with a middle dot or a dash |
+| State as a word with its SF Symbol from `OSMatesInterface` (`MachineStatusLabel`) | Capsule badges, colored dots, a filled circle for running |
+| System sizes: `.presentationSizing(.fitted)` with a minimum and an ideal size, `.defaultSize` for a window | `.frame(width:)` with a number on a sheet or a window; `.presentationSizing(.form)`, a fixed 470 x 400 on macOS 27 |
+| Exact text (commands, keys, JSON) as selectable `.monospaced()` text in a form row, or a `GroupBox` for a block | Code on a rounded fill |
+| Empty, failed and unavailable states as `ContentUnavailableView`, each with its action | A blank table, or "None" after a failed read |
+| Content images at fit size or the system icon size | Placeholders and spinners drawn in shapes |
+| System fonts through the control's text styles, section headers from `Section` | `.font(.system(size:))`, bold headers made by hand |
+| Liquid Glass only where the system puts it: toolbar, sidebar, sheets | Glass or material cards in content, `.glassEffect` on custom views |
+| The system's drop highlight | A drawn drop border |
+| The accent color for the one custom overlay, the agent's pointer | Purple, shadows, gradients, a forced dark appearance |
+
+### Words
+
+- Title Case for window titles, menu items, buttons, toolbar labels, section headers and tabs ("Take Snapshot…", "Show
+  Agent Activity"); sentence case for descriptions, footers, help tags, alerts that ask and notifications ("Delete
+  “ubuntu”?", "ubuntu is ready").
+- An ellipsis only when the command asks for more before it acts.
+- Machine and file names in curly double quotes in sentences and titles: “ubuntu”.
+- One word per idea: Start a stopped machine, Resume a suspended or paused one, Shut Down asks the guest, Force Stop cuts
+  power, Restart. Stopped and Failed are states. "Machine", never "VM" or "guest" in the app's own words, but where
+  guest names the system inside.
+- Name what happens, not the mechanism; no SHA-256, JSON-RPC or relay ratios in primary text.
+- A button says its action; never OK for a choice. Cancel cancels.
+- No em dash and no middle dot in any string.
+- Every string the app or the worker shows is in a String Catalog: the app's, the worker's or `OSMatesInterface`'s.
+  Text osmatesd words, explanations and notices, shows as osmatesd gives it.
+
+### Keyboard and accessibility
+
+- Every command is in a menu, with the standard shortcut where one exists.
+- `.keyboardShortcut(.defaultAction)` only on a safe affirmative button (Continue, Create, Connect, Save Diagnostics,
+  Finish Update, Revert when the state is saved first); never on Allow, Delete, Force Stop, Revoke, Disconnect or Undo
+  Agent Session.
+- Escape cancels every sheet; an approval's Escape is Don't Allow.
+- A row that combines its children gives a label and a value; an icon-only button has a label; decoration is hidden.
+- Nothing is told by color alone.
+
+### Checks
+
+- `make build` runs `scripts/build/sync-strings.sh`, which brings each String Catalog in step with the strings the build
+  extracted, as only an Xcode IDE build does by itself. Commit what it writes; a rebase takes main's catalog and builds
+  again rather than merging one by hand.
+- `make lint` runs `scripts/check/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`.
+  It rejects red text (including implicit `.red` and `.systemRed`), color literals, drawn shapes, corner radii,
+  shadows, gradients, fixed font sizes and widths, em dashes and middle dots in strings, and status words outside
+  `OSMatesInterface`. It also rejects keys missing from a String Catalog. An interpolation whose type extraction
+  cannot infer matches any format specifier. `scripts/test/test-check-interface.sh` checks these rules.
+- A measured exception needs one line per occurrence in `scripts/check/check-interface/allow/permanent.txt`.
+  There are no exceptions today. An entry whose file or matching occurrence is gone also fails.
+  The agent's pointer is the one custom drawing without a system replacement; it shapes its name's material with
+  a mask image. Run `scripts/check/check-interface.sh --list` to list every matching occurrence.
+- Shared views have fixture screenshot suites. See [Screenshots](testing.md#screenshots) for the commands and limits,
+  and [pull request requirements](../../CONTRIBUTING.md#commits-and-pull-requests) for the images to include.
+- Put push buttons in a row in `ButtonRow` (`OSMatesInterface/Layout`), which stacks them when their titles do not fit.
+
+## API changes
+
+The command line's commands, options, `--json` output, error object and exit statuses, the MCP tools with their
+arguments and structured content, and the error codes are one API, versioned by OSMates' own version under SemVer
+([ADR-0130](../adr/0130-api-versioning-and-published-json-schemas.md)).
+[API compatibility](../guide/api.md) says what users may rely on.
+
+- Update the [generated reference](docs.md#generated-reference). `make api-baseline` then
+  `swift test --package-path Packages/OSMatesKit --filter APIBaselineTests` prints each change since the last release
+  as an `::notice title=API::` line, as CI does on every pull request.
+- From 1.0.0, a breaking change (a command, option, tool, status, code or field removed, made required or narrowed)
+  waits for the next major, and an addition needs a minor release; CI fails otherwise. Within a major, a new output
+  property is optional.
+- A command that takes `--json` conforms to `JSONCommand` and holds `@OptionGroup var output: OutputOptions<T>`, `T`
+  the Codable type it prints, with `form` `.lines` when it prints one value a line; a second type it prints with a
+  flag is `JSONOutput<T, A>` with `alternativeFlag`. A command that exits with statuses beyond the common ones
+  conforms to `CommandExitStatuses`. `make docs-reference` fails on a `--json` command that doesn't conform, on a
+  `--help`, `-h`, `help` or `--version` of the built `osmates` that does not exit 0 with its text on standard output
+  alone, and on a wrong command line that does not exit 64.
+- A new MCP tool gets a case in `ToolOutputs`, the schema of its structured content from the types it encodes, also
+  when its result holds an image; `ToolOutputsTests` fails until it has one, and every MCP test validates the tool's
+  results against it. The server leaves structured content out of a result with an image, but for a failure's
+  `error`, so its text says everything too.
+- An `osmates agent` command conforms to `AgentToolCommand`, which names its tool: its `--json` prints that tool's
+  structured content and its failures MCP's error object, `osmates api-reference` gives it the tool's output, and
+  statuses beyond the common ones come from `CommandExitStatuses`, as for the other commands
+  ([ADR-0143](../adr/0143-agent-commands-share-mcp-sessions.md)).
+- The schemas come from the Codable types (`TypeSchema`): a new raw enum under an output is `CaseIterable`, an enum
+  with associated values conforms to `EncodedCases` in its own file, and a type with hand-written Codable conforms to
+  `SchemaDescribed` (`OSMatesAPI`): a Domain type in `DomainSchemas.swift`, an adapter's type in its own module.
+  `make docs-reference` stops naming the type and the path until it does.
+- A new `ServiceError` case is listed in `ServiceError.EncodedCase` and has a sample in `ServiceErrorSamples`; the
+  build fails until it is.
+- A command fails by throwing: a `ServiceError`, a `CommandLineFailure` for a failed check (`checkFailed`) or a
+  Control-C (`interrupted`), or a `ValidationError` for input found wrong while it runs. A check that reads only the
+  command line goes in `validate()` or an argument's `transform`, so it exits 64 before the command runs. Never print
+  an error and exit by hand. An MCP tool fails with `MCPToolResult.failure(_:)` or `MCPRecovery`, so every `isError`
+  result carries `error`, and no structured content holds `null`.
+- A duration in an output is `Milliseconds`, never `Duration`.
+
+## Rules every change follows
+
+- **Public APIs only.** No private SPI, no undocumented behavior, no workarounds for SIP, TCC or guest OS
+  requirements ([ADR-0002](../adr/0002-public-apis-only.md)).
+- **Style.** Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/)
+  and keep `make lint` clean (`make format` fixes most findings). Do not force-unwrap, force-try or use
+  implicitly unwrapped optionals. Name protocols by role, without a `Protocol` suffix.
+  Swift formatting uses the root `.swift-format`; the guest agent uses `cargo fmt` and is checked with `cargo clippy`.
+  Editors use `.editorconfig`.
+- **Dependency pins.** A script that fetches a third-party component reads its pin from that component's
+  `ThirdParty/<id>/component.json`.
+- **Concurrency.** Swift 6 language mode with complete checking. App, worker and CLI targets default to
+  `MainActor` isolation; package modules are nonisolated by default. `@unchecked Sendable` needs a comment that says
+  how the value is kept safe.
+- **Tests.**
+  - Use Swift Testing, except in `OSMatesUITests`, which uses XCTest and XCUIAutomation as Apple advises for UI
+    tests.
+  - Test new use cases and domain rules with fakes in `Packages/OSMatesKit/Tests`.
+  - Add a new unit test target to `UnitTests.xctestplan` in Xcode.
+  - Cover behavior that needs a signed build or a VM in `OSMatesIntegrationTests`.
+  - Record a platform bug as a `withKnownIssue` canary, not as a skipped test.
+- **Untrusted bytes.** Follow [Add or change a target](testing.md#add-or-change-a-target) when a parser changes.
+  Device code copies a guest structure once and checks the copy, as `NVMeCommand`, `TRB` and virtqueue descriptors do.
+  Check that a guest address and its whole extent lie in RAM before use. Use `addingReportingOverflow` for
+  arithmetic on unchecked addresses ([ADR-0103](../adr/0103-fuzzing-parsers-of-untrusted-data.md)).
+- **Guest text.** Add each new field the guest fills to `GuestFields`. Follow the
+  [guest text boundary](../threat-model.md#guest-text-to-people-and-models) for marking and escaping it.
+- **Decisions.** Follow [Architecture decisions](docs.md#architecture-decisions) when a change needs an ADR.
+
+## Errors and logging
+
+Each module defines its own error enumerations, which conform to `CustomStringConvertible`.
+APIs across module boundaries use untyped `throws` (SE-0413). Errors that cross processes are `ServiceError`.
+
+Use `os.Logger` with subsystem `com.osmates.OSMates` and one category per process or module.
+A worker logs its machine's name, identifier and build when it checks in. The engine logs Hypervisor.framework's
+limits at each start, so diagnostics can map processes to machines
+([ADR-0100](../adr/0100-shared-diagnostics-archive-for-all-clients.md) point 4).
+The input path's phases are `OSSignposter` intervals in category `input-path`
+([ADR-0074](../adr/0074-input-lifetime-and-background-windows.md) point 16).
+
+## Library navigation
+
+A view requests navigation through the shared `LibraryNavigation`, then opens the library with
+`openWindow(id: OSMatesApp.libraryWindow)`. The library, Machine Settings, Settings and menu bar extra carry it
+in their environment ([ADR-0155](../adr/0155-library-window-and-shared-engine.md)).
+
+- `show(.activity, machine:)`, `show(.recordings, machine:)` and `show(.permissions, machine:)` select an Agents
+  destination filtered to a machine, or all machines with nil. Machine Settings > Agents uses the last two.
+- `show(machine:in:)` selects a machine's Overview or Snapshots view.
+- `showRecording(_:step:)` selects Recordings and pushes the recording. It selects the requested step once the steps load.
+
+A destination applies a request with `take(_:)` once it appears. Requests made while the library is closed wait for it.
+The app calls `restore(from:)` once at launch, before any request, to restore the selection, view and inspector.
+The library window writes them back to user defaults.
+
+Bind a destination's `.inspector` to `isInspectorShown`. The toolbar's Inspector button and ⌃⌘I toggle that value.
+`destinationSearch` is Permissions' search text, used by `PermissionsModel.waiting(_:matching:)` and `groups(matching:)`.
+`scope` selects what the window's search field filters. Moving to another scope clears the previous scope's text.
+The library model keeps the selection: a machine, or `destination` for another row.
+
+Overview, the Info inspector and a creation's detail are `OSMatesInterface` views over values,
+never over the model. `LibraryModel.overviewFacts(of:)` gives a `MachineOverviewFacts`: the row, osmatesd's info,
+refresh failure status, screen, SSH connection, disc block and engine actions.
+Machine actions use `LibraryHandlers`. App-only actions, including failure buttons, panels, Settings and the drop log,
+use `OverviewHandlers`. This lets `make screenshots` draw the views over fixtures.
+
+## Project files
+
+Edit the project file in Xcode. Source files need no project change because folders are synchronized and
+the package is a folder of the project ([ADR-0006](../adr/0006-project-structure-and-tooling.md),
+[ADR-0038](../adr/0038-xcode-test-plan.md)).
+
+See also: [Development docs](index.md), [Architecture](../architecture.md), [Writing docs](docs.md), [Testing](testing.md).
