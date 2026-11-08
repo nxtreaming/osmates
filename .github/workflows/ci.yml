@@ -109,15 +109,25 @@ jobs:
           .build/schemas/bin/pip check --disable-pip-version-check
           .build/schemas/bin/python -I scripts/check-schemas.py docs/reference
 
-  # Links between the guides and to the rest of the repository, with their anchors; osmates.com checks the others.
+  # Local links and anchors in Markdown files; osmates.com checks external links.
   guide-links:
-    name: Guide links
+    name: Docs links
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
+      - name: List Markdown files
+        shell: bash
+        run: |
+          git ls-files --cached --others --exclude-standard -z '*.md' |
+            while IFS= read -r -d '' path; do
+              if [ -f "$path" ]; then
+                printf '%s\n' "$path"
+              fi
+            done > "$RUNNER_TEMP/markdown-files"
+
       - uses: lycheeverse/lychee-action@v2
         with:
-          args: --offline --include-fragments --no-progress 'docs/guide/**/*.md' 'docs/releases/**/*.md'
+          args: --offline --include-fragments --no-progress --files-from '${{ runner.temp }}/markdown-files'
           fail: true
