@@ -4,15 +4,15 @@ set -euo pipefail
 # Usage: check-interface.sh [--list | --catalog <sources> <catalog>]
 # The interface conventions of CONTRIBUTING.md that a search can hold: no homemade decoration, fixed geometry, dash or
 # middle dot in a string, or status word written outside OSMatesInterface in the app's, the worker's and the shared
-# views, and no key used in code that its String Catalog lacks. Today's offenders are allowed one line each in
-# scripts/check-interface/allow/: part-NN.txt for the UI overhaul part that rewrites their file, which it deletes when
-# it lands, and permanent.txt for the measured exceptions. Any other offender fails. `--list` prints every offender in
-# the allow lists' form and checks nothing; `--catalog` checks only that the catalog has the keys of the Swift files
-# under <sources>.
+# views, and no key used in code that its String Catalog lacks. A measured exception is allowed one line in
+# scripts/check-interface/allow/permanent.txt; any other offender fails, and so does an allowed line whose file or
+# offender is gone. `--list` prints every offender in the allow list's form and checks nothing; `--catalog` checks only
+# that the catalog has the keys of the Swift files under <sources>.
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 INTERFACE=Packages/OSMatesKit/Sources/OSMatesInterface
+ALLOWED=scripts/check-interface/allow/permanent.txt
 VIEWS=(OSMates OSMatesWorker "$INTERFACE")
 TARGETS=(OSMates OSMatesWorker)
 
@@ -22,7 +22,8 @@ DOT="$(printf '\302\267')"
 
 # A rule's name, where it looks, and what it finds on a line that is not a comment.
 RULES=(
-    red all '\.foregroundStyle\(\.red\)|Color\.red|NSColor\.(systemRed|red)\b'
+    # Also as an implicit member, as in `isOn ? .systemRed : .labelColor`.
+    red all '(^|[^[:alnum:]_.])\.(systemRed|red)\b|Color\.red|NSColor\.(systemRed|red)\b'
     color-literal all 'Color\(red:|NSColor\((calibrated|device|srgb)?[Rr]ed:|NSColor\(calibratedHue:'
     rounded-rectangle all 'RoundedRectangle\('
     capsule all 'Capsule\('
@@ -86,8 +87,7 @@ if [[ "${1:-}" == --catalog ]]; then
 fi
 
 offenders > "$WORK/found"
-cat scripts/check-interface/allow/*.txt | sed -e 's/#.*//' -e 's/[[:space:]]*$//' | { grep -v '^$' || true; } |
-    LC_ALL=C sort > "$WORK/allowed"
+sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$ALLOWED" | { grep -v '^$' || true; } | LC_ALL=C sort > "$WORK/allowed"
 # Each allowed line covers one occurrence: a second one in the same file fails.
 LC_ALL=C comm -23 "$WORK/found" "$WORK/allowed" > "$WORK/new"
 if [[ -s "$WORK/new" ]]; then
@@ -99,12 +99,18 @@ if [[ -s "$WORK/new" ]]; then
     done < <(LC_ALL=C sort -u "$WORK/new")
     status=1
 fi
-# A line for a file that does not exist yet waits for the part that moves code into it.
-gone="$(LC_ALL=C comm -13 "$WORK/found" "$WORK/allowed" | while read -r file rule; do
-    if [[ -e "$file" ]]; then echo "$file $rule"; fi
-done | wc -l | tr -d ' ')"
-if [[ "$gone" != 0 ]]; then
-    echo "note: $gone allowed offender(s) are gone; the part that removed them deletes its allow list when it lands."
+# An allowed line nothing matches would let the next such offender in its file pass unseen.
+LC_ALL=C comm -13 "$WORK/found" "$WORK/allowed" > "$WORK/stale"
+if [[ -s "$WORK/stale" ]]; then
+    echo "error: $ALLOWED allows what is gone; delete these lines:" >&2
+    while read -r file rule; do
+        if [[ -e "$file" ]]; then
+            echo "  $file $rule  [no such offender left]" >&2
+        else
+            echo "  $file $rule  [no such file]" >&2
+        fi
+    done < "$WORK/stale"
+    status=1
 fi
 
 CATALOGS=(

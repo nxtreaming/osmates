@@ -44,6 +44,8 @@ SCREENSHOT_PART ?= $(shell git rev-parse --abbrev-ref HEAD)
 SCREENSHOTS = .build/screenshots/$(SCREENSHOT_PART)
 # Real guests' screens for the Dock tile's shots, top-bar.png (Linux) and taskbar.png (Windows); empty draws two.
 SCREENSHOT_FRAMES ?=
+ACCENTED = $(filter accented,$(OSMATES_PSEUDOLANGUAGE))
+ACCENTED_BUNDLES = .build/accented
 
 # An installed release that `make soak` and `make windows-base` run instead of this tree's build; its version must be
 # MARKETING_VERSION (ADR-0118).
@@ -169,14 +171,20 @@ test: $(LIBTPMS)
 	scripts/test-check-interface.sh
 
 ## The views of OSMatesInterface drawn off screen in light and dark, as PNGs a pull request shows; `make test` draws them
-## without writing (ADR-0047 point 2).
+## without writing (ADR-0047 point 2). OSMATES_PSEUDOLANGUAGE=double draws them at twice their words' length, and
+## accented from a copy of OSMatesInterface's catalog with every letter accented, which the package's resource
+## bundle path points the views at.
 screenshots: $(LIBTPMS)
-	rm -rf $(SCREENSHOTS)
+	rm -rf $(SCREENSHOTS) $(ACCENTED_BUNDLES)
 	mkdir -p $(SCREENSHOTS)
 	@test -d $(APP) || echo "No $(APP): the shots show the generic app icon; make build first for OSMates' own."
+	$(if $(ACCENTED),python3 -I scripts/accented-strings.py \
+		$(PACKAGE)/Sources/OSMatesInterface/Resources/Localizable.xcstrings \
+		$(ACCENTED_BUNDLES)/OSMatesKit_OSMatesInterface.bundle)
 	OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
 		OSMATES_SCREENSHOT_APP="$(abspath $(APP))/Contents/Helpers/OSMatesWorker.app" \
 		OSMATES_SCREENSHOT_FRAMES="$(SCREENSHOT_FRAMES)" \
+		$(if $(ACCENTED),PACKAGE_RESOURCE_BUNDLE_PATH="$(abspath $(ACCENTED_BUNDLES))") \
 		swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
 	@echo "Screenshots in $(SCREENSHOTS)"
 
