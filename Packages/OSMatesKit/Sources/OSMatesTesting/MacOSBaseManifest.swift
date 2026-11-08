@@ -40,7 +40,7 @@ public struct MacOSBaseManifest: Codable, Hashable, Sendable, IntegrationBaseMan
         "osmates-agent/macos/com.osmates.agent.session.plist",
         "osmates-agent/macos/component.plist",
         "osmates-agent/macos/Info.plist",
-        "scripts/package-mac-agent.sh",
+        "scripts/build/package-mac-agent.sh",
     ]
 
     // The account the creation makes, what its set-up runs, and the locale it sets.

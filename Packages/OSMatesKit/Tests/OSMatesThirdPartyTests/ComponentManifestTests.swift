@@ -85,7 +85,7 @@ import Testing
 
     // Only the manifests pin what the script builds.
     @Test func buildLibTPMSHasNoPinsOfItsOwn() throws {
-        let script = try Self.text("scripts/build-libtpms.sh")
+        let script = try Self.text("scripts/build/build-libtpms.sh")
 
         #expect(script.contains("manifest openssl version") && script.contains("manifest libtpms version"))
         #expect(!script.contains(/[0-9a-f]{64}/))
@@ -104,7 +104,7 @@ import Testing
         let rust = try #require(
             try Self.text("osmates-agent/rust-toolchain.toml").firstMatch(of: /channel = "([^"]+)"/)?.output.1)
         let llvmMingw = try #require(
-            try Self.text("scripts/fetch-llvm-mingw.sh").firstMatch(of: /VERSION=(\d+)/)?.output.1)
+            try Self.text("scripts/build/fetch-llvm-mingw.sh").firstMatch(of: /VERSION=(\d+)/)?.output.1)
         let manifests = try Self.manifests()
 
         for id in ["rust-std", "musl", "llvm-libunwind", "llvm-compiler-rt"] {

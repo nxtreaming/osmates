@@ -2,14 +2,14 @@
 /.build/
 Packages/*/.build/
 .swiftpm/
-# libtpms and libcrypto, built by scripts/build-libtpms.sh
+# libtpms and libcrypto, built by scripts/build/build-libtpms.sh
 Packages/OSMatesKit/Frameworks/
 DerivedData/
 
 # Per-user Xcode state; the project and its shared data (scheme, workspace settings, Package.resolved) are committed.
 xcuserdata/
 
-# Downloaded and generated test-guest images (scripts/make-test-guest.sh)
+# Downloaded and generated test-guest images (scripts/test/make-test-guest.sh)
 /.cache/
 
 .DS_Store

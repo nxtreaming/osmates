@@ -35,7 +35,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
-          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
+          key: libtpms-${{ hashFiles('scripts/build/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
 
       # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
@@ -52,7 +52,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build/llvm-mingw
-          key: llvm-mingw-${{ hashFiles('scripts/fetch-llvm-mingw.sh') }}
+          key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
 
       - name: Show toolchain
         run: |
@@ -105,9 +105,9 @@ jobs:
         run: |
           python3 -m venv .build/schemas
           .build/schemas/bin/pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: \
-            --no-deps -r scripts/jsonschema-requirements.txt
+            --no-deps -r scripts/check/jsonschema-requirements.txt
           .build/schemas/bin/pip check --disable-pip-version-check
-          .build/schemas/bin/python -I scripts/check-schemas.py docs/reference
+          .build/schemas/bin/python -I scripts/check/check-schemas.py docs/reference
 
   # Local links and anchors in Markdown files; osmates.com checks external links.
   guide-links:

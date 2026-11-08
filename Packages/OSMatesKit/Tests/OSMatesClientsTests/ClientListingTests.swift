@@ -86,7 +86,7 @@ import Testing
         #expect(file["registered"] == nil)
     }
 
-    // docs/reference/mcp.json keeps only the ids and names, which scripts/docs-reference.sh compares between the
+    // docs/reference/mcp.json keeps only the ids and names, which scripts/check/docs-reference.sh compares between the
     // caller's environment and an empty one.
     @Test func namesDoNotDependOnTheHome() throws {
         let registered = try Self.registeredHome()

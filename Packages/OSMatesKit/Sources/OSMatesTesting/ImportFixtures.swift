@@ -542,7 +542,7 @@ public enum ImportFixtures {
         }
     }
 
-    // A disk with a pattern in a few places and zeros elsewhere: at 2 MiB, the disk scripts/make-import-fixtures.sh
+    // A disk with a pattern in a few places and zeros elsewhere: at 2 MiB, the disk scripts/test/make-import-fixtures.sh
     // writes. It is at least 32 KiB.
     public static func patterned(size: Int = 2 << 20, seed: UInt8 = 0) -> Data {
         var disk = Data(count: size)

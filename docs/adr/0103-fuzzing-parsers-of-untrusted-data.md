@@ -73,7 +73,7 @@ Tools on this platform:
      the test process. `make test` sets `SWIFT_BACKTRACE=enable=yes`, so a child that traps prints its file and line.
    - Each input builds its devices and ends at the barrier they already have for snapshots and stop, so a fault on a
      device's own thread falls inside its input; the DVD drive's reads end before the next operation.
-4. **Coverage.** `make fuzz` builds libFuzzer from the copy of LLVM's sources in libfuzzer-sys 0.4.13, the version the fuzz crate pins, with Xcode's clang (`scripts/fetch-libfuzzer.sh`), and links it into an AddressSanitizer build
+4. **Coverage.** `make fuzz` builds libFuzzer from the copy of LLVM's sources in libfuzzer-sys 0.4.13, the version the fuzz crate pins, with Xcode's clang (`scripts/build/fetch-libfuzzer.sh`), and links it into an AddressSanitizer build
    whose Swift is compiled with `-sanitize-coverage=edge,inline-8bit-counters,pc-table,trace-cmp`. The exit test's child
    hands the target to `LLVMFuzzerRunDriver`. libFuzzer's own timer acts only on the thread that started it, which
    SIGALRM never reaches in the child, so libFuzzer gets `-timeout=0` and the harness's watchdog is the limit for one
@@ -193,7 +193,7 @@ Tools on this platform:
 ## Amendments
 
 - [ADR-0006](0006-project-structure-and-tooling.md), layout and automation: `make fuzz` and
-  `scripts/fetch-libfuzzer.sh`; the corpus in `Packages/OSMatesKit/Fuzz`; `make test` runs the fuzz suites in
+  `scripts/build/fetch-libfuzzer.sh`; the corpus in `Packages/OSMatesKit/Fuzz`; `make test` runs the fuzz suites in
   a second `swift test` after the unit tests. Adds a library beside the guest agent's executable and
   `osmates-agent/fuzz`, a cargo-fuzz crate on a nightly of its own that builds nothing OSMates ships.
 

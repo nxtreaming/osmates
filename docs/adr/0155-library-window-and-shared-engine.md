@@ -279,7 +279,7 @@ The design of 2026-11-06 defines the library, detail and windows; keeps the Dock
     notifications; an ellipsis only when the command asks for more; names in curly quotes; one word per idea; no em
     dash or middle dot in any string; every string in a String Catalog, osmatesd's own words shown as it gives them.
     `.keyboardShortcut(.defaultAction)` only on safe affirmative buttons, never Allow, Delete, Force Stop, Revoke,
-    Disconnect or Undo Agent Session; Escape cancels every sheet. `scripts/check-interface.sh` in `make lint` enforces
+    Disconnect or Undo Agent Session; Escape cancels every sheet. `scripts/check/check-interface.sh` in `make lint` enforces
     the visual rules, with only the agent's pointer excepted.
 17. **Cut from the app for the first beta**, each still in osmatesd. A
     cut leaves the app only; what keeps each is the command line, and MCP only where an agent had it before:
@@ -301,7 +301,7 @@ The design of 2026-11-06 defines the library, detail and windows; keeps the Dock
 18. **Interface checks.** Changes to visible views use `OSMatesInterface` and `make screenshots` to draw before and
     after images off screen in light and dark at 2x, over fixtures only. The title bar, toolbar, menus, sheet
     presentation, Liquid Glass behind other windows and a selected row's emphasis require on-screen capture.
-    Accessibility and keyboard checks cover every window, the UI tests, String Catalogs and `scripts/check-interface*`.
+    Accessibility and keyboard checks cover every window, the UI tests, String Catalogs and `scripts/check/check-interface*`.
 19. **Kept features.** The per-machine Dock tile stays, as the app icon with the machine's initials as SF Symbol
     letter tiles in a system color picked by the machine's ID, set through `NSApp.applicationIconImage`, redrawn when the
     appearance changes; since 2026-11-08 it is the running machine's screen with the app's icon over its corner, and otherwise the app's icon ([ADR-0009](0009-per-vm-dock-identity.md)). Quick Look of a snapshot's screen stays. The Clipboard menu's last-copy lines stay, in

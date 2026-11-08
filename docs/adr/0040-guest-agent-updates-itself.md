@@ -41,7 +41,7 @@ Control, when it is on, blocks unsigned code it cannot vouch for.
 ## Decision
 
 1. **Identity.** An agent's build is the SHA-256 of its executable, which it reads when it starts: `/proc/self/exe`
-   in Linux, its own path elsewhere. `scripts/build-guest-agent.sh` gives the source files of the dependencies and
+   in Linux, its own path elsewhere. `scripts/build/build-guest-agent.sh` gives the source files of the dependencies and
    of the standard library one name for every builder, as panic messages carry them, and the Windows agent is
    linked without a time stamp. A signature is part of the macOS agent's bytes, and one made with an identity
    carries its time, so the script signs that agent again only when the unsigned binary or the signing changed. The

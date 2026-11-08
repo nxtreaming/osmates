@@ -6,7 +6,7 @@ import Testing
 
 @testable import OSMatesImages
 
-// The fixtures come from scripts/make-import-fixtures.sh, whose checksums.txt holds the SHA-256 of what
+// The fixtures come from scripts/test/make-import-fixtures.sh, whose checksums.txt holds the SHA-256 of what
 // `qemu-img convert -O raw` writes of each; the others from ImportFixtures' writers (ADR-0117).
 @Suite(.timeLimit(.minutes(1))) struct VMDKReaderTests {
     static var fixtures: URL {
@@ -280,7 +280,7 @@ import Testing
 // The committed fixtures stay small, and only the qemu-img that made them remakes them (ADR-0117).
 @Suite(.timeLimit(.minutes(1))) struct ImportFixtureFilesTests {
     static let source = URL(filePath: #filePath).deletingLastPathComponent()
-    static let script = source.appending(path: "../../../../scripts/make-import-fixtures.sh").standardized
+    static let script = source.appending(path: "../../../../scripts/test/make-import-fixtures.sh").standardized
 
     @Test func noFixtureIsLargerThan4MiB() throws {
         let folder = Self.source.appending(path: "Fixtures/import", directoryHint: .isDirectory)
@@ -319,7 +319,7 @@ import Testing
 }
 
 // The host cross-check (ADR-0117): OSMATES_IMPORT_CROSSCHECK names a folder outside the repository that
-// scripts/make-import-fixtures.sh made with a larger disk. Each image converts here, as the import child writes
+// scripts/test/make-import-fixtures.sh made with a larger disk. Each image converts here, as the import child writes
 // disk.img, to the bytes `qemu-img convert -O raw` gave, and ImportFixtures' expanding image of one of them reads back
 // the same through QEMU's reader of that format.
 enum ImportCrossCheck {

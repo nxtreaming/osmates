@@ -43,7 +43,7 @@ builds and publishes, with repository secrets while the repository is private.
    `CURRENT_PROJECT_VERSION` is `$(MARKETING_VERSION)`, so `CFBundleVersion` is the same. A release's tag is
    `v<version>`, or `v<version>-beta.<n>` for Sparkle's `beta` channel. A version is published once, on one channel: a
    release whose version is not newer than every item in the appcast is refused before it builds.
-2. **Signing.** `scripts/release.sh` archives the `OSMates` scheme in Release with manual signing by the team's
+2. **Signing.** `scripts/release/release.sh` archives the `OSMates` scheme in Release with manual signing by the team's
    Developer ID Application identity, which Xcode signs with a secure timestamp, and exports it with the `developer-id`
    method (`Configs/ExportOptions.plist`). The agent's build phase adds `--timestamp` when it signs with a Developer ID
    Application identity, and signs `OSMates Agent.pkg` with the identity `OSMATES_INSTALLER_IDENTITY` names, which the
@@ -67,7 +67,7 @@ builds and publishes, with repository secrets while the repository is private.
    Sparkle's update.
 5. **Sparkle.** Sparkle 2.10.0, pinned exactly, as a package of the app target only. `OSMates/Info.plist` has
    `SUFeedURL` from the build setting `OSMATES_FEED_URL`, `SUPublicEDKey` from the build setting
-   `SPARKLE_PUBLIC_ED_KEY`, `SUVerifyUpdateBeforeExtraction` and `SURequireSignedFeed`. Only `scripts/release.sh` sets
+   `SPARKLE_PUBLIC_ED_KEY`, `SUVerifyUpdateBeforeExtraction` and `SURequireSignedFeed`. Only `scripts/release/release.sh` sets
    the settings, the key to the public key it holds and the feed to `make release`'s, and an app without both never
    starts its updater: every other build, in
    Debug or Release, Xcode's Profile action too, runs from a build folder, which a person updates by building. Sparkle's
@@ -82,7 +82,7 @@ builds and publishes, with repository secrets while the repository is private.
    beta versions (the app's default `includesBetaVersions`, which adds `beta` to the allowed channels and resets
    Sparkle's cycle; a beta build allows `beta` without it), the last check and Check Now; in a build without a key it
    is disabled and says why. A beta's requests carry its Mac's token in `OSMates-Beta-Token` (ADR-0154).
-6. **Appcast.** `scripts/appcast.sh` fetches the published appcast from the bucket, through R2's S3 API, into the
+6. **Appcast.** `scripts/release/appcast.sh` fetches the published appcast from the bucket, through R2's S3 API, into the
    folder `generate_appcast` works in, and refuses a version that is not newer or whose disk image the bucket has.
    Without a published appcast it goes on only with `FIRST_RELEASE=1`, since a missing feed is also a bucket that is
    not set up, whose one-item feed would replace the real one. `generate_appcast` signs again everything in its folder,
@@ -97,13 +97,13 @@ builds and publishes, with repository secrets while the repository is private.
    silicon runs.
 7. **Hosting.** An R2 bucket holds `appcast.xml`, every `OSMates-<version>.dmg` and the deltas, in one folder. While the
    beta is private they sit in its folder `beta/` (`R2_FOLDER`), which osmates.com's Worker serves at `https://osmates.com/beta/appcast.xml` and
-   `https://osmates.com/beta/files/` to a tester's Mac or browser alone (ADR-0154). `scripts/publish.sh` uploads with
+   `https://osmates.com/beta/files/` to a tester's Mac or browser alone (ADR-0154). `scripts/release/publish.sh` uploads with
    the AWS CLI to R2's S3 API: the disk images and deltas the bucket does not have yet, each with its SHA-256 as
    metadata and cached for a year, then `appcast.xml`, cached for five minutes, so no item names a file that is missing.
    A published file is never written again: one the bucket has with another SHA-256 stops the publish, since the appcast
    describes the local file, and the release needs a new version.
-8. **One way to release.** `make release VERSION=<version> [CHANNEL=beta]` runs `scripts/release.sh` and
-   `make publish VERSION=<version>` runs `scripts/publish.sh`, on a Mac with the identities in the login keychain, the
+8. **One way to release.** `make release VERSION=<version> [CHANNEL=beta]` runs `scripts/release/release.sh` and
+   `make publish VERSION=<version>` runs `scripts/release/publish.sh`, on a Mac with the identities in the login keychain, the
    notarytool profile `osmates-notary` and the Sparkle key, or in `.github/workflows/release.yml`. That automation runs on
    a `v*` tag of a commit on `main`, imports one `.p12` with both identities into a keychain of its own, writes the
    notary API key to a file, runs the same two targets with repository secrets, then `make announce` (ADR-0154), keeps
@@ -227,4 +227,4 @@ builds and publishes, with repository secrets while the repository is private.
   `osmates-downloads` behind osmates.com's gated routes (6, 7); the release needs the R2 values to build, and the
   automation posts the notes to Discord after Publish (8).
 
-Tests: `LaunchAgentRegistrationTests`, `scripts/test-appcast.sh`, `UpdatesUITests`, `FinderListTests`, `IntegrationTests.ReleaseInstall.installsOnACleanMac`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent`, `ReleaseInstall`.
+Tests: `LaunchAgentRegistrationTests`, `scripts/test/test-appcast.sh`, `UpdatesUITests`, `FinderListTests`, `IntegrationTests.ReleaseInstall.installsOnACleanMac`, `IntegrationTests.ReleaseInstall.updatesThroughSparkle`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `IntegrationTests.Acknowledgments.everyFrameworkInTheBundleIsAComponent`, `ReleaseInstall`.

@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Nothing is built, signed or uploaded (ADR-0154).
+
+SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPTS/../.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+export PATH="$SCRIPTS/fakes:$PATH"
+unset OSMATES_FEED_URL OSMATES_DOWNLOADS R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET
+GATED_FEED=https://osmates.com/beta/appcast.xml
+GATED_FILES=https://osmates.com/beta/files/
+failures=0
+
+fail() {
+    echo "FAIL: $*"
+    failures=$((failures + 1))
+}
+
+# step <feed> <downloads> <channel> <step...>: one of release.sh's steps, sourced with those values.
+step() {
+    local feed="$1" downloads="$2" channel="$3"
+    shift 3
+    (
+        export OSMATES_FEED_URL="$feed" OSMATES_DOWNLOADS="$downloads"
+        # shellcheck source=release.sh
+        source "$SCRIPTS/../release/release.sh"
+        CHANNEL="$channel"
+        R2_ENV=(R2_BUCKET=unused)
+        "$@"
+    )
+}
+
+# takes|refuses <part of the error or nothing> <feed> <downloads> <channel> <step...>
+takes() {
+    local output
+    output="$(step "$@" 2>&1)" || fail "$* was refused: $output"
+}
+
+refuses() {
+    local reason="$1" output
+    shift
+    if output="$(step "$@" 2>&1)"; then
+        fail "$* was taken"
+    elif [[ "$output" != *"$reason"* ]]; then
+        fail "$* was refused for another reason: $output"
+    fi
+}
+
+make_value() {
+    sed -n "s/^$1 *?= *//p" "$ROOT/Makefile"
+}
+
+# make release's values: the gated feed and files, for a beta only.
+[[ "$(make_value OSMATES_FEED_URL)" == "$GATED_FEED" ]] || fail "make release sets $(make_value OSMATES_FEED_URL)"
+[[ "$(make_value OSMATES_DOWNLOADS)" == "$GATED_FILES" ]] || fail "make release sets $(make_value OSMATES_DOWNLOADS)"
+takes "$GATED_FEED" "$GATED_FILES" beta check_addresses
+refuses "release with CHANNEL=beta" "$GATED_FEED" "$GATED_FILES" "" check_addresses
+refuses "release with CHANNEL=beta" https://downloads.osmates.com/appcast.xml "$GATED_FILES" "" check_addresses
+takes https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_addresses
+takes https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ beta check_addresses
+refuses "set OSMATES_FEED_URL to https://downloads.osmates.com/appcast.xml" https://osmates.com/appcast.xml \
+    https://downloads.osmates.com/ "" check_addresses
+takes https://osmates.com/appcast.xml https://downloads.osmates.com/ beta check_addresses
+refuses "set OSMATES_FEED_URL" "" "$GATED_FILES" beta check_addresses
+refuses "set OSMATES_FEED_URL" http://osmates.com/beta/appcast.xml "$GATED_FILES" beta check_addresses
+refuses "set OSMATES_FEED_URL" "https://osmates.com/beta/appcast.xml?token=x" "$GATED_FILES" beta check_addresses
+refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" "" beta check_addresses
+refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" https://osmates.com/beta/files beta check_addresses
+refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" file:///tmp/files/ beta check_addresses
+refuses "set OSMATES_DOWNLOADS" "$GATED_FEED" "https://osmates.com/beta/files/?x=/" beta check_addresses
+
+# The build's feed is the setting a release passes, empty otherwise, so no other build has a feed to read.
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/OSMates/Info.plist")" == '$(OSMATES_FEED_URL)' ]] ||
+    fail "Info.plist's SUFeedURL is not \$(OSMATES_FEED_URL)"
+[[ "$(sed -n 's/^OSMATES_FEED_URL *= *//p' "$ROOT/Configs/Shared.xcconfig")" == "" ]] ||
+    fail "Shared.xcconfig gives OSMATES_FEED_URL a value"
+grep -q "OSMATES_FEED_URL=\"\$FEED_URL\"" "$SCRIPTS/../release/release.sh" || fail "release.sh does not build with its feed"
+
+# check_sparkle reads the app's SUFeedURL against OSMATES_FEED_URL.
+app="$WORK/OSMates.app"
+mkdir -p "$app/Contents"
+key="$(sed -n 's/^SPARKLE_PUBLIC_ED_KEY=//p' "$SCRIPTS/../release/release.sh")"
+for setting in "SUPublicEDKey string $key" "SUFeedURL string $GATED_FEED" "SUVerifyUpdateBeforeExtraction bool true" \
+    "SURequireSignedFeed bool true"; do
+    read -r name type value <<<"$setting"
+    /usr/libexec/PlistBuddy -c "Add :$name $type $value" "$app/Contents/Info.plist" >/dev/null
+done
+takes "$GATED_FEED" "$GATED_FILES" beta check_sparkle "$app"
+refuses "SUFeedURL is '$GATED_FEED', not 'https://downloads.osmates.com/appcast.xml'" \
+    https://downloads.osmates.com/appcast.xml https://downloads.osmates.com/ "" check_sparkle "$app"
+
+# The notes link the SBOM, the source archive and the release before under OSMATES_DOWNLOADS.
+notes_in() {
+    ROOT="$WORK/root"
+    OUT="$WORK/out"
+    VERSION=0.3.0
+    notes
+}
+mkdir -p "$WORK/root/docs/releases" "$WORK/root/docs/guide" "$WORK/out/feed" "$WORK/out/beside"
+printf '## Added\n\n- Beta updates.\n' >"$WORK/root/docs/releases/0.3.0.md"
+printf '# Known issues\n\n## Windows\n\nSee [the agent](windows-guest-agent.md).\n' \
+    >"$WORK/root/docs/guide/known-issues.md"
+touch "$WORK/out/beside/winfsp-2.1-source.tar.gz"
+cat >"$WORK/out/feed/appcast.xml" <<'EOF'
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <item><title>0.2.0</title><sparkle:version>0.2.0</sparkle:version></item>
+    </channel>
+</rss>
+EOF
+takes "$GATED_FEED" "$GATED_FILES" beta notes_in
+for link in "(${GATED_FILES}OSMates-0.3.0.spdx.json)" "(${GATED_FILES}winfsp-2.1-source.tar.gz)" \
+    "(${GATED_FILES}OSMates-0.2.0.dmg)"; do
+    grep -qF "$link" "$WORK/out/feed/OSMates-0.3.0.md" || fail "the notes do not link $link"
+done
+if grep -q downloads.osmates.com "$WORK/out/feed/OSMates-0.3.0.md"; then
+    fail "the notes still link downloads.osmates.com"
+fi
+
+# publish.sh <folder> against the fake bucket.
+BUCKET="$WORK/bucket"
+FEED="$WORK/feed"
+mkdir -p "$BUCKET" "$FEED"
+export FAKE_R2_FOLDER="$BUCKET"
+publish() {
+    env R2_ACCOUNT_ID=account R2_ACCESS_KEY_ID=key R2_SECRET_ACCESS_KEY=secret R2_BUCKET=osmates-downloads R2_FOLDER=beta/ \
+        OSMATES_DOWNLOADS="$GATED_FILES" "$@" "$SCRIPTS/../release/publish.sh" "$FEED" 2>&1
+}
+
+publishes() {
+    local output
+    output="$(publish "$@")" || fail "publish $* was refused: $output"
+}
+
+stops() {
+    local reason="$1" output
+    shift
+    if output="$(publish "$@")"; then
+        fail "publish $* was taken"
+    elif [[ "$output" != *"$reason"* ]]; then
+        fail "publish $* was refused for another reason: $output"
+    fi
+}
+
+feed_naming() {
+    cat >"$FEED/appcast.xml" <<EOF
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <item>
+            <sparkle:version>0.3.0</sparkle:version>
+            <enclosure url="$1" length="4" type="application/octet-stream"/>
+        </item>
+    </channel>
+</rss>
+EOF
+}
+
+echo dmg >"$FEED/OSMates-0.3.0.dmg"
+echo spdx >"$FEED/OSMates-0.3.0.spdx.json"
+feed_naming https://downloads.osmates.com/OSMates-0.3.0.dmg
+stops "names files outside $GATED_FILES" OSMATES_DOWNLOADS="$GATED_FILES"
+stops "set OSMATES_DOWNLOADS" OSMATES_DOWNLOADS=
+feed_naming "${GATED_FILES}OSMates-0.3.0.dmg"
+stops "set R2_SECRET_ACCESS_KEY" R2_SECRET_ACCESS_KEY=
+[[ ! -f "$BUCKET/.calls" ]] || fail "a refused publish called the bucket"
+publishes
+for name in OSMates-0.3.0.dmg OSMates-0.3.0.spdx.json appcast.xml; do
+    cmp -s "$FEED/$name" "$BUCKET/beta/$name" || fail "the bucket does not have beta/$name"
+done
+[[ ! -e "$BUCKET/OSMates-0.3.0.dmg" ]] || fail "the release went to the bucket's root"
+[[ "$(grep put-object "$BUCKET/.calls" | tail -1)" == "put-object osmates-downloads beta/appcast.xml" ]] ||
+    fail "the appcast was not uploaded last: $(cat "$BUCKET/.calls")"
+: >"$BUCKET/.calls"
+publishes
+[[ "$(grep -c put-object "$BUCKET/.calls")" == 1 ]] || fail "a second publish uploaded more than the appcast"
+echo other >"$BUCKET/beta/OSMates-0.3.0.dmg"
+echo 0000 >"$BUCKET/beta/OSMates-0.3.0.dmg.sha256"
+stops "osmates-downloads has another OSMates-0.3.0.dmg"
+stops "R2_FOLDER is beta: a folder name ending in /" R2_FOLDER=beta
+
+if [[ $failures -gt 0 ]]; then
+    exit 1
+fi
+echo "release.sh's feed and downloads, the notes' links and publish.sh: all cases passed."

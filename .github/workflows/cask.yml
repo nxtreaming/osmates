@@ -7,18 +7,18 @@ on:
   push:
     branches: [main]
     paths:
-      - scripts/homebrew/**
-      - scripts/cask.sh
-      - scripts/test-cask.sh
-      - scripts/release.sh
+      - scripts/release/homebrew/**
+      - scripts/release/cask.sh
+      - scripts/test/test-cask.sh
+      - scripts/release/release.sh
       - OSMates/Info.plist
       - .github/workflows/cask.yml
   pull_request:
     paths:
-      - scripts/homebrew/**
-      - scripts/cask.sh
-      - scripts/test-cask.sh
-      - scripts/release.sh
+      - scripts/release/homebrew/**
+      - scripts/release/cask.sh
+      - scripts/test/test-cask.sh
+      - scripts/release/release.sh
       - OSMates/Info.plist
       - .github/workflows/cask.yml
   workflow_dispatch:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Render without Homebrew
-        run: scripts/test-cask.sh
+        run: scripts/test/test-cask.sh
 
       - name: Check with Homebrew
         run: make cask-check

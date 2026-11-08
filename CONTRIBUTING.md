@@ -18,9 +18,9 @@ SwiftPM, and the agent's by Cargo from `osmates-agent/Cargo.lock`; rustup instal
 
 ```sh
 make build          # build and sign OSMates.app
-make test           # unit tests, the fuzz corpus, the agent's cargo test, and scripts/test-appcast.sh, test-cask.sh,
+make test           # unit tests, the fuzz corpus, the agent's cargo test, and scripts/test/test-appcast.sh, test-cask.sh,
                     # test-release.sh and test-announce.sh
-make lint           # swift-format lint, scripts/check-interface.sh, cargo fmt --check and clippy
+make lint           # swift-format lint, scripts/check/check-interface.sh, cargo fmt --check and clippy
 make format         # swift-format and cargo fmt in place
 make check          # make lint, then make test; run before every push
 make build-tests    # the unit and UI tests built through the scheme's two test plans, as Xcode builds them
@@ -125,8 +125,8 @@ silence; on a Mac without an input, that neither side proved it and the unit tes
 through a Debug worker's `TestHostSleep` default, keyed by machine, `asleep` or `awake`, which only a Debug build reads
 and only its changes count; they delete it after. Each deletes its guest's default route once, before a sleep, and
 reads the worker's keep-awake assertion from `pmset -g assertions`. Real sleeps need a night: `sudo
-scripts/schedule-wakes.sh HH:MM`, the only root step, schedules 135 wakes from that time, and
-`swift scripts/sleep-cycles.swift --cycles 50 --keep-awake-from 26 <machine>...`, started in the background, sleeps the
+scripts/test/schedule-wakes.sh HH:MM`, the only root step, schedules 135 wakes from that time, and
+`swift scripts/test/sleep-cycles.swift --cycles 50 --keep-awake-from 26 <machine>...`, started in the background, sleeps the
 Mac with `pmset sleepnow` between them, 50 short sleeps and a long one a machine, one machine at a time, and stops at the
 first key or click; with `--injected` it holds the machines through `TestHostSleep` instead, at any time, and deletes
 it when it fails, ends or gets SIGINT, SIGTERM or SIGHUP, and with `--dry-run` it prints the plan for the
@@ -190,7 +190,7 @@ nocloud machine's console
 `diskutil image create` and attach nothing, and `VendorImageTests` compares vendor images with QEMU's when
 `OSMATES_VENDOR_IMAGES` names a folder of them. `Tests/OSMatesImagesTests/Fixtures/make-qcow2-fixtures.sh` makes the
 qcow2 fixtures with Homebrew's `qemu-img` and `qemu-io`; the fixtures are committed, so the tests need no QEMU.
-`scripts/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
+`scripts/test/make-import-fixtures.sh` makes the import's committed VMDK and qcow2 fixtures with `qemu-img` 11 and refuses
 another major version; with a folder and a size in MiB it makes the host cross-check's set outside the repository,
 which `ImportCrossCheckTests` reads when `OSMATES_IMPORT_CROSSCHECK` names that folder.
 `IntegrationTests.LinuxDesktop` makes desktop machines one at a time and deletes each at its end: `debian-13-desktop`
@@ -219,10 +219,10 @@ that could end past 3 hours; `OSMATES_MEMORY_PROBE_ROW` picks rows, comma-separa
 `fedora-44`, `ubuntu-26.04-automatic`), so that each image runs on its own. Its results go to
 `.cache/integration-attachments/guest-memory`.
 
-`scripts/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
+`scripts/test/network-matrix.sh` runs `IntegrationTests.NetworkStart` with the Mac in each state of the network matrix:
 the firewall's stealth mode on and off, InternetSharing stopped and killed as a start begins, and a WireGuard bed in
 split, split-DNS and full variants, then a full-tunnel VPN you already use, if any; `--probe` runs the day-0 probe of
-`docs/spikes/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
+`scripts/probes/nw03` instead, `--row` one row, such as `stealth-off-after-restart` right after a restart, and
 `--windows <machine>` adds a Windows clone. It asks for your password once, uses root only for `socketfilterfw`,
 `kill`, `killall` and `wg-quick`, and its trap puts the firewall, InternetSharing and the tunnel back however it ends.
 In the sharing-hung row it asks you to press Start Without Network in the library. macOS's network sharing service,
@@ -349,10 +349,10 @@ their Debian guests with apt, which needs the guest's network; `sharesAFolderUnd
 20,000 files and 300 commits on the Mac first. The macOS suite's share checks run the agent's
 `a_replay_reaches_a_kqueue_watch` in the guest when `OSMATES_AGENT_TESTS_MACOS` names the agent's test executable,
 built with `cargo test --no-run --release --target aarch64-apple-darwin` in `osmates-agent`.
-`docs/spikes/probes/dv02/probe.sh` is the day-0 probe of Virtualization.framework's shares, run on a Linux and a macOS
+`scripts/probes/dv02/probe.sh` is the day-0 probe of Virtualization.framework's shares, run on a Linux and a macOS
 machine ([ADR-0082](docs/adr/0082-workspaces-and-shares-on-virtualization.md)).
 `IntegrationTests.Discs` inserts, ejects and changes discs on a library Debian 13 machine it makes, and on a clone of
-the macOS base when `OSMATES_MACOS_BASE` names one; `docs/spikes/probes/fx04-disc` is the day-0 probe of
+the macOS base when `OSMATES_MACOS_BASE` names one; `scripts/probes/fx04-disc` is the day-0 probe of
 Virtualization.framework's USB discs and saved memory
 ([ADR-0152](docs/adr/0152-optical-disc-changes-while-running.md)).
 The tests of `GuestFileQuarantine` and `HostFilesFromGuest`, and the integration suites that copy from guests, add rows
@@ -606,7 +606,7 @@ Signing uses the development team in `Configs/Shared.xcconfig`. To build without
 
 In Xcode, `OSMates` is the only scheme. Product > Test, and the test tools of Xcode's MCP server, run the package's
 unit tests through the scheme's test plan, `UnitTests.xctestplan`. Run `make libtpms` before the first test on a
-fresh clone, and again after `scripts/build-libtpms.sh` or the OpenSSL or libtpms manifest in `ThirdParty` changes.
+fresh clone, and again after `scripts/build/build-libtpms.sh` or the OpenSSL or libtpms manifest in `ThirdParty` changes.
 
 Every copy of OSMates.app has the same bundle identifier, and `osmatesd` runs from whichever copy macOS chose for
 the LaunchAgent. Running the app from Xcode puts a second copy in DerivedData, so the daemon can end up running that
@@ -636,7 +636,7 @@ rebuilt under it restarts at the new build's first request when it runs nothing;
 refuses new launches until the new app finishes the update: run the app, or
 `"$APP/Contents/MacOS/OSMates" --finish-update`. After the kickstart above, machines that ran keep their
 workers of the earlier build: the new `osmatesd` lists them with that build and ends them only through `vm suspend`,
-`vm stop` or a finish. Any change to the engine's sources changes its revision (`scripts/engine-revision.sh`, written
+`vm stop` or a finish. Any change to the engine's sources changes its revision (`scripts/build/engine-revision.sh`, written
 into the app's Info.plist by the last build phase), and the engine refuses memory another revision saved.
 
 ## Where code goes
@@ -725,15 +725,15 @@ Keyboard and accessibility:
 
 Enforcement:
 
-- `make build` runs `scripts/sync-strings.sh`, which brings each String Catalog in step with the strings the build
+- `make build` runs `scripts/build/sync-strings.sh`, which brings each String Catalog in step with the strings the build
   extracted, as only an Xcode IDE build does by itself. Commit what it writes; a rebase takes main's catalog and builds
   again rather than merging one by hand.
-- `make lint` runs `scripts/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`: red text
+- `make lint` runs `scripts/check/check-interface.sh` over `OSMates/`, `OSMatesWorker/` and `OSMatesInterface`: red text
   (also `.red` and `.systemRed` as implicit members), color literals, drawn shapes, corner radii, shadows, gradients, fixed font sizes, fixed widths, an em dash or a
   middle dot in a string, and a status word written outside `OSMatesInterface` fail, and so does a key the code uses
   that its catalog lacks, an interpolation of a type the check can't tell matching any format specifier
-  (`scripts/test-check-interface.sh`). An offender that stays takes one line in
-  `scripts/check-interface/allow/permanent.txt`, the only allow list, which holds the measured exceptions, none today;
+  (`scripts/test/test-check-interface.sh`). An offender that stays takes one line in
+  `scripts/check/check-interface/allow/permanent.txt`, the only allow list, which holds the measured exceptions, none today;
   a line whose file or offender is gone fails too: the agent's pointer, the one drawing no system control replaces, shapes its name's material with a mask image. UI-17's per-part lists are
   gone with their parts. `--list` prints every offender.
 - A pull request that changes what a person sees carries before and after images. A view in `OSMatesInterface` has a
@@ -749,7 +749,7 @@ Enforcement:
   is vibrant, which only Core Animation's filters draw and a view's bitmap leaves nearly black in dark: `LibraryShots`
   hands the harness the settled layers as a `CARenderer` drew them. A selected row draws without its emphasis, as in
   a window that is not key. `OSMATES_PSEUDOLANGUAGE=double` draws every string at twice its length; `accented` draws
-  from an accented copy of OSMatesInterface's catalog made by `scripts/accented-strings.py`, since Foundation's own
+  from an accented copy of OSMatesInterface's catalog made by `scripts/test/accented-strings.py`, since Foundation's own
   accented mode accents the letters of `%lld` and crashes on strings that mix `%lld` and `%@`. Push buttons in a row go
   in `ButtonRow` (`OSMatesInterface/Layout`), which stacks them when their titles don't fit.
 
@@ -883,11 +883,11 @@ its Homebrew cask's livecheck reads it. No other build has a feed: `Configs/Shar
 ([ADR-0154](docs/adr/0154-beta-updates-and-release-announcements.md)).
 
 A release on the default channel also gets its Homebrew cask, `.build/release/<version>/osmates.rb`, beside `feed/` and
-not in it, so `make publish` never uploads it: `scripts/cask.sh write` fills `scripts/homebrew/osmates.rb` with the
+not in it, so `make publish` never uploads it: `scripts/release/cask.sh write` fills `scripts/release/homebrew/osmates.rb` with the
 version, the disk image's SHA-256 and the downloads URL. A beta gets none. `make test` renders it with
-`scripts/test-cask.sh`, which needs no Homebrew, and `make cask-check`, which `.github/workflows/cask.yml` runs when the
+`scripts/test/test-cask.sh`, which needs no Homebrew, and `make cask-check`, which `.github/workflows/cask.yml` runs when the
 cask's files change, checks the template with `brew style`, `brew audit --cask --strict` and `brew livecheck` against
-`scripts/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
+`scripts/release/homebrew/appcast-fixture.xml` on 127.0.0.1, in a throwaway tap it removes
 ([ADR-0127](docs/adr/0127-command-line-installation-and-homebrew-cask.md)).
 
 A build before 1.0.0, or one released with `CHANNEL=beta`, is a beta: About says so beside its version, and Help > Known
@@ -904,7 +904,7 @@ only the app's binary carries `OSMatesReports`
 `docs/soak/<version>` has a committed passing soak record of the release's code (below), and that every credential is
 there, and names any that is not. Before anything is notarized it builds `osmates-sbom` and fetches
 WinFsp's source and `pyspdxtools` 0.8.5 into `.build/sbom`, with its dependencies, each pinned by SHA-256 in
-`scripts/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After
+`scripts/build/spdx-tools-requirements.txt`; they need CPython 3.10 to 3.14 on the `PATH` (`brew install python@3.14`). After
 stapling it writes `OSMates-<version>.spdx.json` for the app in the DMG, which `pyspdxtools` validates, and puts it and
 `winfsp-2.1-source.tar.gz` beside the DMG in `feed/`, which `make publish` uploads. While the bucket has no appcast it
 stops, since a missing feed is also a bucket that is not set up: the first release is
@@ -920,7 +920,7 @@ a disk image the appcast doesn't list, which a publish cut off before its appcas
 - `notarytool`'s keychain profile `osmates-notary`:
   `xcrun notarytool store-credentials osmates-notary --key AuthKey_<id>.p8 --key-id <id> --issuer <issuer>`, with a
   team API key from App Store Connect;
-- Sparkle's EdDSA key in the login keychain under the account `osmates`, whose public key `scripts/release.sh` holds
+- Sparkle's EdDSA key in the login keychain under the account `osmates`, whose public key `scripts/release/release.sh` holds
   and passes to the release's archive alone: no other build, Debug or Release, checks for updates. Sparkle's tools are
   in `.build/xcode/SourcePackages/artifacts/sparkle/Sparkle/bin` after a build: `generate_keys --account osmates -p`
   prints the public key and `-x <file>` exports the private one. macOS may ask once whether `generate_appcast` and
@@ -929,8 +929,8 @@ a disk image the appcast doesn't list, which a publish cut off before its appcas
 `make release` and `make publish` need the AWS CLI (`brew install awscli`), which speaks R2's S3 API, and
 `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` (`osmates-downloads`; the Makefile's `R2_FOLDER` is `beta/` while the beta is private)
 in the environment, from an R2 API token with Object Read & Write on that bucket. The gated URLs answer 401 to anyone
-without a tester's token, so `scripts/appcast.sh` reads the published appcast with `get-object` and looks for a
-published disk image with `head-object`, through `scripts/r2.sh`, and `release.sh` hands the four values to it alone,
+without a tester's token, so `scripts/release/appcast.sh` reads the published appcast with `get-object` and looks for a
+published disk image with `head-object`, through `scripts/release/r2.sh`, and `release.sh` hands the four values to it alone,
 never to the build. `make publish` uploads what the bucket does not have, and stops at a file the bucket
 has with other bytes, since the appcast describes the local one: once a disk image is up, its version is spent, and a
 release made again needs a new `MARKETING_VERSION`. The workflow takes the same credentials from repository secrets:
@@ -941,14 +941,14 @@ too. `make announce` posts to `#osmates-releases` on Discord through the secret 
 channel's webhook URL, as OSMates: a line naming the version, then one embed with `docs/releases/<version>.md`, cut before a
 heading to fit Discord's 4,096 characters, "Full notes in the update window." and a link to `https://osmates.com/beta`,
 with no mentions. Without the secret it says it skips. The URL reaches `curl` only through a config on a pipe, and a
-post Discord refuses fails the step without failing the release; run `make announce` again. `scripts/test-announce.sh`
-checks the message and the post against `scripts/fakes/curl`, and `scripts/test-release.sh` and
-`scripts/test-appcast.sh` check the addresses and the bucket's reads against `scripts/fakes/aws`, all in `make test`. A release builds with the network, for
+post Discord refuses fails the step without failing the release; run `make announce` again. `scripts/test/test-announce.sh`
+checks the message and the post against `scripts/test/fakes/curl`, and `scripts/test/test-release.sh` and
+`scripts/test/test-appcast.sh` check the addresses and the bucket's reads against `scripts/test/fakes/aws`, all in `make test`. A release builds with the network, for
 the timestamps and the notary service, and downloads the disk images of the appcast's items, which Sparkle makes its
 deltas from.
 
 Every release, beta and fix included, passes the release soak of its code first
-([ADR-0118](docs/adr/0118-windows-overnight-soak-before-release.md)). `scripts/release-soak.sh`
+([ADR-0118](docs/adr/0118-windows-overnight-soak-before-release.md)). `scripts/release/release-soak.sh`
 checks the Mac, then runs `make windows-base` and `make soak`: this tree's Release build on a throwaway clone
 `it-soak-<run>` of the Windows base with 6 GiB and no window, 50 restarts of Windows, 10 cold boots, Windows Setup's
 in-place upgrade from the base's ISO, 50 restarts, the pinned cumulative update, 10 cold boots and end checks, with
@@ -961,18 +961,18 @@ its lid open and its adapter in. A run cut short, by its time limit or a killed 
 of the same request (commit, phases, build kind, app and ISO) in the same boot of the Mac, with its clone and the
 clone's base still there, and redoes the cut cycle; otherwise it starts again and names any panic report.
 `OSMATES_SOAK_ONLY=restarts-1:3,cold-boots-1:2`, or the script's `--only`, runs some phases, which never makes a record.
-The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release-soak.sh
+The report, the record, diagnostics and any minidumps or Setup logs are in `.build/soak/<run>`. `scripts/release/release-soak.sh
 record <run folder>` copies a passed, full record of a tree with no uncommitted changes in its code to
 `docs/soak/<version>/<chip>.json`, and `make release` refuses a version without a committed passing record of a commit
 whose code is the release's; notes, known issues and records may change after the soak. On another Apple silicon Mac,
-`scripts/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
+`scripts/release/release-soak.sh --app <OSMates.app>` soaks a published release from the repository at its tag, which needs
 about 110 GB free with the base's install; its record says `installed` and documents that chip only.
 
 A release goes out in this order
 ([ADR-0092](docs/adr/0092-publishing-docs-with-each-release.md)):
 
-0. The release's pull request is up to date with `main`, and its update pin in `scripts/fetch-test-tools.sh` is
-   Microsoft's newest cumulative update for the base's Windows version. `scripts/release-soak.sh` runs on its head,
+0. The release's pull request is up to date with `main`, and its update pin in `scripts/test/fetch-test-tools.sh` is
+   Microsoft's newest cumulative update for the base's Windows version. `scripts/release/release-soak.sh` runs on its head,
    and `record` is committed to it. From the soak's start until that pull request merges, nothing that changes code
    merges into `main`, or the gate refuses and the soak runs again.
 1. The release's pull request, with its notes, merges.
@@ -984,7 +984,7 @@ A release goes out in this order
 Until step 4, a page new in that release answers 404 on the site; the notes carry the known issues in full.
 
 The workflow's `tap` job commits a default-channel release's `osmates.rb` to the Homebrew tap `osmates/homebrew-tap`
-as `Casks/osmates.rb`, after `scripts/cask.sh check --online` passes on it, so that `brew install --cask
+as `Casks/osmates.rb`, after `scripts/release/cask.sh check --online` passes on it, so that `brew install --cask
 osmates/tap/osmates` installs it. It runs only once the repository variable `HOMEBREW_TAP` names the tap, and pushes
 with `TAP_DEPLOY_KEY`, a deploy key with write access to the tap alone; `GITHUB_TOKEN` reaches only this repository.
 Whoever makes the repository public at RL-14 sets the tap up once, from a temporary folder:
@@ -1044,7 +1044,7 @@ detached worktree of this tree with `ProcessorModel.standard` edited, by
   change touches workers, networking or the daemon.
 - CI runs `make lint`, `make api-baseline`, `make test` with `GuideTests` and `APIBaselineTests`, an unsigned
   `make build`, `make docs-reference` and a check that `docs/reference` is committed, `make build-tests`,
-  `scripts/check-schemas.py` with the pinned `jsonschema`, and lychee on the guides' links on every pull request,
+  `scripts/check/check-schemas.py` with the pinned `jsonschema`, and lychee on the guides' links on every pull request,
   `make cask-check` when the cask's files change, and a release on every `v*` tag.
 - GitHub Actions has started no job since about 2026-10-11. Until it does, run `make check` on your Mac before a
   merge; its `::notice` lines stand in for CI's, and a release comes from `make release` on a Mac.

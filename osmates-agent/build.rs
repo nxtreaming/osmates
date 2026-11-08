@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 // The Windows agent's version resource (ADR-0089), compiled by the windres of the llvm-mingw that
-// scripts/fetch-llvm-mingw.sh puts in the repository's .build folder.
+// scripts/build/fetch-llvm-mingw.sh puts in the repository's .build folder.
 fn main() {
     println!("cargo::rerun-if-changed=windows/osmates-agent.rc");
     println!("cargo::rerun-if-changed=../Configs/Shared.xcconfig");
@@ -61,7 +61,7 @@ fn main() {
         .status()
         .unwrap_or_else(|error| {
             panic!(
-                "cannot run {}: {error}; run scripts/fetch-llvm-mingw.sh .build/llvm-mingw",
+                "cannot run {}: {error}; run scripts/build/fetch-llvm-mingw.sh .build/llvm-mingw",
                 windres.display()
             )
         });

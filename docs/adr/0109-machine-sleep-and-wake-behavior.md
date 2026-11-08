@@ -121,8 +121,8 @@ Sleep and assertions:
     revert keeps it. A change is a `settingsChanged` event and an audit line `keepsMacAwake`.
 11. **Tests without a sleep.** A Debug worker also takes the notice from its `TestHostSleep` default, keyed by
     machine, `asleep` or `awake`, of which it takes changes only; a Release build never reads it. Real sleeps need a
-    scheduled wake, which only root can set: `scripts/schedule-wakes.sh` schedules a night's wakes under `sudo`, and
-    `scripts/sleep-cycles.swift` sleeps the Mac with `pmset sleepnow` and judges each wake by a numbered stream from the
+    scheduled wake, which only root can set: `scripts/test/schedule-wakes.sh` schedules a night's wakes under `sudo`, and
+    `scripts/test/sleep-cycles.swift` sleeps the Mac with `pmset sleepnow` and judges each wake by a numbered stream from the
     guest, the worker's log and `pmset -g log`, not by the guest's counter.
 
 ## Consequences

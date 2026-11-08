@@ -60,7 +60,7 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
    its feed at `<downloads>appcast.xml`, where its Homebrew cask's livecheck reads it. The built app's `SUFeedURL` must
    be `OSMATES_FEED_URL`. The appcast's enclosures, the notes' SBOM, source and earlier-version links, the SBOM's
    download locations and the cask all follow `OSMATES_DOWNLOADS`.
-3. **The bucket through R2's S3 API.** `scripts/r2.sh`, which `appcast.sh` and `publish.sh` source, checks
+3. **The bucket through R2's S3 API.** `scripts/release/r2.sh`, which `appcast.sh` and `publish.sh` source, checks
    `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` and the AWS CLI, and asks the bucket with
    `head-object`, or `get-object` into a file. A missing key is a missing object; any other error stops. `appcast.sh
    fetch` refuses a version whose disk image the bucket has and reads `appcast.xml` from it; `published` does the same
@@ -128,7 +128,7 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
     osmates.com is that folder (`TestBeta`): `me.json` is `/beta/api/me`'s answer, `token` the keychain's, `forgotten`
     takes each unlink, and `-TestBetaAnswer` says how the browser ends: `code`, the default, `access_denied`,
     `temporarily_unavailable` or `cancel`.
-13. **The release in Discord.** After Publish, the release CI job runs `make announce`, `scripts/announce.sh`, with
+13. **The release in Discord.** After Publish, the release CI job runs `make announce`, `scripts/release/announce.sh`, with
     the secret `DISCORD_RELEASES_WEBHOOK`, and says it skips while that is unset. It posts to `#releases`:
     - `content` "OSMates <version> is out.";
     - one embed titled "OSMates <version>", linked to `https://osmates.com/beta`, whose description is
@@ -198,4 +198,4 @@ without a bot: `content` up to 2,000 characters, an embed's description up to 4,
   Disconnect…, which asks "Disconnect beta updates?" ("This Mac gets no beta update until you connect it again."), and
   `rules` reads "Accept the Discord server's rules to get beta updates.".
 
-Tests: `UpdatesUITests`, `OnboardingUITests`, `SettingsWordsTests.theBetaConnectionSaysWhatToDo`, `AppSettingsScreenshots.updates`, `UpdatesUITests.testDisconnectAsksFirst`, `BetaTests`, `BetaAccountTests`, `URLSessionBetaServiceTests`, `KeychainSecretStoreTests`, `SoftwareUpdaterTests`, `BetaModelTests`, `PresentationFuzzTests`, `UpdateChannelsTests`, `ReleaseNotesTests`, `UpdatesUITests.testBetaUpdatesShowTheConnection`, `OnboardingUITests.testABetaConnectsFromTheWelcome`, `ReleaseInstallTests`, `BetaAccountTests.access_denied`, `BetaAccountTests.temporarily_unavailable`, `BetaAccountTests.invalid_grant`, `BetaAccountTests.slow_down`, `BetaAccountTests.invalid_request`, `testBetaUpdatesOfAForgottenMacOfferConnect`, `testBetaUpdatesSayWhyALinkFailed`, `anExpiredLeaseDoesNotHoldTheInput`, `givesUpOnAFirewallThatDoesNotAnswer`, `theViewsTimeDoesNotAddUp`, `waitsUpTo5SecondsForTheTrailBeforeRefusingAnAgent`, `keysThenAMoveKeepTheirOrderWhileTheKeyboardWakes`, `rules`, `published`, `write`, `aGuestHeldMidTextGetsItsKeysInOrder`, `scripts/test-release.sh`, `scripts/test-appcast.sh`, `scripts/test-announce.sh`, `scripts/test-cask.sh`, `connectsABeta()`.
+Tests: `UpdatesUITests`, `OnboardingUITests`, `SettingsWordsTests.theBetaConnectionSaysWhatToDo`, `AppSettingsScreenshots.updates`, `UpdatesUITests.testDisconnectAsksFirst`, `BetaTests`, `BetaAccountTests`, `URLSessionBetaServiceTests`, `KeychainSecretStoreTests`, `SoftwareUpdaterTests`, `BetaModelTests`, `PresentationFuzzTests`, `UpdateChannelsTests`, `ReleaseNotesTests`, `UpdatesUITests.testBetaUpdatesShowTheConnection`, `OnboardingUITests.testABetaConnectsFromTheWelcome`, `ReleaseInstallTests`, `BetaAccountTests.access_denied`, `BetaAccountTests.temporarily_unavailable`, `BetaAccountTests.invalid_grant`, `BetaAccountTests.slow_down`, `BetaAccountTests.invalid_request`, `testBetaUpdatesOfAForgottenMacOfferConnect`, `testBetaUpdatesSayWhyALinkFailed`, `anExpiredLeaseDoesNotHoldTheInput`, `givesUpOnAFirewallThatDoesNotAnswer`, `theViewsTimeDoesNotAddUp`, `waitsUpTo5SecondsForTheTrailBeforeRefusingAnAgent`, `keysThenAMoveKeepTheirOrderWhileTheKeyboardWakes`, `rules`, `published`, `write`, `aGuestHeldMidTextGetsItsKeysInOrder`, `scripts/test/test-release.sh`, `scripts/test/test-appcast.sh`, `scripts/test/test-announce.sh`, `scripts/test/test-cask.sh`, `connectsABeta()`.

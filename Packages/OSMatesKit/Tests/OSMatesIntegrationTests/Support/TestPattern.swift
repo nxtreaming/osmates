@@ -4,7 +4,7 @@ import ImageIO
 import Testing
 
 // The pattern the test guest draws on its display: a dark blue screen with a 100 x 100 yellow square whose top-left
-// corner is at (200, 100) (scripts/test-guest/init).
+// corner is at (200, 100) (scripts/test/test-guest/init).
 enum TestPattern {
     static func yellowSquare(in image: CGImage) throws -> CGRect? {
         try box(in: image) { red, green, blue in red > 200 && green > 170 && blue < 60 }

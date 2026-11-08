@@ -53,12 +53,12 @@ alone, uses free options only, and applies to no programme (2026-10-11).
      `LegalCopyright` as in `LICENSE`, `CompanyName` Ngo Quoc Dat.
 
    `osmates-agent/build.rs` compiles `windows/osmates-agent.rc` for Windows targets only, with the `windres` of the
-   llvm-mingw that `scripts/fetch-llvm-mingw.sh` pins, and links it into the executable. `windres` writes no time, so a
+   llvm-mingw that `scripts/build/fetch-llvm-mingw.sh` pins, and links it into the executable. `windres` writes no time, so a
    commit still builds one executable (ADR-0040 point 1). A version that is not one to four dotted numbers fails the
    build. `make lint` fetches llvm-mingw, since clippy for Windows runs the build script.
-2. **Unsigned.** Releases ship the Windows agent they build, unsigned. `scripts/release.sh` refuses to run with
+2. **Unsigned.** Releases ship the Windows agent they build, unsigned. `scripts/release/release.sh` refuses to run with
    `OSMATES_WINDOWS_AGENT` set.
-3. **What a signed agent is.** `scripts/check-authenticode.sh <unsigned> <signed>` accepts a file only if it is the
+3. **What a signed agent is.** `scripts/build/check-authenticode.sh <unsigned> <signed>` accepts a file only if it is the
    PE32+ build with one signature added:
    - the same bytes, but for the checksum and the certificate table entry of the optional header, which the PE format
      leaves out of the Authenticode digest;
@@ -67,7 +67,7 @@ alone, uses free options only, and applies to no programme (2026-10-11).
      the file, where the entry points.
 
    Whether the signature is good is Windows' check. When `OSMATES_WINDOWS_AGENT`, a build setting or an environment
-   variable, names a file, `scripts/build-guest-agent.sh` ships it only after that check against its own build, and
+   variable, names a file, `scripts/build/build-guest-agent.sh` ships it only after that check against its own build, and
    before it writes `GuestAgents.json`, so the hashes the host and the agent compare are the shipped file's (ADR-0040
    point 5).
 4. **Release notes.** After `docs/releases`' text, every release's notes say that `osmates-agent.exe` is unsigned and
@@ -111,7 +111,7 @@ alone, uses free options only, and applies to no programme (2026-10-11).
   is; changing it requires a separate decision.
 - Windows guests get a new agent with every change of `MARKETING_VERSION`, and update to it once (ADR-0040).
 - `make lint` and every Windows build need llvm-mingw's `windres`.
-- A release that ships a signed agent has to change `scripts/release.sh` and its notes; the check and the build
+- A release that ships a signed agent has to change `scripts/release/release.sh` and its notes; the check and the build
   script already take one.
 - Recorded and not acted on: should the developer ever sign through a free programme, SignPath Foundation comes first,
   since it signs the output of the project's own GitHub Actions build with a certificate per project under GlobalSign Code

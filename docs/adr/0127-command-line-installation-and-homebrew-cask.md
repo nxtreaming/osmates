@@ -119,7 +119,7 @@ date: 2026-10-31
 7. **No command for it.** `osmates` has no subcommand to install itself. For every account at once, the guide gives
    `sudo mkdir -p /usr/local/bin && sudo ln -sfn /Applications/OSMates.app/Contents/Helpers/osmates
    /usr/local/bin/osmates`, which Settings then shows as made by hand.
-8. **The cask.** `scripts/homebrew/osmates.rb`:
+8. **The cask.** `scripts/release/homebrew/osmates.rb`:
 
    ```ruby
    cask "osmates" do
@@ -172,7 +172,7 @@ date: 2026-10-31
    - `zap` removes preferences (the stored license among them), saved windows, the caches of the app, `osmates` and
      the worker, Sparkle's, downloaded images and job output, and URL storage. Never the library, nor the link and lines
      of points 1 and 2.
-9. **The release step.** `scripts/cask.sh write <dmg> <folder>` fills the version, the disk image's SHA-256 and
+9. **The release step.** `scripts/release/cask.sh write <dmg> <folder>` fills the version, the disk image's SHA-256 and
    `DOWNLOADS`. `release.sh` runs it after `verify_dmg` for a release on the default channel and writes
    `.build/release/<version>/osmates.rb`, beside `feed/`, which `make publish` uploads; a beta writes none. The
    CI job keeps the file with its artifacts.
@@ -182,7 +182,7 @@ date: 2026-10-31
     with a deploy key of that repository alone, `TAP_DEPLOY_KEY`. The tap, the key, the secret and the variable are set
     up with `gh` when the repository goes public; until then the job is skipped. The guide's Homebrew section
     comes with the tap's first cask: the first releases are betas, which get none. No cask for the beta channel.
-11. **Checks.** `scripts/test-cask.sh`, in `make test` with no Homebrew
+11. **Checks.** `scripts/test/test-cask.sh`, in `make test` with no Homebrew
     ([ADR-0006](0006-project-structure-and-tooling.md)): the rendered file has the version and checksum and no
     placeholder, `ruby -c` takes it, its livecheck and disk image URLs are under the downloads `release.sh` passes it,
     and no zap path names `Application Support`. `make cask-check`, in a CI job that runs when the cask's files
@@ -244,4 +244,4 @@ date: 2026-10-31
   lines.", "# OSMates made this file; Settings > Command Line removes these two lines and it." and fish's "# OSMates
   made this file; Settings > Command Line removes it.".
 
-Tests: `IntegrationTests.ReleaseInstall`, `ShellPathEditorTests`, `AppSettingsScreenshots.commandLine`, `CommandLineUITests`, `CommandLineStateTests`, `CommandLineLinkerTests`, `CommandLineCopyTests`, `CommandLineModelTests`, `ReleaseCaskTests`, `MacSwitchTests`, `IntegrationTests.Update`, `CommandLineUITests.testSSHByNameIsHere`, `CommandLineUITests.testAFileThatCantBeChangedShowsItsLines`, `CommandLineLinkerTests.aReplacedLinkIsNeverMissing`, `ShellPathEditorTests.theLineAddsTheFolderOnceAtTheEnd`, `CommandLineCopyTests.anotherCopyExits1`, `CommandLineCopyTests.anotherCopyFromExecExits125`, `CommandLineCopyTests.samePathKeeps75`, `CommandLineModelTests.anEarlierRefreshNeverLandsAfterALaterOne`, `CommandLineModelTests.oneWriteAtATime`, `CommandLineModelTests.linkingWaitsForTheLatestCheck`, `MacSwitchTests.putsOsmatesOnThePath`, `installsWithHomebrew`, `anotherCopysCommandNamesBothCopies`, `osmates`, `scripts/test-cask.sh`.
+Tests: `IntegrationTests.ReleaseInstall`, `ShellPathEditorTests`, `AppSettingsScreenshots.commandLine`, `CommandLineUITests`, `CommandLineStateTests`, `CommandLineLinkerTests`, `CommandLineCopyTests`, `CommandLineModelTests`, `ReleaseCaskTests`, `MacSwitchTests`, `IntegrationTests.Update`, `CommandLineUITests.testSSHByNameIsHere`, `CommandLineUITests.testAFileThatCantBeChangedShowsItsLines`, `CommandLineLinkerTests.aReplacedLinkIsNeverMissing`, `ShellPathEditorTests.theLineAddsTheFolderOnceAtTheEnd`, `CommandLineCopyTests.anotherCopyExits1`, `CommandLineCopyTests.anotherCopyFromExecExits125`, `CommandLineCopyTests.samePathKeeps75`, `CommandLineModelTests.anEarlierRefreshNeverLandsAfterALaterOne`, `CommandLineModelTests.oneWriteAtATime`, `CommandLineModelTests.linkingWaitsForTheLatestCheck`, `MacSwitchTests.putsOsmatesOnThePath`, `installsWithHomebrew`, `anotherCopysCommandNamesBothCopies`, `osmates`, `scripts/test/test-cask.sh`.

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- How scripts/release.sh exports the archive: signed with Developer ID, outside the App Store (ADR-0083). -->
+<!-- How scripts/release/release.sh exports the archive: signed with Developer ID, outside the App Store (ADR-0083). -->
 <plist version="1.0">
 <dict>
     <key>method</key>

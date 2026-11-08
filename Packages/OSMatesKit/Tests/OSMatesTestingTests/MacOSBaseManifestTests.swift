@@ -191,8 +191,10 @@ struct MacOSBaseManifestTests {
         #expect(
             reasons {
                 $0.installCode["osmates-agent/src/new.rs"] = String(repeating: "d", count: 64)
-                $0.installCode["scripts/package-mac-agent.sh"] = nil
-            } == ["install code changed since it was made: osmates-agent/src/new.rs, scripts/package-mac-agent.sh"])
+                $0.installCode["scripts/build/package-mac-agent.sh"] = nil
+            } == [
+                "install code changed since it was made: osmates-agent/src/new.rs, scripts/build/package-mac-agent.sh"
+            ])
         #expect(reasons { $0.host = "26B5" } == ["it was made on macOS build 26A434, this Mac runs build 26B5"])
         #expect(reasons { $0.machine.cpuCount = 6 } == ["it has 4 CPUs, a new machine gets 6"])
         #expect(reasons { $0.machine.memorySize = 16 << 30 } == ["it has 8 GiB of memory, a new machine gets 16 GiB"])

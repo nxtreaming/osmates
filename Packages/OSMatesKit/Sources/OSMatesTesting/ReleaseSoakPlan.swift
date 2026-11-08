@@ -1201,7 +1201,7 @@ extension ReleaseSoakPlan {
         return decoder
     }
 
-    // What `scripts/release-soak.sh record` commits to docs/soak/<version>/<chip>.json, and release.sh reads: no
+    // What `scripts/release/release-soak.sh record` commits to docs/soak/<version>/<chip>.json, and release.sh reads: no
     // account, Mac or path names.
     public struct Record: Codable, Hashable, Sendable {
         public var version: String

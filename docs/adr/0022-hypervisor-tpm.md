@@ -30,7 +30,7 @@ Of Debian's builds of EDK2 for Arm, only the Secure Boot ones include the TPM 2.
    process, and a worker runs one machine. The state lives in the directory that the firmware boot names, in
    swtpm's file names (`tpm2-00.permall`), each written to a new file, flushed and swapped in. The TPM reports IBM,
    the maker of libtpms, as its vendor (`1014:0001`), as QEMU's does.
-3. **Build.** `scripts/build-libtpms.sh` builds OpenSSL 3.5.9 (LTS) and libtpms 0.10.2 from release tarballs whose
+3. **Build.** `scripts/build/build-libtpms.sh` builds OpenSSL 3.5.9 (LTS) and libtpms 0.10.2 from release tarballs whose
    SHA-256 it pins, after their OpenPGP signatures were checked, into static libraries in an XCFramework that
    SwiftPM links as a binary target. It needs autoconf, automake and libtool. Make builds it before building or
    testing, and CI caches it by the script's hash.

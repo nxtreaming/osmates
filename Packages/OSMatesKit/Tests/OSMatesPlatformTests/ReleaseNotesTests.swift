@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// scripts/release.sh's notes: the release's own text, then the known issues of docs/guide, the unsigned Windows agent
+// scripts/release/release.sh's notes: the release's own text, then the known issues of docs/guide, the unsigned Windows agent
 // among them, then the open-source links (ADR-0089, ADR-0092), then the release before on the channel (ADR-0094).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseNotesTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -26,7 +26,7 @@ import Testing
     // the repository when one is given.
     static func release(
         _ script: String, in folder: URL, root: URL? = nil, environment: [String: String] = [:],
-        sourcing file: String = "scripts/release.sh"
+        sourcing file: String = "scripts/release/release.sh"
     ) throws -> Outcome {
         let process = Process()
         process.executableURL = URL(filePath: "/bin/bash")
@@ -309,7 +309,7 @@ import Testing
             return try git("rev-parse", "HEAD")
         }
 
-        // What scripts/release-soak.sh record copies to docs/soak, as the soak's record.json has these fields.
+        // What scripts/release/release-soak.sh record copies to docs/soak, as the soak's record.json has these fields.
         func record(
             of commit: String, result: String = "passed", partial: Bool = false, build: String = "release",
             clean: Bool = true
@@ -343,7 +343,7 @@ import Testing
         let outcome = try repository.soakPassed()
 
         #expect(outcome.status == 1 && outcome.error.contains(Self.noSoak), "\(outcome.error)")
-        #expect(outcome.error.contains("scripts/release-soak.sh") && outcome.error.contains("ADR-0118"))
+        #expect(outcome.error.contains("scripts/release/release-soak.sh") && outcome.error.contains("ADR-0118"))
     }
 
     @Test func refusesAnUncommittedSoak() throws {
@@ -448,7 +448,7 @@ import Testing
         #expect(outcome.status == 0, "\(outcome.error)")
     }
 
-    // A soak's record.json in a run folder, and scripts/release-soak.sh record of it, sourced, in a scratch root whose
+    // A soak's record.json in a run folder, and scripts/release/release-soak.sh record of it, sourced, in a scratch root whose
     // MARKETING_VERSION is 9.8.7.
     static func recordsASoak(
         result: String = "passed", partial: Bool = false, clean: Bool = true, version: String = "9.8.7",
@@ -475,7 +475,7 @@ import Testing
             """.utf8)
         try record.write(to: folder.appending(path: "run/record.json"))
         let outcome = try release(
-            "record \"$OUT/run\"", in: folder, root: root, sourcing: "scripts/release-soak.sh")
+            "record \"$OUT/run\"", in: folder, root: root, sourcing: "scripts/release/release-soak.sh")
         return (outcome, record, try? Data(contentsOf: root.appending(path: "docs/soak/9.8.7/\(chip).json")))
     }
 

@@ -70,7 +70,7 @@ are rare and small. A new target needs an edit in Xcode, or of `project.pbxproj`
   `INFOPLIST_KEY_` setting carries, and `make release` checks that only the app and `osmates` carry
   `OSMatesLicensing` and that no Release binary carries the test key.
 - Layout and automation are amended by [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md):
-  `make fuzz` and `scripts/fetch-libfuzzer.sh`, the fuzz corpus in `Packages/OSMatesKit/Fuzz`, and
+  `make fuzz` and `scripts/build/fetch-libfuzzer.sh`, the fuzz corpus in `Packages/OSMatesKit/Fuzz`, and
   `make test`'s second `swift test`, of the fuzz suites, after the unit tests.
 - Build settings are amended by
   [ADR-0122](0122-file-opening-selects-machine-creator.md): the
@@ -78,7 +78,7 @@ are rare and small. A new target needs an edit in Xcode, or of `project.pbxproj`
   Alternate.
 - Layout, automation and CI are amended by
   [ADR-0130](0130-api-versioning-and-published-json-schemas.md): the module
-  `OSMatesAPI`, `make api-baseline`, `scripts/check-schemas.py` with `scripts/jsonschema-requirements.txt`,
+  `OSMatesAPI`, `make api-baseline`, `scripts/check/check-schemas.py` with `scripts/check/jsonschema-requirements.txt`,
   and CI's API baseline step and Schemas job.
 - Build settings and automation are amended by
   [ADR-0141](0141-license-files-and-payment-messages-removed.md):

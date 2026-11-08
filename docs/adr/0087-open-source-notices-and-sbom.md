@@ -66,7 +66,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
      for the standard library and Rust's LLVM, llvm-mingw's clang for its LLVM; the build stops when one is not a
      version. mingw-w64's runtime is the untagged commit llvm-mingw builds, which its manifest names; the headers'
      version numbers are a release that does not exist yet. EDK2 has none.
-   - `scripts/build-libtpms.sh` reads OpenSSL's and libtpms' version, URL and SHA-256 from their manifests with
+   - `scripts/build/build-libtpms.sh` reads OpenSSL's and libtpms' version, URL and SHA-256 from their manifests with
      `plutil`; `make` and CI build `CLibTPMS` again when a manifest changes.
    - Tests compare `WindowsDriver`, `WindowsInstaller.winFsp`, the Secure Boot certificates, the dbx and EDK2's
      Debian suite and package with the manifests, fail when a binary target or a `Package.resolved` pin has no
@@ -89,7 +89,7 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
    CI. Identifiers match in any case, as SPDX 2.3 annex D.2 says, and the document spells a term the policy names as
    the policy does.
 6. **The app's document.** The build phase "Write Acknowledgments", after "Build Guest Agent", runs
-   `scripts/write-acknowledgments.sh`, which reads `cargo metadata` offline for the three targets, the toolchains'
+   `scripts/build/write-acknowledgments.sh`, which reads `cargo metadata` offline for the three targets, the toolchains'
    versions, Rust's `COPYRIGHT-library` as text from `textutil` and the commit, and runs `osmates-sbom bundle`. That
    tool target has `SKIP_INSTALL`, so no bundle or archive carries it. It writes
    `Contents/Resources/Acknowledgments/OSMates.spdx.json` and the notice files beside it:
@@ -120,10 +120,10 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
    Help > Acknowledgments.
 9. **`osmates --version`** prints `CFBundleShortVersionString` of the CLI's embedded Info.plist, which is
    `CFBundleVersion` too; ArgumentParser answers it before any command reaches `osmatesd`.
-10. **Each release.** `scripts/sbom.sh`, which `make release` runs and `make sbom DMG=<image>` runs by hand:
+10. **Each release.** `scripts/build/sbom.sh`, which `make release` runs and `make sbom DMG=<image>` runs by hand:
     - before anything is notarized, builds `osmates-sbom`, fetches every source archive a manifest names, checked by
       its SHA-256 and the commit in its tar header, and installs `pyspdxtools` 0.8.5 and its dependencies in a
-      virtual environment from `scripts/spdx-tools-requirements.txt`, wheels only, each checked by its SHA-256, since
+      virtual environment from `scripts/build/spdx-tools-requirements.txt`, wheels only, each checked by its SHA-256, since
       the release job holds the signing keychain and the notary key, and checks that it starts;
     - after stapling, writes `OSMates-<version>.spdx.json` for the app inside the mounted disk image: the document
       `DESCRIBES` a package for the disk image, with its SHA-1 and SHA-256, which `CONTAINS` OSMates; the notices'

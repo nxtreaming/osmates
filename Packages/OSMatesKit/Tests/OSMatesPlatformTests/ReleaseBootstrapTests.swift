@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// scripts/release.sh checks that the release carries the LaunchAgents update-bootstrap.json names, each with its
+// scripts/release/release.sh checks that the release carries the LaunchAgents update-bootstrap.json names, each with its
 // program signed as osmatesd requires (ADR-0093 point 4).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseBootstrapTests {
     static let agents = [

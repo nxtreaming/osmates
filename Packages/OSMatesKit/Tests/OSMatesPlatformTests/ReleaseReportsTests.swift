@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// scripts/release.sh checks that only the app carries OSMatesReports (ADR-0126 point 2).
+// scripts/release/release.sh checks that only the app carries OSMatesReports (ADR-0126 point 2).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseReportsTests {
     static let programs = [
         "OSMates.app/Contents/MacOS/OSMates", "OSMates.app/Contents/Helpers/osmatesd",
