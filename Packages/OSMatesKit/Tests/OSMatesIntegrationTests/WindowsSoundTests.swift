@@ -9,32 +9,134 @@ import Testing
 extension IntegrationTests.Windows {
     static let soundFolder = #"C:\Users\Public\osmates-sound"#
 
-    // The default endpoints at full volume and unmuted, and the clone user's consent for desktop programs to record;
-    // the clone is a test's own.
+    // Select OSMates Audio, require the playback and recording defaults to use it, and establish unity gain.
     static let soundSetUp = #"""
         $ErrorActionPreference = 'Stop'
         Add-Type -TypeDefinition @'
         using System; using System.Runtime.InteropServices;
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDeviceEnumerator { int EnumAudioEndpoints(); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device); }
-        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IMMDevice { [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object endpoint); }
-        [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IAudioEndpointVolume { int A(); int B(); int C(); int D(); [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid context); int E(); int F(); int G(); int H(); int I(); int J(); [PreserveSig] int SetMute(bool mute, ref Guid context); }
+        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceEnumerator {
+          [PreserveSig] int EnumAudioEndpoints(int flow, uint state, out IMMDeviceCollection devices);
+          [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+        }
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDeviceCollection {
+          [PreserveSig] int GetCount(out uint count);
+          [PreserveSig] int Item(uint index, out IMMDevice device);
+        }
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IMMDevice {
+          [PreserveSig] int Activate(ref Guid iid, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object endpoint);
+          [PreserveSig] int OpenPropertyStore(uint access, out IPropertyStore store);
+          [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        }
+        [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid format; public uint id; }
+        [StructLayout(LayoutKind.Explicit, Size=24)] struct PropVariant {
+          [FieldOffset(0)] public ushort type;
+          [FieldOffset(8)] public IntPtr text;
+        }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore {
+          [PreserveSig] int GetCount(out uint count);
+          [PreserveSig] int GetAt(uint index, out PropertyKey key);
+          [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        }
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IAudioEndpointVolume {
+          [PreserveSig] int RegisterControlChangeNotify(IntPtr callback);
+          [PreserveSig] int UnregisterControlChangeNotify(IntPtr callback);
+          [PreserveSig] int GetChannelCount(out uint count);
+          [PreserveSig] int SetMasterVolumeLevel(float level, ref Guid context);
+          [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid context);
+          [PreserveSig] int GetMasterVolumeLevel(out float level);
+          [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+          [PreserveSig] int SetChannelVolumeLevel(uint channel, float level, ref Guid context);
+          [PreserveSig] int SetChannelVolumeLevelScalar(uint channel, float level, ref Guid context);
+          [PreserveSig] int GetChannelVolumeLevel(uint channel, out float level);
+          [PreserveSig] int GetChannelVolumeLevelScalar(uint channel, out float level);
+          [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+          [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+          [PreserveSig] int GetVolumeStepInfo(out uint step, out uint count);
+          [PreserveSig] int VolumeStepUp(ref Guid context);
+          [PreserveSig] int VolumeStepDown(ref Guid context);
+          [PreserveSig] int QueryHardwareSupport(out uint mask);
+          [PreserveSig] int GetVolumeRange(out float minimum, out float maximum, out float increment);
+        }
         public static class OSMatesVolume {
-          public static int Full(int flow) {
+          [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+          static void Check(int result, string operation) {
+            if (result != 0) throw new InvalidOperationException(operation + " HRESULT 0x" + result.ToString("X8"));
+          }
+          static string Name(IMMDevice device) {
+            IPropertyStore store;
+            Check(device.OpenPropertyStore(0, out store), "OpenPropertyStore");
+            try {
+              var key = new PropertyKey { format = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), id = 14 };
+              PropVariant value;
+              Check(store.GetValue(ref key, out value), "GetValue FriendlyName");
+              try {
+                if (value.type != 31) throw new InvalidOperationException("FriendlyName is not a string");
+                return Marshal.PtrToStringUni(value.text);
+              } finally { Check(PropVariantClear(ref value), "PropVariantClear"); }
+            } finally { Marshal.ReleaseComObject(store); }
+          }
+          public static void Unity(int flow) {
             var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-            IMMDevice device;
-            int found = enumerator.GetDefaultAudioEndpoint(flow, 0, out device);
-            if (found != 0) return found;
-            var iid = typeof(IAudioEndpointVolume).GUID;
-            object endpoint;
-            device.Activate(ref iid, 23, IntPtr.Zero, out endpoint);
-            var volume = (IAudioEndpointVolume)endpoint;
-            var none = Guid.Empty;
-            volume.SetMute(false, ref none);
-            return volume.SetMasterVolumeLevelScalar(1.0f, ref none);
+            IMMDeviceCollection devices = null;
+            IMMDevice selected = null;
+            object endpoint = null;
+            try {
+              Check(enumerator.EnumAudioEndpoints(flow, 1, out devices), "EnumAudioEndpoints");
+              uint count;
+              Check(devices.GetCount(out count), "GetCount");
+              string wanted = flow == 0 ? "Speakers (OSMates Audio)" : "Microphone (OSMates Audio)";
+              for (uint index = 0; index < count; index++) {
+                IMMDevice device;
+                Check(devices.Item(index, out device), "Item");
+                try {
+                  string name = Name(device);
+                  Console.WriteLine("endpoint: " + name);
+                  if (name != wanted) continue;
+                  if (selected != null) throw new InvalidOperationException("More than one " + wanted);
+                  selected = device;
+                  device = null;
+                } finally { if (device != null) Marshal.ReleaseComObject(device); }
+              }
+              if (selected == null) throw new InvalidOperationException("Missing " + wanted);
+              string id;
+              Check(selected.GetId(out id), "GetId selected");
+              for (int role = 0; role < 2; role++) {
+                IMMDevice defaultDevice;
+                Check(enumerator.GetDefaultAudioEndpoint(flow, role, out defaultDevice), "GetDefaultAudioEndpoint");
+                try {
+                  string defaultId;
+                  Check(defaultDevice.GetId(out defaultId), "GetId default");
+                  if (defaultId != id) throw new InvalidOperationException("Default endpoint differs from " + wanted);
+                } finally { Marshal.ReleaseComObject(defaultDevice); }
+              }
+              var iid = typeof(IAudioEndpointVolume).GUID;
+              Check(selected.Activate(ref iid, 23, IntPtr.Zero, out endpoint), "Activate IAudioEndpointVolume");
+              var volume = (IAudioEndpointVolume)endpoint;
+              float minimum, maximum, increment, actual;
+              Check(volume.GetVolumeRange(out minimum, out maximum, out increment), "GetVolumeRange");
+              Console.WriteLine(wanted + " id=" + id + " range=" + minimum + ".." + maximum + " step=" + increment + " dB");
+              if (minimum > 0 || maximum < 0) throw new InvalidOperationException("Endpoint cannot provide 0 dB");
+              var none = Guid.Empty;
+              Check(volume.SetMute(false, ref none), "SetMute");
+              bool muted;
+              Check(volume.GetMute(out muted), "GetMute");
+              if (muted) throw new InvalidOperationException("Endpoint stayed muted");
+              Check(volume.SetMasterVolumeLevel(0, ref none), "SetMasterVolumeLevel");
+              Check(volume.GetMasterVolumeLevel(out actual), "GetMasterVolumeLevel");
+              Console.WriteLine(wanted + " readback=" + actual + " dB");
+              if (actual != 0) throw new InvalidOperationException("Endpoint did not retain 0 dB");
+            } finally {
+              if (endpoint != null) Marshal.ReleaseComObject(endpoint);
+              if (selected != null) Marshal.ReleaseComObject(selected);
+              if (devices != null) Marshal.ReleaseComObject(devices);
+              Marshal.ReleaseComObject(enumerator);
+            }
           }
         }
         '@
@@ -43,7 +145,8 @@ extension IntegrationTests.Windows {
         New-Item -Force "$consent\NonPackaged" | Out-Null
         Set-ItemProperty $consent Value Allow
         Set-ItemProperty "$consent\NonPackaged" Value Allow
-        "render $([OSMatesVolume]::Full(0)) capture $([OSMatesVolume]::Full(1))"
+        [OSMatesVolume]::Unity(0)
+        [OSMatesVolume]::Unity(1)
         """#
 
     // A recording of `milliseconds` from the default input through MCI's waveaudio, 48 kHz 16-bit mono.
@@ -72,7 +175,22 @@ extension IntegrationTests.Windows {
         let (domain, key) = IntegrationTests.HypervisorEngine.testSound
         let folder = environment.workDirectory.appending(path: "\(name)-sound", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let issuesBefore = StepLedger.current?.currentIssueCount ?? 0
+        var finished = false
+        defer {
+            if finished && (StepLedger.current?.currentIssueCount ?? 0) == issuesBefore {
+                try? FileManager.default.removeItem(at: folder)
+            } else {
+                print("Sound files kept at \(folder.path)")
+                for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
+                    ?? []
+                {
+                    if let data = try? Data(contentsOf: file) {
+                        Attachment.record(data, named: file.lastPathComponent)
+                    }
+                }
+            }
+        }
         defer {
             _ = try? environment.run(defaults, "delete", domain, key)
             _ = try? environment.run(environment.cli, "vm", "set", name, "--mute", "--no-microphone")
@@ -123,6 +241,7 @@ extension IntegrationTests.Windows {
         )
         #expect(devices.contains("usbaudio2.inf"), "\(devices)")
         #expect(devices.contains("Speakers (OSMates Audio)|OK") && devices.contains("Microphone (OSMates Audio)|OK"))
+        try environment.run(environment.cli, "vm", "set", name, "--mute", "--no-microphone")
         let first = try sound()
         #expect(first.settings == .quiet && first.microphone == .off, "\(first)")
         print("macOS's answer for the worker: \(first.access.map(\.rawValue) ?? "none")")
@@ -132,7 +251,12 @@ extension IntegrationTests.Windows {
             to: folder.appending(path: "input.raw"))
         try environment.run(defaults, "write", domain, key, "-dict-add", id.description, folder.path)
         try environment.run(environment.cli, "vm", "set", name, "--no-mute")
-        print("Endpoints: \(try desktop(Self.soundSetUp))")
+        let endpoints = try environment.exec(
+            name, ["powershell.exe", "-NoProfile", "-Command", Self.soundSetUp], options: ["--desktop"])
+        Attachment.record(endpoints.standardOutput, named: "sound-endpoints.txt")
+        Attachment.record(endpoints.standardError, named: "sound-endpoints-stderr.txt")
+        print("Endpoints: \(String(decoding: endpoints.standardOutput, as: UTF8.self))")
+        try #require(endpoints.exitCode == 0, "\(String(decoding: endpoints.standardError, as: UTF8.self))")
         try copy(
             SoundSignal.wave(SoundSignal.tone(frequency: 1000, peak: -6, seconds: 3, channels: 2), channels: 2),
             to: "tone.wav")
@@ -258,6 +382,7 @@ extension IntegrationTests.Windows {
         // (8) The Mac's real input, only where macOS already allows the worker: it never asks here.
         guard try sound().access == .granted, CoreAudioSound.hasInput else {
             print("Step 8 skipped: macOS has not allowed the worker the microphone, or the Mac has no input.")
+            finished = true
             return
         }
         try environment.run(environment.cli, "vm", "set", name, "--microphone")
@@ -290,6 +415,7 @@ extension IntegrationTests.Windows {
         #expect(!real.allSatisfy { $0 == 0 }, "the Mac's microphone reached Windows")
         try environment.run(environment.cli, "vm", "set", name, "--no-microphone")
         #expect(try await environment.eventually(timeout: .seconds(2)) { try sound().microphone == .off })
+        finished = true
     }
 }
 

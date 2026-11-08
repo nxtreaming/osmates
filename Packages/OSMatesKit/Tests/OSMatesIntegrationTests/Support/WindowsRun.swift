@@ -45,6 +45,10 @@ final class StepLedger: Sendable {
         state.withLock { $0.current = id }
     }
 
+    var currentIssueCount: Int {
+        state.withLock { state in state.current.map { state.issues[$0] ?? 0 } ?? 0 }
+    }
+
     func end() -> Int {
         state.withLock { state in
             defer { state.current = nil }

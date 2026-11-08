@@ -64,7 +64,13 @@ extension IntegrationTests.Windows {
         return dib
     }
 
-    func checksTheClipboard(_ name: String, in environment: IntegrationEnvironment) async throws {
+    func checksTheClipboard(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
+        // A new boot clears earlier accessibility references and watches before the clipboard-only session.
+        try environment.run(environment.cli, "vm", "set", name, "--clipboard", "off")
+        try await environment.stopsAndWaits(name)
+        try await run.start()
+        try await run.showsTheDesktop()
         // Text: 1 MiB of Unicode with LF line ends reaches the desktop with CR-LF, and comes back as it was.
         var text = ""
         while text.utf8.count < 1 << 20 {
