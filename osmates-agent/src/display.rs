@@ -140,23 +140,20 @@ const PREFERRED_WAIT: Duration = Duration::from_secs(4);
 #[cfg(any(target_os = "linux", all(test, unix)))]
 const POLL: Duration = Duration::from_millis(200);
 
-#[cfg(any(target_os = "linux", all(test, unix)))]
-const WAYLAND: &str =
-    "the compositor follows its display by itself; the agent reads no Wayland mode";
+#[cfg(target_os = "linux")]
+const WAYLAND: &str = "the agent sets Wayland display modes only on Hyprland";
 #[cfg(any(target_os = "linux", all(test, unix)))]
 const CONSOLE: &str = "a Linux console keeps the mode it chose at its start";
 
-// The X11 session whose mode the agent applies: a Wayland desktop and a console answer -32007, as before; the greeter,
-// or nobody while a display manager is enabled, -32008, so that the host waits for the autologin.
+// A greeter or a desktop still starting asks the host to wait for sign-in.
 #[cfg(any(target_os = "linux", all(test, unix)))]
-fn x11_screen(
+fn desktop_screen(
     at_screen: crate::desktop::AtScreen,
     display_manager: bool,
 ) -> Result<crate::desktop::Screen, RpcError> {
-    use crate::desktop::{AtScreen, SessionType};
+    use crate::desktop::AtScreen;
     match at_screen {
-        AtScreen::User(screen) if screen.session_type == SessionType::X11 => Ok(screen),
-        AtScreen::User(_) => Err(RpcError::unavailable(WAYLAND)),
+        AtScreen::User(screen) => Ok(screen),
         AtScreen::Greeter => Err(crate::desktop::login_screen()),
         AtScreen::Nobody if display_manager => Err(RpcError::not_signed_in(None)),
         AtScreen::Nobody => Err(RpcError::unavailable(CONSOLE)),
@@ -164,15 +161,21 @@ fn x11_screen(
 }
 
 #[cfg(target_os = "linux")]
+mod hyprland;
+
+#[cfg(target_os = "linux")]
 pub fn set(params: Params) -> Result<Shown, RpcError> {
     let params = params.checked_for_linux()?;
     let deadline = Instant::now() + LINUX_DEADLINE;
-    let screen = x11_screen(
+    let screen = desktop_screen(
         crate::desktop::screen(deadline)?,
         crate::desktop::display_manager_enabled(deadline),
     )?;
     let (account, environment) =
         crate::desktop::session(&screen, &std::collections::BTreeMap::new(), deadline)?;
+    if screen.session_type == crate::desktop::SessionType::Wayland {
+        return hyprland::set(&screen, &account, &environment, params, deadline);
+    }
     apply_mode(
         &mut SessionXrandr {
             account,
@@ -1049,28 +1052,24 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
     }
 
     #[test]
-    fn wayland_and_console_are_not_available() {
-        let wayland = x11_screen(AtScreen::User(screen(SessionType::Wayland)), true).unwrap_err();
-        assert_eq!(
-            (wayland.code, wayland.message.as_str()),
-            (RpcError::UNAVAILABLE, WAYLAND)
-        );
-        let console = x11_screen(AtScreen::Nobody, false).unwrap_err();
+    fn graphical_sessions_are_selected_and_consoles_are_unavailable() {
+        assert!(desktop_screen(AtScreen::User(screen(SessionType::Wayland)), true).is_ok());
+        let console = desktop_screen(AtScreen::Nobody, false).unwrap_err();
         assert_eq!(
             (console.code, console.message.as_str()),
             (RpcError::UNAVAILABLE, CONSOLE)
         );
         assert_eq!(
-            x11_screen(AtScreen::User(screen(SessionType::X11)), false).unwrap(),
+            desktop_screen(AtScreen::User(screen(SessionType::X11)), false).unwrap(),
             screen(SessionType::X11)
         );
     }
 
     #[test]
     fn a_display_manager_without_a_user_is_32008() {
-        let nobody = x11_screen(AtScreen::Nobody, true).unwrap_err();
+        let nobody = desktop_screen(AtScreen::Nobody, true).unwrap_err();
         assert_eq!((nobody.code, nobody.data), (RpcError::NOT_SIGNED_IN, None));
-        let greeter = x11_screen(AtScreen::Greeter, true).unwrap_err();
+        let greeter = desktop_screen(AtScreen::Greeter, true).unwrap_err();
         assert_eq!(greeter, crate::desktop::login_screen());
     }
 }

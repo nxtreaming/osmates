@@ -114,7 +114,9 @@ pub fn environment(
 ) -> BTreeMap<String, String> {
     let runtime = runtime_directory(account);
     let mut environment = crate::process::unix::account_environment(account);
-    environment.insert("XDG_RUNTIME_DIR".to_string(), runtime.clone());
+    if screen.session_type == SessionType::X11 {
+        environment.insert("XDG_RUNTIME_DIR".to_string(), runtime.clone());
+    }
     let bus = format!("{runtime}/bus");
     if exists(&bus) {
         environment.insert(
@@ -135,13 +137,7 @@ pub fn environment(
                 environment.insert("XAUTHORITY".to_string(), authority);
             }
         }
-        SessionType::Wayland => {
-            if !environment.contains_key("WAYLAND_DISPLAY")
-                && exists(&format!("{runtime}/wayland-0"))
-            {
-                environment.insert("WAYLAND_DISPLAY".to_string(), "wayland-0".to_string());
-            }
-        }
+        SessionType::Wayland => {}
     }
     environment.extend(request.clone());
     environment
@@ -189,6 +185,31 @@ fn is_name(name: &str) -> bool {
 pub use platform::{
     account_and_environment, display_manager_enabled, run_as, run_within, screen, session,
 };
+
+#[cfg(target_os = "linux")]
+pub mod command;
+#[cfg(target_os = "linux")]
+mod discovery;
+
+#[cfg(target_os = "linux")]
+pub fn is_hyprland(screen: &Screen, environment: &BTreeMap<String, String>) -> bool {
+    screen.session_type == SessionType::Wayland
+        && environment
+            .get("HYPRLAND_INSTANCE_SIGNATURE")
+            .is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(target_os = "linux")]
+pub fn require_wayland(environment: &BTreeMap<String, String>) -> Result<(), RpcError> {
+    for name in ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"] {
+        if !environment.get(name).is_some_and(|value| !value.is_empty()) {
+            return Err(RpcError::unavailable(format!(
+                "the desktop session has no {name}"
+            )));
+        }
+    }
+    Ok(())
+}
 
 #[cfg(target_os = "linux")]
 mod platform {
@@ -289,25 +310,48 @@ mod platform {
                     format!("the account \"{}\" at the screen has no entry", screen.user),
                 )
             })?;
+        let process = if screen.session_type == SessionType::Wayland {
+            discovery::session_environment(Path::new("/proc"), screen, account.uid, deadline)
+        } else {
+            None
+        };
         let exists = |path: &str| Path::new(path).exists();
-        let base = environment(screen, &account, None, &exists, &BTreeMap::new());
-        let manager = run_as(
+        let mut base = environment(screen, &account, None, &exists, &BTreeMap::new());
+        // The standard runtime path locates the manager, never the Wayland socket.
+        base.insert("XDG_RUNTIME_DIR".into(), runtime_directory(&account));
+        let manager = if process.as_ref().is_some_and(|environment| {
+            is_hyprland(screen, environment) && require_wayland(environment).is_ok()
+        }) {
+            None
+        } else {
+            run_as(
+                &account,
+                &base,
+                &[
+                    "busctl",
+                    "--user",
+                    "--json=short",
+                    "get-property",
+                    "org.freedesktop.systemd1",
+                    "/org/freedesktop/systemd1",
+                    "org.freedesktop.systemd1.Manager",
+                    "Environment",
+                ],
+                (Instant::now() + MANAGER_WAIT).min(deadline),
+            )
+            .ok()
+        };
+        let mut environment = environment(
+            screen,
             &account,
-            &base,
-            &[
-                "busctl",
-                "--user",
-                "--json=short",
-                "get-property",
-                "org.freedesktop.systemd1",
-                "/org/freedesktop/systemd1",
-                "org.freedesktop.systemd1.Manager",
-                "Environment",
-            ],
-            (Instant::now() + MANAGER_WAIT).min(deadline),
-        )
-        .ok();
-        let environment = environment(screen, &account, manager.as_deref(), &exists, request);
+            manager.as_deref(),
+            &exists,
+            &BTreeMap::new(),
+        );
+        if let Some(process) = process {
+            environment.extend(process);
+        }
+        environment.extend(request.clone());
         Ok((account, environment))
     }
 
@@ -326,18 +370,7 @@ mod platform {
         argv: &[&str],
         deadline: Instant,
     ) -> Result<String, RpcError> {
-        let mut command = Command::new(argv[0]);
-        command
-            .args(&argv[1..])
-            .env_clear()
-            .envs(environment)
-            .current_dir(if Path::new(&account.home).is_dir() {
-                account.home.as_str()
-            } else {
-                "/"
-            });
-        crate::process::unix::drop_to(&mut command, account)?;
-        finish(command, argv[0], deadline)
+        super::command::text(account, environment, argv, deadline)
     }
 
     fn finish(mut command: Command, program: &str, deadline: Instant) -> Result<String, RpcError> {
@@ -535,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    fn wayland_display_only_for_wayland_with_the_socket() {
+    fn wayland_variables_are_never_guessed() {
         let wayland = Screen {
             user: "dat".into(),
             session_type: SessionType::Wayland,
@@ -545,7 +578,8 @@ mod tests {
         };
         let socket = |path: &str| path == "/run/user/501/wayland-0";
         let with = environment(&wayland, &account(), None, &socket, &BTreeMap::new());
-        assert_eq!(with["WAYLAND_DISPLAY"], "wayland-0");
+        assert!(!with.contains_key("WAYLAND_DISPLAY"));
+        assert!(!with.contains_key("XDG_RUNTIME_DIR"));
         let without = environment(&wayland, &account(), None, &|_| false, &BTreeMap::new());
         assert!(!without.contains_key("WAYLAND_DISPLAY"));
         let manager = r#"{"type":"as","data":["WAYLAND_DISPLAY=wayland-1"]}"#;
@@ -559,3 +593,6 @@ mod tests {
         assert_eq!(kept["WAYLAND_DISPLAY"], "wayland-1");
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod testing;
