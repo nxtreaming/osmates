@@ -6,9 +6,9 @@ CLDR keeps that mapping; ICU's own is not public on macOS.
 
 - Taken from: `common/supplemental/windowsZones.xml` and `common/bcp47/timezone.xml` of the `release-49` tag
   (2026-10-21), at the commit `component.json`'s source names, unchanged.
-- `scripts/cldr-windows-zones.swift` reads them and writes `OSMatesDomain/WindowsTimeZones.swift`, which is compiled
+- `scripts/build/cldr-windows-zones.swift` reads them and writes `OSMatesDomain/WindowsTimeZones.swift`, which is compiled
   into OSMates; the XML files are not shipped.
 - License: Unicode-3.0, in `LICENSE`, the repository's own, unchanged.
 
 To take a newer release, replace both files with the release's, update the commit, version and digests in
-`component.json`, run `swift scripts/cldr-windows-zones.swift`, and check `WindowsTimeZonesTests`' counts.
+`component.json`, run `swift scripts/build/cldr-windows-zones.swift`, and check `WindowsTimeZonesTests`' counts.

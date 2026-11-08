@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Testing
 
-// scripts/release.sh writes Homebrew's cask for a release on the default channel only, with its own DOWNLOADS
+// scripts/release/release.sh writes Homebrew's cask for a release on the default channel only, with its own DOWNLOADS
 // (ADR-0127 point 9).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseCaskTests {
     static let downloads = "https://downloads.example.test/osmates/"

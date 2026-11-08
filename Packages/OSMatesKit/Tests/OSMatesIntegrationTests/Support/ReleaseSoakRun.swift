@@ -160,7 +160,7 @@ final class ReleaseSoakRun {
             {
                 unmet.append(
                     "the pinned cumulative update in OSMATES_WINDOWS_UPDATE, which make soak fetches with "
-                        + "scripts/fetch-test-tools.sh")
+                        + "scripts/test/fetch-test-tools.sh")
             }
         }
         let others = try environment.runningMachines().map(\.name).filter { $0 != own }
@@ -289,7 +289,7 @@ final class ReleaseSoakRun {
             guard WindowsServicing.isOlder(before, than: pin) else {
                 throw UnmetNeed(
                     description: "Windows is at \(before), not older than the update's pin \(pin): update the pin in "
-                        + "scripts/fetch-test-tools.sh (ADR-0060)")
+                        + "scripts/test/fetch-test-tools.sh (ADR-0060)")
             }
         }
         current = Plan.Cycle(phase: "prepare", index: 0, kind: .end, started: .now)
@@ -1193,7 +1193,7 @@ final class ReleaseSoakRun {
             guard WindowsServicing.isOlder(before, than: pin) else {
                 result.detail = "Windows is at \(before), not older than the pin \(pin)"
                 checkpoint.report.cumulativeUpdate = result
-                fail(.update, "\(result.detail ?? ""): update the pin in scripts/fetch-test-tools.sh")
+                fail(.update, "\(result.detail ?? ""): update the pin in scripts/test/fetch-test-tools.sh")
                 return
             }
             let packages = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
@@ -1303,7 +1303,7 @@ final class ReleaseSoakRun {
             "Release soak \(report.run): \(report.result?.rawValue ?? "unknown") with "
                 + "\(report.allFindings.count) findings in \(report.cycles.count) cycles; \(recordFile.path) "
                 + (record.isRecordable(version: tree)
-                    ? "can be recorded: scripts/release-soak.sh record \(folder.path)"
+                    ? "can be recorded: scripts/release/release-soak.sh record \(folder.path)"
                     : "is no release's record"))
         for summary in report.phases {
             let agent = summary.agent.map {
@@ -1333,7 +1333,7 @@ struct Tree {
             URL(filePath: "/bin/bash"),
             [
                 "-c",
-                "source scripts/release.sh && git diff --quiet HEAD -- \"${CODE_INPUTS[@]}\" && "
+                "source scripts/release/release.sh && git diff --quiet HEAD -- \"${CODE_INPUTS[@]}\" && "
                     + "test -z \"$(git ls-files --others --exclude-standard -- \"${CODE_INPUTS[@]}\")\"",
             ], in: repository
         ).worked

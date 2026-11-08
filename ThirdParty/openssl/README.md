@@ -1,7 +1,7 @@
 # OpenSSL
 
 OpenSSL's libcrypto, which libtpms needs, linked statically with it into `CLibTPMS.xcframework`, which only the
-worker links ([ADR-0022](../../docs/adr/0022-hypervisor-tpm.md)). `scripts/build-libtpms.sh` downloads the release
+worker links ([ADR-0022](../../docs/adr/0022-hypervisor-tpm.md)). `scripts/build/build-libtpms.sh` downloads the release
 `component.json` names, checks its SHA-256 and builds it.
 
 - Signature: the release's OpenPGP signature by OpenSSL, C46E D3F2 CBEF DA1F DAAD A442 64ED 7B1D CCE7 1CB2, was

@@ -1,3 +1,4 @@
+.DEFAULT_GOAL := help
 
 PROJECT       := OSMates.xcodeproj
 SCHEME        := OSMates
@@ -38,7 +39,7 @@ INTEGRATION_FILTER ?= OSMatesIntegrationTests
 UITEST_FILTER ?=
 
 # What `make screenshots` renders: the screenshot suites, into .build/screenshots/<SCREENSHOT_PART>, the branch's name
-# by default, as a UI overhaul part's pull request shows them.
+# by default.
 SCREENSHOT_FILTER ?= Screenshots
 SCREENSHOT_PART ?= $(shell git rev-parse --abbrev-ref HEAD)
 SCREENSHOTS = .build/screenshots/$(SCREENSHOT_PART)
@@ -89,24 +90,24 @@ FUZZ_ASAN_OPTIONS := handle_sigtrap=1:strip_env=0:max_allocation_size_mb=512:all
 DMG           ?=
 SBOM_OUTPUT   ?= $(dir $(DMG))
 
-.PHONY: all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
+.PHONY: help all build build-tests agent agent-variant update-variant libtpms test fuzz fuzz-names fuzz-swift fuzz-agent \
 	integration windows-base macos-base screenshots \
 	uitest contract soak format lint check clean integration-locked windows-base-locked macos-base-locked uitest-locked \
-	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check
+	contract-locked soak-locked release publish announce sbom docs-reference api-baseline cask-check shell-check
 
-all: build
+all: build ## Build the app.
 
 ## The app, then each String Catalog brought in step with the strings the build extracted, which only an Xcode IDE build
 ## writes by itself (ADR-0047 point 2).
-build: $(LIBTPMS)
+build: $(LIBTPMS) ## Build the app and sync string catalogs.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
-	scripts/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
+	scripts/build/sync-strings.sh $(DERIVED_DATA) $(CONFIGURATION)
 
 ## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
 ## of its second plan, which CI compiles and does not run (ADR-0047).
-build-tests: $(LIBTPMS)
+build-tests: $(LIBTPMS) ## Build the unit and UI tests.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
@@ -115,87 +116,62 @@ build-tests: $(LIBTPMS)
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
 
 ## docs/reference from the build's osmates, api.json and schemas/ included; CI checks it is committed (ADR-0130).
-docs-reference: build
-	scripts/docs-reference.sh $(APP)/Contents/Helpers/osmates docs/reference
+docs-reference: build ## Generate the CLI, MCP and schema reference.
+	scripts/check/docs-reference.sh $(APP)/Contents/Helpers/osmates docs/reference
 
 ## The reference of the last release, which APIBaselineTests compare docs/reference with (ADR-0130).
-api-baseline:
-	scripts/api-baseline.sh .build/api-baseline
+api-baseline: ## Fetch the last release’s API reference.
+	scripts/check/api-baseline.sh .build/api-baseline
 
-agent:
-	scripts/build-guest-agent.sh .build/agent
+agent: ## Build the guest agents.
+	scripts/build/build-guest-agent.sh .build/agent
 
 ## The agent with another protocol, which the integration tests install for the app to replace (ADR-0040). Its macOS
 ## package is signed as the app's last build signed the agent; its executable's SHA-256 is the variant's build (ADR-0081).
-agent-variant:
-	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
-	cd $(AGENT) && for target in $(AGENT_TARGETS); do \
-		MACOSX_DEPLOYMENT_TARGET=27.0 cargo build --release --locked --features other-protocol --target $$target \
-			--target-dir ../$(AGENT_VARIANT)/target || exit 1; \
-	done
-	install -m 0755 $(AGENT_VARIANT)/target/aarch64-unknown-linux-musl/release/osmates-agent \
-		$(AGENT_VARIANT)/osmates-agent-linux-arm64
-	install -m 0755 $(AGENT_VARIANT)/target/aarch64-pc-windows-gnullvm/release/osmates-agent.exe \
-		$(AGENT_VARIANT)/osmates-agent-windows-arm64.exe
-	agent="$$(scripts/package-mac-agent.sh $(AGENT_VARIANT)/target/aarch64-apple-darwin/release/osmates-agent \
-		$(AGENT_VARIANT)/osmates-agent-macos-arm64.pkg $(AGENT_VARIANT)/macos-signed)" && \
-		install -m 0755 "$$agent" $(AGENT_VARIANT)/osmates-agent-macos-arm64
+agent-variant: ## Build agents with another protocol for integration tests.
+	AGENT="$(AGENT)" AGENT_TARGETS="$(AGENT_TARGETS)" AGENT_VARIANT="$(AGENT_VARIANT)" scripts/test/agent-variant.sh
 
 ## The app as the next build of this tree: MARKETING_VERSION's patch 99 and agents of another build with the same
 ## protocol, the engine as it is. IntegrationTests.Update installs this build and swaps the variant in (ADR-0093).
-update-variant: $(LIBTPMS)
+update-variant: $(LIBTPMS) ## Build an app variant for update tests.
 	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet MARKETING_VERSION="$${version%.*}.99" OSMATES_AGENT_FEATURES=build-variant build
 
 ## libtpms and OpenSSL's libcrypto, which the TPM of the Hypervisor.framework engine links (ADR-0022).
-libtpms: $(LIBTPMS)
+libtpms: $(LIBTPMS) ## Build libtpms and libcrypto.
 
-$(LIBTPMS): scripts/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
-	scripts/build-libtpms.sh $@
+$(LIBTPMS): scripts/build/build-libtpms.sh ThirdParty/openssl/component.json ThirdParty/libtpms/component.json
+	scripts/build/build-libtpms.sh $@
 
 ## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
 ## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
 ## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
-test: $(LIBTPMS)
-	swift test --package-path $(PACKAGE) --skip OSMatesIntegrationTests --skip FuzzTests
-	OSMATES_ACTIVITY_TIMING=$(CURDIR)/$(PACKAGE)/.build/activity-timing.txt \
-		swift test --package-path $(PACKAGE) --filter ActivityTableTimingTests
-	SWIFT_BACKTRACE=enable=yes swift test --package-path $(PACKAGE) --filter FuzzTests
-	cd $(AGENT) && cargo test --locked
-	scripts/test-appcast.sh
-	scripts/test-cask.sh
-	scripts/test-release.sh
-	scripts/test-announce.sh
-	scripts/test-check-interface.sh
+test: $(LIBTPMS) ## Run unit, timing, fuzz corpus and script tests.
+	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
 
 ## The views of OSMatesInterface drawn off screen in light and dark, as PNGs a pull request shows; `make test` draws them
 ## without writing (ADR-0047 point 2). OSMATES_PSEUDOLANGUAGE=double draws them at twice their words' length, and
 ## accented from a copy of OSMatesInterface's catalog with every letter accented, which the package's resource
 ## bundle path points the views at.
-screenshots: $(LIBTPMS)
-	rm -rf $(SCREENSHOTS) $(ACCENTED_BUNDLES)
-	mkdir -p $(SCREENSHOTS)
-	@test -d $(APP) || echo "No $(APP): the shots show the generic app icon; make build first for OSMates' own."
-	$(if $(ACCENTED),python3 -I scripts/accented-strings.py \
-		$(PACKAGE)/Sources/OSMatesInterface/Resources/Localizable.xcstrings \
-		$(ACCENTED_BUNDLES)/OSMatesKit_OSMatesInterface.bundle)
-	OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
+screenshots: $(LIBTPMS) ## Render the interface screenshot suites.
+	SCREENSHOTS="$(SCREENSHOTS)" ACCENTED_BUNDLES="$(ACCENTED_BUNDLES)" APP="$(APP)" \
+		ACCENTED="$(ACCENTED)" PACKAGE="$(PACKAGE)" scripts/test/screenshots.sh \
+		env OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
 		OSMATES_SCREENSHOT_APP="$(abspath $(APP))/Contents/Helpers/OSMatesWorker.app" \
 		OSMATES_SCREENSHOT_FRAMES="$(SCREENSHOT_FRAMES)" \
 		$(if $(ACCENTED),PACKAGE_RESOURCE_BUNDLE_PATH="$(abspath $(ACCENTED_BUNDLES))") \
 		swift test --package-path $(PACKAGE) --filter '$(SCREENSHOT_FILTER)'
-	@echo "Screenshots in $(SCREENSHOTS)"
 
 ## Every fuzz target for FUZZ_SECONDS, driven by libFuzzer with coverage under AddressSanitizer, findings in
 ## .build/fuzz/findings and .build/fuzz/agent/findings; with OSMATES_FUZZ_REPLAY, that input alone (ADR-0103). A name in
 ## FUZZ_TARGETS needs its corpus folder; agent_* names are the guest agent's, which cargo-fuzz runs on a pinned nightly.
-fuzz: fuzz-names $(addprefix fuzz-,$(FUZZ_HALVES))
+fuzz: fuzz-names $(addprefix fuzz-,$(FUZZ_HALVES)) ## Run fuzz targets with coverage and AddressSanitizer.
 
 fuzz-swift fuzz-agent: fuzz-names
 
-fuzz-names:
+fuzz-names: ## Check the requested fuzz target names.
 	@for target in $(FUZZ_NAMES); do \
 		case $$target in \
 		agent_*) folder="$(AGENT)/fuzz/corpus/$$target" ;; \
@@ -204,7 +180,7 @@ fuzz-names:
 		[ -d "$$folder" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
 	done
 
-fuzz-swift: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a
+fuzz-swift: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a ## Run the Swift fuzz targets.
 	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) \
 		OSMATES_FUZZ_TARGETS="$(subst $(space),$(comma),$(strip $(SWIFT_FUZZ_NAMES)))" \
 		OSMATES_FUZZ_JOBS=$(FUZZ_JOBS) OSMATES_FUZZ_OUTPUT="$(abspath .build/fuzz)" ASAN_OPTIONS=$(FUZZ_ASAN_OPTIONS) \
@@ -215,35 +191,26 @@ fuzz-swift: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a
 
 ## The agent's targets one after another, the committed corpus read only: libFuzzer writes new inputs to the first
 ## folder it is given. rustup takes the nightly from osmates-agent/fuzz/rust-toolchain.toml.
-fuzz-agent: $(CARGO_FUZZ)
-	cd $(AGENT)/fuzz && rustup toolchain install --no-self-update
-ifneq ($(OSMATES_FUZZ_REPLAY),)
-	cd $(AGENT)/fuzz && PATH="$(abspath .build/cargo-fuzz/bin):$$PATH" cargo fuzz run \
-		--target-dir "$(abspath $(AGENT_FUZZ)/target)" $(REPLAY_TARGET) "$(abspath $(REPLAY_FILE))"
-else
-	@for target in $(AGENT_FUZZ_NAMES); do \
-		mkdir -p "$(abspath $(AGENT_FUZZ))/corpus/$$target" "$(abspath $(AGENT_FUZZ))/findings/$$target" && \
-		(cd $(AGENT)/fuzz && PATH="$(abspath .build/cargo-fuzz/bin):$$PATH" cargo fuzz run \
-			--target-dir "$(abspath $(AGENT_FUZZ)/target)" $$target "$(abspath $(AGENT_FUZZ))/corpus/$$target" \
-			corpus/$$target -- -max_total_time=$(FUZZ_SECONDS) -timeout=10 -malloc_limit_mb=512 -max_len=16384 \
-			-artifact_prefix="$(abspath $(AGENT_FUZZ))/findings/$$target/") || exit 1; \
-	done
-endif
+fuzz-agent: $(CARGO_FUZZ) ## Run the guest agent fuzz targets.
+	AGENT="$(AGENT)" AGENT_FUZZ="$(abspath $(AGENT_FUZZ))" CARGO_FUZZ_BIN="$(abspath .build/cargo-fuzz/bin)" \
+		OSMATES_FUZZ_REPLAY="$(OSMATES_FUZZ_REPLAY)" REPLAY_TARGET="$(REPLAY_TARGET)" \
+		REPLAY_FILE="$(abspath $(REPLAY_FILE))" AGENT_FUZZ_NAMES="$(AGENT_FUZZ_NAMES)" FUZZ_SECONDS="$(FUZZ_SECONDS)" \
+		scripts/test/fuzz-agent.sh
 
 $(CARGO_FUZZ):
 	cd $(AGENT) && cargo install cargo-fuzz --version 0.13.2 --locked --root ../.build/cargo-fuzz
 
-$(LIBFUZZER_DIR)/libFuzzer.a: scripts/fetch-libfuzzer.sh
-	scripts/fetch-libfuzzer.sh $(LIBFUZZER_DIR)
+$(LIBFUZZER_DIR)/libFuzzer.a: scripts/build/fetch-libfuzzer.sh
+	scripts/build/fetch-libfuzzer.sh $(LIBFUZZER_DIR)
 
 ## The Windows architecture probes the integration tests copy into the guest (ADR-0041).
-$(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/make-arch-probes.sh scripts/arch-probe/arch-probe.c \
-		scripts/arch-probe/admin.manifest scripts/arch-probe/admin.rc
-	scripts/make-arch-probes.sh $(ARCH_PROBES)
+$(ARCH_PROBES)/arch-probe-arm64x.exe: scripts/test/make-arch-probes.sh scripts/test/arch-probe/arch-probe.c \
+		scripts/test/arch-probe/admin.manifest scripts/test/arch-probe/admin.rc
+	scripts/test/make-arch-probes.sh $(ARCH_PROBES)
 
 ## The Direct3D and OpenGL probes and the browser scripts the Windows suite's graphics step runs (ADR-0114).
-$(GRAPHICS_PROBES)/graphics-probe.exe: scripts/make-graphics-probes.sh $(wildcard scripts/graphics-probe/*)
-	scripts/make-graphics-probes.sh $(GRAPHICS_PROBES)
+$(GRAPHICS_PROBES)/graphics-probe.exe: scripts/test/make-graphics-probes.sh $(wildcard scripts/test/graphics-probe/*)
+	scripts/test/make-graphics-probes.sh $(GRAPHICS_PROBES)
 
 ## The state probe, which saves and restores a small machine's vCPUs and GIC with the engine's code, signed ad hoc with
 ## the hypervisor entitlement (ADR-0064). Swift builds it again only when its sources changed.
@@ -254,21 +221,21 @@ $(STATE_PROBE): FORCE
 	codesign --force --sign - --entitlements $(PACKAGE)/Sources/OSMatesStateProbe/OSMatesStateProbe.entitlements $@
 
 ## fio, which the Windows suite runs in its guest to measure the disk; GPLv2, for the tests only (ADR-0046).
-$(FIO_MSI): scripts/fetch-test-tools.sh
-	scripts/fetch-test-tools.sh $(TEST_TOOLS) fio
+$(FIO_MSI): scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) fio
 
 ## alsa-utils and its libraries for the Ubuntu engine guest's sound test, for the tests only (ADR-0099).
-$(ALSA_DEBS)/fetched: scripts/fetch-test-tools.sh
-	scripts/fetch-test-tools.sh $(TEST_TOOLS) alsa
+$(ALSA_DEBS)/fetched: scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) alsa
 
 ## Microsoft's WebView2 SDK for the Windows suite's graphics step, for the tests only (ADR-0114).
-$(WEBVIEW2_SDK)/fetched: scripts/fetch-test-tools.sh
-	scripts/fetch-test-tools.sh $(TEST_TOOLS) webview2
+$(WEBVIEW2_SDK)/fetched: scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) webview2
 
 ## The cumulative update the Windows suite's servicing-stop installs, 4.5 GB, fetched only for the runs that take the
 ## step: from the ISO, or with OSMATES_WINDOWS_STEPS, which can name it in a range (ADR-0060).
-$(WINDOWS_UPDATE)/build.txt: scripts/fetch-test-tools.sh
-	scripts/fetch-test-tools.sh $(TEST_TOOLS) windows-update
+$(WINDOWS_UPDATE)/build.txt: scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) windows-update
 
 WINDOWS_RUN := $(strip $(OSMATES_WINDOWS_ISO)$(OSMATES_WINDOWS_BASE)$(OSMATES_WINDOWS_MACHINE))
 ISO_RUN := $(if $(strip $(OSMATES_WINDOWS_BASE)$(OSMATES_WINDOWS_MACHINE)),,$(strip $(OSMATES_WINDOWS_ISO)))
@@ -279,6 +246,13 @@ endif
 # One run per user registers osmatesd, build included (ADR-0055); -k keeps the file, so waiting runs start in turn.
 # What a run reads from .cache is made first, outside the lock: a caller's `make -o` never reaches a sub-make.
 INTEGRATION_LOCK := $(shell getconf DARWIN_USER_TEMP_DIR)com.osmates.OSMates.integration.lock
+
+integration: ## Run the integration suites.
+windows-base: ## Install or find the Windows test base.
+macos-base: ## Install or find the macOS test base.
+uitest: ## Run the app’s UI tests.
+contract: ## Run the MCP client contract tests.
+soak: ## Run the Windows release soak.
 
 integration windows-base macos-base uitest contract soak:
 	@lockf -ks -t 0 "$(INTEGRATION_LOCK)" true || echo "Waiting for the integration run of $$(cat "$(INTEGRATION_LOCK)")."
@@ -294,18 +268,16 @@ windows-base soak: $(LIBTPMS)
 soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
-integration-locked: build agent-variant $(STATE_PROBE)
-	mkdir -p $(ATTACHMENTS)
-	OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
-		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" \
+integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while the integration lock is held.
+	PACKAGE="$(PACKAGE)" ATTACHMENTS="$(ATTACHMENTS)" ATTACHMENTS_PATH="$(abspath $(ATTACHMENTS))" \
+		INTEGRATION_FILTER='$(INTEGRATION_FILTER)' OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
 		OSMATES_ALSA_DEBS="$(abspath $(ALSA_DEBS))" OSMATES_GRAPHICS_PROBES="$(abspath $(GRAPHICS_PROBES))" \
 		OSMATES_WEBVIEW2_SDK="$(abspath $(WEBVIEW2_SDK))/sdk" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
-		OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		$(if $(wildcard $(UPDATE_VARIANT_APP)),OSMATES_UPDATE_VARIANT="$(abspath $(UPDATE_VARIANT_APP))") \
-		swift test --package-path $(PACKAGE) --filter '$(INTEGRATION_FILTER)' \
-		--attachments-path "$(abspath $(ATTACHMENTS))"
+		scripts/test/integration.sh
 
 # Checked as make reads the file, before any prerequisite builds.
 ifneq ($(filter windows-base soak,$(MAKECMDGOALS)),)
@@ -316,7 +288,7 @@ endif
 
 ## Installs the Windows suite's base from OSMATES_WINDOWS_ISO and keeps it stopped, or names the one that matches the
 ## tree (ADR-0055); with SOAK_APP, that app makes it and nothing is built (ADR-0118).
-windows-base-locked: $(if $(SOAK_APP),,build)
+windows-base-locked: $(if $(SOAK_APP),,build) ## Run windows-base while the integration lock is held.
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_WINDOWS_MAKE_BASE=1 OSMATES_APP="$(abspath $(if $(SOAK_APP),$(SOAK_APP),$(APP)))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
@@ -331,7 +303,7 @@ endif
 
 ## Installs the macOS suite's base from OSMATES_MACOS_IPSW, `latest` or an IPSW file, and keeps it stopped, or names the
 ## one that matches the tree and this Mac (ADR-0112).
-macos-base-locked: build
+macos-base-locked: build ## Run macos-base while the integration lock is held.
 	mkdir -p $(ATTACHMENTS)
 	OSMATES_MACOS_MAKE_BASE=1 OSMATES_APP="$(abspath $(APP))" OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/MacOS/makesABase' \
@@ -347,44 +319,19 @@ macos-base-locked: build
 ## in a login session that had no login run yet starts the library's machines set to start at login, so the run refuses
 ## while one is (ADR-0123). It stops before registering if Xcode signed the test runner with App Sandbox, and
 ## UITEST_FILTER runs some classes or tests of the plan.
-uitest-locked: build
-	@if automationmodetool | grep -q "requires user authentication"; then \
-		echo "Automation Mode asks for authentication, which hangs the test runner. Once, as an administrator:"; \
-		echo "  sudo automationmodetool enable-automationmode-without-authentication"; \
-		echo "and allow Xcode Helper under System Settings > Privacy & Security > Device Control and Data Access."; \
-		exit 1; fi
-	@names=$$(for config in "$(LIBRARY)"/*.osmate/config.json; do \
-		[ -f "$$config" ] && [ "$$(plutil -extract startsAtLogin raw -o - "$$config" 2>/dev/null)" = true ] && \
-		plutil -extract name raw -o - "$$config"; done | paste -sd , - | sed 's/,/, /g'); \
-		if [ -n "$$names" ]; then \
-		echo "$$names start at login, and registering osmatesd here can start them. Turn Start at Login off for this run."; \
-		exit 1; fi
-	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
-		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) -quiet \
-		build-for-testing
-	@entitlements=$$(codesign -d --entitlements - --xml "$(RUNNER)" 2>/dev/null) || { \
-		echo "No signed UI test runner at $(RUNNER)."; exit 1; }; \
-		if printf '%s' "$$entitlements" | plutil -convert xml1 -o - - | \
-		grep -A1 '<key>com.apple.security.app-sandbox</key>' | grep -q '<true/>'; then \
-		echo "The UI test runner is signed with App Sandbox, so every command it starts would run in its sandbox."; \
-		echo "OSMatesUITests/OSMatesUITests.entitlements turns it off; check that Xcode still applies it."; \
-		exit 1; fi
-	"$(APP)/Contents/MacOS/OSMates" --register-daemon
-	launchctl kickstart -k gui/$$(id -u)/com.osmates.OSMates.Daemon
-	TEST_RUNNER_OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" TEST_RUNNER_OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
-		TEST_RUNNER_OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
-		TEST_RUNNER_OSMATES_UITEST_AGENT_MACHINE="$(OSMATES_UITEST_AGENT_MACHINE)" \
-		TEST_RUNNER_OSMATES_UITEST_MACOS_MACHINE="$(OSMATES_UITEST_MACOS_MACHINE)" \
-		TEST_RUNNER_OSMATES_UITEST_WINDOWS_MACHINE="$(OSMATES_UITEST_WINDOWS_MACHINE)" \
-		xcodebuild -project $(PROJECT) -scheme $(SCHEME) -testPlan UITests -configuration $(CONFIGURATION) \
-		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" $(XCODEBUILD_FLAGS) \
-		$(foreach test,$(UITEST_FILTER),-only-testing:$(test)) test-without-building; \
-		status=$$?; "$(APP)/Contents/MacOS/OSMates" --unregister-daemon; exit $$status
+uitest-locked: build ## Run uitest while the integration lock is held.
+	LIBRARY="$(LIBRARY)" RUNNER="$(RUNNER)" APP="$(APP)" PROJECT="$(PROJECT)" SCHEME="$(SCHEME)" \
+		CONFIGURATION="$(CONFIGURATION)" DERIVED_DATA="$(DERIVED_DATA)" TEST_GUEST="$(abspath $(TEST_GUEST))" \
+		OSMATES_WINDOWS_ISO="$(OSMATES_WINDOWS_ISO)" OSMATES_MACOS_IPSW="$(OSMATES_MACOS_IPSW)" \
+		OSMATES_UITEST_AGENT_MACHINE="$(OSMATES_UITEST_AGENT_MACHINE)" \
+		OSMATES_UITEST_MACOS_MACHINE="$(OSMATES_UITEST_MACOS_MACHINE)" \
+		OSMATES_UITEST_WINDOWS_MACHINE="$(OSMATES_UITEST_WINDOWS_MACHINE)" UITEST_FILTER="$(UITEST_FILTER)" \
+		scripts/test/uitest.sh $(XCODEBUILD_FLAGS)
 
 ## The release soak of Windows on the engine, one night, on a clone of the base make windows-base names: this tree's
 ## Release build, or SOAK_APP; OSMATES_SOAK_ONLY picks phases, and a run cut short goes on at the next make soak of the
 ## same commit in the same boot of the Mac. Its report and record are in .build/soak/<run> (ADR-0118).
-soak-locked:
+soak-locked: ## Run soak while the integration lock is held.
 	$(if $(SOAK_APP),,$(MAKE) --no-print-directory build CONFIGURATION=Release)
 	mkdir -p .build/soak $(ATTACHMENTS)
 	OSMATES_SOAK=1 OSMATES_SOAK_FOLDER="$(abspath .build/soak)" OSMATES_SOAK_BUILD=$(if $(SOAK_APP),installed,release) \
@@ -394,59 +341,62 @@ soak-locked:
 		swift test --package-path $(PACKAGE) --filter 'IntegrationTests/ReleaseSoak' \
 		--attachments-path "$(abspath $(ATTACHMENTS))"
 
-contract-locked: build
+contract-locked: build ## Run contract while the integration lock is held.
 	OSMATES_CONTRACT_CLIENTS="$(CLIENTS)" OSMATES_APP="$(abspath $(APP))" \
 		OSMATES_TEST_GUEST="$(abspath $(TEST_GUEST))" \
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
 
 ## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
-release: $(LIBTPMS)
+release: $(LIBTPMS) ## Create a signed, notarized release and appcast.
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
 	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
-		scripts/release.sh $(VERSION) $(CHANNEL)
+		scripts/release/release.sh $(VERSION) $(CHANNEL)
 
 ## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
-sbom: $(LIBTPMS)
+sbom: $(LIBTPMS) ## Write a disk image’s SPDX document and sources.
 	@test -n "$(DMG)" || { echo "Set DMG to a disk image with OSMates.app, such as make sbom DMG=OSMates-0.2.0.dmg." >&2; exit 64; }
-	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/build/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
 
 ## The Homebrew cask through brew style, brew audit and livecheck against a fixture appcast; needs Homebrew (ADR-0127).
-cask-check:
-	scripts/cask.sh check
+cask-check: ## Check the Homebrew cask.
+	scripts/release/cask.sh check
 
 ## Uploads a release to the bucket behind OSMATES_DOWNLOADS with the R2_* credentials in the environment (ADR-0154).
-publish:
+publish: ## Upload a prepared release.
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make publish VERSION=0.2.0." >&2; exit 64; }
-	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" scripts/publish.sh .build/release/$(VERSION)/feed
+	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" scripts/release/publish.sh .build/release/$(VERSION)/feed
 
 ## Posts a published release's notes to the OSMates Discord's #releases through DISCORD_RELEASES_WEBHOOK (ADR-0154).
-announce:
+announce: ## Post release notes to Discord.
 	@test -n "$(VERSION)" || { echo "Set VERSION to the release's, such as make announce VERSION=0.2.0." >&2; exit 64; }
-	scripts/announce.sh $(VERSION)
+	scripts/release/announce.sh $(VERSION)
 
 # A checkout gives the inputs new mtimes, so the guest is rebuilt only when their hash differs from the one it recorded.
-TEST_GUEST_HASH := $(shell scripts/make-test-guest.sh --inputs-hash)
+TEST_GUEST_HASH := $(shell scripts/test/make-test-guest.sh --inputs-hash)
 $(TEST_GUEST)/Image: $(if $(filter $(TEST_GUEST_HASH),$(shell cat $(TEST_GUEST)/inputs.sha256 2> /dev/null)),,FORCE)
-	scripts/make-test-guest.sh
+	scripts/test/make-test-guest.sh
 
-FORCE:
+FORCE: ## Force prerequisites to be checked.
 
-format:
+format: ## Format Swift and Rust sources.
 	xcrun swift-format format --in-place --recursive --parallel $(SWIFT_SOURCES)
 	cd $(AGENT) && cargo fmt
 	cd $(AGENT) && rustfmt --edition 2024 fuzz/fuzz_targets/*.rs
 
+shell-check: ## Check shell syntax with each script's declared shell.
+	sh scripts/check/shell-syntax.sh
+
 ## The Windows agent's build script compiles its version resource with llvm-mingw's windres (ADR-0089). The interface
 ## check holds CONTRIBUTING.md's interface conventions and the String Catalogs' keys.
-lint:
+lint: shell-check ## Check source formatting and conventions.
 	@missing=0; for file in docs/adr/[0-9]*.md; do \
 		if ! grep -Fq "$${file##*/}" docs/adr/README.md; then \
 			printf 'ADR missing from docs/adr/README.md: %s\n' "$$file" >&2; missing=1; \
 		fi; \
 	 done; exit $$missing
 	xcrun swift-format lint --strict --recursive --parallel $(SWIFT_SOURCES)
-	scripts/check-interface.sh
-	scripts/fetch-llvm-mingw.sh .build/llvm-mingw
+	scripts/check/check-interface.sh
+	scripts/build/fetch-llvm-mingw.sh .build/llvm-mingw
 	cd $(AGENT) && cargo fmt --check
 	cd $(AGENT) && rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
 	cd $(AGENT) && cargo metadata --locked --format-version 1 --manifest-path fuzz/Cargo.toml > /dev/null
@@ -455,7 +405,10 @@ lint:
 	cd $(AGENT) && cargo clippy --locked --release --target aarch64-unknown-linux-musl -- -D warnings
 	cd $(AGENT) && cargo clippy --locked --release --all-targets --target aarch64-pc-windows-gnullvm -- -D warnings
 
-check: lint test
+check: lint test ## Run lint and unit tests.
 
-clean:
+clean: ## Remove build outputs.
 	rm -rf .build $(PACKAGE)/.build $(LIBTPMS) $(AGENT)/target
+
+help: ## List all named targets.
+	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)

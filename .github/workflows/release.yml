@@ -61,7 +61,7 @@ jobs:
             echo "::error::$TAG's commit has MARKETING_VERSION $marketing, not $version."
             exit 1
           fi
-          if ! published="$(scripts/appcast.sh published "$RUNNER_TEMP/feed" "$version" ${channel:+"$channel"} \
+          if ! published="$(scripts/release/appcast.sh published "$RUNNER_TEMP/feed" "$version" ${channel:+"$channel"} \
             2>"$RUNNER_TEMP/published.log")"; then
             cat "$RUNNER_TEMP/published.log" >&2
             echo "::error::$(sed -n 's/^error: //p' "$RUNNER_TEMP/published.log" | tail -1)"
@@ -119,7 +119,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: Packages/OSMatesKit/Frameworks/CLibTPMS.xcframework
-          key: libtpms-${{ hashFiles('scripts/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
+          key: libtpms-${{ hashFiles('scripts/build/build-libtpms.sh', 'ThirdParty/openssl/component.json', 'ThirdParty/libtpms/component.json') }}
 
       # A restored framework is older than the checked-out script, which make would rebuild it for.
       - name: Build libtpms
@@ -135,7 +135,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .build/llvm-mingw
-          key: llvm-mingw-${{ hashFiles('scripts/fetch-llvm-mingw.sh') }}
+          key: llvm-mingw-${{ hashFiles('scripts/build/fetch-llvm-mingw.sh') }}
 
       # One .p12 holds the Developer ID Application and Developer ID Installer identities. The keychain lives only for
       # this job, with a password of its own, as GitHub's guide for Apple certificates on macOS runners does.
@@ -183,7 +183,7 @@ jobs:
           CHANNEL: ${{ needs.check.outputs.channel }}
         run: make release VERSION="$VERSION" CHANNEL="$CHANNEL"
 
-      # GitHub keeps attestations of a private repository only on Enterprise Cloud: this runs once RL-14 makes it public.
+      # GitHub attestations need a public repository or Enterprise Cloud.
       - name: Attest the SBOM to the disk image and the deltas
         if: ${{ !github.event.repository.private }}
         uses: actions/attest@v4
@@ -232,7 +232,7 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
           rm -f "$RUNNER_TEMP/notary.p8"
 
-  # A release on the default channel commits its cask to the Homebrew tap, once RL-14 set the tap up: the repository
+  # A release on the default channel commits its cask to the Homebrew tap: the repository
   # variable HOMEBREW_TAP names it, and TAP_DEPLOY_KEY is a deploy key with write access to that repository alone, which
   # GITHUB_TOKEN cannot reach. The cask is checked against the published files first (ADR-0127 point 10).
   tap:
@@ -257,7 +257,7 @@ jobs:
           path: release
 
       - name: Check the cask against the published release
-        run: scripts/cask.sh check --online "release/$VERSION/osmates.rb"
+        run: scripts/release/cask.sh check --online "release/$VERSION/osmates.rb"
 
       - uses: actions/checkout@v7
         with:

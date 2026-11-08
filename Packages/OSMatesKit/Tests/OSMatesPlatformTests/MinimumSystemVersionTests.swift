@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// scripts/release.sh checks that the app and its worker need macOS 27, which LaunchServices names on an earlier macOS
+// scripts/release/release.sh checks that the app and its worker need macOS 27, which LaunchServices names on an earlier macOS
 // (ADR-0106).
 @Suite(.timeLimit(.minutes(1))) struct MinimumSystemVersionTests {
     @Test func acceptsMacOS27InTheAppAndTheWorker() throws {

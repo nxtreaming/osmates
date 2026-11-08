@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-// scripts/release.sh checks that the app and its worker carry the release's channel, which makes a build a beta
+// scripts/release/release.sh checks that the app and its worker carry the release's channel, which makes a build a beta
 // (ADR-0092).
 @Suite(.timeLimit(.minutes(1))) struct ReleaseChannelTests {
     @Test func acceptsABetaWhoseBundlesSayBeta() throws {

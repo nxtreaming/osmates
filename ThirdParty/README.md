@@ -33,7 +33,7 @@ Each component has a folder here:
 | `binaryTarget` | the binary target of `Packages/OSMatesKit/Package.swift` it feeds |
 | `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
 
-A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build-libtpms.sh`
+A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build/build-libtpms.sh`
 reads OpenSSL's and libtpms'. `ComponentManifestTests` fails when a folder has no manifest, a notice or a listed file
 is missing or changed, a binary target or a `Package.resolved` pin has no component, `build-libtpms.sh` pins a version
 of its own, the Rust or llvm-mingw pin moves before `checkedWith` does, or the agent's `Cargo.lock` gains a crate that

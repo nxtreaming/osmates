@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 
-// scripts/check-authenticode.sh on PE32+ images made here and on a file osslsigncode signed (ADR-0089).
+// scripts/build/check-authenticode.sh on PE32+ images made here and on a file osslsigncode signed (ADR-0089).
 @Suite(.timeLimit(.minutes(1))) struct WindowsAgentSignatureTests {
     static let script = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "scripts/check-authenticode.sh")
+        .appending(path: "scripts/build/check-authenticode.sh")
 
     static let optional = 0x58
     static let checksum = optional + 64

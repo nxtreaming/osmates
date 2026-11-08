@@ -3,7 +3,7 @@ import OSMatesDomain
 import Testing
 
 // ADR-0078: a machine's network starts within limits or the machine stops with the host's reason, and the worker
-// checks the guest's network, name service and clock once its agent answers. scripts/network-matrix.sh runs the suite
+// checks the guest's network, name service and clock once its agent answers. scripts/test/network-matrix.sh runs the suite
 // again with OSMATES_NETWORK_CONDITION set to the row it put the Mac in; OSMATES_NETWORK_MATRIX_WINDOWS names a Windows
 // machine on the engine, a clone the person made, OSMATES_NETWORK_TUNNEL the utun of the row's tunnel, and
 // OSMATES_NETWORK_MARKER the file the script waits for before it stops or kills the network sharing service.

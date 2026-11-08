@@ -1,7 +1,7 @@
 # libtpms
 
 The TPM 2.0 of the Hypervisor.framework engine, linked statically with OpenSSL's libcrypto into
-`CLibTPMS.xcframework` ([ADR-0022](../../docs/adr/0022-hypervisor-tpm.md)). `scripts/build-libtpms.sh` downloads the
+`CLibTPMS.xcframework` ([ADR-0022](../../docs/adr/0022-hypervisor-tpm.md)). `scripts/build/build-libtpms.sh` downloads the
 tag `component.json` names, checks its SHA-256 and builds it.
 
 - Signature: the tag's OpenPGP signature by Stefan Berger, B818 B9CA DF90 89C2 D5CE C66B 75AD 6580 2A0B 4211, was

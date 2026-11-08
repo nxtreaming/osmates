@@ -4,7 +4,7 @@ import OSMatesDomain
 import OSMatesSBOM
 import OSMatesThirdParty
 
-// Run by the build phase "Write Acknowledgments" and scripts/sbom.sh; no bundle or archive carries it (ADR-0087).
+// Run by the build phase "Write Acknowledgments" and scripts/build/sbom.sh; no bundle or archive carries it (ADR-0087).
 @main
 struct SBOMCommand: ParsableCommand {
     static let configuration = CommandConfiguration(

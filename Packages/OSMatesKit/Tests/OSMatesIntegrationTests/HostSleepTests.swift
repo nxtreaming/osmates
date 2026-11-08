@@ -7,7 +7,7 @@ import Testing
 // ADR-0109: a Debian 13 library machine on Virtualization.framework through the Mac's sleep, which the Debug
 // worker's TestHostSleep default feigns for its machine alone: the hold and its report before the answer, the guest
 // still while held, the clock and the network after the wake, a stop that waits, a resume that ends the hold, and the
-// keep-awake assertion. Real sleeps run at night through scripts/sleep-cycles.swift.
+// keep-awake assertion. Real sleeps run at night through scripts/test/sleep-cycles.swift.
 extension IntegrationTests {
     @Suite(.serialized) struct HostSleep {
         let environment = IntegrationEnvironment.current

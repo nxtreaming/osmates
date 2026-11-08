@@ -38,7 +38,7 @@ public struct GuestAgentPackage: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-// Contents/Resources/GuestAgents.json, which scripts/build-guest-agent.sh writes next to the agents.
+// Contents/Resources/GuestAgents.json, which scripts/build/build-guest-agent.sh writes next to the agents.
 public struct GuestAgentManifest: Codable, Hashable, Sendable {
     public struct Entry: Codable, Hashable, Sendable {
         public var system: GuestOperatingSystem

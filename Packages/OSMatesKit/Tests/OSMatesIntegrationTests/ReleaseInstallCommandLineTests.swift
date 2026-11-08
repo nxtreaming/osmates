@@ -231,7 +231,7 @@ extension IntegrationTests.ReleaseInstall {
     // The cask on the host, by the release's own script; downloads nil keeps the release's URL.
     static func cask(of dmg: URL, downloads: String?, in environment: IntegrationEnvironment) throws -> URL {
         let folder = environment.workDirectory.appending(path: "cask-\(UUID().uuidString.prefix(8))")
-        let script = IntegrationEnvironment.repository.appending(path: "scripts/cask.sh")
+        let script = IntegrationEnvironment.repository.appending(path: "scripts/release/cask.sh")
         let rendered = try IntegrationEnvironment.run(
             URL(filePath: "/usr/bin/env"),
             (downloads.map { ["OSMATES_DOWNLOADS=\($0)"] } ?? []) + [script.path, "write", dmg.path, folder.path])

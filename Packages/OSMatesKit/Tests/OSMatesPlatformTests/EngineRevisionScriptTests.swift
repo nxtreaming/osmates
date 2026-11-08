@@ -8,7 +8,7 @@ import Testing
     static let inputs = [
         "Packages/OSMatesKit/Sources/OSMatesHypervisor", "Packages/OSMatesKit/Sources/OSMatesTPM",
         "Packages/OSMatesKit/Sources/OSMatesFUSE", "Packages/OSMatesKit/Sources/OSMatesDomain/Display.swift",
-        "Packages/OSMatesKit/Sources/OSMatesDomain/MachineGeneration.swift", "scripts/build-libtpms.sh",
+        "Packages/OSMatesKit/Sources/OSMatesDomain/MachineGeneration.swift", "scripts/build/build-libtpms.sh",
     ]
 
     let root = FileManager.default.temporaryDirectory.appending(
@@ -25,7 +25,7 @@ import Testing
 
     func revision() throws -> String {
         let process = Process()
-        process.executableURL = Self.repository.appending(path: "scripts/engine-revision.sh")
+        process.executableURL = Self.repository.appending(path: "scripts/build/engine-revision.sh")
         process.arguments = [root.path]
         let output = Pipe()
         process.standardOutput = output

@@ -12,7 +12,7 @@ cargo-fuzz = true
 members = ["."]
 
 [dependencies]
-# The version scripts/fetch-libfuzzer.sh builds for the Swift targets.
+# The version scripts/build/fetch-libfuzzer.sh builds for the Swift targets.
 libfuzzer-sys = "=0.4.13"
 osmates-agent = { path = "..", features = ["fuzz"] }
 

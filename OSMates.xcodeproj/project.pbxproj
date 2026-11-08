@@ -770,7 +770,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/scripts/build-guest-agent.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
+			shellScript = "\"$SRCROOT/scripts/build/build-guest-agent.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n";
 		};
 		0C0000000000000000000028 /* Write Acknowledgments */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -790,7 +790,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/scripts/write-acknowledgments.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$BUILT_PRODUCTS_DIR/osmates-sbom\"\n";
+			shellScript = "\"$SRCROOT/scripts/build/write-acknowledgments.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$BUILT_PRODUCTS_DIR/osmates-sbom\"\n";
 		};
 		0C0000000000000000000029 /* Write Engine Revision */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -810,7 +810,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/scripts/engine-revision.sh\" --write \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" \"$SRCROOT\"\n";
+			shellScript = "\"$SRCROOT/scripts/build/engine-revision.sh\" --write \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" \"$SRCROOT\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

@@ -76,7 +76,7 @@ UI tests, which use your library with machines of their own. Both refuse to run 
 at login. Only one such run goes at a time for your user account. A second one says which checkout holds it, and waits.
 
 In Xcode, Product > Test on the `OSMates` scheme runs the Swift unit tests through `UnitTests.xctestplan`. So do the
-test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build-libtpms.sh` changes.
+test tools of Xcode's MCP server. Run `make libtpms` once first, and again after `scripts/build/build-libtpms.sh` changes.
 
 To try a build, register its background service and use its `osmates`. The guide has the rest:
 

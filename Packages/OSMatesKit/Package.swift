@@ -101,7 +101,7 @@ let package = Package(
                 .product(name: "Crypto", package: "swift-crypto"),
             ]),
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
-        // libtpms and OpenSSL's libcrypto, which scripts/build-libtpms.sh builds (ADR-0022).
+        // libtpms and OpenSSL's libcrypto, which scripts/build/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
         .target(name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).

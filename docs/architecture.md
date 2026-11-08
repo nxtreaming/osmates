@@ -780,7 +780,7 @@ that a module never shadows an Apple framework of the same name.
 ## Known platform constraints (macOS 27.0)
 
 Found by spikes S1, S2, S3, S3b and S8, and in phase 1, and kept as tests or canaries in `OSMatesIntegrationTests`,
-but for vmnet's offloads, which spike S8's probe (`docs/spikes/probes/s8`) checks again:
+but for vmnet's offloads, which spike S8's probe (`scripts/probes/s8`) checks again:
 
 | Constraint | Consequence |
 |---|---|
@@ -913,7 +913,7 @@ but for vmnet's offloads, which spike S8's probe (`docs/spikes/probes/s8`) check
 | Gatekeeper translocates a downloaded app that the person did not move with Finder, such as one opened on its disk image, to a random read-only place | The app registers `osmatesd` only from a writable volume, and otherwise says to move it to Applications ([ADR-0083](adr/0083-notarized-releases-and-sparkle-updates.md)) |
 | Linux's virtio-fs driver has no notification queue, so a change the Mac makes to a share reaches no watch in the guest | The worker replays the Mac's changes through the guest agent, which sets a time the file already has, so that inotify and FileSystemWatcher hear of them ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)) |
 | Virtualization.framework's virtio-fs refuses a time on a share's own folder, the share's root in the guest, as root and as the account | On those machines the worker replays nothing for that folder, so a deletion directly in a share's root reaches no watcher; one a folder down does ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md) point 4) |
-| Apple does not document what a mounted guest sees when a running Virtualization.framework machine's share changes, nor a save of memory while shares are in use | The agent mounts the shares again for each new set, and keeps a mount something in the guest uses when its root lists the new set; a save that fails while shares are served names them; probe `docs/spikes/probes/dv02` ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)) |
+| Apple does not document what a mounted guest sees when a running Virtualization.framework machine's share changes, nor a save of memory while shares are in use | The agent mounts the shares again for each new set, and keeps a mount something in the guest uses when its root lists the new set; a save that fails while shares are served names them; probe `scripts/probes/dv02` ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)) |
 | FSEvents does not say which process made a change, and Virtualization.framework writes a guest's changes to a share from a process of Apple's | On those machines a guest's own write to a share comes back once more as a change; the engine's worker leaves out its own ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)) |
 | macOS asks the person before a process reads Documents, Desktop or Downloads | The daemon checks a share's path without opening it, and the worker that serves it is the process macOS asks ([ADR-0043](adr/0043-shared-folders.md)) |
 | Xcode 27.1's toolchain has no libFuzzer runtime, `swiftc` refuses `-sanitize=fuzzer`, and AddressSanitizer takes `DYLD_INSERT_LIBRARIES` out of the environment of the processes it starts | `make fuzz` builds libFuzzer from source with Xcode's clang and links it into an AddressSanitizer build whose Swift has `-sanitize-coverage`, with `strip_env=0` so that an exit test's child keeps the runtime; `make test` mutates without coverage ([ADR-0103](adr/0103-fuzzing-parsers-of-untrusted-data.md)) |
