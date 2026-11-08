@@ -5,7 +5,7 @@ import XCTest
 
 // The Agent Question window: Answer… and a question's link open it, or bring it back from the Dock, the library stays
 // usable while it waits, closing it answers nothing, Escape is Don't Allow and Return allows nothing (ADR-0077 point 7,
-// ADR-0155 point 11, probe P7).
+// ADR-0155 point 11).
 final class AgentQuestionUITests: UITestCase {
     private static let helperDomain = "com.osmates.OSMates.Remote"
     private var app: XCUIApplication!
@@ -99,7 +99,7 @@ final class AgentQuestionUITests: UITestCase {
     }
 
     // The library stays usable while a question waits: the person reads Activity, revokes a grant in Permissions, then
-    // answers (design 2.5).
+    // answers.
     @MainActor
     func testAQuestionWaitsWhileThePersonChecksActivityAndRevokes() throws {
         let name = try machine()

@@ -436,7 +436,7 @@ public enum RemoteNetworkState: Codable, Hashable, Sendable {
     case listening
     // The port is held, or macOS refused it, and why.
     case failed(String)
-    // This Mac's device key doesn't serve without the person (FX-128).
+    // This Mac's device key doesn't serve without the person.
     case keyRefused(DeviceKeyProblem)
 
     public var isListening: Bool { self == .listening }
@@ -591,7 +591,7 @@ public enum RemoteDialOutcome: Codable, Hashable, Sendable {
     case connected(session: RemoteSessionID?)
     // A ServiceError's code and text, as the host or this helper refused it.
     case failed(DeviceRefusal)
-    // This Mac's device key doesn't serve without the person, whether or not This Network is on (FX-128).
+    // This Mac's device key doesn't serve without the person, whether or not This Network is on.
     case keyRefused(DeviceKeyProblem)
 }
 

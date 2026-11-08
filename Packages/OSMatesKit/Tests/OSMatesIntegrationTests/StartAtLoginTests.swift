@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-12: osmatesd ended and launchd running the login job as at a new login start the machines set to start at login,
+// osmatesd ended and launchd running the login job as at a new login start the machines set to start at login,
 // without a window, a suspended one resumed; the same session, a start on demand and the setting off start nothing
 // (ADR-0123). Removing the session record stands in for the new session a login brings, since this Mac cannot log out.
 // One guest at a time; every machine the suite makes is deleted, and its setting cleared, at the end.

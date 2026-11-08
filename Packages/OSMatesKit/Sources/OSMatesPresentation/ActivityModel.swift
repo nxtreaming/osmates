@@ -254,7 +254,7 @@ public struct ActivityFilter: Hashable, Sendable {
 
     public init() {}
 
-    // Navigating here for a machine keeps the range and starts the rest afresh (design 4.7).
+    // Navigating here for a machine keeps the range and starts the rest afresh.
     public func navigated(to machine: Machine?) -> ActivityFilter {
         var filter = ActivityFilter()
         filter.range = range
@@ -765,7 +765,7 @@ public final class ActivityModel {
 
     // MARK: - The Machine picker and From menu
 
-    // Every machine the trail knows, whatever the range and the pages loaded (design 4.7): read once Activity shows,
+    // Every machine the trail knows, whatever the range and the pages loaded: read once Activity shows,
     // and again once a page or the tail reads a file's start or a machine made or deleted newer than the trail the
     // last read held. A failed read keeps the machines read before, and is tried again with the next such record, a
     // load or Try Again.
@@ -854,7 +854,7 @@ public final class ActivityModel {
         return nil
     }
 
-    // A menu, a link or another window asked for this machine's records, or every machine's (design 4.7).
+    // A menu, a link or another window asked for this machine's records, or every machine's.
     public func navigate(to id: VirtualMachineID?) {
         let names: Set<String> =
             if case .machine(let known) = id.map(machines.choice(for:)) { Set(known.names) } else { [] }

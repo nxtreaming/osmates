@@ -3,7 +3,7 @@ import OSMatesDomain
 
 // Where frames go and where they come from, beside the flows' addresses (ADR-0086 decision 10). The Mac's MAC on the
 // network is the source of its DHCP server's first reply from the gateway's address: macOS gives a process that is not
-// Apple's 02:00:00:00:00:00 for every bridge's link address (probe P1 (a)), and a neighbor answering first could take
+// Apple's 02:00:00:00:00:00 for every bridge's link address, and a neighbor answering first could take
 // that place. The guest's IPv4 address is the one an ACK for its own MAC gave.
 struct LinkGuard: Sendable {
     enum Verdict: Hashable, Sendable {

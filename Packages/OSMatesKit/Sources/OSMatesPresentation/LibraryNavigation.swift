@@ -16,7 +16,7 @@ public final class LibraryNavigation {
         case recording(RecordingID, step: Int?)
     }
 
-    // The user's defaults: a scene's storage did not come back after a quit (probe P2).
+    // The user's defaults: a scene's storage did not come back after a quit.
     public static let selectionKey = "LibrarySelection"
     public static let machineViewKey = "LibraryMachineView"
     public static let inspectorKey = "LibraryInspectorShown"
@@ -43,7 +43,7 @@ public final class LibraryNavigation {
                 library.destination = newValue
             }
             // A scope's search goes with it: the machines' would keep hiding the sidebar's rows while the field edits
-            // another destination's (probe P2).
+            // another destination's.
             if scope != left {
                 library.searchText = ""
                 destinationSearch = ""

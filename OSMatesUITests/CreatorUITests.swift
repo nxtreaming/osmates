@@ -124,7 +124,7 @@ final class CreatorUITests: UITestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
-    // One key is one row, however often its file is added (A-D10).
+    // One key is one row, however often its file is added.
     @MainActor
     func testAKeyAddedTwiceIsOneRow() throws {
         let key = FileManager.default.temporaryDirectory.appending(path: "\(UITestSupport.uniqueName()).pub")
@@ -211,7 +211,7 @@ final class CreatorUITests: UITestCase {
         XCTAssertTrue(app.row(machine).waitForExistence(timeout: 10))
     }
 
-    // A-R05: while Create waits for osmatesd, held here by stopping it, Escape, Cancel, Previous and the fields take
+    // While Create waits for osmatesd, held here by stopping it, Escape, Cancel, Previous and the fields take
     // nothing, so a job that may still start is the form shown; once osmatesd is gone the form takes them again.
     @MainActor
     func testAWaitingCreateKeepsTheFormUntilItFails() throws {
@@ -249,7 +249,7 @@ final class CreatorUITests: UITestCase {
         XCTAssertNil(UITestSupport.status(of: machine))
     }
 
-    // A machine made elsewhere while the form is open takes its name, and the form says so (A-R06).
+    // A machine made elsewhere while the form is open takes its name, and the form says so.
     @MainActor
     func testANameTakenWhileTheFormIsOpenIsRefused() throws {
         let machine = UITestSupport.uniqueName()

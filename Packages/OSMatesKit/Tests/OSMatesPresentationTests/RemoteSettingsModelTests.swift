@@ -194,7 +194,7 @@ import Testing
     }
 
     // After an update the key needs the person: Allow… is offered, and New Device Key… too once the keychain was told
-    // no; a new key unpairs every Mac (FX-128).
+    // no; a new key unpairs every Mac (ADR-0151).
     @Test func aKeyThatNeedsThePersonOffersAllowThenANewKey() async throws {
         let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
         let laptop = PairedMac(
@@ -223,7 +223,7 @@ import Testing
         #expect(model.failure?.action == .newKey)
     }
 
-    // This Network off, on a Mac that only connects out: the key's problem a dial found still offers Allow… (FX-128).
+    // An outgoing connection must offer Allow… for a key problem even with This Network off (ADR-0151).
     @Test func aKeyThatNeedsThePersonIsOfferedWithThisNetworkOff() async throws {
         let fingerprint = DeviceFingerprint(spki: Data("this".utf8))
         let studio = RemoteMac(

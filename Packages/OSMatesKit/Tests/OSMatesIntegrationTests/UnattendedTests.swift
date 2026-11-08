@@ -5,7 +5,7 @@ import ImageIO
 import OSMatesDomain
 import Testing
 
-// DV-11: an unattended run on Linux, macOS and Windows machines, one at a time, with their windows closed, then with
+// An unattended run on Linux, macOS and Windows machines, one at a time, with their windows closed, then with
 // the Mac's displays asleep, then with its screen locked and the displays on. Each call works, or answers within 30 s
 // with a reason (ADR-0071). It sleeps the displays after 10 minutes without input and may wake them to the lock
 // screen, so it runs only with OSMATES_UNATTENDED=1, and its locked phase only with OSMATES_UNATTENDED_LOCKED=1 on a
@@ -13,7 +13,7 @@ import Testing
 // OSMATES_MACOS_MACHINE, or a clone of the base OSMATES_MACOS_BASE names, as the macOS suite takes it (ADR-0112); the
 // Windows machine is OSMATES_WINDOWS_MACHINE or a clone of the base OSMATES_WINDOWS_BASE names, as the Windows suite
 // takes them. A system left out is a known issue of the run, which then does not cover it. Each phase ends with
-// a suspend and a resume without a window, in the same boot (WE-03 part 4, ADR-0064).
+// a suspend and a resume without a window, in the same boot (ADR-0064).
 extension IntegrationTests {
     @Suite(.serialized) struct Unattended {
         let environment = IntegrationEnvironment.current
@@ -37,7 +37,7 @@ extension IntegrationTests {
             -> IntegrationEnvironment.Finished
         {
             let call = try IntegrationEnvironment.finished(environment.cli, arguments)
-            print("DV-11: osmates \(arguments.joined(separator: " ")): status \(call.status) in \(call.took)")
+            print("Unattended: osmates \(arguments.joined(separator: " ")): status \(call.status) in \(call.took)")
             return call
         }
 
@@ -73,7 +73,7 @@ extension IntegrationTests {
         func logsTheDisplay(of machine: Machine, in phase: Phase, _ environment: IntegrationEnvironment) {
             let info = (try? environment.info(of: machine.name))?.display
             print(
-                "DV-11 \(phase.rawValue), \(machine.name): frame \(info.map { String($0.frame) } ?? "-"), "
+                "Unattended \(phase.rawValue), \(machine.name): frame \(info.map { String($0.frame) } ?? "-"), "
                     + "undrawn \(info?.undrawn ?? "no")")
         }
 
@@ -128,8 +128,8 @@ extension IntegrationTests {
         }
 
         static func leavesOut(_ system: String, because reason: String) {
-            print("DV-11: no \(system) machine, so this run does not cover \(system): \(reason).")
-            withKnownIssue { Issue.record("DV-11 ran without a \(system) machine: \(reason).") }
+            print("Unattended: no \(system) machine, so this run does not cover \(system): \(reason).")
+            withKnownIssue { Issue.record("Unattended ran without a \(system) machine: \(reason).") }
         }
 
         // Display sleep locks the screen only where the Mac asks for its password after it; sysadminctl says which on
@@ -272,7 +272,7 @@ extension IntegrationTests {
                 try await Task.sleep(for: .seconds(2))
                 let seen = try environment.run(environment.cli, "job", "output", job)
                 print(
-                    "DV-11 \(phase.rawValue), \(machine.name): the guest read \(seen.split(separator: "\n").count) events"
+                    "Unattended \(phase.rawValue), \(machine.name): the guest read \(seen.split(separator: "\n").count) events"
                 )
                 if typed.worked { #expect(seen.contains("key"), "the guest saw no key: \(seen)") }
                 if clicked.worked { #expect(seen.contains("button"), "the guest saw no click: \(seen)") }
@@ -298,7 +298,7 @@ extension IntegrationTests {
                     try jobLines(job, environment).contains("ready")
                 }
                 print(
-                    "DV-11 \(phase.rawValue), \(machine.name): the input watcher ready in \(ContinuousClock.now - started)"
+                    "Unattended \(phase.rawValue), \(machine.name): the input watcher ready in \(ContinuousClock.now - started)"
                 )
                 #expect(ready, "the watcher did not start: \((try? jobLines(job, environment)) ?? [])")
                 guard ready else { return }
@@ -368,7 +368,7 @@ extension IntegrationTests {
 
             guard Self.idleSeconds >= 600 else {
                 print(
-                    "DV-11: phases B and C skipped: someone used the Mac \(Int(Self.idleSeconds)) s ago; the resume is "
+                    "Unattended: phases B and C skipped: someone used the Mac \(Int(Self.idleSeconds)) s ago; the resume is "
                         + "not proven there")
                 return
             }
@@ -380,14 +380,14 @@ extension IntegrationTests {
             }
 
             guard IntegrationEnvironment.setting("OSMATES_UNATTENDED_LOCKED") == "1" else {
-                print("DV-11: phase C skipped: OSMATES_UNATTENDED_LOCKED is not 1; the resume is not proven there")
+                print("Unattended: phase C skipped: OSMATES_UNATTENDED_LOCKED is not 1; the resume is not proven there")
                 return
             }
             let lock = Self.displaySleepLocks
             guard lock.locks else {
-                print("DV-11: phase C skipped: display sleep does not lock this Mac (sysadminctl: \(lock.said)).")
+                print("Unattended: phase C skipped: display sleep does not lock this Mac (sysadminctl: \(lock.said)).")
                 withKnownIssue {
-                    Issue.record("DV-11's locked phase did not run: display sleep does not lock this Mac.")
+                    Issue.record("Unattended's locked phase did not run: display sleep does not lock this Mac.")
                 }
                 return
             }

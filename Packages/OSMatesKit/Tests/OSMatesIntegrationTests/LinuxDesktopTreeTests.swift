@@ -2,11 +2,11 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// LX-05 (ADR-0146): Xfce's Thunar, Settings Manager, Session and Startup's autostart list and Firefox ESR over AT-SPI
-// on X11, and GNOME's and KDE's Wayland trees without boxes; one guest at a time, inside LX-03's rows.
+// ADR-0146: Xfce's Thunar, Settings Manager, Session and Startup's autostart list and Firefox ESR over AT-SPI
+// on X11, and GNOME's and KDE's Wayland trees without boxes; one guest at a time, using the desktop test configurations.
 extension IntegrationTests.LinuxDesktop {
     static let reads = 10
-    // OCR lines run up to 3 pixels wider than a label's own allocation (probe 1).
+    // OCR lines run up to 3 pixels wider than a label's own allocation.
     static let slack = 4
 
     static func milliseconds(_ duration: Duration) -> Double {
@@ -83,7 +83,7 @@ extension IntegrationTests.LinuxDesktop {
             series.append(try environment.elements(of: name))
         }
         print(
-            "LX-05 \(window): \(series[0].tree.listed) listed of \(series[0].tree.walked) walked; medians of "
+            "Desktop accessibility \(window): \(series[0].tree.listed) listed of \(series[0].tree.walked) walked; medians of "
                 + "\(Self.reads) reads \(Self.median(series.map { Double($0.elapsed.count) })) ms in the guest, "
                 + "\(Self.median(series.map { Self.milliseconds($0.roundTrip) })) ms through the CLI.")
         return series
@@ -100,7 +100,7 @@ extension IntegrationTests.LinuxDesktop {
         defer { _ = try? guest(name, Self.pkill("thunar"), in: environment) }
         let read = try #require(
             try await waitForWindow(of: "thunar", on: name, in: environment), "Thunar's window first within 5 s")
-        print(read.summary("LX-05 Thunar's tree"))
+        print(read.summary("Desktop accessibility Thunar's tree"))
         let window = try #require(read.tree.elements.first)
         #expect(window.name == "lx05 - Thunar", "\(window.name)")
         for folder in ["alpha", "beta"] {
@@ -165,9 +165,9 @@ extension IntegrationTests.LinuxDesktop {
         let read = try #require(
             try await waitForWindow(of: "xfce4-settings-manager", on: name, in: environment),
             "Settings Manager's tree within 5 s")
-        print(read.summary("LX-05 Settings Manager's tree"))
+        print(read.summary("Desktop accessibility Settings Manager's tree"))
         let series = try measure("Settings Manager", on: name, in: environment)
-        // The tree the roadmap commits to ElementReadBudgetTests' fixtures beside Thunar's.
+        // The tree used by ElementReadBudgetTests beside Thunar's.
         Attachment.record(series[0].json, named: "\(name)-xfce4-settings-manager-full.json")
         for item in ["Appearance", "Mouse and Touchpad", "Display"] {
             #expect(!read.tree.elements.contains { $0.name == item }, "exo's icon view lists \(item)")
@@ -247,7 +247,7 @@ extension IntegrationTests.LinuxDesktop {
             options: ["--desktop"])
         if let zenity = try await waitForWindow(of: "zenity", on: name, in: environment) {
             let boxes = zenity.tree.elements.filter { $0.role == .checkbox }
-            print("LX-05 zenity's GTK 4 check boxes: \(boxes.map { "\($0.name) \($0.actions)" })")
+            print("Desktop accessibility zenity's GTK 4 check boxes: \(boxes.map { "\($0.name) \($0.actions)" })")
             #expect(boxes.allSatisfy { !$0.actions.contains(.toggle) }, "\(boxes)")
         }
         _ = try? guest(name, Self.pkill("zenity"), in: environment)
@@ -339,7 +339,7 @@ extension IntegrationTests.LinuxDesktop {
         let stopped = try environment.elements(of: name, ["--scope", "screen"])
         let took = ContinuousClock.now - started
         _ = try guest(name, Self.pkill("thunar", signal: "CONT"), in: environment)
-        print(stopped.summary("LX-05 a stopped Thunar"))
+        print(stopped.summary("Desktop accessibility a stopped Thunar"))
         #expect(
             stopped.tree.elements.contains { $0.app == "thunar" && $0.states.contains(.unresponsive) },
             "Thunar unresponsive")
@@ -351,7 +351,7 @@ extension IntegrationTests.LinuxDesktop {
         let screen = try environment.elements(of: name, ["--scope", "screen", "--elements", "2000"]).tree
         let roots = screen.elements.filter { $0.depth == 0 }
         #expect(roots.contains { $0.app == "xfce4-panel" }, "\(roots.map(\.name))")
-        print("LX-05 screen roots: \(roots.map { "\($0.app ?? "") \($0.native) \($0.name)" })")
+        print("Desktop accessibility screen roots: \(roots.map { "\($0.app ?? "") \($0.native) \($0.name)" })")
         if let desktop = roots.firstIndex(where: { $0.native == "desktop frame" }) {
             #expect(desktop == roots.count - 1, "desktop frames last")
         }
@@ -382,7 +382,7 @@ extension IntegrationTests.LinuxDesktop {
                 Issue.record("\(row.rawValue): \(app)'s tree")
                 continue
             }
-            print(read.summary("LX-05 \(row.rawValue) \(app)"))
+            print(read.summary("Desktop accessibility \(row.rawValue) \(app)"))
             #expect(read.tree.elements.allSatisfy { $0.box == nil }, "\(app): no box on Wayland")
             let shot = try screenshot(of: name, in: environment)
             #expect(
@@ -394,7 +394,7 @@ extension IntegrationTests.LinuxDesktop {
                 [.listitem, .treeitem].contains($0.role) && $0.actions.contains(.invoke)
             }) {
                 let invoked = try? environment.act(name, item.ref, "invoke")
-                print("LX-05 \(row.rawValue) \(app) invoke \(item.name): \(invoked ?? "failed")")
+                print("Desktop accessibility \(row.rawValue) \(app) invoke \(item.name): \(invoked ?? "failed")")
             }
         }
     }

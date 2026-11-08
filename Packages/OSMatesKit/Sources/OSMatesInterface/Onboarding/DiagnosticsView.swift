@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // Help > Collect Diagnostics…: each part with what it holds before anything is read, then each step, then the saved
 // file, or the form again with what failed (ADR-0100 point 14).
 public struct DiagnosticsView: View {
-    // The form scrolls in a smaller sheet (probe P5).
+    // The form scrolls in a smaller sheet.
     public static var minimumSize: CGSize { CGSize(width: 480, height: 420) }
     public static var idealSize: CGSize { CGSize(width: 540, height: 660) }
 

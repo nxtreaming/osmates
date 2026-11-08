@@ -10,9 +10,8 @@ import UniformTypeIdentifiers
 
 @testable import OSMatesInterface
 
-// Part 14's machine window in light and dark, which `make screenshots` writes for the pull request: its content (the
-// display, the agent's pointer or the state page) and the agent's accessory, each drawn as a window's content, at a
-// default size and at the smallest content size the window's sizing rules allow the machine. The title bar with its
+// Machine window content in light and dark: the display, the agent's pointer or the state page, and the agent's
+// accessory, each drawn at the default and smallest content sizes the window's sizing rules allow. The title bar with its
 // subtitle, the toolbar, full screen, the Dock itself and VoiceOver's announcements do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))

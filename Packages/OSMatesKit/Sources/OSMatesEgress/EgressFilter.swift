@@ -686,7 +686,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     }
 
     // A DNS message over TCP from the divert's listener: answered here, or through the Mac's resolver in allowlist
-    // and open, since the proxy closes TCP (probe P2).
+    // and open, since the proxy closes TCP.
     func answerStream(_ message: [UInt8], answer: @escaping @Sendable ([UInt8]) -> Void) {
         let now = clock()
         let local = state.withLock { state -> (DNSMessage?, [UInt8]?) in

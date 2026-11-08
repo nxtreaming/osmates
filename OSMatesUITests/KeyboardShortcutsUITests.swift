@@ -32,7 +32,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
     }
 
     // A key as a keyboard sends it, at the HID level, where macOS handles its system shortcuts; the runner is trusted
-    // for Accessibility (owner action 9).
+    // for Accessibility.
     static func post(_ code: CGKeyCode, down: Bool, flags: CGEventFlags) {
         let event = CGEvent(
             keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: code, keyDown: down)
@@ -101,7 +101,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
         XCTAssertFalse(events.contains("KEY_LEFTMETA 1"), "\(events)")
     }
 
-    // WE-11: a Command held in the guest goes up when the window stops being key, here to the Force Stop alert.
+    // Losing key-window status must release Command in the guest, including for the Force Stop alert (ADR-0054).
     func testCommandsRoleGoesUpWhenTheWindowResignsKey() {
         capture()
         let mark = console.count
@@ -130,7 +130,7 @@ final class KeyboardShortcutsUITests: TestGuestWindowUITestCase {
     // Trusted, ⌘Tab, ⌘Space and Control-Up reach the guest, and ⌘Tab is the Mac's again once released; untrusted,
     // they stay with the Mac in a window, and captured full screen still takes ⌘Tab.
     func testSystemShortcutsFollowTheTrust() throws {
-        try XCTSkipUnless(AXIsProcessTrusted(), "The test runner posts keys at the HID level (owner action 9).")
+        try XCTSkipUnless(AXIsProcessTrusted(), "The test runner needs Accessibility permission to post HID events.")
         capture()
         let workerProcess = try XCTUnwrap(status?.workerProcessIdentifier)
         let flags = CGEventFlags.maskCommand

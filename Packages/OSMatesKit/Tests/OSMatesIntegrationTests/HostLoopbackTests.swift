@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// SF-12: no filtered run reaches a loopback-only service; `host` is the Mac elsewhere (ADR-0153).
+// No filtered run reaches a loopback-only service; `host` is the Mac elsewhere (ADR-0153).
 extension IntegrationTests {
     @Suite(.serialized) struct HostLoopback {
         let environment = IntegrationEnvironment.current
@@ -109,7 +109,7 @@ extension IntegrationTests {
             return name
         }
 
-        // The Mac is the subnet's first address; host-only DHCP names the guest its own router (probe P1).
+        // The Mac is the subnet's first address; host-only DHCP names the guest its own router.
         func gateway(of name: String, in environment: IntegrationEnvironment) throws -> String {
             try environment.guestOutput(
                 name, "python3", "-c",
@@ -186,7 +186,7 @@ extension IntegrationTests {
             let nonce = "sf12-\(UUID().uuidString.prefix(8))"
             let output = try send(
                 Self.plan(services, nonce: nonce, subnetBroadcast: broadcast), from: name, in: environment)
-            print("SF-12 \(network) allowlist: \(output.split(separator: "\n").filter { $0.hasPrefix("ra") })")
+            print("Host loopback \(network) allowlist: \(output.split(separator: "\n").filter { $0.hasPrefix("ra") })")
             try await Task.sleep(for: .seconds(2))
             expectsNothingOnLoopback(services, nonce: nonce, sentFragmentedError: sentFragmentedError(output, services))
             expectsTheMac(reached: true, services, nonce: nonce, round: "\(network) allowlist")
@@ -291,7 +291,7 @@ extension IntegrationTests {
                 services.labels(of: "multicast-loopback6", nonce: nonce))
             let info = try environment.run(environment.cli, "vm", "info", name)
             print(
-                "SF-12 direct: ::1 got \(loopback6.sorted()); \(output.split(separator: "\n").filter { $0.hasPrefix("ra") })"
+                "Host loopback direct: ::1 got \(loopback6.sorted()); \(output.split(separator: "\n").filter { $0.hasPrefix("ra") })"
             )
             #expect(info.contains(MacReach.kernel.sentence), "\(info)")
             if loopback6.isEmpty {

@@ -122,7 +122,7 @@ import Testing
         #expect(!model.isOn(.machines) && model.isOn(.reports))
     }
 
-    // A machine deleted and made again under its name while the sheet is open is another machine (design 4.17).
+    // A machine deleted and made again under its name while the sheet is open is another machine.
     @Test func keepsTheMachineByItsIdentifier() async throws {
         let dev = try await machines(running: false)
         let model = model()

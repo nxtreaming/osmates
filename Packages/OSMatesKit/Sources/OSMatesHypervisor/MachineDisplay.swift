@@ -33,7 +33,7 @@ final class MachineDisplay: Sendable {
     let ramfb: Ramfb
     private let now: @Sendable () -> ContinuousClock.Instant
     private let state: Mutex<State>
-    // A frame the view has not drawn yet, which wakes it once (FX-07).
+    // A frame the view has not drawn yet, which wakes it once.
     private let woken = Atomic(false)
     private let wake = Mutex<Callback?>(nil)
 

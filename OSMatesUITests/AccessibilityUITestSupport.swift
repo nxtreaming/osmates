@@ -82,30 +82,30 @@ extension UITestSupport {
     // What a plain SwiftUI app shows too; a new macOS build keeps an entry only after its own control run.
     static var systemSignatures: [AuditSignature] {
         [
-            // S1, macOS 27.0.1 26A434, U2, U2b and U2c: the root group of a window or a sheet.
+            // On macOS 27.0.1 (26A434), the root group of a window or a sheet.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && element.isUnnamedGroup
                     && (screen.windows.contains(element.frame) || screen.sheets.contains(element.frame))
             },
-            // S2, macOS 27.0.1 26A434, U2b and U2c: NavigationSplitView's sidebar column.
+            // On macOS 27.0.1 (26A434), NavigationSplitView's sidebar column.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && screen.isColumn(element)
             },
-            // S3, macOS 27.0.1 26A434, U2b and U2c: a List's section header or a Table's cell.
+            // On macOS 27.0.1 (26A434), a List's section header or a Table's cell.
             { issue, element, screen in
                 issue.type == .sufficientElementDescription && element.isUnnamedGroup && element.holdsOnlyAStaticText
                     && screen.outlines.contains { $0.contains(element.frame) }
             },
-            // S4, macOS 27.0.1 26A434, U2, U2b and U2c: the menu bar.
+            // On macOS 27.0.1 (26A434), the menu bar.
             { issue, element, _ in
                 issue.type == .sufficientElementDescription && element.type == .touchBar && element.frame.minY == 0
             },
-            // S5, macOS 27.0.1 26A434, U2b and U2c: a text in a sidebar, active, behind another window or under a sheet.
+            // On macOS 27.0.1 (26A434), a text in a sidebar, active, behind another window or under a sheet.
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText
                     && screen.columns.contains { $0.contains(element.frame) }
             },
-            // S6, macOS 27.0.1 26A434, U2b and U2c: a window reads its title and subtitle as one, "title – subtitle".
+            // On macOS 27.0.1 (26A434), a window reads its title and subtitle as one, "title – subtitle".
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText
                     && screen.titles.contains { window in
@@ -113,20 +113,20 @@ extension UITestSupport {
                             && window.frame.contains(element.frame) && element.frame.minY < window.frame.minY + 56
                     }
             },
-            // S7, macOS 27.0.1 26A434, U2b and U2c: a menu Picker.
+            // On macOS 27.0.1 (26A434), a menu Picker.
             { issue, element, _ in
                 issue.type == .action && element.type == .popUpButton
             },
-            // S8, macOS 27.0.1 26A434, U2c: a List's section header in a detail column.
+            // On macOS 27.0.1 (26A434), a List's section header in a detail column.
             { issue, element, screen in
                 issue.type == .parentChild && element.isUnnamedGroup && element.holdsOnlyAStaticText
                     && screen.outlines.contains { $0.contains(element.frame) }
             },
-            // S9, macOS 27.0.1 26A434, U2c: a sidebar's search field.
+            // On macOS 27.0.1 (26A434), a sidebar's search field.
             { issue, element, _ in
                 issue.type == .sufficientElementDescription && element.isUnnamedGroup && element.holdsOnlyASearchField
             },
-            // S10, macOS 27.0.1 26A434, U2c: ContentUnavailableView's title alone in a detail column.
+            // On macOS 27.0.1 (26A434), ContentUnavailableView's title alone in a detail column.
             { issue, element, screen in
                 issue.type == .contrast && element.type == .staticText && screen.detailTexts.contains(element.frame)
             },
@@ -428,7 +428,7 @@ extension UITestSupport {
     }
 }
 
-// The keyboard alone, as design 2.5's flows run with Full Keyboard Access (design 7.3).
+// Keyboard navigation with Full Keyboard Access.
 extension UITestSupport {
     // Tab reaches every control only with Keyboard navigation on, which AppKit reads from the person's global settings
     // alone: `-AppleKeyboardUIMode 2` in the argument or the app's domain leaves it off.

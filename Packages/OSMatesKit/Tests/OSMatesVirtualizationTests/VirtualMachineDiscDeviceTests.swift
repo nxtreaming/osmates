@@ -8,7 +8,7 @@ import Virtualization
 @testable import OSMatesVirtualization
 
 // A run that takes discs has an xHCI controller of its own, and a disc is a read-only, cached USB disk on it with its
-// drive's UUID; a restore's configuration has none of them (ADR-0152, probe V1).
+// drive's UUID; a restore's configuration has none of them (ADR-0152).
 @Suite struct VirtualMachineDiscDeviceTests {
     let folder: URL
     let clone: URL

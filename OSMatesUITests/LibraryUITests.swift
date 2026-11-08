@@ -114,7 +114,7 @@ final class LibraryUITests: UITestCase {
         XCTAssertEqual(app.searchFields.count, 1, "one search field")
     }
 
-    // A-D06: a search that hides the selected machine drops it, so neither the detail nor the menus act on it.
+    // A search that hides the selected machine drops it, so neither the detail nor the menus act on it.
     @MainActor
     func testASearchThatHidesTheSelectionDropsIt() throws {
         let first = try machine()
@@ -147,7 +147,7 @@ final class LibraryUITests: UITestCase {
                 .waitForExistence(timeout: 5))
     }
 
-    // P2: the machines' query goes with their scope, so another destination brings every row back.
+    // The machines' query goes with their scope, so another destination brings every row back.
     @MainActor
     func testAnotherDestinationClearsTheMachinesSearch() throws {
         let name = try machine()

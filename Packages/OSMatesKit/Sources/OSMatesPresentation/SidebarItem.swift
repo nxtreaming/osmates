@@ -7,7 +7,7 @@ public enum SidebarItem: Hashable, Sendable {
     case permissions, activity, recordings
     case remoteMac(RemoteDeviceID)
 
-    // What the window's one search field filters (probe P2).
+    // What the window's one search field filters.
     public enum Scope: Hashable, Sendable {
         case machines, permissions, activity, recordings
     }
@@ -57,7 +57,7 @@ extension SidebarItem: RawRepresentable {
     }
 }
 
-// Temporary and Not in Library are sections, not capsules on the rows (A-D15).
+// Temporary and Not in Library are sections, not capsules on the rows.
 public struct LibrarySections: Hashable, Sendable {
     public var machines: [LibraryEntry]
     public var temporary: [LibraryEntry]

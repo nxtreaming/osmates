@@ -365,7 +365,7 @@ extension VirtualMachineRunnerTests {
         await watched.end()
     }
 
-    // Two of the agent's calls at once go one after the other, and neither is the person's (roadmap UI-13).
+    // Two of the agent's calls at once go one after the other, and neither is the person's (ADR-0085).
     @Test func parallelAgentCallsNeverTakeTheMachine() async throws {
         let watched = try await watchedMachine()
         let other = InputAction.click(at: DisplayPoint(x: 20, y: 30), button: .left, count: 1, modifiers: [])

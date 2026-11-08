@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import XCTest
 
-// SwiftUI refreshes a menu's state as it opens, so a test opens the menu before it reads an item (probe P2).
+// SwiftUI refreshes a menu's state as it opens, so a test opens the menu before it reads an item.
 final class LibraryCommandsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -164,7 +164,7 @@ final class LibraryCommandsUITests: UITestCase {
         XCTAssertTrue(panel.waitForNonExistence(timeout: 5))
     }
 
-    // The selection and the machine's view come back after a quit, from the user's defaults (probe P2).
+    // The selection and the machine's view come back after a quit, from the user's defaults.
     @MainActor
     func testTheLibraryComesBackWhereItWasAfterAQuit() throws {
         restoresDefault(UITestSupport.appDomain, LibraryNavigation.selectionKey)

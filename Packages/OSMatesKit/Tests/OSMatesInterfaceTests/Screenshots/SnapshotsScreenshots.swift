@@ -111,7 +111,7 @@ struct SnapshotsScreenshots {
     }
 }
 
-// One Debian machine named after its system and its snapshots; none of it is the owner's.
+// A synthetic Debian machine and snapshots keep personal data out of screenshots.
 @MainActor
 final class SnapshotsFixture {
     static let gib: UInt64 = 1 << 30

@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesStorage
 import Testing
 
-// SF-05: an allowlist machine reaches only its destinations, DNS refuses the rest without leaving the Mac, a running
+// An allowlist machine reaches only its destinations, DNS refuses the rest without leaving the Mac, a running
 // Virtualization.framework machine's network goes off for an allowlist until OSMates restarts it, and the log outlives
 // the machine (ADR-0086). One guest at a time, deleted once its test ends: library Debian 13 machines on
 // Virtualization.framework, and Ubuntu 26.04 on the engine, whose probes report on the serial console.
@@ -135,7 +135,7 @@ extension IntegrationTests {
                 // Which side ended the handshake: curl's account of it beside the filter's lines.
                 let verbose = try environment.exec(
                     name, ["curl", "-v", "-o", "/dev/null", "--max-time", "10", "https://1.1.1.1"])
-                print("SF-05 range: \(String(decoding: verbose.standardError, as: UTF8.self).suffix(3000))")
+                print("Egress range: \(String(decoding: verbose.standardError, as: UTF8.self).suffix(3000))")
             }
             #expect(range == 0, "through the range rule: \(evidence(of: name, environment))")
             let started = ContinuousClock.now
@@ -391,10 +391,9 @@ extension IntegrationTests {
         }
 
         // 1 GiB each way between ByteServer and the guest, direct and filtered with a `host` rule in turn, three times
-        // each, every transfer's SHA-256 checked. Each way the filtered median is at least OSMATES_EGRESS_RATIO (P1
-        // (f)'s filtered-to-VZNAT ratio times 0.8; 0.10 until P1 (f) ran) of the direct one, and the filtered run's
-        // CPU per GiB, the worker's and the Virtualization service's, at most OSMATES_EGRESS_CPU seconds (3.0 until
-        // then). Every figure prints.
+        // each, every transfer's SHA-256 checked. OSMATES_EGRESS_RATIO sets the minimum filtered-to-direct median
+        // ratio (default 0.10). OSMATES_EGRESS_CPU bounds the worker's and Virtualization service's CPU seconds
+        // per GiB (default 3.0). The ratio allows 20% below the measured baseline. Every figure prints.
         @Test(.timeLimit(.minutes(90))) func keepsItsThroughput() async throws {
             let environment = try #require(environment)
             let ratio = ProcessInfo.processInfo.environment["OSMATES_EGRESS_RATIO"].flatMap(Double.init) ?? 0.10
@@ -453,7 +452,7 @@ extension IntegrationTests {
                 up: median(filtered.map(\.up)) / median(direct.map(\.up))
             )
             print(
-                "SF-05 throughput: direct \(direct) Gbit/s, filtered \(filtered) Gbit/s, ratio down \(ratios.down) "
+                "Egress throughput: direct \(direct) Gbit/s, filtered \(filtered) Gbit/s, ratio down \(ratios.down) "
                     + "up \(ratios.up), filtered CPU \(filteredCPU) s per GiB")
             #expect(ratios.down >= ratio && ratios.up >= ratio, "down \(ratios.down), up \(ratios.up)")
             #expect(median(filteredCPU) <= cpuBound, "\(filteredCPU) s per GiB")
@@ -491,7 +490,7 @@ extension IntegrationTests {
     }
 }
 
-// SF-05 on the engine, where every frame crosses the filter in every mode and every change applies at once: Ubuntu
+// On the engine, where every frame crosses the filter in every mode and every change applies at once: Ubuntu
 // 26.04 from a spec file, with no guest agent, so a cloud-init probe runs the checks and reports on the serial console,
 // and a share carries the test's go-ahead when a step waits for one (ADR-0086).
 extension IntegrationTests.Egress {
@@ -633,7 +632,7 @@ extension IntegrationTests.Egress {
         let downloads = Self.values("download", in: report).map { $0.split(separator: " ").compactMap { Int($0) } }
         #expect(downloads.count == 3 && downloads.allSatisfy { $0.first == server.size }, "\(report)")
         let fastest = downloads.compactMap(\.last).max() ?? 0
-        print("SF-05 engine: \(fastest * 8 / 1_000_000) Mbit/s from the Mac under an allowlist")
+        print("Egress engine: \(fastest * 8 / 1_000_000) Mbit/s from the Mac under an allowlist")
         #expect(fastest >= 375_000_000, "3 Gbit/s under an allowlist, got \(fastest * 8 / 1_000_000) Mbit/s")
 
         let log = try environment.run(environment.cli, "vm", "logs", spec.name, "--source", "egress")

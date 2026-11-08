@@ -80,7 +80,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let consoleLogs = FileConsoleLogs()
         #if DEBUG
             // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
-            // control row attaches a machine's disks as the framework does by default (ADR-0073, FX-20).
+            // control row attaches a machine's disks as the framework does by default (ADR-0073).
             let testVolumeReserve = TestVolumeReserve()
             let reserve: @Sendable (VirtualMachineID) -> UInt64 = { testVolumeReserve.base(of: $0) }
             let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { machine in

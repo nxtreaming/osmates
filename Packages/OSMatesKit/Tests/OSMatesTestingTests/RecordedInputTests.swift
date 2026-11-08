@@ -1,8 +1,8 @@
 import OSMatesTesting
 import Testing
 
-// keyboard-wake typing "fx23" and moving to 700 500 on the 2880 x 1800 display of a clone of winbase-dd8add0, whose
-// window's screen is 1440 x 900, as the runs of 2026-10-24 and 25 recorded it.
+// keyboard-wake typing "fx23" and moving to 700 500 on a cloned Windows machine's 2880 x 1800 display, whose
+// window's screen is 1440 x 900, so input coordinates need scaling.
 struct RecordedInputTests {
     static let once = [
         "hook key 46 down 00", "hook key 46 up 80", "hook key 58 down 00", "key F", "key X", "hook key 58 up 80",
@@ -25,7 +25,7 @@ struct RecordedInputTests {
         #expect(RecordedInput("move 350 250") == nil)
     }
 
-    // WE-09: the hook's wheel lines, with WM_MOUSEWHEEL's signed delta (ADR-0113).
+    // The hook's wheel lines, with WM_MOUSEWHEEL's signed delta (ADR-0113).
     @Test func readsTheWheelsMessages() {
         #expect(
             RecordedInput("hook wheel 020A -30 0")?.wheel == RecordedInput.Wheel(message: "020A -30", isInjected: false)
@@ -65,7 +65,7 @@ struct RecordedInputTests {
         #expect(Self.faults(lines) == ["the hooks saw 2 moves, not one"])
     }
 
-    // FX-38: the window recorded the move twice while the hooks saw it once.
+    // The window recorded the move twice while the hooks saw it once.
     @Test func aWindowMoveRecordedTwiceFails() {
         #expect(Self.faults(Self.once + ["move 350 250 of 1440 900"]) == ["the window got 2 moves, not one"])
     }

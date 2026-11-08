@@ -16,7 +16,7 @@ struct OverviewWordsTests {
         return LibraryEntry.items(from: listing, templates: MachineTemplate.catalog())[0]
     }
 
-    // A Linux desktop's set-up is not macOS' (A-D01); a download loses nothing kept, so nothing asks.
+    // A Linux desktop's set-up is not macOS'; a download loses nothing kept, so nothing asks.
     @Test func stoppingACreationNamesWhatInstalls() throws {
         let desktop = try #require(
             ConfirmationWords.stopCreating(Self.creation(.installingDesktop(fraction: 0.3), image: "debian-13-desktop"))
@@ -32,7 +32,7 @@ struct OverviewWordsTests {
                 == nil)
     }
 
-    // Without osmatesd's count, the alert names the snapshots without one (A-R09).
+    // Without osmatesd's count, the alert names the snapshots without one.
     @Test func deletingSaysWhatGoes() {
         #expect(
             ConfirmationWords.delete(machine: "dev", isCreation: false, snapshots: nil, savesPassword: false).message

@@ -51,7 +51,7 @@ public enum LibraryFocusArea: Hashable, Sendable {
     case sidebar, overview, snapshots
 }
 
-// SwiftUI gives `.searchable` no Find command (probe P2).
+// SwiftUI gives `.searchable` no Find command.
 public struct FindAction {
     private let focus: @MainActor () -> Void
 

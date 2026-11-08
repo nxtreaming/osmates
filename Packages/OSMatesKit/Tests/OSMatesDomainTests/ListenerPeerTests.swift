@@ -10,7 +10,7 @@ struct ListenerPeerTests {
         HostInterfaceRange(interface: interface, text, isLoopback: loopback, isPointToPoint: pointToPoint)!
     }
 
-    // This Mac as the probe of 2026-11-04 read it, with VZ NAT's bridge100 and osmatesd's bridge101.
+    // A Mac with VZ NAT on bridge100 and osmatesd's network on bridge101.
     static let host = [
         range("lo0", "127.0.0.1/8", loopback: true), range("lo0", "::1/128", loopback: true),
         range("en1", "192.168.110.188/24"), range("en1", "fe80::14de:6ae6:df1b:5aa2/64"),
@@ -38,7 +38,7 @@ struct ListenerPeerTests {
             Self.peer("10.77.0.5", local: "10.77.0.1", on: "bridge101"),
             Self.peer("fdce:e8a2:d565:4818::5", local: "fdce:e8a2:d565:4818::1", on: "bridge100"),
             Self.peer("fe80::5", scope: "bridge100", local: "fe80::d011:e5ff:fe21:ed64", on: "bridge100"),
-            // XNU takes a guest's IPv6 to ::1 from any interface until SF-12.
+            // Without loopback filtering, XNU accepts a guest's IPv6 to ::1 from any interface (ADR-0153).
             Self.peer("fe80::5", scope: "bridge100", local: "::1", on: "lo0"),
             Self.peer("fd00::5", local: "::1", on: "lo0"),
             Self.peer("::ffff:192.168.64.2", local: "::ffff:192.168.110.188", on: "en1"),

@@ -2,8 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Spike S3b: machines survive `osmatesd` exiting, and a restarted daemon learns them again. Report:
-// docs/spikes/2026-10-07-s3b-daemon-restart.md. Decision: ADR-0008.
+// Machines survive `osmatesd` exiting, and a restarted daemon learns them again. Decision: ADR-0008.
 extension IntegrationTests {
     @Suite struct DaemonRestart {
         let environment = IntegrationEnvironment.current
@@ -131,7 +130,7 @@ extension IntegrationTests {
             try environment.killDaemon()
 
             let renewed = try #require(try await environment.renewedAddress(of: machine.spec), "no new address")
-            print("SF-05 filtered rejoin: \(subnet(of: before)).0/24 then \(subnet(of: renewed)).0/24")
+            print("Egress filtered rejoin: \(subnet(of: before)).0/24 then \(subnet(of: renewed)).0/24")
             #expect(await environment.httpReply(from: renewed) == "osmates-test-guest \(renewed)", "the Mac connects")
             let output = try IntegrationEnvironment.run(environment.cli, ["vm", "egress", machine.spec.name, "--json"])
             let status = try JSONDecoder().decode(EgressStatus.self, from: Data(output.utf8))

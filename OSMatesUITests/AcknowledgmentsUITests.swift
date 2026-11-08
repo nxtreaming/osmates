@@ -95,7 +95,7 @@ final class AcknowledgmentsUITests: UITestCase {
         XCTAssertTrue((notice.value as? String)?.contains("As a special exception to GPLv3") == true)
     }
 
-    // Each word in any field, in any order; Find (⌘F) goes to the search field (design 3.1, 4.19).
+    // Each word in any field, in any order; Find (⌘F) goes to the search field.
     @MainActor
     func testFindSearchesWordByWord() {
         let window = openAcknowledgments()

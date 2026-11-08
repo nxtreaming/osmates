@@ -941,7 +941,7 @@ import Testing
 
     // MARK: - Reset and shutdown
 
-    // A host call that never returns in time does not hold CSTS.RDY past CAP.TO (FX-19, ADR-0052).
+    // A host call that never returns in time does not keep CSTS.RDY set past CAP.TO (ADR-0052).
     @Test func clearsReadyWithinItsTimeoutWhileATransferIsStuck() {
         enable()
         createQueues(1)
@@ -1197,7 +1197,7 @@ import Testing
         #expect(eventually { stalls.recoveries.withLock { $0 } == 1 })
     }
 
-    // MARK: - A full volume (FX-09)
+    // MARK: - A full volume
 
     @Test func holdsWritesWhileTheHostDiskIsFull() {
         enable()
@@ -1738,7 +1738,7 @@ import Testing
         #expect(run(writeZeroes(block: 0, count: 8), queue: 1) == 0x280)
     }
 
-    // Write Zeroes' writes wait for room as any write does (FX-09).
+    // Write Zeroes' writes wait for room as any write does.
     @Test func holdsWriteZeroesWhileTheVolumeIsFull() {
         storage.store(pattern(16384), at: 0)
         enable()

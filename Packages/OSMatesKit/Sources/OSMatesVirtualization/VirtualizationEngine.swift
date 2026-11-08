@@ -102,7 +102,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
     // - reserve: the base of a machine's reserve of room, which a test may raise (ADR-0073).
-    // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them (FX-20).
+    // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them.
     // - makeVideo: without it, machines record no video.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     public init(

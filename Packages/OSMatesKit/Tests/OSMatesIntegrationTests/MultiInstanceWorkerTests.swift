@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Spike S2: one worker app instance per machine. Report: docs/spikes/2026-10-06-s2-multi-instance-worker.md.
+// Each machine needs its own worker app instance.
 // Decision: ADR-0009.
 extension IntegrationTests {
     @Suite struct MultiInstanceWorker {

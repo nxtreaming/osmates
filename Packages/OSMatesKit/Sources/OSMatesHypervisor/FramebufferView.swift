@@ -5,7 +5,7 @@ import QuartzCore
 import UniformTypeIdentifiers
 import os
 
-// Draws only when something new waits, and not at all while nobody sees it (FX-07, ADR-0048).
+// Draws only when something new waits, and not at all while nobody sees it (ADR-0048).
 @MainActor
 final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDelegate, HypervisorDisplayView {
     private let display: MachineDisplay

@@ -766,8 +766,8 @@ mod linux_tests {
     use super::*;
     use crate::desktop::{AtScreen, Screen, SessionType};
 
-    // Probe 2 (2026-11-02): 2 s after the device's 1600 x 900 the connector prefers it, and Xfce still shows 1280 x 800,
-    // a mode no longer in the list, which xrandr then prints apart.
+    // Two seconds after the device changes to 1600 x 900, the connector prefers it, but Xfce still shows 1280 x 800.
+    // That mode is no longer in the list, so xrandr prints it separately.
     const PREFERS_1600: &str = "\
 Screen 0: minimum 320 x 200, current 1280 x 800, maximum 8192 x 8192
 Virtual-1 connected 1280x800+0+0 (normal left inverted right x axis y axis) 0mm x 0mm

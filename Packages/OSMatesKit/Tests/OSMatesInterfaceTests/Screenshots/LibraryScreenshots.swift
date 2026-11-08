@@ -185,7 +185,7 @@ struct LibraryShots {
     }
 }
 
-// None is the owner's.
+// Synthetic fixtures keep personal data out of screenshots.
 @MainActor
 enum LibraryFixtures {
     static let gib: UInt64 = 1 << 30

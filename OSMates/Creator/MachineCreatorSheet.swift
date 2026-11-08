@@ -4,7 +4,7 @@ import OSMatesInterface
 import OSMatesPresentation
 import SwiftUI
 
-// `.form` is a fixed 470 x 400 sheet, so the creator takes its own size (probe P5).
+// `.form` is a fixed 470 x 400 sheet, so the creator takes its own size.
 struct MachineCreatorSheet: View {
     // File > Import Machine… opens the import's form and its panel; a dropped machine comes as a file (ADR-0117).
     var importing = false

@@ -9,11 +9,8 @@ import Testing
 
 @testable import OSMatesInterface
 
-// Part 15's machine window sheets and Network Activity in light and dark, which `make screenshots` writes for the pull
-// request: the Take Snapshot sheet's content in each state, Network Activity at its default and smallest size, and its
-// Allow sheet, each at its default and smallest size. The Allow sheet is new in this part: the old window added a rule
-// without asking, so it has no before image. The Machine, I/O, Dock, Clipboard and Sound menus, the quit question and the sheets' presentation on
-// the window do not draw here.
+// Machine window sheets and Network Activity at their default and smallest sizes, in light and dark.
+// Menus, the quit question and sheet presentation need a live window and do not draw here.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct MachineWindowMenusScreenshots {

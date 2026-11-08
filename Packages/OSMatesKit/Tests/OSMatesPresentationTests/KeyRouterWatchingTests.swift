@@ -3,7 +3,7 @@ import OSMatesPresentation
 import Testing
 
 // While an agent drives, the person's keys reach nothing and the first that would have takes the machine; a key or a
-// modifier held across the start of watching never does (ADR-0085, roadmap UI-13).
+// modifier held across the start of watching never does (ADR-0085).
 extension KeyRouterTests {
     @Test func watchingDeliversNothing() {
         let keys = Router()
@@ -118,7 +118,7 @@ extension KeyRouterTests {
         #expect(!keys.outcome(.v, isDown: true).isTouch, "⌘V is the Mac's paste")
     }
 
-    // Roadmap UI-13: a key the person holds as the agent resumes, as an IME key, repeats without taking the machine.
+    // A key the person holds as the agent resumes, as an IME key, repeats without taking the machine.
     @Test func aKeyHeldAcrossTheResumeNeverTakesControl() {
         let keys = Router()
         _ = keys.down(.lang1)

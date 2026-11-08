@@ -7,7 +7,6 @@ import Testing
 @testable import OSMatesInterface
 @testable import OSMatesPresentation
 
-// The words of the update's sheet and pending view and of Collect Diagnostics (design 4.16, 4.17).
 @MainActor
 @Suite struct OnboardingWordsTests {
     static let identity = ServiceIdentity(

@@ -114,7 +114,7 @@ public final class SnapshotsModel {
     // The machine was deleted: the model follows it no more.
     public private(set) var isGone = false
     public var failure: Failure?
-    // One snapshot: every action takes the one the person chose (A-D02).
+    // One snapshot: every action takes the one the person chose.
     public var selection: UUID?
     public var sort = SnapshotSort.newestFirst {
         didSet {
@@ -327,7 +327,7 @@ public final class SnapshotsModel {
 
     // MARK: - Quick Look
 
-    // An overtaken request removes its own copy (A-D20).
+    // An overtaken request removes its own copy.
     public func quickLookCopy(of snapshot: UUID) async -> URL? {
         let request = UUID()
         quickLookRequest = request

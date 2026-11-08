@@ -93,7 +93,7 @@ struct MachineTemplateTests {
     static let macOSImages: [UInt64] = [26_637_307_067, 25_595_669_503]
     // A 27.2 base's bundle as its install ended and the installer's files still in the temporary folder (2026-11-01).
     static let installPeak: UInt64 = 35_074_187_071
-    // macbase-603f742's disk as it joined the library, after its install's unpacked entries were gone (2026-10-31).
+    // A macOS disk after import, with the installation's unpacked entries removed.
     static let setUpDisk: UInt64 = 31_808_606_208
 
     // ADR-0047 point 9: macOS's estimates are the largest measured, rounded up to a whole GiB.

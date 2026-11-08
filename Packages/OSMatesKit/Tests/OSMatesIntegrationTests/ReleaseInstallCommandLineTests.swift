@@ -96,7 +96,7 @@ extension IntegrationTests.ReleaseInstall {
             }, "both switches off left: \(left)")
     }
 
-    // A local tap: Homebrew loads casks only from a tap, and the public one waits for RL-14.
+    // A local tap: Homebrew loads casks only from a tap, since the public tap is not available.
     @Test(
         .enabled(
             if: IntegrationEnvironment.setting("OSMATES_RELEASE_DMG") != nil && MacOSBase.Settings.current.base != nil

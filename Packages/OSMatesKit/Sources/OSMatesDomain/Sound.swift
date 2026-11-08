@@ -18,8 +18,7 @@ public struct SoundSettings: Codable, Hashable, Sendable {
 }
 
 extension VirtualMachineEngineKind {
-    // The machines with a sound device: the engine's, and macOS on Virtualization.framework. Linux there gets it with
-    // LX-08 (ADR-0144 point 10).
+    // Linux on Virtualization.framework has no sound device yet (ADR-0144 point 10).
     public func takesSound(_ system: GuestOperatingSystem?) -> Bool {
         self == .hypervisor || system == .macOS
     }

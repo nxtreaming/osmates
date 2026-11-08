@@ -130,7 +130,7 @@ import Testing
             }, "\(events)")
     }
 
-    // The owner's rule for undo points: a start that asked for the drivers does not go without its snapshot.
+    // Installing drivers needs an undo point, so startup requires a successful snapshot.
     @Test func refusesAnInstallDriversStartWhoseSnapshotFails() async throws {
         let machine = try await windows(record: .setup())
         await world.store.failSnapshotStaging(with: ServiceError.storageFailed("the clone of disk.img failed"))

@@ -6,7 +6,7 @@ import QuickLook
 import SwiftUI
 
 // The guest's bytes: a screen shows only verified and decoded as PNG of its index size (ADR-0107 point 12). The
-// Tree and Details tabs are cut for the beta; Export… and `osmates recordings show` keep them (design 6, A10).
+// Tree and Details tabs are cut for the beta; Export… and `osmates recordings show` keep them.
 struct StepPane: View {
     let model: RecordingModel
     let step: RecordingModel.Step

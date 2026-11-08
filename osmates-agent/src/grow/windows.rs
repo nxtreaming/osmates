@@ -792,7 +792,7 @@ mod tests {
         }
     }
 
-    // winbase-dd8add0's disk, read on the host: EFI, MSR, C: and an 853 MiB WinRE last, grown to `length`.
+    // A Windows disk layout: EFI, MSR, C: and an 853 MiB WinRE last, grown to `length`.
     fn winbase(length: u64) -> Layout {
         Layout {
             disk: 0,
@@ -1153,7 +1153,7 @@ mod tests {
         assert_eq!(guest.journal.as_ref().unwrap().step, Step::Enable);
     }
 
-    // Group run 5: after a cut at create and the next start's format, reagentc /enable exited 0 and /info failed with
+    // After an interruption at create and the next start's format, reagentc /enable exited 0 and /info failed with
     // 0xd. Read as WinRE off, the plan asked for the enable again; the failure is reagentc's, and nothing runs.
     #[test]
     fn a_failed_winre_read_is_a_tools_failure_not_winre_off() {

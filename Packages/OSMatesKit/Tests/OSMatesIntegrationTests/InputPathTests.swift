@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// FX-43 (ADR-0074 point 16): what each phase of `input_actions` takes, from the signposts of `osmates mcp`, osmatesd and
+// ADR-0074 point 16: what each phase of `input_actions` takes, from the signposts of `osmates mcp`, osmatesd and
 // the worker. The tables go into ADR-0074's Measurements; nothing here bounds a time.
 extension IntegrationTests {
     @Suite(.serialized) struct InputPath {

@@ -26,7 +26,7 @@ import Testing
         #expect(SidebarItem.permissions.scope == .permissions)
     }
 
-    // Temporary and Not in Library are sections of their own, not capsules on the rows (A-D15).
+    // Temporary and Not in Library are sections of their own, not capsules on the rows.
     @Test func sectionsSplitThrowawayClonesAndSpecFileRuns() {
         func listed(_ name: String, ephemeral: Bool = false, inLibrary: Bool = true) -> ListedMachine {
             let configuration = MachineConfiguration(
@@ -68,7 +68,6 @@ extension LibraryModelTests {
         return (model, running)
     }
 
-    // A-D06: a search that leaves the selected machine out drops it.
     @Test func aSearchThatHidesTheSelectionDropsIt() async throws {
         let (model, running) = try await loadedModel("dev", "web")
         defer { running.cancel() }
@@ -118,7 +117,7 @@ extension LibraryModelTests {
         #expect(model.visibleItems.isEmpty)
     }
 
-    // design 3.1: the row's words, so "Unknown system" finds a spec-file machine's row (A-D07).
+    // The search uses the row's words, so "Unknown system" finds a spec-file machine's row.
     @Test func theSearchMatchesTheRowsSystemWord() async throws {
         let (model, running) = try await loadedModel("dev")
         defer { running.cancel() }
@@ -167,7 +166,7 @@ extension LibraryModelTests {
         #expect(navigation.destinationSearch.isEmpty)
     }
 
-    // P2: a query that matches no machine goes with the scope, so the sidebar's rows come back with another destination.
+    // A query that matches no machine goes with the scope, so the sidebar's rows come back with another destination.
     @Test func leavingTheMachinesClearsTheirSearch() async throws {
         let (model, running) = try await loadedModel("dev", "web")
         defer { running.cancel() }
@@ -299,7 +298,7 @@ extension LibraryModelTests {
         #expect(detail() == .noSelection, "a paired Mac that is gone")
     }
 
-    // A-D18: a connection that ends after the load takes the machines out of the detail.
+    // A connection that ends after the load takes the machines out of the detail.
     @Test func aLostConnectionAfterTheLoadShowsTheServiceUnavailable() async throws {
         let (model, running) = try await loadedModel("dev")
         defer { running.cancel() }

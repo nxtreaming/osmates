@@ -43,7 +43,7 @@ public final class AcknowledgmentsModel {
         }
     }
 
-    // Each word of the search in a component's name, version, license or copyright (design 3.1).
+    // Each word of the search in a component's name, version, license or copyright.
     public var groups: [Acknowledgments.Group] {
         let search = SearchQuery(query)
         return (acknowledgments?.groups() ?? []).compactMap { group in

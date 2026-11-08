@@ -369,7 +369,7 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    // The engine's End Agent Session, which the extra left out until UI-17's part 17 (ADR-0155 point 6).
+    // End Agent Session must also be available from the menu bar (ADR-0155 point 6).
     @Test func endsTheAgentsSession() async throws {
         let desk = try await machine("desk", display: Self.desk)
         try await runMachine(desk)
@@ -385,7 +385,7 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    // A failure selects its machine, so a search that hides it goes and the library's alert names what shows (B-D18).
+    // A failure selects its machine, so a search that hides it goes and the library's alert names what shows.
     @Test func aFailureOnAMachineTheSearchHidesClearsTheSearch() async throws {
         _ = try await macOS("mac1")
         _ = try await macOS("mac2")
@@ -405,7 +405,7 @@ extension LibraryModelTests {
         running.cancel()
     }
 
-    // B-D17: a Show Window osmatesd refused comes back to the extra, which opens the library on its alert.
+    // A Show Window osmatesd refused comes back to the extra, which opens the library on its alert.
     @Test func aRefusedShowWindowFromTheMenuIsItsFailure() async throws {
         _ = try await machine("lab")
         let desk = try await machine("desk", display: Self.desk)

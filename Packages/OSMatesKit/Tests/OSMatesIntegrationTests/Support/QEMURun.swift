@@ -3,7 +3,7 @@ import Testing
 
 // Windows on Homebrew's QEMU, as a machine bundle's own app starts it: `-uuid` sets SMBIOS type 1, the firmware's
 // variables start from Homebrew's template, and the guest may restart until it powers off (ADR-0117). It has no TPM:
-// QEMU 11.1.2 under HVF refuses the virt machine's tpm-tis-device with HV_BAD_ARGUMENT (group run 10).
+// QEMU 11.1.2 under HVF refuses the virt machine's tpm-tis-device with HV_BAD_ARGUMENT.
 struct QEMURun {
     static let homebrew = URL(filePath: "/opt/homebrew", directoryHint: .isDirectory)
     static let qemu = homebrew.appending(path: "bin/qemu-system-aarch64")

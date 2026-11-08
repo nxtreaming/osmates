@@ -982,7 +982,7 @@ import Testing
         #expect(fixture.nextEvent()?.kind == .portStatusChange)
     }
 
-    // MARK: - Input at the endpoint's interval (FX-33)
+    // MARK: - Input at the endpoint's interval
 
     // A model of Windows' class queue (KeyboardDataQueueSize, 100): past 100 between two reads the oldest are lost.
     struct ClassQueue {
@@ -1069,7 +1069,7 @@ import Testing
         return typed
     }
 
-    // FX-33's text, typed while Windows has the keyboard suspended with remote wakeup on: each report reaches the
+    // Text typed while Windows has the keyboard suspended with remote wakeup on: each report reaches the
     // reader once, in order, an interval after the one before; Shift is held across a run (ADR-0066).
     @Test(.timeLimit(.minutes(1)))
     func typesALongTextOneReportPerInterval() async throws {

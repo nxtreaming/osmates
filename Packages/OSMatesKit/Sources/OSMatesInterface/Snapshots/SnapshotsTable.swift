@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// FX-135's table: a SwiftUI Table stalled up to 745 ms on a sort that reversed 200 rows (probe P3).
+// Uses AppKit because a SwiftUI Table stalled up to 745 ms when a sort reversed 200 rows.
 struct SnapshotsTable: NSViewRepresentable {
     struct Actions {
         var revert: @MainActor (SnapshotDetails) -> Void

@@ -318,7 +318,7 @@ import Testing
         #expect(!model.editor().canSave, "a new grant needs a client, a target and a scope")
     }
 
-    // A-R04 and the mixed durations: Save sends what changed, so what each scope had and what the client got elsewhere
+    // With mixed durations, Save sends what changed, so what each scope had and what the client got elsewhere
     // stays.
     @Test func savingSendsOnlyWhatChanged() async {
         let model = await model()
@@ -505,7 +505,7 @@ import Testing
         try #require(access.heldReads == count)
     }
 
-    // A-R04: a refresh that starts while Save reads keeps Save's read out of the list, not out of Save's check.
+    // A refresh that starts while Save reads keeps Save's read out of the list, not out of Save's check.
     @Test func aSaveChecksItsOwnReadWhileALaterOneWaits() async throws {
         let folder = FolderAllowance(path: "/Users/alex/Projects", readOnly: true)
         access.permissionsShown.grants = [
@@ -773,7 +773,7 @@ import Testing
         #expect(recoverable.recoverySuggestion?.contains("has not seen a client") == true)
     }
 
-    // A-D13: a read that fails after the first keeps the rows it had and says so; the next good one clears it.
+    // A read that fails after the first keeps the rows it had and says so; the next good one clears it.
     @Test func aLaterFailedReadKeepsTheRowsAndSaysSo() async {
         let model = await model()
         access.fail(.serviceUnreachable("The connection to OSMates' background service was lost."))

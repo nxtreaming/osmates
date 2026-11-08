@@ -146,7 +146,7 @@ public struct NetworkActivityView: View {
 }
 
 // The rule Allow… adds, said in words and given as Machine Settings lists it. Allow is not the default button, so
-// Return adds nothing (probe P5); the sheet keeps osmatesd's refusal in place.
+// Return adds nothing; the sheet keeps osmatesd's refusal in place.
 struct AllowDestinationSheet: View {
     @Bindable var model: NetworkActivityModel
     let row: NetworkActivityModel.Row

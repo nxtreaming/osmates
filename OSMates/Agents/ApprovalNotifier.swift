@@ -82,7 +82,7 @@ final class ApprovalNotifier {
     }
 
     // A click opens the question; Don't Allow answers it, and one osmatesd or the paired Mac did not take opens the
-    // question with why (B-D21).
+    // question with why.
     func respond(to action: String, info: [String: String]) {
         guard let text = info["approval"], let id = ApprovalID(text) else { return }
         let link: URL

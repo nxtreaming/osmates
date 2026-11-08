@@ -4,7 +4,7 @@ import SwiftUI
 
 // Take Snapshot's fields: a name, the date and time by default, and memory where the machine has it (ADR-0048,
 // ADR-0079). The fields only: the library's sheet adds its buttons as toolbar placements, the worker's AppKit sheet as
-// bottom buttons, since a sheet the worker presents shows toolbar placements as a toolbar (probe P1).
+// bottom buttons, since a sheet the worker presents shows toolbar placements as a toolbar.
 public struct TakeSnapshotForm: View {
     @Binding private var name: String
     @Binding private var includesMemory: Bool

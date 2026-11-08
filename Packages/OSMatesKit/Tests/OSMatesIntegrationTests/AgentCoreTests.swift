@@ -28,7 +28,7 @@ extension IntegrationTests {
             try IntegrationEnvironment.run(URL(filePath: "/bin/sh"), ["-c", script])
         }
 
-        // AG-03: a program's input and output stream both ways at once, with backpressure, and nothing is lost.
+        // A program's input and output stream both ways at once, with backpressure, and nothing is lost.
         @Test(.timeLimit(.minutes(10))) func streamsAGibibyteThroughAProgram() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-stream", in: environment)
@@ -43,7 +43,7 @@ extension IntegrationTests {
             #expect(ContinuousClock.now - started < .seconds(120))
         }
 
-        // AG-02: a background job keeps running after the call, its output stays readable, and cancelling kills it.
+        // A background job keeps running after the call, its output stays readable, and cancelling kills it.
         @Test(.timeLimit(.minutes(10))) func runsAndCancelsBackgroundJobs() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-jobs", in: environment)
@@ -65,14 +65,14 @@ extension IntegrationTests {
                     try environment.run(environment.cli, "job", "status", job).contains("cancelled")
                 })
             #expect(try environment.exec(name, ["pgrep", "-f", "sleep 300"]).exitCode == 1, "the program was killed")
-            // LX-03: a headless Linux machine has nobody at its screen, and chooses no architecture (ADR-0136).
+            // A headless Linux machine has nobody at its screen, and chooses no architecture (ADR-0136).
             let desktop = environment.failure(["vm", "exec", name, "--desktop", "--", "true"])
             #expect(desktop?.contains("Nobody is signed in") == true, "\(desktop ?? "it ran")")
             let architecture = environment.failure(["vm", "exec", name, "--arch", "x64", "--", "true"])
             #expect(architecture?.contains("The guest cannot do that") == true, "\(architecture ?? "it ran")")
         }
 
-        // AG-13: files and folders move both ways, checked at the other end. SF-13: what comes to the Mac is
+        // Files and folders move both ways, checked at the other end. What comes to the Mac is
         // quarantined, links aside, and a pull into a folder that is there leaves the person's files as they are.
         @Test(.timeLimit(.minutes(10))) func copiesFilesAndFolders() async throws {
             let environment = try #require(environment)
@@ -130,7 +130,7 @@ extension IntegrationTests {
             Quarantine.expectNone(big)
         }
 
-        // AG-04: a clone of a running machine starts, once its source has stopped, with its own name, address and SMBIOS
+        // A clone of a running machine starts, once its source has stopped, with its own name, address and SMBIOS
         // UUID; an ephemeral one goes when it stops, and one owned by a process stops when the process exits.
         @Test(.timeLimit(.minutes(10))) func clonesRunningMachines() async throws {
             let environment = try #require(environment)
@@ -169,7 +169,7 @@ extension IntegrationTests {
                 }, "the ephemeral clone stopped with its owner and was deleted")
         }
 
-        // AG-05: one command in a throwaway clone of a stopped source, with files in and out, its exit status, and no
+        // One command in a throwaway clone of a stopped source, with files in and out, its exit status, and no
         // clone left.
         @Test(.timeLimit(.minutes(10))) func runsInAThrowawayClone() async throws {
             let environment = try #require(environment)
@@ -201,7 +201,6 @@ extension IntegrationTests {
                 try environment.exec(source, ["test", "-e", "/root/out.txt"]).exitCode == 1, "the source is unchanged")
         }
 
-        // AG-14, AG-15: what osmatesd and the agent know, and what happened.
         @Test(.timeLimit(.minutes(10))) func describesMachinesAndTheirEvents() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-info", in: environment)
@@ -216,7 +215,6 @@ extension IntegrationTests {
             #expect(!(try environment.run(environment.cli, "vm", "logs", name, "--source", "worker")).isEmpty)
         }
 
-        // AG-10: one MCP session keeps working while its machine is reverted, and while osmatesd restarts.
         @Test(.timeLimit(.minutes(10))) func anMCPSessionOutlivesRevertsAndDaemonRestarts() async throws {
             let environment = try #require(environment)
             let name = try machine("m1-session", in: environment)

@@ -14,7 +14,7 @@ struct UnmetNeed: Error, CustomStringConvertible {
     var description: String
 }
 
-// FX-40: a second of the run's guests, at a start or left by a step, ends the run.
+// A second of the run's guests, at a start or left by a step, ends the run.
 struct SecondGuest: Error, CustomStringConvertible {
     var starting: String
     var running: [String]
@@ -461,7 +461,7 @@ final class WindowsRun {
         try await turnsAutomaticUpdatesOff()
     }
 
-    // FX-40 (ADR-0055 point 11).
+    // Reject unexpected guests so concurrent VMs cannot distort timing (ADR-0055 point 11).
     func keepsOneGuest(starting: String?) async throws {
         let (running, listed) = try await machinesInTheWay(of: starting, during: step)
         let label = starting ?? "a throwaway clone of \(name)"
@@ -570,7 +570,7 @@ final class WindowsRun {
         try await waitUntilStopped()
     }
 
-    // FX-21's fragmenting, with the machine stopped: each of 2 rounds clones disk.img and rewrites 200,000 random 4 KiB
+    // Fragmentation with the machine stopped: each of 2 rounds clones disk.img and rewrites 200,000 random 4 KiB
     // blocks of its data with their own bytes, which moves them. With `threshold`, a disk in more extents is left as it
     // is. Leaves the machine running and its agent answering; returns the disk's extents.
     @discardableResult
@@ -590,7 +590,7 @@ final class WindowsRun {
         try IntegrationEnvironment.fragment(disk, rounds: 2, writes: 200_000)
         let extents = try await IntegrationEnvironment.extents(of: disk)
         print(
-            "FX-21: \(name)'s disk is in \(extents) extents after "
+            "Disk writes: \(name)'s disk is in \(extents) extents after "
                 + "\(IntegrationBase.duration((ContinuousClock.now - started).seconds)) of fragmenting.")
         try await answers()
         return extents

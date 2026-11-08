@@ -108,7 +108,7 @@ import Testing
     }
 
     // A machine without a display reads through its agent: a Linux guest without a desktop says why it has no tree,
-    // and a tree with a screen of its own keeps that size (group run 10's CloudImages).
+    // and a tree with a screen of its own keeps that size.
     @Test func aMachineWithoutADisplayAsksItsAgent() async throws {
         var spec = VirtualMachineRunnerDisplayTests.spec(system: .linux)
         spec.display = nil

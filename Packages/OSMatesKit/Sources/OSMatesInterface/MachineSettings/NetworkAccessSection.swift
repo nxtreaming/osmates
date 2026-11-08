@@ -100,7 +100,7 @@ struct NetworkAccessSection: View {
     }
 }
 
-// The rules a person wrote, by the rules themselves: a selection whose rule went elsewhere is none (A-R14).
+// The rules a person wrote, by the rules themselves: a selection whose rule went elsewhere is none.
 private struct DestinationsTable: View {
     @Bindable var model: MachineSettingsModel
 
@@ -140,7 +140,7 @@ private struct RuleRow: Identifiable {
 }
 
 // A destination as `[tcp |udp ]destination[:ports]`, checked as it is typed; Add takes only text it can read
-// (ADR-0086, A-D16).
+// (ADR-0086).
 struct AddDestinationSheet: View {
     let model: MachineSettingsModel
     @State var text = ""

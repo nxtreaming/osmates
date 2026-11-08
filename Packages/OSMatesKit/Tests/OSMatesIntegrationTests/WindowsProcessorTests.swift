@@ -5,7 +5,7 @@ import Testing
 
 // What Windows makes of the engine's processors, and what vm_info tells of its activity (ADR-0076).
 extension IntegrationTests.Windows {
-    // WE-17: one processor package of identical cores, a core for each vCPU, with each core's level 1 caches and one
+    // One processor package of identical cores, a core for each vCPU, with each core's level 1 caches and one
     // level 2 they share, from the PPTT and SMBIOS's caches, whose level 1 sizes are the socket's totals, and a DBG2
     // but no IORT.
     func describesItsProcessors(_ run: WindowsRun) throws {
@@ -43,7 +43,7 @@ extension IntegrationTests.Windows {
         )
     }
 
-    // WE-15: while a thread spins on every vCPU vm_info's guest CPU is at least 70 percent and follows Windows' own
+    // While a thread spins on every vCPU vm_info's guest CPU is at least 70 percent and follows Windows' own
     // GetSystemTimes, it falls by 40 points once they stop, and a snapshot's hold reads as idle. The script marks its
     // phases on its output, which vm exec streams, so the readings are timed by when the marks arrive.
     func reportsActivity(_ run: WindowsRun) async throws {

@@ -417,7 +417,7 @@ final class VirtualizationWindowUITests: TestGuestWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.isCaptured }, "the display has the focus again")
     }
 
-    // Return presses Resume, the page's default button, as it does with Full Keyboard Access (fixes B-D07).
+    // Return presses Resume, the page's default button, as it does with Full Keyboard Access.
     func testReturnResumesFromThePage() {
         capture()
         toolbarButton("Pause").click()
@@ -674,7 +674,7 @@ final class EngineWindowUITests: EngineWindowUITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 60) { self.console.hasSuffix("Shell> ") })
     }
 
-    // Full screen is the owner's to check by hand: no test puts a window in full screen. The item turns the person's
+    // Full screen needs a manual check: no test puts a window in full screen. The item turns the person's
     // saved setting over, whatever it was; FullScreenToolbarPreferenceTests has it on by default.
     func testViewMenuTurnsAlwaysShowToolbarInFullScreenOver() throws {
         restoresDefault(Self.workerBundle, FullScreenToolbarPreference.key)

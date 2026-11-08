@@ -8,7 +8,7 @@ struct VirtualMachineConfigurationBuilder {
     var rosettaShare: () throws -> VZDirectoryShare = { try VZLinuxRosettaDirectoryShare() }
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
-    // A test's control row attaches the disks with `diskCaching`; nil caches them (FX-20). `discs` are the clones of
+    // A test's control row attaches the disks with `diskCaching`; nil caches them. `discs` are the clones of
     // the discs a cold start puts in its drives, by drive from 0 (ADR-0152).
     func makeConfiguration(
         for spec: VirtualMachineSpec,
@@ -108,9 +108,8 @@ struct VirtualMachineConfigurationBuilder {
         return configuration
     }
 
-    // A run that takes discs has the xHCI controller its discs go on, NW-07's passthrough devices later. A cold start's
-    // discs are in it; a restore's has none, which loads every save, and the machine attaches them before the guest
-    // runs: the framework refuses a saved device in the configuration once a run detached one (ADR-0152, probe V1).
+    // Cold starts include discs in the xHCI controller. Restores attach them before the guest runs because the
+    // framework refuses a saved device in the configuration after a run detached one (ADR-0152).
     func usbControllers(for spec: VirtualMachineSpec, discs: [Int: URL]) throws -> [VZUSBControllerConfiguration] {
         guard spec.takesDiscsWhileRunning else { return [] }
         let controller = VZXHCIControllerConfiguration()
@@ -127,8 +126,7 @@ struct VirtualMachineConfigurationBuilder {
         MachineIdentity(machine: machine).uuid(of: "optical/\(index)")
     }
 
-    // The one way a disc reaches the framework, at a start and while the machine runs: read-only, cached and synchronized
-    // in full, as read-only disks are since FX-20.
+    // Use the same caching and synchronization for discs as for read-only disks to protect guest memory (ADR-0073).
     static func discAttachment(_ clone: URL) throws -> VZDiskImageStorageDeviceAttachment {
         do {
             return try VZDiskImageStorageDeviceAttachment(
@@ -304,7 +302,7 @@ struct VirtualMachineConfigurationBuilder {
 
     // Linux guests need host caching to keep ext4 intact; `.full` flushes when the guest does. A read-only disk is
     // cached too: one the framework attaches by default, `automatic`, can lose a 4 KiB-page guest's memory when the Mac
-    // compresses or swaps it (FX-20, ADR-0073).
+    // compresses or swaps it (ADR-0073).
     private func makeDisk(_ disk: DiskSpec, caching: VZDiskImageCachingMode) throws -> VZStorageDeviceConfiguration {
         do {
             let attachment = try VZDiskImageStorageDeviceAttachment(

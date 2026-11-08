@@ -5,12 +5,12 @@ import Testing
 
 @testable import OSMatesReports
 
-// MetricKit's hangs as the probe metrickit-hangs records them, decoded as MetricKit's own DiagnosticReport
-// (ADR-0126 point 5). Its files come from the probe's group run; none exists yet.
+// MetricKit hang reports must decode as MetricKit's own DiagnosticReport (ADR-0126 point 5).
+// Recorded reports are needed because synthetic ones cannot verify the format macOS produces.
 @Suite(.timeLimit(.minutes(1))) struct MetricKitHangsTests {
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/MetricKit")
 
-    @Test(.disabled("Waits for the probe metrickit-hangs: no hang recorded by MetricKit on macOS 27 exists yet"))
+    @Test(.disabled("No hang report recorded by MetricKit on macOS 27 is available yet"))
     func mapsRecordedReports() throws {
         let files = try FileManager.default.contentsOfDirectory(at: Self.fixtures, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }

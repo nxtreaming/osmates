@@ -186,7 +186,7 @@ struct OnboardingScreenshots {
     }
 }
 
-// None is the owner's: the account is alex, the machines are named after their system.
+// Synthetic accounts and machines keep personal data out of screenshots.
 @MainActor
 enum OnboardingFixtures {
     static let links = WelcomeLinks(privacyPolicy: URL(filePath: "/"), termsOfService: URL(filePath: "/"))

@@ -5,7 +5,7 @@ import OSMatesDomain
 import OSMatesPlatform
 import Testing
 
-// SF-08: an agent's session on the clone with recording on, Notepad driven through MCP, and its export; then with
+// An agent's session on the clone with recording on, Notepad driven through MCP, and its export; then with
 // `--record video`, typing into Notepad as a video of the display, with the worker's CPU time and footprint without and
 // with it (ADR-0101 point 13).
 extension IntegrationTests.Windows {
@@ -99,7 +99,7 @@ extension IntegrationTests.Windows {
             }, "Notepad's document: \(Self.describe(last))")
         let ref = try #require(document?["ref"] as? String)
         _ = try call("element_action", ["vm": name, "ref": ref, "action": "focus"])
-        // A typed key's call time with recording off and on, for the ADR's Evidence.
+        // Compare key latency with recording off and on to measure the recording cost.
         let key: [String: Any] = ["vm": name, "actions": [["action": "type", "text": "x"]]]
         func timedKeys() throws -> [Duration] {
             try (0..<50).map { _ in
@@ -112,7 +112,7 @@ extension IntegrationTests.Windows {
         isRecording = true
         let on = try timedKeys()
         print(
-            "SF-08 measure (Windows): typed key off p50 \(IntegrationTests.Recording.percentile(off, 50)) p95 "
+            "Recording measure (Windows): typed key off p50 \(IntegrationTests.Recording.percentile(off, 50)) p95 "
                 + "\(IntegrationTests.Recording.percentile(off, 95)), on p50 "
                 + "\(IntegrationTests.Recording.percentile(on, 50)) p95 \(IntegrationTests.Recording.percentile(on, 95))"
         )
@@ -144,7 +144,7 @@ extension IntegrationTests.Windows {
         _ = try call("vm_exec", ["vm": name, "argv": ["cmd.exe", "/c", "echo", "rec-\(marker)"]])
         let execID = session.lastID
         session.close()
-        print("SF-08 Windows step latencies: \(latencies.mapValues { "\($0)" })")
+        print("Windows recording step latencies: \(latencies.mapValues { "\($0)" })")
 
         let recording = try #require(
             try await environment.recording(of: name) { $0.closed != nil }, "a closed recording of \(name)")
@@ -210,7 +210,7 @@ extension IntegrationTests.Windows {
         let images = files.filter { $0.path.contains("/images/") }
         let imageBytes = try images.reduce(0) { $0 + (try Data(contentsOf: $1).count) }
         print(
-            "SF-08 Windows recording: \(images.count) screens, \(imageBytes / max(images.count, 1)) bytes a screen, "
+            "Windows recording: \(images.count) screens, \(imageBytes / max(images.count, 1)) bytes a screen, "
                 + "\(recording.bytes / UInt64(max(agentSteps.count, 1))) bytes a step, recording \(recording.bytes) bytes, "
                 + "\(trajectory.steps.count) steps; export \(export)")
         try await recordsTheSessionsVideo(run)
@@ -226,7 +226,7 @@ extension IntegrationTests.Windows {
         let shown = try IntegrationEnvironment.run(
             environment.cli, ["recordings", "show", recording.id.description, "--json"])
         let took = ContinuousClock.now - started
-        print("UI-06 Windows recordings show \(recording.id): \(took)")
+        print("Windows recordings show \(recording.id): \(took)")
         #expect(took < .seconds(2), "recordings show took \(took)")
         let document = try JSONDecoder().decode(TrajectoryDocument.self, from: Data(shown.utf8))
         #expect(!document.steps.isEmpty)
@@ -322,7 +322,7 @@ extension IntegrationTests.Windows {
 
         let minutes = max((end.duration ?? 0) / 60, 1 / 60)
         print(
-            "SF-08 part 2 measure (Windows, \(seconds) s each): worker CPU screens \(screens.cpu), video \(video.cpu); "
+            "Recording video measure (Windows, \(seconds) s each): worker CPU screens \(screens.cpu), video \(video.cpu); "
                 + "largest footprint screens \(screens.footprint), video \(video.footprint) bytes; video "
                 + "\(end.bytes ?? 0) bytes, \(end.frames ?? 0) frames, \(end.duration ?? 0) s, "
                 + "\(Int(Double(end.bytes ?? 0) / minutes)) bytes a minute; lease \(lease) s")

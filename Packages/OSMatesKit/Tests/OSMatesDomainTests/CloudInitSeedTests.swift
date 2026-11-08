@@ -374,7 +374,7 @@ import Testing
     }
 
     // multi-user.target wants the unit; without its own After= on the target, Debian's cloud-final (after the target)
-    // and the unit (after cloud-final) close a cycle on every later boot (probe 1, 2026-11-02).
+    // and the unit (after cloud-final) close a cycle on every later boot.
     @Test func theSetUpUnitAvoidsTheBootCycle() {
         let unit = LinuxDesktop.setUpUnit
         #expect(unit.contains("\nAfter=multi-user.target cloud-final.service network-online.target\n"))

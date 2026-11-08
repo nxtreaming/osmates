@@ -15,8 +15,7 @@ import Testing
         }
     }
 
-    // The probe's texts, which Notepad took exact at the keyboard's pace once its spell check was off (ADR-0066), and
-    // which fit one request.
+    // Notepad accepts these texts at the keyboard's pace with spell check off (ADR-0066). Each fits one request.
     @Test func theTypingStepTypesTheProbedTexts() {
         let probed: [(seed: UInt64, sha256: String, changes: Int)] = [
             (3501, "3a51911f917f44f2e2b8ff43c5c428517046fdd101e6db06373f9af64c5c9de5", 2496),

@@ -90,7 +90,7 @@ import Testing
         try Self.check(connections, "connections")
         try Self.check(try await remote.remoteStatus(), "status")
 
-        // The key needs the person, then a new one unpairs both Macs (FX-128).
+        // Replacing a key that needs permission invalidates existing pairings (ADR-0151).
         try await remote.reportNetwork(.keyRefused(.needsPermission))
         let refused = try await remote.remoteStatus()
         #expect(refused.deviceKey == .needsPermission)

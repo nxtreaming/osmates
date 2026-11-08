@@ -3,7 +3,7 @@ import Testing
 
 @testable import OSMatesVmnet
 
-// vmnet reports a subnet by the Mac's address on it, the subnet's second (FX-129).
+// vmnet reports a subnet by the Mac's address on it, the subnet's second.
 @Suite struct VmnetNetworkSubnetTests {
     @Test func aChosenSubnetReportedByTheMacsAddressIsItsNetwork() {
         let subnet = VmnetNetwork.subnet(reported: 0xC0A8_4001, mask: 0xFFFF_FF00)

@@ -8,7 +8,7 @@ import Synchronization
 import Testing
 
 // Activity over the trail's reader and a trail in memory: rows joined, filtered and paged in the app, the tail after the
-// trail's end, the Machine picker from every machine the trail knows (ADR-0107 point 7, design 4.7).
+// trail's end, the Machine picker from every machine the trail knows (ADR-0107 point 7).
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct ActivityModelTests {
     final class Clock: Sendable {
@@ -260,7 +260,7 @@ import Testing
     }
 
     // A throwaway clone deleted before the range, whose records lie past the first page: the picker lists it, and its
-    // rows show once the range reaches them (design 4.7, review answer 11).
+    // rows show once the range reaches them.
     @Test func thePickerListsADeletedCloneWhateverTheRangeAndPages() async throws {
         await trail.open()
         let recorded = recordedSupervisor()
@@ -413,7 +413,7 @@ import Testing
         #expect(!Calendar.current.isDate(model.listing.today, inSameDayAs: shown.today))
     }
 
-    // Navigating here for a machine keeps the range and starts the rest afresh (design 4.7).
+    // Navigating here for a machine keeps the range and starts the rest afresh.
     @Test func navigationKeepsTheRangeAndClearsTheRest() async throws {
         await trail.open()
         let made = try await supervisor.createMachine(request("kept"))

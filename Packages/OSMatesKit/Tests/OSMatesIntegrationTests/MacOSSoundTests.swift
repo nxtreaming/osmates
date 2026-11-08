@@ -7,7 +7,7 @@ import Testing
 // next start, and silence without the Mac's input. The guest plays at a twentieth of its volume, and the steps with the
 // Mac's microphone run only where macOS already allows the worker: nothing is asked.
 extension IntegrationTests.MacOS {
-    // AVAudioRecorder through JXA, whose bridge has neither AVCaptureDevice nor AVAudioApplication by name (probe 2).
+    // AVAudioRecorder through JXA, whose bridge has neither AVCaptureDevice nor AVAudioApplication by name.
     static let captureScript = """
         ObjC.import('AVFoundation');
         ObjC.import('Foundation');
@@ -75,7 +75,7 @@ extension IntegrationTests.MacOS {
             return (samples, macRecorded)
         }
 
-        // (0) The new device leaves the virtio Ethernet at en0, which reaches the guest's gateway (probe 1).
+        // (0) The new device leaves the virtio Ethernet at en0, which reaches the guest's gateway.
         let ports = try environment.guestOutput(name, "networksetup", "-listallhardwareports")
         #expect(ports.contains("Device: en0"), "\(ports)")
         let route = try environment.guestOutput(name, "route", "-n", "get", "default")
@@ -84,7 +84,7 @@ extension IntegrationTests.MacOS {
         #expect(route.contains("interface: en0"), "\(route)")
         #expect(try environment.exec(name, ["ping", "-c", "1", "-t", "5", gateway]).exitCode == 0, "ping \(gateway)")
 
-        // (1) One Apple Virtual Sound Device with both directions (probe 1).
+        // (1) One Apple Virtual Sound Device with both directions.
         let devices = try environment.guestOutput(name, "system_profiler", "SPAudioDataType")
         #expect(devices.contains("Output Channels") && devices.contains("Input Channels"), "\(devices)")
         _ = try environment.guestOutput(name, "osascript", "-e", "set volume output volume 5")
@@ -178,10 +178,10 @@ extension IntegrationTests.MacOS {
         #expect(try sound().microphone == .connected)
         let heard = try await capture()
         #expect(heard.macRecorded, "the framework's service ran the Mac's input")
-        // The capture runs as root, whose microphone the guest denies (probe 2): that the guest hears the Mac is the
-        // owner's check of a capture in the account's session (train F7).
+        // The capture runs as root, whose microphone the guest denies: that the guest hears the Mac is the
+        // manual check of a capture in the account's session.
         if heard.samples.allSatisfy({ $0 == 0 }) {
-            print("macOS sound: the guest gave root's capture zeros; a capture with sound is the owner's check.")
+            print("macOS sound: the guest gave root's capture zeros; a capture with sound needs a manual check.")
         }
         let session = try MCPSession(environment: environment, machine: name)
         defer { session.close() }

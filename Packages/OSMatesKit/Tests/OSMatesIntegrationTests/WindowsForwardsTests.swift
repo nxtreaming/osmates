@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-01 on the engine: TCP and UDP from the Mac's 127.0.0.1 and ::1 to services on Windows' loopback, through the agent
+// On the engine: TCP and UDP from the Mac's 127.0.0.1 and ::1 to services on Windows' loopback, through the agent
 // on its serial port, added from the CLI and removed through MCP, whatever Windows' firewall says (ADR-0084).
 extension IntegrationTests.Windows {
     // Echo servers of .NET in the agent's LocalSystem: TCP on 127.0.0.1:8000 and [::1]:8001, UDP on 127.0.0.1:5300.
@@ -106,7 +106,7 @@ extension IntegrationTests.Windows {
         #expect(took < .seconds(1), "a service on ::1 alone answered after \(took)")
         // How the Mac's read ended tells the host's side from the agent's: 0 is the end (FIN), ECONNRESET (54) the
         // reset a refusal sends, EAGAIN (35) the client's timeout with neither. Ten connections: a stream released
-        // before its reset ran ended with the end three times in four (FX-75).
+        // before its reset ran ended with the end three times in four.
         var endings: [Int32] = []
         var slowest = Duration.zero
         for _ in 0..<10 {

@@ -168,7 +168,7 @@ import Testing
         #expect(line.contains("creating, installing windows, paused: the volume holding /disk.img is full"), "\(line)")
     }
 
-    // MARK: - Input vocabulary (AG-08)
+    // MARK: - Input vocabulary
 
     @Test func takesAnthropicsActions() async throws {
         try await startMachine()
@@ -368,7 +368,7 @@ import Testing
         #expect(result["isError"] == true)
     }
 
-    // MARK: - Screen (AG-07, AG-09)
+    // MARK: - Screen
 
     // Codex shows the model only structured content when there is some, so images come with text alone.
     @Test func scalesScreenshotsAndPutsEverythingInText() async throws {
@@ -504,7 +504,7 @@ import Testing
         #expect(control.guest.clipboard.isEmpty && control.performed.isEmpty)
     }
 
-    // MARK: - Guest (AG-02, AG-03, AG-12)
+    // MARK: - Guest
 
     @Test func runsAProgramAsAJobAndAnswersWithinTheWait() async throws {
         try await startMachine()
@@ -672,7 +672,7 @@ import Testing
         #expect(text(result).contains("alpine"))
     }
 
-    // MARK: - Machines (AG-04, AG-14, AG-15)
+    // MARK: - Machines
 
     // bind_to_session asks osmatesd, which knows the session; only an agent's gate takes it (ADR-0143).
     @Test func clonesAndLeavesTheBindingToOsmatesd() async throws {
@@ -965,7 +965,7 @@ import Testing
         #expect(info.contains("Windows draws at 100%; 200% applies when the user signs in next."))
     }
 
-    // MARK: - Profiles (AG-20)
+    // MARK: - Profiles
 
     @Test func aReadOnlyProfileListsAndTakesOnlyReadOnlyTools() async throws {
         let readOnly = Harness(control: control, profile: .readOnly)

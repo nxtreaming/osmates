@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// SF-12 with Windows: TCP on the Mac's .1 and LAN address, by mode and `host` rule (ADR-0153).
+// With Windows: TCP on the Mac's .1 and LAN address, by mode and `host` rule (ADR-0153).
 extension IntegrationTests.Windows {
     func checksTheHostBoundary(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)

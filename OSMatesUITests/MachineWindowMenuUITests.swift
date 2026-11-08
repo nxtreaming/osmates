@@ -108,7 +108,7 @@ final class VirtualizationMenuUITests: TestGuestWindowUITestCase {
 }
 
 final class EngineMenuUITests: EngineWindowUITestCase {
-    // AX does not expose the toolbar Sound symbol's description: the owner's to look at (ADR-0099).
+    // AX does not expose the toolbar Sound symbol's description, so it needs visual inspection (ADR-0099).
     func testSoundMenuMutesTheMachine() throws {
         func muted() -> Bool? {
             let decoder = JSONDecoder()

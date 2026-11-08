@@ -114,7 +114,7 @@ import Testing
         #expect(WelcomePreference(suite: suite).isPending)
     }
 
-    // Design 2.5: the first run's own registration shows no service part; a problem or an undone registration does.
+    // The first run's own registration shows no service part; a problem or an undone registration does.
     @Test func showsTheServiceOnlyWhenItNeedsThePerson() {
         defer { removeSuite() }
         #expect(!welcome(registration(FakeLaunchAgentControl(status: .enabled))).showsService)

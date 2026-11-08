@@ -2,8 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Spike S3: vmnet networks that `osmatesd` owns and hands to workers. Report:
-// docs/spikes/2026-10-06-s3-network-handoff.md. Decision: ADR-0008.
+// osmatesd manages vmnet networks and hands them to workers. Decision: ADR-0008.
 extension IntegrationTests {
     @Suite struct NetworkHandoff {
         let environment = IntegrationEnvironment.current
@@ -75,7 +74,7 @@ extension IntegrationTests {
             #expect(await environment.httpReply(from: address) == "osmates-test-guest \(address)")
             let peer = try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST peer=")
             #expect(peer?.hasSuffix(" unreachable") == true, "Peer check: \(peer ?? "none")")
-            // Host mode's DHCP names no name server (probe P1), so the test guest has none to ask.
+            // Host mode's DHCP names no name server, so the test guest has none to ask.
             let lookup = try await environment.waitForConsole(machine.spec, containing: "OSMATES-TEST-GUEST lookup=")
             #expect(lookup?.hasSuffix("lookup=example.com none") == true, "Lookup: \(lookup ?? "none")")
         }
@@ -108,7 +107,7 @@ extension IntegrationTests {
         }
 
         // Networks with an explicit subnet carry traffic once vmnet takes the subnet by the Mac's address on it
-        // (ADR-0008 point 3, ADR-0148 point 8, probe NW-02 P1). The guest takes its address from DHCP.
+        // (ADR-0008 point 3, ADR-0148 point 8). The guest takes its address from DHCP.
         @Test(.timeLimit(.minutes(5))) func explicitSubnetCarriesTraffic() async throws {
             try await expectsTrafficOnASubnet(of: .shared, named: "s3-subnet")
         }

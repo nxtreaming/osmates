@@ -5060,7 +5060,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
                 await bootFromDisk(id, because: failure)
             }
         }
-        // Memory the update saved that does not load is discarded, by the owner's decision (ADR-0093 point 10).
+        // Memory saved for an update is discarded if it cannot be restored (ADR-0093 point 10).
         if discardsUpdatesMemory, let failure = report.restoreFailure, let marked = record.afterUpdate {
             discardingUpdatesMemory.insert(id)
             Task { await discardUpdatesMemory(id, saved: marked, because: failure) }

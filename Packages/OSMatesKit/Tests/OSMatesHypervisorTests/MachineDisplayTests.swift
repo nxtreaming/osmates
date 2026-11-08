@@ -438,7 +438,7 @@ extension MachineDisplayTests {
     }
 }
 
-// The window's view sleeps until something new waits to be drawn (FX-07).
+// The window's view sleeps until something new waits to be drawn.
 extension MachineDisplayTests {
     @Test func wakesTheViewOncePerFrameItHasNotTaken() {
         let wakes = Mutex(0)
@@ -454,7 +454,7 @@ extension MachineDisplayTests {
         #expect(wakes.withLock { $0 } == 2)
     }
 
-    // 8,261 wakes took the GPU's queue through its stack (FX-32).
+    // Repeated wake callbacks must not grow the GPU queue's stack (ADR-0048).
     @Test func wakesTheViewAtTheSameStackDepthFrameAfterFrame() {
         let depths = Mutex<[Int]>([])
         display.onChange { depths.withLock { $0.append(Thread.callStackReturnAddresses.count) } }

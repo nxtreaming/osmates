@@ -9,7 +9,7 @@ import os
 public enum DockPresence {
     private static var tile: DockTileModel?
     private static var appearance: NSKeyValueObservation?
-    // The group run's checks time the reads, looks and changes against `vm wait` with `log stream --level debug`.
+    // Debug logs let tests compare frame reads and tile updates with `vm wait` timing.
     nonisolated private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "dock")
 
     public static func source(_ runner: VirtualMachineRunner) -> DockTileModel.Source {

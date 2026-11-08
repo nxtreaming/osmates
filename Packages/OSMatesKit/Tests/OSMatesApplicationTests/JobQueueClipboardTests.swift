@@ -23,7 +23,7 @@ extension JobQueueTests {
         try await jobs.cancelJob(job.id)
     }
 
-    // A throwaway run gives an agent no folder of the Mac; that waits for SF-02's approval (ADR-0043).
+    // A throwaway run gives an agent no folder of the Mac without approval (ADR-0043).
     @Test func aThrowawayRunHasNoShares() async throws {
         var source = try await source(.windows)
         source.shares = [SharedFolder(name: "work", folder: URL(filePath: "/Users/dat/work"))]

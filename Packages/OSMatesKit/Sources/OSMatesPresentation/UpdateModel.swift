@@ -75,7 +75,7 @@ public final class UpdateModel {
     }
 
     // At launch and each time the app becomes active. A check or a finish is a run of its own, which announces a
-    // machine once (B-D19).
+    // machine once.
     public func check() async {
         guard !isFinishing else { return }
         announced = []

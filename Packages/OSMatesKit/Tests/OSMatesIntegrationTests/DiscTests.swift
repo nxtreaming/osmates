@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// ADR-0152, probe V1: a disc on Virtualization.framework is a USB disk on the xHCI controller its run started with. A
+// ADR-0152: a disc on Virtualization.framework is a USB disk on the xHCI controller its run started with. A
 // library Debian machine without a display takes one only from its start; one that started with a disc changes it
 // while it runs; a resume puts the disc back as a new USB disk. A clone of the macOS base mounts it at /Volumes.
 extension IntegrationTests {
@@ -77,7 +77,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "disc", "insert", name, second.path)
             #expect(try await environment.eventually(timeout: .seconds(10)) { try labels().contains("OSMDISC2") })
 
-            // (5) Mounted, then suspended: the resume attaches the disc as a new USB disk (probe V1), so the guest
+            // (5) Mounted, then suspended: the resume attaches the disc as a new USB disk, so the guest
             // loses the mount from before and reads the disc once it mounts the new device.
             let mounted = try #require(try discs(labelled: "OSMDISC2").first)
             let read2 = "mount -o ro \(mounted.device) /mnt/disc && cat /mnt/disc/hello.txt"

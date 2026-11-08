@@ -1,13 +1,12 @@
 #cloud-config
-# LX-03's GNOME row on Ubuntu 26.04: GNOME on Wayland under GDM, signed in by itself as the test's account `osmates`,
-# without lock, blanking, sleep or first-login windows, then a reboot into it. The row's first group run measures it
-# (probe 3); its answers change this file.
+# GNOME row on Ubuntu 26.04: GNOME on Wayland under GDM, signed in by itself as the test's account `osmates`,
+# without lock, blanking, sleep or first-login windows, then a reboot into it.
 package_update: true
 packages:
   - ubuntu-desktop-minimal
   - zenity
 write_files:
-  # LX-05: Qt and Firefox register on the accessibility bus only while IsEnabled is true, as the Xfce image sets it.
+  # Qt and Firefox register on the accessibility bus only while IsEnabled is true, as the Xfce image sets it.
   - path: /etc/xdg/autostart/osmates-accessibility.desktop
     content: |
       [Desktop Entry]

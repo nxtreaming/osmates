@@ -6,14 +6,14 @@ import SwiftUI
 
 // One question in OSMates' own words: nothing a model wrote shows but paths, escaped. Don't Allow takes Escape and
 // nothing takes Return, so a habit never allows; closing the window answers nothing (ADR-0077 point 7, ADR-0155
-// point 11). The window is sized for the nine scopes and three folders, and scrolls beyond them (probe P7).
+// point 11). The window is sized for the nine scopes and three folders, and scrolls beyond them.
 public struct AgentQuestionView: View {
     public static let idealSize = CGSize(width: 520, height: 760)
     public static let minimumSize = CGSize(width: 460, height: 360)
 
     private let waiting: WaitingQuestion
     private let others: Int
-    // Why Don't Allow from the question's notification was not taken, until this window answers (B-D21).
+    // Why Don't Allow from the question's notification was not taken, until this window answers.
     private let refusal: Explanation?
     private let answer: @MainActor (ApprovalAnswer) async throws -> Void
     @State private var choices: ApprovalChoices

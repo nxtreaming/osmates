@@ -150,7 +150,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(network.waitForExistence(timeout: 5), "the network's picker")
     }
 
-    // A-D17: a blank name leaves Create off and the sheet open; spaces around a name are no part of it.
+    // A blank name leaves Create off and the sheet open; spaces around a name are no part of it.
     @MainActor
     func testNewNetworkRefusesABlankName() throws {
         let (name, window) = try settingsWindow()
@@ -186,7 +186,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(reopened.radioButtons["Shared with the Mac"].waitForExistence(timeout: 5))
     }
 
-    // Linux machines on Virtualization.framework have no sound until LX-08 (ADR-0144).
+    // Linux sound on Virtualization.framework is not supported yet (ADR-0144).
     @MainActor
     func testLinuxMachineHasNoSoundPane() throws {
         let (_, window) = try settingsWindow()
@@ -194,7 +194,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertFalse(window.pane("Sound").exists)
     }
 
-    // The engine's processor name is the command line's (A4); its Mute and Microphone apply at once (ADR-0099).
+    // The engine's processor name is the command line's; its Mute and Microphone apply at once (ADR-0099).
     @MainActor
     func testWindowsSoundAppliesAtOnce() throws {
         let name = UITestSupport.uniqueName()
@@ -226,8 +226,8 @@ final class MachineSettingsUITests: UITestCase {
         try UITestSupport.audit(app, window: window)
     }
 
-    // A-D09: Remove waits for a selected folder and its selection goes with the folder; Read Only names its folder
-    // and changes only that flag (A-R02).
+    // Remove waits for a selected folder and its selection goes with the folder; Read Only names its folder
+    // and changes only that flag.
     @MainActor
     func testSharingPaneNamesItsFolderList() throws {
         let (name, window) = try settingsWindow()
@@ -271,7 +271,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(window.steppers["settings.keep"].waitForExistence(timeout: 5))
     }
 
-    // ST-01: a running machine's disk waits for it to shut down (ADR-0088).
+    // A running machine's disk waits for it to shut down (ADR-0088).
     @MainActor
     func testStorageWaitsWhileRunning() throws {
         let name = UITestSupport.uniqueName()
@@ -312,7 +312,7 @@ final class MachineSettingsUITests: UITestCase {
                 .waitForExistence(timeout: 10))
     }
 
-    // A5: sizes and this Mac's screen, no Custom… sheet; a machine without a display says how to reach it.
+    // Sizes and this Mac's screen, no Custom… sheet; a machine without a display says how to reach it.
     @MainActor
     func testDisplayPaneOffersSizesWithoutCustom() throws {
         let name = UITestSupport.uniqueName()
@@ -341,7 +341,7 @@ final class MachineSettingsUITests: UITestCase {
     }
 
     // The Agents pane is reachable by keyboard: the recording setting, off at first, Show Recordings, which opens the
-    // library's Recordings for the machine whether or not it has one (A-D14), and Allow an Agent… (ADR-0101,
+    // library's Recordings for the machine whether or not it has one, and Allow an Agent… (ADR-0101,
     // ADR-0107 point 6).
     @MainActor
     func testAgentsPane() throws {
@@ -400,7 +400,7 @@ final class MachineSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { UITestSupport.sidebarRow("permissions", in: self.app).isSelected })
     }
 
-    // AG-24: Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
+    // Programs in This Machine grants the machine's programs snapshots always, which `vm info` and `agents list`
     // show, and off revokes it (ADR-0131).
     @MainActor
     func testProgramsInThisMachine() throws {
@@ -432,7 +432,7 @@ final class MachineSettingsUITests: UITestCase {
         try UITestSupport.audit(app, window: window)
     }
 
-    // A-R01: lowering Keep asks first, and the answer writes only Keep, so a schedule set meanwhile stays.
+    // Lowering Keep asks first, and the answer writes only Keep, so a schedule set meanwhile stays.
     @MainActor
     func testLoweringKeepWritesOnlyKeep() throws {
         let (name, window) = try settingsWindow()
@@ -464,7 +464,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertEqual(window.popUpButtons["settings.schedule"].value as? String, "Every Day")
     }
 
-    // A-R01: While Running writes only the schedule, so a keep set meanwhile stays.
+    // While Running writes only the schedule, so a keep set meanwhile stays.
     @MainActor
     func testWhileRunningWritesOnlyTheSchedule() throws {
         let (name, window) = try settingsWindow()
@@ -486,7 +486,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertEqual(schedule.value as? String, "Every Hour")
     }
 
-    // WE-08: the Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
+    // The Power pane's toggle reaches the machine, says while it holds, and its footer says what still sleeps
     // the Mac (ADR-0109).
     @MainActor
     func testPowerPaneSaysTheLidStillSleepsTheMac() throws {
@@ -509,7 +509,7 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertTrue(window.staticTexts["settings.keepingAwake"].waitForExistence(timeout: 30))
     }
 
-    // DV-12: the Power pane's Start at Login reaches the machine and `vm info`, and its footer says what a restart and
+    // The Power pane's Start at Login reaches the machine and `vm info`, and its footer says what a restart and
     // FileVault do (ADR-0123).
     @MainActor
     func testPowerPaneStartsAtLogin() throws {
@@ -534,7 +534,7 @@ final class MachineSettingsUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.startsAtLogin == nil })
     }
 
-    // LX-06: the Hardware pane's Rosetta reaches the machine and `vm info`, and turns off while the machine runs
+    // The Hardware pane's Rosetta reaches the machine and `vm info`, and turns off while the machine runs
     // (ADR-0134).
     @MainActor
     func testHardwarePaneTurnsOnRosetta() throws {

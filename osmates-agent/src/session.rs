@@ -749,7 +749,7 @@ mod tests {
     }
 
     // The autologin's session is seat0's active one from its start, and desktop programs run as its user only once
-    // it is active (run 10's `osmates run --desktop`).
+    // it is active, including with `osmates run --desktop`.
     #[cfg(unix)]
     #[test]
     fn a_session_that_still_opens_names_no_user() {

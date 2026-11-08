@@ -6,7 +6,7 @@ import OSMatesPresentation
 // disk or stops its creation.
 extension ConfirmationWords {
     // A deleted machine takes its disk, its snapshots and its saved password; a deleted creation what it made so far.
-    // `snapshots` nil: osmatesd did not say how many (A-R09).
+    // `snapshots` nil: osmatesd did not say how many.
     public static func delete(
         machine: String, isCreation: Bool, snapshots: Int?, savesPassword: Bool
     ) -> ConfirmationWords {
@@ -107,7 +107,7 @@ extension ConfirmationWords {
     }
 
     // Stopping a download loses nothing kept; stopping an installation or a set-up loses the machine, which the person
-    // confirms first. The title names what is installing (A-D01).
+    // confirms first. The title names what is installing.
     public static func stopCreating(_ entry: LibraryEntry) -> ConfirmationWords? {
         guard entry.cancellingLosesAnInstallation else { return nil }
         let title =

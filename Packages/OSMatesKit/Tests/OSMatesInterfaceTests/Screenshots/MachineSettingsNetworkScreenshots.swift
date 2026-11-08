@@ -168,18 +168,16 @@ struct MachineSettingsNetworkScreenshots {
             await screenshots.shoot(view, surface: surface, state: state, size: Self.narrowSheet, small: true))
     }
 
-    // Typed text is checked as it is typed (A-D16).
     @Test func addDestination() async throws {
         let model = try await model(try await debian(), pane: .network)
         try await shootSheet(AddDestinationSheet(model: model), "add-destination", "empty")
-        // New in UI-17 part 9.
         try await shootSheet(
             AddDestinationSheet(model: model, text: "tcp registry.example.com:5000"), "add-destination", "typed")
         try await shootSheet(AddDestinationSheet(model: model, text: "example.com:99999"), "add-destination", "refused")
         try await shootSheet(AddDestinationSheet(model: model, text: "example.com"), "add-destination", "allowed")
     }
 
-    // New in UI-17 part 9: a name other machines use with the other kind says so (A-D17).
+    // A name other machines use with the other kind says so.
     @Test func newNetwork() async throws {
         let web = try await supervisor.createMachine(
             MachineRequest(
@@ -202,7 +200,7 @@ struct MachineSettingsNetworkScreenshots {
             state: "running")
     }
 
-    // New in UI-17 part 9: the question a lower keep asks, whose answer sends only the keep (A-R01).
+    // The question a lower keep asks, whose answer sends only the keep.
     @Test func keepQuestion() async throws {
         let machine = try await debian()
         try await history(of: machine)
@@ -217,8 +215,8 @@ struct MachineSettingsNetworkScreenshots {
             ), surface: "keep-question", state: "lower")
     }
 
-    // New in UI-17 part 9: a running machine whose run limits its network shows the presets and the rules, and
-    // recordings that could not be read say so (A-D14).
+    // A running machine whose run limits its network shows the presets and the rules, and
+    // recordings that could not be read say so.
     @Test func runningStates() async throws {
         let machine = try await debian()
         try await run(machine)

@@ -97,7 +97,7 @@ struct SharingPane: View {
     }
 }
 
-// The share's name over its folder, and its Read Only switch named after it, which sends only the flag (A-R02).
+// The share's name over its folder, and its Read Only switch named after it, which sends only the flag.
 private struct ShareRowView: View {
     let row: MachineSettingsModel.ShareRow
     let model: MachineSettingsModel

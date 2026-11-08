@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// FX-21 on Virtualization.framework: a Debian machine whose root disk is in many pieces takes snapshots, clones and
+// On Virtualization.framework: a Debian machine whose root disk is in many pieces takes snapshots, clones and
 // their deletions while it writes, each step with the Windows suite's windows and bounds, and its disk is compacted
 // (ADR-0053). Whether a pause stands the guest's counter still is measured first and picks the criterion. Each clone
 // boots beside the machine only with OSMATES_TWO_GUESTS=1, since that step's check is the machine's writes while the
@@ -58,7 +58,7 @@ extension IntegrationTests.CloudImages {
         try IntegrationEnvironment.fragment(bundle.rootDisk, rounds: 2, writes: 100_000)
         let fragmented = try await IntegrationEnvironment.usage(of: bundle.rootDisk)
         #expect(fragmented.isFragmented, "\(fragmented)")
-        print("FX-21: the Debian disk is in \(fragmented.layout?.extents ?? 0) extents.")
+        print("Disk writes: the Debian disk is in \(fragmented.layout?.extents ?? 0) extents.")
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")
 
         // Day 0: a pause of 10 seconds against the guest's CLOCK_MONOTONIC.
@@ -72,7 +72,7 @@ extension IntegrationTests.CloudImages {
         let host = ContinuousClock.now - paused
         let guest = Duration.seconds(after - before)
         let standsStill = host - guest > .seconds(8)
-        print("FX-21: across a pause of 10 s the host counted \(host), the guest's CLOCK_MONOTONIC \(guest).")
+        print("Disk writes: across a pause of 10 s the host counted \(host), the guest's CLOCK_MONOTONIC \(guest).")
 
         let script = Data(Self.writeLoad.utf8).base64EncodedString()
         try environment.run(
@@ -90,7 +90,7 @@ extension IntegrationTests.CloudImages {
                 }
         }
         if !IntegrationEnvironment.allowsTwoGuests {
-            print("FX-21: no clone boots beside the machine; OSMATES_TWO_GUESTS=1 adds that step.")
+            print("Disk writes: no clone boots beside the machine; OSMATES_TWO_GUESTS=1 adds that step.")
         }
         for cycle in 1...3 {
             let snapshot = "fx21-\(cycle)"
@@ -142,7 +142,7 @@ extension IntegrationTests.CloudImages {
                             "a write of \(longest) ms on the guest's clock in \(window.name) of \(step.name)")
                     }
                     print(
-                        "FX-21: the longest write in \(window.name) of \(step.name) took \(longest) ms on the guest's "
+                        "Disk writes: the longest write in \(window.name) of \(step.name) took \(longest) ms on the guest's "
                             + "clock (\(window.limits)).")
                 }
             }
@@ -158,7 +158,7 @@ extension IntegrationTests.CloudImages {
         let holds = try environment.holds(of: name)
         #expect(holds.count >= 6, "a hold for each snapshot and each clone: \(holds)")
         #expect(holds.allSatisfy { $0 < 60 }, "\(holds)")
-        print("FX-21: pauses of \(holds) s; the longest write took \(longest) ms on the guest's clock.")
+        print("Disk writes: pauses of \(holds) s; the longest write took \(longest) ms on the guest's clock.")
 
         try await environment.stopsAndWaits(name)
         let compaction = try JSONDecoder().decode(
@@ -167,7 +167,7 @@ extension IntegrationTests.CloudImages {
                 IntegrationEnvironment.run(environment.cli, ["vm", "compact", name, "--json"], timeout: .seconds(1800))
                     .utf8))
         let compacted = try await IntegrationEnvironment.usage(of: bundle.rootDisk)
-        print("FX-21: \(compaction).")
+        print("Disk writes: \(compaction).")
         #expect(compaction.extentsAfter < compaction.extentsBefore)
         #expect(!compacted.isFragmented, "\(compaction)")
         try environment.run(environment.cli, "vm", "start", name, "--wait", "agent")

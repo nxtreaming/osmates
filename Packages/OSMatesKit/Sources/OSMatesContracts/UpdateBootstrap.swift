@@ -20,7 +20,7 @@ public enum UpdateBootstrap {
     public static let loginAgentPlist = "com.osmates.OSMates.Login.plist"
     public static let loginLabel = "com.osmates.OSMates.Login"
     // Remote's helper, its service and its LaunchAgent, kept from the first release on before the helper serves
-    // anything (roadmap RL-18).
+    // anything.
     public static let remoteService = "com.osmates.OSMates.Daemon.remote"
     public static let remoteIdentifier = "com.osmates.OSMates.Remote"
     public static let remoteAgentPlist = "com.osmates.OSMates.Remote.plist"

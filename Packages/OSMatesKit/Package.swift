@@ -195,7 +195,7 @@ let package = Package(
             name: "OSMatesThirdPartyTests", dependencies: ["OSMatesThirdParty", "OSMatesSBOM", "OSMatesDomain"],
             resources: [.copy("Fixtures")]),
         // Skipped unless OSMATES_APP points at a signed build; `make integration` sets it.
-        // Its fixtures are read by path, so a group run can edit them between runs.
+        // Fixtures are read by path so they can be edited between test executions.
         .testTarget(
             name: "OSMatesIntegrationTests",
             dependencies: [

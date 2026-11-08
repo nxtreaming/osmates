@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// LX-06: a library Linux machine runs a static x86_64 program through Rosetta once the person turns it on, from the
+// A library Linux machine runs a static x86_64 program through Rosetta once the person turns it on, from the
 // start's first command and from a boot service on; a Mac without Rosetta is a Debug osmatesd's
 // TestRosettaAvailability, as macOS 27 always has it (ADR-0134). Nothing x86_64 is downloaded: the program is the
 // bytes below.
@@ -138,7 +138,7 @@ extension IntegrationTests.CloudImages {
         let off = x86FixtureFailure(in: name, environment: environment)
         #expect(off?.contains("Exec format error") == true, "\(off ?? "it ran without Rosetta")")
         let interfaces = try environment.guestOutput(name, "ls", "/sys/class/net")
-        // ADR-0144 point 10: no sound device on Linux until LX-08.
+        // ADR-0144 point 10: Linux has no sound device.
         let muted = environment.failure(["vm", "set", name, "--mute"])
         #expect(
             muted?.contains("Linux machines on Virtualization.framework have no sound yet.") == true,
@@ -175,7 +175,7 @@ extension IntegrationTests.CloudImages {
         #expect(mount.hasPrefix("virtiofs ro,"), "\(mount)")
         #expect(try rosettaUnitStatus(in: name, environment: environment) == "active success 0")
         #expect(try environment.guestOutput(name, "ls", "/sys/class/net") == interfaces, "the network keeps its name")
-        print("LX-06 boot unit: \(try environment.guestOutput(name, "systemd-analyze", "blame", "--no-pager"))")
+        print("Rosetta boot unit: \(try environment.guestOutput(name, "systemd-analyze", "blame", "--no-pager"))")
 
         // (4) systemd-binfmt drops every entry when it runs, and registers ours again from /run/binfmt.d.
         _ = try environment.guestOutput(name, "systemctl", "restart", "systemd-binfmt")
@@ -192,7 +192,7 @@ extension IntegrationTests.CloudImages {
             #expect(try environment.event("resumed from memory saved", of: name, after: mark) != nil)
             #expect(x86FixtureFailure(in: name, environment: environment) == nil, "right after the resume")
         } else {
-            print("LX-06 suspend refused: \(suspended ?? "")")
+            print("Rosetta suspend refused: \(suspended ?? "")")
             #expect(suspended?.contains("cannot be suspended") == true, "\(suspended ?? "")")
         }
 

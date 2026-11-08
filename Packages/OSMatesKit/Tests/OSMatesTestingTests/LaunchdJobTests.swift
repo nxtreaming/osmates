@@ -1,7 +1,7 @@
 import OSMatesTesting
 import Testing
 
-// `launchctl print` of the login job, as the update suite reads it after a finish (FX-76).
+// `launchctl print` of the login job, as the update suite reads it after a finish.
 struct LaunchdJobTests {
     static func printed(state: String, runs: Int, pid: Int32?, lastExit: String) -> String {
         let lines = [
@@ -25,7 +25,7 @@ struct LaunchdJobTests {
             .joined(separator: "\n")
     }
 
-    // Group run 8 read this 25 ms after `--finish-update` registered the job, 79 ms before the job exited 0.
+    // A newly registered job can still be running before it exits successfully.
     @Test func aRunLaunchdStillHoldsHasNotEnded() {
         let job = LaunchdJob(printed: Self.printed(state: "running", runs: 1, pid: 93991, lastExit: "(never exited)"))
         #expect(job.runs == 1 && job.pid == 93991 && job.lastExit == "(never exited)")

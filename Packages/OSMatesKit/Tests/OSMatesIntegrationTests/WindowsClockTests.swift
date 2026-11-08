@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// FX-26: a Windows machine's real-time clock keeps local time in the zone the agent reports, in its bundle's `clock`,
+// A Windows machine's real-time clock keeps local time in the zone the agent reports, in its bundle's `clock`,
 // and the agent's first answer of every run and after each restart sets Windows' time (ADR-0065).
 extension IntegrationTests.Windows {
     // A System record: its number, provider, id and when Windows logged it, as a FILETIME in UTC. Kernel-General 1
@@ -93,7 +93,7 @@ extension IntegrationTests.Windows {
         let after = Date.now.timeIntervalSince1970
         let seconds = try #require(Double(guest), "\(guest)") / 1000
         let difference = seconds - (before + after) / 2
-        print("FX-26 clock: Windows' UTC is \(difference) s from the Mac's \(event).")
+        print("Windows clock: Windows' UTC is \(difference) s from the Mac's \(event).")
         #expect(abs(difference) <= 2 + (after - before) / 2, "\(difference) s \(event)")
     }
 
@@ -105,7 +105,7 @@ extension IntegrationTests.Windows {
     func expectsTheKeptClock(_ run: WindowsRun, _ expected: Int64, after event: String) async throws {
         try await run.stops()
         let kept = try Self.clock(at: try run.bundle.realTimeClock)
-        print("FX-26 clock: the bundle's clock is \(kept) s \(event).")
+        print("Windows clock: the bundle's clock is \(kept) s \(event).")
         #expect(abs(kept - expected) <= 2, "\(kept), not \(expected) \(event)")
     }
 
@@ -129,7 +129,7 @@ extension IntegrationTests.Windows {
                 return records.contains(where: \.isClockChange)
             }, "no clock/set since the boot \(event): \(records)")
         for record in records where record.isClockChange || record.isFirmwareTime {
-            print("FX-26 clock: \(event): \(record.provider) \(record.event) \(record.detail)")
+            print("Windows clock: \(event): \(record.provider) \(record.event) \(record.detail)")
         }
         let changes = records.compactMap(\.change)
         #expect(changes.allSatisfy { abs($0) <= 2500 }, "\(event): \(changes) ms")
@@ -173,13 +173,13 @@ extension IntegrationTests.Windows {
         let earlier = setup[..<start]
         let offset = earlier.first.map { $0.time.timeIntervalSince(installedAt) }
         print(
-            "FX-26 clock: Setup ran \(boot(setup.endIndex)) boots; "
+            "Windows clock: Setup ran \(boot(setup.endIndex)) boots; "
                 + (jumps.first.map {
                     "the clock moved \(setup[$0].detail) ms in boot \(boot($0)), \(earlier.count) records before it, "
                         + "the first \(offset.map { String(format: "%.0f", $0) } ?? "-") s from the installation's end"
                 } ?? "no clock change over a minute") + ".")
         for record in firmware {
-            print("FX-26 clock: Setup's boot \(boot(setup.firstIndex(of: record) ?? 0)): \(record.detail)")
+            print("Windows clock: Setup's boot \(boot(setup.firstIndex(of: record) ?? 0)): \(record.detail)")
         }
     }
 
@@ -188,7 +188,7 @@ extension IntegrationTests.Windows {
     func checksTheRealTimeClock(_ run: WindowsRun) async throws {
         let (environment, name) = (run.environment, run.name)
         let found = try guestZone(of: name, in: environment)
-        print("FX-26 clock: \(name) is in \(found.zone), \(found.offset) s from UTC, W32Time \(found.w32Time).")
+        print("Windows clock: \(name) is in \(found.zone), \(found.offset) s from UTC, W32Time \(found.w32Time).")
         let outcome = await Result { try await checksTheRealTimeClock(run, from: found) }
         try await run.answers()
         _ = try powerLog(
@@ -221,7 +221,7 @@ extension IntegrationTests.Windows {
             try await environment.eventually(timeout: .seconds(30)) {
                 (try? Self.clock(at: bundle.realTimeClock)) == 25200
             }, "the bundle's clock in \(zone) while Windows runs")
-        print("FX-26 clock: the bundle's clock took \(zone) within \(Date.now.timeIntervalSince(changed)) s.")
+        print("Windows clock: the bundle's clock took \(zone) within \(Date.now.timeIntervalSince(changed)) s.")
 
         // A restart in the same run: Windows boots from the clock, and the agent's next answer sets its time.
         let previous = try #require(

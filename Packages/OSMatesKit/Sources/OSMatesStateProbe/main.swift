@@ -1,7 +1,7 @@
 // The state probe (ADR-0064): one process runs a small guest on two vCPUs and saves its vCPUs, GIC, counter and memory
 // with the engine's own code; another restores them into a new VM, reads every register back, and lets the guest take
 // its pending interrupts and its timers. It also lists what Hypervisor.framework accepts on this Mac. `reset` checks
-// what a reset leaves in a vCPU's GIC CPU interface (FX-10, ResetProbe). Test support: it imports the engine for
+// what a reset leaves in a vCPU's GIC CPU interface (ResetProbe). Test support: it imports the engine for
 // testing, so it builds in Debug only, and needs the hypervisor entitlement.
 //
 // Usage: osmates-state-probe save <folder>

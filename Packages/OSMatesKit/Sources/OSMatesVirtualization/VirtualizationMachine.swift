@@ -15,10 +15,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private static let snapshotQueue = DispatchQueue(
         label: "com.osmates.virtualization.snapshot", qos: .userInitiated)
 
-    // Detaching makes the guest see its link go down (spike S3b); the pause lets it notice.
+    // Detaching makes the guest see its link go down; the pause lets it notice (ADR-0078).
     static let linkDownInterval = Duration.seconds(2)
-    // Provisional until the owner's timed starts and restores, which ADR-0078 checks each limit against; spike S4
-    // restored up to 3.2 s per GiB.
+    // Restore measurements reached 3.2 seconds per GiB. These limits are provisional until validated with timed
+    // starts and restores (ADR-0078).
     static let startLimit = Duration.seconds(15)
     static let restoreLimit = Duration.seconds(15)
     static let restoreLimitPerGiB = Duration.seconds(15)
@@ -518,7 +518,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         if let servedShares, let sharesDevice {
             sharesDevice.share = servedShares
         }
-        // Nothing of the guest leaves before it runs on a detached link (probe P1 (c)).
+        // Nothing of the guest leaves before it runs on a detached link.
         if detached {
             link?.detach()
         }
@@ -945,7 +945,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         throw VirtualizationError.realTimeClockUnavailable
     }
 
-    // Kept for the next start: the run's streams stay (ADR-0144). Linux has no sound device until LX-08.
+    // Kept for the next start: the run's streams stay (ADR-0144). Linux has no sound device yet.
     func setSound(_ settings: SoundSettings) async throws {
         guard sound != nil else { throw SoundError.notOnThisMachine }
         sound?.settings = settings
@@ -1027,7 +1027,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     // A restore's configuration has no disc: the saved ones go on before the guest runs, as new USB disks, which loads
-    // every save (probe V1). A required disc that does not go on fails the restore.
+    // every save. A required disc that does not go on fails the restore.
     private func attachRestoredDiscs() async throws {
         let controller = virtualMachine.usbControllers.first
         for (index, disc) in drives.discs.sorted(by: { $0.key < $1.key }) {

@@ -8,7 +8,7 @@ import OSMatesTesting
 import Synchronization
 import Testing
 
-// Runs only with OSMATES_ACTIVITY_TIMING, which `make test` sets when running it alone (FX-135, ADR-0107 point 7).
+// Runs only with OSMATES_ACTIVITY_TIMING, which `make test` sets when running it alone (ADR-0107 point 7).
 @MainActor
 @Suite(
     .serialized, .timeLimit(.minutes(5)),

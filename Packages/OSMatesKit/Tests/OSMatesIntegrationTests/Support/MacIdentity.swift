@@ -24,7 +24,7 @@ struct MacIdentity: Hashable, CustomStringConvertible {
         "model \(model), serial \(serialNumber), platform UUID \(platformUUID), provisioning UDID \(provisioningUDID)"
     }
 
-    // Which of the three a clone kept, for probe P1's record.
+    // Compare the clone's identity with its source (ADR-0132).
     func kept(by clone: MacIdentity) -> String {
         [
             ("serial number", serialNumber == clone.serialNumber),

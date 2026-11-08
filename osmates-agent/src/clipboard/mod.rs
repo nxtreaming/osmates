@@ -128,7 +128,7 @@ const SYSTEM: System = System::MacOS;
 #[cfg(windows)]
 const SYSTEM: System = System::Windows;
 
-// What a system's agent cannot do yet: Linux has no clipboard for it (LX-04), and macOS only takes text (MG-03).
+// Linux has no clipboard support in the agent, and macOS only accepts text.
 pub fn refusal(system: System, method: &str, set: Option<&SetParams>) -> Option<RpcError> {
     match system {
         System::Windows => None,

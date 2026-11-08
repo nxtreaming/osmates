@@ -3,8 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// The audit trail, newest first, in a table with filters, the window's search and a live tail (ADR-0107 point 7,
-// design 4.7).
+// The audit trail, newest first, in a table with filters, the window's search and a live tail (ADR-0107 point 7).
 public struct ActivityView: View {
     @Environment(ActivityModel.self) private var model
     @Binding private var isInspectorShown: Bool
@@ -24,7 +23,7 @@ public struct ActivityView: View {
             }
             .background(WindowVisibility(isVisible: $isWindowVisible))
             .task(id: model.filter.range) { await model.load() }
-            // The Machine picker's machines, apart from the range and the pages (design 4.7).
+            // The Machine picker's machines, apart from the range and the pages.
             .task { await model.readMachines() }
             // The tail runs while the section shows and some of its window is on screen, also with another app in
             // front.
@@ -238,7 +237,7 @@ struct ActivityRangePicker: View {
     }
 }
 
-// Every machine the trail knows, deleted and temporary ones too (design 4.7).
+// Every machine the trail knows, deleted and temporary ones too.
 struct ActivityMachinePicker: View {
     @Environment(ActivityModel.self) private var model
 
@@ -296,7 +295,7 @@ struct ActivityProblemsToggle: View {
     }
 }
 
-// Clears the session alone: machine, range, From, Problems Only and the search stay (design 4.7).
+// Clears the session alone: machine, range, From, Problems Only and the search stay.
 struct ActivityAllSessionsButton: View {
     @Environment(ActivityModel.self) private var model
 

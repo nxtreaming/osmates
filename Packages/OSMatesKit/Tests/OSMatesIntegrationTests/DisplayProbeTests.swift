@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// DV-11's probe: what OSMates sees of a Virtualization.framework machine's display with its window shown and never
+// Display capture: what OSMates sees of a Virtualization.framework machine's display with its window shown and never
 // shown, while the guest is still and while it scrolls, and whether the disk image's modification time follows a
 // guest's write (ADR-0071). It logs and asserts only that each state ran; OSMATES_DISPLAY_PROBE=1 runs it.
 extension IntegrationTests {
@@ -51,10 +51,10 @@ extension IntegrationTests {
                 }
                 try IntegrationEnvironment.run(environment.cli, ["vm", "start", name, "--wait", "agent"] + window)
                 let state = window.isEmpty ? "shown" : "never shown"
-                print("DV-11 probe, \(state), still: \(try await sample(name, for: 30, in: environment))")
+                print("Unattended probe, \(state), still: \(try await sample(name, for: 30, in: environment))")
                 try IntegrationEnvironment.run(
                     environment.cli, ["vm", "exec", "--detach", name, "--", "sh", "-c", scroll])
-                print("DV-11 probe, \(state), scrolling: \(try await sample(name, for: 20, in: environment))")
+                print("Unattended probe, \(state), scrolling: \(try await sample(name, for: 20, in: environment))")
             }
 
             let id = try environment.info(of: name).status.id
@@ -66,7 +66,7 @@ extension IntegrationTests {
             try await Task.sleep(for: .seconds(2))
             let after = modified(disk)
             print(
-                "DV-11 probe, disk.img modified \(before.map { "\($0.tv_sec).\($0.tv_nsec)" } ?? "-") before and "
+                "Unattended probe, disk.img modified \(before.map { "\($0.tv_sec).\($0.tv_nsec)" } ?? "-") before and "
                     + "\(after.map { "\($0.tv_sec).\($0.tv_nsec)" } ?? "-") 2 s after dd conv=fsync")
             #expect(before != nil && after != nil)
         }

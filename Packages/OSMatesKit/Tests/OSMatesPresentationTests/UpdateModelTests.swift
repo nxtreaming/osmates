@@ -192,7 +192,7 @@ import Testing
         #expect(model.situation.isFinished && !model.showsPending && model.failure == nil)
     }
 
-    // B-D19: a machine that does not come back is told of once in each update, also in a later update of this launch.
+    // A machine that does not come back is told of once in each update, also in a later update of this launch.
     @Test func eachUpdateAnnouncesItsOwnProblems() async {
         let announced = Mutex<[UpdateModel.Problem]>([])
         service.onDrain { plan in

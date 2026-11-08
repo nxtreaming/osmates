@@ -129,7 +129,7 @@ public actor RemoteSessions: RemoteService, RemoteHelperService {
     var pairingEnding: Task<Void, Never>?
     var lastPaired: PairedMac?
     var network: RemoteNetworkState = .off
-    // As a dial or the person's ask found the key, This Network on or off (FX-128).
+    // As a dial or the person's ask found the key, This Network on or off.
     var outgoingKey: DeviceKeyProblem?
     var dials: [RemoteDialID: PendingDial] = [:]
     // The person's latest ask of the device key, and who waits for what came of it.

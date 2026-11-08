@@ -142,7 +142,7 @@ import Testing
     }
 
     // More reports than the keyboard's queue holds, for a guest that takes them slower than input makes them: none is
-    // lost, and the action ends once the guest has them all (FX-33). While the guest reads, one report at most waits
+    // lost, and the action ends once the guest has them all. While the guest reads, one report at most waits
     // (ADR-0066).
     @Test(.timeLimit(.minutes(1))) func typesMoreThanTheQueueHoldsWithoutLosingAReport() async throws {
         let text = String(repeating: "abcdefghijklmnopqrstuvwxyz", count: 24)

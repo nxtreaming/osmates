@@ -258,7 +258,7 @@ final class VirtualizationAgentControlUITests: TestGuestWindowUITestCase {
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 
-    // Two of the agent's calls at once are never the person's: the lease stays the agent's (roadmap UI-13).
+    // Two of the agent's calls at once are never the person's: the lease stays the agent's (ADR-0085).
     func testParallelAgentCallsDoNotPauseTheAgent() throws {
         XCTAssertFalse(try click(600, 500, by: agent).isError)
 
@@ -273,7 +273,7 @@ final class VirtualizationAgentControlUITests: TestGuestWindowUITestCase {
         XCTAssertTrue((try UITestSupport.osmates("vm", "info", spec.id.description)).contains("is driving"))
     }
 
-    // A modifier the person holds as they give control back never takes it again (roadmap UI-13).
+    // A modifier the person holds as they give control back never takes it again (ADR-0085).
     func testResumeWhileAModifierIsHeldLetsTheAgentGoOn() throws {
         XCTAssertFalse(try click(600, 500, by: agent).isError)
         display.click()
@@ -421,7 +421,7 @@ final class EngineAgentControlUITests: MachineWindowUITestCase {
         XCTAssertTrue(position.text.contains("X=1000, Y=650"), position.text)
     }
 
-    // Two of the agent's calls at once are never the person's: the lease stays the agent's (roadmap UI-13).
+    // Two of the agent's calls at once are never the person's: the lease stays the agent's (ADR-0085).
     func testParallelAgentCallsDoNotPauseTheAgent() throws {
         XCTAssertFalse(try click(1000, 650, by: agent).isError)
 

@@ -122,7 +122,7 @@ public struct ReportsSheet: View {
     }
 }
 
-// Edit > Find calls it: SwiftUI's menu has no AppKit Find item that would reach the text view (probe P2).
+// Edit > Find calls it: SwiftUI's menu has no AppKit Find item that would reach the text view.
 @MainActor
 final class ReportFinder {
     weak var textView: NSTextView?

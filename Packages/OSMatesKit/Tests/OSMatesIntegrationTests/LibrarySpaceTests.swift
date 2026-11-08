@@ -3,7 +3,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// ST-04 and ST-06 on a Debian 13 machine on Virtualization.framework: listings answer while the framework holds the
+// On a Debian 13 machine on Virtualization.framework: listings answer while the framework holds the
 // disk, sizes add up as du counts them, and bundles stay out of Time Machine until the person includes them
 // (ADR-0124). One guest at a time; the backup setting is put back however a test ends.
 extension IntegrationTests {

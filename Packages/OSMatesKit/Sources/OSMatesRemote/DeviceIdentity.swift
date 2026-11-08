@@ -30,7 +30,7 @@ public struct DeviceKeyFailure: Error, Hashable, Sendable, CustomStringConvertib
     public var description: String { problem.reason }
 }
 
-// Dialogs stay off for the background helper; only a read the person asks for turns them on (FX-128).
+// Dialogs stay off for the background helper; only a read the person asks for turns them on.
 public final class DeviceKeychain: Sendable {
     private let asking = Mutex(false)
 

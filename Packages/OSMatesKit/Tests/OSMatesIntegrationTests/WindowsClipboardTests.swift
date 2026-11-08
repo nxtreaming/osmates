@@ -6,7 +6,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WG-01: through the CLI alone, which needs no grant on the Mac and never touches its pasteboard (ADR-0045).
+// Through the CLI alone, which needs no grant on the Mac and never touches its pasteboard (ADR-0045).
 extension IntegrationTests.Windows {
     static func sha256(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -123,7 +123,7 @@ extension IntegrationTests.Windows {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let big = Data((0..<(20 << 20)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
         try big.write(to: folder.appending(path: "dữ liệu.bin"))
-        // Made empty, then extended: APFS keeps that whole range a hole, which bsdtar packs as zeros (FX-96).
+        // Made empty, then extended: APFS keeps that whole range a hole, which bsdtar packs as zeros.
         let hole = work.appending(path: "hole.bin")
         let descriptor = open(hole.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644)
         try #require(descriptor >= 0)
@@ -170,7 +170,7 @@ extension IntegrationTests.Windows {
         try environment.run(environment.cli, "vm", "clipboard", "read", name, "--files", pulled.path)
         for (index, file) in fromGuest.enumerated() {
             #expect(try Data(contentsOf: pulled.appending(path: file)) == Data("\(index)".utf8), "\(file)")
-            // SF-13: quarantined, as a download is.
+            // Quarantined, as a download is.
             #expect(QuarantineReading.isFromAGuest(pulled.appending(path: file)), "\(file)")
         }
         Quarantine.expectNone(pulled.appending(path: "mine.txt"))

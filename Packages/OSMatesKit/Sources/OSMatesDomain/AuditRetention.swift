@@ -28,7 +28,7 @@ public struct AuditFileSummary: Codable, Hashable, Sendable {
 public struct AuditRetention: Sendable {
     public var age: TimeInterval
     public var cap: UInt64
-    // Never removed for the cap: the last 14 days, the span of an agent's recordings (SF-08).
+    // Never removed for the cap: the last 14 days, the span of an agent's recordings.
     public var spared: TimeInterval
     public var fileSize: UInt64
     public var headInterval: TimeInterval

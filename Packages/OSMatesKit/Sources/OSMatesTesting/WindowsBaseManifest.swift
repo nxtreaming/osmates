@@ -25,7 +25,7 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable, IntegrationBaseM
 
     public static let kind = IntegrationBase.Kind.windows
     public static let account = "osmates"
-    // The account's password expires after 42 days by default (roadmap FX-15), and Windows catches up on what a
+    // The account's password expires after 42 days by default, and Windows catches up on what a
     // machine stopped for long missed.
     public static let maximumAge: TimeInterval = 30 * 86_400
 
@@ -116,7 +116,7 @@ public struct WindowsBaseManifest: Codable, Hashable, Sendable, IntegrationBaseM
         try IntegrationBase.decode(WindowsBaseManifest.self, from: data)
     }
 
-    // "winbase-" and 7 hex digits of the inputs' fingerprint: 15 characters, Windows' most for a computer name.
+    // An 8-character prefix and 7 hex digits of the inputs' fingerprint fit Windows' 15-character computer name limit.
     public static func name(for inputs: Inputs) -> String {
         IntegrationBase.name(kind, for: inputs)
     }

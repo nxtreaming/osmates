@@ -35,7 +35,7 @@ import Testing
         #expect(MachineSettingChange.microphone(false).description == "microphone off")
     }
 
-    // Until LX-08 (ADR-0144 point 10).
+    // Linux sound is not supported yet (ADR-0144 point 10).
     @Test func refusesSoundOnLinuxOnVirtualization() {
         let spec = Self.spec(of: Self.machine(.linux))
         #expect(spec.sound == nil)

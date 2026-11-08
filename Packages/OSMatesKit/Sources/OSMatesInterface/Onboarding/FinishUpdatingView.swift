@@ -5,7 +5,7 @@ import SwiftUI
 
 // Finish Updating OSMates: what the earlier osmatesd still runs, and what happens to each (ADR-0093 point 17).
 public struct FinishUpdatingView: View {
-    // The table scrolls in a smaller sheet (probe P5).
+    // The table scrolls in a smaller sheet.
     public static var minimumSize: CGSize { CGSize(width: 520, height: 360) }
     public static var idealSize: CGSize { CGSize(width: 600, height: 440) }
 

@@ -1,7 +1,7 @@
 import OSMatesDomain
 import Testing
 
-// Lines as `vm text` read them on macOS 27.0.1 (26A434) at 2880x1800, in the MacOS suite's runs of 2026-10-20.
+// Lines as `vm text` read them on macOS 27.0.1 (26A434) at 2880x1800.
 struct MacScreenTextTests {
     static func line(_ text: String, x: Int, y: Int, width: Int = 120, height: Int = 26) -> ScreenText {
         ScreenText(text: text, confidence: 1, x: x, y: y, width: width, height: height)

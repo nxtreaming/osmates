@@ -1,7 +1,7 @@
 import OSMatesDomain
 import Testing
 
-// What parsers of outside text check before an integer initializer, which takes a sign (roadmap FX-118, FX-125).
+// What parsers of outside text check before an integer initializer, which takes a sign.
 @Suite struct ASCIIHexTests {
     @Test func takesDigitsOfTheRadixAlone() {
         #expect("0123456789".isASCIIDigits() && "0755".isASCIIDigits(radix: 8) && "01".isASCIIDigits(radix: 2))

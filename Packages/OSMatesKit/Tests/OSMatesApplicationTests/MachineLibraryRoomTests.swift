@@ -15,7 +15,6 @@ import Testing
         library = .fake(store: store)
     }
 
-    // A machine of 8 GiB, as the owner's rule for memory is worked out with (WE-03).
     func machine() async throws -> MachineConfiguration {
         let creation = try await library.beginCreation(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 8 << 30, diskSize: 16 << 30),

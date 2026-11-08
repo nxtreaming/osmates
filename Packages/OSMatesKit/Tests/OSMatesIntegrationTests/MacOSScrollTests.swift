@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// FX-30: scrolls in notches and pixels, checked by where named lines move, as a line's travel is the app's (ADR-0067).
+// Scrolls in notches and pixels, checked by where named lines move, as a line's travel is the app's (ADR-0067).
 extension IntegrationTests.MacOS {
     func scrollsFinderAndSystemSettings(_ screen: MacScreen) async throws {
         let session = try MCPSession(environment: screen.environment, machine: screen.machine)

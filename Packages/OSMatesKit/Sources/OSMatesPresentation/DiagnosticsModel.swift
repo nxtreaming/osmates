@@ -19,7 +19,7 @@ public final class DiagnosticsModel {
         case saving(file: String, reason: String)
     }
 
-    // By identifier, so a machine made again under its name while the sheet is open is not taken for it (design 4.17).
+    // By identifier, so a machine made again under its name while the sheet is open is not taken for it.
     public private(set) var machine: VirtualMachineID?
     public private(set) var window = DiagnosticsRequest.standardWindow
     public var parts = DiagnosticsPart.standard

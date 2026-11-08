@@ -145,41 +145,41 @@ struct WindowsSuitePlanTests {
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
         #expect(try step("diagnostics").needs == [.agent] && steps.count == 78)
-        // WE-09: the wheel's parts of a notch after the click (ADR-0113).
+        // The wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
-        // WE-08: the Mac's sleep after the activity meter's step (ADR-0109).
+        // The Mac's sleep after the activity meter's step (ADR-0109).
         let ids = steps.map(\.id)
         #expect(try step("host-sleep").needs == [.agent])
         #expect(ids.firstIndex(of: "host-sleep") == ids.firstIndex(of: "activity").map { $0 + 1 })
         // Windows plays and records in the signed-in session, after the display (ADR-0099).
         #expect(try step("sound").needs == [.desktop])
         #expect(try step("keyboard-wake").needs == [.desktop])
-        // FX-36: the agent held and stopped, after its update (ADR-0071).
+        // The agent held and stopped, after its update (ADR-0071).
         #expect(try step("agent-silence") == Plan.Step("agent-silence", needs: [.agent]))
         #expect(try step("agent-down") == Plan.Step("agent-down", needs: [.agent]))
-        // FX-35: Notepad's typing after the keyboard's wake (ADR-0066).
+        // Notepad's typing after the keyboard's wake (ADR-0066).
         #expect(try step("typing") == Plan.Step("typing", needs: [.desktop]))
-        // RL-08: the agent's file as Windows sees it, right after the agent answers (ADR-0089).
+        // The agent's file as Windows sees it, right after the agent answers (ADR-0089).
         #expect(try step("agent-file") == Plan.Step("agent-file", needs: [.agent]))
-        // DV-06: after the agent and the network, before any step changes the machine (ADR-0056).
+        // After the agent and the network, before any step changes the machine (ADR-0056).
         #expect(try step("ssh") == Plan.Step("ssh", needs: [.agent]))
-        // DV-01: forwards through the agent, after ssh (ADR-0084).
+        // Forwards through the agent, after ssh (ADR-0084).
         #expect(try step("forwards") == Plan.Step("forwards", needs: [.agent]))
         #expect(steps.firstIndex { $0.id == "forwards" } == steps.firstIndex { $0.id == "ssh" }.map { $0 + 1 })
         #expect(try step("keyboard-layouts") == Plan.Step("keyboard-layouts", needs: [.desktop]))
-        // WG-05: the guest's layouts after the KeyRecorder's, and the install's choices only when named (ADR-0115).
+        // The guest's layouts after the KeyRecorder's, and the install's choices only when named (ADR-0115).
         #expect(try step("typing-layouts") == Plan.Step("typing-layouts", needs: [.desktop], modes: [.base, .machine]))
         #expect(ids.firstIndex(of: "typing-layouts") == ids.firstIndex(of: "keyboard-layouts").map { $0 + 1 })
         #expect(try step("install-choices") == Plan.Step("install-choices", modes: []))
         #expect(try step("elements") == Plan.Step("elements", needs: [.desktop]))
-        // FX-25: the agent's copy beside two readers needs no desktop (ADR-0062).
+        // The agent's copy beside two readers needs no desktop (ADR-0062).
         #expect(try step("shares-reads") == Plan.Step("shares-reads", needs: [.agent]))
-        // DV-02: the Mac's edits replayed, and a workspace's push and diff (ADR-0082).
+        // Workspace changes must reach the guest through file events and explicit sync (ADR-0082).
         #expect(try step("share-events") == Plan.Step("share-events", needs: [.agent]))
         #expect(try step("workspace") == Plan.Step("workspace", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
-        // WG-09 and WG-10: the driver pass after the device IDs, and the display's three after `display`, the
+        // The driver pass after the device IDs, and the display's three after `display`, the
         // graphics' probes from make integration (ADR-0114).
         #expect(try step("windows-drivers") == Plan.Step("windows-drivers", needs: [.agent]))
         #expect(ids.firstIndex(of: "windows-drivers") == ids.firstIndex(of: "device-ids").map { $0 + 1 })
@@ -189,16 +189,16 @@ struct WindowsSuitePlanTests {
         #expect(try step("basic-display") == Plan.Step("basic-display", needs: [.desktop]))
         let display = try #require(ids.firstIndex(of: "display"))
         #expect(Array(ids[display...].prefix(4)) == ["display", "graphics", "display-fallback", "basic-display"])
-        // FX-26: the clock's step stops and starts the machine, and leaves its zone as it found it (ADR-0065).
+        // The clock's step stops and starts the machine, and leaves its zone as it found it (ADR-0065).
         #expect(try step("clock") == Plan.Step("clock", needs: [.agent]))
-        // WE-06: after fio's measures, on a disk not yet in pieces (ADR-0075).
+        // After fio's measures, on a disk not yet in pieces (ADR-0075).
         #expect(try step("trim") == Plan.Step("trim", needs: [.agent]))
         #expect(
             steps.compactMap { step in step.setting.map { "\(step.id) \($0)" } } == [
                 "agent-update OSMATES_AGENT_VARIANT", "graphics OSMATES_GRAPHICS_PROBES", "disk OSMATES_FIO_MSI",
                 "servicing-stop OSMATES_WINDOWS_UPDATE",
             ])
-        // FX-29: the restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
+        // The restart loop before BitLocker is on, and the stop over a staged update last, BitLocker on.
         #expect(try step("restart-loop") == Plan.Step("restart-loop", needs: [.agent]))
         #expect(steps.last?.id == "servicing-stop" && steps.last?.modes == [.iso])
         #expect(try step("restarts") == Plan.Step("restarts", needs: [.agent], modes: [.iso]))
@@ -206,7 +206,7 @@ struct WindowsSuitePlanTests {
             try Plan.select("bitlocker...lock-and-sign-out", from: steps.map(\.id)) == [
                 "bitlocker", "disk-grow", "keyboard-layouts", "typing-layouts", "lock-and-sign-out",
             ])
-        // ST-01: after BitLocker is on, on the run's machine (ADR-0088).
+        // After BitLocker is on, on the run's machine (ADR-0088).
         #expect(try step("disk-grow") == Plan.Step("disk-grow", needs: [.bitLocker, .desktop]))
 
         // A kept clone runs every step but install, first-desktop and the ISO's own by default.
@@ -221,7 +221,7 @@ struct WindowsSuitePlanTests {
             ])
     }
 
-    // WE-03 part 4: 50 cycles after memory-snapshot, in no mode's run unless named (ADR-0064).
+    // The 50-cycle memory check is opt-in and follows memory-snapshot (ADR-0064).
     @Test func runsTheMemorySnapshotLoopOnlyWhenNamed() throws {
         let steps = Plan.steps
         let ids = steps.map(\.id)
@@ -240,7 +240,7 @@ struct WindowsSuitePlanTests {
         #expect(decision(.iso, try Plan.select("snapshot-revert...suspend", from: ids)) == .run)
     }
 
-    // FX-21's checks, between fio's measures with the trim and BitLocker's encryption (ADR-0053).
+    // The snapshot checks run between fio's measures with the trim and BitLocker's encryption (ADR-0053).
     @Test func listsTheDiskSteps() throws {
         let ids = Plan.steps.map(\.id)
         let disk = try Plan.select("disk-fragment...disk-compact", from: ids)
@@ -543,7 +543,7 @@ struct WindowsSuitePlanTests {
         #expect(!Plan.restartsTheWorker(state: .running, workerStarted: nil, built: built))
     }
 
-    // FX-40: one guest at a time, but for the two disk steps whose check is the machine's writes while a copy boots.
+    // One guest at a time, but for the two disk steps whose check is the machine's writes while a copy boots.
     @Test func runsOneGuestAtATime() throws {
         #expect(Plan.steps.filter { $0.secondGuest != nil }.map(\.id) == ["disk-clone-boot", "disk-desktop-run"])
         #expect(try #require(Plan.steps.first { $0.id == "desktop-run" }) == Plan.Step("desktop-run", needs: [.agent]))

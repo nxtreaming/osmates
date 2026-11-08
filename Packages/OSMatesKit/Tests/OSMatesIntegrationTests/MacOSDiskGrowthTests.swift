@@ -48,7 +48,7 @@ extension IntegrationTests.MacOS {
     {
         let table = try IntegrationEnvironment.partitionTable(of: bundle.rootDisk)
         let types = table.ordered.map { PartitionType.name(of: $0.type) }
-        print("ST-01 macOS: the new machine's partitions are \(types).")
+        print("Disk growth macOS: the new machine's partitions are \(types).")
         #expect(types.suffix(2) == ["Apple_APFS", "Apple_APFS_Recovery"], "\(types)")
         let recovery = try #require(table.ordered.last)
         let system = table.ordered[table.ordered.count - 2].blocks * table.sectorSize
@@ -56,7 +56,7 @@ extension IntegrationTests.MacOS {
 
         let grew = try environment.run(
             environment.cli, "vm", "set", name, "--disk", "\(size >> 30)G", timeout: .seconds(1800))
-        print("ST-01 macOS: \(grew.trimmingCharacters(in: .whitespacesAndNewlines))")
+        print("Disk growth macOS: \(grew.trimmingCharacters(in: .whitespacesAndNewlines))")
         #expect(grew.contains("after moving its recovery container to the disk's end"), "\(grew)")
         let moved = try IntegrationEnvironment.partitionTable(of: bundle.rootDisk)
         let last = try #require(moved.ordered.last)
@@ -73,15 +73,16 @@ extension IntegrationTests.MacOS {
             }, "\((try? environment.events(of: name, after: mark)) ?? [])")
         let after = try container(of: name, in: environment)
         let list = try environment.guestOutput(name, "/usr/sbin/diskutil", "list", "disk0")
-        print("ST-01 macOS: the system container is \(after.size) bytes; diskutil list disk0:\n\(list)")
+        print("Disk growth macOS: the system container is \(after.size) bytes; diskutil list disk0:\n\(list)")
         #expect(after.size >= system + (15 << 30), "the system container was \(system) bytes")
         let lines = list.split(whereSeparator: \.isNewline).filter { $0.contains("disk0s") }
         #expect(lines.last?.contains("Apple_APFS_Recovery") == true, "\(list)")
         let verified = try environment.exec(name, ["/usr/sbin/diskutil", "verifyDisk", "disk0"])
-        print("ST-01 macOS: diskutil verifyDisk disk0: \(String(decoding: verified.standardOutput, as: UTF8.self))")
+        print(
+            "Disk growth macOS: diskutil verifyDisk disk0: \(String(decoding: verified.standardOutput, as: UTF8.self))")
         #expect(verified.exitCode == 0)
         let roles = try rolesOnTheLastPartition(of: name, in: environment)
-        print("ST-01 macOS: the moved container's volumes have the roles \(roles).")
+        print("Disk growth macOS: the moved container's volumes have the roles \(roles).")
         #expect(roles.contains("Recovery"), "\(roles)")
         #expect(try environment.info(of: name).configuration?.partitionGrowth == nil)
 

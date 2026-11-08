@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// The first 34 and last 33 sectors of winbase-dd8add0's disk, read on the host, whose GPT Windows Setup wrote: the
+// The first 34 and last 33 sectors of a disk whose GPT Windows Setup wrote, read on the host: the
 // protective MBR's partition record, both headers and both arrays, without the MBR's boot code.
 enum WindowsBaseGPT {
     static let diskSize: UInt64 = 64 << 30

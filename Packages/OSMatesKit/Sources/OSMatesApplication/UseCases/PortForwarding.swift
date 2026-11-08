@@ -302,7 +302,7 @@ public actor PortForwarding {
         Task { await record(.forwardRefused(forward: key.description, reason: reason)) }
     }
 
-    // A guest's frame to [::1] reaches the Mac's stack until SF-12's filter: only the Mac's own loopback is served.
+    // A guest's frame to [::1] can reach the Mac's stack without filtering; serve only the Mac's own loopback (ADR-0153).
     private func dropPeer(_ peer: HostPeer, of key: PortForward.Key) {
         entries[key]?.dropped += 1
         notice(key, "not from the Mac's loopback: \(peer.address)")

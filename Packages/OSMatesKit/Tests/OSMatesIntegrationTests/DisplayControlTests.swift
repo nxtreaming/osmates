@@ -5,9 +5,9 @@ import ImageIO
 import OSMatesDomain
 import Testing
 
-// Spike S1: screenshots of a machine's display and keyboard and pointer input into the guest, through the
+// Screenshots of a machine's display and keyboard and pointer input into the guest, through the
 // command-line tool. The test guest draws a known pattern and reports what reaches its input devices with evtest.
-// Report: docs/spikes/2026-10-07-s1-display-and-input.md. Decision: ADR-0011.
+// Decision: ADR-0011.
 extension IntegrationTests {
     @Suite struct DisplayControl {
         // An event as evtest prints it, such as "type 1 (EV_KEY), code 30 (KEY_A), value 1".
@@ -90,7 +90,7 @@ extension IntegrationTests {
             }
         }
 
-        // FX-39: a worker that became active without the person says which app was in use before it (ADR-0074).
+        // A worker that became active without the person says which app was in use before it (ADR-0074).
         func stop(_ spec: VirtualMachineSpec, in environment: IntegrationEnvironment) {
             let log = (try? environment.run(environment.cli, "vm", "logs", spec.name, "--source", "worker")) ?? ""
             for line in log.split(separator: "\n") where line.contains("became active without the person") {
@@ -181,7 +181,7 @@ extension IntegrationTests {
         }
 
         // A long line sent in one action arrives whole and in order, each key down and up, Shift held across a run.
-        // Sent as one burst, most of it was lost; one keystroke a millisecond overflowed evtest's buffer (FX-01).
+        // Sent as one burst, most of it was lost; one keystroke a millisecond overflowed evtest's buffer.
         @Test(.timeLimit(.minutes(10))) func longTextArrivesWholeAndInOrder() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "s1-long-text", in: environment)
@@ -264,7 +264,7 @@ extension IntegrationTests {
                 from: "scroll", "250", "150", "--dy", "2", "--dx", "-1", on: spec, in: environment)
             #expect(scroll.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -2)
             #expect(scroll.filter { $0.code == "REL_HWHEEL" }.map(\.value).reduce(0, +) == -1)
-            // FX-30: a scroll lands at its point wherever the Mac's pointer is.
+            // A scroll lands at its point wherever the Mac's pointer is.
             let scrollX = try #require(scroll.last { $0.code == "ABS_X" }?.value)
             let scrollY = try #require(scroll.last { $0.code == "ABS_Y" }?.value)
             #expect(
@@ -272,7 +272,6 @@ extension IntegrationTests {
                 "\(scroll)")
         }
 
-        // AG-08: modifiers held during pointer actions, the buttons there are, scrolls by part of a notch.
         @Test(.timeLimit(.minutes(10))) func pointerActionsHoldModifiersAndScrollByPartOfANotch() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-pointer", in: environment)
@@ -296,7 +295,7 @@ extension IntegrationTests {
             let half = try await events(from: "scroll", "250", "150", "--dy", "0.5", on: spec, in: environment)
             #expect(half.filter { $0.code == "REL_WHEEL_HI_RES" }.map(\.value).reduce(0, +) == -60)
 
-            // FX-30: the most notches a scroll takes, 12000 lines; on main the Mac trackpad's framework trapped on that.
+            // The most notches a scroll takes, 12000 lines; the Mac trackpad's framework trapped on that.
             let most = try await events(from: "scroll", "250", "150", "--dy", "1000", on: spec, in: environment)
             #expect(most.filter { $0.code == "REL_WHEEL" }.map(\.value).reduce(0, +) == -1000, "\(most.suffix(8))")
         }
@@ -375,7 +374,7 @@ extension IntegrationTests {
             }
         }
 
-        // FX-24 and FX-43: a session's end stops its input in flight and lets go what it holds (ADR-0074 point 13).
+        // A session's end stops its input in flight and lets go what it holds (ADR-0074 point 13).
         @Test(.timeLimit(.minutes(10))) func aCallersKeysAndButtonsGoUpWhenItsSessionEnds() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "fx24-callers", in: environment)
@@ -479,7 +478,7 @@ extension IntegrationTests {
             #expect(try await within(.seconds(2)) { seen("KEY_LEFTSHIFT", 0, since: mark) }, "its session closed")
         }
 
-        // FX-39 (ADR-0074): a machine started from the CLI shows its window and leaves the app in use frontmost.
+        // ADR-0074: a machine started from the CLI shows its window and leaves the app in use frontmost.
         @Test(.timeLimit(.minutes(10))) func aCLIStartLeavesTheAppInUseFrontmost() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "fx39-cli-start", in: environment)
@@ -498,7 +497,6 @@ extension IntegrationTests {
             #expect(!application.isActive, "the worker took the foreground")
         }
 
-        // AG-07: input changes the frame count, which a wait sees.
         @Test(.timeLimit(.minutes(10))) func inputMovesTheFrameCount() async throws {
             let environment = try #require(environment)
             let spec = try await startMachine(named: "m1-frames", in: environment)
@@ -525,7 +523,7 @@ extension IntegrationTests {
                 "\(output)")
         }
 
-        // AG-21: pointer input that names a frame is refused once the display has shown another size, or the machine
+        // Pointer input that names a frame is refused once the display has shown another size, or the machine
         // started again, since that frame, with nothing reaching the guest; a frame of the display as it is lands at
         // its pixel. A screenshot right after a resize is of the new size (ADR-0108).
         @Test(.timeLimit(.minutes(10))) func refusesInputFromBeforeAResizeOrARestart() async throws {

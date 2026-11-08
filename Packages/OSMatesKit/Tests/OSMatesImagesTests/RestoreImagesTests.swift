@@ -61,8 +61,8 @@ import Testing
     }
 
     // ADR-0132: osmatesd answers only for a small regular file that Virtualization.framework reads as a model, and the
-    // worker decides for anything else. No Mac has a model it does not run, and none is made by hand, so true and false
-    // are the group run's.
+    // worker decides for anything else. A model that this Mac cannot run must come from another Mac, so valid models
+    // need integration coverage.
     @Test func aFileThatIsNotAModelIsNotAnswered() async throws {
         let catalog = RestoreImages(executable: URL(filePath: "/usr/bin/false"))
         let bytes = root.appending(path: "random.bin")

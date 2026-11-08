@@ -473,7 +473,7 @@ import Testing
         }
     }
 
-    // Release notes carry these sections, with links made absolute, so each one says what to do (RL-12).
+    // Release notes carry these sections, with links made absolute, so each one says what to do.
     @Test func knownIssuesSayWhatToDo() throws {
         let page = try #require(try Self.guides().first { $0.path == "docs/guide/known-issues.md" })
         var sections: [(number: Int, lines: [String])] = []

@@ -5,7 +5,6 @@ import Testing
 
 @testable import OSMatesInterface
 
-// The Network, Sharing, Snapshots and Agents panes' words (UI-17 part 9).
 struct MachineSettingsNetworkWordsTests {
     @Test func notesNameTheMachineInQuotesAndKeepTheRatioForTheHelpTag() {
         #expect(MachineSettingsWords.egressNote(.appliesAtStart, of: "debian") == "Takes effect when “debian” starts.")

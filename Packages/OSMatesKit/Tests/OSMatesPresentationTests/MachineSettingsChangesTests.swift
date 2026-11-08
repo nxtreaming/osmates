@@ -5,7 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Every pane's changes go one at a time, in order; an answer shows only once no later change waits (A-R03).
+// Every pane's changes go one at a time, in order; an answer shows only once no later change waits.
 extension MachineSettingsModelTests {
     func tracedModel(_ machine: MachineConfiguration) async throws -> (MachineSettingsModel, TracedService) {
         let traced = TracedService(service)
@@ -204,7 +204,7 @@ extension MachineSettingsModelTests {
     }
 }
 
-// What a running machine did with a display change it did not show (A-D04, ADR-0044).
+// What a running machine did with a display change it did not show (ADR-0044).
 extension MachineSettingsModelTests {
     @Test func showsWhyTheRunningGuestDidNotShowTheSize() async throws {
         let machine = try await windows("win", display: DisplaySpec(width: 2560, height: 1600, scale: 2))

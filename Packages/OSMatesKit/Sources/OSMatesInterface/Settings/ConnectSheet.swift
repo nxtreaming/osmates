@@ -5,7 +5,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // Only OSMates' entry of each file shows, as the rest can hold secrets, and Connect writes only what it shows
-// (ADR-0107 point 2). Save and Disconnect are never the default button (probe P5).
+// (ADR-0107 point 2). Save and Disconnect are never the default button.
 public struct ConnectSheet: View {
     public static let minimumWidth: CGFloat = 460
     public static let idealWidth: CGFloat = 560

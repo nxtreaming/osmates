@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// Spike S5: docs/spikes/2026-10-07-s5-mcp.md
+// Decision: ADR-0012.
 extension IntegrationTests {
     @Suite struct AgentProtocol {
         static var modernMeta: [String: Any] {

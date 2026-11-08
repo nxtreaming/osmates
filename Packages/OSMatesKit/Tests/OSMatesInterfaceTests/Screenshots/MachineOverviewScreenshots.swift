@@ -7,10 +7,8 @@ import OSMatesTesting
 import SwiftUI
 import Testing
 
-// Part 5's Overview, its Info inspector and a creation's detail, each at the library's default detail size and its
-// smallest, in light and dark, and each Overview whole as `<state>-full`. The inspector draws as a surface of its own:
-// `.inspector` is a column of the window's split view, which only an owner session sees, with the toolbar's inspector
-// button. Temporary and out-of-date Overviews and the inspector are new surfaces, drawn after only.
+// Overview, Info and creation details at the library's default and smallest sizes, in light and dark.
+// The inspector draws separately because its split-view column and toolbar button need an interactive session.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(3)))
 struct MachineOverviewScreenshots {
@@ -56,10 +54,10 @@ struct MachineOverviewScreenshots {
     }
 }
 
-// Neutral machines named after their system, the user alex: none is the owner's.
+// Synthetic machines keep personal data out of screenshots.
 @MainActor
 enum OverviewFixtures {
-    // The detail column of the library's default window, and of its smallest one (probe P2).
+    // The detail column of the library's default window, and of its smallest one.
     static let size = CGSize(width: 820, height: 700)
     static let smallest = CGSize(width: 460, height: 520)
     // The whole form, below the window's fold too.

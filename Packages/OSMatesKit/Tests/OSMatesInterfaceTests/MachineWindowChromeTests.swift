@@ -29,7 +29,7 @@ import Testing
         #expect(subtitle(MachineReport(state: .running)) == "")
     }
 
-    // Full screen keeps it on screen while the machine holds the keyboard (owner's decision, 2026-11-06).
+    // Full screen keeps it on screen while the machine holds the keyboard.
     @Test func saysHowToReleaseWhileTheKeyboardIsHeldOverAnyStatus() {
         let offline = MachineReport(state: .running, network: .off)
         #expect(subtitle(offline) == "No Network")
@@ -39,7 +39,7 @@ import Testing
                 == "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard")
     }
 
-    // VoiceOver keeps Control-Option for itself (fixes B-D06).
+    // VoiceOver keeps Control-Option for itself.
     @Test func namesTheMenuWhileVoiceOverRuns() {
         #expect(
             subtitle(MachineReport(state: .running), capture: .keyboard, chord: false)
@@ -62,7 +62,7 @@ import Testing
         #expect(subtitle(MachineReport(state: .running, network: .off), network: false) == "")
     }
 
-    // A copy is never hidden behind the status (fixes B-D22).
+    // A copy is never hidden behind the status.
     @Test func aCopyJoinsAsASecondClause() {
         let snapshot = MachineReport(state: .running, isTakingSnapshot: true)
         #expect(
@@ -176,7 +176,7 @@ import Testing
         #expect(waiting.wait == "\(wait.description).")
     }
 
-    // Without sizingOptions the hosting view shrank the window to the page (probe P4).
+    // Without sizingOptions the hosting view shrank the window to the page.
     @MainActor
     @Test(.timeLimit(.minutes(1))) func theWindowKeepsItsFrameAndSubtitle() async throws {
         let content = try #require(page(MachineReport(state: .paused, pauseReason: .person)))
@@ -254,7 +254,7 @@ import Testing
     }
 
     // At 600 points the sentence wraps whole and the buttons that do not fit stay in the Machine menu, Resume Agent
-    // first to stay; none is cut (probe P4).
+    // first to stay; none is cut.
     @Test func aNarrowPausedLeaseNeverTruncatesItsSentence() throws {
         let (window, accessory) = pausedLease(width: 600)
         defer { window.close() }

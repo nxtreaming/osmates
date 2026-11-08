@@ -157,7 +157,7 @@ final class EngineQuitUITests: EngineWindowUITestCase {
         XCTAssertEqual(QuitChoiceDefaults.read(), "shutDown")
     }
 
-    // B-D27: Do Not Ask Again keeps the choice only once the machine ended its way. A place for the memory that holds a
+    // Do Not Ask Again keeps the choice only once the machine ended its way. A place for the memory that holds a
     // file is not replaced (rename(2) refuses a folder that is not empty), so the first suspend fails, which keeps the
     // machine and stores nothing; with the place free, the same answer suspends and is kept. teardown removes the place
     // with the test's folder.

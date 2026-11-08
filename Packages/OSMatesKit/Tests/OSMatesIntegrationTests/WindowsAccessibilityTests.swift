@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// WG-08: the controls of the user's windows through UI Automation, read and acted on with the CLI (ADR-0058).
+// The controls of the user's windows through UI Automation, read and acted on with the CLI (ADR-0058).
 extension IntegrationTests.Windows {
     // A form whose thread sleeps once it shows, in a process that turns ghosting off, so Windows keeps it as it is.
     // Start-Sleep would not do: its wait on the form's thread answers sent messages.
@@ -22,7 +22,7 @@ extension IntegrationTests.Windows {
             _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "SystemSettings.exe"])
             _ = try? environment.run(environment.cli, "vm", "resize", name, "2560x1600", "--scale", "2")
         }
-        // AG-06 leaves a Notepad open with what it pasted.
+        // Clipboard checks may leave Notepad open with pasted text.
         _ = try? environment.exec(name, ["taskkill.exe", "/f", "/im", "Notepad.exe"])
 
         try await readsLean(name, in: environment)
@@ -189,7 +189,7 @@ extension IntegrationTests.Windows {
         "(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }",
     ]
 
-    // AG-26: File Explorer at This PC and Settings at its home, in each mode and as changes (ADR-0142).
+    // File Explorer at This PC and Settings at its home, in each mode and as changes (ADR-0142).
     func readsLean(_ name: String, in environment: IntegrationEnvironment) async throws {
         let session = try MCPSession(environment: environment, machine: name)
         defer { session.close() }

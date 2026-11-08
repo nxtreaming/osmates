@@ -702,7 +702,7 @@ fn static_text(fake: &mut Fake, parent: usize, text: &str, frame: Frame) {
     fake.set_value(element, attribute::VALUE, Value::Text(text.into()));
 }
 
-// System Settings' sidebar on macOS 27.2 (26B123) as group run 8 read it, in points. Whether a cell holds the button
+// System Settings' sidebar on macOS 27.2 (26B123), measured in points. Whether a cell holds the button
 // does not show in a listing, so General's row holds it directly and Appearance's through a cell.
 #[test]
 fn an_unnamed_row_without_text_takes_its_first_named_buttons_name() {

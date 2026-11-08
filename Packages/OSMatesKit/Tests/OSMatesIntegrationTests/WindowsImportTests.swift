@@ -4,7 +4,7 @@ import OSMatesStorage
 import OSMatesTesting
 import Testing
 
-// WG-11 (ADR-0117): Windows 11 for Arm from another app comes in by its disk and keeps its system UUID. Each test makes
+// ADR-0117: Windows 11 for Arm from another app comes in by its disk and keeps its system UUID. Each test makes
 // the other app's machine from a throwaway clone of the Windows suite's base with BitLocker protecting C: and without
 // the virtio drivers and the agent, deletes the clone before the import and the import at its end: one guest at a
 // time, and the base is only cloned.
@@ -276,7 +276,7 @@ extension IntegrationTests {
                 disk: data.appending(path: "disk.qcow2"), uuid: uuid,
                 folder: run.folder.appending(path: "qemu", directoryHint: .isDirectory)
             ).run()
-            print("WG-11 QEMU run: exit \(ran.status) after \(ran.took)")
+            print("Windows import QEMU run: exit \(ran.status) after \(ran.took)")
             #expect(ran.status == 0 && ran.took < QEMURun.bound, "\(ran.log.suffix(2000))")
 
             let imported = try run.imports(folder, ["--password-stdin"])
@@ -286,7 +286,7 @@ extension IntegrationTests {
                 "Get-Content (Get-ChildItem \(Self.probeFolder) -Filter *.json | Select-Object -First 1).FullName")
             let underQEMU = try JSONDecoder().decode(Reading.self, from: Data(probe.utf8))
             let after = try run.reading(of: imported)
-            print("WG-11 under QEMU: \(underQEMU); after: \(after)")
+            print("Windows import under QEMU: \(underQEMU); after: \(after)")
             #expect(underQEMU.uuid.uppercased() == uuid.uuidString)
             #expect(after.uuid.uppercased() == uuid.uuidString)
             #expect(try environment.info(of: imported).configuration?.id.rawValue == uuid)
@@ -356,7 +356,7 @@ struct ImportCase {
         let encryption = try await windows.turnsBitLockerOn(clone, in: environment)
         try #require(encryption?.protectors.contains("Tpm") == true, "\(String(describing: encryption))")
         print(
-            "WG-11 \(clone): BitLocker on, "
+            "Windows import \(clone): BitLocker on, "
                 + "\(WindowsLibrary.unsharedBytes(of: try disk(of: clone)).map(String.init) ?? "-") bytes of its own")
         return clone
     }
@@ -378,7 +378,7 @@ struct ImportCase {
         let output = try environment.guestOutput(name, "powershell.exe", "-NoProfile", "-Command", Suite.readingScript)
         let licensing = try? environment.guestOutput(
             name, "cscript.exe", "//nologo", #"C:\Windows\System32\slmgr.vbs"#, "/dli")
-        print("WG-11 \(name): \(output)\n\(licensing ?? "slmgr /dli did not answer")")
+        print("Windows import \(name): \(output)\n\(licensing ?? "slmgr /dli did not answer")")
         return try JSONDecoder().decode(Suite.Reading.self, from: Data(output.utf8))
     }
 
@@ -446,7 +446,7 @@ struct ImportCase {
             environment.cli, ["vm", "import", source.path, "--name", imported] + options,
             input: options.contains("--password-stdin") ? IntegrationTests.Windows.password + "\n" : nil,
             timeout: .seconds(3600))
-        print("WG-11 import of \(source.lastPathComponent) in \(ContinuousClock.now - started): \(output)")
+        print("Windows import of \(source.lastPathComponent) in \(ContinuousClock.now - started): \(output)")
         #expect(output.contains("Its disk was converted from") && output.contains("Stays behind:"), "\(output)")
         return imported
     }
@@ -464,7 +464,7 @@ struct ImportCase {
                 != nil
         }
         try await answered
-        print("WG-11 \(name): the display's sources from the start to the pass's end: \(sources)")
+        print("Windows import \(name): the display's sources from the start to the pass's end: \(sources)")
         #expect(passed, "no pass ended")
         // Before the firmware gives the ramfb a mode, the display shows the GPU's scanout, which nothing drew on.
         #expect(sources.contains(.firmware), "the firmware framebuffer before the pass ended: \(sources)")
@@ -478,7 +478,7 @@ struct ImportCase {
         let started = ContinuousClock.now
         try await startsAlone(name, "--wait", "agent")
         let took = ContinuousClock.now - started
-        print("WG-11 \(name): the agent answered \(took) after the start")
+        print("Windows import \(name): the agent answered \(took) after the start")
         #expect(took < .seconds(600))
         let failure = environment.failure(["vm", "exec", name, "--desktop", "--", "whoami.exe"])
         #expect(failure?.contains("Nobody is signed in") == true, "\(failure ?? "it ran on a desktop")")

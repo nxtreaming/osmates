@@ -7,7 +7,7 @@ import Virtualization
 @testable import OSMatesVirtualization
 
 // ADR-0144 points 1 and 2: every macOS machine has one virtio sound device with an input and an output stream, whose
-// host objects alone follow the run's sound; Linux gets none until LX-08.
+// host objects alone follow the run's sound; Linux sound is not supported yet (ADR-0144 point 10).
 @Suite struct VirtualMachineSoundDeviceTests {
     static func mac(_ sound: FrameworkSound?) -> VirtualMachineSpec {
         var spec = VirtualMachineSpec(
@@ -23,7 +23,7 @@ import Virtualization
         VirtualMachineConfigurationBuilder(macGuestTools: URL(filePath: "/Applications/OSMates.app"))
     }
 
-    // The one device's streams, input first, as probe 1 found the guest lists both.
+    // The guest lists both streams from one device, with input first.
     static func streams(_ devices: [VZAudioDeviceConfiguration]) throws
         -> (input: VZVirtioSoundDeviceInputStreamConfiguration, output: VZVirtioSoundDeviceOutputStreamConfiguration)
     {

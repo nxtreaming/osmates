@@ -65,7 +65,7 @@ struct MachineStatusWordsTests {
         #expect(MachineStatus.Phase(MachineCondition.Phase(VirtualMachineState.stopping)).title() == "Shutting Down")
     }
 
-    // The window said Shut Down for a stopped machine and Stopped for a failed one (design 7.2).
+    // The window said Shut Down for a stopped machine and Stopped for a failed one.
     @Test func theWindowSaysStoppedAndFailedAsTheLibraryDoes() {
         #expect(status(.stopped).windowSubtitle == "Stopped")
         #expect(status(.failed).windowSubtitle == "Failed")

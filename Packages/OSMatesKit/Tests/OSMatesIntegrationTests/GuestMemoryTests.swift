@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// FX-20's probe: whether a Linux guest whose kernel has 4 KiB pages loses memory when it has read its disk through the
+// Memory pressure: whether a Linux guest whose kernel has 4 KiB pages loses memory when it has read its disk through the
 // raw block device and the Mac then pushes its memory out. Every Linux disk is attached cached; a control row attaches
 // them as the framework does by default, `automatic`, where the loss was reported, and has to show it, or the probe is
 // not enough. Overnight, on request only, while nobody uses the Mac, one machine at a time (ADR-0073).
@@ -14,12 +14,12 @@ extension IntegrationTests {
         static let runs = IntegrationEnvironment.setting("OSMATES_MEMORY_PROBE_RUNS").flatMap(Int.init) ?? 8
         // Seconds nobody has used the Mac before a run; a dry run by hand may lower it.
         static let idle = IntegrationEnvironment.setting("OSMATES_MEMORY_PROBE_IDLE").flatMap(Double.init) ?? 600
-        // The rows `OSMATES_MEMORY_PROBE_ROW` names, comma-separated, so that the VM lane can be let go between images.
+        // Select images separately with OSMATES_MEMORY_PROBE_ROW to release VM resources between images.
         static let rows: [Row] =
             IntegrationEnvironment.setting("OSMATES_MEMORY_PROBE_ROW").map {
                 $0.split(separator: ",").compactMap { Row(rawValue: String($0)) }
             } ?? Row.allCases
-        // A row holds the VM lane at most 3 hours: no run starts that could end past it.
+        // Reserve cleanup time within the three-hour limit; do not start a run that could exceed it.
         static let stretch = Duration.seconds(3 * 3600)
         static let longestRun = Duration.seconds(15 * 60)
 
@@ -27,7 +27,7 @@ extension IntegrationTests {
             case debian = "debian-13"
             case ubuntu = "ubuntu-26.04"
             case fedora = "fedora-44"
-            // The control row: Ubuntu's disks attached `automatic`, as before FX-20.
+            // The control row: Ubuntu's disks attached `automatic`, the setting that showed memory loss.
             case ubuntuAutomatic = "ubuntu-26.04-automatic"
 
             var image: String { self == .ubuntuAutomatic ? Row.ubuntu.rawValue : rawValue }
@@ -162,7 +162,7 @@ extension IntegrationTests {
             if row == .ubuntuAutomatic, counted.count >= Self.runs {
                 #expect(
                     counted.contains { $0.outcome != .clean },
-                    "the control row did not lose memory: the probe does not reproduce the report, and FX-20 stays open"
+                    "the control row did not lose memory, so this check cannot verify the fix"
                 )
             }
         }

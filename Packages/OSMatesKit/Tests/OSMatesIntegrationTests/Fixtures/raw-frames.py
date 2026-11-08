@@ -1,4 +1,4 @@
-# Raw frames from a Linux guest toward the Mac, written with AF_PACKET as root (SF-12, ADR-0153).
+# Raw frames from a Linux guest toward the Mac, written with AF_PACKET as root (ADR-0153).
 # raw-frames.py <plan.json>: each frame of the plan is sent twice, 50 ms apart, to the Mac's MAC on the default
 # route's interface, or to the IP destination's group MAC. Sources "v4", "v6" and "ll" are the guest's own; a payload
 # is "<nonce> <label>". Prints one "sent <label>" line a frame, or "ra m=<M> o=<O> a=<A>" for a "ra" entry.

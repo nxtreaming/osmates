@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesTesting
 import Testing
 
-// WG-09, WG-10 and WG-12 (ADR-0114): the app's driver set after a snapshot, the firmware framebuffer as the display's
+// ADR-0114: the app's driver set after a snapshot, the firmware framebuffer as the display's
 // way back and a start without the GPU, Direct3D and OpenGL on WARP, and Windows' own license row, read and never
 // changed.
 extension IntegrationTests.Windows {
@@ -12,7 +12,7 @@ extension IntegrationTests.Windows {
     // Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack, as the Store names it.
     static let compatibilityPack = "9NQPSL29BFFF"
 
-    // MARK: - Licensing (WG-12)
+    // MARK: - Licensing
 
     // Windows' own row of SoftwareLicensingProduct and the KMS client machine ID; nothing is activated or changed.
     struct Licensing: Decodable, Equatable {
@@ -74,7 +74,7 @@ extension IntegrationTests.Windows {
             }, "Windows did not come back after shutdown /r")
     }
 
-    // MARK: - windows-drivers (WG-09)
+    // MARK: - windows-drivers
 
     // The record removed, a cold start snapshots the stopped machine before the worker installs the set and the agent
     // serves; `--install-drivers` does it again whatever the record says, a share added before it reads after it, and a
@@ -158,7 +158,7 @@ extension IntegrationTests.Windows {
         try await environment.emptiesTheTrash(after: "deleting the driver snapshots")
     }
 
-    // MARK: - display-fallback (WG-09)
+    // MARK: - display-fallback
 
     // The primary display's size in physical pixels, read in a per-monitor aware thread on the account's desktop.
     static let desktopSizeProbe = """
@@ -237,7 +237,7 @@ extension IntegrationTests.Windows {
         try noFallBack(of: name, after: mark, in: environment, "a stop and a start")
     }
 
-    // MARK: - basic-display (WG-09)
+    // MARK: - basic-display
 
     // A start without the virtio GPU: Basic Display at 1024 x 768, no resize, no suspend, no driver pass; the next start
     // has the GPU and the machine's size again.
@@ -285,7 +285,7 @@ extension IntegrationTests.Windows {
             }, "the GPU and \(display.width) x \(display.height) after the basic display")
     }
 
-    // MARK: - graphics (WG-10)
+    // MARK: - graphics
 
     // The probes copied in, then run on the account's desktop. Returns graphics-probe's JSON lines.
     func runsTheGraphicsProbe(_ probes: URL, in name: String, _ environment: IntegrationEnvironment, hold: Int) throws

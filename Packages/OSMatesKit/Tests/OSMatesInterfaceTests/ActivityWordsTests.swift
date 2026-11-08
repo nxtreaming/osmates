@@ -6,7 +6,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// Activity's Action, From and Time columns in the person's words, not the trail's names (design 11.2).
+// Activity's Action, From and Time columns in the person's words, not the trail's names.
 @Suite struct ActivityWordsTests {
     // docs/reference/mcp.json lists every tool osmates serves (ADR-0130).
     @Test func everyToolHasItsActionWords() throws {

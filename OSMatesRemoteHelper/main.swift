@@ -60,7 +60,7 @@ let macName = DeviceName.own(
     let outgoingName = macName
 #endif
 
-// The keychain's dialogs are off from here on: the helper never waits on one in the background (FX-128).
+// The keychain's dialogs are off from here on: the helper never waits on one in the background.
 let keychain = DeviceKeychain()
 
 // Never made again in place of the key the paired Macs pin.

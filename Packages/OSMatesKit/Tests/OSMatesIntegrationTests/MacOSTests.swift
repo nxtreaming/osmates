@@ -253,7 +253,7 @@ extension IntegrationTests {
             #expect(!setUpLines.contains { $0.contains("power button") }, "the set-up pressed the power button")
         }
 
-        // The roadmap's criterion and ADR-0002's canary: the documented readers give the base's pins in vm_info of a
+        // ADR-0002's canary: the documented readers give the base's pins in vm_info of a
         // session with observe alone, and the account reads its keys and the zone without sudo, before and after a
         // restart (ADR-0125).
         func checksTheLocale(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
@@ -385,7 +385,6 @@ extension IntegrationTests {
             #expect(info.operatingSystem.hasPrefix("macOS "))
             #expect(info.addresses.contains { IPv4Address($0.address) != nil })
 
-            // AG-03: a program streams 1 GiB both ways.
             let gibibyte = try environment.makeGibibyte(named: "\(name).gib")
             defer { try? FileManager.default.removeItem(at: gibibyte.url) }
             #expect(try environment.sha256(of: gibibyte.url, echoedBy: ["/bin/cat"], in: name) == gibibyte.sha256)
@@ -406,7 +405,7 @@ extension IntegrationTests {
                     try environment.guestOutput(name, "cat", "/tmp/osmates-typed.txt") == typed
                 }, "Terminal's cat")
 
-            // AG-06: text in any layout arrives through the signed-in user's clipboard, here in Terminal.
+            // Text in any layout arrives through the signed-in user's clipboard, here in Terminal.
             try environment.run(environment.cli, "vm", "type", name, "--method", "paste", "echo Xin chào")
             #expect(try await environment.eventually { try environment.screenText(of: name).contains("Xin chào") })
 
@@ -446,7 +445,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "vm", "screenshot", name, "--output", screenshot.path)
             let image = try TestPattern.image(fromPNG: Data(contentsOf: screenshot))
             #expect(image.width == 1600 && image.height == 1000)
-            // MG-04: boxes in the screenshot's pixels at the new size.
+            // Resizing must keep accessibility boxes in the screenshot's pixel coordinates.
             let resizedTree = try environment.elements(of: name).tree
             #expect(resizedTree.displayWidth == 1600 && resizedTree.displayHeight == 1000)
             let terminal = try #require(resizedTree.window(of: "Terminal")?.first?.box, "Terminal's window")
@@ -502,7 +501,7 @@ extension IntegrationTests {
             try await cloneIsAllowed(of: name, identity: identity)
         }
 
-        // DV-02, ADR-0082: a share added while the machine runs is at /Volumes/osmates, read and written as the account.
+        // ADR-0082: a share added while the machine runs is at /Volumes/osmates, read and written as the account.
         // When a Mac write's time shows at once, the agent's kqueue test, built for macOS and given in
         // OSMATES_AGENT_TESTS_MACOS, hears a Mac edit there within a second; when the guest keeps times stale, `vm info`
         // says the replay is off once its batches read stale. A save by rename shows in the guest; a workspace goes in
@@ -596,7 +595,7 @@ extension IntegrationTests {
                 try String(contentsOf: applied.appending(path: "README.md"), encoding: .utf8).hasSuffix("guest\n"))
         }
 
-        // AG-24: the account at the screen, an admin, asks without sudo; a login shell finds the package's link in
+        // The account at the screen, an admin, asks without sudo; a login shell finds the package's link in
         // /usr/local/bin (ADR-0131).
         private func checksGuestRequests(of name: String, user: String, in environment: IntegrationEnvironment)
             async throws
@@ -641,7 +640,7 @@ extension IntegrationTests {
             let reverting = clock.now
             try environment.run(environment.cli, "snapshot", "revert", name, "nw-warm")
             let reverted = ContinuousClock.now
-            // WE-03 part 4 reports them; Virtualization.framework's save and restore are Apple's (ADR-0064 point 23).
+            // Virtualization.framework's save and restore are Apple's (ADR-0064 point 23).
             print("macOS's snapshot with memory took \(saved), its revert \(reverted - reverting).")
             let connected = try await environment.eventually(timeout: .seconds(15)) {
                 try environment.event("the guest's network: connected", of: name, after: mark) != nil
@@ -659,7 +658,7 @@ extension IntegrationTests {
             try environment.run(environment.cli, "snapshot", "delete", name, "nw-warm")
         }
 
-        // WE-03 part 3: `saveMachineStateTo` suspends the machine, through `vm suspend` and its worker's quit, and `vm
+        // `saveMachineStateTo` suspends the machine, through `vm suspend` and its worker's quit, and `vm
         // start` resumes it where it was with its clock set (ADR-0064).
         private func checksASuspend(of name: String, in environment: IntegrationEnvironment) async throws {
             // Not kern.boottime, which the agent's clock step at the resume moves with the clock.

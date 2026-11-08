@@ -84,7 +84,7 @@ extension IntegrationTests {
                 "--for", "always")
         }
 
-        // Steps (a), (b), (c) and (e) of ADR-0131's group run; (b) on Debian only, where `vm exec` runs as the account.
+        // ADR-0131: check account access on Debian only, where `vm exec` runs as the account.
         @Test(.timeLimit(.minutes(30)))
         func takesRevertsAndRestartsOnceAllowed() async throws {
             let environment = try #require(environment)

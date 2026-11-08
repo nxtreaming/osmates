@@ -108,7 +108,7 @@ extension IntegrationTests {
             try defaults("write", helperDomain, key, "-string", value)
         }
 
-        // The helper's test defaults as they were before the suite, such as a group run's own identity.
+        // Restore the helper's prior test defaults to preserve any existing identity.
         static let outgoingKeys = [
             ("OSMATES_REMOTE_TEST_OUTGOING_IDENTITY", testIdentity), ("OSMATES_REMOTE_TEST_OUTGOING_NAME", testName),
         ]
@@ -366,7 +366,7 @@ extension IntegrationTests {
                         print("UNREACHABLE", address, errno.errorcode.get(error.errno, error.errno))
                 """
 
-        // XNU takes a guest's IPv6 to ::1 until SF-12; the link-local control must answer first.
+        // XNU routes a guest's IPv6 traffic to ::1 without loopback filtering; the link-local control must answer first.
         static let loopbackOverTheInterface = """
             import os, random, select, socket, struct, subprocess, sys, time
             interface, gateway = sys.argv[1], sys.argv[2]

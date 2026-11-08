@@ -5,7 +5,7 @@ import Synchronization
 
 // Pushes a running machine's memory out to the compressor and swap the way a Mac short of memory does, without
 // swamping the Mac: within a budget from vm_stat, for 2 minutes at most, and never past warning pressure for long
-// (FX-20, ADR-0073). Only while nobody uses the Mac.
+// (ADR-0073). Only while nobody uses the Mac.
 struct HostMemorySqueeze {
     static let gibibyte: UInt64 = 1 << 30
     static let target: UInt64 = 3 * gibibyte

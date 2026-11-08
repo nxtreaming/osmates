@@ -5,9 +5,7 @@ import OSMatesPresentation
 import OSMatesTesting
 import Testing
 
-// A-D10, A-D11, A-R05, A-R06 and A-R07 of the UI overhaul's inventory.
 extension MachineCreatorModelTests {
-    // A-D10.
     @Test func aKeyIsOneRowHoweverOftenItIsAdded() async throws {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
@@ -32,7 +30,7 @@ extension MachineCreatorModelTests {
         #expect(model.authorizedKeys.isEmpty && model.request?.authorizedKeys == [])
     }
 
-    // A-D10: a line reads as sshd reads authorized_keys, so options belong to the key and a tab parts fields.
+    // A line reads as sshd reads authorized_keys, so options belong to the key and a tab parts fields.
     @Test func optionsAndTabsReadAsSSHDReadsThem() async throws {
         let model = MachineCreatorModel(
             service: service, jobs: jobs, templates: try await supervisor.templates(), host: .fake, takenNames: [],
@@ -73,7 +71,7 @@ extension MachineCreatorModelTests {
         }
     }
 
-    // A-D11: a password typed for one machine is not sent with the next one chosen.
+    // A password typed for one machine is not sent with the next one chosen.
     @Test func anotherImportSourceClearsThePassword() async throws {
         let (model, _) = try await importModel(.sample())
         try choose(MachineTemplate.importID, in: model)
@@ -87,7 +85,7 @@ extension MachineCreatorModelTests {
         #expect(model.request?.password == nil && model.importSurvey != nil)
     }
 
-    // A-R05: while Create waits for osmatesd, nothing on the form changes, so the job that starts is the form shown.
+    // While Create waits for osmatesd, nothing on the form changes, so the job that starts is the form shown.
     @Test func theFormStaysWhileCreateWaits() async throws {
         let starts = HeldJobStarts(jobs)
         let model = MachineCreatorModel(
@@ -112,7 +110,7 @@ extension MachineCreatorModelTests {
         #expect(model.step == .chooseSystem)
     }
 
-    // A-R06: the library's names come in while the form is open.
+    // The library's names come in while the form is open.
     @Test func aNameTakenElsewhereIsRefusedAtOnce() async throws {
         let model = try await makeModel()
         try choose("debian-13", in: model)
@@ -126,7 +124,7 @@ extension MachineCreatorModelTests {
         #expect(model.problems.isEmpty && model.canCreate)
     }
 
-    // A-R07: an estimate of another disk or file does not enable Create.
+    // An estimate of another disk or file does not enable Create.
     @Test func createWaitsForAnEstimateOfTheFormAsItIs() async throws {
         let model = try await makeModel()
         try choose("debian-13", in: model)

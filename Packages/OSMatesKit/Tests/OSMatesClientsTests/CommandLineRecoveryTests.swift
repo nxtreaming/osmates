@@ -49,7 +49,7 @@ import Testing
         #expect(CommandLineRecovery.exitStatus(for: explanation.kind) == 1)
     }
 
-    // The group run runs the printed line to start the machine from its disk (ADR-0134).
+    // The printed recovery command must start the machine from its disk (ADR-0134).
     @Test func savedMemoryWithRosettaOnAMacWithoutItPrintsTheStartFromDisk() {
         let explanation = ServiceError.rosettaNeededBySavedMemory(machine: "dev", availability: .notSupported)
             .explanation

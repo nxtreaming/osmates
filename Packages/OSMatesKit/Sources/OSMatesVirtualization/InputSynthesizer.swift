@@ -8,7 +8,7 @@ import os
 let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
 
 // Turns input actions into the AppKit events that `VZVirtualMachineView` turns into the reports of the guest's
-// keyboard and pointing device (spike S1, ADR-0011).
+// keyboard and pointing device (ADR-0011).
 //
 // The events are what the view receives from real hardware: modifier changes carry the device-dependent flag of
 // the key, as hardware events do, and mouse events carry their button number. A scroll goes as wheel events of

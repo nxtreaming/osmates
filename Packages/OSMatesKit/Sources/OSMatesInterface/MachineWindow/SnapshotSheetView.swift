@@ -2,7 +2,7 @@ import OSMatesPresentation
 import SwiftUI
 
 // The machine window's Take Snapshot sheet: the shared fields with the worker's own Cancel and Take Snapshot below
-// them, since a sheet the worker presents shows toolbar placements as a toolbar (probe P1).
+// them, since a sheet the worker presents shows toolbar placements as a toolbar.
 public struct SnapshotSheetView: View {
     @Bindable var model: SnapshotSheetModel
     let machine: String

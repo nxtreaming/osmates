@@ -3,7 +3,7 @@ import OSMatesDomain
 import OSMatesPresentation
 
 public enum MenuBarWords {
-    // One question names its agent, and its Mac when a paired Mac asks; more say how many (design 7.2).
+    // One question names its agent, and its Mac when a paired Mac asks; more say how many.
     public static func questions(_ questions: MenuBarContent.Questions) -> String {
         guard questions.count == 1 else {
             return String(localized: "\(questions.count) questions are waiting…", bundle: .module)

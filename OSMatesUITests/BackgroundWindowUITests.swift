@@ -2,9 +2,9 @@ import AppKit
 import ApplicationServices
 import XCTest
 
-// FX-39 (ADR-0074): a machine's window that the CLI, a test or an agent opens takes no keys until the person comes to
-// it. The library is the app in use when the test guest starts from the CLI. Clicks, keys and ⌘Tab go in at the HID
-// level, as a mouse and a keyboard send them, which needs the test runner trusted for Accessibility.
+// A machine window opened by the CLI, a test or an agent takes no keys until the person uses it (ADR-0074).
+// The library is active when the test guest starts. HID clicks, keys and ⌘Tab simulate a mouse and keyboard,
+// so the test runner needs Accessibility permission.
 final class BackgroundWindowUITests: TestGuestWindowUITestCase {
     var library: XCUIApplication!
 

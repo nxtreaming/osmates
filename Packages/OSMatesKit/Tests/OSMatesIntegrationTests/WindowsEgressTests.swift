@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 import Testing
 
-// SF-05 on the engine, where every frame crosses the filter: an allowlist with the GitHub preset and a range reaches
+// On the engine, where every frame crosses the filter: an allowlist with the GitHub preset and a range reaches
 // those only, a refused name answers NXDOMAIN from any server over IPv4 and IPv6, an allowed name's private answer is
 // dropped, a host rule keeps the 3 Gbit/s download from the Mac, blocked refuses at once, the Mac's port too, and
 // open gives everything back, all on the running machine (ADR-0086).

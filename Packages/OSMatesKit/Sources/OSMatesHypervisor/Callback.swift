@@ -1,4 +1,5 @@
-// A closure held bare in a Mutex gains two reabstraction thunks at each withLock, until calling it overflows (FX-32).
+// A closure stored directly in a Mutex gains two reabstraction thunks at each withLock, eventually overflowing the
+// stack when called. Wrapping it in a struct avoids the thunks (ADR-0048).
 struct Callback: Sendable {
     let run: @Sendable () -> Void
 }

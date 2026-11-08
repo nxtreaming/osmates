@@ -78,7 +78,7 @@ import Testing
         #expect(model.selected?.name == "OpenSSL libcrypto")
     }
 
-    // Each word in the name, version, license or copyright, in any order, as Finder compares them (design 3.1).
+    // Each word in the name, version, license or copyright, in any order, as Finder compares them.
     @Test func searchesWordByWord() {
         let model = AcknowledgmentsModel(folder: folder)
         model.load()
