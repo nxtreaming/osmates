@@ -3,29 +3,25 @@ import OSMatesGPU
 import QuartzCore
 import Virtualization
 
-// The framework's view keeps the person's input; the GPU's display is drawn over it on a layer events pass through.
-final class AcceleratedDisplayView: VZVirtualMachineView {
+// The framework's view, which takes the person's input, and over it the GPU's display, a sibling events pass through.
+final class AcceleratedDisplayView: NSView {
+    let machineView: VZVirtualMachineView
     let scanout: ScanoutView
 
-    init(gpu: VirglGPU) {
+    init(_ machineView: VZVirtualMachineView, gpu: VirglGPU) {
+        self.machineView = machineView
         scanout = ScanoutView(gpu: gpu)
         super.init(frame: .zero)
-        scanout.frame = bounds
-        scanout.autoresizingMask = [.width, .height]
-        addSubview(scanout)
+        for view in [machineView, scanout] {
+            view.frame = bounds
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
-    }
-
-    // Views the framework adds stay under the display.
-    override func didAddSubview(_ subview: NSView) {
-        super.didAddSubview(subview)
-        if subview !== scanout, scanout.superview === self {
-            addSubview(scanout, positioned: .above, relativeTo: nil)
-        }
     }
 
     func stop() {
@@ -43,7 +39,6 @@ final class ScanoutView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        presenter.layer.zPosition = 1
         presenter.isVisible = { [weak self] in
             self?.window.map { $0.occlusionState.contains(.visible) && !$0.isMiniaturized } ?? false
         }

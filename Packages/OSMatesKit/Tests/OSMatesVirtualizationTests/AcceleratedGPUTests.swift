@@ -76,7 +76,7 @@ import Virtualization
 
     @Test func isAVirtioGPUWithVirglAndEDID() throws {
         transport.gpu.stop()
-        let gpu = try AcceleratedGPU(width: 2880, height: 1800) { FakeGPURenderer() }
+        let gpu = try AcceleratedGPU(display: DisplaySpec(width: 2880, height: 1800, scale: 2)) { FakeGPURenderer() }
         defer { gpu.stop() }
         let configuration = gpu.configuration()
         #expect(configuration.deviceID == 16 && configuration.pciClassID == 0x03 && configuration.pciSubclassID == 0x80)
@@ -197,11 +197,9 @@ import Virtualization
         }
     }
 
-    static let linux = DisplaySpec.limits(engine: .virtualization, system: .linux)
-
     func display(_ seen: Seen, driver: Bool) throws -> AcceleratedGPU {
         transport.gpu.stop()
-        let gpu = try AcceleratedGPU(width: 1280, height: 800) { FakeGPURenderer() }
+        let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800)) { FakeGPURenderer() }
         gpu.transport.queue.sync {
             gpu.writesConfiguration = { seen.write($0) }
             if driver {
@@ -223,13 +221,13 @@ import Virtualization
         let seen = Seen()
         let gpu = try display(seen, driver: true)
         defer { gpu.stop() }
-        #expect(gpu.resize(width: 1920, height: 1200) { seen.wasRead() })
+        #expect(gpu.resize(to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
         #expect(seen.waitForWrites(1))
         #expect(seen.configurations.withLock { $0 } == [AcceleratedGPU.configurationSpace(events: 1)])
         #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(Self.words(1)), "events_read")
         let edid = ask(gpu, Self.header(0x010A) + Self.words(0, 0))
         #expect(Self.type(of: edid) == 0x1104)
-        #expect(Array(edid[32..<160]) == EDID(width: 1920, height: 1200, limits: Self.linux)?.bytes)
+        #expect(Array(edid[32..<160]) == AcceleratedGPU.edid(of: DisplaySpec(width: 1920, height: 1200))?.bytes)
         #expect(seen.reads.withLock { $0 } == 0, "the EDID alone is not the read")
         let info = ask(gpu, Self.header(0x0100))
         #expect(Array(info[24..<48]) == Self.words(0, 0, 1920, 1200, 1, 0))
@@ -242,12 +240,29 @@ import Virtualization
         #expect(seen.reads.withLock { $0 } == 1 && seen.configurations.withLock { $0.count } == 2)
     }
 
+    // The window's pixels and the display's size at its scale, so a desktop that scales by density picks it; the EDID
+    // of the same points at scale 1 says the same size (ADR-0157).
+    @Test func tellsTheDisplaysSizeAtItsScale() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: false)
+        defer { gpu.stop() }
+        let retina = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        #expect(gpu.resize(to: retina) { seen.wasRead() })
+        #expect(seen.waitForRead())
+        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2880, 1800, 1, 0))
+        let edid = [UInt8](ask(gpu, Self.header(0x010A) + Self.words(0, 0))[32..<160])
+        #expect(edid == AcceleratedGPU.edid(of: retina)?.bytes)
+        #expect(edid[21] == 29 && edid[22] == 18 && Array(edid[66..<69]) == [0x20, 0xB4, 0x10], "288 x 180 mm")
+        let points = try #require(AcceleratedGPU.edid(of: DisplaySpec(width: 1440, height: 900))?.bytes)
+        #expect(points[21] == 29 && points[22] == 18)
+    }
+
     // Before a driver runs there is nobody to tell: the driver reads the new size when it starts.
     @Test func answersAtOnceWithoutADriver() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: false)
         defer { gpu.stop() }
-        #expect(gpu.resize(width: 2560, height: 1600) { seen.wasRead() })
+        #expect(gpu.resize(to: DisplaySpec(width: 2560, height: 1600)) { seen.wasRead() })
         #expect(seen.waitForRead())
         #expect(seen.configurations.withLock { $0 }.isEmpty)
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2560, 1600, 1, 0))
@@ -257,8 +272,12 @@ import Virtualization
         let seen = Seen()
         let gpu = try display(seen, driver: true)
         defer { gpu.stop() }
-        for (width, height) in [(4096, 2160), (2880, 4096), (100, 100), (1921, 1200)] {
-            #expect(!gpu.resize(width: width, height: height) { seen.wasRead() }, "\(width) x \(height)")
+        for display in [
+            DisplaySpec(width: 4096, height: 2160), DisplaySpec(width: 2880, height: 4096),
+            DisplaySpec(width: 100, height: 100), DisplaySpec(width: 1921, height: 1200),
+            DisplaySpec(width: 2880, height: 1801, scale: 2),
+        ] {
+            #expect(!gpu.resize(to: display) { seen.wasRead() }, "\(display)")
         }
         #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 1280, 800, 1, 0))
         #expect(seen.reads.withLock { $0 } == 0 && seen.configurations.withLock { $0 }.isEmpty)
@@ -268,17 +287,17 @@ import Virtualization
     @Test func aDriverThatEndsAnswersWhoWaits() throws {
         let seen = Seen()
         let gpu = try display(seen, driver: true)
-        #expect(gpu.resize(width: 1920, height: 1200) { seen.wasRead() })
+        #expect(gpu.resize(to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
         #expect(seen.waitForWrites(1))
         gpu.transport.queue.sync { gpu.driverEnded() }
         #expect(seen.waitForRead())
         #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace())
         gpu.transport.queue.sync { gpu.driverStarted(acceptsVirgl: true) }
-        #expect(gpu.resize(width: 1600, height: 1000) { seen.wasRead() })
+        #expect(gpu.resize(to: DisplaySpec(width: 1600, height: 1000)) { seen.wasRead() })
         #expect(seen.waitForWrites(3))
         gpu.stop()
         #expect(seen.waitForRead())
-        #expect(gpu.resize(width: 1280, height: 800) { seen.wasRead() })
+        #expect(gpu.resize(to: DisplaySpec(width: 1280, height: 800)) { seen.wasRead() })
         #expect(seen.waitForRead(), "a stopped GPU has no driver to wait for")
         #expect(seen.reads.withLock { $0 } == 3 && seen.configurations.withLock { $0.count } == 3)
     }

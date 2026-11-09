@@ -265,14 +265,25 @@ import Testing
         #expect(model.shares.first?.problem == nil)
     }
 
-    // A macOS machine's window sets its scale, and osmatesd refuses one from elsewhere (ADR-0048).
-    @Test func retinaOnlyOnTheEngine() async throws {
+    // A macOS machine's window sets its scale, and osmatesd refuses one from elsewhere (ADR-0048); a Linux machine's
+    // is its own, as a Windows machine's is (ADR-0157).
+    @Test func retinaOnWindowsAndLinux() async throws {
         var mac = try await machine()
         mac.operatingSystem = .macOS
         mac.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
         try await store.update(mac)
         #expect(try await !model(mac).offersRetina)
         #expect(try await model(try await windows("win")).offersRetina)
+        var linux = try await machine("deb")
+        linux.display = DisplaySpec(width: 1280, height: 800)
+        try await store.update(linux)
+        let model = try await model(linux)
+        #expect(model.offersRetina)
+
+        await model.setRetina(true)
+
+        #expect(model.error(of: .display) == nil)
+        #expect(try await library.machine(named: "deb").display == DisplaySpec(width: 2560, height: 1600, scale: 2))
     }
 
     // The same points at the other scale, in the engine's steps of 8 pixels and within its 4088.

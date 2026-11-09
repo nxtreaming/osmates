@@ -178,11 +178,25 @@ import Testing
         #expect(sizing.shows(shown(1000, 700, scale: 1), content: Size(width: 1000, height: 700), screen: nil) == [])
     }
 
-    @Test func virtioScanoutsAskAtScaleOne() {
+    // A Linux display asks at its own scale on either GPU, whatever the screen's (ADR-0157).
+    @Test func linuxDisplaysAskAtTheirScale() {
         var sizing = linux(screenScale: 2)
         #expect(sizing.requestScale == 1)
         #expect(sizing.liveResizeEnded(content: Size(width: 1024, height: 640)) == [request(1024, 640, scale: 1)])
         #expect(sizing.screenScaleChanged(to: 1, content: Size(width: 1024, height: 640)) == [])
+        var retina = DisplayWindowSizing(
+            display: DisplaySpec(width: 2880, height: 1800, scale: 2), engine: .virtualization, system: .linux)
+        retina.opened()
+        #expect(retina.requestScale == 2)
+        #expect(retina.openingContentSize(screen: nil) == Size(width: 1440, height: 900))
+        #expect(retina.resizeIncrements == Size(width: 4, height: 1), "8 pixels, and 2 for a point")
+        #expect(retina.minimumContentSize == Size(width: 160, height: 160))
+        #expect(retina.liveResizeEnded(content: Size(width: 1512, height: 920)) == [request(3024, 1840)])
+        #expect(retina.liveResizeEnded(content: Size(width: 1512, height: 920.5)) == [], "the same whole points")
+        #expect(
+            retina.liveResizeEnded(content: Size(width: 2560, height: 1415)) == [request(4088, 2258)],
+            "a 5K screen's, inside the EDID's 12 bits")
+        #expect(retina.shows(shown(4088, 2258), content: Size(width: 2560, height: 1415), screen: nil) == [])
     }
 
     // A Mac display asks for the screen's pixels, which macOS draws sharp in a HiDPI mode.

@@ -172,7 +172,9 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         ]
     }
 
-    // Omarchy's configurator asks 32 GiB; its install used under 2 GiB of memory and 4.5 GB of disk (ADR-0156).
+    // Omarchy's configurator asks 32 GiB; its install used under 2 GiB of memory and 4.5 GB of disk (ADR-0156). Its
+    // configuration is made for screens of two pixels a point, and Hyprland picks scale 2 from the display's size
+    // (ADR-0157).
     static func installerTemplates(images: [GuestImage]) -> [MachineTemplate] {
         guard let omarchy = images.first(where: { $0.id == LinuxInstaller.omarchy.rawValue }) else { return [] }
         return [
@@ -181,7 +183,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                 defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
                 minimums: MachineResources(
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
-                display: DisplaySpec(width: 1920, height: 1080), downloadSize: omarchyISOSize,
+                display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: omarchyISOSize,
                 unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy,
                 acceleratedGraphics: true)
         ]

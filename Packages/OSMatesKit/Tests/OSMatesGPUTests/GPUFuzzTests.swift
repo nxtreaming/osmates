@@ -72,8 +72,7 @@ enum VirglFuzz {
     }
 
     static let limits = GPULimits(
-        resources: 8, resourceBytes: 1 << 22, contexts: 3, backingEntries: 16, requestBytes: 4096, subContexts: 5,
-        objects: 12, shaderBytes: 1 << 12)
+        resources: 8, resourceBytes: 1 << 22, contexts: 3, backingEntries: 16, requestBytes: 4096)
     static let ram = 1 << 18
     static let types: [UInt32] = [
         0x0100, 0x0101, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107, 0x0108, 0x0109, 0x010A, 0x0200, 0x0201, 0x0202,
@@ -141,10 +140,7 @@ enum VirglFuzz {
                 (0...limits.resourceBytes).contains(counters.resourceBytes)
                     && (0...limits.backingEntries).contains(counters.backingEntries)
                     && (0...limits.contexts).contains(counters.contexts)
-                    && (0...limits.resources).contains(counters.resources)
-                    && (0...limits.subContexts).contains(counters.subContexts)
-                    && (0...limits.objects).contains(counters.objects)
-                    && (0...limits.shaderBytes).contains(counters.shaderBytes),
+                    && (0...limits.resources).contains(counters.resources),
                 "virtio-gpu-virgl: the counters left their limits: \(counters)")
         }
         let violations = renderer.current.violations

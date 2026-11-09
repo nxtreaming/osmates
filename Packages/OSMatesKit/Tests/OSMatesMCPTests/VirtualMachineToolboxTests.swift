@@ -931,7 +931,8 @@ import Testing
         #expect(control.performed == [.move(to: DisplayPoint(x: 1280, y: 800))])
     }
 
-    // ADR-0048: a Virtualization.framework machine resizes without a scale; a guest that keeps its mode fails it.
+    // ADR-0048: a Virtualization.framework machine resizes; one of no system takes no scale, which only Windows, macOS
+    // and Linux have (ADR-0157); a guest that keeps its mode fails it.
     @Test func resizeOfAVirtualizationMachineSaysShownOrKept() async throws {
         try await startMachine()
         let kept = "The guest keeps its 1024 x 768 mode: its system chooses the mode itself."
@@ -945,7 +946,7 @@ import Testing
         #expect(shown["isError"] == nil, "\(text(shown))")
         #expect(text(shown).contains("Verified: The display shows 1280 x 800."), "\(text(shown))")
         #expect(!text(shown).contains("Windows"), "\(text(shown))")
-        #expect(refused["isError"] == true && text(refused).contains("without a scale"), "\(text(refused))")
+        #expect(refused["isError"] == true && text(refused).contains("other machines use 1"), "\(text(refused))")
         #expect(failed["isError"] == true, "\(text(failed))")
         #expect(failed["structuredContent"]?["result"] != nil, "a failed check keeps the tool's fields")
         #expect(failed["structuredContent"]?["verification"]?["status"] == "failed")

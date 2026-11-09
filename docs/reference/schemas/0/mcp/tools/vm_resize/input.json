@@ -4,13 +4,13 @@
   "additionalProperties": false,
   "properties": {
     "height": {
-      "description": "Pixels; on the engine from 480 to 4095, and for Windows at least 720 times the scale.",
+      "description": "Pixels; for Linux and on the engine at most 4095, even for Linux at scale 2; on the engine at least 480, and for Windows at least 720 times the scale.",
       "maximum": 8192,
       "minimum": 320,
       "type": "integer"
     },
     "scale": {
-      "description": "Windows only: 1 for 100%, 2 for 200%; default the machine's.",
+      "description": "Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.",
       "maximum": 2,
       "minimum": 1,
       "type": "integer"
@@ -20,7 +20,7 @@
       "type": "string"
     },
     "width": {
-      "description": "Pixels, a multiple of 8 for Linux and on the engine; on the Hypervisor.framework engine from 640 to 4088, and for Windows at least 1024 times the scale.",
+      "description": "Pixels, a multiple of 8 for Linux and on the engine, at most 4088 there; on the Hypervisor.framework engine at least 640, and for Windows at least 1024 times the scale.",
       "maximum": 8192,
       "minimum": 320,
       "type": "integer"

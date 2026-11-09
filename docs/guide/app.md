@@ -309,7 +309,7 @@ Choose the pane for your task:
 
 - Hardware: set CPUs and memory while stopped, by typing or using the controls. Running machines offer Shut Down. Linux also has [Rosetta](linux.md#run-x86_64-programs-with-rosetta).
 - Storage: [grow the disk](#grow-a-disk) while stopped.
-- Display: choose a size that fits your screen, This Mac's Screen or the current size. Windows also has Retina. Suspended machines can't change display settings. A running guest reports if it hasn't applied a size or can't apply it.
+- Display: choose a size that fits your screen, This Mac's Screen or the current size. Windows and Linux also have Retina. Suspended machines can't change display settings. A running guest reports if it hasn't applied a size or can't apply it.
 - Sound: change mute and microphone for Windows and macOS. macOS applies changes at the next start.
 - Power: set [Keep This Mac Awake While It Runs](#keep-a-machine-running-while-youre-away), [Start at Login](#start-a-machine-when-you-log-in) or [Restart When Not Responding](#restart-a-machine-that-stops-responding) at any time.
 - Network: change [Connection](network.md#put-machines-on-a-shared-or-host-only-network) while stopped and [Network Access](network.md#limit-what-a-machine-reaches) at any time. Identity lists MAC and IP addresses. Port Forwards lists forwards added from Terminal.

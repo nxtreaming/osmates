@@ -474,7 +474,7 @@ extension IntegrationTests {
             let machine = created.machine
             #expect(machine.source?.image == "omarchy")
             #expect(machine.memorySize == 4 << 30 && machine.diskSize == 32 << 30)
-            #expect(machine.display == DisplaySpec(width: 1920, height: 1080))
+            #expect(machine.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
             #expect(machine.clipboard == .both)
             #expect(created.setUpWorkerFound, "the install worker, looked for while the desktop installs")
             #expect(created.windows == 0, "the install worker opens no window")

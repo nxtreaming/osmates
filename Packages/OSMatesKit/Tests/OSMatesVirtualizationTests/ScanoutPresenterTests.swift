@@ -5,6 +5,7 @@ import OSMatesGPU
 import OSMatesTesting
 import QuartzCore
 import Testing
+import Virtualization
 
 @testable import OSMatesVirtualization
 
@@ -176,15 +177,18 @@ import Testing
         #expect(ScanoutLayout.drawableSize(of: size, scale: 0) == size, "a window without a screen")
     }
 
-    // The display sits over the framework's view, which takes the input, at its window's pixels.
+    // The display sits over the framework's view, its sibling, at its window's pixels; the framework's view takes the
+    // events and the focus.
     @Test func theDisplaySitsOverTheFrameworksViewAtItsPixels() throws {
         let gpu = try started(FakeGPURenderer())
         defer { gpu.stop() }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: [.titled], backing: .buffered,
             defer: false)
-        let view = AcceleratedDisplayView(gpu: gpu)
+        let machineView = VZVirtualMachineView()
+        let view = AcceleratedDisplayView(machineView, gpu: gpu)
         defer { view.stop() }
+        #expect(view.subviews == [machineView, view.scanout], "siblings, the display on top")
         view.frame = NSRect(x: 0, y: 0, width: 640, height: 400)
         window.contentView?.addSubview(view)
         let layer = view.scanout.presenter.layer
@@ -192,13 +196,13 @@ import Testing
         #expect(layer.drawableSize == ScanoutLayout.drawableSize(of: CGSize(width: 640, height: 400), scale: scale))
         #expect(layer.contentsScale == scale)
         view.setFrameSize(NSSize(width: 800, height: 500))
-        #expect(view.scanout.frame == view.bounds)
+        #expect(view.scanout.frame == view.bounds && machineView.frame == view.bounds)
         #expect(layer.drawableSize == ScanoutLayout.drawableSize(of: CGSize(width: 800, height: 500), scale: scale))
         #expect(layer.device === gpu.metalDevice && layer.pixelFormat == .bgra8Unorm && !layer.framebufferOnly)
 
         #expect(view.scanout.hitTest(NSPoint(x: 100, y: 100)) == nil)
-        #expect(view.hitTest(NSPoint(x: 100, y: 100)) !== view.scanout, "the framework's view takes the event")
-        view.addSubview(NSView(frame: view.bounds))
-        #expect(view.subviews.last === view.scanout)
+        let hit = try #require(view.hitTest(NSPoint(x: 100, y: 100)))
+        #expect(hit === machineView || hit.isDescendant(of: machineView), "the framework's view takes the event")
+        #expect(window.makeFirstResponder(machineView) && window.firstResponder === machineView)
     }
 }

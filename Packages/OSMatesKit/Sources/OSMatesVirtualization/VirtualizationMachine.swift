@@ -50,7 +50,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     private let pausedTime = PausedClock()
     private let guestAgent: VirtualizationEngine.GuestAgentEndpoint?
     private let provisioning: GuestProvisioning?
-    let displayView: VZVirtualMachineView?
+    // The framework's view, which takes the person's and agents' input.
+    private let machineView: VZVirtualMachineView?
+    // What the window shows: the framework's view, or the accelerated GPU's display over it.
+    let displayView: NSView?
     // The person's way to the guest's keyboard from the window, beside agents' input.
     let personInput: PersonInput?
     private let displayStream: DisplayStream?
@@ -157,16 +160,19 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
         self.display = display
         if let display {
-            let view = accelerated.map { AcceleratedDisplayView(gpu: $0.gpu) } ?? VZVirtualMachineView()
-            view.virtualMachine = virtualMachine
+            let machineView = VZVirtualMachineView()
+            machineView.virtualMachine = virtualMachine
             // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
-            view.automaticallyReconfiguresDisplay = false
+            machineView.automaticallyReconfiguresDisplay = false
+            let view: NSView = accelerated.map { AcceleratedDisplayView(machineView, gpu: $0.gpu) } ?? machineView
+            self.machineView = machineView
             displayView = view
-            personInput = PersonInput(view: view, state: input, passesEvents: keyboard == .mac)
+            personInput = PersonInput(view: machineView, state: input, passesEvents: keyboard == .mac)
             displayStream = DisplayStream(
                 view: view, width: display.width, height: display.height, machine: name,
                 sources: accelerated.map { .scanout($0.gpu) } ?? .screenCaptureKit)
         } else {
+            machineView = nil
             displayView = nil
             personInput = nil
             displayStream = nil
@@ -847,10 +853,10 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     // The frame is compared with the stream's read in the same stretch on the main actor as the synthesizer takes the
     // display's size, which the end of a reconfiguration sets for both.
     func perform(_ actions: [InputAction], shown frame: FrameID?) async throws {
-        guard let displayView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        guard let machineView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
         try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
         try await InputSynthesizer(
-            view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
+            view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer
         ).perform(actions)
     }
 
@@ -859,9 +865,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     }
 
     func releaseHeldInput() async {
-        guard let displayView, let display else { return }
+        guard let machineView, let display else { return }
         await InputSynthesizer(
-            view: displayView, display: display, state: input, keyboard: keyboard, pointer: pointer
+            view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer
         ).releaseHeld()
     }
 
@@ -918,7 +924,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         let answer = OneAnswer()
         let described = await withCheckedContinuation { continuation in
             answer.wait(continuation)
-            guard gpu.resize(width: requested.width, height: requested.height, read: { answer.give(true) }) else {
+            guard gpu.resize(to: requested, read: { answer.give(true) }) else {
                 return answer.give(false)
             }
             Task {
@@ -930,9 +936,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             if let shown = displayStream?.frames.shown() {
                 displayStream?.reconfigurationEnded(width: shown.width, height: shown.height)
             }
-            return .failed(
-                "The accelerated GPU's display is at most \(EDID.largestSide) pixels on each side; ask for "
-                    + "\(requested.width) x \(requested.height) without it.")
+            let limits = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: requested.scale)
+            return .failed("The accelerated GPU's display is \(limits); ask for another size.")
         }
         requestedScale = requested.scale
         displayShows(width: requested.width, height: requested.height, density: nil)

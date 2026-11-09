@@ -237,8 +237,7 @@ import Testing
     @Test func refusesContextsItCannotHave() {
         let device = makeDevice(
             limits: GPULimits(
-                resources: 8, resourceBytes: 1 << 20, contexts: 2, backingEntries: 8, requestBytes: 4096,
-                subContexts: 8, objects: 64, shaderBytes: 1 << 16))
+                resources: 8, resourceBytes: 1 << 20, contexts: 2, backingEntries: 8, requestBytes: 4096))
         #expect(type(device, R.contextCreate(0)) == 0x1204, "context 0 is the device's")
         #expect(type(device, R.contextCreate(1, contextInit: 1)) == 0x1205, "CONTEXT_INIT is not offered")
         #expect(type(device, R.contextCreate(1)) == 0x1100)
@@ -280,8 +279,7 @@ import Testing
         renderer.update { $0.bytesPerTexel = 32 }
         let device = makeDevice(
             limits: GPULimits(
-                resources: 3, resourceBytes: 40 << 20, contexts: 2, backingEntries: 8, requestBytes: 4096,
-                subContexts: 8, objects: 64, shaderBytes: 1 << 16))
+                resources: 3, resourceBytes: 40 << 20, contexts: 2, backingEntries: 8, requestBytes: 4096))
         #expect(type(device, R.create3D(1, width: 1024, height: 1024)) == 0x1100)
         #expect(device.counters.resourceBytes == 32 << 20)
         #expect(type(device, R.create3D(2, width: 512, height: 1024)) == 0x1201, "16 MiB, and 8 left")
@@ -299,17 +297,17 @@ import Testing
         #expect(device.counters.rendererErrors == 1 && device.counters.resources == 2)
     }
 
-    // Each level by its own sides, in whole blocks of its format.
-    @Test func mipmapsLayersAndBlocksCountInASize() {
+    // Every level's rows at the renderer's row of the first level, with its own height and depth, each layer and sample.
+    @Test func levelsLayersAndSamplesCountInASize() {
         let plain = GPUResourceDescription(resource: 1, target: 2, format: 1, bind: 2, width: 100, height: 10)
         #expect(VirglDevice.bytes(of: plain, rowBytes: 400) == 4000)
         var mipmapped = plain
         mipmapped.lastLevel = 3
-        #expect(VirglDevice.bytes(of: mipmapped, rowBytes: 400) == 4000 + 200 * 5 + 100 * 2 + 48)
+        #expect(VirglDevice.bytes(of: mipmapped, rowBytes: 400) == 400 * (10 + 5 + 2 + 1))
         #expect(VirglDevice.largestBytes(of: mipmapped) == (1000 + 250 + 50 + 12) * 32)
         var narrow = GPUResourceDescription(resource: 1, target: 2, format: 67, bind: 2, width: 8, height: 1)
         narrow.lastLevel = 3
-        #expect(VirglDevice.bytes(of: narrow, rowBytes: 32) == 32 + 16 + 8 + 4)
+        #expect(VirglDevice.bytes(of: narrow, rowBytes: 32) == 32 * 4)
         var layered = plain
         layered.target = 7
         layered.arraySize = 6
@@ -322,25 +320,66 @@ import Testing
         volume.target = 3
         volume.depth = 8
         volume.lastLevel = 1
-        #expect(VirglDevice.bytes(of: volume, rowBytes: 400) == 4000 * 8 + 1000 * 4)
-        // DXT1: 8 bytes for 4 by 4 texels, and a whole block for each level under it.
+        #expect(VirglDevice.bytes(of: volume, rowBytes: 400) == 4000 * 8 + 2000 * 4)
+        // DXT1: a row of 4 by 4 blocks of 8 bytes counts once for each of its texel rows.
         var compressed = GPUResourceDescription(resource: 1, target: 2, format: 105, bind: 8, width: 8, height: 8)
         compressed.lastLevel = 3
-        #expect(VirglDevice.bytes(of: compressed, rowBytes: 16) == 32 + 8 + 8 + 8)
-        var planar = plain
-        planar.format = 166
-        #expect(VirglDevice.bytes(of: planar, rowBytes: 100) == nil, "NV12's planes")
+        #expect(VirglDevice.bytes(of: compressed, rowBytes: 16) == 16 * (8 + 4 + 2 + 1))
         var buffer = plain
         buffer.target = 0
         #expect(VirglDevice.bytes(of: buffer, rowBytes: 100) == 100)
+        #expect(VirglDevice.bytes(of: plain, rowBytes: 0) == nil, "a row the renderer could not size")
         #expect(VirglDevice.largestBytes(of: plain) == 100 * 32 * 10)
+    }
+
+    // Never less than a format's blocks take, whatever its block; exact for single texels on one level.
+    @Test func aSizeHoldsEveryBlockOfEveryLevel() throws {
+        // Texels across, down and deep, and bytes: RGBA8, RGBA32F, a 2 by 1 subsampled format, DXT1, BC7, an 8 by 4
+        // block, 12 by 10 ASTC and 3 by 3 by 3 ASTC.
+        let blocks = [
+            (1, 1, 1, 4), (1, 1, 1, 16), (2, 1, 1, 4), (4, 4, 1, 8), (4, 4, 1, 16), (8, 4, 1, 16), (12, 10, 1, 16),
+            (3, 3, 3, 16),
+        ]
+        func whole(_ texels: Int, _ side: Int) -> Int { (texels + side - 1) / side }
+        for (across, down, deep, blockBytes) in blocks {
+            for (width, height, depth) in [(1, 1, 1), (3, 5, 2), (7, 2, 9), (16, 16, 16), (33, 17, 5), (129, 64, 3)] {
+                let volume = deep > 1
+                for levels in [1, Int.bitWidth - max(width, height, volume ? depth : 1).leadingZeroBitCount] {
+                    let d = GPUResourceDescription(
+                        resource: 1, target: volume ? 3 : 2, format: 1, bind: 2, width: UInt32(width),
+                        height: UInt32(height), depth: volume ? UInt32(depth) : 1, lastLevel: UInt32(levels - 1))
+                    var taken = 0
+                    for level in 0..<levels {
+                        taken +=
+                            whole(max(1, width >> level), across) * whole(max(1, height >> level), down)
+                            * whole(max(1, Int(d.depth) >> level), deep) * blockBytes
+                    }
+                    let counted = try #require(VirglDevice.bytes(of: d, rowBytes: whole(width, across) * blockBytes))
+                    let shape = "\(across) by \(down) by \(deep) blocks, \(width) by \(height), \(levels) levels"
+                    #expect(counted >= taken, "\(shape)")
+                    if across == 1, down == 1, levels == 1 {
+                        #expect(counted == taken, "\(shape)")
+                    }
+                }
+            }
+        }
+    }
+
+    // The device counts a resource by the renderer's row once the renderer made it.
+    @Test func countsEveryLevelAtTheRenderersRow() {
+        let device = makeDevice()
+        #expect(type(device, R.create3D(1, width: 1024, height: 1024, lastLevel: 2)) == 0x1100)
+        #expect(device.counters.resourceBytes == 4096 * (1024 + 512 + 256))
+        #expect(type(device, R.create3D(2, target: 3, width: 64, height: 64, depth: 64, lastLevel: 1)) == 0x1100)
+        #expect(device.counters.resourceBytes == 4096 * (1024 + 512 + 256) + 256 * (64 * 64 + 32 * 32))
+        send(device, R.request(R.header(0x0102) + R.words(1, 0)))
+        #expect(device.counters.resourceBytes == 256 * (64 * 64 + 32 * 32))
     }
 
     @Test func boundsBackingEntriesOfAllResources() {
         let device = makeDevice(
             limits: GPULimits(
-                resources: 8, resourceBytes: 1 << 24, contexts: 2, backingEntries: 3, requestBytes: 4096,
-                subContexts: 8, objects: 64, shaderBytes: 1 << 16))
+                resources: 8, resourceBytes: 1 << 24, contexts: 2, backingEntries: 3, requestBytes: 4096))
         send(device, R.create2D(1))
         send(device, R.create2D(2))
         let three = R.attach(1, [(TestRAM.base, 4096), (TestRAM.base + 4096, 0), (TestRAM.base, 4096)])
@@ -383,10 +422,11 @@ import Testing
         #expect(box(9, [0, 0, 0, 1, 1, 1]) == 0x1203)
     }
 
-    // A host OpenGL error ends the context that caused it: the renderer sees none of its later streams.
+    // A renderer refusal, for an OpenGL error or a limit, ends only its context, whose later streams it never sees.
     @Test func countsAContextTheRendererGaveUp() {
         let device = makeDevice()
         send(device, R.contextCreate(1, name: "es3probe"))
+        send(device, R.contextCreate(2))
         renderer.update { $0.failing = [.submit] }
         #expect(type(device, R.submit(1, [1, 2])) == 0x1205)
         renderer.update { $0.failing = [] }
@@ -394,106 +434,8 @@ import Testing
         #expect(renderer.current.submitted.isEmpty)
         #expect(device.counters.rendererErrors == 1 && device.counters.lostContexts == 1)
         #expect(type(device, R.submit(1, [])) == 0x1100, "an empty stream reaches no renderer")
-    }
-
-    // MARK: - Command streams
-
-    func limitedDevice(subContexts: Int = 8, objects: Int = 64, shaderBytes: Int = 1 << 16) -> VirglDevice {
-        makeDevice(
-            limits: GPULimits(
-                resources: 8, resourceBytes: 1 << 20, contexts: 4, backingEntries: 8, requestBytes: 1 << 16,
-                subContexts: subContexts, objects: objects, shaderBytes: shaderBytes))
-    }
-
-    // A blend state, a destroy, and a shader whose text is `words` long and declares `length` bytes.
-    func object(_ handle: UInt32) -> [UInt32] { S.command(1, 1, [handle] + [UInt32](repeating: 0, count: 10)) }
-    func destroy(_ handle: UInt32) -> [UInt32] { S.command(3, 1, [handle]) }
-    func shader(_ handle: UInt32, length: UInt32, words: Int, tokens: UInt32 = 8, type: UInt32 = 1) -> [UInt32] {
-        S.command(1, 4, [handle, type, length, tokens, 0] + [UInt32](repeating: 0x2020_2020, count: words))
-    }
-
-    // A handle used again replaces its object, and a sub-context's objects go with it.
-    @Test func countsWhatAContextsStreamsMake() {
-        let device = limitedDevice()
-        send(device, R.contextCreate(1))
-        #expect(device.counters.subContexts == 1)
-        #expect(type(device, R.submit(1, object(1) + object(2) + object(3) + destroy(2) + object(1))) == 0x1100)
-        #expect(device.counters.objects == 2)
-        #expect(type(device, R.submit(1, destroy(9) + S.command(28, 0, [5]))) == 0x1100, "nothing to go or switch to")
-        let sub = S.command(29, 0, [4]) + object(1) + object(5) + S.command(28, 0, [0]) + object(6)
-        #expect(type(device, R.submit(1, sub)) == 0x1100)
-        #expect(device.counters.subContexts == 2 && device.counters.objects == 5)
-        #expect(type(device, R.submit(1, S.command(30, 0, [4]) + S.command(30, 0, [0]))) == 0x1100)
-        #expect(device.counters.subContexts == 1 && device.counters.objects == 3, "sub-context 0 stays")
-        #expect(type(device, R.submit(1, [0x0008_0101, 7])) == 0x1100, "a command past the stream's end")
-        #expect(device.counters.objects == 3)
-        send(device, R.request(R.header(0x0201, context: 1)))
-        #expect(device.counters.holdings == VirglHoldings.Totals())
-    }
-
-    // The renderer never sees a stream that would pass a limit, and the context that sent it draws no more.
-    @Test func refusesAStreamPastItsLimits() {
-        let device = limitedDevice(subContexts: 3, objects: 4)
-        send(device, R.contextCreate(1))
-        send(device, R.contextCreate(2))
-        #expect(type(device, R.submit(1, object(1) + object(2) + object(3))) == 0x1100)
-        #expect(type(device, R.submit(2, object(1) + destroy(1) + object(2) + object(3))) == 0x1201)
-        #expect(renderer.current.submitted.count == 1)
-        #expect(device.counters.objects == 3 && device.counters.lostContexts == 1)
-        #expect(type(device, R.submit(2, destroy(9))) == 0x1200, "a lost context")
-        #expect(type(device, R.submit(1, destroy(3) + object(4) + object(5))) == 0x1100, "one let go first")
-        #expect(type(device, R.submit(1, S.command(29, 0, [1]))) == 0x1100)
-        #expect(type(device, R.contextCreate(3)) == 0x1201, "three GL contexts")
-        #expect(type(device, R.submit(1, S.command(29, 0, [2]))) == 0x1201)
-        #expect(device.counters.subContexts == 3)
-    }
-
-    // A new shader charges its declared text, a long one that much again until its last part comes.
-    @Test func boundsShaderText() {
-        let device = limitedDevice(shaderBytes: 4096)
-        send(device, R.contextCreate(1))
-        #expect(type(device, R.submit(1, shader(1, length: 30, words: 8))) == 0x1100)
-        #expect(device.counters.shaderBytes == 32)
-        let long = shader(2, length: 1024, words: 2) + shader(2, length: 1 << 31 | 8, words: 100)
-        #expect(type(device, R.submit(1, long)) == 0x1100)
-        #expect(device.counters.shaderBytes == 32 + 1024 * 2)
-        #expect(type(device, R.submit(1, shader(2, length: 1 << 31 | 408, words: 154))) == 0x1100)
-        #expect(device.counters.shaderBytes == 32 + 1024, "the last part came")
-        #expect(type(device, R.submit(1, shader(1, length: 3072, words: 768))) == 0x1100, "replaces the 32")
-        #expect(device.counters.shaderBytes == 4096)
-        #expect(type(device, R.submit(1, shader(3, length: 4, words: 1))) == 0x1201)
-        #expect(device.counters.shaderBytes == 4096 && device.counters.objects == 2)
-
-        send(device, R.contextCreate(2))
-        #expect(type(device, R.submit(2, shader(1, length: 1 << 24 + 4, words: 1))) == 0x1205, "more than Mesa writes")
-        send(device, R.contextCreate(3))
-        #expect(type(device, R.submit(3, shader(1, length: 4, words: 1, tokens: 1 << 24 + 1))) == 0x1205)
-        #expect(renderer.current.submitted.count == 4)
-    }
-
-    // vrend keeps a transform feedback object for each set of streamout targets until a target in it goes.
-    @Test func streamoutBindingsCountAsObjects() {
-        let device = limitedDevice()
-        send(device, R.contextCreate(1))
-        let target = S.command(1, 10, [7, 1, 0, 64])
-        let bindings = S.command(25, 0, [0, 7]) + S.command(25, 0, [0, 7, 0]) + S.command(25, 0, [0, 0])
-        let again = S.command(25, 0, [0, 7]) + S.command(25, 0, [0])
-        #expect(type(device, R.submit(1, target + bindings + again)) == 0x1100)
-        #expect(device.counters.objects == 4)
-        #expect(type(device, R.submit(1, destroy(7))) == 0x1100)
-        #expect(device.counters.objects == 1, "the set of no targets stays")
-    }
-
-    // What a stream made stays counted when the renderer stops partway, until the guest destroys the context.
-    @Test func aFailedStreamKeepsWhatItMade() {
-        let device = limitedDevice()
-        send(device, R.contextCreate(1))
-        renderer.update { $0.failing = [.submit] }
-        let stream = object(1) + object(2) + destroy(1) + shader(3, length: 64, words: 16)
-        #expect(type(device, R.submit(1, stream)) == 0x1205)
-        #expect(device.counters.objects == 3 && device.counters.shaderBytes == 64)
-        send(device, R.request(R.header(0x0201, context: 1)))
-        #expect(device.counters.holdings == VirglHoldings.Totals())
+        #expect(type(device, R.submit(2, [1, 2])) == 0x1100)
+        #expect(renderer.current.submitted.map(\.context) == [2])
     }
 
     @Test func keepsANamePrintable() {

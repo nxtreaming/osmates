@@ -5,6 +5,8 @@ import OSMatesPresentation
 // After a release this holds the focus and drops keys, without the beep of a view that takes none (ADR-0048).
 final class DisplayContainerView: NSView {
     let displayView: NSView
+    // The display view, or the view in it that takes the person's input.
+    let focusView: NSView
     var displaySize: (width: Int, height: Int) {
         didSet { needsLayout = true }
     }
@@ -48,8 +50,9 @@ final class DisplayContainerView: NSView {
     // While an agent drives a Virtualization.framework machine (ADR-0085).
     private var cover: WatchCover?
 
-    init(displaying view: NSView, width: Int, height: Int, machineName: String) {
+    init(displaying view: NSView, focusing focusView: NSView, width: Int, height: Int, machineName: String) {
         displayView = view
+        self.focusView = focusView
         displaySize = (width, height)
         self.machineName = machineName
         super.init(frame: .zero)
@@ -127,6 +130,6 @@ final class DisplayContainerView: NSView {
     override func accessibilityIdentifier() -> String { "machine-display" }
 
     override func isAccessibilityFocused() -> Bool {
-        window?.firstResponder === displayView || window?.firstResponder === self
+        window?.firstResponder === focusView || window?.firstResponder === self
     }
 }

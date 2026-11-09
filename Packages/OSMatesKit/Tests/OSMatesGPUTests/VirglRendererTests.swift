@@ -361,6 +361,138 @@ struct VirglRendererTests {
         #expect(gpu.counters.rendererErrors == 2 && gpu.counters.lostContexts == 0, "the two refused resources alone")
     }
 
+    // A stream past vrend's limits ends its context alone; a context that goes lets go of its share; the renderer draws on.
+    @Test func endsAContextPastTheRenderersLimits() throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start {
+            try VirglRenderer(
+                libraries: folder, context: .init(subContexts: 2, objects: 3, shaderBytes: 1 << 16),
+                total: .init(subContexts: 4, objects: 5, shaderBytes: 1 << 17))
+        }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+        typealias S = VirglStream
+        func blend(_ handle: UInt32) -> [UInt32] { S.command(1, 1, [handle] + [UInt32](repeating: 0, count: 10)) }
+        func submit(_ context: UInt32, _ stream: [UInt32]) throws -> UInt32 {
+            R.type(of: try send(gpu, R.submit(context, stream), ram: ram))
+        }
+
+        for context: UInt32 in 1...2 {
+            #expect(R.type(of: try send(gpu, R.contextCreate(context), ram: ram)) == 0x1100)
+        }
+        #expect(try submit(1, blend(1) + blend(2) + blend(3)) == 0x1100)
+        #expect(try submit(1, blend(2)) == 0x1100, "a handle in use is replaced")
+        #expect(try submit(1, blend(4)) == 0x1205, "a fourth object in one context")
+        #expect(try submit(1, S.command(3, 1, [1])) == 0x1200, "a lost context")
+        #expect(try submit(2, blend(1) + blend(2)) == 0x1100)
+        #expect(try submit(2, blend(3)) == 0x1205, "a sixth object of all contexts")
+        #expect(gpu.counters.lostContexts == 2)
+
+        #expect(R.type(of: try send(gpu, R.request(R.header(0x0201, context: 1)), ram: ram)) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.contextCreate(3), ram: ram)) == 0x1100)
+        #expect(try submit(3, blend(1) + blend(2) + blend(3)) == 0x1100, "the first context's objects went with it")
+        #expect(try submit(3, S.command(29, 0, [1])) == 0x1100)
+        #expect(try submit(3, S.command(29, 0, [2])) == 0x1205, "a third GL context in one context")
+        #expect(R.type(of: try send(gpu, R.contextCreate(4), ram: ram)) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.contextCreate(5), ram: ram)) == 0x1200, "a fifth GL context of all")
+        for context: UInt32 in 2...3 {
+            #expect(R.type(of: try send(gpu, R.request(R.header(0x0201, context: context)), ram: ram)) == 0x1100)
+        }
+
+        // Context 4 still clears a 16 by 16 target to (1, 0.5, 0.25, 1).
+        let target = R.create3D(8, bind: 1 << 1 | 1 << 3, width: 16, height: 16)
+        #expect(R.type(of: try send(gpu, target, ram: ram)) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.request(R.header(0x0202, context: 4) + R.words(8, 0)), ram: ram)) == 0x1100)
+        let clear =
+            S.command(1, 8, [1, 8, 1, 0, 0]) + S.command(5, 0, [1, 0, 1])
+            + S.command(7, 0, [1 << 2] + S.floats(1, 0.5, 0.25, 1) + [0, 0, 0])
+        #expect(try submit(4, clear) == 0x1100)
+        #expect(R.type(of: try send(gpu, R.attach(8, [(TestRAM.base, 16 * 16 * 4)]), ram: ram)) == 0x1100)
+        let back = R.transfer3D(8, box: [0, 0, 0, 16, 16, 1], stride: 16 * 4, toHost: false)
+        #expect(R.type(of: try send(gpu, back, ram: ram)) == 0x1100)
+        let first = Array(UnsafeRawBufferPointer(start: ram.bytes, count: 4))
+        #expect(abs(Int(first[0]) - 64) <= 1 && abs(Int(first[1]) - 128) <= 1 && first[2] == 255, "\(first)")
+        #expect(gpu.counters.lostContexts == 3)
+    }
+
+    // A shader holds its declared text, twice while it arrives, and its tokens while vrend parses them.
+    @Test func boundsShaderTextInTheRenderer() throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start {
+            try VirglRenderer(
+                libraries: folder, context: .init(subContexts: 8, objects: 64, shaderBytes: 4096),
+                total: .init(subContexts: 16, objects: 128, shaderBytes: 8192))
+        }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+        typealias S = VirglStream
+        let text = """
+            FRAG
+            DCL OUT[0], COLOR
+            IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
+            MOV OUT[0], IMM[0]
+            END
+            """
+        // The text's first words, as the first part of a shader that declares `length` bytes and `tokens` tokens.
+        func shader(_ handle: UInt32, length: UInt32, tokens: UInt32 = 300) -> [UInt32] {
+            let whole = S.shader(handle, type: 1, text)
+            return S.command(1, 4, [handle, 1, length, tokens, 0] + whole[6...])
+        }
+        func submit(_ context: UInt32, _ stream: [UInt32]) throws -> UInt32 {
+            R.type(of: try send(gpu, R.submit(context, stream), ram: ram))
+        }
+
+        for context: UInt32 in 1...3 {
+            #expect(R.type(of: try send(gpu, R.contextCreate(context), ram: ram)) == 0x1100)
+        }
+        #expect(try submit(1, S.shader(1, type: 1, text)) == 0x1100)
+        #expect(try submit(1, shader(2, length: 2048)) == 0x1205, "2048 bytes in the object and in the buffer")
+        #expect(try submit(2, shader(1, length: 1024)) == 0x1100, "a long shader that fits twice")
+        let whole = UInt32(text.utf8.count + 1)
+        #expect(try submit(3, shader(1, length: whole, tokens: 1 << 20)) == 0x1205, "4 MiB of tokens")
+        #expect(gpu.counters.lostContexts == 2)
+    }
+
+    // One shader declares no more text and tokens than Mesa writes, however much room its context has.
+    @Test func boundsOneShaderInTheRenderer() throws {
+        #expect(VirglRenderer.ShaderLimits.mesa == .init(textBytes: 16 << 20, tokens: 1 << 24))
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start {
+            try VirglRenderer(libraries: folder, shader: .init(textBytes: 4096, tokens: 300))
+        }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+        typealias S = VirglStream
+        let text = """
+            FRAG
+            DCL OUT[0], COLOR
+            IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
+            MOV OUT[0], IMM[0]
+            END
+            """
+        func shader(_ handle: UInt32, length: UInt32, tokens: UInt32 = 300) -> [UInt32] {
+            let whole = S.shader(handle, type: 1, text)
+            return S.command(1, 4, [handle, 1, length, tokens, 0] + whole[6...])
+        }
+        func submit(_ context: UInt32, _ stream: [UInt32]) throws -> UInt32 {
+            R.type(of: try send(gpu, R.submit(context, stream), ram: ram))
+        }
+
+        for context: UInt32 in 1...4 {
+            #expect(R.type(of: try send(gpu, R.contextCreate(context), ram: ram)) == 0x1100)
+        }
+        #expect(try submit(1, S.shader(1, type: 1, text)) == 0x1100)
+        #expect(try submit(2, shader(1, length: 4096)) == 0x1100, "a long shader of the largest text")
+        #expect(try submit(3, shader(1, length: 4097)) == 0x1205, "4100 bytes, in whole words")
+        let whole = UInt32(text.utf8.count + 1)
+        #expect(try submit(4, shader(1, length: whole, tokens: 301)) == 0x1205, "a token more")
+        #expect(try submit(1, S.shader(2, type: 1, text)) == 0x1100, "the first context goes on")
+        #expect(gpu.counters.lostContexts == 2)
+    }
+
     // Read at its size and at twice it, and drawn into a Metal texture behind a shared event, as a drawable is.
     @Test func drawsItsScanoutOnMetal() async throws {
         let folder = try #require(ANGLELibraries.folder)

@@ -31,14 +31,33 @@ struct DisplayPresetTests {
         #expect(screen.display == DisplaySpec(width: 1512, height: 982))
     }
 
-    // Omarchy's 1920 x 1080 comes first, before the desktops' sizes (ADR-0156).
+    // Omarchy's Retina display comes first, before the desktops' sizes (ADR-0156, ADR-0157).
     @Test func aTemplatesOwnDisplayComesFirst() throws {
         let omarchy = try #require(MachineTemplate.named("omarchy"))
         #expect(
             DisplayPreset.presets(for: omarchy).map(\.display) == [
-                DisplaySpec(width: 1920, height: 1080), DisplaySpec(width: 1280, height: 800),
+                DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1280, height: 800),
                 DisplaySpec(width: 1920, height: 1200),
             ])
+    }
+
+    // Xfce keeps its own scale, so its screen stays at one pixel a point; Hyprland picks scale 2 from the display's
+    // size, so Omarchy's takes the screen's (ADR-0157).
+    @Test func aLinuxScreenTakesItsTemplatesScaleAtMost() throws {
+        let desktop = try #require(MachineTemplate.named("debian-13-desktop"))
+        let omarchy = try #require(MachineTemplate.named("omarchy"))
+        #expect(
+            DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: desktop)?.display
+                == DisplaySpec(width: 1512, height: 982))
+        #expect(
+            DisplayPreset.screen(width: 1512, height: 982, backingScale: 2, for: omarchy)?.display
+                == DisplaySpec(width: 3024, height: 1964, scale: 2))
+        #expect(
+            DisplayPreset.screen(width: 1920, height: 1080, backingScale: 1, for: omarchy)?.display
+                == DisplaySpec(width: 1920, height: 1080))
+        #expect(
+            DisplayPreset.screen(width: 2560, height: 1440, backingScale: 2, for: omarchy)?.display
+                == DisplaySpec(width: 4088, height: 2298, scale: 2), "inside the EDID's 12 bits, in whole points")
     }
 
     // ADR-0048: a new Mac is sharp on a Retina screen before its window is first resized.

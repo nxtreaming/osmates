@@ -95,7 +95,7 @@ import Testing
         let model = try await makeModel()
         try choose("omarchy", in: model)
 
-        #expect(model.display == DisplaySpec(width: 1920, height: 1080))
+        #expect(model.display == DisplaySpec(width: 2880, height: 1800, scale: 2))
         #expect(!model.presets.contains(DisplayPreset(nil)))
         #expect(model.request?.image == "omarchy" && model.request?.memorySize == 8 << 30)
         #expect(model.request?.diskSize == 64 << 30)

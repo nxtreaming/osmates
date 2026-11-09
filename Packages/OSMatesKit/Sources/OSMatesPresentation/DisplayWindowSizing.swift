@@ -47,13 +47,9 @@ public struct DisplayWindowSizing: Sendable {
         self.screenScale = min(max(screenScale, 1), DisplaySpec.scales.upperBound)
     }
 
-    // Pixels per point of what the window asks for.
+    // Pixels per point of what the window asks for: a Mac display's screen's, and any other display's own (ADR-0157).
     public var requestScale: Int {
-        switch (engine, system) {
-        case (.hypervisor, _): shown.scale
-        case (.virtualization, .macOS): screenScale
-        case (.virtualization, _): 1
-        }
+        engine == .virtualization && system == .macOS ? screenScale : shown.scale
     }
 
     private var limits: DisplaySpec.Limits {

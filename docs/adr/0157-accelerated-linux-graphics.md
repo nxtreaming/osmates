@@ -48,26 +48,32 @@ date: 2026-11-09
    that the renderer fills, contexts, 3D resources, 3D transfers, `SUBMIT_3D`, fences and the cursor queue. It offers no
    `RESOURCE_BLOB`, `CONTEXT_INIT`, `RESOURCE_UUID` or shared memory region, so the guest has no blob resources, no
    host-visible memory and no Venus. The guest is untrusted: each request is decoded and bounded before the renderer sees
-   it, by `GPULimits`: live resources and their bytes, each mipmap level counted in whole blocks of its format;
-   contexts; backing entries; a request's size; and the sub-contexts, objects and shader text that vrend keeps for each
-   command stream, which the device walks before the renderer runs it. A stream past a limit, or a host OpenGL error,
-   ends only the guest context that sent it ([threat model](../threat-model.md)).
+   it, by `GPULimits`: live resources and their bytes, each texel row of each mipmap level counted at the length of
+   the row the renderer gives the first level, which over-counts block-compressed formats and smaller levels;
+   contexts; backing entries; and a request's size. What the command streams make vrend hold, the sub-contexts,
+   objects and shader text, vrend counts and bounds itself, for the guest and for each context, which gets half the
+   guest's. A stream past a limit, or a host OpenGL error, ends only the guest context that sent it
+   ([threat model](../threat-model.md)).
 4. **The renderer.** virglrenderer's vrend runs on a thread of its own on ANGLE's EGL on Metal, with OpenGL ES 3.0
    contexts that have robust buffer access and robust resource initialization. ANGLE, libepoxy and virglrenderer are
    built from pinned sources by `make virgl`; ANGLE's libraries are signed with the app, and only a run with the device
-   loads them ([ADR-0087](0087-open-source-notices-and-sbom.md)). A patch carries a header that names the merge request
-   it is sent upstream as. Three do now: the blitter's shaders build on an OpenGL ES 3.0 host; an OpenGL ES host types
-   integer vertex attributes, which the second probe failure needed; and an OpenGL ES 3.0 host has multisampling.
-   Mesa offers sample counts above 1 only on a host with multisample textures, which ANGLE on Metal has through
+   loads them ([ADR-0087](0087-open-source-notices-and-sbom.md)). A patch carries a DEP-3 header, `Forwarded: no` until
+   it is sent upstream, and a test in virglrenderer's suite. Six do now: the blitter's shaders build on an OpenGL ES
+   3.0 host; an OpenGL ES host types integer vertex attributes, which the second probe failure needed, and reads one of
+   zero stride in its own format; a multisample texture with more samples than its format has is refused; an OpenGL ES
+   3.0 host has multisampling; and vrend limits what a context's streams make it hold, set through
+   `virgl_renderer_set_limits`. Mesa offers sample counts above 1 only on a host with multisample textures, which ANGLE
+   on Metal has through
    `GL_ANGLE_texture_multisample`. vrend loads that extension's entry points from EGL, as libepoxy does not know them,
    and uses them for its multisample textures, its format and sample count checks and the sample mask; shaders that
    read a multisample texture enable the extension. The guest gets ANGLE's `GL_MAX_SAMPLES`, at least 4, and
    multisampled EGL configurations. The extension has no multisample 2D arrays, which vrend refuses, as it does a
    multisample texture with more samples than its format allows.
-5. **Presentation.** The window keeps the framework's view for input and draws the scanout and the guest's cursor over
-   it on a `CAMetalLayer`. ANGLE draws into the drawable's texture and signals a shared event, at most once a screen
-   refresh and only when the scanout changed. Screenshots, `wait`, the Dock tile and recordings read the same scanout. A
-   resize sends the guest a display event with an EDID whose preferred mode is the new size.
+5. **Presentation.** The window keeps the framework's view for input and focus and draws the scanout and the guest's
+   cursor over it on a `CAMetalLayer`, in a sibling view that passes every event through; a plain view holds the two.
+   ANGLE draws into the drawable's texture and signals a shared event, at most once a screen refresh and only when the
+   scanout changed. Screenshots, `wait`, the Dock tile and recordings read the same scanout. A resize sends the guest a
+   display event with an EDID whose preferred mode is the new size.
 6. **Saved memory.** The renderer holds the GPU's resources and contexts, and a save would not keep them, so
    `supportsSaveRestore` is false. A run with the device does not suspend or take a snapshot with memory, and says why:
    "3D acceleration is on, and the GPU's state is not saved; turn 3D acceleration off to save its memory." Automatic
@@ -110,3 +116,38 @@ date: 2026-11-09
 - Points 4 and 7 are amended on 2026-11-09: a third patch gives an OpenGL ES 3.0 host multisampling through
   `GL_ANGLE_texture_multisample`, so the guest's `GL_MAX_SAMPLES` is ANGLE's, at least 4, where the first version left
   it at 1. Only multisample 2D array textures stay out.
+- Points 3 and 5 are amended on 2026-11-09: a resource's bytes come from the row virglrenderer reports for its first
+  level, counted for every texel row of every level, so the device keeps no table of virgl's formats; and the scanout's
+  view is a sibling of the framework's view in a plain container, where it was a subview of a `VZVirtualMachineView`
+  subclass that kept itself above the views the framework added.
+- Point 5 is amended on 2026-11-09: a Linux display has the machine's scale, 1 or 2, on either GPU, as a Windows
+  display has ([ADR-0044](0044-display-follows-the-window.md)). Before, both GPUs drew one guest pixel per point of
+  the window, soft on a Retina screen: the window asked at scale 1, the framework's GPU gives no EDID, and this
+  device's EDID gave no size, so the connector read 0 x 0 mm, which Hyprland 0.57's auto scale divides by, taking 2 at
+  any size, while GNOME and KDE took 1. Now the window asks for its points times the scale, so at 2 on a Retina screen
+  the scanout has the window's pixels. The EDID gives the display's size at 127 points an inch, a MacBook Pro's 254
+  pixels an inch at scale 2, in whole centimetres in the base block and millimetres in the detailed timing, so a
+  desktop that picks its scale from the size picks the machine's: Hyprland takes 2 above 200 pixels an inch, and GNOME
+  the whole scale nearest the density over 135, or over 110 from 20 inches up. A resize's guest step carries the
+  scale: Hyprland takes the mode and the scale through `hyprctl`, so the framework's GPU, which has no size to give,
+  ends at the same scale; an X11 desktop takes the mode and keeps its own scale. Xfce does not scale by size, so the
+  decision stays the person's, through the machine's scale, as for Windows: Machine Settings > Display offers Retina
+  for Linux, `vm resize` and `vm_resize` take a scale, and a template says its own. The Debian 13 Desktop keeps 1280 x
+  800 at scale 1, readable and soft; Omarchy, whose configuration is made for two pixels a point, starts at 2880 x
+  1800 at scale 2. A Linux display is at most 4088 x 4095, the EDID's 12 bits, on both GPUs, so a window on a 5K
+  screen asks for a fitted size, and at scale 2 its height is even, since Hyprland draws at 2 only on whole points.
+  The engine's GPU keeps its EDID without a size. Pointer input, agents' clicks, screenshots and recordings stay in
+  guest pixels; on the framework's GPU, whose screenshots are of the window, a display at scale 2 on a screen of scale
+  1 has them scaled up from the window's pixels. GNOME reads 16 x 9 and 16 x 10 cm as an aspect ratio, which windows
+  of about 800 x 450 and 800 x 500 points at either scale have, and keeps 1 there; KDE aims at 96 pixels an inch on a
+  display that is not a laptop's, so it picks about 1.3 at scale 1 and 2.25 at scale 2.
+- Points 3 and 4 are amended on 2026-11-10: the device no longer walks each command stream to count the sub-contexts,
+  objects and shader text vrend keeps, a copy of virglrenderer's decoder that every new version had to be checked
+  against. A sixth patch has vrend count them as it allocates and frees them, and refuse a command past the limits
+  the worker sets: 256 GL contexts, 2^18 objects and 256 MiB of shader text for the guest, as the device's limits
+  were, and half of each for one context, so a runaway program leaves the desktop room. Shader text now also counts
+  the tokens of a shader while it is parsed. One shader still declares at most 16 MiB of text and 2^24 tokens, what
+  Mesa's driver writes, which also bounds the GLSL vrend writes from it and ANGLE compiles. A stream past a limit gets `ERR_INVALID_PARAMETER` where it got
+  `ERR_OUT_OF_MEMORY`, and a context past the GL contexts `ERR_UNSPEC`; either ends that context, as before. The
+  patches are split for upstream review: the integer attribute types apart from the zero-stride reader, and the
+  sample count per format apart from the ANGLE extension.

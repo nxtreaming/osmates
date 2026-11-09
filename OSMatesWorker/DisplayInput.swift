@@ -10,6 +10,8 @@ import os
 // The display view's end of the window's keyboard capture (ADR-0048), which the composition root picks for the engine.
 @MainActor
 protocol DisplayInput: AnyObject {
+    // The view that holds the window's focus while the display has the keyboard.
+    var focusView: NSView { get }
     // The router's steps in order, then the pointer event; returns that event when AppKit dispatches it now.
     func deliver(_ steps: [KeyRouter<NSEvent>.Step], pointer: NSEvent?) -> NSEvent?
     // A pointer event the router does not see, such as a drag or a button's release; nil while input waits before it.
@@ -29,6 +31,8 @@ protocol DisplayInput: AnyObject {
 }
 
 extension PersonInput: DisplayInput {
+    var focusView: NSView { view }
+
     func deliver(_ steps: [KeyRouter<NSEvent>.Step], pointer: NSEvent?) -> NSEvent? {
         let steps = steps.compactMap { step -> PersonInput.Step? in
             switch step {
@@ -78,6 +82,8 @@ final class EngineDisplayInput: DisplayInput {
         self.view = view
         self.keys = keys
     }
+
+    var focusView: NSView { view }
 
     func deliver(_ steps: [KeyRouter<NSEvent>.Step], pointer: NSEvent?) -> NSEvent? {
         for step in steps {

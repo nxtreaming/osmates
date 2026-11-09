@@ -275,11 +275,18 @@ import Testing
         #expect(try MachineConfiguration.decode(original.encoded()) == original)
     }
 
-    // The display rule of ADR-0044 applies through the machine's spec, with its engine and system.
-    @Test func scaleTwoOnlyForWindowsAndMacOS() throws {
+    // The display rule of ADR-0044 applies through the machine's spec, with its engine and system; a Linux machine on
+    // Virtualization.framework takes scale 2 in whole points (ADR-0157).
+    @Test func scaleTwoForWindowsMacOSAndLinux() throws {
         var machine = configuration()
         machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
-        #expect(throws: VirtualMachineSpecError.invalidDisplay(.scaleNeedsWindowsOrMacOS(2))) { try machine.validate() }
+        try machine.validate()
+        machine.display = DisplaySpec(width: 2880, height: 1801, scale: 2)
+        let limits = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: 2)
+        #expect(
+            throws: VirtualMachineSpecError.invalidDisplay(.unsupportedSize(width: 2880, height: 1801, limits: limits))
+        ) { try machine.validate() }
+        machine.display = DisplaySpec(width: 2880, height: 1800, scale: 2)
         machine.operatingSystem = .windows
         machine.processor = .standard
         machine.network = nil

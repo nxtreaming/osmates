@@ -17,14 +17,12 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
     var writesConfiguration: ((Data) -> Void)?
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "gpu")
-    private static let limits = DisplaySpec.limits(engine: .virtualization, system: .linux)
     // VIRTIO_GPU_EVENT_DISPLAY in events_read (5.7.4).
     static let displayEvent: UInt32 = 1
 
-    // A scanout of `width` by `height`, the machine's display; `renderer` runs on the GPU's thread.
-    public init(width: Int, height: Int, renderer: @escaping @Sendable () throws -> any GPURenderer) throws {
-        let edid = EDID(width: width, height: height, limits: Self.limits)
-        let gpu = VirglGPU(width: width, height: height, edid: edid?.bytes)
+    // A scanout of the machine's display; `renderer` runs on the GPU's thread.
+    public init(display: DisplaySpec, renderer: @escaping @Sendable () throws -> any GPURenderer) throws {
+        let gpu = VirglGPU(width: display.width, height: display.height, edid: Self.edid(of: display)?.bytes)
         try gpu.start(renderer: renderer)
         transport = GPUTransport(
             gpu: gpu, queue: DispatchQueue(label: "com.osmates.virtualization.gpu", qos: .userInitiated))
@@ -75,11 +73,21 @@ public final class AcceleratedGPU: NSObject, VZCustomVirtioDeviceConfigurationDe
 
     // MARK: - Display
 
+    // The display's size, at the display's scale, tells a desktop that picks its scale from the density which to pick
+    // (ADR-0157). Nil for a display outside Linux's rule.
+    static func edid(of display: DisplaySpec) -> EDID? {
+        let size = display.linuxPhysicalSize
+        return EDID(
+            width: display.width, height: display.height,
+            limits: DisplaySpec.limits(engine: .virtualization, system: .linux, scale: display.scale),
+            imageSize: EDID.ImageSize(width: size.width, height: size.height))
+    }
+
     // `read` comes once the driver read them, at once while none runs; false for a size no EDID describes.
-    public func resize(width: Int, height: Int, read: @escaping @Sendable () -> Void) -> Bool {
-        guard let edid = EDID(width: width, height: height, limits: Self.limits) else { return false }
+    public func resize(to display: DisplaySpec, read: @escaping @Sendable () -> Void) -> Bool {
+        guard let edid = Self.edid(of: display) else { return false }
         let queue = transport.queue
-        gpu.setDisplay(width: width, height: height, edid: edid.bytes) { [weak self] in
+        gpu.setDisplay(width: display.width, height: display.height, edid: edid.bytes) { [weak self] in
             guard let self else { return read() }
             queue.async { self.announce(read) }
         }

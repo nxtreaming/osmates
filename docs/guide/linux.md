@@ -101,7 +101,7 @@ Creation installs Omarchy without questions, adds the guest agent and turns on S
 
 If the image cache and your machines are on different volumes, the installer downloads to the cache's volume, and your machines' volume also needs room for a 6 GB copy of it while Omarchy installs. New Machine counts the copy.
 
-The machine starts with 4 CPUs, 8 GB of memory, a 64 GB disk and a 1920 × 1080 display. It needs at least 4 GB of memory and a 32 GB disk.
+The machine starts with 4 CPUs, 8 GB of memory, a 64 GB disk and a 2880 × 1800 [Retina](#draw-sharp-on-a-retina-screen) display. It needs at least 4 GB of memory and a 32 GB disk.
 
 ### Sign in to Omarchy
 
@@ -119,7 +119,8 @@ To change those defaults, first give your account a password with `passwd`, then
 
 ### Use Omarchy
 
-- Resize the window to change Hyprland's mode. OSMates sets it through `hyprctl`.
+- Resize the window to change Hyprland's mode. OSMates sets it through `hyprctl`, at the machine's scale.
+- Hyprland draws at twice the size on the Retina display, so text is sharp on a Retina screen.
 - Hyprland draws with your Mac's GPU: [3D acceleration](#use-3d-acceleration) is on for a new Omarchy machine.
 - Copy and paste plain text between Omarchy and your Mac. See [Share the clipboard](files.md#share-the-clipboard).
 - Run programs on the desktop with `osmates vm exec dev --desktop`. Agents can read the screen and use the keyboard and pointer.
@@ -256,13 +257,31 @@ The `debian-13`, `ubuntu-26.04` and `fedora-44` images create servers with a con
 osmates vm create desk --display 1600x900
 ```
 
-A console keeps the mode it chose at startup. After `vm resize`, it appears inside the new size with bars around it. An X11 desktop or a Hyprland desktop changes its mode. Hyprland needs `hyprctl` and an active Wayland session. Other Wayland desktops choose their own mode. Linux display widths use multiples of eight and scale stays at 1.
+A console keeps the mode it chose at startup. After `vm resize`, it appears inside the new size with bars around it. An X11 desktop or a Hyprland desktop changes its mode. Hyprland needs `hyprctl` and an active Wayland session. Other Wayland desktops choose their own mode. Linux displays are up to 4088 × 4095, with widths in multiples of eight.
 
 For saving memory with a display, see [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine).
 
 Linux desktops share plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard). Sharing, `osmates vm clipboard read`, `osmates vm clipboard write` and paste-based typing need clipboard tools in the guest. X11 needs `xclip`, included in the Debian desktop. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`, included in Omarchy. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when they're missing.
 
 ⌘V pastes by pressing Ctrl+V in the guest, which terminals don't take as paste.
+
+### Draw sharp on a Retina screen
+
+A Linux display draws one pixel per point unless you turn on Retina. In a Retina window, that looks twice the size and soft. With Retina on, the display has two pixels per point, the window's own pixels on a Retina screen.
+
+Turn it on in Machine Settings… > Display > Retina, or resize with a scale of 2:
+
+```sh
+osmates vm resize dev 2880x1800 --scale 2
+```
+
+The guest decides how big to draw:
+
+- Hyprland, in Omarchy, draws at twice the size. Omarchy machines start with Retina on.
+- GNOME and other desktops that pick their scale from the display's size draw at twice the size with [3D acceleration](#use-3d-acceleration) on. On the standard display they stay at scale 1 and look small.
+- Xfce keeps its own scale and looks small. Debian 13 Desktop machines start with Retina off.
+
+At scale 2, heights are even.
 
 ## Use 3D acceleration
 

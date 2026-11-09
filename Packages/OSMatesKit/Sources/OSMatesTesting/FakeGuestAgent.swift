@@ -1658,7 +1658,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public static let secureDesktop = "no user's desktop is on the screen: a secure desktop shows"
 
     // Needs a user's desktop at the screen: nobody signed in, the login screen or the elevation prompt refuse it. A
-    // Linux desktop answers at scale 1 with the mode it shows.
+    // Linux desktop answers with the mode it shows at scale 1, as X11 does.
     public func setDisplay(_ display: DisplaySpec, mayShowAnotherSize: Bool) async throws -> GuestDisplayState {
         try checkConnected()
         state.withLock { $0.displaysMayShowAnotherSize.append(mayShowAnotherSize) }
