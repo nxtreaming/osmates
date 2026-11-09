@@ -29,6 +29,9 @@ struct MachineCreatorSheet: View {
                     dismiss()
                 } cancel: {
                     dismiss()
+                } madeFromTemplate: { machine in
+                    Task { await library.madeFromTemplate(machine) }
+                    dismiss()
                 }
                 .interactiveDismissDisabled(creator.isCreating)
             } else {
@@ -46,7 +49,11 @@ struct MachineCreatorSheet: View {
                     defaultUser: GuestUserName.suggested(from: NSUserName()), availableKeys: PublicKeys.available())
             else { return }
             creator = model
-            if importing, let choice = model.importChoice {
+            if let id = requests.takeCreatorTemplate(),
+                let template = model.templateMachines.first(where: { $0.id == id })
+            {
+                model.choose(template)
+            } else if importing, let choice = model.importChoice {
                 model.choose(choice)
                 ImportPanel.choose { url in
                     let opened = ChosenFiles.opened(url, as: [.machine])

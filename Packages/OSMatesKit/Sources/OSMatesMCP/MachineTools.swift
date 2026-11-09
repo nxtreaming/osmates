@@ -25,18 +25,40 @@ extension VirtualMachineToolbox {
                 default: ""
                 }
             let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
+            let template = listed.configuration?.isTemplate == true ? ", a template" : ""
             let allowed = access[machine.id].map { "; \($0)" } ?? ""
             return
-                "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(compaction)\(allowed)"
+                "\(machine.name) (\(machine.id)): \(machine.state.rawValue)\(reason)\(display)\(template)"
+                + "\(compaction)\(allowed)"
         }
         lines += listing.creations.map { GuestData.text(Self.describe($0)) }
+        // Every template, stopped as each is, so that the agent knows what vm_clone makes machines from (ADR-0161).
+        let templates = listing.templates
+        lines += templates.map { Self.describe($0, cloneWith: "vm_clone") }
         // A failure's guest words are marks in both forms (ADR-0102).
         return MCPToolResult(
             content: [.text(lines.isEmpty ? "No virtual machines." : lines.joined(separator: "\n"))],
             structuredContent: [
                 "machines": try GuestData.json(machines, marking: []),
                 "creations": try GuestData.json(listing.creations, marking: []),
+                "templates": try GuestData.json(templates, marking: []),
             ])
+    }
+
+    // One line a template: its system, disk and the machines made from it, those of an earlier state of it apart.
+    public static func describe(_ template: TemplateMachine, cloneWith clone: String) -> String {
+        let system =
+            switch template.operatingSystem {
+            case .linux: "Linux"
+            case .macOS: "macOS"
+            case .windows: "Windows"
+            }
+        let current = template.machines.filter(\.current).map(\.name)
+        let earlier = template.machines.filter { !$0.current }.map(\.name)
+        return "Template \(template.name) (\(template.id)): \(system), \(template.diskSize >> 30) GiB disk, since "
+            + "\(template.since.formatted(.iso8601)); \(clone) makes a machine from it."
+            + (current.isEmpty ? "" : " Made from it: \(current.joined(separator: ", ")).")
+            + (earlier.isEmpty ? "" : " Made from it before it last changed: \(earlier.joined(separator: ", ")).")
     }
 
     public static func describe(_ creation: CreationStatus) -> HostText {
@@ -185,10 +207,17 @@ extension VirtualMachineToolbox {
             if let processor = machine.processor {
                 lines.append(HostText(host: describe(processor)))
             }
-            if let origin = machine.origin {
+            if let since = machine.templateSince {
                 lines.append(
                     HostText(
-                        host: "Cloned from \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
+                        host: "A template since \(since.formatted(.iso8601)): it never starts or changes, and new "
+                            + "machines are clones of it."))
+            }
+            if let origin = machine.origin {
+                let made = origin.templateSince == nil ? "Cloned from" : "Made from template"
+                lines.append(
+                    HostText(
+                        host: "\(made) \(origin.name)" + (origin.snapshot.map { " at snapshot \($0)" } ?? "") + ".")
                 )
             }
             if machine.operatingSystem == .windows {
@@ -1144,12 +1173,22 @@ extension VirtualMachineToolbox {
             guard let named = MachinePreset(rawValue: name) else { throw ToolError("\(name) is not a preset.") }
             preset = named
         }
+        // Without a source, the template for agents; osmatesd refuses the clone when there is none (ADR-0162).
+        var sourceName = arguments["source"]?.stringValue
+        if sourceName == nil {
+            guard arguments["snapshot"] == nil else { throw ToolError("snapshot goes with a source.") }
+            let machines = try await service.library().machines.compactMap(\.configuration)
+            sourceName = AgentTemplate.newest(in: machines)?.name
+        }
         var request = CloneRequest(
-            source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
+            source: sourceName, snapshot: arguments["snapshot"]?.stringValue,
             name: try Self.string(arguments, "name"), isEphemeral: arguments["ephemeral"]?.boolValue ?? false,
             boundToSession: arguments["bind_to_session"]?.boolValue ?? false, clipboard: .off, preset: preset)
         try MachineName.validate(request.name)
-        let source = try? await service.info(of: request.source)
+        var source: MachineInfo?
+        if let sourceName {
+            source = try? await service.info(of: sourceName)
+        }
         let forwards = source?.configuration?.forwards
         let sourceEgress = source?.egress?.policy ?? .open
         // The source's rules, or a sandbox's, under a narrower mode; osmatesd refuses a wider one (ADR-0086).
@@ -1161,13 +1200,14 @@ extension VirtualMachineToolbox {
             request.egress = EgressPolicy(mode: mode, rules: rules)
         }
         let clone = try await service.cloneMachine(request)
+        let from = clone.origin?.name ?? sourceName ?? AgentTemplate.spoken
         var notes: [String] = []
         if let preset = clone.preset {
             notes.append(Self.describe(preset, of: clone))
             notes.append("Its network access: \(clone.egressPolicy).")
             let leftOut = Self.sandboxLeftOut(clone, source: sourceEgress)
             if !leftOut.isEmpty {
-                notes.append(Self.describe(leftOut: leftOut, of: request.source) + " Only the person adds one back.")
+                notes.append(Self.describe(leftOut: leftOut, of: from) + " Only the person adds one back.")
             }
         }
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
@@ -1185,7 +1225,7 @@ extension VirtualMachineToolbox {
             content: [
                 .text(
                     ([
-                        "Cloned \(request.source) as \(clone.name), with a new identity and MAC address. Start it with "
+                        "Cloned \(from) as \(clone.name), with a new identity and MAC address. Start it with "
                             + "vm_start."
                     ] + notes).joined(separator: " "))
             ],
@@ -1434,6 +1474,7 @@ extension VirtualMachineToolbox {
         case .beforeDrivers(let set, _): "before OSMates installed Windows drivers \(set)"
         case .guest: "asked for by a program in the machine"
         case .beforeGuestRevert: "before a program in the machine reverted it"
+        case .codeSession(let agent, _): "as osmates code opened \(agent.title)"
         }
     }
 }

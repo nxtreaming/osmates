@@ -140,7 +140,10 @@ public enum AuditDetail {
     }
 
     public static func clone(_ request: CloneRequest) -> Detail {
-        var detail: Detail = ["source": AuditValue(request.source), "name": AuditValue(request.name)]
+        var detail: Detail = ["name": AuditValue(request.name)]
+        if let source = request.source {
+            detail["source"] = AuditValue(source)
+        }
         if let snapshot = request.snapshot {
             detail["snapshot"] = AuditValue(snapshot)
         }
@@ -163,7 +166,10 @@ public enum AuditDetail {
     }
 
     public static func run(_ request: RunRequest) -> Detail {
-        var detail: Detail = ["source": AuditValue(request.source), "process": .object(exec(request.process))]
+        var detail: Detail = ["process": .object(exec(request.process))]
+        if let source = request.source {
+            detail["source"] = AuditValue(source)
+        }
         if let snapshot = request.snapshot {
             detail["snapshot"] = AuditValue(snapshot)
         }

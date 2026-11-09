@@ -17,6 +17,11 @@ public struct LibrarySidebar: View {
             Section(LibraryWords.machines) {
                 rows(sections.machines)
             }
+            if !sections.templates.isEmpty {
+                Section(LibraryWords.templates) {
+                    rows(sections.templates)
+                }
+            }
             if !sections.temporary.isEmpty {
                 Section(LibraryWords.temporary) {
                     rows(sections.temporary)

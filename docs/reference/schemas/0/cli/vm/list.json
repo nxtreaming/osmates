@@ -344,6 +344,17 @@
         },
         {
           "properties": {
+            "settingUpTemplate": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "settingUpTemplate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "startingMacOS": {
               "type": "object"
             }
@@ -1819,6 +1830,10 @@
         "startsAtLogin": {
           "type": "boolean"
         },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
+        },
         "version": {
           "type": "integer"
         },
@@ -1925,6 +1940,10 @@
           "type": "string"
         },
         "snapshot": {
+          "type": "string"
+        },
+        "templateSince": {
+          "format": "date-time",
           "type": "string"
         }
       },

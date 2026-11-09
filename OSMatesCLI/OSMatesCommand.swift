@@ -18,7 +18,8 @@ struct OSMatesCommand: AsyncParsableCommand {
         abstract: "Run and manage OSMates virtual machines.",
         version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         subcommands: [
-            StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, JobCommand.self, RunCommand.self,
+            StatusCommand.self, VirtualMachineCommand.self, SnapshotCommand.self, TemplateCommand.self, JobCommand.self,
+            RunCommand.self, CodeCommand.self,
             WorkspaceCommand.self, SSHCommand.self, SSHConfigCommand.self, SSHProxyCommand.self, MCPCommand.self,
             AgentCommand.self, AgentsCommand.self, AuditCommand.self, RecordingsCommand.self,
             DiagnosticsCommand.self, BackupsCommand.self, RemoteCommand.self, CredentialCommand.self,
@@ -208,10 +209,10 @@ func result(of status: JobStatus) throws -> JobResult {
     }
 }
 
-// Writes a job's output streams to this command's as they come, until both end.
-func stream(_ job: JobID, from service: XPCVirtualMachineService) async throws {
+// Writes a job's output streams to this command's as they come, until both end; its standard output to `output`.
+func stream(_ job: JobID, from service: XPCVirtualMachineService, output: FileHandle = .standardOutput) async throws {
     async let errors: Void = copy(.standardError, of: job, from: service, to: .standardError)
-    try await copy(.standardOutput, of: job, from: service, to: .standardOutput)
+    try await copy(.standardOutput, of: job, from: service, to: output)
     try await errors
 }
 

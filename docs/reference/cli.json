@@ -998,7 +998,7 @@
             "abstract": "Make a new machine from another, or from one of its snapshots, without copying its disk.",
             "arguments": [
               {
-                "abstract": "The machine to clone.",
+                "abstract": "The machine to clone; the template for agents when only the name is given.",
                 "isOptional": false,
                 "isRepeating": false,
                 "kind": "positional",
@@ -1008,7 +1008,7 @@
               },
               {
                 "abstract": "The clone's name: lowercase letters, digits and hyphens.",
-                "isOptional": false,
+                "isOptional": true,
                 "isRepeating": false,
                 "kind": "positional",
                 "parsingStrategy": "default",
@@ -1183,7 +1183,7 @@
               }
             ],
             "commandName": "clone",
-            "discussion": "The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is never open: an open source's clone reaches package registries, GitHub and AI model APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again.",
+            "discussion": "The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. A clone of a template (`osmates template`) is a machine like any other, and the template stays as it is. The clone has none of the source's forwards of the Mac's ports: a port serves one machine at a time. --preset agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. Its network is never open: an open source's clone reaches package registries, GitHub and AI model APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again. With the name alone the clone is of the template for agents, which `osmates run` without a machine uses too; the first clone that needs it makes it, a minute or two more.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4909,6 +4909,129 @@
         ]
       },
       {
+        "abstract": "Make a shut-down machine a template that new machines are cloned from, list templates, and turn one back into a machine.",
+        "arguments": [],
+        "commandName": "template",
+        "discussion": "A template never starts or changes, so every machine made from it starts from the same disk. `osmates vm clone <template> <name>` makes one: an APFS clone that takes seconds and no space until it writes, and a machine like any other, whose writes never reach the template. It takes the template's settings, and --snapshot starts it from one of the template's snapshots.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "Make a shut-down machine a template.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "make",
+            "discussion": "From then on it doesn't start, and its settings and disk don't change: `vm start`, `vm set` (with --disk too), `vm egress`, `vm disc`, `vm resize`, `snapshot create`, `snapshot revert` and `vm compact` are refused. It can be cloned, exported and deleted, and its snapshots listed, renamed and deleted. Deleting it leaves the machines made from it as they are: each keeps its own disk. A running, suspended or temporary machine, and one a program owns, is refused. It no longer starts at login. Making a template of a template changes nothing.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          },
+          {
+            "abstract": "List the templates, each with the machines made from it.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "discussion": "A machine made before the template last changed, as when it was turned back into a machine, run and made a template again, is listed apart: its disk is of the template as it was then.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          },
+          {
+            "abstract": "Turn a template back into a machine that starts and changes.",
+            "arguments": [
+              {
+                "abstract": "The template's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "template"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "remove",
+            "discussion": "The machines made from it keep their disks: once it runs, its writes are its own, as theirs are. Make it a template again to give new machines what it has then; `template list` tells the machines made before apart.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "template"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
         "abstract": "List, follow, read and cancel the long operations osmatesd runs as jobs.",
         "arguments": [],
         "commandName": "job",
@@ -5071,8 +5194,8 @@
         "abstract": "Run a program in a throwaway clone of a machine.",
         "arguments": [
           {
-            "abstract": "The machine to clone.",
-            "isOptional": false,
+            "abstract": "The machine to clone; the template for agents when left out.",
+            "isOptional": true,
             "isRepeating": false,
             "kind": "positional",
             "parsingStrategy": "default",
@@ -5324,13 +5447,125 @@
             "isOptional": true,
             "isRepeating": true,
             "kind": "positional",
-            "parsingStrategy": "default",
+            "parsingStrategy": "postTerminator",
             "shouldDisplay": true,
             "valueName": "arguments"
           }
         ],
         "commandName": "run",
-        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop.",
+        "discussion": "Clones the machine, or the snapshot that --snapshot names, starts the clone, copies --copy-in files in, runs the program, copies --copy-out files out whether it succeeded or not, and deletes the clone whatever happens; a clone the person took control of stays until they give it back, close its window or stop it. --workspace copies a folder in as `osmates workspace push` does, before --copy-in, and takes its diff after --copy-out, to --diff or OSMates' folder of diffs; a diff that fails keeps the clone, named here. With --desktop, a clone at its login screen is signed in first with the source's password. The source machine does not change. The program's output streams here as it comes. A clone that boots slowly is waited for while it writes to its disks, up to 10 minutes, and a program whose guest agent does not answer is followed as `vm exec` follows one. This command exits with the program's exit status, 1 for one outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the person took control of stays, without its workspace. A macOS clone is refused while two macOS machines run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes it, a minute or two more, and `osmates template list` lists it.",
+        "shouldDisplay": true,
+        "superCommands": [
+          "osmates"
+        ]
+      },
+      {
+        "abstract": "Open a coding agent in a Linux machine of its own, on a copy of a folder.",
+        "arguments": [
+          {
+            "abstract": "The folder the agent works on.",
+            "completionKind": {
+              "directory": {}
+            },
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "positional",
+            "parsingStrategy": "default",
+            "shouldDisplay": true,
+            "valueName": "folder"
+          },
+          {
+            "abstract": "The harness: claude (Claude Code) or codex (Codex CLI); the last session's, else claude.",
+            "allValues": [
+              "claude",
+              "codex"
+            ],
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "agent"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "agent"
+            },
+            "shouldDisplay": true,
+            "valueName": "agent"
+          },
+          {
+            "abstract": "The machine to use or make; by default the one holding the folder.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "option",
+            "names": [
+              {
+                "kind": "long",
+                "name": "vm"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "vm"
+            },
+            "shouldDisplay": true,
+            "valueName": "machine"
+          },
+          {
+            "abstract": "Return the machine to before its latest session instead of opening one.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "undo"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "undo"
+            },
+            "shouldDisplay": true,
+            "valueName": "undo"
+          },
+          {
+            "abstract": "Print machine-readable JSON.",
+            "isOptional": true,
+            "isRepeating": false,
+            "kind": "flag",
+            "names": [
+              {
+                "kind": "long",
+                "name": "json"
+              }
+            ],
+            "parsingStrategy": "default",
+            "preferredName": {
+              "kind": "long",
+              "name": "json"
+            },
+            "shouldDisplay": true,
+            "valueName": "json"
+          },
+          {
+            "abstract": "Arguments for the harness, after --.",
+            "isOptional": true,
+            "isRepeating": true,
+            "kind": "positional",
+            "parsingStrategy": "postTerminator",
+            "shouldDisplay": true,
+            "valueName": "arguments"
+          }
+        ],
+        "commandName": "code",
+        "discussion": "The first open of a folder makes a machine for it from the template for agents, named after the folder: Debian with 4 CPUs, 4 GiB of memory and a 32 GiB disk, no shared folder, the clipboard off, and the agent sandbox's network allowlist: package registries, GitHub and AI model APIs, not this Mac or your local network. The folder goes in as the machine's workspace, a copy in the account's home and never a share, so the machine sees no other file of this Mac. Each open starts the machine when it is stopped, installs the harness with npm when it is missing, takes a snapshot, and opens the harness in the workspace through `osmates ssh`; arguments after -- go to the harness. The harness keeps your API key or sign-in inside the machine. Once it ends, `osmates workspace diff <machine>` takes its changes back as a git patch, with a report of what in it can run on this Mac. The machine keeps running; `osmates vm stop` stops it. --undo returns the machine to its latest open's snapshot: what the session changed, in the workspace and outside it, is gone. --vm names another library machine, or a new one's name; one that holds another folder's workspace is refused. With --json nothing opens: the command prints the session, whose `terminal` is what `osmates ssh <machine> --` takes. This command exits with ssh's status.",
         "shouldDisplay": true,
         "superCommands": [
           "osmates"

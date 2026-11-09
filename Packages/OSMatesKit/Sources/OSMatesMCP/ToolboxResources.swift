@@ -188,6 +188,8 @@ extension VirtualMachineToolbox {
         `vm_events` says when the volume grew. A disk never shrinks, and a snapshot keeps the size it was taken with.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files. \
+        A template `vm_list` names never starts or changes: clone it. Without `source` both clone the template for \
+        agents, a small Debian the person makes. \
         For untrusted code, `vm_clone` with `preset` `agent-sandbox`: no shares or clipboard, network access only \
         to an allowlist, and a screen that does not lock.
         - The snapshot your session's first change takes already lets the person undo your session. Take one with \

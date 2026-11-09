@@ -17,9 +17,10 @@ struct CreatorScreenshots {
     static let ideal = MachineCreatorView.idealSize
     static let smallest = MachineCreatorView.minimumSize
 
-    func model(importing survey: ImportSurvey = .sample(), refusing: ImportProblem? = nil, taken: Set<String> = [])
-        async throws -> MachineCreatorModel
-    {
+    func model(
+        importing survey: ImportSurvey = .sample(), refusing: ImportProblem? = nil, taken: Set<String> = [],
+        templateMachines: [TemplateMachine] = []
+    ) async throws -> MachineCreatorModel {
         let importer = FakeMachineImporter(survey)
         if let refusing { importer.refuse(refusing) }
         let supervisor = VirtualMachineSupervisor(
@@ -31,7 +32,8 @@ struct CreatorScreenshots {
             service: supervisor, jobs: jobs, templates: try await supervisor.templates(), host: .fake,
             takenNames: taken, defaultUser: "alex",
             availableKeys: [FakeSSHKeys.line(1, comment: "alex@studio"), FakeSSHKeys.line(2, comment: "alex@laptop")],
-            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale())
+            timing: MachineCreatorModel.Timing(estimateDelay: .milliseconds(1)), hostLocaleSource: FakeHostLocale(),
+            templateMachines: templateMachines)
         await model.load()
         return model
     }
@@ -84,6 +86,18 @@ struct CreatorScreenshots {
         try await shoot(model, "creator-systems", "iso-without-windows", full: 820)
         await model.open(OpenedFile(name: "notes.txt", content: .otherKind))
         try await shoot(model, "creator-systems", "another-kind", full: 820)
+    }
+
+    // The library's templates come first; a template's form asks for a name alone (ADR-0161).
+    @Test func fromATemplate() async throws {
+        let template = TemplateMachine(
+            id: VirtualMachineID(), name: "build-base", operatingSystem: .linux, engine: .virtualization,
+            since: Date(timeIntervalSince1970: 1_800_000_000), diskSize: 32 << 30,
+            machines: [TemplateMachine.Made(id: VirtualMachineID(), name: "build-1", current: true)])
+        let model = try await model(taken: ["build-base", "build-1"], templateMachines: [template])
+        try await shoot(model, "creator-systems", "templates", full: 900)
+        model.choose(template)
+        try await shoot(model, "creator-template", "default")
     }
 
     @Test func linux() async throws {

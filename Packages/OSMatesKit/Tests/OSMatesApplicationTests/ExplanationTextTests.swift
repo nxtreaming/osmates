@@ -73,6 +73,7 @@ import Testing
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
             "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
             "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
+            "machineIsTemplate", "notATemplate", "noAgentTemplate",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =
@@ -109,6 +110,13 @@ import Testing
                 let kind: ProblemKind =
                     if case .volume(.notAttached, _, _) = problem { .temporary } else { .wrongInput }
                 #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
+            // ADR-0161: a machine that runs or is suspended becomes a template once shut down; a temporary machine or
+            // one a program owns never does.
+            if case .templateRefused(_, let reason) = error {
+                let never = reason == .temporary || reason == .owned
+                #expect(error.explanation.kind == (never ? .wrongInput : .failed), "\(reason)")
                 continue
             }
             if case .importRefused(let problem) = error {

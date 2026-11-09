@@ -27,6 +27,21 @@ public enum CreatorWords {
         }
     }
 
+    // A template's system and disk, and how many machines were made from it (ADR-0161).
+    static func detail(of template: TemplateMachine) -> String {
+        let system = LibraryWords.system(template.operatingSystem)
+        let disk = Formats.size(template.diskSize)
+        return template.machines.isEmpty
+            ? String(localized: "\(system), a \(disk) disk", bundle: .module)
+            : String(
+                localized: "\(system), a \(disk) disk, \(template.machines.count) machines made from it",
+                bundle: .module)
+    }
+
+    static func formTitle(of template: TemplateMachine) -> String {
+        String(localized: "From Template “\(template.name)”", bundle: .module)
+    }
+
     static func formTitle(of choice: MachineCreatorModel.Choice) -> String {
         switch (choice.template.source, choice.takesFile) {
         case (.restoreImage, false): String(localized: "macOS from Apple", bundle: .module)

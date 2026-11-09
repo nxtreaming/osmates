@@ -78,7 +78,14 @@ public struct MachineInfoInspector: View {
             if let configuration = entry.configuration {
                 ValueRow(Formats.precise(configuration.createdAt)) { Text("Created", bundle: .module) }
                 if let origin = configuration.origin {
-                    ValueRow(OverviewWords.clonedFrom(origin)) { Text("Cloned From", bundle: .module) }
+                    if origin.templateSince != nil {
+                        ValueRow(OverviewWords.clonedFrom(origin)) { Text("Made from Template", bundle: .module) }
+                    } else {
+                        ValueRow(OverviewWords.clonedFrom(origin)) { Text("Cloned From", bundle: .module) }
+                    }
+                }
+                if let since = configuration.templateSince {
+                    ValueRow(Formats.precise(since)) { Text("Template Since", bundle: .module) }
                 }
                 if let imported = configuration.imported {
                     Text(verbatim: imported.line)

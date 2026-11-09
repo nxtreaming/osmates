@@ -31,7 +31,8 @@ public enum ToolOutputs {
                 [
                     "machines": .array(try parts.agents(VirtualMachineStatus.self)),
                     "creations": .array(try parts.agents(CreationStatus.self)),
-                ], required: ["machines", "creations"])
+                    "templates": .array(try parts.agents(TemplateMachine.self)),
+                ], required: ["machines", "creations", "templates"])
         case "vm_info":
             root = try parts.info(failure: true)
         case "vm_forward":

@@ -179,7 +179,10 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                 let control = status.control.map { "  (\($0.summary))" } ?? ""
                 let space = Self.space(of: machine).map { "  \($0)" } ?? ""
                 let volume = machine.volume.map { "  (on \($0))" } ?? ""
-                print("\(status.id)  \(state)  \(status.name)\(space)\(volume)\(reason)\(compaction)\(control)")
+                let template = machine.configuration?.isTemplate == true ? "  (template)" : ""
+                print(
+                    "\(status.id)  \(state)  \(status.name)\(space)\(template)\(volume)\(reason)\(compaction)\(control)"
+                )
             }
             for creation in listing.creations {
                 switch creation.state {

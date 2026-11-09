@@ -32,6 +32,12 @@
     "%@ could not be suspended" : {
 
     },
+    "%@ could not become a machine again" : {
+
+    },
+    "%@ could not become a template" : {
+
+    },
     "%@ could not pause" : {
 
     },
@@ -210,6 +216,9 @@
 
     },
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
+
+    },
+    "Setting up the template" : {
 
     },
     "Show in Finder" : {

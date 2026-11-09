@@ -13,7 +13,10 @@ struct MachineForm: View {
 
     var body: some View {
         Form {
-            if creator.isImport {
+            if let template = creator.chosenTemplate {
+                NameSection(creator: creator)
+                TemplateSection(template: template)
+            } else if creator.isImport {
                 importSections
             } else {
                 NameSection(creator: creator)
@@ -81,9 +84,46 @@ private struct NameSection: View {
             .accessibilityIdentifier("creator.name")
             ProblemLabels(creator.problems(for: .name))
         } header: {
-            if let choice = creator.choice {
+            if let template = creator.chosenTemplate {
+                Text(verbatim: CreatorWords.formTitle(of: template))
+            } else if let choice = creator.choice {
                 Text(verbatim: CreatorWords.formTitle(of: choice))
             }
+        }
+    }
+}
+
+// What the new machine takes from the template: its system, disk and settings, at once and without copying the disk
+// (ADR-0161).
+private struct TemplateSection: View {
+    let template: TemplateMachine
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: LibraryWords.system(template.operatingSystem))
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("System", bundle: .module)
+            }
+            LabeledContent {
+                Text(verbatim: Formats.size(template.diskSize))
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("Disk", bundle: .module)
+            }
+            LabeledContent {
+                Text(verbatim: Formats.precise(template.since))
+                    .foregroundStyle(.primary)
+            } label: {
+                Text("Template Since", bundle: .module)
+            }
+        } footer: {
+            Text(
+                "The new machine starts as the template is, with its settings, and shares its disk until either writes.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
         }
     }
 }

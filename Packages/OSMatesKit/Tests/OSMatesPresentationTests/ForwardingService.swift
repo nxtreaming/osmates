@@ -345,6 +345,12 @@ final class ForwardingService: VirtualMachineService {
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)
     }
+    func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await current("makeTemplate").makeTemplate(of: machine)
+    }
+    func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await current("removeTemplate").removeTemplate(of: machine)
+    }
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await current("startMachine").startMachine(named: name, options: options)
     }
@@ -362,6 +368,9 @@ final class ForwardingService: VirtualMachineService {
         -> SnapshotRecord
     {
         try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+    }
+    func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
+        try await current("snapshotCodeSession").snapshotCodeSession(of: machine, agent: agent)
     }
     func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
         try await current("snapshots").snapshots(of: machine, includingReclaimableBytes: includingReclaimableBytes)

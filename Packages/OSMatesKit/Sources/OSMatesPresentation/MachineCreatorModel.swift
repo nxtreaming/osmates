@@ -106,8 +106,12 @@ public final class MachineCreatorModel {
     }
 
     public let choices: [Choice]
+    // The library's templates, which the first step offers before the images; a clone of one is made at once, without
+    // a job (ADR-0161).
+    public let templateMachines: [TemplateMachine]
     public private(set) var step = Step.chooseSystem
     public private(set) var choice: Choice?
+    public private(set) var chosenTemplate: TemplateMachine?
     // The newest macOS from Apple, or why Apple did not answer.
     public private(set) var latestRestoreImage: RestoreImage?
     public private(set) var latestRestoreImageProblem: (any Error)?
@@ -202,8 +206,9 @@ public final class MachineCreatorModel {
     public init(
         service: any VirtualMachineService, jobs: any JobService, templates: [MachineTemplate], host: HostCapacity,
         takenNames: Set<String>, defaultUser: String, availableKeys: [String] = [], timing: Timing = Timing(),
-        hostLocaleSource: (any HostLocaleSource)? = nil
+        hostLocaleSource: (any HostLocaleSource)? = nil, templateMachines: [TemplateMachine] = []
     ) {
+        self.templateMachines = templateMachines
         self.service = service
         self.jobs = jobs
         self.hostLocaleSource = hostLocaleSource
@@ -214,6 +219,10 @@ public final class MachineCreatorModel {
         self.timing = timing
         choices = templates.flatMap { template -> [Choice] in
             switch template.source {
+            // The template for agents is made where a request first needs it; once made, it is among the library's
+            // templates (ADR-0162).
+            case .cloudImage where template.becomesTemplate:
+                []
             case .cloudImage, .installationMedia, .diskImage:
                 [Choice(template: template, takesFile: template.needsInstallationFile)]
             // One choice for every system, carried by the first import template: the survey says which template the
@@ -279,8 +288,53 @@ public final class MachineCreatorModel {
         importSurvey?.system == .linux && importSurvey?.layout == .disk && importSource?.file != nil
     }
 
+    // The first step's rows share one selection: an image's choice by its id, a template by `id(of:)`.
+    public static func id(of template: TemplateMachine) -> String {
+        "template:\(template.id)"
+    }
+
+    public func choose(id: String) {
+        if let template = templateMachines.first(where: { Self.id(of: $0) == id }) {
+            choose(template)
+        } else if let choice = choices.first(where: { $0.id == id }) {
+            choose(choice)
+        }
+    }
+
+    public func choose(_ template: TemplateMachine) {
+        guard !isCreating else { return }
+        choice = nil
+        chosenTemplate = template
+        inspections += 1
+        isInspecting = false
+        openedFile = nil
+        installationFile = nil
+        forgetImport()
+        estimating?.cancel()
+        estimate = nil
+        estimateFailure = nil
+        name = Self.numbered(template.name, avoiding: takenNames)
+        step = .configure
+        refresh()
+    }
+
+    // Made at once from the template, as `vm clone` makes it; nil after a failure, which `failure` holds.
+    public func createFromTemplate() async -> MachineConfiguration? {
+        guard canCreate, let chosenTemplate else { return nil }
+        isCreating = true
+        do {
+            let machine = try await service.cloneMachine(CloneRequest(source: chosenTemplate.name, name: name))
+            return machine
+        } catch {
+            isCreating = false
+            failure = error
+            return nil
+        }
+    }
+
     public func choose(_ choice: Choice) {
         guard !isCreating else { return }
+        chosenTemplate = nil
         self.choice = choice
         let template = choice.template
         // A check of an earlier file that ends later changes nothing.
@@ -318,6 +372,7 @@ public final class MachineCreatorModel {
     public func back() {
         guard !isCreating else { return }
         step = .chooseSystem
+        chosenTemplate = nil
         estimating?.cancel()
     }
 
@@ -676,6 +731,9 @@ public final class MachineCreatorModel {
     }
 
     public var canCreate: Bool {
+        if chosenTemplate != nil {
+            return step == .configure && !hasErrors && !isCreating
+        }
         if isImport {
             return step == .configure && !hasErrors && !isCreating && !isInspecting && importSurvey != nil
                 && importRefusal == nil && importIdentity != nil
@@ -695,6 +753,10 @@ public final class MachineCreatorModel {
     }
 
     private func refreshProblems() {
+        if chosenTemplate != nil {
+            problems = Self.nameProblems(name, taken: takenNames)
+            return
+        }
         guard let template = formTemplate, let request else {
             problems = []
             return
@@ -977,7 +1039,19 @@ public final class MachineCreatorModel {
             case .windows: "windows"
             case .linux: String(template.id.prefix { $0 != "-" })
             }
+        return numbered(base, avoiding: taken)
+    }
+
+    static func numbered(_ base: String, avoiding taken: Set<String>) -> String {
         guard taken.contains(base) else { return base }
         return (2...).lazy.map { "\(base)-\($0)" }.first { !taken.contains($0) } ?? base
+    }
+
+    // A clone's name follows a creation's rule (ADR-0033).
+    static func nameProblems(_ name: String, taken: Set<String>) -> [MachineRequestProblem] {
+        if (try? MachineName.validate(name)) == nil {
+            return [MachineRequestProblem(.name, .nameNotALabel)]
+        }
+        return taken.contains(name) ? [MachineRequestProblem(.name, .nameTaken)] : []
     }
 }

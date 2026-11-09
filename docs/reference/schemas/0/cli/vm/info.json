@@ -297,6 +297,13 @@
       ],
       "type": "object"
     },
+    "CodingAgent": {
+      "enum": [
+        "claude",
+        "codex"
+      ],
+      "type": "string"
+    },
     "ControlSummary": {
       "properties": {
         "holder": {
@@ -2443,6 +2450,10 @@
         "startsAtLogin": {
           "type": "boolean"
         },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
+        },
         "version": {
           "type": "integer"
         },
@@ -2585,6 +2596,10 @@
           "type": "string"
         },
         "snapshot": {
+          "type": "string"
+        },
+        "templateSince": {
+          "format": "date-time",
           "type": "string"
         }
       },
@@ -3609,6 +3624,30 @@
           },
           "required": [
             "beforeGuestRevert"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "codeSession": {
+              "properties": {
+                "agent": {
+                  "$ref": "#/$defs/CodingAgent"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agent",
+                "at"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "codeSession"
           ],
           "type": "object"
         }

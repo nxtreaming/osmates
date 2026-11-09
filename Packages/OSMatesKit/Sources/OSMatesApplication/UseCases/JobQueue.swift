@@ -146,8 +146,16 @@ public actor JobQueue {
             let watcher = Task { await followCreation(of: id, progress: progress) }
             defer { watcher.cancel() }
             return .machine(try await service.resumeCreation(named: name, media: media, job: id))
-        case .cloneMachine(let clone):
-            await progress(JobProgress(message: "Cloning \(host: clone.source) as \(host: clone.name)"))
+        case .cloneMachine(var clone):
+            // A clone that names no machine takes the template for agents, made first when there is none (ADR-0162).
+            let source: String
+            if let named = clone.source {
+                source = named
+            } else {
+                source = try await agentTemplate(making: id, progress: progress)
+                clone.source = source
+            }
+            await progress(JobProgress(message: "Cloning \(host: source) as \(host: clone.name)"))
             return .machine(try await service.cloneMachine(clone))
         case .deleteMachine(let name):
             await progress(JobProgress(message: "Deleting \(host: name)"))
@@ -170,7 +178,10 @@ public actor JobQueue {
             return .reverted(try await service.revert(machine, to: snapshot))
         case .execute(let machine, let process, let input):
             return .process(try await execute(process, input: input, in: running(machine), job: id, output: write))
-        case .run(let run):
+        case .run(var run):
+            if run.source == nil {
+                run.source = try await agentTemplate(making: id, progress: progress)
+            }
             let disposable = DisposableRun(service: service, host: host, startTimeout: startTimeout)
             return .run(try await disposable.perform(run, progress: progress, output: write))
         case .transfer(let transfer):
@@ -226,6 +237,13 @@ public actor JobQueue {
         reporter.finish()
         await reporting.value
         return result
+    }
+
+    // Its creation's steps are the job's progress while it is made.
+    private func agentTemplate(making id: JobID, progress: @escaping FileTransfers.Progress) async throws -> String {
+        let watcher = Task { await followCreation(of: id, progress: progress) }
+        defer { watcher.cancel() }
+        return try await service.agentTemplate(making: id, progress: progress).name
     }
 
     // The client's file comes as the job's one handed file, kept open for the job's life (ADR-0147 point 8).

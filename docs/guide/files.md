@@ -155,7 +155,7 @@ The `agent-sandbox` preset makes a temporary clone with no shares, clipboard sha
 
 When a temporary machine with a workspace stops, OSMates collects its diff before deleting it. If that fails, the machine stays until you run `workspace diff` or `vm delete`.
 
-Use `osmates run --workspace` to do this around one command. Agents use `vm_workspace_push` and `vm_workspace_diff`.
+Use `osmates run --workspace` to do this around one command, and `osmates code` to give a coding agent a machine of its own that keeps the copy. See [Code with an agent in its own machine](code.md). Agents use `vm_workspace_push` and `vm_workspace_diff`.
 
 ## Export a disk
 

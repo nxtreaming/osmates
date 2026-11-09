@@ -81,6 +81,20 @@ struct OverviewStatus: View {
                     MachineActionButton(item: item, entry: entry)
                 }
             }
+            // A template's own actions, which no other section offers (ADR-0161).
+            if entry.isTemplate {
+                if let words = OverviewWords.origin(entry) {
+                    Label {
+                        Text(verbatim: words)
+                    } icon: {
+                        Image(systemName: MachineAction.makeTemplate.symbolName)
+                    }
+                    .accessibilityIdentifier("overview.template")
+                }
+                ForEach(facts.items([.newFromTemplate, .removeTemplate], offers: handlers.offers)) { item in
+                    MachineActionButton(item: item, entry: entry)
+                }
+            }
             if case .suspended(let suspension?, _) = entry.state {
                 ValueRow(Formats.precise(suspension.savedAt)) { Text("Saved", bundle: .module) }
                 ValueRow(Formats.size(suspension.bytes)) { Text("Saved Memory", bundle: .module) }

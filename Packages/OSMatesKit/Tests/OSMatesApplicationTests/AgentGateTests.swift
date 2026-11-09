@@ -559,6 +559,28 @@ import Testing
         #expect(try await world.supervisor.status().backsUpMachines == false)
     }
 
+    // A template is the person's to make and turn back; an agent with lifecycle clones it (ADR-0161).
+    @Test func refusesMakingTemplatesAndClonesThem() async throws {
+        _ = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        try await world.grant([.lifecycle], on: .newMachines, for: .always)
+        let gate = world.gate(try await world.session())
+
+        for (operation, makes) in [("Making a template", true), ("Turning a template back into a machine", false)] {
+            do {
+                _ = try await makes ? gate.makeTemplate(of: "dev") : gate.removeTemplate(of: "dev")
+                Issue.record("The agent did: \(operation).")
+            } catch ServiceError.notPermitted(let denial) {
+                #expect(denial.reason == .personOnly && denial.operation == operation)
+            }
+        }
+        #expect(try await world.supervisor.library().templates.isEmpty)
+
+        _ = try await world.supervisor.makeTemplate(of: "dev")
+        let clone = try await gate.cloneMachine(CloneRequest(source: "dev", name: "web"))
+        #expect(clone.origin?.templateSince != nil && !clone.isTemplate)
+    }
+
     // An agent never widens its own client's profile (ADR-0143 point 8).
     @Test func refusesSettingAProfile() async throws {
         let session = try await world.session()

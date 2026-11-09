@@ -343,18 +343,34 @@ extension AgentGate: VirtualMachineService {
     // An agent's clone is its own, with no shares, the clipboard off (ADR-0077 point 4) and its source's recording
     // unless a preset sets it (ADR-0101 point 2).
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
-        let request = try agents(request)
-        let source = try await lookUp(request.source)
+        var request = try agents(request)
+        let name: String
+        if let named = request.source {
+            name = named
+        } else {
+            name = try await supervisor.agentTemplate().name
+        }
+        request.source = name
+        let source = try await lookUp(name)
         try await refuseWiderEgress(request)
-        try await authorize([.cloneSource(source), .makeMachine(.clone)], [request.source: source])
+        try await authorize([.cloneSource(source), .makeMachine(.clone)], [name: source])
         return try await supervisor.cloneMachine(request)
+    }
+
+    // Making a template takes a machine from the person who started it (ADR-0161).
+    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+        throw Self.personOnly("Making a template")
+    }
+
+    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+        throw Self.personOnly("Turning a template back into a machine")
     }
 
     // An agent's clone is never wider than its source (ADR-0086 decision 13), as a job or at once, and an agent
     // sandbox never wider than the network the preset gives it (ADR-0082 point 12).
     private func refuseWiderEgress(_ clone: CloneRequest) async throws {
-        guard let egress = clone.egress else { return }
-        let source = try await supervisor.egressPolicy(of: clone.source)
+        guard let egress = clone.egress, let name = clone.source else { return }
+        let source = try await supervisor.egressPolicy(of: name)
         let widest = clone.preset.map { $0.egress(from: source).policy } ?? source
         guard !EgressEdit.replace(egress).narrows(widest) else { return }
         throw Self.personOnly("Cloning a machine with wider network access than its source's")
@@ -405,6 +421,11 @@ extension AgentGate: VirtualMachineService {
         try await authorize(.snapshot(facts), facts)
         return try await supervisor.createSnapshot(
             of: machine, named: name, includingMemory: includingMemory, by: session.client.name)
+    }
+
+    // An agent's snapshots are its own kind; a coding session's is the person's command's (ADR-0163).
+    public func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
+        throw Self.personOnly("Taking the snapshot of a coding session")
     }
 
     public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
@@ -513,7 +534,7 @@ extension AgentGate: VirtualMachineService {
 
 extension AgentGate: JobService {
     public func startJob(_ request: JobRequest, media: HandedSource?) async throws -> JobStatus {
-        let request = try agents(request)
+        let request = try await namingAgentTemplate(try agents(request))
         // Only what can delete a machine asks about its snapshots.
         let deletes =
             switch request {
@@ -558,12 +579,26 @@ extension AgentGate: JobService {
         return status
     }
 
+    // A run or a clone that names no machine takes the template for agents, which only the person makes (ADR-0162).
+    private func namingAgentTemplate(_ request: JobRequest) async throws -> JobRequest {
+        switch request {
+        case .cloneMachine(var clone) where clone.source == nil:
+            clone.source = try await supervisor.agentTemplate().name
+            return .cloneMachine(clone)
+        case .run(var run) where run.source == nil:
+            run.source = try await supervisor.agentTemplate().name
+            return .run(run)
+        default:
+            return request
+        }
+    }
+
     // The machines a job names, which the rules look at.
     private static func machines(of request: JobRequest) -> [String] {
         switch request {
         case .createMachine, .resumeCreation, .compactDisk: []
-        case .cloneMachine(let clone): [clone.source]
-        case .run(let run): [run.source]
+        case .cloneMachine(let clone): clone.source.map { [$0] } ?? []
+        case .run(let run): run.source.map { [$0] } ?? []
         default: [request.machine]
         }
     }

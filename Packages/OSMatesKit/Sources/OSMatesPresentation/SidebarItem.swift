@@ -57,9 +57,10 @@ extension SidebarItem: RawRepresentable {
     }
 }
 
-// Temporary and Not in Library are sections, not capsules on the rows.
+// Templates, Temporary and Not in Library are sections, not capsules on the rows.
 public struct LibrarySections: Hashable, Sendable {
     public var machines: [LibraryEntry]
+    public var templates: [LibraryEntry]
     public var temporary: [LibraryEntry]
     public var notInLibrary: [LibraryEntry]
     public var agents: [SidebarItem]
@@ -71,7 +72,8 @@ public struct LibrarySections: Hashable, Sendable {
         entries: [LibraryEntry], waitingQuestions: Int = 0, remoteMacs: [RemoteMacsModel.Mac] = [],
         agents: [SidebarItem] = SidebarItem.agents
     ) {
-        machines = entries.filter { $0.isInLibrary && !$0.isTemporary }
+        machines = entries.filter { $0.isInLibrary && !$0.isTemporary && !$0.isTemplate }
+        templates = entries.filter { $0.isInLibrary && $0.isTemplate }
         temporary = entries.filter { $0.isInLibrary && $0.isTemporary }
         notInLibrary = entries.filter { !$0.isInLibrary }
         self.agents = agents
@@ -80,6 +82,6 @@ public struct LibrarySections: Hashable, Sendable {
     }
 
     public var entries: [LibraryEntry] {
-        machines + temporary + notInLibrary
+        machines + templates + temporary + notInLibrary
     }
 }

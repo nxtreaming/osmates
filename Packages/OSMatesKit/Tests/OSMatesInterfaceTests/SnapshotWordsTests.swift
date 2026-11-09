@@ -30,6 +30,7 @@ struct SnapshotWordsTests {
         .schedule(.hourly), .schedule(.daily), .schedule(.never),
         .beforeUpdate(from: AppBuild(version: "0.9.1", signature: "a"), to: AppBuild(version: "0.9.2", signature: "b")),
         .beforeDrivers(set: "virtio-win 0.1.302", at: at), .guest(account: "alex"), .beforeGuestRevert(target: "clean"),
+        .codeSession(agent: .claude, at: at),
     ]
 
     // Contents names the crash-consistent case, which the row's value and the inspector explain in full.
@@ -49,9 +50,12 @@ struct SnapshotWordsTests {
         #expect(
             words == [
                 "Manual", "Agent Session", "Agent", "Before Revert", "Before Revert", "Hourly", "Daily", "Scheduled",
-                "Update", "Windows Drivers", "Program in the Machine", "Before Revert",
+                "Update", "Windows Drivers", "Program in the Machine", "Before Revert", "Coding Session",
             ])
         #expect(SnapshotWords.originDetail(.agent(client: "Codex")) == "Taken by Codex")
+        #expect(
+            SnapshotWords.originDetail(.codeSession(agent: .codex, at: Self.at))
+                .hasPrefix("Taken as you opened Codex CLI at "))
         for origin in Self.origins {
             let detail = SnapshotWords.originDetail(origin)
             #expect(!detail.isEmpty && !detail.hasSuffix("."), "\(origin)")

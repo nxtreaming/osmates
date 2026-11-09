@@ -128,6 +128,8 @@ public actor VirtualMachineSupervisor {
         public var desktopSetUpTimeout: Duration
         // An installer's boot: about a minute when measured, from its ISO with no downloads (ADR-0156).
         public var installerSetUpTimeout: Duration
+        // A template's set-up boot, cloud-init's first boot with no downloads, counted as installTimeout (ADR-0162).
+        public var templateSetUpTimeout: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
         // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
@@ -181,7 +183,8 @@ public actor VirtualMachineSupervisor {
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
             setUpTimeout: Duration = .seconds(30 * 60), desktopSetUpTimeout: Duration = .seconds(60 * 60),
-            installerSetUpTimeout: Duration = .seconds(20 * 60), workerExit: Duration = .seconds(10),
+            installerSetUpTimeout: Duration = .seconds(20 * 60), templateSetUpTimeout: Duration = .seconds(10 * 60),
+            workerExit: Duration = .seconds(10),
             powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
@@ -222,6 +225,7 @@ public actor VirtualMachineSupervisor {
             self.setUpTimeout = setUpTimeout
             self.desktopSetUpTimeout = desktopSetUpTimeout
             self.installerSetUpTimeout = installerSetUpTimeout
+            self.templateSetUpTimeout = templateSetUpTimeout
             self.workerExit = workerExit
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
@@ -289,6 +293,8 @@ public actor VirtualMachineSupervisor {
     private var moving: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
+    // Machines that become templates now, which neither revert nor compact meanwhile (ADR-0161).
+    private var templating: Set<VirtualMachineID> = []
     // Reverts that restore memory of a run that recorded the Mac's microphone, which no lease waits out (ADR-0144).
     private var recordingRestores: Set<VirtualMachineID> = []
     // Creations whose install worker osmatesd ends, which no worker can rejoin meanwhile (ADR-0063).
@@ -1836,6 +1842,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if let configuration, let job = growing[configuration.id] {
             throw ServiceError.diskBeingGrown(configuration.name, job: job)
         }
+        if let configuration {
+            try Self.refuseTemplate(configuration)
+        }
         if let refused = configuration?.preset?.refusal(of: change, policy: current.egressPolicy) {
             throw ServiceError.agentSandbox(machine: current.name, refused: refused)
         }
@@ -2360,6 +2369,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             if let job = growing[configuration.id] {
                 throw ServiceError.diskBeingGrown(configuration.name, job: job)
             }
+            try Self.refuseTemplate(configuration)
             if let refusal = await suspendedRefusal(of: configuration) {
                 throw refusal
             }
@@ -2886,6 +2896,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func workerStep(of creation: MachineCreation) -> CreationStep {
         if creation.phase == .setUp { return .startingMacOS }
         if creation.request.image == RestoreImage.catalogID { return .installingMacOS(fraction: 0) }
+        if sealsTemplate(creation) { return .settingUpTemplate }
         guard let template = try? library.template(named: creation.request.image), template.isDesktop else {
             return .installingWindows
         }
@@ -2943,7 +2954,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             volumes: await library.volumes())
     }
 
-    // Runs a new creation to its machine; only JobQueue calls it, so that a creation is always a job.
+    // Runs a new creation to its machine; only jobs call it, JobQueue's and a run's or a clone's that makes the template
+    // for agents, so that a creation is always a job.
     public func createMachine(_ request: MachineRequest, media: HandedSource? = nil, job: JobID? = nil) async throws
         -> MachineConfiguration
     {
@@ -3151,12 +3163,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         switch template.system {
         case .linux:
+            if template.becomesTemplate {
+                // A worker without a window boots the staged machine once: cloud-init sets it up, the seal empties what
+                // each machine made from it takes of its own, and the guest turns itself off (ADR-0162).
+                let (staged, _, setUp) = try await library.stageLinuxSetUp(creation, progress: progress)
+                setRecord(staged)
+                try await sealTemplate(with: setUp, progress: progress)
+                return try await library.commitStagedTemplate(staged.id)
+            }
             guard template.isDesktop else { return try await library.finishLinuxCreation(creation, progress: progress) }
             // A worker without a window boots the staged machine once; the set-up installs the desktop and turns the
             // machine off (ADR-0136, ADR-0156).
             let (staged, machine, install) =
                 template.installer == nil
-                ? try await library.stageLinuxDesktop(creation, progress: progress)
+                ? try await library.stageLinuxSetUp(creation, progress: progress)
                 : try await library.stageLinuxInstall(creation, progress: progress)
             setRecord(staged)
             try await installDesktop(
@@ -3278,6 +3298,37 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         var progress: Int?
     }
 
+    private func sealTemplate(with spec: VirtualMachineSpec, progress: (CreationStep) -> Void) async throws {
+        try await install(
+            "The template", with: spec, showing: .settingUpTemplate, then: .finishing, opensWindow: false,
+            within: timing.templateSetUpTimeout, progress: progress,
+            failure: { self.templateSealFailure(of: spec) }, installed: { try self.templateSealOutcome(of: spec) })
+    }
+
+    // A failed line fails the set-up with the guest's words at once; the guest turns itself off after it anyway.
+    private func templateSealFailure(of spec: VirtualMachineSpec) -> ServiceError? {
+        TemplateSealReport.read(library.console(of: spec, last: Self.desktopConsoleTail)).failure.map(
+            Self.templateSealFailed)
+    }
+
+    private func templateSealOutcome(of spec: VirtualMachineSpec) throws {
+        let report = TemplateSealReport.read(library.console(of: spec, last: Self.desktopConsoleTail))
+        if let failure = report.failure { throw Self.templateSealFailed(failure) }
+        guard report.sealed else {
+            throw ServiceError.installationFailed(
+                "The template's set-up stopped before it finished; the console log has what it printed.")
+        }
+    }
+
+    private static func templateSealFailed(_ words: String) -> ServiceError {
+        .installationFailed("The template's set-up said \(guest: words); the console log has what it printed.")
+    }
+
+    // A catalog template whose creation ends as a template (ADR-0162).
+    private func sealsTemplate(_ creation: MachineCreation) -> Bool {
+        (try? library.template(named: creation.request.image))?.becomesTemplate == true
+    }
+
     static let desktopConsoleTail = 16 << 10
     static let desktopReadInterval = Duration.seconds(1)
 
@@ -3396,6 +3447,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if record.installation?.setsUpMacOS == true {
             return "macOS was stopped before its set-up finished."
         }
+        if let creation = activeCreations[record.spec.id]?.record, sealsTemplate(creation) {
+            return "The template's set-up was stopped before it finished."
+        }
         return switch record.spec.system {
         case .windows?: "Windows was stopped before Setup finished."
         case .linux?: "The desktop's set-up was stopped before it finished."
@@ -3428,6 +3482,20 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 if let setUp {
                     try await self.setUp(creation, with: setUp, progress: progress)
                 }
+            } else if sealsTemplate(creation) {
+                guard let spec = records[id]?.spec else {
+                    throw ServiceError.installationFailed("The template's set-up stopped before it finished.")
+                }
+                // The same checks and limit as a set-up started here, counted again from the adoption (ADR-0162).
+                try await waitUntilInstalled(
+                    id, system: "The template", within: timing.templateSetUpTimeout,
+                    failure: { self.templateSealFailure(of: spec) },
+                    installed: { try self.templateSealOutcome(of: spec) })
+                try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)
+                let template = try await library.commitStagedTemplate(creation.id)
+                activeCreations[creation.id] = nil
+                append(.created, for: creation.id, name: template.name, configuration: template)
+                return template
             } else if installsDesktop(creation) {
                 guard let spec = records[id]?.spec else {
                     throw ServiceError.installationFailed("The desktop's set-up stopped before it finished.")
@@ -3560,7 +3628,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // run ends it (ADR-0124 point 9). No client can ask for that.
     func cloneMachine(_ request: CloneRequest, ownedByRun: Bool) async throws -> MachineConfiguration {
         var request = request.applyingPreset
-        let source = try await library.machine(named: request.source)
+        let source: MachineConfiguration
+        if let name = request.source {
+            source = try await library.machine(named: name)
+        } else {
+            source = try await agentTemplate()
+            request.source = source.name
+        }
         // A clone's first start is from its disk, so a sandbox's filter has its policy from the first frame
         // (ADR-0086 decision 1).
         if let preset = request.preset {
@@ -3665,6 +3739,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             return waiting
         }
         try refuseWhileBusy(machine.id, name: machine.name)
+        try Self.refuseTemplate(machine)
         try library.checkLimits(of: machine)
         if isActive(machine.id) {
             throw ServiceError.alreadyRunning(machine.id)
@@ -4044,6 +4119,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             of: name, named: snapshotName, includingMemory: includingMemory, origin: .agent(client: client))
     }
 
+    // The person's, by `osmates code`, which retention keeps by the policy's Keep (ADR-0163).
+    public func snapshotCodeSession(of name: String, agent: CodingAgent) async throws -> SnapshotRecord {
+        let machine = try await library.machine(named: name)
+        // Memory is saved only of a running machine, or cloned from a suspended one's.
+        var memory = machine.snapshotPolicy.includesMemory
+        if memory, !isActive(machine.id) {
+            memory = await isSuspended(machine)
+        }
+        return try await takeSnapshot(
+            of: machine, origin: .codeSession(agent: agent, at: .now), includingMemory: memory)
+    }
+
     private func createSnapshot(
         of name: String, named snapshotName: String?, includingMemory: Bool, origin: SnapshotOrigin
     ) async throws -> SnapshotRecord {
@@ -4060,6 +4147,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         includingMemory: Bool
     ) async throws -> SnapshotRecord {
         try refuseWhileBusy(machine.id, name: machine.name)
+        try Self.refuseTemplate(machine)
         if !isActive(machine.id) {
             try await refuseHeldElsewhere(machine)
         }
@@ -4163,10 +4251,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await library.commitSnapshot(snapshot, screen: screen, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
-        // A manual snapshot is the request's, which the trail records, and so is one a program in the guest or an agent
-        // asked for.
+        // A manual snapshot is the request's, which the trail records, and so is one a program in the guest, an agent
+        // or `osmates code` asked for.
         if snapshot.origin.isAutomatic {
-            if ![.guest, .agent].contains(snapshot.origin.kind) {
+            if ![.guest, .agent, .codeSession].contains(snapshot.origin.kind) {
                 audit?.note(.snapshot(machine: AuditMachine(id: machine.id, name: machine.name), snapshot: snapshot))
             }
             await prune(machine, kinds: [snapshot.origin.kind])
@@ -4209,6 +4297,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     ) async throws -> RevertResult {
         cancelGuestRestart(machine.id)
         try refuseWhileBusy(machine.id, name: machine.name)
+        try Self.refuseTemplate(machine)
         try refuseDuringWorkspaceWork(machine)
         try await refuseHeldElsewhere(machine)
         // A revert that boots is a launch, refused before it changes anything (ADR-0093 point 5, ADR-0132).
@@ -4255,6 +4344,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         answering: GuestAnswering?
     ) async throws -> RevertResult {
         reverting.insert(machine.id)
+        // A machine that became a template since the revert's checks keeps its disk (ADR-0161).
+        let isTemplate = await library.machine(id: machine.id)?.isTemplate == true
+        if isTemplate || templating.contains(machine.id) {
+            reverting.remove(machine.id)
+            throw ServiceError.machineIsTemplate(machine.name)
+        }
         await library.beginRevert(to: target)
         let saved: (before: SnapshotRecord?, notBecause: String?)
         let reverted: MachineConfiguration
@@ -4663,11 +4758,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     {
         let machine = try await library.machine(named: name)
         try refuseWhileBusy(machine.id, name: machine.name)
+        try Self.refuseTemplate(machine)
         if isActive(machine.id) {
             throw ServiceError.compactingRunningMachine(machine.name)
         }
         try await refuseHeldElsewhere(machine)
         compacting[machine.id] = job
+        let isTemplate = await library.machine(id: machine.id)?.isTemplate == true
+        if isTemplate || templating.contains(machine.id) {
+            compacting[machine.id] = nil
+            throw ServiceError.machineIsTemplate(machine.name)
+        }
         append(.compactionStarted(job: job), for: machine.id, name: machine.name)
         defer {
             compacting[machine.id] = nil
@@ -4701,6 +4802,15 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if deleting.contains(id) {
             throw ServiceError.machineBeingDeleted(name)
         }
+        if templating.contains(id) {
+            throw ServiceError.machineIsTemplate(name)
+        }
+    }
+
+    private static func refuseTemplate(_ machine: MachineConfiguration) throws {
+        if machine.isTemplate {
+            throw ServiceError.machineIsTemplate(machine.name)
+        }
     }
 
     // MARK: - Disk growth (ADR-0088)
@@ -4719,6 +4829,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         do {
             machine = try await library.machine(named: name)
             try refuseWhileBusy(machine.id, name: machine.name)
+            try Self.refuseTemplate(machine)
             if isActive(machine.id) {
                 throw ServiceError.diskGrowsWhileStopped(machine.name)
             }
@@ -4818,6 +4929,102 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         forgetLayout(of: machine.id)
         return result
     }
+
+    // MARK: - Templates (ADR-0161)
+
+    // Only a shut-down library machine that stays, in its settings turn, so that no start, change or growth goes
+    // between the checks and the mark; a revert or a compaction that began meanwhile looks again once it holds the
+    // machine. A template made again stays as it is.
+    public func makeTemplate(of name: String) async throws -> MachineConfiguration {
+        if let creation = try await library.creation(named: name) {
+            throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
+        }
+        let found = try await library.machine(named: name)
+        let turn = Turn(machine: found.id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        let machine = try await library.machine(named: name)
+        if machine.isTemplate { return machine }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        if isActive(machine.id) || waitingStatus(of: machine) != nil {
+            throw ServiceError.templateRefused(machine.name, reason: .running)
+        }
+        if machine.isEphemeral {
+            throw ServiceError.templateRefused(machine.name, reason: .temporary)
+        }
+        if machine.owner != nil {
+            throw ServiceError.templateRefused(machine.name, reason: .owned)
+        }
+        templating.insert(machine.id)
+        defer { templating.remove(machine.id) }
+        try await refuseHeldElsewhere(machine)
+        if await isSuspended(machine) {
+            throw ServiceError.templateRefused(machine.name, reason: .suspended)
+        }
+        let template = try await library.makeTemplate(machine)
+        append(.settingsChanged, for: template.id, name: template.name)
+        return template
+    }
+
+    // The machines made from it keep their disks, which APFS keeps apart from the template's from their first write.
+    public func removeTemplate(of name: String) async throws -> MachineConfiguration {
+        let found = try await library.machine(named: name)
+        let turn = Turn(machine: found.id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        let machine = try await library.machine(named: name)
+        guard machine.isTemplate else { throw ServiceError.notATemplate(machine.name) }
+        try refuseWhileBusy(machine.id, name: machine.name)
+        let changed = try await library.removeTemplate(machine)
+        append(.settingsChanged, for: changed.id, name: changed.name)
+        return changed
+    }
+
+    // MARK: - The template for agents (ADR-0162)
+
+    // What a clone, a run or `osmates code` that names no machine clones: the newest template made from the catalog's
+    // agent-linux. A client that asks without a job finds it or is refused; only a job makes it.
+    public func agentTemplate() async throws -> MachineConfiguration {
+        guard let template = AgentTemplate.newest(in: try await library.machines()) else {
+            throw ServiceError.noAgentTemplate
+        }
+        return template
+    }
+
+    // The same, made first within `job` when there is none, by a creation that ends as a template. One creation makes
+    // it: a request that finds one under way waits for it, and one that finds it interrupted resumes it.
+    func agentTemplate(making job: JobID, progress: @escaping FileTransfers.Progress) async throws
+        -> MachineConfiguration
+    {
+        var waited = false
+        while true {
+            let machines = try await library.machines()
+            if let template = AgentTemplate.newest(in: machines) { return template }
+            let creations = try await library.creations()
+            if let creation = creations.first(where: AgentTemplate.isMaking) {
+                guard isWorkedOn(creation.id) else {
+                    return try await resumeCreation(named: creation.name, job: job)
+                }
+                if !waited {
+                    waited = true
+                    await progress(
+                        JobProgress(message: "Waiting for \(host: creation.name), the template for agents, to be made"))
+                }
+                try await Task.sleep(for: Self.agentTemplatePoll)
+                continue
+            }
+            let name = AgentTemplate.name(avoiding: Set(machines.map(\.name) + creations.map(\.name)))
+            do {
+                return try await createMachine(
+                    MachineRequest(template: try library.template(named: AgentTemplate.image), name: name), job: job)
+            } catch ServiceError.creationExists {
+                // Another request began it after the look above.
+                try await Task.sleep(for: Self.agentTemplatePoll)
+            }
+        }
+    }
+
+    static let agentTemplatePoll = Duration.seconds(1)
 
     // MARK: - Disk export (ADR-0147 point 8)
 

@@ -90,6 +90,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var guestHostName: String?
     // The credentials granted to it, one grant each; nil is none (ADR-0160).
     public var credentials: [CredentialGrant]?
+    // When it became a template: it never starts or changes, and new machines are clones of it; absent is a machine
+    // (ADR-0161).
+    public var templateSince: Date?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -138,7 +141,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         egress: EgressPolicy? = nil,
         disc: URL? = nil,
         guestHostName: String? = nil,
-        credentials: [CredentialGrant]? = nil
+        credentials: [CredentialGrant]? = nil,
+        templateSince: Date? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -190,7 +194,17 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.disc = disc
         self.guestHostName = guestHostName
         self.credentials = credentials
+        self.templateSince = templateSince.map(Self.wholeSeconds)
         self.processor = processor ?? ProcessorModel.standard(for: engine)
+    }
+
+    public var isTemplate: Bool {
+        templateSince != nil
+    }
+
+    // config.json keeps whole seconds.
+    public static func wholeSeconds(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
     }
 
     // What a snapshot records and a memory snapshot's revert puts back (ADR-0079, ADR-0096).
@@ -428,16 +442,19 @@ public struct MachineOwner: Codable, Hashable, Sendable {
     }
 }
 
-// The machine, and the snapshot of it, that a clone was made from.
+// The machine, and the snapshot of it, that a clone was made from; for a template, since when it was one, which tells
+// the machines made from it as it is now from those made before it last changed (ADR-0161).
 public struct MachineOrigin: Codable, Hashable, Sendable {
     public var machine: VirtualMachineID
     public var name: String
     public var snapshot: String?
+    public var templateSince: Date?
 
-    public init(machine: VirtualMachineID, name: String, snapshot: String? = nil) {
+    public init(machine: VirtualMachineID, name: String, snapshot: String? = nil, templateSince: Date? = nil) {
         self.machine = machine
         self.name = name
         self.snapshot = snapshot
+        self.templateSince = templateSince
     }
 }
 

@@ -75,6 +75,8 @@ public struct MachineCondition: Hashable, Sendable {
         case specFile
         // A creation, or the window of its installation (ADR-0063).
         case installation
+        // A library machine that never starts or changes, which new machines are cloned from (ADR-0161).
+        case template
     }
 
     // The agent whose lease the machine has, and whether the person took the machine from it (ADR-0085).
@@ -211,6 +213,8 @@ extension MachineCondition {
                 .specFile
             } else if entry.isTemporary {
                 .temporary
+            } else if entry.isTemplate {
+                .template
             } else {
                 .library
             }

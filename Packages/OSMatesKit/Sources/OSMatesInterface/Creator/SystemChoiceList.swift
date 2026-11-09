@@ -54,6 +54,16 @@ struct SystemChoiceList: View {
             case nil:
                 EmptyView()
             }
+            if !creator.templateMachines.isEmpty {
+                Section {
+                    ForEach(creator.templateMachines) { template in
+                        templateRow(template)
+                            .tag(MachineCreatorModel.id(of: template))
+                    }
+                } header: {
+                    Text("Templates", bundle: .module)
+                }
+            }
             ForEach(Group.allCases, id: \.self) { group in
                 let choices = creator.choices.filter { Group($0) == group }
                 if !choices.isEmpty {
@@ -126,6 +136,25 @@ struct SystemChoiceList: View {
         .accessibilityLabel(Text(verbatim: CreatorWords.title(of: choice)))
         .accessibilityValue(Text(verbatim: accessibilityValue(of: choice)))
         .accessibilityIdentifier("creator.choice.\(choice.id)")
+    }
+
+    // A template's machine is a clone, made at once (ADR-0161).
+    private func templateRow(_ template: TemplateMachine) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: template.name)
+                Text(verbatim: CreatorWords.detail(of: template))
+                    .font(.subheadline)
+            }
+        } icon: {
+            Image(systemName: "square.stack")
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: template.name))
+        .accessibilityValue(Text(verbatim: CreatorWords.detail(of: template)))
+        .accessibilityIdentifier("creator.template.\(template.name)")
     }
 
     private func accessibilityValue(of choice: MachineCreatorModel.Choice) -> String {

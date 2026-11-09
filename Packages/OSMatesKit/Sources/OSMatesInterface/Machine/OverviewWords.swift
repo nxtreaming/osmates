@@ -18,6 +18,8 @@ public enum OverviewWords {
         case .phase(.offline): offline(entry.volume)
         case .disc(let reason): disc(reason)
         case .noDisc: String(localized: "Its drive is empty.", bundle: .module)
+        case .origin(.template):
+            String(localized: "A template never changes. Turn it back into a machine first.", bundle: .module)
         default: nil
         }
     }
@@ -170,12 +172,19 @@ public enum OverviewWords {
         if entry.isTemporary {
             return String(localized: "Deleted when it stops.", bundle: .module)
         }
+        if entry.isTemplate {
+            return String(
+                localized:
+                    "Never starts or changes. A machine made from it shares its disk until either writes, and keeps its own when the template goes.",
+                bundle: .module)
+        }
         return nil
     }
 
-    // The lifetime row's title: a sandbox's preset, a temporary machine, or one from a spec file.
+    // The lifetime row's title: a sandbox's preset, a temporary machine, a template, or one from a spec file.
     public static func lifetime(_ entry: LibraryEntry) -> String {
         guard entry.isInLibrary else { return LibraryWords.notInLibrary }
+        if entry.isTemplate { return String(localized: "Template", bundle: .module) }
         return entry.isAgentSandbox ? LibraryWords.agentSandbox : LibraryWords.temporary
     }
 

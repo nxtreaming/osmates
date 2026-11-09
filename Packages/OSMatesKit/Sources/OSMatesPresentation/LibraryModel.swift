@@ -66,6 +66,8 @@ public final class LibraryModel {
         case disc
         // Showing a machine's window that osmatesd could not have its worker show.
         case showWindow
+        // A machine made a template, and a template made a machine again (ADR-0161).
+        case makeTemplate, removeTemplate
     }
 
     // The room a compaction needs, once the disk is counted, what the old blocks keep when snapshots or clones share
@@ -858,6 +860,40 @@ public final class LibraryModel {
         }
     }
 
+    // MARK: - Templates (ADR-0161)
+
+    public func makeTemplate(_ item: LibraryEntry) async {
+        guard item.actions.allows(.makeTemplate) else { return }
+        do {
+            _ = try await service.makeTemplate(of: item.name)
+            try await reloadListing()
+        } catch {
+            fail(.makeTemplate, item, error)
+        }
+    }
+
+    public func removeTemplate(_ item: LibraryEntry) async {
+        guard item.actions.allows(.removeTemplate) else { return }
+        do {
+            _ = try await service.removeTemplate(of: item.name)
+            try await reloadListing()
+        } catch {
+            fail(.removeTemplate, item, error)
+        }
+    }
+
+    // The creator's clone of a template, selected once listed.
+    public func madeFromTemplate(_ machine: MachineConfiguration) async {
+        pendingSelection = machine.name
+        try? await reloadListing()
+    }
+
+    // The templates as the listing has them, which the creator offers beside the images.
+    public var templateMachines: [TemplateMachine] {
+        let configurations = items.compactMap { $0.isCreation ? nil : $0.configuration }
+        return configurations.compactMap { TemplateMachine($0, among: configurations) }
+    }
+
     // A download keeps what it fetched in the image cache; an installation is lost.
     public func cancel(_ item: LibraryEntry) async {
         guard case .creating(_, let job) = item.state else { return }
@@ -1254,7 +1290,8 @@ public final class LibraryModel {
         guard let host = status?.host else { return nil }
         return MachineCreatorModel(
             service: service, jobs: jobs, templates: templates, host: host, takenNames: takenNames,
-            defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale)
+            defaultUser: defaultUser, availableKeys: availableKeys, hostLocaleSource: hostLocale,
+            templateMachines: templateMachines)
     }
 
     // This Mac's names for Apple's layouts, which a macOS machine's detail shows its layouts by (ADR-0125).

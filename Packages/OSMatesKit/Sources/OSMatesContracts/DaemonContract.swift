@@ -113,6 +113,9 @@ public indirect enum DaemonRequest: Codable, Sendable {
         template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
         volume: String?)
     case cloneMachine(CloneRequest)
+    // The person's, from the app or the command line (ADR-0161).
+    case makeTemplate(machine: String)
+    case removeTemplate(machine: String)
     case startMachine(named: String, options: StartOptions)
     // The person's restart, which applies a policy that waits for it (ADR-0086 decision 5).
     case restartMachine(named: String)
@@ -120,6 +123,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // The person's backup setting, for every machine bundle (ADR-0124).
     case setMachineBackups(included: Bool)
     case createSnapshot(machine: String, name: String?, includingMemory: Bool)
+    // The person's command line, as `osmates code` opens a session (ADR-0163).
+    case snapshotCodeSession(machine: String, agent: CodingAgent)
     case listSnapshots(machine: String, includingReclaimableBytes: Bool)
     case revertSnapshot(machine: String, snapshot: String)
     case deleteSnapshot(machine: String, snapshot: String)
@@ -289,8 +294,11 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.app, .person]
         case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
             .bringBackStatus,
-            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups:
+            .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .setMachineBackups,
+            .makeTemplate, .removeTemplate:
             [.app, .person]
+        case .snapshotCodeSession:
+            [.person]
         case .openAgentSession:
             [.person]
         case .start, .pause, .resume, .remountShares, .setPassword, .personControl, .undoAgentSession, .restartMachine:

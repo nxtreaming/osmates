@@ -34,6 +34,8 @@ struct MachineScenario: Sendable, CustomTestStringConvertible {
     var hasDiscDrive = true
     var disc: URL?
     var label = ""
+    // A library machine kept as a template (ADR-0161).
+    var isTemplate = false
 
     var testDescription: String {
         label.isEmpty ? "\(state) \(String(describing: origin))" : label
@@ -71,6 +73,7 @@ struct MachineScenario: Sendable, CustomTestStringConvertible {
                 network: nil, display: hasDisplay ? Self.display : nil, account: GuestAccount(user: "ana"),
                 isEphemeral: isEphemeral)
             configuration?.disc = disc
+            configuration?.templateSince = isTemplate ? Date(timeIntervalSince1970: 1_800_000_000) : nil
             if keepsWorkspace {
                 configuration?.workspace = WorkspaceRecord(
                     folder: "/Users/ana/src", guestPath: "/home/ana/src", isGitWorkTree: true, files: 1, bytes: 1,

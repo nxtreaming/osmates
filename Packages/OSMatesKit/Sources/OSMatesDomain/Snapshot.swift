@@ -78,6 +78,11 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
         named("Before ", GuestText.printable(client), at: date)
     }
 
+    // Before Claude Code, 2026-11-10 09:14 (ADR-0163)
+    public static func codeSessionName(for agent: CodingAgent, at date: Date) -> String {
+        named("Before ", agent.title, at: date)
+    }
+
     // Before Windows drivers virtio-win 0.1.302 and WinFsp 2.1, 2026-11-02 09:14 (ADR-0114)
     public static func driversName(for set: String, at date: Date) -> String {
         named("Before Windows drivers ", set, at: date)
@@ -167,9 +172,12 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     // `target`. Each is kept apart from the person's and sessions' snapshots (ADR-0131).
     case guest(account: String)
     case beforeGuestRevert(target: String)
+    // As `osmates code` opened a session of `agent` on the machine, which `osmates code --undo` returns to (ADR-0163).
+    case codeSession(agent: CodingAgent, at: Date)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
         case manual, agentSession, agent, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
+        case codeSession
     }
 
     public var kind: Kind {
@@ -183,6 +191,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
         case .beforeDrivers: .beforeDrivers
         case .guest: .guest
         case .beforeGuestRevert: .beforeGuestRevert
+        case .codeSession: .codeSession
         }
     }
 
@@ -209,6 +218,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
             case .beforeDrivers(let set, let date): SnapshotRecord.driversName(for: set, at: date)
             case .guest: nil
             case .beforeGuestRevert(let target): "Before a program in the machine reverted to \(target)"
+            case .codeSession(let agent, let date): SnapshotRecord.codeSessionName(for: agent, at: date)
             }
         return name.map { String($0.prefix(SnapshotRecord.maximumNameLength)) }
     }

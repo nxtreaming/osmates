@@ -100,5 +100,9 @@ keeps its source's addresses collides with it on the network.
   open, and its guest's idle display and lock timers are turned off when its agent connects.
 - Amended by [ADR-0160](0160-proxy-credentials.md) on 2026-11-09: a clone, a throwaway run's too, keeps only the
   credential grants made for clones, with their placeholders and ends, whoever makes it.
+- Points 1 and 3 are amended by [ADR-0161](0161-templates-for-new-machines.md) on 2026-11-09: a clone's source may be a
+  template, which never starts or changes; the clone is a machine whose origin records the template as it was then.
+- Point 7 is amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: a run, and a clone, that names no
+  machine takes the template for agents, which a run or clone job makes first when there is none.
 
 Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.

@@ -252,7 +252,15 @@ public struct AgentOperation: Hashable, Sendable {
         _ job: JobRequest, by client: String, media: String?, diffs: String,
         machine: (String) throws -> MachineFacts
     ) throws -> [AgentOperation] {
+        // osmatesd names the template for agents in a request without a source once there is one (ADR-0162), and making
+        // a template is the person's (ADR-0161 point 7).
+        func sourceFacts(_ name: String?) throws -> MachineFacts {
+            guard let name else { throw AgentOperationError.personOnly("Making the template for agents") }
+            return try machine(name)
+        }
         switch job {
+        case .createMachine(let request) where request.image == AgentTemplate.image:
+            throw AgentOperationError.personOnly("Making a template")
         case .createMachine(let request):
             let use =
                 switch request.image {
@@ -268,7 +276,7 @@ public struct AgentOperation: Hashable, Sendable {
             return [.makeMachine(.create)]
                 + (media.map { [.hostFile($0, for: "resumes the creation of \(name)")] } ?? [])
         case .cloneMachine(let request):
-            return [.cloneSource(try machine(request.source)), .makeMachine(.clone)]
+            return [.cloneSource(try sourceFacts(request.source)), .makeMachine(.clone)]
         case .deleteMachine(let name):
             return [.delete(try machine(name), by: client)]
         case .startMachine(let name, _, _):
@@ -283,7 +291,7 @@ public struct AgentOperation: Hashable, Sendable {
         case .execute(let name, let process, _):
             return [.execute(process, on: try machine(name))]
         case .run(let request):
-            let source = try machine(request.source)
+            let source = try sourceFacts(request.source)
             return [.run(request.process, from: source), .makeMachine(.run)]
                 + request.copiesIn.map {
                     .copy(.toGuest, on: source, host: $0.host, guest: $0.guest, intoMachine: false)

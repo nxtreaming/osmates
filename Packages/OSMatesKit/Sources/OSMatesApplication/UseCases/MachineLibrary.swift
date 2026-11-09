@@ -542,9 +542,10 @@ public actor MachineLibrary {
         return machine
     }
 
-    // A desktop machine in its staging bundle, and the spec of its set-up boot, which installs the desktop and turns
-    // the machine off. The machine's image is the template, so that its seed has the desktop (ADR-0136).
-    public func stageLinuxDesktop(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+    // A desktop machine, or a template, in its staging bundle, and the spec of its set-up boot, which installs the
+    // desktop or seals the template, and turns the machine off. The machine's image is the catalog's template, so that
+    // its seed has the desktop (ADR-0136); only this seed seals (ADR-0162).
+    public func stageLinuxSetUp(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
         -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
     {
         let template = try template(named: creation.request.image)
@@ -635,7 +636,7 @@ public actor MachineLibrary {
             volume: creation.request.volume)
         machine.source = source
         let userData = try await storing { try await store.userData(of: creation.id) }
-        guard let seed = seed(for: machine, userData: userData) else {
+        guard let seed = seed(for: machine, userData: userData, sealing: template.becomesTemplate) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
         }
         return (machine, seed)
@@ -919,6 +920,18 @@ public actor MachineLibrary {
         try await storing { try await store.commitStaged(machine.id) }
         try? secrets.removeSecret(for: Self.productKeyItem(of: machine.id))
         await joinedLibrary(machine)
+    }
+
+    // A template's creation joins the library as a template once its set-up boot has sealed it (ADR-0162).
+    public func commitStagedTemplate(_ id: VirtualMachineID, at date: Date = .now) async throws
+        -> MachineConfiguration
+    {
+        var machine = try await storing { try await store.stagedConfiguration(of: id) }
+        machine.templateSince = MachineConfiguration.wholeSeconds(date)
+        try await storing { [machine] in try await store.updateStaged(machine) }
+        try await storing { try await store.commitStaged(id) }
+        await joinedLibrary(machine)
+        return machine
     }
 
     // The machine an installation a previous osmatesd started made.
@@ -1635,7 +1648,10 @@ public actor MachineLibrary {
     }
 
     // The desktop is the one of the template the machine's image names, so a seed written again keeps it (ADR-0136).
-    private func seed(for machine: MachineConfiguration, userData: GuestUserData?) -> CloudInitSeed? {
+    // Only a template's creation seals, so a seed written again never does (ADR-0162).
+    private func seed(for machine: MachineConfiguration, userData: GuestUserData?, sealing: Bool = false)
+        -> CloudInitSeed?
+    {
         guard machine.operatingSystem == .linux, let macAddress = machine.network?.macAddress else { return nil }
         // The instance stays the same, so cloud-init does not set the machine up again.
         return CloudInitSeed(
@@ -1647,7 +1663,8 @@ public actor MachineLibrary {
             macAddress: macAddress,
             nameservers: hostNetwork.nameservers(),
             personsUserData: userData,
-            desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop
+            desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop,
+            sealsTemplate: sealing
         )
     }
 
@@ -1911,7 +1928,10 @@ public actor MachineLibrary {
         clone.ownedByRun = ownedByRun ? true : nil
         // A Mac port serves one machine at a time (ADR-0084).
         clone.forwards = nil
-        clone.origin = MachineOrigin(machine: source.id, name: source.name, snapshot: snapshot?.name)
+        // A template's clone is a machine, which records the template as it is now (ADR-0161).
+        clone.templateSince = nil
+        clone.origin = MachineOrigin(
+            machine: source.id, name: source.name, snapshot: snapshot?.name, templateSince: source.templateSince)
         if let snapshot {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth
@@ -1958,6 +1978,33 @@ public actor MachineLibrary {
         }
         await joinedLibrary(clone)
         return clone
+    }
+
+    // MARK: - Templates (ADR-0161)
+
+    // A template never starts, so it has no login to start at.
+    public func makeTemplate(_ machine: MachineConfiguration, at date: Date = .now) async throws
+        -> MachineConfiguration
+    {
+        try await updating(machine) { current in
+            current.templateSince = MachineConfiguration.wholeSeconds(date)
+            current.startsAtLogin = nil
+        }
+    }
+
+    public func removeTemplate(_ machine: MachineConfiguration) async throws -> MachineConfiguration {
+        try await updating(machine) { $0.templateSince = nil }
+    }
+
+    private func updating(_ machine: MachineConfiguration, _ change: (inout MachineConfiguration) -> Void)
+        async throws -> MachineConfiguration
+    {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        change(&current)
+        try await storing { [current] in try await store.update(current) }
+        return current
     }
 
     // A file for a running machine's disks while they are cloned, which `discardStagedSnapshot` removes.

@@ -81,9 +81,10 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_list", title: "List virtual machines",
             description: """
-                Lists the running and suspended virtual machines, with their state and display size, and the \
-                machines being created, with their progress or why they were interrupted. Pass include_stopped to \
-                also list the machines that are stopped.
+                Lists the running and suspended virtual machines, with their state and display size, the machines \
+                being created, with their progress or why they were interrupted, and the templates: stopped machines \
+                that never start, which vm_clone makes new machines from. Pass include_stopped to also list the \
+                machines that are stopped.
                 """,
             inputSchema: object(["include_stopped": boolean("Default false.")]),
             annotations: annotations(readOnly: true)),
@@ -261,7 +262,8 @@ extension VirtualMachineToolbox {
                 its disk image is in many pieces. The clone has a new name, identity and MAC address, keeps its \
                 source's shared folders of the Mac, which it can change, does not share the clipboard, has none of its \
                 source's forwards of this Mac's ports, and is muted on the Mac. ephemeral deletes it once it stops; \
-                bind_to_session stops it when this MCP session ends. preset agent-sandbox makes it ephemeral with no \
+                bind_to_session stops it when this MCP session ends. A template's clone is a machine like any other, \
+                and the template stays as it is. preset agent-sandbox makes it ephemeral with no \
                 shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push \
                 puts in once it runs. Its network is never open: the source's allowlist without rules that reach this \
                 Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest \
@@ -269,7 +271,7 @@ extension VirtualMachineToolbox {
                 """,
             inputSchema: object(
                 [
-                    "source": string("The machine to clone."),
+                    "source": string("The machine to clone; default the template for agents."),
                     "snapshot": string("A snapshot of it to clone instead of its current state."),
                     "name": string("The clone's name: lowercase letters, digits and hyphens."),
                     "ephemeral": boolean("Delete the clone once it stops; default false."),
@@ -280,7 +282,7 @@ extension VirtualMachineToolbox {
                         "The source's rules, or a sandbox's, under a narrower mode; default the source's network "
                             + "access, or a sandbox's.",
                         ["allowlist", "blocked"]),
-                ], required: ["source", "name"]),
+                ], required: ["name"]),
             annotations: annotations(readOnly: false)),
         MCPTool(
             name: "vm_delete", title: "Delete a virtual machine",
@@ -633,7 +635,8 @@ extension VirtualMachineToolbox {
                 """,
             inputSchema: object(
                 commandProperties.merging([
-                    "source": string("The machine to clone."), "snapshot": string("A snapshot of it to clone instead."),
+                    "source": string("The machine to clone; default the template for agents."),
+                    "snapshot": string("A snapshot of it to clone instead."),
                     "copy_in": copies, "copy_out": copiesOut, "queue": queue, "wait_seconds": waitSeconds,
                     "workspace": object(
                         [
@@ -644,7 +647,7 @@ extension VirtualMachineToolbox {
                                 "Where the patch goes on this Mac; default OSMates' folder of diffs."),
                         ], required: ["host_path"],
                         description: "Copied in before copy_in; its diff comes out after copy_out."),
-                ]) { _, new in new }, required: ["source", "argv"]),
+                ]) { _, new in new }, required: ["argv"]),
             annotations: annotations(readOnly: false, openWorld: true), supportsTasks: true),
         MCPTool(
             name: "vm_workspace_push", title: "Copy a folder into a virtual machine as its workspace",

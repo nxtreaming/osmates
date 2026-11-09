@@ -89,4 +89,19 @@ import Testing
         one.reachable = true
         #expect(RemoteMacWords.summary(of: one) == "1 machine")
     }
+
+    // The creator's template row (ADR-0161).
+    @Test func aTemplateCountsTheMachinesMadeFromIt() {
+        let made = TemplateMachine.Made(id: VirtualMachineID(), name: "web", current: true)
+        var template = TemplateMachine(
+            id: VirtualMachineID(), name: "base", operatingSystem: .linux, engine: .virtualization,
+            since: .now, diskSize: 64 << 30)
+        let system = LibraryWords.system(.linux)
+        let disk = Formats.size(64 << 30)
+        #expect(CreatorWords.detail(of: template) == "\(system), a \(disk) disk")
+        template.machines = [made]
+        #expect(CreatorWords.detail(of: template) == "\(system), a \(disk) disk, 1 machine made from it")
+        template.machines = [made, made]
+        #expect(CreatorWords.detail(of: template) == "\(system), a \(disk) disk, 2 machines made from it")
+    }
 }

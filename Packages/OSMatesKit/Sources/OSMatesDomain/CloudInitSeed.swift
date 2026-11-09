@@ -14,6 +14,9 @@ public struct CloudInitSeed: Hashable, Sendable {
     public var personsUserData: GuestUserData?
     // Installed by a unit OSMates' part writes, after the person's part has run (ADR-0136).
     public var desktop: LinuxDesktop?
+    // A template's set-up boot, the creation's only: sealed once cloud-init has set the guest up, then turned off
+    // (ADR-0162).
+    public var sealsTemplate: Bool
 
     public init(
         instanceID: String,
@@ -24,9 +27,11 @@ public struct CloudInitSeed: Hashable, Sendable {
         macAddress: MACAddress,
         nameservers: [IPv4Address] = [],
         personsUserData: GuestUserData? = nil,
-        desktop: LinuxDesktop? = nil
+        desktop: LinuxDesktop? = nil,
+        sealsTemplate: Bool = false
     ) {
         self.desktop = desktop
+        self.sealsTemplate = sealsTemplate
         self.instanceID = instanceID
         self.hostname = hostname
         self.user = user
@@ -94,6 +99,7 @@ public struct CloudInitSeed: Hashable, Sendable {
                 (Self.agentInstallScriptPath, "0755", Self.installScript(user: user)),
                 (Self.consoleScriptPath, "0755", Self.consoleScript),
             ] + (desktop?.files(user: user) ?? [])
+            + (sealsTemplate ? [(TemplateSeal.scriptPath, "0755", TemplateSeal.script(user: user))] : [])
         let merge: [(String, YAML)] =
             merging
             ? [
@@ -122,8 +128,15 @@ public struct CloudInitSeed: Hashable, Sendable {
                             ])
                         })
                 ),
-            ])
+            ] + (sealsTemplate ? Self.sealing : []))
     }
+
+    // runcmd runs in cloud-final after the per-boot scripts, the agent's installer among them, and power_state turns
+    // the guest off once cloud-init has ended, whatever the seal said.
+    private static let sealing: [(String, YAML)] = [
+        ("runcmd", .list([.list([.string(TemplateSeal.scriptPath)])])),
+        ("power_state", .map([("mode", .string("poweroff")), ("condition", .bool(true))])),
+    ]
 
     // MARK: - Guest agent (ADR-0016)
 

@@ -161,3 +161,6 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0158 | [A machine's watchdog restarts it when its guest agent stops answering](0158-watchdog-restarts-unresponsive-machines.md) | proposed |
 | 0159 | [Machines live in a library on any APFS volume, and one whose volume is not attached is offline](0159-machine-libraries-on-any-volume.md) | proposed |
 | 0160 | [A guest holds a placeholder, and osmatesd puts the Keychain's value in its place on the way to the service](0160-proxy-credentials.md) | proposed |
+| 0161 | [A shut-down machine becomes a template that never starts or changes, and new machines are its APFS clones](0161-templates-for-new-machines.md) | proposed |
+| 0162 | [Runs and clones that name no machine take a template for agents, which the first such job makes from Debian's cloud image](0162-template-for-agents.md) | proposed |
+| 0163 | [`osmates code` opens a coding agent in a lasting Linux machine that holds a folder as its workspace, and snapshots it at each open](0163-coding-agent-machines.md) | proposed |

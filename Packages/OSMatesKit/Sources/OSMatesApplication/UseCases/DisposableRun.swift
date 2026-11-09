@@ -18,21 +18,29 @@ public struct DisposableRun: Sendable {
         self.startTimeout = startTimeout
     }
 
+    // A request that names no machine runs in a clone of the template for agents, which JobQueue makes first when
+    // there is none (ADR-0162).
     public func perform(_ request: RunRequest, progress: @escaping FileTransfers.Progress, output: @escaping Output)
         async throws -> RunResult
     {
         if request.workspace != nil, service.workspaces() == nil {
             throw ServiceError.workspaceRefused("osmatesd has no workspaces.")
         }
-        let name = "\(request.source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
-        await progress(JobProgress(message: "Cloning \(host: request.source) as \(host: name)"))
+        let source: String
+        if let named = request.source {
+            source = named
+        } else {
+            source = try await service.agentTemplate().name
+        }
+        let name = "\(source.prefix(40))-run-\(UUID().uuidString.prefix(8).lowercased())"
+        await progress(JobProgress(message: "Cloning \(host: source) as \(host: name)"))
         let clone = try await service.cloneMachine(
             CloneRequest(
-                source: request.source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off,
+                source: source, snapshot: request.snapshot, name: name, isEphemeral: true, clipboard: .off,
                 shares: [], muted: true, keepsDisc: false),
             ownedByRun: true)
         do {
-            let result = try await run(request, in: clone, progress: progress, output: output)
+            let result = try await run(request, from: source, in: clone, progress: progress, output: output)
             await discard(clone, workspace: .taken, progress: progress)
             return result
         } catch {
@@ -52,10 +60,10 @@ public struct DisposableRun: Sendable {
     }
 
     private func run(
-        _ request: RunRequest, in clone: MachineConfiguration, progress: @escaping FileTransfers.Progress,
-        output: @escaping Output
+        _ request: RunRequest, from source: String, in clone: MachineConfiguration,
+        progress: @escaping FileTransfers.Progress, output: @escaping Output
     ) async throws -> RunResult {
-        let status = try await start(clone, of: request, progress: progress)
+        let status = try await start(clone, of: source, queue: request.queue, progress: progress)
         guard status.state == .running else {
             throw ServiceFailure(explanation: JobQueue.notStarted(status))
         }
@@ -64,7 +72,7 @@ public struct DisposableRun: Sendable {
         let readiness = try await service.readyGuest(clone.id, timeout: startTimeout) { silence in
             await progress(JobProgress(message: silence.map { "\(waiting): \($0)" } ?? waiting))
         }.readiness
-        let owner = try await account(for: request, in: clone, progress: progress)
+        let owner = try await account(for: request, from: source, in: clone, progress: progress)
         if let workspace = request.workspace {
             _ = try await service.pushWorkspace(workspace, to: clone.name, replace: false, progress: progress)
         }
@@ -115,19 +123,17 @@ public struct DisposableRun: Sendable {
     // The clone is gone once its run ends, so a refusal names its source and offers no start of it (ADR-0104,
     // ADR-0132).
     private func start(
-        _ clone: MachineConfiguration, of request: RunRequest, progress: @escaping FileTransfers.Progress
+        _ clone: MachineConfiguration, of source: String, queue: Bool, progress: @escaping FileTransfers.Progress
     ) async throws -> VirtualMachineStatus {
         await progress(JobProgress(message: "Starting \(host: clone.name)"))
         let started: VirtualMachineStatus
         do {
-            started = try await service.startMachine(named: clone.name, options: StartOptions(queue: request.queue))
+            started = try await service.startMachine(named: clone.name, options: StartOptions(queue: queue))
         } catch ServiceError.macOSMachineLimit(_, let running, let othersHoldSlots, _) {
             throw ServiceError.macOSMachineLimit(
-                machine: "A clone of \(request.source)", running: running, othersHoldSlots: othersHoldSlots,
-                canWait: false)
+                machine: "A clone of \(source)", running: running, othersHoldSlots: othersHoldSlots, canWait: false)
         } catch ServiceError.hardwareModelUnsupported(_, let installedOn, let runningOn) {
-            throw ServiceError.hardwareModelUnsupported(
-                machine: request.source, installedOn: installedOn, runningOn: runningOn)
+            throw ServiceError.hardwareModelUnsupported(machine: source, installedOn: installedOn, runningOn: runningOn)
         }
         let lookUp: (VirtualMachineStatus) async throws -> VirtualMachineStatus = { status in
             if let listed = try await service.virtualMachines().first(where: { $0.id == clone.id }) { return listed }
@@ -156,15 +162,15 @@ public struct DisposableRun: Sendable {
 
     // The account that owns what is copied in, the one the program runs as (ADR-0041). Windows takes no owner.
     private func account(
-        for request: RunRequest, in clone: MachineConfiguration,
+        for request: RunRequest, from source: String, in clone: MachineConfiguration,
         progress: @escaping FileTransfers.Progress
     ) async throws -> String? {
         var user = request.process.user
         if request.process.runsOnDesktop {
-            var session = try await settledSession(of: clone, source: request.source)
+            var session = try await settledSession(of: clone, source: source)
             if session.showsLoginScreen {
                 await progress(JobProgress(message: "Signing in to \(host: clone.name)"))
-                session = try await signIn(clone, of: request.source)
+                session = try await signIn(clone, of: source)
             }
             user = user ?? session.user
         }

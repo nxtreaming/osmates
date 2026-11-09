@@ -24,12 +24,14 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
             outside 0 to 255 as a Windows program's can be, 128 plus the signal that ended it, 124 when it ran out \
             of time, and 125 when the run failed, with the reason. Control-C stops it and deletes the clone; one the \
             person took control of stays, without its workspace. A macOS clone is refused while two macOS machines \
-            run, unless --queue has it wait for one of them to stop.
+            run, unless --queue has it wait for one of them to stop. Without a machine the clone is of the template \
+            for agents: Debian without a desktop, 2 CPUs, 1 GiB of memory and an 8 GiB disk. The first such run makes \
+            it, a minute or two more, and `osmates template list` lists it.
             """
     )
 
-    @Argument(help: "The machine to clone.")
-    var machine: String
+    @Argument(help: "The machine to clone; the template for agents when left out.")
+    var machine: String?
 
     @Option(help: "A snapshot of the machine to clone instead of its current state.")
     var snapshot: String?
@@ -60,11 +62,12 @@ struct RunCommand: AsyncParsableCommand, CommandExitStatuses {
 
     @OptionGroup var program: ProgramOptions
 
-    @Argument(help: "The program and its arguments, after --.")
+    @Argument(parsing: .postTerminator, help: "The program and its arguments, after --.")
     var arguments: [String] = []
 
     func validate() throws {
         guard !arguments.isEmpty else { throw ValidationError("Name the program to run after --.") }
+        guard machine != nil || snapshot == nil else { throw ValidationError("--snapshot goes with a machine.") }
         guard diff == nil || workspace != nil else { throw ValidationError("--diff goes with --workspace.") }
         _ = try runRequest()
     }

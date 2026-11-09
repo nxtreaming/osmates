@@ -119,6 +119,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var isTemporary: Bool { configuration?.isEphemeral == true }
+    // A stopped machine that never starts, which new machines are cloned from (ADR-0161).
+    public var isTemplate: Bool { configuration?.isTemplate == true }
     public var isAgentSandbox: Bool { configuration?.preset == .agentSandbox }
     public var hasDisplay: Bool { display != nil }
     // Reached over SSH, as Linux machines from cloud images are (ADR-0056).
@@ -222,7 +224,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var cancellingLosesAnInstallation: Bool {
         switch state {
         case .creating(.installingMacOS, _), .creating(.installingWindows, _), .creating(.installingDesktop, _),
-            .creating(.installingLinux, _), .creating(.startingMacOS, _), .creating(.installingGuestAgent, _):
+            .creating(.installingLinux, _), .creating(.settingUpTemplate, _), .creating(.startingMacOS, _),
+            .creating(.installingGuestAgent, _):
             true
         default: false
         }

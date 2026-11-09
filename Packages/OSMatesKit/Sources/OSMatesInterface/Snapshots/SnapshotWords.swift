@@ -48,6 +48,7 @@ public enum SnapshotWords {
         case .beforeUpdate: String(localized: "Update", bundle: .module)
         case .beforeDrivers: String(localized: "Windows Drivers", bundle: .module)
         case .guest: String(localized: "Program in the Machine", bundle: .module)
+        case .codeSession: String(localized: "Coding Session", bundle: .module)
         }
     }
 
@@ -85,6 +86,8 @@ public enum SnapshotWords {
             return String(
                 localized: "Saved before a program in the machine reverted to \(GuestText.quoted(target))",
                 bundle: .module)
+        case .codeSession(let agent, let date):
+            return String(localized: "Taken as you opened \(agent.title) at \(Formats.time(date))", bundle: .module)
         }
     }
 

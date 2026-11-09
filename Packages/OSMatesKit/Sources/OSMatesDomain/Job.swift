@@ -92,7 +92,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .createMachine(let request):
             "Create \(request.name) from \(request.imageURL.map(ImageURL.shown) ?? request.installationFileName ?? request.image)"
         case .resumeCreation(let name): "Resume creating \(name)"
-        case .cloneMachine(let request): "Clone \(request.source) as \(request.name)"
+        case .cloneMachine(let request): "Clone \(request.source ?? AgentTemplate.spoken) as \(request.name)"
         case .deleteMachine(let name): "Delete \(name)"
         case .startMachine(let name, let readiness, let options):
             "Start \(name)\(options.leftOut) and wait until \(readiness.rawValue)"
@@ -103,7 +103,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .execute(let machine, let process, _):
             "Run \(process.arguments.joined(separator: " ")) in \(machine)\(process.placement)"
         case .run(let request):
-            "Run \(request.process.arguments.joined(separator: " ")) in a clone of \(request.source)"
+            "Run \(request.process.arguments.joined(separator: " ")) in a clone of \(request.source ?? AgentTemplate.spoken)"
                 + request.process.placement
         case .transfer(let transfer):
             transfer.direction == .push
@@ -136,7 +136,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .startMachine(let name, _, _), .suspend(let name), .snapshot(let name, _, _), .revert(let name, _),
             .execute(let name, _, _):
             name
-        case .run(let request): request.source
+        case .run(let request): request.source ?? AgentTemplate.image
         case .transfer(let transfer): transfer.machine
         case .clipboard(let transfer): transfer.machine
         case .compactDisk(let machine), .growDisk(let machine, _): machine
@@ -295,7 +295,8 @@ public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringCo
 // happens, once the person no longer has it (ADR-0085). A workspace goes in before the copies and its diff comes out
 // after them (ADR-0082).
 public struct RunRequest: Codable, Hashable, Sendable {
-    public var source: String
+    // Nil clones the template for agents, which the run makes first when there is none (ADR-0162).
+    public var source: String?
     public var snapshot: String?
     public var process: GuestProcessRequest
     public var copiesIn: [FileCopy]
@@ -307,7 +308,7 @@ public struct RunRequest: Codable, Hashable, Sendable {
     public var queue: Bool
 
     public init(
-        source: String, snapshot: String? = nil, process: GuestProcessRequest, copiesIn: [FileCopy] = [],
+        source: String?, snapshot: String? = nil, process: GuestProcessRequest, copiesIn: [FileCopy] = [],
         copiesOut: [FileCopy] = [], workspace: WorkspaceRequest? = nil, diffOutput: String? = nil, queue: Bool = false
     ) {
         self.source = source

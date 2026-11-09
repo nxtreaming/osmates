@@ -224,6 +224,12 @@ public final class TracedService: VirtualMachineService {
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)
     }
+    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await current("makeTemplate").makeTemplate(of: machine)
+    }
+    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await current("removeTemplate").removeTemplate(of: machine)
+    }
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await current("startMachine").startMachine(named: name, options: options)
     }
@@ -241,6 +247,9 @@ public final class TracedService: VirtualMachineService {
         -> SnapshotRecord
     {
         try await current("createSnapshot").createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+    }
+    public func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
+        try await current("snapshotCodeSession").snapshotCodeSession(of: machine, agent: agent)
     }
     public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {
         try await current("snapshots").snapshots(of: machine, includingReclaimableBytes: includingReclaimableBytes)

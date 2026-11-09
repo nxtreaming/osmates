@@ -191,10 +191,12 @@ reconnect to the daemon through XPC, while guest traffic stays on that machine's
 The command-line executable is a daemon client with several lifetimes: one ordinary command, a stdio MCP session, an
 agent command, or an SSH proxy connection. Ordinary commands act for the person. `osmates mcp` and `osmates agent` use
 agent sessions and the same restricted toolbox. Agent commands can join the session associated with their parent client
-process. The command line does not manage a parallel machine library or run a VM itself
+process. `osmates code` takes its steps through the daemon's requests and jobs, then runs ssh as its child for the
+session's terminal. The command line does not manage a parallel machine library or run a VM itself
 ([ADR-0012](adr/0012-mcp-server.md), [ADR-0056](adr/0056-ssh.md),
 [ADR-0127](adr/0127-command-line-installation-and-homebrew-cask.md),
-[ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md)).
+[ADR-0143](adr/0143-agent-commands-share-mcp-sessions.md),
+[ADR-0163](adr/0163-coding-agent-machines.md)).
 
 ### `osmates-remoted`, Remote's helper
 
@@ -540,7 +542,12 @@ any other APFS volume, which it finds by a bookmark and lists offline while the 
 becomes the `VirtualMachineSpec` sent to a worker. The worker writes the files belonging to the live machine, including
 disks, firmware state, logs and saved memory. Configuration writes replace complete files, and loading refuses newer
 formats that this build cannot safely rewrite. A machine clone receives a new identity; a copied bundle preserves its
-existing one ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0033](adr/0033-clones-and-runs.md)).
+existing one ([ADR-0014](adr/0014-machine-bundles.md), [ADR-0033](adr/0033-clones-and-runs.md)). A template is a
+stopped library machine that the supervisor keeps from starting and changing; new machines are its clones, which APFS
+keeps apart from its data from their first write. The guard lives in the use cases that start and change machines, not
+in file permissions ([ADR-0161](adr/0161-templates-for-new-machines.md)). A run or a clone that names no machine takes
+the template for agents, which a creation of the catalog's `agent-linux` makes and seals in one boot of its own; a job
+makes it when there is none ([ADR-0162](adr/0162-template-for-agents.md)).
 
 Snapshots and suspension preserve related state together: disks, firmware, TPM state and, when supported, memory.
 Reverting or resuming must preserve their compatibility rather than treating a disk file as the whole machine. APFS

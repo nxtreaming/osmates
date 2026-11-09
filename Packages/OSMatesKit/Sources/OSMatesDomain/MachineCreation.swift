@@ -17,6 +17,8 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     case installingDesktop(fraction: Double?)
     // An installer's own run, which says nothing on the console before the desktop's set-up starts (ADR-0156).
     case installingLinux(installer: LinuxInstaller)
+    // A template's set-up boot: cloud-init's first boot, then the seal, then off (ADR-0162).
+    case settingUpTemplate
     // A macOS creation's set-up boot (ADR-0080).
     case startingMacOS
     case installingGuestAgent
@@ -63,6 +65,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
             "Installing the desktop, \(Int(((Self.clamped(fraction) ?? 0) * 100).rounded()))%"
         case .installingDesktop: "Installing the desktop"
         case .installingLinux(let installer): "Installing \(installer.title)"
+        case .settingUpTemplate: "Setting up the template"
         case .startingMacOS: "Starting macOS for the first time"
         case .installingGuestAgent: "Installing the guest agent"
         case .readingMachine: "Reading the machine"
@@ -281,8 +284,9 @@ extension CreationState: EncodedCases {
 extension CreationStep: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case preparing, downloading, verifying, unpacking, copyingInstallationFile, waitingForMacOS, installingMacOS
-        case installingWindows, installingDesktop, installingLinux, startingMacOS, installingGuestAgent, readingMachine
-        case convertingDisk, finishing, stopping
+        case installingWindows, installingDesktop, installingLinux, settingUpTemplate, startingMacOS,
+            installingGuestAgent
+        case readingMachine, convertingDisk, finishing, stopping
     }
 
     public var encodedCase: EncodedCase {
@@ -297,6 +301,7 @@ extension CreationStep: EncodedCases {
         case .installingWindows: .installingWindows
         case .installingDesktop: .installingDesktop
         case .installingLinux: .installingLinux
+        case .settingUpTemplate: .settingUpTemplate
         case .startingMacOS: .startingMacOS
         case .installingGuestAgent: .installingGuestAgent
         case .readingMachine: .readingMachine
