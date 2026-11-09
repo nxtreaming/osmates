@@ -36,6 +36,8 @@ extension ServiceError: EncodedCases {
         case sessionSnapshotChanged
         case agentSandbox
         case machineOffline, volumeRefused, machineBeingMoved
+        case noSuchCredential, credentialExists, invalidCredential, credentialNotGranted, credentialKeychainFailed
+        case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
     }
 
     public var encodedCase: EncodedCase {
@@ -178,6 +180,15 @@ extension ServiceError: EncodedCases {
         case .machineOffline: .machineOffline
         case .volumeRefused: .volumeRefused
         case .machineBeingMoved: .machineBeingMoved
+        case .noSuchCredential: .noSuchCredential
+        case .credentialExists: .credentialExists
+        case .invalidCredential: .invalidCredential
+        case .credentialNotGranted: .credentialNotGranted
+        case .credentialKeychainFailed: .credentialKeychainFailed
+        case .credentialNeedsAllowlist: .credentialNeedsAllowlist
+        case .credentialHostNotAllowed: .credentialHostNotAllowed
+        case .credentialsStillGranted: .credentialsStillGranted
+        case .credentialTrustUnavailable: .credentialTrustUnavailable
         }
     }
 }

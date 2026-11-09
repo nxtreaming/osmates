@@ -10,14 +10,44 @@ public final class FakeEgressControl: EgressControl {
         var status = EgressFilterStatus()
         var last: [[EgressRecord]] = []
         var stops = 0
+        var routes: [CredentialRoutes?] = []
+        var admit: CredentialAdmission?
     }
 
     private let state = Mutex(State())
     public let records: AsyncStream<[EgressRecord]>
     private let continuation: AsyncStream<[EgressRecord]>.Continuation
+    public let gateways: AsyncStream<IPAddress>
+    private let gatewayContinuation: AsyncStream<IPAddress>.Continuation
 
     public init() {
         (records, continuation) = AsyncStream.makeStream(of: [EgressRecord].self)
+        (gateways, gatewayContinuation) = AsyncStream.makeStream(of: IPAddress.self)
+    }
+
+    // The credential routes the runner set, in order (ADR-0160).
+    public var credentialRoutes: [CredentialRoutes?] {
+        state.withLock { $0.routes }
+    }
+
+    public func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?) {
+        state.withLock {
+            $0.routes.append(routes)
+            $0.admit = admit
+        }
+    }
+
+    // As the filter connects a guest's flow to osmatesd's listener.
+    public func admit(sourcePort: UInt16, host: CredentialHost) async throws {
+        guard let admit = state.withLock({ $0.admit }) else {
+            throw ServiceError.invalidInput("The filter has no credential routes.")
+        }
+        try await admit(sourcePort, host)
+    }
+
+    // A port on a network whose gateway is `gateway` took over.
+    public func takeNetwork(gateway: IPAddress) {
+        gatewayContinuation.yield(gateway)
     }
 
     public var policies: [EgressPolicy] {
@@ -57,5 +87,6 @@ public final class FakeEgressControl: EgressControl {
         guard let last else { return }
         for batch in last { continuation.yield(batch) }
         continuation.finish()
+        gatewayContinuation.finish()
     }
 }

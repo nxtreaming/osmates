@@ -38,6 +38,19 @@ struct DNSForwarder: Sendable {
         case pass
     }
 
+    // An allowlist gives clients no ECH keys and no other addresses: HTTPS and SVCB (RFC 9460) are empty. So are a
+    // credential host's in every mode, under its port's attribute leaf too, as ECH would hide its name from the relay
+    // (ADR-0160 point 5).
+    static func withholdsBinding(
+        _ type: UInt16, of asked: AskedName, policy: CompiledPolicy, routed: [CredentialHost]
+    ) -> Bool {
+        guard type == DNSMessage.RecordType.https || type == DNSMessage.RecordType.svcb else { return false }
+        if policy.mode == .allowlist { return true }
+        guard case .name(let name) = asked else { return false }
+        let host = name.labels.drop { $0.hasPrefix("_") }.joined(separator: ".")
+        return routed.contains { $0.name == host }
+    }
+
     // Nil for a message without one question, or whose name is no domain name.
     static func asked(in message: DNSMessage) -> AskedName? {
         guard message.questions.count == 1 else { return nil }
@@ -54,10 +67,11 @@ struct DNSForwarder: Sendable {
 
     // A UDP query from the guest to `server`. `gateway` is the proxy's IPv4 address, if it has one; the proxy serves
     // no IPv6 (ADR-0086 decision 12). Without `resolves`, as on a host-only network, the Mac's resolver is not asked.
+    // `routed` are the machine's credential hosts.
     mutating func query(
         _ payload: [UInt8], from guest: HostAddress, port: UInt16, to server: HostAddress, gateway: HostAddress?,
         policy: CompiledPolicy, macs: (guest: MAC, server: MAC), now: UInt64, records: inout [EgressRecord],
-        machine: VirtualMachineID, resolves: Bool = true
+        machine: VirtualMachineID, resolves: Bool = true, routed: [CredentialHost] = []
     ) -> QueryAction {
         let isGateway = gateway == server
         guard isGateway || policy.mode != .open else { return .pass }
@@ -100,11 +114,7 @@ struct DNSForwarder: Sendable {
                     extendedError: DNSMessage.ExtendedError.blocked
                 ).encoded(limit: Self.size(offeredBy: message)))
         }
-        // An allowlist gives clients no ECH keys and no other addresses: HTTPS and SVCB are empty.
-        if policy.mode == .allowlist,
-            question.type == DNSMessage.RecordType.https
-                || question.type == DNSMessage.RecordType.svcb
-        {
+        if Self.withholdsBinding(question.type, of: asked, policy: policy, routed: routed) {
             return .answer(
                 DNSMessage.answer(to: message, code: DNSMessage.ResponseCode.noError)
                     .encoded(limit: Self.size(offeredBy: message)))

@@ -64,6 +64,8 @@ import Testing
                 id: GuestHostCallID(String(repeating: "a", count: 32))!, action: .restart,
                 caller: GuestCaller(account: "root", accountID: "0", processID: 1, image: "sh", isAdministrator: true)),
             worker: 7, machine: id),
+        .credentialRoutes(gateway: IPAddress("192.168.64.1")!, worker: 7, machine: id),
+        .admitCredentialFlow(sourcePort: 51_000, host: CredentialHost(name: "api.github.com"), worker: 7, machine: id),
         .reportSetUp(MacOSLocale.NotSet(), worker: 7, machine: id),
         .openAgentSession(AgentSessionHello(processIdentifier: 500, kind: .mcp(profile: .full, reportedName: nil))),
         .machineAccess,
@@ -95,8 +97,17 @@ import Testing
         .openPairingWindow, .pairingStatus(after: nil, wait: .zero), .typePairingCode("042917"), .closePairingWindow,
         .connectRemoteMac(RemoteMacRequest(mac: "Studio", route: .events)),
         .deviceKeyDone(DeviceKeyRequest(number: 1, action: .allow), .refused(.denied)), .allowDeviceKey,
-        .renewDeviceKey,
+        .renewDeviceKey, .credentials,
+        .addCredential(CredentialRequest(name: "gh", uses: [use], variable: "GH_TOKEN"), value: Data(secret.utf8)),
+        .changeCredential(name: "gh", CredentialChange(uses: [use], value: true), value: Data(secret.utf8)),
+        .removeCredential(name: "gh"), .grantCredential(CredentialGrantRequest(credential: "gh", machine: "dev")),
+        .revokeCredential(name: "gh", from: .machine("dev")),
+        .trustCredentialAuthority(machine: "dev", remove: true),
     ]
+
+    static let secret = "ghp_3c9f1e77ab02d4"
+    static let use = CredentialUse(
+        host: CredentialHost(name: "api.github.com"), place: .header(field: "Authorization", prefix: "Bearer "))
 
     static let fingerprint = DeviceFingerprint(spki: Data("laptop".utf8))
 
@@ -125,7 +136,8 @@ import Testing
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
-            .allowDeviceKey, .renewDeviceKey:
+            .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
+            .revokeCredential, .trustCredentialAuthority:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -141,13 +153,13 @@ import Testing
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
             .writePreparationDisc,
             .offeredChecksum, .storageEstimate, .events, .job, .jobOutput, .listJobs, .checkIn, .rejoin, .report,
-            .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
-            .approvals,
+            .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .credentialRoutes, .admitCredentialFlow,
+            .openAgentSession, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice:
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .asDevice, .credentials:
             .none
         }
     }
@@ -158,7 +170,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 111, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 120, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
@@ -173,6 +185,34 @@ import Testing
                 }
             }
         }
+    }
+
+    // A credential's requests name it, its hosts and its machine, and never carry its value into the trail or a
+    // failure's text; only the app and the command line make them (ADR-0160).
+    @Test func recordsCredentialsWithoutTheirValues() throws {
+        let requests = Self.samples.filter { request in
+            [
+                "credentials", "addCredential", "changeCredential", "removeCredential", "grantCredential",
+                "revokeCredential", "trustCredentialAuthority",
+            ].contains(request.caseName)
+        }
+        #expect(requests.count == 7)
+        for request in requests {
+            #expect(request.allowedCallers == [.app, .person], "\(request.caseName)")
+            let call = request.auditCall(by: .person)
+            #expect(!"\(String(describing: call))".contains(Self.secret), "\(request.caseName)")
+        }
+        let add = try #require(Self.samples.first { $0.caseName == "addCredential" }?.auditCall(by: .person))
+        #expect(add.detail["credential"] == "gh" && add.detail["variable"] == "GH_TOKEN" && !add.keepsErrorText)
+        #expect(add.detail["uses"] == .texts([Self.use.description]))
+        let grant = try #require(Self.samples.first { $0.caseName == "grantCredential" }?.auditCall(by: .app))
+        #expect(grant.machine == AuditMachine(name: "dev") && grant.detail["withClones"] == false)
+        let revoke = try #require(
+            DaemonRequest.revokeCredential(name: "gh", from: .all).auditCall(by: .app))
+        #expect(revoke.machine == nil && revoke.detail == ["credential": "gh", "all": true])
+        let trust = try #require(
+            Self.samples.first { $0.caseName == "trustCredentialAuthority" }?.auditCall(by: .person))
+        #expect(trust.machine == AuditMachine(name: "dev") && trust.detail == ["remove": true])
     }
 
     // The app follows notices with nothing in the trail and nothing in a recording (ADR-0110 point 2).
@@ -299,6 +339,8 @@ import Testing
             .startJob(.clipboard(ClipboardFileTransfer(machine: "dev", direction: .toGuest, paths: [])), source: nil),
             .perform([.type("x")], machine: Self.id, frame: nil), .setPassword("x", machine: "dev"),
             .signIn(machine: "dev", assumingLocked: false),
+            .addCredential(CredentialRequest(name: "gh", uses: [Self.use]), value: Data(Self.secret.utf8)),
+            .changeCredential(name: "gh", CredentialChange(value: true), value: Data(Self.secret.utf8)),
         ]
         let secretGuests: [GuestRequest] = [
             .startProcess(Self.process, id: "ab", again: false),
@@ -311,7 +353,7 @@ import Testing
         let keeping = Self.everything.filter(\.keepsErrorText).count
         #expect(secret.allSatisfy { !$0.keepsErrorText })
         #expect(secretGuests.allSatisfy { !DaemonRequest.guest($0, machine: Self.id).keepsErrorText })
-        #expect(keeping == Self.everything.count - 3 - secretGuests.count, "only these drop their text")
+        #expect(keeping == Self.everything.count - 5 - secretGuests.count, "only these drop their text")
         #expect(DaemonRequest.setPassword("pw-7f3a", machine: "dev").auditCall(by: .app)?.detail.isEmpty == true)
     }
 

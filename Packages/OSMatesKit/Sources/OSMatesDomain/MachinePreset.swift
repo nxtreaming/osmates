@@ -19,6 +19,13 @@ public enum MachinePreset: String, Codable, Hashable, Sendable, CaseIterable {
         return request
     }
 
+    // An agent sandbox starts with no credential of the person's, even one granted for clones (ADR-0160).
+    public var keepsCredentialGrants: Bool {
+        switch self {
+        case .agentSandbox: false
+        }
+    }
+
     // An open source gives the shipped presets; a limited one keeps its mode and its rules but those that reach this Mac
     // or an address no Internet host has, so its names resolve to nothing local either (ADR-0086 decision 12).
     public func egress(from source: EgressPolicy) -> SandboxEgress {

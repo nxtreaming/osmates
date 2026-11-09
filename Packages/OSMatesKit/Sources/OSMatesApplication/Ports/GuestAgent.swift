@@ -113,6 +113,9 @@ public protocol GuestAgent: Sendable {
     func locale() async throws -> GuestLocaleState
     // Sets what the set-up chose, skipping what the guest lacks, which the answer names.
     func setLocale(_ locale: MacOSLocale) async throws -> GuestLocaleSetting
+    // Puts the Mac's credential authority in the guest's trust, or takes it out; a macOS guest asks an administrator
+    // only with `approve` (ADR-0160 point 7).
+    func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

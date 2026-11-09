@@ -71,7 +71,8 @@ import Testing
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
-            "sessionSnapshotChanged", "agentSandbox",
+            "sessionSnapshotChanged", "agentSandbox", "noSuchCredential", "credentialExists", "invalidCredential",
+            "credentialNotGranted", "credentialNeedsAllowlist", "credentialHostNotAllowed", "credentialsStillGranted",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

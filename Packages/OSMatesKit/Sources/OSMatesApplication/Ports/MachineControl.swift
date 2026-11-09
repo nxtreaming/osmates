@@ -80,6 +80,12 @@ public protocol MachineControl: Sendable {
     // osmatesd's answer to a program's request, which the agent hands to the program; false once it had gone or no
     // agent answers (ADR-0131).
     func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool
+    // Where the filter hands the TLS flows of the machine's grants, as osmatesd serves them; nil: nowhere (ADR-0160).
+    func setCredentialRoutes(_ routes: CredentialRoutes?) async throws
+    // The credential proxy's records, which the worker's log, Network Activity and events take as its filter's.
+    func noteEgress(_ records: [EgressRecord]) async throws
+    // The person's install with approval, or removal, of the credential authority in the guest's trust.
+    func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState
 }
 
 // Who sent input: the window's own input is the person's and never comes this way.

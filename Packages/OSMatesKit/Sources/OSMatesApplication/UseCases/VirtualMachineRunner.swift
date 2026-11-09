@@ -90,6 +90,8 @@ public actor VirtualMachineRunner {
         public var gpuDrawsAfterLogin: Duration
         // How long the agent's hand-out waits for the guest to register Rosetta (ADR-0134).
         public var rosettaWait: Duration
+        // How long a program's start waits for the guest to trust the credential authority (ADR-0160).
+        public var trustWait: Duration
         public var memoryInterval: Duration
         // How long an insert waits for its image to open, and an eject the guest holds for the guest (ADR-0152).
         public var discOpen: Duration
@@ -131,7 +133,8 @@ public actor VirtualMachineRunner {
             driverDisplayWait: Duration = .seconds(30), installerRetryEvery: Duration = .seconds(15),
             installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
             rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
-            discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait
+            discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
+            trustWait: Duration = .seconds(30)
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -184,6 +187,7 @@ public actor VirtualMachineRunner {
             self.installerRetryFor = installerRetryFor
             self.gpuDrawsAfterLogin = gpuDrawsAfterLogin
             self.rosettaWait = rosettaWait
+            self.trustWait = trustWait
             self.memoryInterval = memoryInterval
             self.discOpen = discOpen
             self.discGuestWait = discGuestWait
@@ -442,6 +446,7 @@ public actor VirtualMachineRunner {
     let egress: (any EgressControl)?
     let egressLog: (any EgressLog)?
     var egressState = RunnerEgress()
+    var credentialState = RunnerCredentials()
     let listening: (any LoopbackListening)?
     let socketPairs: (@Sendable () throws -> (local: any HostStream, remote: FileHandle))?
     let forwardTiming: PortForwarding.Timing
@@ -883,6 +888,7 @@ public actor VirtualMachineRunner {
                     }
                 }
                 takeRenewed(renewed)
+                await askCredentialRoutesAgain()
                 if installation == nil {
                     await recordCanSuspend()
                     await recordLastRosettaAnswer()
@@ -1998,6 +2004,7 @@ public actor VirtualMachineRunner {
         await startGuestCalls(with: agent)
         forgetReadiness()
         setAgent(.ready(agent, identity))
+        startTrustInstall()
         takesRestoredDisplay = false
         agentAnswered()
         startReadinessCheck()
@@ -2751,7 +2758,7 @@ extension VirtualMachineRunner: MachineControl {
             try await applyDisc(change)
             return
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics:
+            .rosetta, .acceleratedGraphics, .grantCredential, .revokeCredential, .endCredential:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {
@@ -3090,6 +3097,9 @@ extension VirtualMachineRunner: MachineControl {
             if let pid = started.pid { return GuestProcessStart(process: id, pid: pid) }
         }
         let isNew = startedProcesses[id] == nil
+        if isNew {
+            await waitForTrust()
+        }
         return try await withAnsweringAgent(isAboutAProgram: false, refusingHostHolds: isNew) { agent in
             let sentBefore = startedProcesses[id] != nil
             if !sentBefore {
@@ -3365,10 +3375,13 @@ extension VirtualMachineRunner: MachineControl {
                         }
                     }
                 }
+                status.trust = credentialState.trust
                 return status
             } catch {
-                return GuestAgentStatus(
+                var status = GuestAgentStatus(
                     identity: identity, problem: ServiceError.text(of: error), readiness: readiness)
+                status.trust = credentialState.trust
+                return status
             }
         case .updating(let from, let to, _):
             return GuestAgentStatus(

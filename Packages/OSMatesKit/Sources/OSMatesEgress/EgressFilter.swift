@@ -95,6 +95,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     let state: Mutex<State>
     public let records: AsyncStream<[EgressRecord]>
     private let continuation: AsyncStream<[EgressRecord]>.Continuation
+    public let gateways: AsyncStream<IPAddress>
+    private let gatewayContinuation: AsyncStream<IPAddress>.Continuation
     private let timer: DispatchSourceTimer
     // The listeners the diverts of the current port reach, which a newer port's replace; none once the filter stopped.
     let listeners = Mutex<(current: DivertListeners?, generation: Int, stopped: Bool)>((nil, 0, false))
@@ -126,6 +128,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         self.limits = limits
         state = Mutex(State())
         (records, continuation) = AsyncStream.makeStream(of: [EgressRecord].self, bufferingPolicy: .bufferingNewest(64))
+        (gateways, gatewayContinuation) = AsyncStream.makeStream(
+            of: IPAddress.self, bufferingPolicy: .bufferingNewest(4))
         self.makeListeners = makeListeners
         timer = DispatchSource.makeTimerSource(queue: queue)
         let interval = DispatchTimeInterval.nanoseconds(Int(DNSLookupBudget.tickInterval / .nanoseconds(1)))
@@ -137,6 +141,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
     deinit {
         timer.cancel()
         continuation.finish()
+        gatewayContinuation.finish()
     }
 
     struct State {
@@ -168,6 +173,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         var lookingUp: [HostAddress: UInt64] = [:]
         var stopped = false
         var port = WeakPort()
+        // Where TLS flows to granted hosts go, and how each is admitted there (ADR-0160).
+        var credentials: CredentialRoutes?
+        var admit: CredentialAdmission?
     }
 
     // MARK: - EgressControl
@@ -254,6 +262,9 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             return state.generation
         }
         guard let generation else { return }
+        if let gateway = network.gateway.map(IPAddress.ipv4) ?? network.gatewayIPv6.map(IPAddress.ipv6) {
+            gatewayContinuation.yield(gateway)
+        }
         let made = makeListeners?(self, network, generation)
         let replaced = listeners.withLock { listeners -> DivertListeners? in
             guard !listeners.stopped, generation > listeners.generation else { return made }
@@ -292,6 +303,39 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             flush(last: true)
         }
         continuation.finish()
+        gatewayContinuation.finish()
+    }
+
+    // MARK: - Credential routes
+
+    public func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?) {
+        state.withLock { state in
+            state.credentials = routes
+            state.admit = routes == nil ? nil : admit
+        }
+    }
+
+    var credentialRoutes: CredentialRoutes? {
+        state.withLock { $0.stopped ? nil : $0.credentials }
+    }
+
+    // Whether osmatesd took the flow from `sourcePort` on 127.0.0.1 as the guest's to `host`.
+    func admitCredential(sourcePort: UInt16, host: CredentialHost) async -> Bool {
+        guard let admit = state.withLock({ $0.stopped ? nil : $0.admit }) else { return false }
+        do {
+            try await admit(sourcePort, host)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    // A SYN to a granted host's address and port, which the hello then routes.
+    private func credentialHost(_ tcp: TCPHeader, names: [DomainName], _ state: State) -> DomainName? {
+        guard let routes = state.credentials, routes.ports.contains(tcp.destinationPort),
+            state.network?.mode != .hostOnly
+        else { return nil }
+        return names.first { routes.routes(CredentialHost(name: $0.text, port: tcp.destinationPort)) }
     }
 
     // MARK: - Frames from the guest
@@ -386,6 +430,12 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         where tcp.destinationPort == 53 && reachesBeyond && (ip.destination == gateway || restricted):
             return divert(
                 frame, parsed, ip, tcp, kind: .dns, rule: nil, name: nil, &state, now: now, injected: &injected)
+        // The revocation list the leaf names, served by the worker itself (ADR-0160 point 6).
+        case .tcp(let tcp)
+        where tcp.destinationPort == CredentialRoutes.revocationPort && ip.destination == gateway
+            && state.credentials != nil:
+            return divert(
+                frame, parsed, ip, tcp, kind: .revocation, rule: nil, name: nil, &state, now: now, injected: &injected)
         default:
             let outcome = flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
             return clamped(outcome, frame, parsed, ip, &state, now: now)
@@ -445,6 +495,19 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         let names = state.names.names(for: ip.destination, at: now)
         let verdict = state.policy.verdict(for: key, destination: destination, names: names)
         var flow = Flow(decision: .allowed, fromGuest: true, created: now, lastSeen: now)
+        if case .tcp(let tcp) = ip.transport, let host = credentialHost(tcp, names: names, state) {
+            switch verdict {
+            case .refused: break
+            case .address(let rule):
+                return divert(
+                    frame, parsed, ip, tcp, kind: .credential, rule: rule, name: nil, &state, now: now,
+                    injected: &injected)
+            case .name(let rule, _):
+                return divert(
+                    frame, parsed, ip, tcp, kind: .credential, rule: rule, name: host, &state, now: now,
+                    injected: &injected)
+            }
+        }
         switch verdict {
         case .refused(let reason):
             refuse(&state, reason: reason, parsed: parsed, frame: frame, now: now, injected: &injected)
@@ -644,7 +707,7 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
         let action = state.forwarder.query(
             payload, from: ip.source, port: udp.sourcePort, to: ip.destination, gateway: gateway,
             policy: state.policy, macs: (parsed.source, parsed.destination), now: now, records: &state.pending,
-            machine: machine, resolves: state.network?.mode != .hostOnly)
+            machine: machine, resolves: state.network?.mode != .hostOnly, routed: state.credentials?.hosts ?? [])
         switch action {
         case .pass:
             return flowFromGuest(frame, parsed, ip, gateway: gateway, &state, now: now, injected: &injected)
@@ -737,8 +800,8 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
                 return (nil, DNSMessage.answer(to: query, code: 0).encoded())
             case .allowed:
                 let type = query.questions[0].type
-                if state.policy.mode == .allowlist,
-                    type == DNSMessage.RecordType.https || type == DNSMessage.RecordType.svcb
+                if DNSForwarder.withholdsBinding(
+                    type, of: asked, policy: state.policy, routed: state.credentials?.hosts ?? [])
                 {
                     return (nil, DNSMessage.answer(to: query, code: 0).encoded())
                 }
@@ -885,6 +948,85 @@ public final class EgressFilter: EgressControl, @unchecked Sendable {
             }
             answer(holds)
         }
+    }
+
+    // Another name than a route's on a credential flow: one a name rule allowed is checked as a held hello on 443
+    // would be, allowed for the port and resolved by the worker to the address; one an address rule allowed passes.
+    func checkHello(
+        _ serverName: String?, entry: DivertEntry, guest: HostAddress, port: UInt16,
+        answer: @escaping @Sendable (Bool) -> Void
+    ) {
+        guard entry.name != nil, entry.remotePort == 443 else {
+            state.withLock { state in
+                recordHello(serverName, entry: entry, guest: guest, port: port, allowed: true, reason: .rule, &state)
+            }
+            return answer(true)
+        }
+        guard let serverName, let name = try? DomainName(serverName) else {
+            recordHello(
+                serverName, entry: entry, guest: guest, port: port, allowed: false,
+                reason: serverName == nil ? .noServerName : .nameMismatch)
+            return answer(false)
+        }
+        let now = clock()
+        let decided = state.withLock { state -> Bool? in
+            guard !state.stopped else { return false }
+            let decided: Bool?
+            if state.policy.allowsName(name, transport: .tcp, port: entry.remotePort) == nil {
+                decided = false
+            } else {
+                decided = state.names.holds(name, at: entry.remote, now: now) ? true : nil
+            }
+            if let decided {
+                recordHello(
+                    serverName, entry: entry, guest: guest, port: port, allowed: decided,
+                    reason: decided ? .rule : .nameMismatch, &state)
+            }
+            return decided
+        }
+        if let decided { return answer(decided) }
+        let type = entry.remote.isIPv6 ? DNSMessage.RecordType.aaaa : DNSMessage.RecordType.a
+        resolver.resolve(.name(name), type: type) { [weak self] resolution in
+            guard let self else { return answer(false) }
+            let now = self.clock()
+            let holds = self.state.withLock { state -> Bool in
+                guard !state.stopped else { return false }
+                if case .records(let records) = resolution {
+                    state.names.bind(
+                        name,
+                        to: DNSForwarder.addresses(of: name, in: records, policy: state.policy, hosts: state.hosts),
+                        at: now)
+                }
+                let holds = state.names.holds(name, at: entry.remote, now: now)
+                self.recordHello(
+                    serverName, entry: entry, guest: guest, port: port, allowed: holds,
+                    reason: holds ? .rule : .addressMismatch, &state)
+                return holds
+            }
+            answer(holds)
+        }
+    }
+
+    func recordHello(
+        _ serverName: String?, entry: DivertEntry, guest: HostAddress, port: UInt16, allowed: Bool,
+        reason: EgressReason
+    ) {
+        state.withLock { state in
+            recordHello(serverName, entry: entry, guest: guest, port: port, allowed: allowed, reason: reason, &state)
+        }
+    }
+
+    private func recordHello(
+        _ serverName: String?, entry: DivertEntry, guest: HostAddress, port: UInt16, allowed: Bool,
+        reason: EgressReason, _ state: inout State
+    ) {
+        guard !state.stopped else { return }
+        if allowed { state.allowed += 1 } else { state.refused += 1 }
+        state.pending.append(
+            .connection(
+                transport: "tcp", source: "\(guest):\(port)", address: entry.remote.description,
+                port: entry.remotePort, name: serverName, nameSource: serverName == nil ? nil : .serverName,
+                decision: allowed ? .allowed : .refused, reason: reason, rule: entry.rule, machine: machine))
     }
 
     // In the decision's hold of the state, so that a stop finds both or neither.

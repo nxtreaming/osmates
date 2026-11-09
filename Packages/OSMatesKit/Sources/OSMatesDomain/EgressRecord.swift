@@ -5,7 +5,7 @@ import Foundation
 // decision 16). Names and Host values come from the guest and are capped.
 public struct EgressRecord: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case dns, connection, end, policy, suppressed
+        case dns, connection, end, policy, suppressed, credential
     }
 
     public enum Decision: String, Codable, Hashable, Sendable, CaseIterable {
@@ -47,6 +47,13 @@ public struct EgressRecord: Codable, Hashable, Sendable {
     public var rules: [String]?
     public var path: EgressRunState?
     public var suppressed: Int?
+    // A request through the credential proxy: never a value, a query or a body (ADR-0160).
+    public var method: String?
+    public var target: String?
+    public var status: Int?
+    public var credentials: [String]?
+    public var redactions: Int?
+    public var misplaced: [String]?
 
     enum CodingKeys: String, CodingKey {
         case time, machine, seq, type, name
@@ -57,7 +64,7 @@ public struct EgressRecord: Codable, Hashable, Sendable {
         case bytesOut = "bytes_out"
         case bytesIn = "bytes_in"
         case durationMilliseconds = "duration_ms"
-        case mode, rules, path, suppressed
+        case mode, rules, path, suppressed, method, target, status, credentials, redactions, misplaced
     }
 
     public init(time: Date, machine: VirtualMachineID, seq: UInt64 = 0, type: Kind) {
@@ -109,6 +116,32 @@ public struct EgressRecord: Codable, Hashable, Sendable {
         record.path = path
         return record
     }
+
+    // `target` is the request's path without its query, which may carry a value.
+    public static func credential(
+        host: CredentialHost, method: String, target: String, status: Int, credentials: [String],
+        decision: Decision, reason: EgressReason, bytesOut: UInt64, bytesIn: UInt64, redactions: Int,
+        misplaced: [String], machine: VirtualMachineID, at time: Date = .now
+    ) -> EgressRecord {
+        var record = EgressRecord(time: time, machine: machine, type: .credential)
+        record.transport = "tcp"
+        record.name = capped(host.name, at: maximumName)
+        record.port = host.port
+        record.method = capped(method, at: maximumMethod)
+        record.target = capped(String(target.prefix { $0 != "?" }), at: maximumTarget)
+        record.status = status
+        record.credentials = credentials
+        record.decision = decision
+        record.reason = reason
+        record.bytesOut = bytesOut
+        record.bytesIn = bytesIn
+        record.redactions = redactions
+        record.misplaced = misplaced.isEmpty ? nil : misplaced
+        return record
+    }
+
+    public static let maximumMethod = 32
+    public static let maximumTarget = 512
 
     public static func capped(_ text: String, at limit: Int) -> String {
         text.utf8.count <= limit ? text : String(decoding: text.utf8.prefix(limit), as: UTF8.self)
@@ -171,6 +204,13 @@ public struct EgressRecord: Codable, Hashable, Sendable {
                 + ((rules ?? []).isEmpty ? "" : ": " + (rules ?? []).joined(separator: ", "))
         case .suppressed:
             return "\(when) suppressed \(suppressed ?? 0) records"
+        case .credential:
+            let host = (name ?? "") + (port.map { ":\($0)" } ?? "")
+            let used = (credentials ?? []).isEmpty ? "" : " with \((credentials ?? []).joined(separator: ", "))"
+            return "\(when) credential \(method ?? "") \(host)\(target ?? "") \(status.map(String.init) ?? "")"
+                + used + " \(decision?.rawValue ?? "")" + (reason.map { " (\($0.rawValue))" } ?? "")
+                + ((redactions ?? 0) > 0 ? ", \(redactions ?? 0) turned back" : "")
+                + ((misplaced ?? []).isEmpty ? "" : ", placeholder in \((misplaced ?? []).joined(separator: ", "))")
         }
     }
 }

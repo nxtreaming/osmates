@@ -11,6 +11,7 @@ import Testing
 enum EgressFuzzTargets {
     static let all: [FuzzTarget] = [
         EgressFramesFuzz.target, EgressDNSFuzz.target, EgressTLSHelloFuzz.target, EgressHTTPFuzz.target,
+        EgressCredentialHelloFuzz.target,
     ]
     static let names = all.map(\.name)
 
@@ -256,6 +257,61 @@ enum EgressTLSHelloFuzz {
             FuzzSeed("records", TestFrames.clientHello(serverName: "example.com", recordSize: 40)),
             FuzzSeed("encrypted", TestFrames.clientHello(serverName: "public.example", encrypted: true)),
             FuzzSeed("nameless", TestFrames.clientHello(serverName: nil)),
+        ]
+    }
+}
+
+// A guest's first bytes on a flow to a granted host's address, in pieces the input picks: none traps, no more than
+// 16 KiB is held, and a hello goes to osmatesd only for a host and port of the routes (ADR-0160).
+enum EgressCredentialHelloFuzz {
+    static let routes = CredentialRoutes(
+        port: 49152,
+        hosts: [CredentialHost(name: "api.example.com"), CredentialHost(name: "git.example.com", port: 8443)],
+        authority: Data(), revocationList: Data())
+
+    static let target = FuzzTarget(
+        name: "egress-credential-hello", maximumSize: 20 * 1024, words: [0, 22, 443, 8443, 0x0303, 16384],
+        tokens: [Array("api.example.com".utf8), Array("git.example.com".utf8)], seeds: seeds
+    ) { bytes in
+        var input = FuzzInput(bytes)
+        let port: UInt16 = input.flag() ? 443 : 8443
+        let piece = Int(input.integer(UInt16.self)) % 2048 + 1
+        let data = input.rest()
+        var buffer = ClientHelloBuffer()
+        var offset = 0
+        while offset < data.count {
+            let reading = buffer.take(data[offset..<min(offset + piece, data.count)], port: port, routes: routes)
+            offset += piece
+            if buffer.bytes.count > ClientHelloBuffer.limit + piece {
+                fatalError("egress-credential-hello: more held than the limit")
+            }
+            switch reading {
+            case .needMore: continue
+            case .route(let host):
+                if !routes.routes(host) || host.port != port {
+                    fatalError("egress-credential-hello: a route to a host the routes do not name")
+                }
+                return
+            case .other, .notHello: return
+            }
+        }
+    }
+
+    static var seeds: [FuzzSeed] {
+        func program(_ https: Bool, _ piece: UInt16, _ bytes: [UInt8]) -> [UInt8] {
+            var program = FuzzProgram()
+            program.flag(https)
+            program.integer(piece)
+            program.rest(bytes)
+            return program.bytes
+        }
+        return [
+            FuzzSeed("route", program(true, 100, TestFrames.clientHello(serverName: "api.example.com"))),
+            FuzzSeed(
+                "records", program(true, 7, TestFrames.clientHello(serverName: "API.example.com.", recordSize: 40))),
+            FuzzSeed("other-port", program(false, 2048, TestFrames.clientHello(serverName: "git.example.com"))),
+            FuzzSeed("other-name", program(true, 30, TestFrames.clientHello(serverName: "example.org"))),
+            FuzzSeed("nameless", program(true, 1, TestFrames.clientHello(serverName: nil))),
         ]
     }
 }

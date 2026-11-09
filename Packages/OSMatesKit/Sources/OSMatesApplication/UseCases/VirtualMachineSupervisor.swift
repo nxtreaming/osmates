@@ -232,7 +232,14 @@ public actor VirtualMachineSupervisor {
 
     private let networks: any NetworkProvider
     private let launcher: any WorkerLauncher
-    private let library: MachineLibrary
+    let library: MachineLibrary
+    // The person's credentials, which grants name; nil leaves machines without them (ADR-0160).
+    let credentials: CredentialLibrary?
+    // The credential listeners of running machines, which `serveCredentials(with:)` sets.
+    var broker: CredentialBroker?
+    private var brokerNotices: Task<Void, Never>?
+    // The environment a program's first start went with, which a start sent again carries too (ADR-0160 point 4).
+    var credentialEnvironments: [GuestProcessID: [String: String]] = [:]
     // The Mac's firewall and route, which a network problem names (ADR-0078).
     private let hostNetwork: any HostNetwork
     private let processes: any ProcessMonitor
@@ -252,7 +259,7 @@ public actor VirtualMachineSupervisor {
     private var recording: (any SessionRecording)?
     // Set after both exist, as the recorder is: they read machines through the supervisor (ADR-0110, ADR-0158).
     private var sinks: [any MachineEventSink] = []
-    private let timing: Timing
+    let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
     private var lastSequence: UInt64 = 0
@@ -380,8 +387,10 @@ public actor VirtualMachineSupervisor {
         gate: UpdateGate = UpdateGate(),
         audit: (any AuditRecorder)? = nil,
         systems: (any HostSystemHistory)? = nil,
-        rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed }
+        rosettaAvailability: @escaping @Sendable () -> RosettaAvailability = { .installed },
+        credentials: CredentialLibrary? = nil
     ) {
+        self.credentials = credentials
         self.systems = systems
         self.rosettaAvailability = rosettaAvailability
         self.build = build
@@ -409,6 +418,20 @@ public actor VirtualMachineSupervisor {
 
     public func answerGuests(with requests: GuestHostRequests) {
         guestRequests = requests
+    }
+
+    // What the broker reports is applied in the machine's settings turn: an ended grant is recorded, new routes go to
+    // the worker, and records to its egress log (ADR-0160).
+    public func serveCredentials(with broker: CredentialBroker) async {
+        self.broker = broker
+        await broker.start()
+        brokerNotices?.cancel()
+        let notices = broker.notices
+        brokerNotices = Task { [weak self] in
+            for await notice in notices {
+                await self?.take(notice)
+            }
+        }
     }
 
     // Logs last written 14 days ago go once a day, deleted machines' too, never a running machine's: the first purge
@@ -556,11 +579,17 @@ public actor VirtualMachineSupervisor {
         }
         if after.state.isFinal, !before.state.isFinal {
             let networks = networks
+            // A suspension keeps the run's guest, and with it the grants that last until the machine stops.
+            let ended = after.state != .suspended
             Task {
                 if let endedLease {
                     await networks.release(endedLease)
                 }
                 await removeIfEphemeral(id)
+                await self.broker?.stop(id)
+                if ended {
+                    await endGrantsAtStop(of: id)
+                }
                 await countLayoutAfterStop(of: id)
             }
             if record.spec.system == .macOS {
@@ -569,7 +598,7 @@ public actor VirtualMachineSupervisor {
         }
     }
 
-    private func append(
+    func append(
         _ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String,
         configuration: MachineConfiguration? = nil
     ) {
@@ -613,7 +642,7 @@ public actor VirtualMachineSupervisor {
 
     // Waits while the machine starts, as it does right after a start or a revert. A suspended machine says how to
     // resume or discard it (ADR-0064).
-    private func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
+    func startedMachine(_ id: VirtualMachineID, allowingPaused: Bool = false) async throws
         -> any MachineControl
     {
         try await waitWhileStarting(id, on: timing.startClock)
@@ -1429,6 +1458,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         info.rosetta = rosettaStatus(of: configuration, record, suspension: info.status.suspension)
         info.egress = await egressStatus(of: configuration, record)
+        if let configuration {
+            info.credentials = await grantedCredentials(of: configuration)
+        }
         // The running machine's drives as its worker has them, else the configuration's (ADR-0152).
         if let record, !record.status.state.isFinal {
             info.discDrives = record.spec.discDrives
@@ -1719,8 +1751,18 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return configuration.egressPolicy
     }
 
-    // `narrowingOnly`: an agent's edit, which may not let out anything the policy now does not.
+    // `narrowingOnly`: an agent's edit, which may not let out anything the policy now does not. Grants come only
+    // through the credential requests, whose placeholders osmatesd makes (ADR-0160).
     public func change(_ change: MachineSettingChange, of name: String, narrowingOnly: Bool) async throws
+        -> MachineInfo
+    {
+        guard change.credential == nil else {
+            throw ServiceError.invalidInput("A credential is granted, revoked and ended by its own requests.")
+        }
+        return try await changeInTurn(change, of: name, narrowingOnly: narrowingOnly)
+    }
+
+    func changeInTurn(_ change: MachineSettingChange, of name: String, narrowingOnly: Bool = false) async throws
         -> MachineInfo
     {
         let (configuration, record) = try await lookUp(name)
@@ -1819,6 +1861,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.invalidForward(error.description)
         } catch let error as EgressRuleError {
             throw ServiceError.invalidEgressRule(rule: change.description, reason: error.description)
+        } catch let error as CredentialError {
+            throw ServiceError.invalidCredential(error.description)
         } catch DiscDriveError.noSuchDrive(let drive) {
             throw ServiceError.noDiscDrive(machine: current.name, drive: drive, required: false)
         } catch DiscDriveError.required(let drive) {
@@ -1832,6 +1876,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             case .mute, .microphone: throw ServiceError.soundNotOnThisMachine(SoundError.takenFromSpecFile.description)
             default: break
             }
+        }
+        // Only a library machine holds grants, and a grant only a filtered run's policy allows (ADR-0160).
+        if change.credential != nil {
+            guard let configuration else {
+                throw ServiceError.invalidInput(
+                    "\(current.name) runs from a spec file; only machines in the library hold credentials.")
+            }
+            if case .grantCredential(let grant) = change {
+                try await checkGrant(grant, on: configuration)
+            }
+            try await applyCredential(change, to: configuration, control: liveControl(of: configuration.id))
         }
         if case .egress(let edit) = change {
             return try await applyEgress(edit, current: current, configuration: configuration, record: record)
@@ -1880,8 +1935,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             {
                 throw ServiceError.networkNameTaken(taken.spec, machines: taken.machines)
             }
-            let recorded = try await library.record(change, for: configuration)
+            let recorded: MachineConfiguration
+            do {
+                recorded = try await library.record(change, for: configuration)
+            } catch {
+                if change.credential != nil {
+                    await restoreCredentials(of: configuration, control: liveControl(of: configuration.id))
+                }
+                throw error
+            }
             append(.settingsChanged, for: configuration.id, name: configuration.name)
+            if let event = await credentialEvent(of: change, before: configuration) {
+                append(.credential(event), for: configuration.id, name: configuration.name)
+            }
             switch change {
             case .snapshotPolicy:
                 await prune(recorded, kinds: SnapshotOrigin.Kind.allCases)
@@ -2017,7 +2083,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             }.path
         }
         if let configuration {
-            try await library.record(.egress(.replace(policy)), for: configuration)
+            let recorded = try await library.record(.egress(.replace(policy)), for: configuration)
+            // A host the policy no longer allows loses its route at once (ADR-0160).
+            if !recorded.grants.isEmpty {
+                await replanCredentials(of: recorded)
+            }
         }
         if let id = configuration?.id ?? record?.status.id {
             let name = configuration?.name ?? record?.status.name ?? current.name
@@ -2066,7 +2136,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A worker that does not answer within `bound` is reported with its log; its call is left to end by itself. The
     // bound stands still while the guest is held.
-    private func answered<Result: Sendable>(
+    func answered<Result: Sendable>(
         by id: VirtualMachineID, call: String, within bound: Duration, isInput: Bool = false,
         _ operation: @escaping @Sendable () async throws -> Result
     ) async throws -> Result {
@@ -2351,9 +2421,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                     + (record.status.detail.map { ": \($0)" } ?? "."))
         }
         let control = try await startedMachine(id, allowingPaused: request.continuesAProcess)
+        let sent = await withCredentials(request, in: id)
         let reply: GuestReply
         do {
-            reply = try await guest(request, in: id, with: control)
+            reply = try await guest(sent, in: id, with: control)
         } catch {
             switch error {
             // The worker reports a program its agent no longer holds as lost, and its follower stops there.
@@ -2369,6 +2440,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         switch (request, reply) {
         case (.startProcess(_, let process, _), .process(let started)) where started.process == process:
             records[id]?.followedPrograms.insert(process)
+            credentialEnvironments[GuestProcessID(machine: id, process: process)] = nil
         case (.waitForProcess(let process, _), .processState(let state)) where !state.isRunning:
             records[id]?.followedPrograms.remove(process)
         default:
@@ -5431,6 +5503,9 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
     // driver pass's end is recorded in the same turn, for the run's pass only (ADR-0114).
     public func record(_ event: VirtualMachineEvent.Kind, for id: VirtualMachineID) async throws {
         guard let record = records[id] else { throw ServiceError.unknownMachine(id) }
+        if case .credential = event {
+            throw ServiceError.invalidInput("A credential's events are osmatesd's own.")
+        }
         if case .windowsDriversInstalled(let report) = event, let pass = record.spec.windowsDriverPass,
             pass.set == report.set, pass.snapshot == report.snapshot
         {
@@ -6696,6 +6771,113 @@ extension VirtualMachineSupervisor {
     // Taken only from the machine's current worker, as a report is (ADR-0078).
     public func isCurrentWorker(_ worker: Int32, of id: VirtualMachineID) -> Bool {
         records[id]?.isWorker(worker) == true
+    }
+
+    // In the machine's settings turn, so that a grant changed meanwhile is served after it, not overtaken (ADR-0160).
+    public func credentialRoutes(gateway: IPAddress, worker: Int32, for id: VirtualMachineID) async throws
+        -> CredentialRoutes?
+    {
+        guard let record = records[id], record.isWorker(worker), !record.status.state.isFinal else {
+            throw ServiceError.unknownMachine(id)
+        }
+        guard let broker else { return nil }
+        try Self.checkGateway(gateway)
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        guard records[id]?.isWorker(worker) == true else { throw ServiceError.unknownMachine(id) }
+        // A spec file's machine holds no grants.
+        guard let configuration = await library.machine(id: id) else { return nil }
+        return try await broker.serve(configuration, gateway: gateway)
+    }
+
+    public func admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        guard let record = records[id], record.isWorker(worker), !record.status.state.isFinal, let broker else {
+            throw ServiceError.unknownMachine(id)
+        }
+        try await broker.admit(sourcePort: sourcePort, host: host, machine: id)
+    }
+
+    // The control of a machine whose worker a live change reaches: neither ended nor stopping.
+    func liveControl(of id: VirtualMachineID) -> (any MachineControl)? {
+        guard let record = records[id], !record.status.state.isFinal, record.status.state != .stopping else {
+            return nil
+        }
+        return record.control
+    }
+
+    // The address the leaf names for its revocation list is one the guest reaches the Mac at.
+    static func checkGateway(_ gateway: IPAddress) throws {
+        guard gateway.isForwardable, !HostBoundary.isNever(gateway) else {
+            throw ServiceError.invalidInput("\(gateway) is not an address a guest reaches the Mac at.")
+        }
+    }
+
+    // What the broker reports: a leaf due for renewal is served again in the machine's settings turn, a timed grant's
+    // end is recorded as any change is, and records go to the worker's egress log (ADR-0160 points 10 and 12).
+    func take(_ notice: CredentialBroker.Notice) async {
+        switch notice {
+        case .routes(let id):
+            await replanCredentialsInTurn(of: id)
+        case .expired(let id, let credential):
+            // After the change under way, which may be the grant itself.
+            let turn = Turn(machine: id, kind: .settings)
+            await waitForTurn(turn)
+            let grant = await library.machine(id: id)?.grants.first { $0.credential == credential }
+            endTurn(turn)
+            guard let grant, grant.ended == nil, case .at(let end) = grant.expiry else { return }
+            _ = try? await changeInTurn(
+                .endCredential(credential, CredentialGrantEnd(at: end, reason: .expired)), of: id.description)
+        case .records(let id, let records):
+            try? await liveControl(of: id)?.noteEgress(records)
+        }
+    }
+
+    // In the change's settings turn: the broker serves the plan the change leaves, and the running worker takes its
+    // routes before the change is recorded; a failure brings the plan before it back.
+    func applyCredential(
+        _ change: MachineSettingChange, to configuration: MachineConfiguration, control: (any MachineControl)?
+    ) async throws {
+        guard let broker, let control else { return }
+        var after = configuration
+        change.apply(to: &after)
+        do {
+            let routes = try await broker.serve(after)
+            try await answered(by: configuration.id, call: "the credential routes", within: Self.credentialRoutesAnswer)
+            {
+                try await control.setCredentialRoutes(routes)
+            }
+        } catch {
+            await restoreCredentials(of: configuration, control: control)
+            throw error
+        }
+    }
+
+    static let credentialRoutesAnswer = Duration.seconds(10)
+
+    func restoreCredentials(of configuration: MachineConfiguration, control: (any MachineControl)?) async {
+        guard let broker, let control else { return }
+        let routes = try? await broker.serve(configuration)
+        try? await control.setCredentialRoutes(routes)
+    }
+
+    // After the change under way, from the configuration it leaves.
+    func replanCredentialsInTurn(of id: VirtualMachineID) async {
+        guard broker != nil, liveControl(of: id) != nil else { return }
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        guard let machine = await library.machine(id: id) else { return }
+        await replanCredentials(of: machine)
+    }
+
+    // A policy change drops a host it no longer allows from the routes at once.
+    func replanCredentials(of configuration: MachineConfiguration) async {
+        guard let broker, let control = liveControl(of: configuration.id) else { return }
+        let routes = try? await broker.serve(configuration)
+        try? await control.setCredentialRoutes(routes)
     }
 
     public func isRestartingForGuest(_ id: VirtualMachineID) -> Bool {

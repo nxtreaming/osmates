@@ -73,6 +73,9 @@ extension VirtualMachineRunner {
                 }
             }
         }
+        if path == .filtered {
+            followCredentialGateways()
+        }
         writeEgressLog([.policy(spec.egressPolicy, path: egressState.run, machine: id)])
         publishEgress()
     }
@@ -80,12 +83,13 @@ extension VirtualMachineRunner {
     // The filter stops with the run, whose last records reach the log, the window and the events before the run ends;
     // a stopped window keeps none of it (ADR-0048).
     func endEgress() async {
+        endCredentialRoutes()
         egress?.stop()
         await egressState.records?.value
         egressState.records = nil
     }
 
-    private func take(_ batch: [EgressRecord]) async {
+    func take(_ batch: [EgressRecord]) async {
         let logsTraffic = egressState.run == .filtered && egressPolicy.isFiltering
         let (events, logged) = egressState.activity.take(batch, at: .now, logsTraffic: logsTraffic)
         // The filter's own policy records leave the log to the runner's, which name the run's path.

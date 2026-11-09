@@ -142,6 +142,8 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case watchdogRefused(Explanation)
         // The watchdog left it stopped, the fourth time in an hour or after a start that failed.
         case watchdogLeftStopped(Explanation)
+        // osmatesd's own, never a worker's (ADR-0160).
+        case credential(CredentialEvent)
     }
 
     public var sequence: UInt64
@@ -322,6 +324,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "\(name) was ejected from disc drive \(drive) though the guest held it"
         case .discUnavailable(let drive, let name, let reason):
             "disc drive \(drive) is empty: \(name) could not be opened, as \(reason)"
+        case .credential(let event): event.description
         }
     }
 }
@@ -377,6 +380,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var bundle: String?
     // The job moving it to another volume (ADR-0159).
     public var move: JobID?
+    // The credentials granted to it, each with its grant here alone; never a value (ADR-0160).
+    public var credentials: [CredentialSummary]?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -442,6 +447,8 @@ public struct GuestAgentStatus: Codable, Hashable, Sendable {
     public var locale: GuestLocaleState?
     // Whether this Mac has the layout the guest's keys go through, which OSMates types on; nil when not asked.
     public var layoutOnThisMac: Bool?
+    // What the agent last said of the credential authority in its trust, in this run (ADR-0160 point 7).
+    public var trust: GuestTrustState?
 
     public init(
         identity: GuestAgentIdentity? = nil, guest: GuestInfo? = nil, session: GuestSessionState? = nil,
@@ -556,6 +563,13 @@ extension VirtualMachineEvent.Kind {
             )
         case .workspaceKept(let reason): ("workspaceKept", ["reason": AuditValue(reason)])
         case .workspaceForgotten(let reason): ("workspaceForgotten", ["reason": AuditValue(reason)])
+        case .credential(let event):
+            (
+                "credential",
+                ["credential": AuditValue(event.credential), "change": AuditValue(event.change.rawValue)].merging(
+                    event.reason.map { ["reason": AuditValue($0.rawValue)] } ?? [:]
+                ) { _, new in new }
+            )
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .agentLost, .guestUnresponsive, .loginScreen,
             .signedIn, .locked, .unlocked, .dialogShown, .dialogClosed, .displayChanged, .shareUnavailable,
             .compactionStarted, .compactionEnded, .diskGrowthStarted, .diskGrowthEnded, .moveStarted, .moveEnded,
@@ -605,6 +619,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case screenKeptOn, screenNotKeptOn
         case watchdogRestarting, watchdogLeftStopped, watchdogRefused
         case moveStarted, moveEnded
+        case credential
     }
 
     public var encodedCase: EncodedCase {
@@ -693,6 +708,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .watchdogRestarting: .watchdogRestarting
         case .watchdogLeftStopped: .watchdogLeftStopped
         case .watchdogRefused: .watchdogRefused
+        case .credential: .credential
         }
     }
 }

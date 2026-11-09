@@ -39,6 +39,7 @@ mod session;
 mod setup;
 mod share;
 mod stream;
+mod trust;
 mod tunnel;
 mod update;
 mod usb;

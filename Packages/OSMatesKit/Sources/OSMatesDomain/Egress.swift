@@ -429,6 +429,11 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
     case detached
     case loopback
     case host
+    // The credential proxy's (ADR-0160): a request it sent on to a granted host, and its own refusals.
+    case credential
+    case grantEnded = "grant_ended"
+    case refusedRequest = "refused_request"
+    case upstream
 
     public var spoken: String {
         switch self {
@@ -450,6 +455,10 @@ public enum EgressReason: String, Codable, Hashable, Sendable, CaseIterable {
         case .detached: "the network is off"
         case .loopback: "the Mac's loopback is never reached"
         case .host: "the Mac is reached only through host rules"
+        case .credential: "a credential is granted for the host"
+        case .grantEnded: "the request carries the placeholder of a grant that ended"
+        case .refusedRequest: "the request is ambiguous or names another host"
+        case .upstream: "the service could not be reached under the machine's network access"
         }
     }
 }

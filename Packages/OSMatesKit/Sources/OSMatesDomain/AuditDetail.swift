@@ -245,7 +245,57 @@ public enum AuditDetail {
         case .egress(let edit): ["egress": AuditValue(edit.description)]
         // By the disc's name, not its path (ADR-0152).
         case .disc(let change): ["disc": .object(disc(change))]
+        // A grant holds no value; its placeholder is not secret either, and the trail has no need of it (ADR-0160).
+        case .grantCredential(let grant):
+            [
+                "grantCredential": .object([
+                    "credential": AuditValue(grant.credential.description),
+                    "expiry": AuditValue(grant.expiry.description), "withClones": AuditValue(grant.includesClones),
+                ])
+            ]
+        case .revokeCredential(let credential): ["revokeCredential": AuditValue(credential.description)]
+        case .endCredential(let credential, let end):
+            [
+                "endCredential": .object([
+                    "credential": AuditValue(credential.description), "reason": AuditValue(end.reason.rawValue),
+                ])
+            ]
         }
+    }
+
+    // A credential's name, hosts, places and variable, and whether a new value came; never the value (ADR-0160).
+    public static func credential(name: String, uses: [CredentialUse], variable: String?) -> Detail {
+        var detail: Detail = ["credential": AuditValue(name), "uses": .texts(uses.map(\.description))]
+        if let variable {
+            detail["variable"] = AuditValue(variable)
+        }
+        return detail
+    }
+
+    public static func credential(name: String, change: CredentialChange) -> Detail {
+        var detail: Detail = ["credential": AuditValue(name), "newValue": AuditValue(change.value)]
+        if let uses = change.uses {
+            detail["uses"] = .texts(uses.map(\.description))
+        }
+        switch change.variable {
+        case .set(let variable): detail["variable"] = AuditValue(variable)
+        case .remove: detail["variable"] = AuditValue("")
+        case nil: break
+        }
+        return detail
+    }
+
+    public static func credential(_ request: CredentialGrantRequest) -> Detail {
+        let lifetime =
+            switch request.lifetime {
+            case .duration(let seconds): "\(seconds) s"
+            case .untilStop: "until stop"
+            case .always: "always"
+            }
+        return [
+            "credential": AuditValue(request.credential), "lifetime": AuditValue(lifetime),
+            "withClones": AuditValue(request.includesClones),
+        ]
     }
 
     private static func disc(_ change: DiscChange) -> Detail {

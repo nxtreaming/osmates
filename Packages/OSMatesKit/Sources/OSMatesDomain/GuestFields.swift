@@ -51,7 +51,7 @@ public enum GuestFields {
             "agent.session.user", "clipboard.channel.ready.user", "clipboard.channel.locked.user",
             "clipboard.channel.unavailable._0", "clipboard.channel.failed._0", "clipboard.lastCarry.leftOut.*.reason",
             "shares.*.problem", "shares.*.guestPath", "shares.*.unmounted", "shares.*.eventsOff",
-            "rosetta.guest.failed.reason",
+            "rosetta.guest.failed.reason", "agent.trust.unavailable.reason",
         ] + under("agent.guest", guestInfo) + under("egress", egress) + under("agent.readiness", readiness)
         + under("agent.locale", locale)
         + under("configuration", configuration) + under("snapshots.*", snapshot)

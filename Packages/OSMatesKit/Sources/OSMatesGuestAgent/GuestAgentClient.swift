@@ -421,6 +421,29 @@ public final class GuestAgentClient: GuestAgent {
                 keyboardLayouts: notSet.keyboardLayouts))
     }
 
+    // MARK: - Credential authority (ADR-0160 point 7)
+
+    // The agent waits up to 60 seconds for an administrator in a macOS guest, and a Linux trust tool takes some.
+    static let trustDeadline = Duration.seconds(90)
+
+    public func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState {
+        let reply: TrustReply
+        switch request {
+        case .install(let authority, let approve):
+            reply = try await channel.call(
+                "trust/set", TrustParams(approve: approve ? true : nil), data: authority, timeout: Self.trustDeadline)
+        case .remove:
+            reply = try await channel.call("trust/set", TrustParams(approve: nil), timeout: Self.trustDeadline)
+        }
+        switch (request, reply.state) {
+        case (.install, "trusted"): return .trusted
+        case (.install, "awaitingApproval"): return .awaitingApproval
+        case (.remove, "removed"): return .removed
+        default:
+            throw channel.violation("The agent answered trust/set with \(GuestText.quoted(reply.state)).")
+        }
+    }
+
     // The agent's own limits, 214 seconds, with room: systemsetup lists and sets the zone, a minute each, the zone may
     // take 10 seconds to read back, languagesetup sets the language within a minute, then the session helper has 12
     // seconds to be there and 12 to answer.
@@ -949,6 +972,14 @@ private struct KeyboardLayoutReply: Decodable {
 
 private struct RosettaParams: Encodable {
     let again: Bool?
+}
+
+private struct TrustParams: Encodable {
+    let approve: Bool?
+}
+
+private struct TrustReply: Decodable {
+    let state: String
 }
 
 private struct RosettaReply: Decodable {

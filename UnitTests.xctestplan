@@ -204,6 +204,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesCredentialProxyTests",
+        "name" : "OSMatesCredentialProxyTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesXPCTests",
         "name" : "OSMatesXPCTests"
       }

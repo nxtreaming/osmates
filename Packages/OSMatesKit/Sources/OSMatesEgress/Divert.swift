@@ -5,10 +5,13 @@ import Synchronization
 
 // The divert seam (ADR-0086 decision 7): the filter rewrites a chosen TCP flow to a listener of the worker's on the
 // Mac's address on the network, and the replies back, so the Mac's TCP ends the flow. Listening and accepting need no
-// Local Network access (TN3179). DNS over TCP and port 80 under name rules use it.
+// Local Network access (TN3179). DNS over TCP, port 80 under name rules, flows to a granted host's address and the
+// gateway's revocation port while the machine has credential routes use it (ADR-0160).
 enum DivertKind: Hashable, Sendable {
     case dns
     case http
+    case credential
+    case revocation
 }
 
 struct DivertKey: Hashable, Sendable {
@@ -113,6 +116,13 @@ final class DivertListeners: @unchecked Sendable {
                 connection: connection, entry: entry, guest: guest, guestPort: port.rawValue, filter: filter,
                 connector: .guarded
             ) { [weak self] id in self?.forget(id) }
+        case .credential:
+            handler = CredentialRelay(
+                connection: connection, entry: entry, guest: guest, guestPort: port.rawValue, filter: filter,
+                connector: .guarded
+            ) { [weak self] id in self?.forget(id) }
+        case .revocation:
+            handler = RevocationResponder(connection: connection, filter: filter) { [weak self] id in self?.forget(id) }
         }
         connections[ObjectIdentifier(handler)] = handler
         handler.start(on: queue)

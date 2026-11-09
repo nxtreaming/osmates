@@ -127,6 +127,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var localeSettings: [MacOSLocale] = []
         var localeLacks = MacOSLocale.NotSet()
         var setLocaleFailure: ServiceError?
+        // trust/set: each request, and the answer to an install (ADR-0160).
+        var trustRequests: [GuestTrustRequest] = []
+        var trustAnswer: GuestTrustState = .trusted
+        var trustFailure: ServiceError?
+        var trustDelay = Duration.zero
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -709,6 +714,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     // The ids of the programs started, in order.
     public var startedProcesses: [String] {
         state.withLock { $0.started }
+    }
+
+    // The request a program the agent holds was started with.
+    public func request(of process: String) -> GuestProcessRequest? {
+        state.withLock { $0.processes[process]?.request }
     }
 
     // How many programs started; a start sent again starts none.
@@ -1580,6 +1590,38 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
     public var rosettaByGuest: Bool {
         get { state.withLock { $0.rosettaByGuest } }
         set { state.withLock { $0.rosettaByGuest = newValue } }
+    }
+
+    public var trustRequests: [GuestTrustRequest] {
+        state.withLock { $0.trustRequests }
+    }
+
+    // An install's answer from then on, or the failure every trust/set gets.
+    public func answerTrust(
+        _ answer: GuestTrustState = .trusted, failure: ServiceError? = nil, after delay: Duration = .zero
+    ) {
+        state.withLock { state in
+            state.trustAnswer = answer
+            state.trustFailure = failure
+            state.trustDelay = delay
+        }
+    }
+
+    public func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState {
+        try await answer("trust/set")
+        let delay = state.withLock { state in
+            state.trustRequests.append(request)
+            return state.trustDelay
+        }
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        }
+        try checkConnected()
+        return try state.withLock { state in
+            if let failure = state.trustFailure { throw failure }
+            if case .remove = request { return .removed }
+            return state.trustAnswer
+        }
     }
 
     // How long the answer takes, as a guest whose virtio-fs mount is slow.

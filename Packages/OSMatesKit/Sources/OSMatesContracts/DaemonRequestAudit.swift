@@ -24,7 +24,8 @@ extension DaemonRequest {
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
-            .allowDeviceKey, .renewDeviceKey:
+            .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
+            .revokeCredential, .trustCredentialAuthority:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -40,14 +41,14 @@ extension DaemonRequest {
             .listTemplates, .latestRestoreImage, .library, .inspectInstallationFile, .inspectDiskImage,
             .surveyImport, .writePreparationDisc, .offeredChecksum, .storageEstimate, .events, .job, .jobOutput,
             .listJobs, .checkIn, .rejoin, .report,
-            .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .openAgentSession, .machineAccess,
-            .approvals,
+            .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks, .credentialRoutes, .admitCredentialFlow,
+            .openAgentSession, .machineAccess, .approvals,
             .waitForApproval,
             .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex,
             .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState,
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
-            .remoteDialed, .deviceConnection, .deviceKeyDone:
+            .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -95,7 +96,7 @@ extension DaemonRequest {
             .waitForDisplay(let id, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
             .reportProgress(_, let id), .reportStep(_, _, let id), .reportSetUp(_, _, let id), .record(_, let id),
-            .guestAsks(_, _, let id):
+            .guestAsks(_, _, let id), .credentialRoutes(_, _, let id), .admitCredentialFlow(_, _, _, let id):
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
@@ -111,6 +112,9 @@ extension DaemonRequest {
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
         case .startJob(let request, _): AuditMachine(name: request.machine)
+        case .grantCredential(let request): AuditMachine(name: request.machine)
+        case .revokeCredential(_, .machine(let name)): AuditMachine(name: name)
+        case .trustCredentialAuthority(let name, _): AuditMachine(name: name)
         case .grant(let request):
             if case .machine(let name) = request.target { AuditMachine(name: name) } else { nil }
         case .revoke(let request):
@@ -126,7 +130,8 @@ extension DaemonRequest {
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
             .deviceConnection, .asDevice, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus,
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .deviceKeyDone, .allowDeviceKey,
-            .renewDeviceKey:
+            .renewDeviceKey, .credentials, .addCredential, .changeCredential, .removeCredential,
+            .revokeCredential(_, .all):
             nil
         }
     }
@@ -205,6 +210,16 @@ extension DaemonRequest {
                 request.days.map { ["days": AuditValue($0)] } ?? [:]
             ) { first, _ in first }
         case .revokeRemoteToken(let name): ["token": AuditValue(name)]
+        // Names, hosts and places, never a value: none crosses into the trail (ADR-0160).
+        case .addCredential(let request, _):
+            AuditDetail.credential(name: request.name, uses: request.uses, variable: request.variable)
+        case .changeCredential(let name, let change, _):
+            AuditDetail.credential(name: name, change: change)
+        case .removeCredential(let name): ["credential": AuditValue(name)]
+        case .grantCredential(let request): AuditDetail.credential(request)
+        case .revokeCredential(let name, let from):
+            ["credential": AuditValue(name)].merging(from == .all ? ["all": AuditValue(true)] : [:]) { _, new in new }
+        case .trustCredentialAuthority(_, let remove): remove ? ["remove": AuditValue(true)] : [:]
         case .suspendMachine, .pause, .resume, .listVirtualMachines, .info, .remountShares, .screenshot,
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
@@ -212,7 +227,7 @@ extension DaemonRequest {
             .storageEstimate, .deleteMachine, .restartMachine, .listSnapshots, .resourceLimits, .events, .job,
             .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
-            .openAgentSession,
+            .credentialRoutes, .admitCredentialFlow, .openAgentSession,
             .machineAccess, .releaseControl, .approvals, .waitForApproval, .permissions,
             .bringBackStatus,
             .auditRecords, .auditMachines, .verifyAudit, .recordings, .recordingIndex, .daemonLog, .status, .notices,
@@ -220,7 +235,7 @@ extension DaemonRequest {
             .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
-            .allowDeviceKey, .renewDeviceKey:
+            .allowDeviceKey, .renewDeviceKey, .credentials:
             [:]
         }
     }
@@ -253,7 +268,7 @@ extension DaemonRequest {
     public var keepsErrorText: Bool {
         switch self {
         case .startJob(let request, _): AuditDetail.keepsErrorText(of: request.kind)
-        case .perform, .setPassword, .signIn: false
+        case .perform, .setPassword, .signIn, .addCredential, .changeCredential: false
         case .guest(let request, _):
             switch request {
             case .startProcess, .writeInput, .writeFile, .stageClipboard, .setClipboard, .readClipboard,

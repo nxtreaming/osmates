@@ -124,11 +124,12 @@ public enum HostileGuest {
         let locale = GuestLocaleState(
             timeZone: hostile, user: hostile, languages: [hostile, multibyte], locale: hostile, inputSource: hostile,
             inputSourceKind: .inputMethod, layout: hostile, keyboardType: 40, keyboardKind: .ansi)
-        let status = GuestAgentStatus(
+        var status = GuestAgentStatus(
             identity: named, guest: guest, session: GuestSessionState(isGraphical: true, user: hostile),
             update: .failed(reason: hostile), problem: "The guest agent failed: \(guest: hostile)",
             readiness: readiness,
             locale: locale)
+        status.trust = .unavailable(reason: hostile)
         let clipboard = ClipboardStatus(
             sharing: .both, channel: .ready(user: hostile),
             lastCarry: ClipboardTransfer(
