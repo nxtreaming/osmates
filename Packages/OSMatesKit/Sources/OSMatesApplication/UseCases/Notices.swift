@@ -66,6 +66,9 @@ public actor Notices: MachineEventSink, NoticeService {
     private var lastAlerts: [String: ContinuousClock.Instant] = [:]
     private var creations: [VirtualMachineID: Creation] = [:]
     private var hangs: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>)] = [:]
+    // Reported unresponsive in the running state, and machines whose watchdog could not act in the agent's silence.
+    private var unresponsive: Set<VirtualMachineID> = []
+    private var refusedWatchdogs: Set<VirtualMachineID> = []
     private var memoryOvers: [VirtualMachineID: (token: UUID, wait: Task<Void, Never>?)] = [:]
     private var machines: [VirtualMachineID: NoticeMachine] = [:]
     private var states: [VirtualMachineID: VirtualMachineState] = [:]
@@ -131,29 +134,44 @@ public actor Notices: MachineEventSink, NoticeService {
             interrupted(event, interruption)
         case .deleted:
             creations[id] = nil
+            unresponsive.remove(id)
+            refusedWatchdogs.remove(id)
             disarm(id)
             dropMemoryOver(id)
-            for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id), .memory(id)] {
+            for notice in [NoticeID.ready(id), .creation(id), .hang(id), .login(id), .memory(id), .watchdog(id)] {
                 withdraw(notice)
             }
         case .guestUnresponsive:
-            await arm(event)
+            unresponsive.insert(id)
+            await arm(id, after: timing.hangWait)
         case .agentConnected, .restarted, .resumedFromMemory:
+            unresponsive.remove(id)
+            refusedWatchdogs.remove(id)
             disarm(id)
             withdraw(.hang(id))
+        // The hang the watchdog held back is due by now: the watchdog acts a minute after it.
+        case .watchdogRefused:
+            if refusedWatchdogs.insert(id).inserted, unresponsive.contains(id) {
+                await arm(id, after: .zero)
+            }
+        case .watchdogRestarting:
+            refusedWatchdogs.remove(id)
         case .state(let state, _):
             if state == .starting {
                 withdraw(.ready(id))
+                withdraw(.watchdog(id))
             }
             if state == .running {
                 withdraw(.login(id))
             }
             // A change of the running detail, as a snapshot or a lost network shows, keeps the wait.
             if state != .running {
+                unresponsive.remove(id)
                 disarm(id)
                 withdraw(.hang(id))
             }
             if state != .running, state != .paused {
+                refusedWatchdogs.remove(id)
                 dropMemoryOver(id)
                 withdraw(.memory(id))
             }
@@ -166,6 +184,8 @@ public actor Notices: MachineEventSink, NoticeService {
         // The round reads a machine's state before it announces, so the machine may run by now.
         case .notStartedAtLogin(let explanation) where states[id] != .running && states[id] != .paused:
             publish(.login(id), .notStartedAtLogin(machine: id, name: event.name, explanation: explanation))
+        case .watchdogLeftStopped(let explanation) where states[id] != .running && states[id] != .paused:
+            publish(.watchdog(id), .stoppedByWatchdog(machine: id, name: event.name, explanation: explanation))
         case .memoryOverBudget(let memory):
             await overMemoryBudget(id, memory)
         case .memoryWithinBudget:
@@ -264,16 +284,15 @@ public actor Notices: MachineEventSink, NoticeService {
     // MARK: - Not responding
 
     // The worker's report, then `hangWait` on a clock that stands still while the Mac sleeps. Ignored while a wait or
-    // a notice stands, and for machines an agent made, whose agent reads the event.
-    private func arm(_ event: VirtualMachineEvent) async {
-        let id = event.machine
+    // a notice stands, for machines an agent made, whose agent reads the event, and for machines whose watchdog acts.
+    private func arm(_ id: VirtualMachineID, after wait: Duration) async {
         guard hangs[id] == nil, notices[.hang(id)].map(\.isWithdrawn) ?? true else { return }
         await readMachines()
-        guard let machine = machines[id], machine.creator == nil, !machine.isInstalling, machine.state == .running,
-            hangs[id] == nil
+        guard let machine = machines[id], machine.creator == nil, !machine.isInstalling,
+            !machine.watchdog || refusedWatchdogs.contains(id), machine.state == .running, hangs[id] == nil
         else { return }
         let token = UUID()
-        hangs[id] = (token, hangWait(timing.hangWait, id, token))
+        hangs[id] = (token, hangWait(wait, id, token))
     }
 
     private func hangWait(_ wait: Duration, _ id: VirtualMachineID, _ token: UUID) -> Task<Void, Never> {

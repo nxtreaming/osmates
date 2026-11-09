@@ -29,7 +29,8 @@ public struct SupervisorNoticeSource: NoticeSource {
             if let configuration = configurations[status.id] {
                 return NoticeMachine(
                     status, isInstalling: false, creator: configuration.creator,
-                    hasDisplay: (status.display ?? configuration.display) != nil)
+                    hasDisplay: (status.display ?? configuration.display) != nil,
+                    watchdog: configuration.watchdog == true && !configuration.isEphemeral)
             }
             if let creation = creations[status.id] {
                 return NoticeMachine(
@@ -58,10 +59,12 @@ public struct SupervisorNoticeSource: NoticeSource {
 }
 
 extension NoticeMachine {
-    init(_ status: VirtualMachineStatus, isInstalling: Bool, creator: String?, hasDisplay: Bool) {
+    init(
+        _ status: VirtualMachineStatus, isInstalling: Bool, creator: String?, hasDisplay: Bool, watchdog: Bool = false
+    ) {
         self.init(
             id: status.id, name: status.name, state: status.state, pauseReason: status.pauseReason,
             isInstalling: isInstalling, creator: creator, hasDisplay: hasDisplay,
-            worker: status.workerProcessIdentifier)
+            worker: status.workerProcessIdentifier, watchdog: watchdog)
     }
 }

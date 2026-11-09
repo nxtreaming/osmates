@@ -175,6 +175,15 @@ extension VirtualMachineCommand {
                 one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary \
                 machines and machines a program owns can't have it.
 
+                --watchdog restarts the machine when its guest agent doesn't answer for 3 minutes while the machine \
+                runs and the Mac is awake: OSMates shuts it down as `osmates vm stop` does, waiting for Windows that \
+                installs updates, turns it off if it doesn't shut down in time otherwise, and starts it again; \
+                `osmates vm events` shows each restart, and why one had to wait. After 3 restarts within an hour, \
+                also across a restart of OSMates, the next time it stays stopped and OSMates notifies you. Time the \
+                machine is paused or the Mac sleeps doesn't count, nor a run whose guest agent never answered. \
+                --no-watchdog, the default, leaves the machine running. Clones don't keep it; temporary machines \
+                can't have it.
+
                 --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
                 --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or \
                 keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
@@ -260,6 +269,11 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Start the machine without a window when you log in to the Mac.")
         var startAtLogin: Bool?
 
+        @Flag(
+            inversion: .prefixedNo,
+            help: "Restart the machine when its guest agent doesn't answer for 3 minutes, at most 3 times an hour.")
+        var watchdog: Bool?
+
         @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
         var rosetta: Bool?
 
@@ -275,7 +289,8 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
-                    || keepAwake != nil || startAtLogin != nil || rosetta != nil || graphics3D != nil
+                    || keepAwake != nil || startAtLogin != nil || watchdog != nil || rosetta != nil
+                    || graphics3D != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -299,6 +314,7 @@ extension VirtualMachineCommand {
                     microphone.map { MachineSettingChange.microphone($0) },
                     keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
                     startAtLogin.map { MachineSettingChange.startsAtLogin($0) },
+                    watchdog.map { MachineSettingChange.watchdog($0) },
                     rosetta.map { MachineSettingChange.rosetta($0) },
                     graphics3D.map { MachineSettingChange.acceleratedGraphics($0) },
                 ].compactMap(\.self)
@@ -373,6 +389,10 @@ extension VirtualMachineCommand {
             if startAtLogin != nil {
                 let starts = info.configuration.map { $0.startsAtLogin == true } ?? (startAtLogin == true)
                 lines.append(VirtualMachineToolbox.describe(startsAtLogin: starts))
+            }
+            if watchdog != nil {
+                let watches = info.configuration.map { $0.watchdog == true } ?? (watchdog == true)
+                lines.append(VirtualMachineToolbox.describe(watchdog: watches))
             }
             if rosetta != nil, let status = info.rosetta {
                 lines.append(

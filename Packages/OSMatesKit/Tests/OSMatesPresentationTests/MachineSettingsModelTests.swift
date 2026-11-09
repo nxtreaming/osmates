@@ -516,6 +516,30 @@ import Testing
         }
     }
 
+    // Recorded only, at any time, and never for a temporary machine (ADR-0158).
+    @Test func setsTheWatchdog() async throws {
+        let machine = try await machine()
+        let model = try await model(machine, pane: .power)
+        #expect(!model.watchdog && model.canWatch && model.watchdogRefusal == nil)
+
+        await model.setWatchdog(true)
+        #expect(model.watchdog && model.error(of: .watchdog) == nil)
+        #expect(try await library.machine(named: machine.name).watchdog == true)
+        try await run(machine)
+        await model.setWatchdog(false)
+        #expect(!model.watchdog && control.appliedChanges.isEmpty, "a running worker takes nothing")
+        #expect(try await library.machine(named: machine.name).watchdog == nil)
+
+        var temporary = try await self.machine("temp")
+        temporary.isEphemeral = true
+        try await store.update(temporary)
+        let refused = try await self.model(temporary, pane: .power)
+        #expect(!refused.canWatch && refused.watchdogRefusal == Watchdog.temporaryRefusal)
+        await refused.setWatchdog(true)
+        #expect(refused.error(of: .watchdog) as? ServiceError == .invalidInput(Watchdog.temporaryRefusal))
+        #expect(try await library.machine(named: "temp").watchdog == nil)
+    }
+
     // ADR-0134 decision 8: Linux machines only, changed while stopped, with a line when the Mac lacks Rosetta, a
     // suspension with it cannot resume, or the guest did not set it up.
     @Test func setsRosettaOnlyForLinux() async throws {

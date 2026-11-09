@@ -3822,6 +3822,9 @@
         "version": {
           "type": "integer"
         },
+        "watchdog": {
+          "type": "boolean"
+        },
         "windowsDrivers": {
           "$ref": "#/$defs/WindowsDriverRecord"
         },

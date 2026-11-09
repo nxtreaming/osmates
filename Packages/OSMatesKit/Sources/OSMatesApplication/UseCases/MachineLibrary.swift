@@ -1655,6 +1655,9 @@ public actor MachineLibrary {
                 throw ServiceError.invalidInput(StartAtLogin.ownedRefusal)
             }
         }
+        if case .watchdog(true) = change, current.isEphemeral {
+            throw ServiceError.invalidInput(Watchdog.temporaryRefusal)
+        }
         change.apply(to: &current)
         do {
             try current.validate()
@@ -1736,6 +1739,8 @@ public actor MachineLibrary {
         // reverts and restarts is the source's (ADR-0131).
         clone.startsAtLogin = nil
         clone.guestNotice = nil
+        // The watchdog is the person's choice for one machine too (ADR-0158).
+        clone.watchdog = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
         // A clone is a new PC, without the import's disc (ADR-0117); a Linux one gets a seed, whose account needs a

@@ -279,6 +279,25 @@ Machines start only after someone logs in. With FileVault on, your Mac waits for
 
 Without FileVault, automatic login in System Settings > Users & Groups and `sudo pmset -a autorestart 1` can bring the Mac and its machines back after power returns.
 
+## Restart a machine that stops responding
+
+1. Open Machine Settings… > Power.
+2. Turn on Restart When Not Responding.
+
+From Terminal:
+
+```sh
+osmates vm set server --watchdog
+```
+
+When the machine's guest agent doesn't answer for 3 minutes while the machine runs and your Mac is awake, OSMates shuts the machine down as `osmates vm stop` does, turns it off if it doesn't shut down in time, and starts it again. Windows installing updates as it shuts down gets the time [Stop Windows](windows.md#stop-windows) describes. Time the machine is paused or your Mac sleeps doesn't count. A machine whose guest agent never answered since it started isn't restarted.
+
+OSMates restarts a machine at most 3 times in an hour, also when OSMates restarts in between. The fourth time, it shuts the machine down, leaves it stopped and sends a [notification](#manage-notifications) with Start. `osmates vm events` lists each restart, and [Activity](agents.md#see-what-agents-did) shows it from OSMates.
+
+If OSMates can't restart the machine yet, for example during an update, `osmates vm events` says why, the unresponsive-machine notification can appear, and OSMates tries again 3 minutes later.
+
+The setting is off by default. Clones don't inherit it, temporary machines can't use it, and agents can't change it.
+
 ## Change a machine's settings
 
 Select a machine and choose Machine > Machine Settings… (⌥⌘,), or Machine Settings in the library toolbar. The window, such as dev Settings, opens at the last pane you used. Changes apply in order. If the background service stops answering, old values stay visible but dimmed, with an explanation.
@@ -289,7 +308,7 @@ Choose the pane for your task:
 - Storage: [grow the disk](#grow-a-disk) while stopped.
 - Display: choose a size that fits your screen, This Mac's Screen or the current size. Windows also has Retina. Suspended machines can't change display settings. A running guest reports if it hasn't applied a size or can't apply it.
 - Sound: change mute and microphone for Windows and macOS. macOS applies changes at the next start.
-- Power: set [Keep This Mac Awake While It Runs](#keep-a-machine-running-while-youre-away) or [Start at Login](#start-a-machine-when-you-log-in) at any time.
+- Power: set [Keep This Mac Awake While It Runs](#keep-a-machine-running-while-youre-away), [Start at Login](#start-a-machine-when-you-log-in) or [Restart When Not Responding](#restart-a-machine-that-stops-responding) at any time.
 - Network: change [Connection](network.md#put-machines-on-a-shared-or-host-only-network) while stopped and [Network Access](network.md#limit-what-a-machine-reaches) at any time. Identity lists MAC and IP addresses. Port Forwards lists forwards added from Terminal.
 - Sharing: change [shared folders and the clipboard](files.md) at any time.
 - Snapshots: set Before Reverting, While Running, Include Memory and Keep. See [Schedule automatic snapshots](snapshots.md#schedule-automatic-snapshots).
@@ -356,16 +375,17 @@ OSMates notifies you when:
 - a guest agent hasn't answered for about two minutes and the screen hasn't changed;
 - the machine volume has less than 14 GiB free, with a sound, or machines pause for space;
 - a machine set to start at login fails to start;
+- a machine set to restart when not responding stopped answering a fourth time in an hour, or didn't start again;
 - a running machine exceeds its memory budget, including machines made by agents;
 - an agent asks for permission, a workspace diff is collected at stop or an update needs attention.
 
-Windows and macOS installations always take long enough for the creation notification. Linux downloads and imports notify if they take that long. Unresponsive machines made by agents don't notify; agents read events instead.
+Windows and macOS installations always take long enough for the creation notification. Linux downloads and imports notify if they take that long. Unresponsive machines made by agents don't notify; agents read events instead. Unresponsive machines set to restart when not responding notify only when OSMates can't restart them or leaves them stopped.
 
-Click an unresponsive-machine notification to open its window. For excess memory use, shut down and restart the machine to release memory. The notification disappears once the machine returns to budget or stops. Failed-login-start notifications remain until the machine runs.
+Click an unresponsive-machine notification to open its window. For excess memory use, shut down and restart the machine to release memory. The notification disappears once the machine returns to budget or stops. Failed-login-start notifications remain until the machine runs, and stopped-responding notifications until it starts.
 
 Notification actions target the original machine even if another later takes its name. Don't Allow answers an agent question without opening OSMates. If the answer can't be sent, the question opens with an explanation. A notice about a machine that failed to return after an update opens the library.
 
-Each notification appears at most once every 30 minutes. Creation notices are suppressed while you're using OSMates. Unresponsive-machine notices are suppressed while its window is frontmost. Space, memory, diff and failed-login-start notices appear regardless.
+Each notification appears at most once every 30 minutes. Creation notices are suppressed while you're using OSMates. Unresponsive-machine notices are suppressed while its window is frontmost. Space, memory, diff, failed-login-start and stopped-responding notices appear regardless.
 
 The background service can open OSMates hidden to post a notification, at most once every 10 minutes. Its Dock icon appears without a window.
 

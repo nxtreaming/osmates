@@ -23,6 +23,8 @@ import Testing
         #expect(NoticeID.ready(Self.machine).rawValue == "ready-\(Self.machine)")
         #expect(NoticeID.creation(Self.machine).rawValue == "creation-\(Self.machine)")
         #expect(NoticeID.hang(Self.machine).rawValue == "hang-\(Self.machine)")
+        #expect(NoticeID.watchdog(Self.machine).rawValue == "watchdog-\(Self.machine)")
+        #expect(NoticeID.watchdog(Self.machine).isWithdrawable && !NoticeID.watchdog(Self.machine).isHang)
         #expect(NoticeID.diff(42, startedAt: Date(timeIntervalSince1970: 10)).rawValue == "diff-10000-42")
         #expect(NoticeID.diff(42, startedAt: Date(timeIntervalSince1970: 10)) != .diff(42, startedAt: .now))
         #expect(NoticeID.hang(Self.machine).isHang && !NoticeID.ready(Self.machine).isHang && !NoticeID.room.isHang)
@@ -40,8 +42,16 @@ import Testing
             id: .diff(9, startedAt: .now))
         #expect(diff.thread == "machine-\(Self.machine)" && diff.category == "workspace-diff")
         #expect(Set(Notice.categories).count == 7)
+        let left = Watchdog.leftStopped(name: "server")
+        let watchdog = notice(
+            .stoppedByWatchdog(machine: Self.machine, name: "server", explanation: left), id: .watchdog(Self.machine))
+        #expect(watchdog.thread == "machine-\(Self.machine)" && watchdog.category == "notice.start")
+        #expect(watchdog.actions == [.start(machine: "server", withoutNetwork: false, queue: false)])
+        #expect(watchdog.title == "server stopped responding" && !watchdog.makesSound)
+        #expect(watchdog.body == left.description)
         for subject in [
             ready, room, hang, stopped([.resumeCreation(name: "win11", file: .iso), .openPage(.windowsArm64Download)]),
+            watchdog,
         ]
         where subject.category != Notice.diffCategory {
             #expect(Notice.categories.contains(subject.category), "\(subject.category)")

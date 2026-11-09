@@ -13,6 +13,9 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     public static func hang(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "hang-\(machine)") }
     public static func login(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "login-\(machine)") }
     public static func memory(_ machine: VirtualMachineID) -> NoticeID { NoticeID(rawValue: "memory-\(machine)") }
+    public static func watchdog(_ machine: VirtualMachineID) -> NoticeID {
+        NoticeID(rawValue: "watchdog-\(machine)")
+    }
     public static let room = NoticeID(rawValue: "room")
     // Event sequences start again with each osmatesd, and a diff's notification outlives it.
     public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
@@ -25,7 +28,8 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
 
     // A diff's stays; the others go with what they say.
     public var isWithdrawable: Bool {
-        self == .room || ["ready-", "creation-", "hang-", "login-", "memory-"].contains { rawValue.hasPrefix($0) }
+        self == .room
+            || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-"].contains { rawValue.hasPrefix($0) }
     }
 }
 
@@ -52,6 +56,8 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case notStartedAtLogin(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running machine's worker stayed over its memory budget (ADR-0149).
     case overMemoryBudget(machine: VirtualMachineID, name: String, memory: MachineMemory)
+    // A machine its watchdog left stopped, the fourth time in an hour or after a start that failed (ADR-0158).
+    case stoppedByWatchdog(machine: VirtualMachineID, name: String, explanation: Explanation)
 }
 
 public struct Notice: Codable, Hashable, Sendable, Identifiable {
@@ -105,7 +111,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         switch subject {
         case .ready(let machine, _, _), .creationStopped(let machine, _, _), .notResponding(let machine, _, _, _),
             .diffTaken(let machine, _, _, _, _), .notStartedAtLogin(let machine, _, _),
-            .overMemoryBudget(let machine, _, _):
+            .overMemoryBudget(let machine, _, _), .stoppedByWatchdog(let machine, _, _):
             machine
         case .roomRunningLow, .pausedForRoom:
             nil
@@ -140,6 +146,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .diffTaken(_, let name, _, _, _): name
         case .notStartedAtLogin(_, let name, _): "\(name) didn’t start at login"
         case .overMemoryBudget(_, let name, _): "\(name) uses too much memory"
+        case .stoppedByWatchdog(_, let name, _): "\(name) stopped responding"
         }
     }
 
@@ -164,6 +171,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
                 + " The diff was taken as the machine stopped."
         case .notStartedAtLogin(_, _, let explanation): explanation.description
         case .overMemoryBudget(_, _, let memory): memory.noticeBody
+        case .stoppedByWatchdog(_, _, let explanation): explanation.description
         }
     }
 
@@ -198,7 +206,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         let offered: [RecoveryAction] =
             switch subject {
             case .ready(_, let name, _): [.start(machine: name, withoutNetwork: false, queue: false)]
-            case .creationStopped(_, _, let explanation), .notStartedAtLogin(_, _, let explanation):
+            case .creationStopped(_, _, let explanation), .notStartedAtLogin(_, _, let explanation),
+                .stoppedByWatchdog(_, _, let explanation):
                 explanation.actions
             default: []
             }

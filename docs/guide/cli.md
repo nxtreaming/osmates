@@ -206,6 +206,7 @@ osmates vm set dev --record on
 osmates vm set win --no-mute --microphone
 osmates vm set runner --keep-awake
 osmates vm set runner --start-at-login
+osmates vm set server --watchdog
 osmates vm egress dev --mode allowlist --allow example.com
 ```
 
@@ -213,6 +214,7 @@ osmates vm egress dev --mode allowlist --allow example.com
 - `--mute` and `--microphone`, with their `--no-` forms, control sound. See [Windows sound](windows.md#hear-and-record-sound) or [macOS sound](macos.md#hear-and-record-sound) for when changes apply.
 - `--keep-awake`: see [Keep a machine running while you're away](app.md#keep-a-machine-running-while-youre-away).
 - `--start-at-login`: see [Start a machine when you log in](app.md#start-a-machine-when-you-log-in).
+- `--watchdog`: see [Restart a machine that stops responding](app.md#restart-a-machine-that-stops-responding).
 - `vm egress`: see [Limit what a machine reaches](network.md#limit-what-a-machine-reaches), including when a change needs a restart.
 
 ## Change a disc

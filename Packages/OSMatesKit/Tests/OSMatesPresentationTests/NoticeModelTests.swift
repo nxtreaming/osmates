@@ -137,7 +137,7 @@ import Testing
     }
 
     // No window says them: a banner even with OSMates in front, and for a machine left out at login (ADR-0123
-    // point 10).
+    // point 10) or left stopped by its watchdog (ADR-0158).
     @Test func postsRoomAndDiffsAlways() async throws {
         looks.appIsActive = true
         looks.frontmost = 77
@@ -147,9 +147,15 @@ import Testing
         let login = Self.notice(
             6, .notStartedAtLogin(machine: Self.machine, name: "dev", explanation: Explanation(problem: "No room.")),
             id: .login(Self.machine))
+        let watchdog = Self.notice(
+            7,
+            .stoppedByWatchdog(machine: Self.machine, name: "dev", explanation: Watchdog.leftStopped(name: "dev")),
+            id: .watchdog(Self.machine))
 
-        await service.add([Self.room, Self.diff, login])
-        try await until { center.posted == [.room, Self.diffID, .login(Self.machine)] }
+        await service.add([Self.room, Self.diff, login, watchdog])
+        try await until {
+            center.posted == [.room, Self.diffID, .login(Self.machine), .watchdog(Self.machine)]
+        }
     }
 
     // The machine's window shows no figure, so the warning posts even with it in front (ADR-0149).

@@ -338,6 +338,8 @@ What existed:
   gives what deleting one frees in GiB.
 - Points 6, 8 and 9 are amended by [ADR-0123](0123-machine-start-at-login.md): `MachineSettingChange` gains `startsAtLogin`, recorded at any time; the
   Power pane gains Start at Login; `vm set` gains `--[no-]start-at-login`.
+- Points 6, 8 and 9 are amended by [ADR-0158](0158-watchdog-restarts-unresponsive-machines.md): `MachineSettingChange` gains `watchdog`, recorded at any
+  time; the Power pane gains Restart When Not Responding; `vm set` gains `--[no-]watchdog`.
 - Points 1 and 3 are amended by [ADR-0114](0114-windows-driver-updates-and-display-recovery.md): a snapshot's origin may be `beforeDrivers`, which retention counts
   as its own kind; its manifest holds the machine's driver record, and a revert takes it.
 - Points 6, 8 and 9 are amended by [ADR-0134](0134-optional-rosetta-for-linux-programs.md): `MachineSettingChange` gains `rosetta`, for a Linux machine while it

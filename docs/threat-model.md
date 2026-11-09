@@ -504,6 +504,11 @@ minutes, machines an agent made notify no hang, and osmatesd opens the app for t
 Notices reach the app's service alone, never the command line or an agent's session
 ([ADR-0110](adr/0110-daemon-decides-app-delivers-notifications.md)).
 
+A guest whose machine has the watchdog can stop its agent and so have osmatesd restart the machine, at most 3 times
+in an hour; the fourth time the machine stays stopped with one notice. Only the person turns the watchdog on, never
+for a temporary machine, and a clone does not take it
+([ADR-0158](adr/0158-watchdog-restarts-unresponsive-machines.md)).
+
 ## Parsers
 
 | Parser | Code | Bytes from | Runs in | A crash costs | Target |

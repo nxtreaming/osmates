@@ -207,6 +207,9 @@ extension VirtualMachineToolbox {
             if machine.startsAtLogin == true {
                 lines.append(HostText(host: describe(startsAtLogin: true)))
             }
+            if machine.watchdog == true {
+                lines.append(HostText(host: describe(watchdog: true)))
+            }
             if machine.acceleratedGraphics == true {
                 lines.append(HostText(host: describe(acceleratedGraphics: true)))
             }
@@ -322,6 +325,14 @@ extension VirtualMachineToolbox {
         startsAtLogin
             ? "Starts without a window when the person logs in to the Mac, and resumes if it was suspended."
             : "Doesn't start at login."
+    }
+
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0158).
+    public static func describe(watchdog: Bool) -> String {
+        watchdog
+            ? "Restarts when its guest agent doesn't answer for 3 minutes while it runs and the Mac is awake, at most "
+                + "3 times an hour; the fourth time it stays stopped and the person is notified."
+            : "Doesn't restart when its guest agent stops answering."
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).
