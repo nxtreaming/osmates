@@ -6,7 +6,7 @@ Check these limits before you plan a task around OSMates. For problems with feat
 
 - USB devices connected to your Mac don't reach a machine.
 - Linux machines using Apple's Virtualization framework have no sound.
-- Linux machines get 3D on your Mac's GPU only with [3D acceleration](linux.md#use-3d-acceleration) on: OpenGL ES 3.0 and desktop OpenGL 2.1, without Vulkan or multisampling.
+- Linux machines get 3D on your Mac's GPU only with [3D acceleration](linux.md#use-3d-acceleration) on: OpenGL ES 3.0 and desktop OpenGL 2.1, without Vulkan.
 - A Linux machine with 3D acceleration on can't be suspended or keep its memory in a snapshot.
 - Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
 - Linux shares only plain text with your Mac's clipboard, not images or files. macOS machines don't share their clipboard.

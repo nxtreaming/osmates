@@ -56,8 +56,14 @@ date: 2026-11-09
    contexts that have robust buffer access and robust resource initialization. ANGLE, libepoxy and virglrenderer are
    built from pinned sources by `make virgl`; ANGLE's libraries are signed with the app, and only a run with the device
    loads them ([ADR-0087](0087-open-source-notices-and-sbom.md)). A patch carries a header that names the merge request
-   it is sent upstream as. Two do now: the blitter's shaders build on an OpenGL ES 3.0 host, and an OpenGL ES host types
-   integer vertex attributes, which the second probe failure needed.
+   it is sent upstream as. Three do now: the blitter's shaders build on an OpenGL ES 3.0 host; an OpenGL ES host types
+   integer vertex attributes, which the second probe failure needed; and an OpenGL ES 3.0 host has multisampling.
+   Mesa offers sample counts above 1 only on a host with multisample textures, which ANGLE on Metal has through
+   `GL_ANGLE_texture_multisample`. vrend loads that extension's entry points from EGL, as libepoxy does not know them,
+   and uses them for its multisample textures, its format and sample count checks and the sample mask; shaders that
+   read a multisample texture enable the extension. The guest gets ANGLE's `GL_MAX_SAMPLES`, at least 4, and
+   multisampled EGL configurations. The extension has no multisample 2D arrays, which vrend refuses, as it does a
+   multisample texture with more samples than its format allows.
 5. **Presentation.** The window keeps the framework's view for input and draws the scanout and the guest's cursor over
    it on a `CAMetalLayer`. ANGLE draws into the drawable's texture and signals a shared event, at most once a screen
    refresh and only when the scanout changed. Screenshots, `wait`, the Dock tile and recordings read the same scanout. A
@@ -70,15 +76,12 @@ date: 2026-11-09
    framework's display, which that memory has.
 7. **Left out of this version.** Vulkan through Venus; blob resources and host-visible memory; more than one display;
    the GPU's state in saved memory; desktop OpenGL above 2.1, which Mesa's virgl driver offers on an OpenGL ES 3.0 host;
-   and multisampling. Mesa offers multisampling only on a host with multisample textures, which an OpenGL ES 3.0 host
-   has only through `GL_ANGLE_texture_multisample`, whose entry points libepoxy and vrend do not know; so
-   `GL_MAX_SAMPLES` stays 1, below the 4 OpenGL ES 3.0 requires, and a program that asks for multisampled buffers gets
-   an error.
+   and multisample 2D array textures.
 
 ## Consequences
 
-- A Linux desktop, its compositor, browsers' WebGL 2 and OpenGL ES 3.0 programs draw on the Mac's GPU, with the
-  guest's stock drivers, while the machine keeps Virtualization.framework's other devices.
+- A Linux desktop, its compositor, browsers' WebGL 2 and OpenGL ES 3.0 programs draw on the Mac's GPU, multisampled
+  when they ask, with the guest's stock drivers, while the machine keeps Virtualization.framework's other devices.
 - The worker runs ANGLE, libepoxy and virglrenderer, C and C++ that read what the guest sends. Their upstream fuzzing
   does not cover OSMates' build; the bounds in point 3 and the context's robustness are what OSMates adds.
 - A machine with 3D acceleration on loses suspend and memory snapshots until the person turns it off. A desktop made
@@ -98,3 +101,12 @@ date: 2026-11-09
 - **The GPU's state in saved memory.** vrend has no serialization of its contexts and resources; a device that returned
   empty state would resume a guest whose textures are gone.
 - **Keeping llvmpipe.** Software drawing stays the default for machines without the setting.
+- **Multisampled renderbuffers for multisampling.** They are core in OpenGL ES 3.0, but Mesa offers sample counts
+  above 1 only when the host reports multisample textures, which also lets guest programs read them in shaders, and
+  vrend keeps every resource as a texture for attachments, blits, copies and transfers.
+
+## Amendments
+
+- Points 4 and 7 are amended on 2026-11-09: a third patch gives an OpenGL ES 3.0 host multisampling through
+  `GL_ANGLE_texture_multisample`, so the guest's `GL_MAX_SAMPLES` is ANGLE's, at least 4, where the first version left
+  it at 1. Only multisample 2D array textures stay out.

@@ -266,7 +266,7 @@ Linux desktops share plain text with your Mac's clipboard. See [Share the clipbo
 
 ## Use 3D acceleration
 
-A Linux machine with a display can draw with your Mac's GPU. Programs get OpenGL ES 3.0, and desktop OpenGL 2.1, through Mesa's virgl driver, which Linux distributions already include.
+A Linux machine with a display can draw with your Mac's GPU. Programs get OpenGL ES 3.0, and desktop OpenGL 2.1, through Mesa's virgl driver, which Linux distributions already include. Multisampling works: `GL_MAX_SAMPLES` is at least 4.
 
 Debian 13 Desktop machines have it on. To turn it on for another machine:
 
@@ -293,7 +293,7 @@ osmates vm create desk --image debian-13-desktop --no-3d
 - A machine with it on can't be suspended or keep its memory in a snapshot. `vm suspend` and `snapshot create --memory` explain why. Automatic snapshots save only disks.
 - Vulkan isn't available.
 - Desktop OpenGL stops at 2.1. A program that needs a newer version can't create its context. Run it with `LIBGL_ALWAYS_SOFTWARE=1` to draw in software.
-- Multisampling isn't available: `GL_MAX_SAMPLES` is 1.
+- Multisampled array textures aren't available.
 - The machine has one display.
 - A snapshot with memory taken while it was off resumes on the standard display until the next restart.
 
