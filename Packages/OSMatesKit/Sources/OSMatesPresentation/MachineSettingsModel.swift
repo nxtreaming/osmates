@@ -640,7 +640,7 @@ public final class MachineSettingsModel {
     // MARK: - Sharing (ADR-0043, ADR-0045)
 
     public var offersClipboard: Bool {
-        configuration?.operatingSystem == .windows
+        configuration.map { ClipboardSharing.sharesWithTheMac($0.operatingSystem) } == true
     }
 
     public func setClipboard(_ sharing: ClipboardSharing) async {

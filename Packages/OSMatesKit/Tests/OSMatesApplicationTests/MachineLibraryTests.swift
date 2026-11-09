@@ -921,15 +921,15 @@ import Testing
         }
     }
 
-    @Test func createsWindowsMachinesSharingByDefault() async throws {
+    @Test func createsWindowsAndLinuxMachinesSharingByDefault() async throws {
         #expect(try await stageWindows(windowsRequest()).0.clipboard == .both)
         var off = windowsRequest(name: "quiet")
         off.clipboard = .off
         #expect(try await stageWindows(off).0.clipboard == .off)
-        #expect(try await create(request()).clipboard == .off)
+        #expect(try await create(request()).clipboard == .both)
         var linux = request("shared")
-        linux.clipboard = .both
-        await #expect(throws: ServiceError.self) { try await create(linux) }
+        linux.clipboard = .toMac
+        #expect(try await create(linux).clipboard == .toMac)
     }
 
     @Test func clonesKeepOrOverrideSharing() async throws {

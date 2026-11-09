@@ -345,8 +345,8 @@ import Testing
         #expect(!commands(.paused, .person).takesInput)
     }
 
-    @Test func clipboardOnlyForWindows() {
-        #expect(windows.hasClipboard && !mac.hasClipboard && !specFile.hasClipboard)
+    @Test func clipboardForWindowsAndLinux() {
+        #expect(windows.hasClipboard && specFile.hasClipboard && !mac.hasClipboard, "specFile is a Linux machine's")
     }
 
     @Test func toolbarIdentifierPerGuestSystem() {

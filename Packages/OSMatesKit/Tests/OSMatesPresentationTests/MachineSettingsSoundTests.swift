@@ -32,6 +32,7 @@ extension MachineSettingsModelTests {
     func mac(_ name: String = "mac", sound: SoundSettings? = nil) async throws -> MachineConfiguration {
         var machine = try await machine(name)
         machine.operatingSystem = .macOS
+        machine.clipboard = .off
         machine.memorySize = 4 << 30
         machine.display = DisplaySpec(width: 1920, height: 1200, scale: 2)
         machine.sound = sound

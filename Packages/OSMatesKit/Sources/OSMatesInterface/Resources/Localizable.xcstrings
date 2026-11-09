@@ -4982,6 +4982,9 @@
     "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft’s setup key." : {
 
     },
+    "Windows and Linux machines share the clipboard with this Mac." : {
+
+    },
     "Windows Answer Disc" : {
 
     },
@@ -5016,9 +5019,6 @@
 
     },
     "Windows is installing updates. If the machine stops now, Windows may not start again. Force Stop only if Windows has stopped making progress." : {
-
-    },
-    "Windows machines share the clipboard with this Mac." : {
 
     },
     "Windows needs OpenSSH Server, which OSMates does not install." : {

@@ -63,10 +63,9 @@ final class VirtualizationMenuUITests: TestGuestWindowUITestCase {
 
     func testTheIOMenuHoldsTheWindowsInput() {
         let menu = openIOMenu()
-        for title in ["Capture Keyboard", "Send Keys", "Keyboard Shortcuts", "Disc", "Network Access"] {
+        for title in ["Capture Keyboard", "Send Keys", "Keyboard Shortcuts", "Clipboard", "Disc", "Network Access"] {
             XCTAssertTrue(menu.menuItems[title].exists, "I/O > \(title)")
         }
-        XCTAssertFalse(menu.menuItems["Clipboard"].exists, "a Linux machine's clipboard is not shared")
         XCTAssertFalse(worker.menuBars.menuBarItems["Machine"].menuItems["Send Keys"].exists)
         worker.typeKey(.escape, modifierFlags: [])
         let help = worker.menuBars.menuBarItems["Help"]

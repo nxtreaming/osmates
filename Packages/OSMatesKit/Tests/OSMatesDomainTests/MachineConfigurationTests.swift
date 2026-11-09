@@ -87,7 +87,10 @@ import Testing
             decoded.spec(in: MachineBundle(library: URL(filePath: "/Machines"), id: machine.id)).clipboard == .toGuest)
         machine.operatingSystem = .linux
         machine.processor = nil
-        #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.linux))) { try machine.validate() }
+        try machine.validate()
+        machine.operatingSystem = .macOS
+        machine.display = DisplaySpec(width: 1920, height: 1200)
+        #expect(throws: VirtualMachineSpecError.invalidClipboard(.notOnThisGuest(.macOS))) { try machine.validate() }
     }
 
     // An optional field, not compatibility decoding: unset means the system's own style (ADR-0054).

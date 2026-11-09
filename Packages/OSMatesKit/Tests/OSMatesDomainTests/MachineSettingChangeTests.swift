@@ -26,10 +26,22 @@ import Testing
         #expect(change.description == "clipboard to-mac")
     }
 
-    @Test(arguments: [GuestOperatingSystem.linux, .macOS])
-    func refusesSharingOnOtherGuests(system: GuestOperatingSystem) throws {
-        let spec = Self.spec(of: Self.machine(system))
-        #expect(throws: ClipboardError.notOnThisGuest(system)) {
+    @Test func linuxSharesItsClipboard() throws {
+        var machine = Self.machine(.linux)
+        var spec = Self.spec(of: machine)
+        let change = MachineSettingChange.clipboard(.both)
+
+        try change.validate(for: spec)
+        change.apply(to: &machine)
+        change.apply(to: &spec)
+
+        #expect(machine.clipboard == .both && spec.clipboard == .both)
+        try machine.validate()
+    }
+
+    @Test func refusesSharingOnMacOS() throws {
+        let spec = Self.spec(of: Self.machine(.macOS))
+        #expect(throws: ClipboardError.notOnThisGuest(.macOS)) {
             try MachineSettingChange.clipboard(.both).validate(for: spec)
         }
         try MachineSettingChange.clipboard(.off).validate(for: spec)

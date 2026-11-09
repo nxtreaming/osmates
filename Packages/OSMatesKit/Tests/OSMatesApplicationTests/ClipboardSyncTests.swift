@@ -39,12 +39,14 @@ final class Hook: Sendable {
     // How many clipboard sets the guest had when each paste shortcut was pressed.
     let presses = Presses()
 
-    func makeSync(_ sharing: ClipboardSharing = .both, guest: FakeGuestAgent? = nil) async -> ClipboardSync {
+    func makeSync(
+        _ sharing: ClipboardSharing = .both, guest: FakeGuestAgent? = nil, system: GuestOperatingSystem = .windows
+    ) async -> ClipboardSync {
         let guest = guest ?? self.guest
         let presses = presses
         let sync = ClipboardSync(
             sharing: sharing, host: ClipboardHost(pasteboard: pasteboard, files: files, folder: folder),
-            guest: { AgentGuestClipboard(agent: guest, system: .windows) },
+            guest: { AgentGuestClipboard(agent: guest, system: system) },
             pressPaste: { presses.record(guest.clipboardSets.count) },
             timing: ClipboardSync.Timing(watch: .milliseconds(20), retry: .milliseconds(5)))
         await sync.observe(agentIsReady: true, user: "dat")

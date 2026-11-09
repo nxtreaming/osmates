@@ -289,7 +289,7 @@ public actor ClipboardSync {
 
     private func carry(_ state: GuestClipboardState, from clipboard: AgentGuestClipboard) async throws {
         guard state.origin == .guest else { return }
-        let (parts, leftOut) = state.fitting()
+        let (parts, leftOut) = state.fitting(for: clipboard.system)
         pendingFiles = nil
         guard !parts.isEmpty else {
             if !leftOut.isEmpty { await emptyMac(leftOut: leftOut) }

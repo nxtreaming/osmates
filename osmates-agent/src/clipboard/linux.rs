@@ -13,6 +13,9 @@ use crate::users::Account;
 
 const TOOL_WAIT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(200);
+const MAX_TYPES: usize = 64 * 1024;
+// KDE's mark, which password managers such as KeePassXC offer beside a password; wl-paste --watch calls it sensitive.
+const PASSWORD_HINT: &[u8] = b"x-kde-passwordManagerHint";
 
 #[derive(Clone)]
 struct Session {
@@ -117,6 +120,35 @@ impl Session {
         Ok(Some(output.bytes))
     }
 
+    // A copy whose offered types cannot be listed is taken as concealed.
+    fn concealed(&self, deadline: Instant) -> bool {
+        let argv: &[&str] = match self.screen.session_type {
+            SessionType::Wayland => &["wl-paste", "--list-types"],
+            SessionType::X11 => &[
+                "xclip",
+                "-selection",
+                "clipboard",
+                "-out",
+                "-target",
+                "TARGETS",
+            ],
+        };
+        match desktop::command::run(
+            &self.account,
+            &self.environment,
+            argv,
+            None,
+            MAX_TYPES,
+            deadline,
+        ) {
+            Ok(output) if output.status.success() && !output.oversized => output
+                .bytes
+                .split(|byte| *byte == b'\n')
+                .any(|line| line.trim_ascii() == PASSWORD_HINT),
+            _ => true,
+        }
+    }
+
     fn write(&self, text: Option<&[u8]>, deadline: Instant) -> Result<Option<Vec<u8>>, RpcError> {
         let argv: &[&str] = match (self.screen.session_type, text.is_some()) {
             (SessionType::Wayland, true) => &["wl-copy", "--type", "text/plain"],
@@ -192,9 +224,13 @@ impl State {
 
     fn refresh(&mut self, session: &Session, deadline: Instant) -> Result<(), RpcError> {
         let text = session.read(deadline)?;
-        if self.session != session.key() || self.text != text {
-            self.record(session, text, Origin::Guest, false);
+        if self.session == session.key() && self.text == text {
+            return Ok(());
         }
+        // The types are listed apart from the text, so a copy that changed between the two reads is concealed.
+        let concealed =
+            text.is_some() && (session.concealed(deadline) || session.read(deadline)? != text);
+        self.record(session, text, Origin::Guest, concealed);
         Ok(())
     }
 

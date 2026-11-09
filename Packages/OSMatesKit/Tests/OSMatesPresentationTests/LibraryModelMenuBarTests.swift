@@ -203,6 +203,7 @@ extension LibraryModelTests {
     @Test func asksTheMicrophoneOfARunningMacOSMachineWithItOff() async throws {
         var mac = try await machine("mac", display: Self.desk)
         mac.operatingSystem = .macOS
+        mac.clipboard = .off
         mac.memorySize = 4 << 30
         mac.display = DisplaySpec(width: 1920, height: 1200, scale: 2)
         mac.sound = .standard
