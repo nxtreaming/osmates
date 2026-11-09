@@ -57,14 +57,14 @@ Unicode CLDR's `windowsZones` maps your Mac's time zone to Windows' under Unicod
 | `copyright` | the copyright notice |
 | `notices` | the files the window shows, in order, or `{"toolchain": "rust"}` for Rust's `COPYRIGHT-library` |
 | `usage` | `linkedIntoOSMates`, `loadedByOSMates`, `inOSMates`, `onAnswerDisc`, `downloadedOnFirstUse`, or `{"linkedIntoAgent": [<systems>]}` with a `version` of its own when the agents link it at another |
-| `binaryTarget` | the binary target of `Packages/OSMatesKit/Package.swift` it feeds |
+| `binaryTargets` | the xcframeworks it goes into: binary targets of `Packages/OSMatesKit/Package.swift`, or frameworks the app's bundles embed |
 | `checkedWith` | the `rust` and `llvm-mingw` releases its facts were last checked with |
 
 A script that downloads what the app links or carries reads the pin from the manifest, as `scripts/build/build-libtpms.sh`
 reads OpenSSL's and libtpms'. `ComponentManifestTests` fails when a folder has no manifest, a notice or a listed file
-is missing or changed, a binary target or a `Package.resolved` pin has no component, `build-libtpms.sh` pins a version
-of its own, the Rust or llvm-mingw pin moves before `checkedWith` does, or the agent's `Cargo.lock` gains a crate that
-compiles C. `WindowsDriverTests` and `SecureBootCertificateTests` compare the code's digests with `virtio-win`'s,
+is missing or changed, a binary target, an xcframework the Xcode project embeds or a `Package.resolved` pin has no
+component, `build-libtpms.sh` pins a version of its own, the Rust or llvm-mingw pin moves before `checkedWith` does, or
+the agent's `Cargo.lock` gains a crate that compiles C. `WindowsDriverTests` and `SecureBootCertificateTests` compare the code's digests with `virtio-win`'s,
 `winfsp`'s and `secureboot_objects`', and `FirmwarePackageTests` EDK2's Debian suite and package with `edk2`'s.
 
 ## License policy

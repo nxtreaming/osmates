@@ -6,8 +6,9 @@ import Foundation
 // (ADR-0096); an engine machine's mute and microphone while it runs too (ADR-0099), a macOS machine's at any time, from
 // its next start (ADR-0144), whether a machine keeps the Mac awake on either engine (ADR-0109), whether it starts at
 // login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
-// egress policy while it runs too, which the worker applies by its run's path (ADR-0086), and the disc in a drive while
-// it runs or is shut down, never suspended (ADR-0152).
+// egress policy while it runs too, which the worker applies by its run's path (ADR-0086), the disc in a drive while it
+// runs or is shut down, never suspended (ADR-0152), and a Linux machine's 3D acceleration while it is stopped, as it
+// changes its GPU (ADR-0157).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -32,6 +33,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case keepsMacAwake(Bool)
     case startsAtLogin(Bool)
     case rosetta(Bool)
+    case acceleratedGraphics(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
 
@@ -49,7 +51,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .clipboard, .share, .unshare, .shareReadOnly, .shortcuts, .forward, .unforward, .mute, .microphone,
             .keepsMacAwake, .egress, .disc:
             .live
-        case .cpuCount, .memorySize, .network, .processorName, .rosetta: .whileStopped
+        case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics: .whileStopped
         case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
         }
     }
@@ -92,6 +94,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard spec.takesSound else { throw SoundError.notOnThisMachine }
         case .rosetta:
             guard spec.takesRosetta else { throw RosettaError.notOnThisMachine }
+        case .acceleratedGraphics:
+            guard spec.takesAcceleratedGraphics else { throw AcceleratedGraphicsError.notOnThisMachine }
         case .egress(let edit):
             try edit.applied(to: spec.egress ?? .open).validate()
         case .disc(let change):
@@ -120,6 +124,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .keepsMacAwake(let on): configuration.keepsMacAwake = on ? true : nil
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
+        case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
         case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
@@ -140,7 +145,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let index = change.index(among: spec.discDrives ?? []) {
                 spec.discDrives?[index].disc = change.disc
             }
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta,
+            .acceleratedGraphics:
             break
         }
     }
@@ -234,6 +240,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .keepsMacAwake(let on): "keep the Mac awake \(on ? "on" : "off")"
         case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
+        case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
         }

@@ -11,7 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, rosetta, egress, restart, shutDown, disk
+        case keepsMacAwake, startsAtLogin, rosetta, acceleratedGraphics, egress, restart, shutDown, disk
         case share(String)
         case newShare
     }
@@ -344,7 +344,7 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory, the network and Rosetta change only while the machine is stopped.
+    // Processors, memory, the network, Rosetta and 3D acceleration change only while the machine is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -821,6 +821,20 @@ public final class MachineSettingsModel {
         }
         guard status.inThisRun == true, case .failed(let reason) = status.guest else { return nil }
         return .guestFailed(reason: GuestText.escaped(reason))
+    }
+
+    // MARK: - 3D acceleration (ADR-0157)
+
+    public var hasAcceleratedGraphics: Bool {
+        configuration?.takesAcceleratedGraphics == true
+    }
+
+    public var acceleratedGraphics: Bool {
+        configuration?.acceleratedGraphics == true
+    }
+
+    public func setAcceleratedGraphics(_ on: Bool) async {
+        await enqueue(.setting(.acceleratedGraphics(on)), field: .acceleratedGraphics)
     }
 
     // MARK: - Sound (ADR-0099, ADR-0144)

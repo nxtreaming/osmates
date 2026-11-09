@@ -64,6 +64,8 @@ struct MachineTemplateTests {
         #expect(desktop.downloadSize == debian.downloadSize && desktop.unpackedSize == debian.unpackedSize)
         #expect(desktop.installedSize == 3 << 30)
         #expect(debian.image == "debian-13" && debian.desktop == nil)
+        #expect(desktop.acceleratedGraphics, "a desktop has 3D acceleration (ADR-0157)")
+        #expect(MachineTemplate.catalog().filter(\.acceleratedGraphics).map(\.id) == ["debian-13-desktop", "omarchy"])
         #expect(!GuestImage.catalog.contains { $0.id == desktop.id })
         #expect(GuestImage.defaultID == "debian-13")
         #expect(MachineTemplate.catalog(images: []).allSatisfy { !$0.isDesktop }, "no desktop without its image")

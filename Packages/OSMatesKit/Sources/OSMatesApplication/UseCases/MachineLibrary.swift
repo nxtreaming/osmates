@@ -1095,6 +1095,10 @@ public actor MachineLibrary {
         if machine.takesSound {
             machine.sound = Self.newSound(muted: request.creator != nil)
         }
+        // A request that asks for it where it can't be is refused by the check below.
+        if request.acceleratedGraphics ?? (template.acceleratedGraphics && machine.takesAcceleratedGraphics) {
+            machine.acceleratedGraphics = true
+        }
         do {
             try machine.validate()
             try GuestUserName.validate(user)

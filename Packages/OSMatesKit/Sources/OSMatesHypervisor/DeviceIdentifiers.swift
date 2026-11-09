@@ -56,9 +56,6 @@ enum DeviceIdentifiers {
 
     // Not registered with T10.
     static let t10Vendor = "OSMates"
-    // A PNP ID, which the UEFI Forum no longer issues (ADR-0030).
-    static let displayManufacturer = "OSM"
-    static let displayProduct: UInt16 = 0x0001
     // ACPI leaves the OEM IDs to the OEM; the creator ID is unregistered with the UEFI Forum.
     static let acpiOEM = "OSMATE"
     static let acpiOEMTable = "OSMATES "

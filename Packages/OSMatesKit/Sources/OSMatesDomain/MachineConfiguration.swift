@@ -67,6 +67,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var windowsDriversUndone: String?
     // Rosetta for Linux's share from its next cold start, for a Linux machine; absent is off (ADR-0134).
     public var rosetta: Bool?
+    // 3D acceleration from its next start, for a Linux machine with a display; absent is off (ADR-0157).
+    public var acceleratedGraphics: Bool?
     // The latest revert and the latest restart programs in the guest asked for, which the guest agent hears of;
     // absent is none (ADR-0131).
     public var guestNotice: GuestNotice?
@@ -120,6 +122,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         windowsDrivers: WindowsDriverRecord? = nil,
         windowsDriversUndone: String? = nil,
         rosetta: Bool? = nil,
+        acceleratedGraphics: Bool? = nil,
         guestNotice: GuestNotice? = nil,
         imported: ImportRecord? = nil,
         dataDisks: [DataDisk]? = nil,
@@ -167,6 +170,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.windowsDrivers = windowsDrivers
         self.windowsDriversUndone = windowsDriversUndone
         self.rosetta = rosetta
+        self.acceleratedGraphics = acceleratedGraphics
         self.guestNotice = guestNotice
         self.imported = imported
         self.dataDisks = dataDisks
@@ -203,6 +207,10 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         operatingSystem == .linux && engine == .virtualization
     }
 
+    public var takesAcceleratedGraphics: Bool {
+        operatingSystem == .linux && engine == .virtualization && display != nil
+    }
+
     public var takesSound: Bool {
         engine.takesSound(operatingSystem)
     }
@@ -222,6 +230,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.sound = takesSound ? sound ?? .quiet : sound
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
+        spec.acceleratedGraphics = acceleratedGraphics
         spec.egress = egress
         spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }

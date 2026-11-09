@@ -157,3 +157,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0154 | [A beta's Mac links to osmates.com for its gated updates, and each release is announced in Discord](0154-beta-updates-and-release-announcements.md) | proposed |
 | 0155 | [The library is the one window for machines and agents, and every surface takes its actions and words from one engine](0155-library-window-and-shared-engine.md) | accepted |
 | 0156 | [Omarchy installs from its signed ISO with a CIDATA drive, and the worker signs in on its console once](0156-omarchy-installs-from-its-signed-iso.md) | proposed |
+| 0157 | [A Linux machine with 3D acceleration draws OpenGL ES 3.0 through virglrenderer on ANGLE and Metal](0157-accelerated-linux-graphics.md) | proposed |

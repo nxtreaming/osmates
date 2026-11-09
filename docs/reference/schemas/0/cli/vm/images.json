@@ -107,6 +107,9 @@
     },
     "MachineTemplate": {
       "properties": {
+        "acceleratedGraphics": {
+          "type": "boolean"
+        },
         "defaults": {
           "$ref": "#/$defs/MachineResources"
         },
@@ -154,6 +157,7 @@
         }
       },
       "required": [
+        "acceleratedGraphics",
         "defaults",
         "downloadSize",
         "engine",

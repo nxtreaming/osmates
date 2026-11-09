@@ -2,7 +2,7 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// A size the running guest did not show says why (ADR-0044).
+// A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157).
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
@@ -59,6 +59,9 @@ struct DisplayPane: View {
                     .foregroundStyle(.primary)
                 }
                 .disabled(model.applying.contains(.display) || model.isSuspended)
+                if model.hasAcceleratedGraphics {
+                    accelerationSection
+                }
             }
             .formStyle(.grouped)
         } else {
@@ -72,6 +75,33 @@ struct DisplayPane: View {
                 Text("This machine has no display. Reach it with SSH.", bundle: .module)
             }
             .accessibilityIdentifier("settings.noDisplay")
+        }
+    }
+
+    private var accelerationSection: some View {
+        Section {
+            Toggle(
+                isOn: Binding(
+                    get: { model.acceleratedGraphics },
+                    set: { on in Task { await model.setAcceleratedGraphics(on) } })
+            ) {
+                Text("3D Acceleration", bundle: .module)
+            }
+            .disabled(!model.isHardwareEditable || model.applying.contains(.acceleratedGraphics))
+            .accessibilityIdentifier("settings.acceleratedGraphics")
+            SettingProblem(model.error(of: .acceleratedGraphics))
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(
+                    "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot.",
+                    bundle: .module
+                )
+                .accessibilityIdentifier("settings.acceleratedGraphicsFooter")
+                if let waits = MachineSettingsWords.accelerationWaits(model) {
+                    Text(verbatim: waits)
+                }
+            }
+            .foregroundStyle(.primary)
         }
     }
 

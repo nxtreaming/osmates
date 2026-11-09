@@ -2750,7 +2750,8 @@ extension VirtualMachineRunner: MachineControl {
             // applyDisc records what each drive holds, which a guest's eject can change before it returns.
             try await applyDisc(change)
             return
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta,
+            .acceleratedGraphics:
             throw ServiceError.invalidInput("A running machine does not take \(change); osmatesd records it.")
         }
         if var spec = assignment?.spec {

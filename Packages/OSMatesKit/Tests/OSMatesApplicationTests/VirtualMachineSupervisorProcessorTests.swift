@@ -38,8 +38,8 @@ extension VirtualMachineSupervisorTests {
         }
         #expect(
             ServiceError.settingNeedsStoppedMachine("win").description
-                == "win's processors, memory, processor name, network and Rosetta change only while it is shut down. "
-                + "Shut it down first.")
+                == "win's processors, memory, processor name, network, Rosetta and 3D acceleration change only while "
+                + "it is shut down. Shut it down first.")
         launcher.exit(11)
         try await supervisor.report(.stopped, detail: nil, for: machine.id)
 

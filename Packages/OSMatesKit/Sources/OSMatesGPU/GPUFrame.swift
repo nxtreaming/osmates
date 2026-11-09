@@ -1,0 +1,53 @@
+import Foundation
+
+// A rectangle of the scanout's resource and the guest's cursor, in the guest's pixels; black without a scanout.
+public struct GPUFrame: Equatable, Sendable {
+    // The shape's resource and its top left corner on the scanout, as Linux and Windows drivers send it.
+    public struct Cursor: Equatable, Sendable {
+        public var resource: UInt32
+        public var x: Int32
+        public var y: Int32
+        public var width: UInt32
+        public var height: UInt32
+
+        public init(resource: UInt32, x: Int32, y: Int32, width: UInt32, height: UInt32) {
+            self.resource = resource
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+    }
+
+    public var scanout: GPUScanout?
+    public var cursor: Cursor?
+
+    public init(scanout: GPUScanout? = nil, cursor: Cursor? = nil) {
+        self.scanout = scanout
+        self.cursor = cursor
+    }
+}
+
+extension GPURectangle {
+    // A whole-number scale, as a Retina screen's, stays sharp with the nearest pixel; any other is filtered.
+    public func scalesWhole(toWidth width: Int, height: Int) -> Bool {
+        guard self.width > 0, self.height > 0, width > 0, height > 0 else { return false }
+        let (across, down) = (Int(self.width), Int(self.height))
+        return width % across == 0 && height % down == 0 && width / across == height / down
+    }
+}
+
+// The display as the stream and screenshots read it: B8G8R8A8 rows from the top, of which the alpha byte means nothing.
+public struct GPUPixels: Sendable {
+    public var bytes: Data
+    public var width: Int
+    public var height: Int
+
+    public init(bytes: Data, width: Int, height: Int) {
+        self.bytes = bytes
+        self.width = width
+        self.height = height
+    }
+
+    public var bytesPerRow: Int { width * 4 }
+}

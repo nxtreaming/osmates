@@ -1,0 +1,43 @@
+#ifndef OSMATES_VIRGL_BRIDGE_H
+#define OSMATES_VIRGL_BRIDGE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// virglrenderer's levels: 0 debug, 1 info, 2 warning, 3 error.
+typedef void (*osm_virgl_fence_fn)(void *cookie, uint32_t fence);
+typedef void (*osm_virgl_log_fn)(void *cookie, int level, const char *message);
+
+// On the renderer's thread, which every later call shares; 0 on success, else osm_virgl_failure says why.
+int osm_virgl_start(void *cookie, osm_virgl_fence_fn fence, osm_virgl_log_fn log);
+// Ends the renderer and its display; it may start again after.
+void osm_virgl_stop(void);
+const char *osm_virgl_failure(void);
+// The host's EGL and OpenGL ES, as the first context reports them, for the log.
+const char *osm_virgl_host(void);
+// EGL contexts the renderer asked for that the display refused, beyond the versions above 3.0 it tries first.
+uint32_t osm_virgl_refused_contexts(void);
+// The box as fields, as virglrenderer.h declares it without them.
+int osm_virgl_transfer(uint32_t resource, uint32_t context, uint32_t level, uint32_t stride, uint32_t layer_stride,
+                       uint32_t x, uint32_t y, uint32_t z, uint32_t width, uint32_t height, uint32_t depth,
+                       uint64_t offset, bool to_host);
+
+// In the guest's pixels; resource 0 is black, cursor 0 no cursor.
+struct osm_virgl_frame {
+    uint32_t resource;
+    uint32_t x, y, width, height;
+    uint32_t cursor;
+    int32_t cursor_x, cursor_y;
+    uint32_t cursor_width, cursor_height;
+    bool smooth;
+};
+
+// The id<MTLDevice> ANGLE draws with, unretained, for the textures and events of a present.
+void *osm_virgl_metal_device(void);
+// `texture` is an id<MTLTexture>, `event` an id<MTLSharedEvent>; a current renderer context stays current.
+int osm_virgl_present(const struct osm_virgl_frame *frame, void *texture, uint32_t width, uint32_t height, void *event,
+                      uint64_t value);
+// The frame scaled to `width` by `height`, as B8G8R8A8 rows from the top into `pixels`, `width` * 4 bytes apart.
+int osm_virgl_read(const struct osm_virgl_frame *frame, uint32_t width, uint32_t height, void *pixels);
+
+#endif

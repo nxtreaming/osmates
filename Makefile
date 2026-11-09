@@ -103,7 +103,7 @@ all: build ## Build the app.
 
 ## The app, then each String Catalog brought in step with the strings the build extracted, which only an Xcode IDE build
 ## writes by itself (ADR-0047 point 2).
-build: $(LIBTPMS) ## Build the app and sync string catalogs.
+build: $(LIBTPMS) $(VIRGL) ## Build the app and sync string catalogs.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build
@@ -111,7 +111,7 @@ build: $(LIBTPMS) ## Build the app and sync string catalogs.
 
 ## The unit tests as Xcode and its test tools build them, through the scheme's test plan (ADR-0038), and the UI tests
 ## of its second plan, which CI compiles and does not run (ADR-0047).
-build-tests: $(LIBTPMS) ## Build the unit and UI tests.
+build-tests: $(LIBTPMS) $(VIRGL) ## Build the unit and UI tests.
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(DERIVED_DATA) -destination "platform=macOS,arch=arm64" \
 		$(XCODEBUILD_FLAGS) -quiet build-for-testing
@@ -137,7 +137,7 @@ agent-variant: ## Build agents with another protocol for integration tests.
 
 ## The app as the next build of this tree: MARKETING_VERSION's patch 99 and agents of another build with the same
 ## protocol, the engine as it is. IntegrationTests.Update installs this build and swaps the variant in (ADR-0093).
-update-variant: $(LIBTPMS) ## Build an app variant for update tests.
+update-variant: $(LIBTPMS) $(VIRGL) ## Build an app variant for update tests.
 	version="$$(sed -n 's/^MARKETING_VERSION *= *//p' Configs/Shared.xcconfig)" && \
 	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration $(CONFIGURATION) \
 		-derivedDataPath $(UPDATE_VARIANT) -destination "platform=macOS,arch=arm64" \
@@ -159,14 +159,14 @@ $(VIRGL): scripts/build/build-virgl.sh $(VIRGL_INPUTS)
 ## The unit tests, then on the same build the Activity table's timing alone, which no other suite's main thread work
 ## may count in (ADR-0107 point 7), and the fuzz targets' corpus and fixed mutations, whose children then have the
 ## processors to themselves; a child that traps prints where; cargo test replays the agent's fuzz corpus (ADR-0103).
-test: $(LIBTPMS) ## Run unit, timing, fuzz corpus and script tests.
+test: $(LIBTPMS) $(VIRGL) ## Run unit, timing, fuzz corpus and script tests.
 	PACKAGE="$(PACKAGE)" AGENT="$(AGENT)" CURDIR="$(CURDIR)" scripts/test/unit-tests.sh
 
 ## The views of OSMatesInterface drawn off screen in light and dark, as PNGs a pull request shows; `make test` draws them
 ## without writing (ADR-0047 point 2). OSMATES_PSEUDOLANGUAGE=double draws them at twice their words' length, and
 ## accented from a copy of OSMatesInterface's catalog with every letter accented, which the package's resource
 ## bundle path points the views at.
-screenshots: $(LIBTPMS) ## Render the interface screenshot suites.
+screenshots: $(LIBTPMS) $(VIRGL) ## Render the interface screenshot suites.
 	SCREENSHOTS="$(SCREENSHOTS)" ACCENTED_BUNDLES="$(ACCENTED_BUNDLES)" APP="$(APP)" \
 		ACCENTED="$(ACCENTED)" PACKAGE="$(PACKAGE)" scripts/test/screenshots.sh \
 		env OSMATES_SCREENSHOTS="$(abspath $(SCREENSHOTS))" \
@@ -191,7 +191,7 @@ fuzz-names: ## Check the requested fuzz target names.
 		[ -d "$$folder" ] || { echo "make fuzz: no fuzz target named $$target" >&2; exit 1; }; \
 	done
 
-fuzz-swift: $(LIBTPMS) $(LIBFUZZER_DIR)/libFuzzer.a ## Run the Swift fuzz targets.
+fuzz-swift: $(LIBTPMS) $(VIRGL) $(LIBFUZZER_DIR)/libFuzzer.a ## Run the Swift fuzz targets.
 	OSMATES_FUZZ_ENGINE=libfuzzer OSMATES_FUZZ_SECONDS=$(FUZZ_SECONDS) \
 		OSMATES_FUZZ_TARGETS="$(subst $(space),$(comma),$(strip $(SWIFT_FUZZ_NAMES)))" \
 		OSMATES_FUZZ_JOBS=$(FUZZ_JOBS) OSMATES_FUZZ_OUTPUT="$(abspath .build/fuzz)" ASAN_OPTIONS=$(FUZZ_ASAN_OPTIONS) \
@@ -274,8 +274,8 @@ integration windows-base macos-base uitest contract soak:
 integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(GRAPHICS_PROBES)/graphics-probe.exe $(FIO_MSI) \
 	$(ALSA_DEBS)/fetched $(WEBVIEW2_SDK)/fetched $(WINDOWS_TOOLS)
 windows-base macos-base uitest contract: $(TEST_GUEST)/Image
-# swift test links libtpms, which a build makes first unless SOAK_APP skips it.
-windows-base soak: $(LIBTPMS)
+# swift test links libtpms and virglrenderer, which a build makes first unless SOAK_APP skips it.
+windows-base soak: $(LIBTPMS) $(VIRGL)
 soak: $(TEST_GUEST)/Image $(WINDOWS_UPDATE)/build.txt
 
 ## Registers the LaunchAgent for the run and unregisters it afterwards.
@@ -358,13 +358,13 @@ contract-locked: build ## Run contract while the integration lock is held.
 		swift test --package-path $(PACKAGE) --filter "IntegrationTests/ClientContract"
 
 ## A notarized DMG and its appcast in .build/release/$(VERSION), the same here and in CI (ADR-0083).
-release: $(LIBTPMS) ## Create a signed, notarized release and appcast.
+release: $(LIBTPMS) $(VIRGL) ## Create a signed, notarized release and appcast.
 	@test -n "$(VERSION)" || { echo "Set VERSION to MARKETING_VERSION, such as make release VERSION=0.2.0." >&2; exit 64; }
 	OSMATES_FEED_URL="$(OSMATES_FEED_URL)" OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" R2_FOLDER="$(R2_FOLDER)" \
 		scripts/release/release.sh $(VERSION) $(CHANNEL)
 
 ## A disk image's SPDX document and the source archives beside it, as `make release` writes them (ADR-0087).
-sbom: $(LIBTPMS) ## Write a disk image’s SPDX document and sources.
+sbom: $(LIBTPMS) $(VIRGL) ## Write a disk image’s SPDX document and sources.
 	@test -n "$(DMG)" || { echo "Set DMG to a disk image with OSMates.app, such as make sbom DMG=OSMates-0.2.0.dmg." >&2; exit 64; }
 	OSMATES_DOWNLOADS="$(OSMATES_DOWNLOADS)" scripts/build/sbom.sh write "$(DMG)" "$(SBOM_OUTPUT)"
 

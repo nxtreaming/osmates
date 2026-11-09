@@ -1,0 +1,285 @@
+import Foundation
+import OSMatesDomain
+import OSMatesGPU
+import OSMatesTesting
+import Synchronization
+import Testing
+import Virtualization
+
+@testable import OSMatesVirtualization
+
+// What the transport copies, maps, writes back and drops, and a new display size told through a display event.
+@Suite(.timeLimit(.minutes(1))) struct AcceleratedGPUTests {
+    // A queue element; the transport's queue uses it, and the test reads it once given back.
+    final class Element: GPUQueueElement, @unchecked Sendable {
+        let request: Data
+        let readable: Int
+        let room: Int
+        var written = Data()
+        var givenBack = 0
+        let returned = DispatchSemaphore(value: 0)
+
+        init(_ request: [UInt8], readable: Int? = nil, room: Int = 1056) {
+            self.request = Data(request)
+            self.readable = readable ?? request.count
+            self.room = room
+        }
+
+        var readableCount: Int { readable }
+        var writableCount: Int { room - written.count }
+
+        func read(count: Int) throws -> Data { request.prefix(count) }
+
+        func write(_ data: Data) throws {
+            written.append(data)
+        }
+
+        func giveBack() {
+            givenBack += 1
+            returned.signal()
+        }
+
+        func waitForReply() -> Bool {
+            returned.wait(timeout: .now() + 10) == .success
+        }
+    }
+
+    static func words(_ values: UInt32...) -> [UInt8] {
+        values.flatMap { withUnsafeBytes(of: $0.littleEndian, Array.init) }
+    }
+
+    static func header(_ type: UInt32, fence: UInt64? = nil, context: UInt32 = 0) -> [UInt8] {
+        words(type, fence == nil ? 0 : 1) + withUnsafeBytes(of: (fence ?? 0).littleEndian, Array.init)
+            + words(context, 0)
+    }
+
+    static func type(of reply: Data) -> UInt32 {
+        reply.count >= 4 ? reply.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) } : 0
+    }
+
+    let renderer = FakeGPURenderer()
+    let transport: GPUTransport
+
+    init() throws {
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        let renderer = renderer
+        try gpu.start { renderer }
+        transport = GPUTransport(gpu: gpu, queue: DispatchQueue(label: "test.gpu"))
+    }
+
+    func receive(
+        _ element: Element, from index: Int = 0,
+        map: @escaping (UInt64, Int) -> GPUMemoryRegion? = { _, _ in nil }
+    ) {
+        transport.queue.sync { transport.receive(element, from: index, map: map) }
+    }
+
+    @Test func isAVirtioGPUWithVirglAndEDID() throws {
+        transport.gpu.stop()
+        let gpu = try AcceleratedGPU(width: 2880, height: 1800) { FakeGPURenderer() }
+        defer { gpu.stop() }
+        let configuration = gpu.configuration()
+        #expect(configuration.deviceID == 16 && configuration.pciClassID == 0x03 && configuration.pciSubclassID == 0x80)
+        #expect(configuration.virtioQueueCount == 2)
+        // VIRGL and EDID of the GPU's feature bits 0 to 23, beside what the framework sets of the transport's.
+        #expect(configuration.optionalFeatures.subset0 & 0xFF_FFFF == 0b11)
+        #expect(configuration.mandatoryFeatures.subset0 & 0xFF_FFFF == 0)
+        #expect(configuration.deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 1, 2)))
+        #expect(!configuration.supportsSaveRestore, "the renderer's state is not saved")
+        #expect(configuration.provider is VZCustomVirtioDeviceDelegateProvider)
+        #expect(configuration.sharedMemoryRegions.isEmpty)
+    }
+
+    @Test func answersWithinTheRoomTheDriverGave() {
+        defer { transport.gpu.stop() }
+        let element = Element(Self.header(0x0100), room: 24)
+        receive(element)
+        #expect(element.waitForReply())
+        #expect(element.givenBack == 1 && element.written.count == 24 && Self.type(of: element.written) == 0x1101)
+        let cursor = Element(Self.header(0x0301) + Self.words(0, 1, 1, 0, 0, 0, 0, 0), room: 0)
+        receive(cursor, from: 1)
+        #expect(cursor.waitForReply())
+        #expect(cursor.givenBack == 1 && cursor.written.isEmpty, "Linux gives cursor requests no room")
+    }
+
+    // Shorter than a header, longer than any request, or from a queue the device has not: refused without a fence.
+    @Test func refusesWhatItDoesNotRead() {
+        defer { transport.gpu.stop() }
+        renderer.update { $0.signalsOnPoll = true }
+        for (element, index) in [
+            (Element(Array(Self.header(0x0100, fence: 3).prefix(23))), 0),
+            (Element(Self.header(0x0100, fence: 3), readable: transport.gpu.requestLimit + 1), 0),
+            (Element(Self.header(0x0100, fence: 3)), 2),
+        ] {
+            receive(element, from: index)
+            #expect(element.waitForReply())
+            #expect(element.written == Data(Self.words(0x1200, 0, 0, 0, 0, 0)))
+        }
+        let unknown = Element(Self.header(0x0208, fence: 5))
+        receive(unknown)
+        #expect(unknown.waitForReply())
+        #expect(Self.type(of: unknown.written) == 0x1200 && unknown.written[4] == 1, "its fence, in order")
+    }
+
+    @Test func mapsABackingInGuestMemory() throws {
+        defer { transport.gpu.stop() }
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: 8192, alignment: 4096)
+        defer { memory.deallocate() }
+        let owner = NSObject()
+        let ram: (UInt64, Int) -> GPUMemoryRegion? = { address, length in
+            address >= 0x1000 && address + UInt64(length) <= 0x3000
+                ? GPUMemoryRegion(bytes: memory + Int(address - 0x1000), length: length, owner: owner) : nil
+        }
+        let create = Element(Self.header(0x0101) + Self.words(1, 2, 32, 32))
+        receive(create)
+        #expect(create.waitForReply() && Self.type(of: create.written) == 0x1100)
+        func attach(_ entries: [(UInt64, UInt32)]) -> Element {
+            Element(
+                Self.header(0x0106) + Self.words(1, UInt32(entries.count))
+                    + entries.flatMap { withUnsafeBytes(of: $0.0.littleEndian, Array.init) + Self.words($0.1, 0) })
+        }
+        let outside = attach([(0x1000, 4096), (0x2800, 4096)])
+        receive(outside, map: ram)
+        #expect(outside.waitForReply() && Self.type(of: outside.written) == 0x1205)
+        let inside = attach([(0x1000, 4096), (0x9999, 0), (0x2000, 4096)])
+        receive(inside, map: ram)
+        #expect(inside.waitForReply() && Self.type(of: inside.written) == 0x1100)
+        #expect(renderer.current.backings[1] == [4096, 4096])
+    }
+
+    // A reply the GPU sent before a reset reaches the queue after it: the element is not the guest's any more.
+    @Test func dropsAReplyThatComesAfterAReset() {
+        defer { transport.gpu.stop() }
+        let element = Element(Self.header(0x0100))
+        transport.queue.sync {
+            transport.receive(element, from: 0) { _, _ in nil }
+            // The GPU's thread has answered once this returns; its reply waits behind this block.
+            _ = transport.gpu.counters
+            transport.reset()
+        }
+        transport.queue.sync {}
+        #expect(element.givenBack == 0 && element.written.isEmpty)
+        #expect(renderer.current.resets == 1)
+        let next = Element(Self.header(0x0100))
+        receive(next)
+        #expect(next.waitForReply() && next.givenBack == 1)
+    }
+
+    // MARK: - Display
+
+    // What the guest would see of the configuration space, and the resizes its driver read.
+    final class Seen: Sendable {
+        let configurations = Mutex<[Data]>([])
+        let reads = Mutex(0)
+        private let wrote = DispatchSemaphore(value: 0)
+        private let read = DispatchSemaphore(value: 0)
+
+        func write(_ data: Data) {
+            configurations.withLock { $0.append(data) }
+            wrote.signal()
+        }
+
+        func wasRead() {
+            reads.withLock { $0 += 1 }
+            read.signal()
+        }
+
+        // Until `count` configurations were written in all.
+        func waitForWrites(_ count: Int) -> Bool {
+            while configurations.withLock({ $0.count }) < count {
+                guard wrote.wait(timeout: .now() + 10) == .success else { return false }
+            }
+            return true
+        }
+
+        func waitForRead() -> Bool {
+            read.wait(timeout: .now() + 10) == .success
+        }
+    }
+
+    static let linux = DisplaySpec.limits(engine: .virtualization, system: .linux)
+
+    func display(_ seen: Seen, driver: Bool) throws -> AcceleratedGPU {
+        transport.gpu.stop()
+        let gpu = try AcceleratedGPU(width: 1280, height: 800) { FakeGPURenderer() }
+        gpu.transport.queue.sync {
+            gpu.writesConfiguration = { seen.write($0) }
+            if driver {
+                gpu.driverStarted(acceptsVirgl: true)
+            }
+        }
+        return gpu
+    }
+
+    func ask(_ gpu: AcceleratedGPU, _ request: [UInt8]) -> Data {
+        let element = Element(request)
+        gpu.transport.queue.sync { gpu.transport.receive(element, from: 0) { _, _ in nil } }
+        #expect(element.waitForReply())
+        return element.written
+    }
+
+    // Linux reads events_read, the EDID and the display info, whose read clears the event and lets the resize go on.
+    @Test func announcesANewDisplayUntilTheDriverReadsIt() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: true)
+        defer { gpu.stop() }
+        #expect(gpu.resize(width: 1920, height: 1200) { seen.wasRead() })
+        #expect(seen.waitForWrites(1))
+        #expect(seen.configurations.withLock { $0 } == [AcceleratedGPU.configurationSpace(events: 1)])
+        #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(Self.words(1)), "events_read")
+        let edid = ask(gpu, Self.header(0x010A) + Self.words(0, 0))
+        #expect(Self.type(of: edid) == 0x1104)
+        #expect(Array(edid[32..<160]) == EDID(width: 1920, height: 1200, limits: Self.linux)?.bytes)
+        #expect(seen.reads.withLock { $0 } == 0, "the EDID alone is not the read")
+        let info = ask(gpu, Self.header(0x0100))
+        #expect(Array(info[24..<48]) == Self.words(0, 0, 1920, 1200, 1, 0))
+        #expect(seen.waitForRead())
+        #expect(
+            seen.configurations.withLock { $0 }
+                == [AcceleratedGPU.configurationSpace(events: 1), AcceleratedGPU.configurationSpace()])
+        _ = ask(gpu, Self.header(0x0100))
+        gpu.transport.queue.sync {}
+        #expect(seen.reads.withLock { $0 } == 1 && seen.configurations.withLock { $0.count } == 2)
+    }
+
+    // Before a driver runs there is nobody to tell: the driver reads the new size when it starts.
+    @Test func answersAtOnceWithoutADriver() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: false)
+        defer { gpu.stop() }
+        #expect(gpu.resize(width: 2560, height: 1600) { seen.wasRead() })
+        #expect(seen.waitForRead())
+        #expect(seen.configurations.withLock { $0 }.isEmpty)
+        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 2560, 1600, 1, 0))
+    }
+
+    @Test func refusesASizeNoEDIDDescribes() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: true)
+        defer { gpu.stop() }
+        for (width, height) in [(4096, 2160), (2880, 4096), (100, 100), (1921, 1200)] {
+            #expect(!gpu.resize(width: width, height: height) { seen.wasRead() }, "\(width) x \(height)")
+        }
+        #expect(Array(ask(gpu, Self.header(0x0100))[24..<48]) == Self.words(0, 0, 1280, 800, 1, 0))
+        #expect(seen.reads.withLock { $0 } == 0 && seen.configurations.withLock { $0 }.isEmpty)
+    }
+
+    // A reset, a stop or a machine that stops ends the wait: no driver reads the display any more.
+    @Test func aDriverThatEndsAnswersWhoWaits() throws {
+        let seen = Seen()
+        let gpu = try display(seen, driver: true)
+        #expect(gpu.resize(width: 1920, height: 1200) { seen.wasRead() })
+        #expect(seen.waitForWrites(1))
+        gpu.transport.queue.sync { gpu.driverEnded() }
+        #expect(seen.waitForRead())
+        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace())
+        gpu.transport.queue.sync { gpu.driverStarted(acceptsVirgl: true) }
+        #expect(gpu.resize(width: 1600, height: 1000) { seen.wasRead() })
+        #expect(seen.waitForWrites(3))
+        gpu.stop()
+        #expect(seen.waitForRead())
+        #expect(gpu.resize(width: 1280, height: 800) { seen.wasRead() })
+        #expect(seen.waitForRead(), "a stopped GPU has no driver to wait for")
+        #expect(seen.reads.withLock { $0 } == 3 && seen.configurations.withLock { $0.count } == 3)
+    }
+}

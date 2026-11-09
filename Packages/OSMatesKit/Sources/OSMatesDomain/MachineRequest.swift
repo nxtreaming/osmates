@@ -39,6 +39,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var importOtherDisks: Bool?
     // The new machine's egress policy; nil is open (ADR-0086).
     public var egress: EgressPolicy?
+    // 3D acceleration; nil takes the template's (ADR-0157).
+    public var acceleratedGraphics: Bool?
 
     public init(
         name: String,
@@ -62,7 +64,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         productKey: String? = nil,
         importIdentity: ImportIdentity? = nil,
         importOtherDisks: Bool? = nil,
-        egress: EgressPolicy? = nil
+        egress: EgressPolicy? = nil,
+        acceleratedGraphics: Bool? = nil
     ) {
         self.name = name
         self.image = image
@@ -86,6 +89,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.importIdentity = importIdentity
         self.importOtherDisks = importOtherDisks
         self.egress = egress
+        self.acceleratedGraphics = acceleratedGraphics
     }
 }
 

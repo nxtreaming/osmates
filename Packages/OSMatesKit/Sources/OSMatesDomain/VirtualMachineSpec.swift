@@ -74,6 +74,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // The path the snapshot's memory it resumes from was saved on, from the snapshot's record, without which the
     // memory is not restored; a suspension's record says its own.
     public var savedNetworkPath: SavedNetworkPath?
+    // The app's virgl GPU in place of the framework's display; a spec file may leave it out (ADR-0157).
+    public var acceleratedGraphics: Bool?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -109,7 +111,8 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         frameworkSound: FrameworkSound? = nil,
         egress: EgressPolicy? = nil,
         egressLog: URL? = nil,
-        savedNetworkPath: SavedNetworkPath? = nil
+        savedNetworkPath: SavedNetworkPath? = nil,
+        acceleratedGraphics: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -145,6 +148,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         self.egress = egress
         self.egressLog = egressLog
         self.savedNetworkPath = savedNetworkPath
+        self.acceleratedGraphics = acceleratedGraphics
     }
 
     public func validate() throws {
@@ -228,6 +232,9 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         if rosetta == true, !takesRosetta {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
         }
+        if acceleratedGraphics == true, !takesAcceleratedGraphics {
+            throw VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)
+        }
         try validateWindowsDisplayAndDrivers()
         if guestToolsDisc != nil, boot.engine != .hypervisor, !isLinuxOnUEFI {
             throw VirtualMachineSpecError.guestToolsDiscNotHere
@@ -298,6 +305,20 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
         case .uefi: guestSystem == .linux
         case .macOS, .firmware: false
         }
+    }
+
+    // A Linux display on Virtualization.framework, which the accelerated GPU can draw.
+    public var takesAcceleratedGraphics: Bool {
+        guard display != nil else { return false }
+        return switch boot {
+        case .linuxKernel: guestSystem == nil || guestSystem == .linux
+        case .uefi: guestSystem == .linux
+        case .macOS, .firmware: false
+        }
+    }
+
+    public var hasAcceleratedGraphics: Bool {
+        acceleratedGraphics == true && takesAcceleratedGraphics
     }
 
     public var takesSound: Bool {
@@ -565,6 +586,7 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case driversNotHere
     case driversOnBasicDisplay
     case invalidRosetta(RosettaError)
+    case invalidAcceleratedGraphics(AcceleratedGraphicsError)
     case guestToolsDiscNotHere
     case nvmeNotHere
 }
@@ -620,6 +642,8 @@ extension VirtualMachineSpecError: CustomStringConvertible {
         case .driversOnBasicDisplay:
             "A start on the basic display installs no drivers."
         case .invalidRosetta(let error):
+            error.description
+        case .invalidAcceleratedGraphics(let error):
             error.description
         case .guestToolsDiscNotHere:
             "Only a machine on OSMates' engine, or Linux on Virtualization.framework, carries the guest tools' disc."

@@ -1241,6 +1241,9 @@
     },
     "MachineRequest": {
       "properties": {
+        "acceleratedGraphics": {
+          "type": "boolean"
+        },
         "authorizedKeys": {
           "items": {
             "type": "string"

@@ -36,6 +36,8 @@ This image includes Xfce on X11, Firefox ESR and a terminal. Creation boots Debi
 
 The desktop starts at 1280 × 800. Add `--display` when creating it to choose another size. It always has a display and is never marked Headless.
 
+It draws with your Mac's GPU. See [Use 3D acceleration](#use-3d-acceleration) for what that gives and what it rules out.
+
 ### Open programs and resize the desktop
 
 ```sh
@@ -108,13 +110,13 @@ If you lock the screen yourself, you can't unlock it. Stop and start the machine
 ### Use Omarchy
 
 - Resize the window to change Hyprland's mode. OSMates sets it through `hyprctl`.
+- Hyprland draws with your Mac's GPU: [3D acceleration](#use-3d-acceleration) is on for a new Omarchy machine.
 - Copy and paste plain text between Omarchy and your Mac. See [Share the clipboard](files.md#share-the-clipboard).
 - Run programs on the desktop with `osmates vm exec dev --desktop`. Agents can read the screen and use the keyboard and pointer.
 - Shut it down from the window or with `osmates vm stop dev`. Omarchy ignores the power button, so shutdown goes through the guest agent.
 
 These aren't available yet:
 
-- 3D acceleration. Omarchy draws in software.
 - User-data. Omarchy has no cloud-init.
 - Control positions, as on other Wayland desktops. See [controls without positions](known-issues.md#use-linux-controls-that-have-no-position).
 - Sound, and images or files on the clipboard.
@@ -250,6 +252,39 @@ For saving memory with a display, see [snapshot requirements](snapshots.md#take-
 Linux desktops share plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard). Sharing, `osmates vm clipboard read`, `osmates vm clipboard write` and paste-based typing need clipboard tools in the guest. X11 needs `xclip`, included in the Debian desktop. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`, included in Omarchy. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when they're missing.
 
 ⌘V pastes by pressing Ctrl+V in the guest, which terminals don't take as paste.
+
+## Use 3D acceleration
+
+A Linux machine with a display can draw with your Mac's GPU. Programs get OpenGL ES 3.0, and desktop OpenGL 2.1, through Mesa's virgl driver, which Linux distributions already include.
+
+Debian 13 Desktop machines have it on. To turn it on for another machine:
+
+1. Shut the machine down.
+2. Open Machine Settings… > Display and turn on 3D Acceleration. Or run:
+
+   ```sh
+   osmates vm set dev --3d
+   ```
+
+3. Start the machine. Inside the guest, `eglinfo -B` names `virgl` as the renderer.
+
+To create a machine with it, add `--3d` with a display. Add `--no-3d` to create a Debian 13 Desktop machine without it.
+
+```sh
+osmates vm create box --display 1600x900 --3d
+osmates vm create desk --image debian-13-desktop --no-3d
+```
+
+`osmates vm set dev --no-3d` returns the machine to the standard display, drawn in software, from its next start. If the GPU can't start, the machine also starts on the standard display.
+
+### Check what 3D acceleration doesn't do
+
+- A machine with it on can't be suspended or keep its memory in a snapshot. `vm suspend` and `snapshot create --memory` explain why. Automatic snapshots save only disks.
+- Vulkan isn't available.
+- Desktop OpenGL stops at 2.1. A program that needs a newer version can't create its context. Run it with `LIBGL_ALWAYS_SOFTWARE=1` to draw in software.
+- Multisampling isn't available: `GL_MAX_SAMPLES` is 1.
+- The machine has one display.
+- A snapshot with memory taken while it was off resumes on the standard display until the next restart.
 
 ## Use a disc
 

@@ -191,6 +191,39 @@ import Virtualization
         #expect(!VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(mac), "macOS drives its USB controller")
     }
 
+    // The accelerated GPU replaces the framework's; the keyboard and pointer stay the framework's USB devices.
+    @Test func theAcceleratedGPUIsALinuxDisplaysOnlyGPU() throws {
+        let spec = VirtualMachineSpec(
+            name: "omarchy", cpuCount: 2, memorySize: 2 << 30,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
+            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux)
+        let gpu = VZCustomVirtioDeviceConfiguration()
+        let accelerated = try VirtualMachineConfigurationBuilder().assemble(
+            for: spec, networkAttachment: nil, gpu: gpu)
+        #expect(accelerated.graphicsDevices.isEmpty)
+        #expect(accelerated.customVirtioDevices.count == 1 && accelerated.customVirtioDevices.first === gpu)
+        #expect(accelerated.keyboards.first is VZUSBKeyboardConfiguration)
+        #expect(accelerated.pointingDevices.first is VZUSBScreenCoordinatePointingDeviceConfiguration)
+
+        let framework = try VirtualMachineConfigurationBuilder().assemble(for: spec, networkAttachment: nil)
+        #expect(framework.customVirtioDevices.isEmpty)
+        let graphics = try #require(framework.graphicsDevices.first as? VZVirtioGraphicsDeviceConfiguration)
+        #expect(graphics.scanouts.map(\.widthInPixels) == [1280] && graphics.scanouts.map(\.heightInPixels) == [800])
+    }
+
+    // A run with it saves no memory, so it neither suspends nor keeps its memory in a snapshot (ADR-0157).
+    @Test func aRunWithTheAcceleratedGPUSavesNoMemory() throws {
+        let spec = VirtualMachineSpec(
+            name: "desk", cpuCount: 2, memorySize: 2 << 30,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "")),
+            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux)
+        let configuration = try VirtualMachineConfigurationBuilder().assemble(
+            for: spec, networkAttachment: nil, gpu: VZCustomVirtioDeviceConfiguration())
+        #expect(
+            VirtualizationMachine.memorySaving(of: configuration, accelerated: true)
+                == .unsupported(AcceleratedGraphics.memoryNotSaved))
+    }
+
     static func linuxSpec(savedState: SavedStateSource? = nil, suspension: URL? = nil) -> VirtualMachineSpec {
         VirtualMachineSpec(
             name: "spec", cpuCount: 1, memorySize: 512 << 20,

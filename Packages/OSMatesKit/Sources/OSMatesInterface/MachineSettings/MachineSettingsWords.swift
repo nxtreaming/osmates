@@ -56,6 +56,19 @@ enum MachineSettingsWords {
         }
     }
 
+    @MainActor
+    static func accelerationWaits(_ model: MachineSettingsModel) -> String? {
+        if model.isSuspended {
+            String(
+                localized: "“\(model.name)” is suspended. Resume it, then shut it down, to change 3D acceleration.",
+                bundle: .module)
+        } else if model.isRunning {
+            String(localized: "Shut down “\(model.name)” to change 3D acceleration.", bundle: .module)
+        } else {
+            nil
+        }
+    }
+
     static func rosetta(_ note: MachineSettingsModel.RosettaNote) -> String {
         switch note {
         case .notInstalled:

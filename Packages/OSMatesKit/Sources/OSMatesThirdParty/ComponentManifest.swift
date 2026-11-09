@@ -62,7 +62,8 @@ public struct ComponentManifest: Hashable, Sendable {
     public var copyright: String
     public var notices: [Notice]
     public var usage: [Usage]
-    public var binaryTarget: String?
+    // The xcframeworks it goes into: binary targets of Package.swift, or frameworks a bundle embeds.
+    public var binaryTargets: [String]
     // The toolchain releases, by "rust" and "llvm-mingw", its facts were last checked with.
     public var checkedWith: [String: String]
 
@@ -104,7 +105,7 @@ public struct ComponentManifest: Hashable, Sendable {
 extension ComponentManifest: Decodable {
     enum CodingKeys: String, CodingKey {
         case name, supplier, version, homepage, source, sourceArchive, files, carried, purl, license, licenseComments
-        case copyright, notices, usage, binaryTarget, checkedWith
+        case copyright, notices, usage, binaryTargets, checkedWith
     }
 
     // `decode(_:id:)` sets the folder's name.
@@ -142,7 +143,7 @@ extension ComponentManifest: Decodable {
         }
         guard !usage.isEmpty else { throw ThirdPartyError.invalidManifest("", "it names no usage") }
         self.usage = usage
-        binaryTarget = try container.decodeIfPresent(String.self, forKey: .binaryTarget)
+        binaryTargets = try container.decodeIfPresent([String].self, forKey: .binaryTargets) ?? []
         checkedWith = try container.decodeIfPresent([String: String].self, forKey: .checkedWith) ?? [:]
     }
 

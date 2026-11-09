@@ -1695,6 +1695,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.soundNotOnThisMachine(error.description)
         } catch let error as RosettaError {
             throw ServiceError.rosettaNotOnThisMachine(error.description)
+        } catch let error as AcceleratedGraphicsError {
+            throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ResourceLimitsError {
             throw ServiceError.settingOutOfRange(error.description)
         } catch let error as ProcessorModelError {

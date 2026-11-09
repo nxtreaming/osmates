@@ -16,6 +16,10 @@ renderers, video, tests and tracing off.
   - `0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch`: the blitter's shaders ask for GLSL ES 3.10,
     which an OpenGL ES 3.0 host such as ANGLE on Metal does not compile, so blits that need a shader fail. Written for
     OSMates; to be sent as a merge request to virgl/virglrenderer.
+  - `0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch`: an OpenGL ES 3.0 host declared every vertex
+    shader input a float, so a draw with an integer attribute failed on ANGLE and ended the guest's context; a constant
+    integer attribute is now also read in its own format and width. Written for OSMates; to be sent as a merge request
+    to virgl/virglrenderer.
 
 To take a newer commit or release, change `version`, `source.url` and `source.sha256`, compare the three license files
 with the source and their digests, drop each patch that has landed upstream, and check that the others still apply.

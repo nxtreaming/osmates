@@ -10,18 +10,20 @@ struct VirtualMachineConfigurationBuilder {
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
     // `consoleInput` is the read end of the pipe a console sign-in types into (ADR-0156).
     // A test's control row attaches the disks with `diskCaching`; nil caches them. `discs` are the clones of
-    // the discs a cold start puts in its drives, by drive from 0 (ADR-0152).
+    // the discs a cold start puts in its drives, by drive from 0 (ADR-0152). `gpu` is a Linux display's accelerated GPU,
+    // in place of the framework's.
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle?,
         consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
-        discs: [Int: URL] = [:]
+        discs: [Int: URL] = [:],
+        gpu: VZCustomVirtioDeviceConfiguration? = nil
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = try assemble(
             for: spec, networkAttachment: networkAttachment, console: console, consoleInput: consoleInput,
-            diskCaching: diskCaching, discs: discs)
+            diskCaching: diskCaching, discs: discs, gpu: gpu)
         do {
             try configuration.validate()
         } catch {
@@ -37,7 +39,8 @@ struct VirtualMachineConfigurationBuilder {
         console: FileHandle? = nil,
         consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
-        discs: [Int: URL] = [:]
+        discs: [Int: URL] = [:],
+        gpu: VZCustomVirtioDeviceConfiguration? = nil
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = VZVirtualMachineConfiguration()
         configuration.label = spec.name
@@ -87,12 +90,17 @@ struct VirtualMachineConfigurationBuilder {
             configuration.keyboards = [VZMacKeyboardConfiguration()]
             configuration.pointingDevices = [VZMacTrackpadConfiguration()]
         } else if let display = spec.display {
-            // A Linux guest drives a virtio-gpu display and USB input devices with in-kernel drivers.
-            let graphics = VZVirtioGraphicsDeviceConfiguration()
-            graphics.scanouts = [
-                VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
-            ]
-            configuration.graphicsDevices = [graphics]
+            // The accelerated GPU is the guest's only one, so its compositor has one GPU to choose.
+            if let gpu {
+                configuration.graphicsDevices = []
+                configuration.customVirtioDevices = [gpu]
+            } else {
+                let graphics = VZVirtioGraphicsDeviceConfiguration()
+                graphics.scanouts = [
+                    VZVirtioGraphicsScanoutConfiguration(widthInPixels: display.width, heightInPixels: display.height)
+                ]
+                configuration.graphicsDevices = [graphics]
+            }
             configuration.keyboards = [VZUSBKeyboardConfiguration()]
             configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
         }

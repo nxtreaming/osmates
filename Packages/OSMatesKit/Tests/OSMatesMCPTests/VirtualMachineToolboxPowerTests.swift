@@ -3,8 +3,8 @@ import OSMatesDomain
 import OSMatesMCP
 import Testing
 
-// `vm info` and `vm_info` say whether the machine keeps the Mac awake, and what still sleeps the Mac (ADR-0109), and
-// when it starts at login (ADR-0123).
+// `vm info` and `vm_info` say whether the machine keeps the Mac awake, and what still sleeps the Mac (ADR-0109), when
+// it starts at login (ADR-0123) and when it has 3D acceleration (ADR-0157).
 @Suite struct VirtualMachineToolboxPowerTests {
     @Test func vmInfoSaysWhetherTheMachineKeepsTheMacAwake() {
         var machine = MachineConfiguration(
@@ -41,5 +41,25 @@ import Testing
                 line))
         #expect(VirtualMachineToolbox.describe(startsAtLogin: true) == line)
         #expect(VirtualMachineToolbox.describe(startsAtLogin: false) == "Doesn't start at login.")
+    }
+
+    // Only when it is on, with what it costs (ADR-0157).
+    @Test func saysWhenAMachineHasAcceleration() {
+        var machine = MachineConfiguration(
+            name: "desk", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: nil, display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "dat"))
+        let status = VirtualMachineStatus(id: machine.id, name: "desk", state: .stopped)
+        func info() -> String {
+            VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
+        }
+        #expect(!info().contains("3D"))
+
+        machine.acceleratedGraphics = true
+        let line =
+            "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
+            + "in a snapshot."
+        #expect(info().contains(line))
+        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true) == line)
+        #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
     }
 }

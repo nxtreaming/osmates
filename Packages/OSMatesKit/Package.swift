@@ -24,6 +24,10 @@ let package = Package(
         .library(name: "OSMatesHypervisor", targets: ["OSMatesHypervisor"]),
         .library(name: "OSMatesFUSE", targets: ["OSMatesFUSE"]),
         .library(name: "OSMatesTPM", targets: ["OSMatesTPM"]),
+        // The virtio GPU's protocol, and the virgl device over a renderer.
+        .library(name: "OSMatesGPU", targets: ["OSMatesGPU"]),
+        // virglrenderer on ANGLE's OpenGL ES on Metal, the renderer of accelerated Linux guests.
+        .library(name: "OSMatesVirgl", targets: ["OSMatesVirgl"]),
         .library(name: "OSMatesVision", targets: ["OSMatesVision"]),
         .library(name: "OSMatesPresentation", targets: ["OSMatesPresentation"]),
         // The words, symbols and views the app and the worker share, with their own String Catalog (ADR-0047 point 2).
@@ -61,16 +65,22 @@ let package = Package(
         .target(name: "OSMatesXPC", dependencies: ["OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesEgress", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesClients", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesStorage", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesImages", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesGuestAgent", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
-        .target(name: "OSMatesHypervisor", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesTPM"]),
+        .target(
+            name: "OSMatesHypervisor",
+            dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesTPM"]),
         .target(name: "OSMatesFUSE", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesTPM", dependencies: ["CLibTPMS"]),
+        .target(name: "OSMatesGPU", dependencies: ["OSMatesDomain"]),
+        // EGL on ANGLE's Metal back end and virglrenderer's callbacks, in C.
+        .target(name: "OSMatesVirglBridge", dependencies: ["CVirgl"]),
+        .target(name: "OSMatesVirgl", dependencies: ["OSMatesGPU", "OSMatesVirglBridge"]),
         .target(name: "OSMatesVision", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesPresentation", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesSBOM"]),
         .target(
@@ -106,7 +116,10 @@ let package = Package(
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
-        .target(name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
+        // virglrenderer and libepoxy; a bundle embeds ANGLE's libEGL and libGLESv2, which the renderer loads.
+        .binaryTarget(name: "CVirgl", path: "Frameworks/CVirgl.xcframework"),
+        .target(
+            name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),
         // Saves and restores a small machine's vCPUs and GIC across two processes with the engine's code (ADR-0064).
         // It imports OSMatesHypervisor for testing, so it builds in Debug; `make integration` signs it.
         .executableTarget(
@@ -148,9 +161,14 @@ let package = Package(
             ],
             resources: [.copy("Fixtures")]),
         .testTarget(name: "OSMatesHypervisorTests", dependencies: ["OSMatesHypervisor", "OSMatesTesting"]),
+        // The renderer's tests load ANGLE from Frameworks.
+        .testTarget(
+            name: "OSMatesGPUTests", dependencies: ["OSMatesGPU", "OSMatesVirgl", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(
             name: "OSMatesVirtualizationTests",
-            dependencies: ["OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+            dependencies: [
+                "OSMatesVirtualization", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU", "OSMatesTesting",
+            ]),
         .testTarget(name: "OSMatesVmnetTests", dependencies: ["OSMatesVmnet", "OSMatesDomain"]),
         .testTarget(
             name: "OSMatesEgressTests",

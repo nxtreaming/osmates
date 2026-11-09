@@ -29,6 +29,7 @@
 		1B0000000000000000000126 /* OSMatesReports in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000126 /* OSMatesReports */; };
 		1B0000000000000000000127 /* OSMatesInterface in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000127 /* OSMatesInterface */; };
 		1B0000000000000000000128 /* OSMatesInterface in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000128 /* OSMatesInterface */; };
+		1B0000000000000000000129 /* OSMatesVirgl in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000129 /* OSMatesVirgl */; };
 		1B0000000000000000000011 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000011 /* OSMatesApplication */; };
 		1B0000000000000000000012 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000012 /* OSMatesDomain */; };
 		1B0000000000000000000013 /* OSMatesPlatform in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000013 /* OSMatesPlatform */; };
@@ -76,6 +77,8 @@
 		1C0000000000000000000002 /* osmates in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0F0000000000000000000031 /* osmates */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		1C0000000000000000000003 /* OSMatesWorker.app in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 0D0000000000000000000031 /* OSMatesWorker.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1C0000000000000000000004 /* osmates-remoted in Embed Helpers */ = {isa = PBXBuildFile; fileRef = 120000000000000000000031 /* osmates-remoted */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		130000000000000000000011 /* libEGL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000001 /* libEGL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		130000000000000000000012 /* libGLESv2.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 130000000000000000000002 /* libGLESv2.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -138,6 +141,18 @@
 			name = "Embed Helpers";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0D0000000000000000000024 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				130000000000000000000011 /* libEGL.xcframework in Embed Frameworks */,
+				130000000000000000000012 /* libGLESv2.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0C0000000000000000000025 /* Embed LaunchAgents */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -162,6 +177,8 @@
 		100000000000000000000031 /* OSMatesUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OSMatesUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		110000000000000000000031 /* osmates-sbom */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "osmates-sbom"; sourceTree = BUILT_PRODUCTS_DIR; };
 		120000000000000000000031 /* osmates-remoted */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "osmates-remoted"; sourceTree = BUILT_PRODUCTS_DIR; };
+		130000000000000000000001 /* libEGL.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = libEGL.xcframework; sourceTree = "<group>"; };
+		130000000000000000000002 /* libGLESv2.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = libGLESv2.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -296,6 +313,7 @@
 				1B000000000000000000001F /* OSMatesVideo in Frameworks */,
 				1B0000000000000000000060 /* OSMatesEgress in Frameworks */,
 				1B0000000000000000000128 /* OSMatesInterface in Frameworks */,
+				1B0000000000000000000129 /* OSMatesVirgl in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -384,6 +402,7 @@
 				0B0000000000000000000007 /* OSMatesSBOMTool */,
 				0B0000000000000000000008 /* OSMatesRemoteHelper */,
 				0A000000000000000000000D /* Packages */,
+				130000000000000000000003 /* Frameworks */,
 				0A0000000000000000000004 /* Configs */,
 				0A000000000000000000000C /* UnitTests.xctestplan */,
 				0A000000000000000000000E /* UITests.xctestplan */,
@@ -411,6 +430,16 @@
 				0A0000000000000000000005 /* Shared.xcconfig */,
 			);
 			path = Configs;
+			sourceTree = "<group>";
+		};
+		130000000000000000000003 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				130000000000000000000001 /* libEGL.xcframework */,
+				130000000000000000000002 /* libGLESv2.xcframework */,
+			);
+			name = Frameworks;
+			path = Packages/OSMatesKit/Frameworks;
 			sourceTree = "<group>";
 		};
 		0A000000000000000000000D /* Packages */ = {
@@ -477,6 +506,7 @@
 				0D0000000000000000000021 /* Sources */,
 				0D0000000000000000000022 /* Frameworks */,
 				0D0000000000000000000023 /* Resources */,
+				0D0000000000000000000024 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -505,6 +535,7 @@
 				1A000000000000000000001F /* OSMatesVideo */,
 				1A0000000000000000000060 /* OSMatesEgress */,
 				1A0000000000000000000128 /* OSMatesInterface */,
+				1A0000000000000000000129 /* OSMatesVirgl */,
 			);
 			productName = OSMatesWorker;
 			productReference = 0D0000000000000000000031 /* OSMatesWorker.app */;
@@ -1465,6 +1496,10 @@
 		1A0000000000000000000060 /* OSMatesEgress */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesEgress;
+		};
+		1A0000000000000000000129 /* OSMatesVirgl */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesVirgl;
 		};
 		1A0000000000000000000025 /* OSMatesXPC */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -26,7 +26,9 @@ extension VirtualMachineCommand {
                 which activates nothing. Region formats, keyboards and the time zone follow this Mac unless \
                 --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop \
                 that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to \
-                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. A Linux machine \
+                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. It has 3D \
+                acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine \
+                with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
@@ -68,6 +70,11 @@ extension VirtualMachineCommand {
 
         @Option(help: "Windows and macOS: with --display, 2 to draw at 200% in a window of half the points, 1 at 100%.")
         var scale: Int?
+
+        @Flag(
+            name: .customLong("3d"), inversion: .prefixedNo,
+            help: "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.")
+        var graphics3D: Bool?
 
         @Option(help: "The guest account's name. Defaults to your user name.")
         var user: String?
@@ -164,6 +171,9 @@ extension VirtualMachineCommand {
             if edition != nil || productKeyStdin, image != WindowsInstallation.catalogID {
                 throw ValidationError("--edition and --product-key-stdin are for Windows machines.")
             }
+            if graphics3D == true, [RestoreImage.catalogID, WindowsInstallation.catalogID].contains(image) {
+                throw ValidationError("--3d is for Linux machines.")
+            }
         }
 
         func run() async throws {
@@ -253,6 +263,10 @@ extension VirtualMachineCommand {
             if let display {
                 request.display = DisplaySpec(width: display.spec.width, height: display.spec.height, scale: scale ?? 1)
             }
+            if graphics3D == true, request.display == nil {
+                throw ValidationError("--3d needs a display: add --display, such as --display 1600x900.")
+            }
+            request.acceleratedGraphics = graphics3D
             request.user = user
             request.authorizedKeys = try sshKeys.map { path in
                 try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)

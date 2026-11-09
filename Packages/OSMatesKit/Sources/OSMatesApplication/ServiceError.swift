@@ -814,8 +814,8 @@ extension ServiceError: CustomStringConvertible {
         case .settingNeedsStoppedMachine(let name):
             Explanation(
                 problem:
-                    "\(name)'s processors, memory, processor name, network and Rosetta change only while it is shut "
-                    + "down.",
+                    "\(name)'s processors, memory, processor name, network, Rosetta and 3D acceleration change only "
+                    + "while it is shut down.",
                 suggestion: "Shut it down first.", actions: [.shutDown(machine: name)])
         case .ambiguousSnapshot(let name, let ids):
             Self.said(

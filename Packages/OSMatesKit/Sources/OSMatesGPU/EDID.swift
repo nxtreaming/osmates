@@ -1,15 +1,18 @@
 import Foundation
 import OSMatesDomain
 
-// The base block of a VESA E-EDID 1.4 for a display whose preferred mode is `width` by `height`, with the timing of
-// VESA CVT 1.2's reduced blanking at 60 Hz, or at 30 Hz when 60 needs a faster clock than a detailed timing holds,
-// and the common modes up to that size. The image size is unknown, so the guest does not derive a scale from it.
-struct EDID {
-    let width: Int
-    let height: Int
-    let refreshRate: Int
+// A VESA E-EDID 1.4 base block preferring `width` by `height` at CVT 1.2 reduced blanking, 60 Hz or else 30 Hz.
+public struct EDID: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    public let refreshRate: Int
 
     static let name = "OSMates"
+    // A PNP ID, which the UEFI Forum no longer issues (ADR-0030), and its product (ADR-0057).
+    public static let manufacturer = "OSM"
+    public static let product: UInt16 = 0x0001
+    // A detailed timing holds 12 bits of each side.
+    public static let largestSide = 4095
     // A detailed timing's pixel clock is two bytes of 10 kHz.
     static let fastestClock = 655.35
     static let refreshRates = [60, 30]
@@ -23,9 +26,9 @@ struct EDID {
         (640, 480, 0, 0x20), (800, 600, 0, 0x01), (1024, 768, 1, 0x08),
     ]
 
-    // Nil for a size outside the engine's display rule, whose sides a detailed timing cannot all hold.
-    init?(width: Int, height: Int) {
-        guard DisplaySpec.limits(engine: .hypervisor, system: nil).contains(width: width, height: height),
+    // Nil for a size outside the engine's display rule, `limits`, or one a detailed timing cannot hold.
+    public init?(width: Int, height: Int, limits: DisplaySpec.Limits) {
+        guard limits.contains(width: width, height: height), width <= Self.largestSide, height <= Self.largestSide,
             let refreshRate = Self.refreshRates.first(where: {
                 Self.timing(width: width, height: height, refreshRate: $0).clock <= Self.fastestClock
             })
@@ -35,16 +38,14 @@ struct EDID {
         self.refreshRate = refreshRate
     }
 
-    var bytes: [UInt8] {
+    public var bytes: [UInt8] {
         var block: [UInt8] = [0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]
-        let letters = DeviceIdentifiers.displayManufacturer.utf8.map { UInt16($0 - 0x40) }
+        let letters = Self.manufacturer.utf8.map { UInt16($0 - 0x40) }
         let vendor = letters[0] << 10 | letters[1] << 5 | letters[2]
-        block +=
-            [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + AML.bytes(DeviceIdentifiers.displayProduct)
-            + AML.bytes(UInt32(0))
+        block += [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + Self.littleEndian(Self.product) + [0, 0, 0, 0]
         // Week 0 and the model year 2026, then version 1.4.
         block += [0, UInt8(2026 - 1990), 1, 4]
-        // Digital input at 8 bits a primary colour; size unknown; gamma 2.2; sRGB, the preferred mode native.
+        // Digital input at 8 bits a primary colour; no size, so the guest derives no scale; gamma 2.2; sRGB, native.
         block += [0xA0, 0, 0, 120, 0x06]
         // sRGB's chromaticity.
         block += [0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54]
@@ -100,8 +101,7 @@ struct EDID {
         return [0, 0, 0, tag, 0] + data + padding
     }
 
-    // CVT reduced blanking: 160 pixels of horizontal blanking, at least 460 µs of vertical blanking, a 0.25 MHz
-    // clock step, positive horizontal and negative vertical sync. The clock is in MHz.
+    // 160 pixels of horizontal blanking, 460 µs of vertical at least, 0.25 MHz clock steps, +hsync -vsync; in MHz.
     static func timing(width: Int, height: Int, refreshRate: Int)
         -> (clock: Double, blankingLines: Int, verticalSync: Int)
     {
@@ -127,7 +127,7 @@ struct EDID {
         let horizontalFront = 48
         let horizontalSync = 32
         let verticalFront = 3
-        var timing = AML.bytes(UInt16((clock * 100).rounded()))
+        var timing = Self.littleEndian(UInt16((clock * 100).rounded()))
         timing += [
             UInt8(width & 0xFF), UInt8(horizontalBlank & 0xFF),
             UInt8((width >> 8) << 4 | horizontalBlank >> 8),
@@ -143,5 +143,9 @@ struct EDID {
             0x1A,
         ]
         return timing
+    }
+
+    private static func littleEndian(_ value: UInt16) -> [UInt8] {
+        [UInt8(value & 0xFF), UInt8(value >> 8)]
     }
 }
