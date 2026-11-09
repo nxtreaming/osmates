@@ -77,6 +77,29 @@ struct PowerPane: View {
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("settings.startAtLoginFooter")
             }
+            Section {
+                Toggle(
+                    isOn: Binding(
+                        get: { model.watchdog },
+                        set: { on in Task { await model.setWatchdog(on) } })
+                ) {
+                    Text("Restart When Not Responding", bundle: .module)
+                }
+                .disabled(!model.canWatch)
+                .accessibilityIdentifier("settings.watchdog")
+                if let refusal = model.watchdogRefusal {
+                    Text(verbatim: refusal)
+                        .accessibilityIdentifier("settings.watchdogRefusal")
+                }
+                SettingProblem(model.error(of: .watchdog))
+            } footer: {
+                Text(
+                    "When its guest agent doesn’t answer for 3 minutes while the machine runs and the Mac is awake, OSMates shuts the machine down, turning it off if it doesn’t shut down in time, and starts it again. After 3 restarts in an hour, the next time it stays shut down and you’re notified.",
+                    bundle: .module
+                )
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("settings.watchdogFooter")
+            }
         }
         .formStyle(.grouped)
         .disabled(model.configuration == nil)

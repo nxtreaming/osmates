@@ -8,7 +8,7 @@ import Foundation
 // login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
 // egress policy while it runs too, which the worker applies by its run's path (ADR-0086), the disc in a drive while it
 // runs or is shut down, never suspended (ADR-0152), and a Linux machine's 3D acceleration while it is stopped, as it
-// changes its GPU (ADR-0157).
+// changes its GPU (ADR-0157), and whether its watchdog restarts it at any time (ADR-0158).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -32,6 +32,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case microphone(Bool)
     case keepsMacAwake(Bool)
     case startsAtLogin(Bool)
+    case watchdog(Bool)
     case rosetta(Bool)
     case acceleratedGraphics(Bool)
     case egress(EgressEdit)
@@ -52,7 +53,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics: .whileStopped
-        case .snapshotPolicy, .recording, .startsAtLogin: .anyTime
+        case .snapshotPolicy, .recording, .startsAtLogin, .watchdog: .anyTime
         }
     }
 
@@ -88,7 +89,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             guard (spec.forwards ?? []).contains(where: { $0.key == key }) else {
                 throw PortForwardError.noSuchForward(key, machine: spec.name)
             }
-        case .recording, .keepsMacAwake, .startsAtLogin:
+        case .recording, .keepsMacAwake, .startsAtLogin, .watchdog:
             break
         case .mute, .microphone:
             guard spec.takesSound else { throw SoundError.notOnThisMachine }
@@ -123,6 +124,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .mute, .microphone: configuration.sound = applied(to: configuration.sound)
         case .keepsMacAwake(let on): configuration.keepsMacAwake = on ? true : nil
         case .startsAtLogin(let on): configuration.startsAtLogin = on ? true : nil
+        case .watchdog(let on): configuration.watchdog = on ? true : nil
         case .rosetta(let on): configuration.rosetta = on ? true : nil
         case .acceleratedGraphics(let on): configuration.acceleratedGraphics = on ? true : nil
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
@@ -145,8 +147,8 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let index = change.index(among: spec.discDrives ?? []) {
                 spec.discDrives?[index].disc = change.disc
             }
-        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .rosetta,
-            .acceleratedGraphics:
+        case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
+            .rosetta, .acceleratedGraphics:
             break
         }
     }
@@ -239,6 +241,7 @@ extension MachineSettingChange: CustomStringConvertible {
         case .microphone(let on): "microphone \(on ? "on" : "off")"
         case .keepsMacAwake(let on): "keep the Mac awake \(on ? "on" : "off")"
         case .startsAtLogin(let on): "start at login \(on ? "on" : "off")"
+        case .watchdog(let on): "watchdog \(on ? "on" : "off")"
         case .rosetta(let on): "Rosetta \(on ? "on" : "off")"
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
         case .egress(let edit): edit.description

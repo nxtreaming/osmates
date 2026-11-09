@@ -133,6 +133,12 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // account named; or a command for that failed, which the agent's next connection tries again (ADR-0082 point 12).
         case screenKeptOn(account: String?)
         case screenNotKeptOn(reason: String)
+        // The watchdog restarts it, the restart's number in the hour (ADR-0158).
+        case watchdogRestarting(count: Int)
+        // The watchdog's restart or stop was refused, as during an update, once a silence; it tries again.
+        case watchdogRefused(Explanation)
+        // The watchdog left it stopped, the fourth time in an hour or after a start that failed.
+        case watchdogLeftStopped(Explanation)
     }
 
     public var sequence: UInt64
@@ -186,6 +192,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .stopCodeShown(let code): "Windows' screen showed \(code) before it restarted"
         case .guestKernelFault(let fault): fault.text
         case .notStartedAtLogin(let explanation): "not started at login: \(explanation)"
+        case .watchdogLeftStopped(let explanation): "its watchdog left it stopped: \(explanation)"
+        case .watchdogRefused(let explanation):
+            "its guest agent did not answer for 3 minutes; its watchdog could not act and tries again in 3 minutes: "
+                + "\(explanation)"
         case .windowsDriversInstalled(let report): Self.text(of: report)
         case .windowsDriversNotInstalled(let reason, let retries):
             "Windows drivers not installed: \(guest: reason)" + (retries ? "; the next cold start tries again" : "")
@@ -224,8 +234,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
-            .windowsDriversInstalled, .windowsDriversNotInstalled, .rosettaNotRegistered, .screenNotKeptOn,
-            .screenKeptOn(account: .some):
+            .watchdogLeftStopped, .watchdogRefused, .windowsDriversInstalled, .windowsDriversNotInstalled,
+            .rosettaNotRegistered, .screenNotKeptOn, .screenKeptOn(account: .some):
             text.description
         case .screenKeptOn(account: nil): "the guest's display stays on and its screen unlocked while idle"
         case .guestRequest(let action, let snapshot, let outcome):
@@ -236,6 +246,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "\(count) request\(count == 1 ? "" : "s") of programs in the guest refused: more than 10 a minute"
         case .memoryOverBudget(let memory), .memoryWithinBudget(let memory): memory.eventText
         case .agentLost: "the guest agent stopped answering"
+        case .watchdogRestarting(let count):
+            "its guest agent did not answer for 3 minutes, so its watchdog restarts it: restart \(count) of "
+                + "\(Watchdog.restartsPerHour) in an hour"
         case .guestUnresponsive: "the guest is not responding"
         case .loginScreen: "the login screen shows"
         case .locked: "the screen is locked"
@@ -537,7 +550,8 @@ extension VirtualMachineEvent.Kind {
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
-            .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn:
+            .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn, .watchdogRestarting,
+            .watchdogLeftStopped, .watchdogRefused:
             nil
         }
     }
@@ -574,6 +588,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case egressBlocked, egressChanged
         case discInserted, discEjected, discUnavailable
         case screenKeptOn, screenNotKeptOn
+        case watchdogRestarting, watchdogLeftStopped, watchdogRefused
     }
 
     public var encodedCase: EncodedCase {
@@ -657,6 +672,9 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .discUnavailable: .discUnavailable
         case .screenKeptOn: .screenKeptOn
         case .screenNotKeptOn: .screenNotKeptOn
+        case .watchdogRestarting: .watchdogRestarting
+        case .watchdogLeftStopped: .watchdogLeftStopped
+        case .watchdogRefused: .watchdogRefused
         }
     }
 }

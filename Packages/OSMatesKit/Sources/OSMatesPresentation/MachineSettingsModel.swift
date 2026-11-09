@@ -11,7 +11,7 @@ public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
         case processors, memory, display, network, clipboard, policy, recording, mute, microphone
-        case keepsMacAwake, startsAtLogin, rosetta, acceleratedGraphics, egress, restart, shutDown, disk
+        case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, egress, restart, shutDown, disk
         case share(String)
         case newShare
     }
@@ -908,6 +908,25 @@ public final class MachineSettingsModel {
 
     public func setStartsAtLogin(_ on: Bool) async {
         await enqueue(.setting(.startsAtLogin(on)), field: .startsAtLogin)
+    }
+
+    // MARK: - Watchdog (ADR-0158)
+
+    public var watchdog: Bool {
+        configuration?.watchdog ?? false
+    }
+
+    public var canWatch: Bool {
+        configuration != nil && watchdogRefusal == nil
+    }
+
+    // A temporary machine is deleted at its stop, so nothing starts again.
+    public var watchdogRefusal: String? {
+        configuration?.isEphemeral == true ? Watchdog.temporaryRefusal : nil
+    }
+
+    public func setWatchdog(_ on: Bool) async {
+        await enqueue(.setting(.watchdog(on)), field: .watchdog)
     }
 
     // Read when the pane shows: the person may change Login Items meanwhile.

@@ -82,11 +82,13 @@ import Testing
         #expect(launcher.launched == [spec.id])
     }
 
-    // Notices hear of every event in the supervisor's order, without a poll (ADR-0110 point 2).
+    // Notices and the watchdog hear of every event in the supervisor's order, without a poll (ADR-0110 point 2).
     @Test func pushesEveryEventToItsNoticeSink() async throws {
         let supervisor = makeSupervisor()
         let sink = FakeMachineEventSink()
+        let watchdog = FakeMachineEventSink()
         await supervisor.notify(with: sink)
+        await supervisor.notify(with: watchdog)
         let machine = try await supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
         _ = try await supervisor.startMachine(named: "dev")
@@ -99,6 +101,7 @@ import Testing
         #expect(kinds.contains(.state(.running, detail: nil)) && kinds.last == .guestUnresponsive)
         #expect(sink.events == (try await supervisor.events(after: nil, of: nil, waiting: .zero)))
         #expect(sink.events.map(\.sequence) == sink.events.map(\.sequence).sorted())
+        #expect(watchdog.events == sink.events)
     }
 
     @Test func rejectsAnInvalidSpecWithoutLaunching() async {

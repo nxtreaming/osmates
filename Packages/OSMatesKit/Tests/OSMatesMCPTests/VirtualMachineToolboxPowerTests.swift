@@ -62,4 +62,25 @@ import Testing
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: true) == line)
         #expect(VirtualMachineToolbox.describe(acceleratedGraphics: false) == "3D acceleration: off.")
     }
+
+    // Only when it is on (ADR-0158).
+    @Test func saysWhenAWatchdogRestartsTheMachine() {
+        var machine = MachineConfiguration(
+            name: "server", operatingSystem: .linux, cpuCount: 2, memorySize: 4 << 30, diskSize: 16 << 30,
+            network: nil, account: GuestAccount(user: "dat"))
+        let status = VirtualMachineStatus(id: machine.id, name: "server", state: .running)
+        func info() -> String {
+            VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
+        }
+        #expect(!info().contains("guest agent doesn't answer"))
+
+        machine.watchdog = true
+        let line =
+            "Restarts when its guest agent doesn't answer for 3 minutes while it runs and the Mac is awake, at most 3 "
+            + "times an hour; the fourth time it stays stopped and the person is notified."
+        #expect(info().contains(line))
+        #expect(VirtualMachineToolbox.describe(watchdog: true) == line)
+        #expect(
+            VirtualMachineToolbox.describe(watchdog: false) == "Doesn't restart when its guest agent stops answering.")
+    }
 }

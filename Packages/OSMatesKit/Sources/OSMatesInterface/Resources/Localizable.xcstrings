@@ -3386,6 +3386,9 @@
     "Restart Later" : {
 
     },
+    "Restart When Not Responding" : {
+
+    },
     "Restart “%@”" : {
 
     },
@@ -4989,6 +4992,9 @@
 
     },
     "When it starts: %@" : {
+
+    },
+    "When its guest agent doesn’t answer for 3 minutes while the machine runs and the Mac is awake, OSMates shuts the machine down, turning it off if it doesn’t shut down in time, and starts it again. After 3 restarts in an hour, the next time it stays shut down and you’re notified." : {
 
     },
     "When you quit a machine" : {

@@ -20,10 +20,13 @@ public struct NoticeMachine: Hashable, Sendable {
     public var creator: String?
     public var hasDisplay: Bool
     public var worker: Int32?
+    // Its watchdog restarts it, so a hang is told only when the watchdog leaves it stopped (ADR-0158).
+    public var watchdog: Bool
 
     public init(
         id: VirtualMachineID, name: String, state: VirtualMachineState, pauseReason: PauseReason? = nil,
-        isInstalling: Bool = false, creator: String? = nil, hasDisplay: Bool = true, worker: Int32? = nil
+        isInstalling: Bool = false, creator: String? = nil, hasDisplay: Bool = true, worker: Int32? = nil,
+        watchdog: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -33,6 +36,7 @@ public struct NoticeMachine: Hashable, Sendable {
         self.creator = creator
         self.hasDisplay = hasDisplay
         self.worker = worker
+        self.watchdog = watchdog
     }
 
     // The pause guards the volume's room (ADR-0046, ADR-0073); the person's, the TPM's and any other pause do not.

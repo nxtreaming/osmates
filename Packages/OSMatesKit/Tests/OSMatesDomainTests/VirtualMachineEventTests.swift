@@ -21,7 +21,8 @@ import Testing
             .agentConnected(agent: "1.0"), .loginScreen, .signedIn(user: "dat"), .locked, .snapshotsChanged,
             .settingsChanged, .diskCounted(extents: 3), .forwardRefused(forward: "8080", reason: "x"),
             .sharesMounted(root: "/mnt", remounted: false), .agentLost, .memoryOverBudget(Self.overMemory),
-            .memoryWithinBudget(Self.backMemory),
+            .memoryWithinBudget(Self.backMemory), .watchdogRestarting(count: 1),
+            .watchdogLeftStopped(Explanation(problem: "p")), .watchdogRefused(Explanation(problem: "p")),
         ]
         for kind in left {
             #expect(kind.audited == nil, "\(kind)")
@@ -175,5 +176,25 @@ import Testing
         )
         #expect(VirtualMachineEvent.Kind.displayRecovered.description == "the display shows the virtio GPU again")
         #expect(fell.audited == nil && VirtualMachineEvent.Kind.displayRecovered.audited == nil)
+    }
+
+    // ADR-0158: what the watchdog did, as `vm events` shows it; the trail has osmatesd's calls instead.
+    @Test func saysWhatTheWatchdogDid() throws {
+        let restarting = VirtualMachineEvent.Kind.watchdogRestarting(count: 2)
+        #expect(
+            restarting.description
+                == "its guest agent did not answer for 3 minutes, so its watchdog restarts it: restart 2 of 3 in an "
+                + "hour")
+        let explanation = Watchdog.leftStopped(name: "server")
+        let left = VirtualMachineEvent.Kind.watchdogLeftStopped(explanation)
+        #expect(left.description == "its watchdog left it stopped: \(explanation)")
+        let event = VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "server", kind: left)
+        #expect(try JSONDecoder().decode(VirtualMachineEvent.self, from: JSONEncoder().encode(event)) == event)
+        let refused = VirtualMachineEvent.Kind.watchdogRefused(Explanation(problem: "OSMates is updating."))
+        #expect(
+            refused.description
+                == "its guest agent did not answer for 3 minutes; its watchdog could not act and tries again in 3 "
+                + "minutes: OSMates is updating.")
+        #expect(refused.encodedCase == .watchdogRefused)
     }
 }

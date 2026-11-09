@@ -311,6 +311,28 @@ import Testing
         #expect(off.description == "start at login off")
     }
 
+    // Only recorded, at any time: osmatesd reads it, and no worker takes it (ADR-0158).
+    @Test(arguments: [GuestOperatingSystem.windows, .linux, .macOS])
+    func watchdogIsRecordedOnly(system: GuestOperatingSystem) throws {
+        var machine = Self.machine(system)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let on = MachineSettingChange.watchdog(true)
+
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+
+        #expect(on.timing == .anyTime)
+        #expect(machine.watchdog == true && spec == before)
+        #expect(on.description == "watchdog on")
+        #expect(AuditDetail.settingChange(on) == ["watchdog": true])
+        let off = MachineSettingChange.watchdog(false)
+        off.apply(to: &machine)
+        #expect(machine.watchdog == nil, "off is absent")
+        #expect(off.description == "watchdog off")
+    }
+
     // It adds a device, so only a stopped machine takes it, and only a Linux guest of Virtualization.framework
     // (ADR-0134 decision 1).
     @Test func rosettaChangesWhileStopped() throws {

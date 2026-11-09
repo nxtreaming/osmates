@@ -239,6 +239,12 @@ let notices = Notices(
         noticeLogger.notice(
             "\(notice.id.rawValue, privacy: .public) \(notice.isWithdrawn ? "withdrawn" : "due", privacy: .public)")
     })
+// A library machine's watchdog restarts it when its guest agent stops answering, and the hour's restarts outlive
+// osmatesd (ADR-0158).
+let watchdogLogger = Logger(subsystem: "com.osmates.OSMates", category: "watchdog")
+let watchdog = MachineWatchdog(
+    target: SupervisorWatchdogTarget(supervisor: supervisor, library: library), audit: trail,
+    store: FileWatchdogRestartStore(), log: { watchdogLogger.notice("\($0, privacy: .public)") })
 // osmatesd exits only once its recordings and then the trail are closed: at SIGTERM, a restart for another build and
 // an update's end.
 let closeAndExit: @Sendable () -> Void = {
@@ -274,6 +280,10 @@ if installed.own != .replaced {
     Task {
         await supervisor.notify(with: notices)
         await notices.run()
+    }
+    Task {
+        await supervisor.notify(with: watchdog)
+        await watchdog.run()
     }
     Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
 }

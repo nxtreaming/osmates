@@ -61,6 +61,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var keepsMacAwake: Bool?
     // osmatesd starts it without a window when the person logs in to the Mac; absent is off (ADR-0123).
     public var startsAtLogin: Bool?
+    // osmatesd restarts it when its guest agent stops answering for 3 minutes; absent is off (ADR-0158).
+    public var watchdog: Bool?
     // The app's Windows driver set the guest got, and when, after which snapshot; nil is unknown (ADR-0114).
     public var windowsDrivers: WindowsDriverRecord?
     // The id of the app's set a revert took away, which then installs only when a start asks (ADR-0114).
@@ -122,6 +124,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         sound: SoundSettings? = nil,
         keepsMacAwake: Bool? = nil,
         startsAtLogin: Bool? = nil,
+        watchdog: Bool? = nil,
         windowsDrivers: WindowsDriverRecord? = nil,
         windowsDriversUndone: String? = nil,
         rosetta: Bool? = nil,
@@ -171,6 +174,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.sound = sound
         self.keepsMacAwake = keepsMacAwake
         self.startsAtLogin = startsAtLogin
+        self.watchdog = watchdog
         self.windowsDrivers = windowsDrivers
         self.windowsDriversUndone = windowsDriversUndone
         self.rosetta = rosetta

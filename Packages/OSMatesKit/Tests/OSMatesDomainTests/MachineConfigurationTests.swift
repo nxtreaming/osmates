@@ -505,6 +505,17 @@ extension MachineConfigurationTests {
         #expect(try MachineConfiguration.decode(try machine.encoded()).startsAtLogin == true)
     }
 
+    // ADR-0158: off by default, and nothing writes it until it is set.
+    @Test func anAbsentWatchdogIsOff() throws {
+        var machine = configuration()
+        #expect(machine.watchdog == nil)
+        let object = try #require(JSONSerialization.jsonObject(with: try machine.encoded()) as? [String: Any])
+        #expect(object["watchdog"] == nil)
+
+        machine.watchdog = true
+        #expect(try MachineConfiguration.decode(try machine.encoded()).watchdog == true)
+    }
+
     // ADR-0114: nil is unknown, and nothing writes either key until it is set.
     @Test func recordsTheWindowsDriverSetOnlyOnceSet() throws {
         var machine = configuration(system: .windows)

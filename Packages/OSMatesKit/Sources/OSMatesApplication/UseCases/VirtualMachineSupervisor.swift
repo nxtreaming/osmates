@@ -250,8 +250,8 @@ public actor VirtualMachineSupervisor {
     private let audit: (any AuditRecorder)?
     // Set after both exist: the recorder reads machines through the supervisor (ADR-0101).
     private var recording: (any SessionRecording)?
-    // Set after both exist, as the recorder is: notices read machines through the supervisor (ADR-0110).
-    private var notices: (any MachineEventSink)?
+    // Set after both exist, as the recorder is: they read machines through the supervisor (ADR-0110, ADR-0158).
+    private var sinks: [any MachineEventSink] = []
     private let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -402,7 +402,7 @@ public actor VirtualMachineSupervisor {
     }
 
     public func notify(with sink: any MachineEventSink) {
-        notices = sink
+        sinks.append(sink)
     }
 
     public func answerGuests(with requests: GuestHostRequests) {
@@ -580,7 +580,9 @@ public actor VirtualMachineSupervisor {
         if kind.concernsRecordings {
             recording?.note(event)
         }
-        notices?.note(event)
+        for sink in sinks {
+            sink.note(event)
+        }
         if events.count > Self.retainedEvents {
             events.removeFirst(events.count - Self.retainedEvents)
         }
@@ -2070,7 +2072,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             worker: record?.status.workerProcessIdentifier ?? record?.launched, isInput: isInput)
     }
 
-    private func heldTime(of id: VirtualMachineID) -> Duration {
+    public func heldTime(of id: VirtualMachineID) -> Duration {
         records[id]?.heldTime(at: .now) ?? .zero
     }
 
@@ -6674,11 +6676,12 @@ extension VirtualMachineSupervisor {
         return try await restart(machine, by: .guest(answering: answering))
     }
 
-    // Who asked for a restart: the person, or a program in the guest, which hears the notice and gets its answer before
-    // the stop.
+    // Who asked for a restart: the person, a program in the guest, which hears the notice and gets its answer before
+    // the stop, or the machine's watchdog, which hears that its checks passed and whose stop has a bound (ADR-0158).
     public enum Restarter: Sendable {
         case person
         case guest(answering: @Sendable () async -> Void)
+        case watchdog(accepted: @Sendable () async -> Void)
     }
 
     // The person's restart, which applies an allowlist to a run that took its network off for it (ADR-0086 decision
@@ -6702,6 +6705,61 @@ extension VirtualMachineSupervisor {
             throw ServiceError.invalidInput("\(configuration.name)'s restart gave way to another request.")
         }
         return status
+    }
+
+    // `accepted` runs once the checks and the launch gate let the restart go, before its stop. Nil when another
+    // request took the machine meanwhile (ADR-0158).
+    public func restartForWatchdog(
+        _ machine: MachineConfiguration, accepted: @escaping @Sendable () async -> Void
+    ) async throws -> VirtualMachineStatus? {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        try refuseDuringWorkspaceWork(machine)
+        guard isActive(machine.id), records[machine.id]?.status.state == .running else {
+            throw ServiceError.machineNotRunning(machine.name)
+        }
+        return try await restart(machine, by: .watchdog(accepted: accepted))
+    }
+
+    // The fourth time in an hour: the restart's stop, and the machine stays stopped (ADR-0158).
+    public func stopForWatchdog(_ machine: MachineConfiguration) async throws {
+        try refuseWhileBusy(machine.id, name: machine.name)
+        guard isActive(machine.id), records[machine.id]?.status.state == .running else {
+            throw ServiceError.machineNotRunning(machine.name)
+        }
+        cancelGuestRestart(machine.id)
+        guard try await watchdogStop(machine.id, while: nil) else {
+            throw ServiceError.controlFailed("\(machine.name) did not turn off.")
+        }
+    }
+
+    // `vm stop`'s stop, forced once it outlasts stopTimeout, also when the worker does not take it. A Windows at work
+    // on its shutdown is the worker's to end (ADR-0060 point 2), so the bound counts again from the end of each wait
+    // the worker reports. Ends early when `token` no longer names the machine's restart; true when the machine ended.
+    private func watchdogStop(_ id: VirtualMachineID, while token: UUID?) async throws -> Bool {
+        do {
+            try await requestStop(id)
+        } catch ServiceError.workerNotAnswering, ServiceError.controlFailed {}
+        var forcesAt = SuspendingClock.now + timing.stopTimeout
+        var forced: SuspendingClock.Instant?
+        while !Task.isCancelled, token == nil || guestRestarts[id] == token {
+            reapExitedWorkers()
+            // A restart's start waits for the worker to exit too.
+            if let record = records[id], record.status.state.isFinal,
+                token == nil || record.status.workerProcessIdentifier.map({ !launcher.isRunning($0) }) ?? true
+            {
+                return true
+            }
+            if let forced {
+                if SuspendingClock.now >= forced + timing.turnOffWait { break }
+            } else if records[id]?.status.shutdownWait != nil {
+                forcesAt = SuspendingClock.now + timing.stopTimeout
+            } else if SuspendingClock.now >= forcesAt {
+                try? await forceStop(id)
+                forced = SuspendingClock.now
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return records[id]?.status.state.isFinal ?? true
     }
 
     private func restart(_ machine: MachineConfiguration, by restarter: Restarter) async throws
@@ -6729,19 +6787,33 @@ extension VirtualMachineSupervisor {
             }
             await answering()
         }
-        guard guestRestarts[machine.id] == token else { return nil }
-        try await requestStop(machine.id)
-        while guestRestarts[machine.id] == token {
-            reapExitedWorkers()
-            if let record = records[machine.id], record.status.state.isFinal,
-                record.status.workerProcessIdentifier.map({ !launcher.isRunning($0) }) ?? true
-            {
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(200))
+        let isWatchdog: Bool
+        if case .watchdog(let accepted) = restarter {
+            isWatchdog = true
+            await accepted()
+        } else {
+            isWatchdog = false
         }
         guard guestRestarts[machine.id] == token else { return nil }
-        guard records[machine.id]?.status.state == .stopped else {
+        // A guest whose agent stopped answering may not shut down, so the watchdog's stop has a bound.
+        if isWatchdog {
+            _ = try await watchdogStop(machine.id, while: token)
+        } else {
+            try await requestStop(machine.id)
+            while guestRestarts[machine.id] == token {
+                reapExitedWorkers()
+                if let record = records[machine.id], record.status.state.isFinal,
+                    record.status.workerProcessIdentifier.map({ !launcher.isRunning($0) }) ?? true
+                {
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        guard guestRestarts[machine.id] == token else { return nil }
+        // A guest that failed on its way down boots again for the watchdog.
+        let ended = records[machine.id]?.status.state
+        guard ended == .stopped || (isWatchdog && ended == .failed) else {
             throw ServiceError.invalidInput(
                 "\(machine.name) did not shut down: it is \(records[machine.id]?.status.state.rawValue ?? "gone").")
         }
