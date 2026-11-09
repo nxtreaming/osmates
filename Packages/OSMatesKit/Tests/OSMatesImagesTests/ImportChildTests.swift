@@ -59,6 +59,35 @@ import Virtualization
     }
 
     // The child ends without reading its input: the write fails with EPIPE, and no SIGPIPE ends this process.
+    @Test func aChildOfAParentThatIgnoresAndBlocksSIGTERMEndsAtTheFirstSignal() async throws {
+        let previous = signal(SIGTERM, SIG_IGN)
+        defer { signal(SIGTERM, previous) }
+        let spawned = try await withCheckedThrowingContinuation { continuation in
+            Thread {
+                var blocked = sigset_t()
+                sigemptyset(&blocked)
+                sigaddset(&blocked, SIGTERM)
+                var saved = sigset_t()
+                pthread_sigmask(SIG_BLOCK, &blocked, &saved)
+                defer { pthread_sigmask(SIG_SETMASK, &saved, nil) }
+                continuation.resume(
+                    with: Result {
+                        try ImageChild.spawn(
+                            URL(filePath: "/bin/sleep"), arguments: ["30"], input: nil, writesInput: false,
+                            descriptors: [], name: "sleep")
+                    })
+            }.start()
+        }
+        defer {
+            close(spawned.output)
+            close(spawned.errors)
+        }
+        let waiter = ExitWaiter(pid: spawned.pid)
+        waiter.terminate(after: ImageChild.termination)
+        let status = await waiter.wait()
+        #expect(status.signal == SIGTERM)
+    }
+
     @Test func aChildThatReadsNoInputLeavesItsParentRunning() async throws {
         let ran = try await ImageChild.run(
             URL(filePath: "/usr/bin/true"), arguments: [], stdin: Data(count: 4 << 20), name: "true")
