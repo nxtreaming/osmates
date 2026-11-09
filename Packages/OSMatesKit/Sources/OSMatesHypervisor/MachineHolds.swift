@@ -13,6 +13,8 @@ struct MachineHolds {
     private var frozenSince: UInt64?
     // Host ticks, as mach_absolute_time counts them, of the frozen holds that have ended.
     private(set) var frozenTicks: UInt64 = 0
+    // When the last frozen hold ended, in host ticks.
+    private(set) var lastHoldEnd: UInt64?
     // What a restored machine's counter trails the host's by before any hold, kept apart from the time it stood still.
     private var counterBase: UInt64 = 0
 
@@ -109,7 +111,10 @@ struct MachineHolds {
 
     private mutating func change(from before: PauseReason?, at now: UInt64?) -> MachineEvent? {
         if !freezes, let now {
-            frozenTicks &+= frozenSince.map { now &- $0 } ?? 0
+            if let frozenSince {
+                frozenTicks &+= now &- frozenSince
+                lastHoldEnd = now
+            }
             frozenSince = nil
         }
         let after = reason

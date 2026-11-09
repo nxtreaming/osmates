@@ -55,7 +55,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     let ramfb: Ramfb?
     let display: MachineDisplay?
     private var gpu: VirtioGPU?
-    let input = USBInput()
+    let input: USBInput
     private var usb: XHCIController?
     // After `start`, `network` changes only under `running`'s lock.
     private var network: Network?
@@ -84,7 +84,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // A suspend saved the machine, whose events then end with `suspended` (ADR-0064).
     private let isSuspended = Atomic(false)
 
-    // The link the machine's network device is on, and how to get another to the same network.
+    // The link the machine's network device is on, and how to get another for a join.
     struct Network {
         var link: HypervisorEngine.NetworkLink
         var rebind: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink
@@ -105,6 +105,7 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         self.powerSource = powerSource
         self.diskImages = diskImages
         identity = MachineIdentity(machine: spec.id)
+        input = USBInput(sinceHold: { [gate] in gate.sinceLastHold })
         self.network = network
         self.fileServer = fileServer
         guestAgent = connectGuestAgent
@@ -791,7 +792,8 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     public func detachNetwork() async {}
     public func attachNetwork() async {}
 
-    // A shared network ends with the daemon that owned it; the device moves to the one that replaced it.
+    // A join after the Mac woke or osmatesd restarted: the device moves to a new link, on the network it has unless the
+    // lease names the one that replaced it (ADR-0010, ADR-0109).
     public func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {
         guard let networkDevice, let rebind = running.withLock({ _ in network?.rebind }) else { return }
         let link = try await rebind(sharedNetwork)

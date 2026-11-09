@@ -594,6 +594,19 @@ import Testing
         return nil
     }
 
+    @Test func aRequestsLineCarriesTheTabletsBacklogItsWakeAndTheLastHold() {
+        let line = USBInput.tabletLine(
+            before: (waiting: 0, taken: 1534), after: (waiting: 0, taken: 1537), waking: true,
+            waited: .microseconds(290_400), sinceHold: .milliseconds(27))
+        #expect(
+            line == "tablet 0 waiting 1534 taken, then 0 waiting 1537 taken; waking; waited 290.4 ms; "
+                + "27.0 ms after a hold")
+        let unheld = USBInput.tabletLine(
+            before: (waiting: 2, taken: 0), after: (waiting: 2, taken: 0), waking: false, waited: .zero,
+            sinceHold: nil)
+        #expect(unheld.hasSuffix("not waking; waited 0.0 ms; no hold yet"))
+    }
+
     // HID 1.11 section 5.10: a usage past the declared maximum changes nothing, so the ISO and JIS usages need it past
     // 0x91 (ADR-0054).
     @Test func descriptorDeclaresUsagesUpTo0xFF() throws {

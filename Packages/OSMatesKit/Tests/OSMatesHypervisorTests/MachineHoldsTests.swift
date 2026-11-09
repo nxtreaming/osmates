@@ -117,6 +117,21 @@ import Testing
         #expect(holds.frozenTicks == 300)
     }
 
+    @Test func notesWhenTheLastHoldThatStoppedTheGuestEnded() {
+        var holds = MachineHolds()
+        #expect(holds.lastHoldEnd == nil)
+        holds.holdForSnapshot()
+        holds.releaseSnapshot(at: 50)
+        #expect(holds.lastHoldEnd == nil, "the guest never stopped")
+        holds.holdForSnapshot()
+        holds.guestStopped(at: 100)
+        _ = holds.holdForPerson()
+        holds.releaseSnapshot(at: 400)
+        #expect(holds.lastHoldEnd == nil, "the person's pause still holds")
+        _ = holds.releasePerson(at: 600)
+        #expect(holds.lastHoldEnd == 600)
+    }
+
     @Test func keepsTheCounterFrozenWhenASnapshotEndsDuringAFullVolume() {
         var holds = MachineHolds()
         _ = holds.stall(Self.first, reason: .volumeFull(path: Self.first))
