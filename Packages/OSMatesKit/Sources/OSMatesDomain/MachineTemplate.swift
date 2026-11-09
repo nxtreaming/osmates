@@ -46,17 +46,20 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public var desktop: LinuxDesktop?
     // The installer the template's ISO runs, which sets the desktop up itself (ADR-0156).
     public var installer: LinuxInstaller?
+    // A new machine's 3D acceleration, which a request may turn on or off (ADR-0157).
+    public var acceleratedGraphics: Bool
 
     public init(
         id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
         downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
-        desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil
+        desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil, acceleratedGraphics: Bool = false
     ) {
         self.id = id
         self.image = image ?? id
         self.desktop = desktop
         self.installer = installer
+        self.acceleratedGraphics = acceleratedGraphics
         self.title = title
         self.system = system
         self.engine = engine
@@ -139,7 +142,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                 minimums: MachineResources(
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
                 display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
-                unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce)
+                unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce,
+                acceleratedGraphics: true)
         ]
     }
 
@@ -153,7 +157,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                 minimums: MachineResources(
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
                 display: DisplaySpec(width: 1920, height: 1080), downloadSize: omarchyISOSize,
-                unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy)
+                unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy,
+                acceleratedGraphics: true)
         ]
     }
 

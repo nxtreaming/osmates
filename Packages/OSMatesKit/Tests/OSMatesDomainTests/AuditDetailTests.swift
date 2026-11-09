@@ -310,4 +310,9 @@ import Testing
         #expect(AuditDetail.settingChange(.keepsMacAwake(true)) == ["keepsMacAwake": true])
         #expect(AuditDetail.settingChange(.keepsMacAwake(false)) == ["keepsMacAwake": false])
     }
+
+    @Test func recordsAcceleration() {
+        #expect(AuditDetail.settingChange(.acceleratedGraphics(true)) == ["acceleratedGraphics": true])
+        #expect(AuditDetail.settingChange(.acceleratedGraphics(false)) == ["acceleratedGraphics": false])
+    }
 }

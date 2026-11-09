@@ -535,6 +535,33 @@ import Testing
         }
     }
 
+    // A Linux machine with a display, changed while stopped (ADR-0157).
+    @Test func setsAccelerationOnlyForLinuxWithADisplay() async throws {
+        var machine = try await machine()
+        let headless = try await model(machine)
+        #expect(!headless.hasAcceleratedGraphics)
+        await headless.setAcceleratedGraphics(true)
+        #expect(
+            headless.error(of: .acceleratedGraphics) as? ServiceError
+                == .settingOutOfRange(AcceleratedGraphicsError.notOnThisMachine.description))
+
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        try await store.update(machine)
+        let model = try await model(machine, pane: .display)
+        #expect(model.hasAcceleratedGraphics && !model.acceleratedGraphics)
+        await model.setAcceleratedGraphics(true)
+        #expect(model.acceleratedGraphics && model.error(of: .acceleratedGraphics) == nil)
+        #expect(try await library.machine(named: machine.name).acceleratedGraphics == true)
+
+        try await run(machine)
+        await model.setAcceleratedGraphics(false)
+        #expect(model.error(of: .acceleratedGraphics) as? ServiceError == .settingNeedsStoppedMachine("dev"))
+        #expect(model.acceleratedGraphics && control.appliedChanges.isEmpty, "a running worker takes nothing")
+
+        let windows = try await self.model(try await windows("win"))
+        #expect(!windows.hasAcceleratedGraphics)
+    }
+
     @Test func aSuspensionWithRosettaOnAMacWithoutItStartsOnlyFromItsDisk() async throws {
         let machine = try await machine()
         _ = try await supervisor.change(.rosetta(true), of: machine.name)

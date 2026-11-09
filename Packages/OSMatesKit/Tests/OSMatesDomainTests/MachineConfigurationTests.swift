@@ -553,6 +553,32 @@ extension MachineConfigurationTests {
         }
     }
 
+    // Absent is off; only a Linux machine with a display takes it, and the spec carries it (ADR-0157).
+    @Test func onlyALinuxMachineWithADisplayTakesAcceleration() throws {
+        var linux = configuration()
+        let bundle = MachineBundle(library: URL(filePath: "/M"), id: linux.id)
+        let object = try #require(JSONSerialization.jsonObject(with: try linux.encoded()) as? [String: Any])
+        #expect(object["acceleratedGraphics"] == nil)
+        #expect(!linux.takesAcceleratedGraphics)
+        linux.acceleratedGraphics = true
+        #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) { try linux.validate() }
+
+        linux.display = DisplaySpec(width: 1280, height: 800)
+        try linux.validate()
+        #expect(linux.takesAcceleratedGraphics && linux.spec(in: bundle).hasAcceleratedGraphics)
+        #expect(try MachineConfiguration.decode(try linux.encoded()).acceleratedGraphics == true)
+
+        for system in [GuestOperatingSystem.macOS, .windows] {
+            var machine = configuration(system: system)
+            machine.display = DisplaySpec(width: 1920, height: 1080)
+            #expect(!machine.takesAcceleratedGraphics)
+            machine.acceleratedGraphics = true
+            #expect(throws: VirtualMachineSpecError.invalidAcceleratedGraphics(.notOnThisMachine)) {
+                try machine.validate()
+            }
+        }
+    }
+
     // config.json without sound is quiet on a macOS machine as on the engine, and Linux has none (ADR-0144).
     @Test func aMacOSMachineWithoutSoundIsQuiet() throws {
         var machine = configuration(system: .macOS)

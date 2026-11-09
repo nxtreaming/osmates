@@ -205,9 +205,11 @@ libtool -static -no_warning_for_no_symbols -o "$stage/libCVirgl.a" \
 cp "$work/source/virglrenderer/src/virglrenderer.h" "$work/build/virglrenderer/src/virgl-version.h" "$stage/headers/"
 cp "$work/prefix/include/epoxy/"*.h "$stage/headers/epoxy/"
 cp -R "$angle/include/EGL" "$angle/include/KHR" "$angle/include/GLES2" "$angle/include/GLES3" "$stage/headers/"
-cat >"$stage/headers/module.modulemap" <<'EOF'
+# In a folder of its own: a build copies every xcframework's headers into one include folder, CLibTPMS' module map too.
+mkdir -p "$stage/headers/CVirgl"
+cat >"$stage/headers/CVirgl/module.modulemap" <<'EOF'
 module CVirgl {
-    header "virglrenderer.h"
+    header "../virglrenderer.h"
     export *
 }
 EOF

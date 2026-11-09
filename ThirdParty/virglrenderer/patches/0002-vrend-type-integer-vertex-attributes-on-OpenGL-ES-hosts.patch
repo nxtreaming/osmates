@@ -1,0 +1,133 @@
+Description: vrend: type integer vertex attributes on OpenGL ES hosts
+ A vertex shader input is declared as an integer type only when the vertex
+ elements' integer masks are set and use_integer is on. The masks were set
+ when a vertex element array was bound on the ARB_vertex_attrib_binding path
+ alone, so a host without it, such as an OpenGL ES 3.0 one, declared every
+ input a vec4, and use_integer was on only for a vendor named "ARM". A draw
+ then sent glVertexAttribIPointer data to a float input, which OpenGL ES
+ leaves undefined and ANGLE on Metal fails with GL_INVALID_OPERATION, which
+ ends the guest's context. The masks are now set when the elements are made,
+ and OpenGL ES hosts always use typed inputs. A constant integer attribute
+ of zero stride is read in its own format at the element's offset, mapping
+ only the format's bytes, each channel sign or zero extended, and set with
+ glVertexAttribI4iv or glVertexAttribI4uiv, as a typed input needs; one
+ past the end of its buffer reads as zero.
+Author: Ngo Quoc Dat <datlechin@gmail.com>
+Origin: vendor, written for OSMates against virglrenderer 5e54bfe0bb16
+Forwarded: no, to be sent as the merge request "vrend: type integer vertex attributes on OpenGL ES hosts" to https://gitlab.freedesktop.org/virgl/virglrenderer
+Last-Update: 2026-11-09
+---
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -3417,6 +3417,9 @@
+       if (desc->channel[0].normalized)
+          v->elements[i].norm = GL_TRUE;
+       v->elements[i].nr_chan = desc->nr_channels;
++      UPDATE_INT_SIGN_MASK(elements[i].src_format, i,
++                           v->signed_int_bitmask,
++                           v->unsigned_int_bitmask);
+ 
+       if (desc->nr_channels == 4 && desc->swizzle[0] == PIPE_SWIZZLE_Z)
+          v->zyxw_bitmask |= 1 << i;
+@@ -3463,12 +3466,8 @@
+          struct vrend_vertex_element *ve = &v->elements[i];
+          GLint size = !vrend_state.use_gles && (v->zyxw_bitmask & (1 << i)) ? GL_BGRA : ve->nr_chan;
+ 
+-         if (util_format_is_pure_integer(ve->base.src_format)) {
+-            UPDATE_INT_SIGN_MASK(ve->base.src_format, i,
+-                                 v->signed_int_bitmask,
+-                                 v->unsigned_int_bitmask);
++         if (util_format_is_pure_integer(ve->base.src_format))
+             glVertexAttribIFormat(i, size, ve->type, ve->base.src_offset);
+-         }
+          else
+             glVertexAttribFormat(i, size, ve->type, ve->norm, ve->base.src_offset);
+          glVertexAttribBinding(i, ve->base.vertex_buffer_index);
+@@ -5072,7 +5071,62 @@
+    default:
+       virgl_warn("Failed to translate TFB %d\n", mode);
+       return GL_POINTS;
++   }
++}
++
++/* A zero-stride integer attribute: one value read in the element's format at
++ * its offset, each channel widened with its sign, set on an integer input. */
++static void vrend_set_integer_attrib_value(GLint loc,
++                                           const struct vrend_vertex_element *ve,
++                                           const struct vrend_resource *res,
++                                           uint32_t buffer_offset)
++{
++   const struct util_format_description *desc = util_format_description(ve->base.src_format);
++   const unsigned size = util_format_get_blocksize(ve->base.src_format);
++   const uint64_t offset = (uint64_t)buffer_offset + ve->base.src_offset;
++   /* room past the block for the eight bytes each channel is read from */
++   uint8_t block[16 + 8] = { 0 };
++   GLuint value[4] = { 0, 0, 0, 1 };
++
++   if (!desc)
++      return;
++
++   /* a value past the buffer reads as zero instead of failing the map */
++   if (size <= 16 && offset + size <= res->base.width0) {
++      const void *data = glMapBufferRange(GL_ARRAY_BUFFER, offset, size, GL_MAP_READ_BIT);
++      if (data) {
++         memcpy(block, data, size);
++         glUnmapBuffer(GL_ARRAY_BUFFER);
++      }
++   }
++
++   GLuint channels[4] = { 0, 0, 0, 0 };
++   for (unsigned c = 0; c < desc->nr_channels && c < 4; c++) {
++      const struct util_format_channel_description *channel = &desc->channel[c];
++      uint64_t bits = 0;
++      if (channel->size == 0 || channel->size > 32 || channel->shift / 8 + 8 > sizeof(block))
++         continue;
++      for (unsigned b = 0; b < 8; b++)
++         bits |= (uint64_t)block[channel->shift / 8 + b] << (8 * b);
++      bits = (bits >> (channel->shift % 8)) & ((1ull << channel->size) - 1);
++      if (channel->type == UTIL_FORMAT_TYPE_SIGNED && (bits >> (channel->size - 1)) & 1)
++         bits |= ~0ull << channel->size;
++      channels[c] = (GLuint)bits;
++   }
++
++   for (unsigned i = 0; i < 4; i++) {
++      if (desc->swizzle[i] <= PIPE_SWIZZLE_W)
++         value[i] = channels[desc->swizzle[i]];
++      else if (desc->swizzle[i] == PIPE_SWIZZLE_0)
++         value[i] = 0;
++      else if (desc->swizzle[i] == PIPE_SWIZZLE_1)
++         value[i] = 1;
+    }
++
++   if (util_format_is_pure_sint(ve->base.src_format))
++      glVertexAttribI4iv(loc, (const GLint *)value);
++   else
++      glVertexAttribI4uiv(loc, value);
+ }
+ 
+ static void vrend_draw_bind_vertex_legacy(struct vrend_context *ctx,
+@@ -5127,7 +5181,10 @@
+ 
+       struct vrend_vertex_buffer *vbo = &ctx->sub->vbo[vbo_index];
+ 
+-      if (vbo->base.stride == 0) {
++      if (vbo->base.stride == 0 && util_format_is_pure_integer(ve->base.src_format)) {
++         vrend_set_integer_attrib_value(loc, ve, res, vbo->base.buffer_offset);
++         disable_bitmask |= (1 << loc);
++      } else if (vbo->base.stride == 0) {
+          void *data;
+          /* for 0 stride we are kinda screwed */
+          data = glMapBufferRange(GL_ARRAY_BUFFER, vbo->base.buffer_offset, ve->nr_chan * sizeof(GLfloat), GL_MAP_READ_BIT);
+@@ -7555,6 +7612,11 @@
+ 
+ static bool use_integer(void) {
+    if (getenv("VIRGL_USE_INTEGER"))
++      return true;
++
++   /* OpenGL ES leaves a draw undefined when an integer attribute feeds a
++    * float input, and ANGLE on Metal fails it with GL_INVALID_OPERATION. */
++   if (vrend_state.use_gles)
+       return true;
+ 
+    const char * a = (const char *) glGetString(GL_VENDOR);

@@ -57,6 +57,13 @@
     {
       "target" : {
         "containerPath" : "container:Packages\/OSMatesKit",
+        "identifier" : "OSMatesGPUTests",
+        "name" : "OSMatesGPUTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/OSMatesKit",
         "identifier" : "OSMatesGuestAgentTests",
         "name" : "OSMatesGuestAgentTests"
       }

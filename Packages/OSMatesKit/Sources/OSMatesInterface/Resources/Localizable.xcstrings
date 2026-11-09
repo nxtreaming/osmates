@@ -381,6 +381,9 @@
     "24 Hours counts from now. A session that runs keeps only what is ticked." : {
 
     },
+    "3D Acceleration" : {
+
+    },
     "6 digits" : {
 
     },
@@ -1448,6 +1451,9 @@
 
     },
     "Downloads about %@" : {
+
+    },
+    "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot." : {
 
     },
     "Drive 1" : {
@@ -3801,6 +3807,9 @@
     "Shut down" : {
 
     },
+    "Shut down “%@” to change 3D acceleration." : {
+
+    },
     "Shut down “%@” to change its disk size." : {
 
     },
@@ -5339,6 +5348,9 @@
 
     },
     "“%@” is suspended. Resume it to change its display." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to change 3D acceleration." : {
 
     },
     "“%@” is suspended. Resume it, then shut it down, to change its disk size." : {

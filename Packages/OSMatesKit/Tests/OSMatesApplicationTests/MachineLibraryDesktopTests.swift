@@ -31,6 +31,26 @@ extension MachineLibraryTests {
         #expect(install.serialConsoleLog == store.stagingBundle(for: machine.id).serialLog)
     }
 
+    // A desktop gets 3D acceleration unless asked not to; another machine with a display when asked (ADR-0157).
+    @Test func aDesktopHasAccelerationAndAnotherMachineWhenAsked() async throws {
+        let (_, desktop, install) = try await stageDesktop()
+        #expect(desktop.acceleratedGraphics == true && install.hasAcceleratedGraphics)
+
+        var without = request("desk-2", image: "debian-13-desktop")
+        without.acceleratedGraphics = false
+        let creation = try await library.beginCreation(without, file: nil)
+        #expect(try await library.stageLinuxDesktop(creation) { _ in }.1.acceleratedGraphics == nil)
+
+        #expect(try await create(request("plain")).acceleratedGraphics == nil)
+        var asked = request("asked")
+        asked.acceleratedGraphics = true
+        #expect(try await create(asked).acceleratedGraphics == true)
+        var headless = request("headless")
+        headless.display = nil
+        headless.acceleratedGraphics = true
+        await #expect(throws: ServiceError.self) { _ = try await self.create(headless) }
+    }
+
     @Test func aSeedWrittenAgainKeepsTheDesktop() async throws {
         let (_, machine, _) = try await stageDesktop()
         try await store.commitStaged(machine.id)

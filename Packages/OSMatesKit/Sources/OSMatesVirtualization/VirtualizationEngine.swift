@@ -1,6 +1,7 @@
 import AppKit
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesGPU
 import Virtualization
 import os
 
@@ -68,6 +69,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // The display's newest picture when its frame is not `after`.
     public typealias VideoFrames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
 
+    // Made by the worker's composition root from the libraries its bundle embeds; runs on the GPU's thread.
+    public typealias GPURendererMaker = @Sendable () throws -> any GPURenderer
+
     // FUSEServer.checkFolder, which the worker's composition root hands in (ADR-0082).
     public typealias ShareFolderCheck =
         @Sendable (SharedFolder, _ protected: [URL], _ others: [URL]) throws -> URL
@@ -98,6 +102,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let makeVideo: VideoMaker?
     private let sound: FrameworkSoundHost?
     private let discImages: (any DiscImages)?
+    private let makeGPURenderer: GPURendererMaker?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -105,6 +110,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them.
     // - makeVideo: without it, machines record no video.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
+    // - makeGPURenderer: without it, every Linux display is the framework's.
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -117,9 +123,11 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
         makeVideo: VideoMaker? = nil,
         sound: FrameworkSoundHost? = nil,
-        discImages: (any DiscImages)? = nil
+        discImages: (any DiscImages)? = nil,
+        makeGPURenderer: GPURendererMaker? = nil
     ) {
         self.discImages = discImages
+        self.makeGPURenderer = makeGPURenderer
         self.makeVideo = makeVideo
         self.sound = sound
         self.checkShareFolder = checkShareFolder
@@ -154,15 +162,33 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         var built = spec
         built.frameworkSound = runSound?.thisRun
         var drives = try await FrameworkDrives.make(for: spec, discs: discs, images: discImages)
+        var accelerated = acceleratedGPU(for: spec)
         let configuration: VZVirtualMachineConfiguration
         do {
-            configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
-                .makeConfiguration(
+            let builder = VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
+            func make(gpu: VZCustomVirtioDeviceConfiguration?) throws -> VZVirtualMachineConfiguration {
+                try builder.makeConfiguration(
                     for: built, networkAttachment: networkBinding?.binding.attachment,
                     console: console?.pipe.fileHandleForWriting,
                     consoleInput: console?.input?.pipe.fileHandleForReading,
-                    diskCaching: caching, discs: drives.clones)
+                    diskCaching: caching, discs: drives.clones, gpu: gpu)
+            }
+            if let gpu = accelerated {
+                do {
+                    configuration = try make(gpu: gpu.configuration())
+                } catch {
+                    Self.logger.error(
+                        "\(spec.name, privacy: .public) runs on the framework's display: its accelerated GPU was refused: \(String(describing: error), privacy: .public)"
+                    )
+                    gpu.stop()
+                    accelerated = nil
+                    configuration = try make(gpu: nil)
+                }
+            } else {
+                configuration = try make(gpu: nil)
+            }
         } catch {
+            accelerated?.stop()
             drives.removeAll()
             throw error
         }
@@ -196,8 +222,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                     persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                     { reserve(id) }
                 ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
-                drives: drives)
+                drives: drives, accelerated: accelerated)
         } catch {
+            accelerated?.stop()
             drives.removeAll()
             throw error
         }
@@ -205,6 +232,29 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             presentDisplay(view, spec, input)
         }
         return machine
+    }
+
+    // Nil for the framework's display: a renderer that did not start, or a restore of memory saved with that device.
+    private func acceleratedGPU(for spec: VirtualMachineSpec) -> AcceleratedGPU? {
+        guard spec.hasAcceleratedGraphics, let display = spec.display else { return nil }
+        guard spec.savedState == nil else {
+            Self.logger.notice(
+                "\(spec.name, privacy: .public) restores on the framework's display, which its saved memory has")
+            return nil
+        }
+        guard let makeGPURenderer else {
+            Self.logger.error(
+                "\(spec.name, privacy: .public) runs on the framework's display: this process has no GPU renderer")
+            return nil
+        }
+        do {
+            return try AcceleratedGPU(width: display.width, height: display.height, renderer: makeGPURenderer)
+        } catch {
+            Self.logger.error(
+                "\(spec.name, privacy: .public) runs on the framework's display: \(String(describing: error), privacy: .public)"
+            )
+            return nil
+        }
     }
 
     // The Mac's input is read at most once a run, so that the status and saved memory say what the configuration got;

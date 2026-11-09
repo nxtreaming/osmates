@@ -15,5 +15,5 @@
   "copyright": "(c) Copyright IBM Corporation 2006 - 2011, (c) Copyright IBM Corp. and others, 2012-2016",
   "notices": ["LICENSE"],
   "usage": ["linkedIntoOSMates"],
-  "binaryTarget": "CLibTPMS"
+  "binaryTargets": ["CLibTPMS"]
 }

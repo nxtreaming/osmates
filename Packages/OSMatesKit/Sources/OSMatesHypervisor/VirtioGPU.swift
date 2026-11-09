@@ -1,13 +1,15 @@
 import CoreGraphics
 import Foundation
+import OSMatesDomain
+import OSMatesGPU
 import Synchronization
 import os
 
 // A virtio GPU in 2D mode (VIRTIO 1.3, 5.7, whose section numbers these are) with one scanout and EDID, without
-// VGA compatibility, beside the ramfb the firmware draws on (ADR-0030). Its resources live in the host, and the
-// guest's backing pages reach them by TRANSFER_TO_HOST_2D. A doorbell only schedules the queues' work, which runs in
-// order on a queue of the device's own with `deviceLock` held. The host changes the scanout's preferred size while
-// the machine runs, with a display event (ADR-0044).
+// VGA compatibility, beside the ramfb the firmware draws on (ADR-0030). Its requests decode as the virgl GPU's do
+// (`GPURequest`). Its resources live in the host, and the guest's backing pages reach them by TRANSFER_TO_HOST_2D. A
+// doorbell only schedules the queues' work, which runs in order on a queue of the device's own with `deviceLock`
+// held. The host changes the scanout's preferred size while the machine runs, with a display event (ADR-0044).
 final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     // `preferred`, `served`, `events`, `change`, `resources`, `scanout`, `scanoutDrawn`, `cursor` and `frames` are
     // guarded by `deviceLock`; `isScheduled` guards itself.
@@ -18,6 +20,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     static let largestSide = 1 << 14
     // A request's readable part: an ATTACH_BACKING of a 8K framebuffer in 4 KiB pages fits.
     private static let requestLimit = 1 << 20
+    private static let displayLimits = DisplaySpec.limits(engine: .hypervisor, system: nil)
     // viogpudo gives its framebuffers as much memory as BAR 0 has, at each start: one of 4088 x 4095 fits.
     static let barSize: UInt64 = 64 << 20
     // VIRTIO_GPU_EVENT_DISPLAY.
@@ -114,11 +117,11 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             self.height = height
         }
 
-        init(_ request: Data, at offset: Int) {
-            x = Int(request.le(UInt32.self, at: offset))
-            y = Int(request.le(UInt32.self, at: offset + 4))
-            width = Int(request.le(UInt32.self, at: offset + 8))
-            height = Int(request.le(UInt32.self, at: offset + 12))
+        init(_ rectangle: GPURectangle) {
+            x = Int(rectangle.x)
+            y = Int(rectangle.y)
+            width = Int(rectangle.width)
+            height = Int(rectangle.height)
         }
 
         func fits(_ resource: Resource) -> Bool {
@@ -136,30 +139,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         var hotY = 0
     }
 
-    private enum Command {
-        static let getDisplayInfo: UInt32 = 0x0100
-        static let resourceCreate2D: UInt32 = 0x0101
-        static let resourceUnref: UInt32 = 0x0102
-        static let setScanout: UInt32 = 0x0103
-        static let resourceFlush: UInt32 = 0x0104
-        static let transferToHost2D: UInt32 = 0x0105
-        static let attachBacking: UInt32 = 0x0106
-        static let detachBacking: UInt32 = 0x0107
-        static let getEDID: UInt32 = 0x010A
-        static let updateCursor: UInt32 = 0x0300
-        static let moveCursor: UInt32 = 0x0301
-    }
-
-    private enum Response {
-        static let noData: UInt32 = 0x1100
-        static let displayInfo: UInt32 = 0x1101
-        static let edid: UInt32 = 0x1104
-        static let unspecified: UInt32 = 0x1200
-        static let outOfMemory: UInt32 = 0x1201
-        static let invalidScanout: UInt32 = 0x1202
-        static let invalidResource: UInt32 = 0x1203
-        static let invalidParameter: UInt32 = 0x1205
-    }
+    private typealias Response = GPUResponse
 
     // `width` and `height` are the scanout's preferred size, which the guest learns from GET_DISPLAY_INFO and the
     // EDID. `presented` gets the scanout's size, and whether the guest drew on it, when the driver sets it up or
@@ -301,90 +281,68 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         }
         for chain in chains {
             let request = Virtqueue.read(chain, from: memory, limit: Self.requestLimit)
-            let reply = request.count >= 24 ? handle(request) : header(Response.unspecified, for: request)
-            complete(chain, written: Virtqueue.write(reply, into: chain, of: memory), on: index)
+            complete(chain, written: Virtqueue.write(handle(request), into: chain, of: memory), on: index)
         }
     }
 
-    // The response's header copies the request's fence (5.7.6.7): the device finishes each command before it returns it.
-    private func header(_ type: UInt32, for request: Data) -> Data {
-        var reply = Data(AML.bytes(type))
-        let flags = request.count >= 16 ? request.le(UInt32.self, at: 4) & 1 : 0
-        reply.append(contentsOf: AML.bytes(flags))
-        reply.append(contentsOf: AML.bytes(flags != 0 ? request.le(UInt64.self, at: 8) : 0))
-        reply.append(Data(count: 8))
-        return reply
-    }
-
-    private func handle(_ request: Data) -> Data {
-        let type = request.le(UInt32.self, at: 0)
-        func word(_ offset: Int) -> UInt32? {
-            request.count >= offset + 4 ? request.le(UInt32.self, at: offset) : nil
+    // The reply copies a fenced request's fence (5.7.6.7): the device finishes each command before it returns it.
+    private func handle(_ bytes: Data) -> Data {
+        let request: GPURequest
+        do {
+            request = try GPURequest(bytes)
+        } catch {
+            let type = (error as? GPURequestError)?.response ?? Response.unspecified
+            return GPUReply.header(type, for: GPURequest.Header(bytes))
         }
-        switch type {
-        case Command.getDisplayInfo:
-            var reply = header(Response.displayInfo, for: request)
-            reply.append(contentsOf: AML.bytes(UInt32(0)) + AML.bytes(UInt32(0)))
-            reply.append(contentsOf: AML.bytes(UInt32(preferred.width)) + AML.bytes(UInt32(preferred.height)))
-            reply.append(contentsOf: AML.bytes(UInt32(1)) + AML.bytes(UInt32(0)))
-            reply.append(Data(count: 24 * 15))
+        func reply(_ type: UInt32) -> Data { GPUReply.header(type, for: request.header) }
+        switch request.command {
+        case .getDisplayInfo:
+            let reply = GPUReply.displayInfo(for: request.header, width: preferred.width, height: preferred.height)
             served = preferred
             if let pending = change, pending.state == .announced, (pending.width, pending.height) == preferred {
                 change?.isServed = true
             }
             return reply
-        case Command.getEDID:
-            guard let scanoutID = word(24) else { return header(Response.invalidParameter, for: request) }
-            guard scanoutID == 0 else { return header(Response.invalidScanout, for: request) }
-            guard let edid = EDID(width: preferred.width, height: preferred.height)?.bytes else {
-                return header(Response.unspecified, for: request)
+        case .getEDID(let scanoutID):
+            guard scanoutID == 0 else { return reply(Response.invalidScanout) }
+            guard let edid = EDID(width: preferred.width, height: preferred.height, limits: Self.displayLimits) else {
+                return reply(Response.unspecified)
             }
-            var reply = header(Response.edid, for: request)
-            reply.append(contentsOf: AML.bytes(UInt32(edid.count)) + AML.bytes(UInt32(0)))
-            reply.append(contentsOf: edid + [UInt8](repeating: 0, count: 1024 - edid.count))
-            return reply
-        case Command.resourceCreate2D:
-            guard let id = word(24), let format = word(28), let width = word(32), let height = word(36) else {
-                return header(Response.invalidParameter, for: request)
-            }
-            return header(create(id: id, format: format, width: Int(width), height: Int(height)), for: request)
-        case Command.resourceUnref:
-            guard let id = word(24), resources.removeValue(forKey: id) != nil else {
-                return header(Response.invalidResource, for: request)
-            }
+            return GPUReply.edid(for: request.header, edid.bytes)
+        case .resourceCreate2D(let id, let format, let width, let height):
+            return reply(create(id: id, format: format, width: Int(width), height: Int(height)))
+        case .resourceUnref(let id):
+            guard resources.removeValue(forKey: id) != nil else { return reply(Response.invalidResource) }
             if scanout?.resource == id { scanout = nil }
-            return header(Response.noData, for: request)
-        case Command.setScanout:
-            guard request.count >= 48 else { return header(Response.invalidParameter, for: request) }
-            return header(setScanout(request), for: request)
-        case Command.resourceFlush:
-            guard let id = word(40), resources[id] != nil else { return header(Response.invalidResource, for: request) }
+            return reply(Response.noData)
+        case .setScanout(let rectangle, let scanoutID, let id):
+            return reply(setScanout(Rectangle(rectangle), scanout: scanoutID, resource: id))
+        case .resourceFlush(let rectangle, let id):
+            guard resources[id] != nil else { return reply(Response.invalidResource) }
             if let scanout, scanout.resource == id {
                 frames += 1
                 if !scanoutDrawn, let resource = resources[id] {
-                    scanoutDrawn = Self.showsColor(resource, in: Rectangle(request, at: 24))
+                    scanoutDrawn = Self.showsColor(resource, in: Rectangle(rectangle))
                 }
                 presented(scanout.rectangle.width, scanout.rectangle.height, drawnScanout)
             }
-            return header(Response.noData, for: request)
-        case Command.transferToHost2D:
-            guard request.count >= 56 else { return header(Response.invalidParameter, for: request) }
-            return header(transfer(request), for: request)
-        case Command.attachBacking:
-            guard let id = word(24), let count = word(28) else {
-                return header(Response.invalidParameter, for: request)
-            }
-            return header(attach(id: id, entries: Int(count), in: request), for: request)
-        case Command.detachBacking:
-            guard let id = word(24), resources[id] != nil else { return header(Response.invalidResource, for: request) }
+            return reply(Response.noData)
+        case .transferToHost2D(let rectangle, let offset, let id):
+            return reply(transfer(Rectangle(rectangle), offset: Int(clamping: offset), resource: id))
+        case .attachBacking(let id, let entries):
+            return reply(attach(id: id, entries: entries))
+        case .detachBacking(let id):
+            guard resources[id] != nil else { return reply(Response.invalidResource) }
             resources[id]?.backing = nil
-            return header(Response.noData, for: request)
-        case Command.updateCursor, Command.moveCursor:
-            guard request.count >= 56 else { return header(Response.invalidParameter, for: request) }
-            updateCursor(request, shape: type == Command.updateCursor)
-            return header(Response.noData, for: request)
+            return reply(Response.noData)
+        case .updateCursor(let cursor):
+            updateCursor(cursor, shape: true)
+            return reply(Response.noData)
+        case .moveCursor(let cursor):
+            updateCursor(cursor, shape: false)
+            return reply(Response.noData)
         default:
-            return header(Response.unspecified, for: request)
+            return reply(Response.unspecified)
         }
     }
 
@@ -402,10 +360,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         return Response.noData
     }
 
-    private func setScanout(_ request: Data) -> UInt32 {
-        let rectangle = Rectangle(request, at: 24)
-        let scanoutID = request.le(UInt32.self, at: 40)
-        let id = request.le(UInt32.self, at: 44)
+    private func setScanout(_ rectangle: Rectangle, scanout scanoutID: UInt32, resource id: UInt32) -> UInt32 {
         guard scanoutID == 0 else { return Response.invalidScanout }
         guard id != 0 else {
             scanout = nil
@@ -424,10 +379,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
     }
 
     // As QEMU does it: the backing has the resource's layout, and `offset` is where the rectangle starts in it.
-    private func transfer(_ request: Data) -> UInt32 {
-        let rectangle = Rectangle(request, at: 24)
-        let offset = Int(clamping: request.le(UInt64.self, at: 40))
-        let id = request.le(UInt32.self, at: 48)
+    private func transfer(_ rectangle: Rectangle, offset: Int, resource id: UInt32) -> UInt32 {
         // Out of the table while it changes, so its pixels are not copied first.
         guard var resource = resources.removeValue(forKey: id) else { return Response.invalidResource }
         defer { resources[id] = resource }
@@ -470,16 +422,14 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
         return copied == count
     }
 
-    private func attach(id: UInt32, entries count: Int, in request: Data) -> UInt32 {
+    private func attach(id: UInt32, entries: [GPUMemoryEntry]) -> UInt32 {
         guard resources[id] != nil else { return Response.invalidResource }
         guard resources[id]?.backing == nil else { return Response.unspecified }
-        guard count > 0, request.count >= 32 + count * 16 else { return Response.invalidParameter }
         var backing = Backing()
-        for index in 0..<count {
-            let address = request.le(UInt64.self, at: 32 + index * 16)
-            let length = Int(request.le(UInt32.self, at: 40 + index * 16))
-            guard memory.host(address, count: length) != nil else { return Response.invalidParameter }
-            backing.append(address: address, length: length)
+        for entry in entries {
+            let length = Int(entry.length)
+            guard memory.host(entry.address, count: length) != nil else { return Response.invalidParameter }
+            backing.append(address: entry.address, length: length)
         }
         resources[id]?.backing = backing
         return Response.noData
@@ -487,23 +437,21 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
 
     // The cursor is a 64 by 64 resource the guest filled before (5.7.6.6); resource 0 hides it. Only UPDATE_CURSOR
     // carries the hot spot, at 44 and 48, as Linux sends it.
-    private func updateCursor(_ request: Data, shape: Bool) {
-        let x = Int(Int32(bitPattern: request.le(UInt32.self, at: 28)))
-        let y = Int(Int32(bitPattern: request.le(UInt32.self, at: 32)))
+    private func updateCursor(_ update: GPUCursor, shape: Bool) {
+        let x = Int(update.x)
+        let y = Int(update.y)
         guard shape else {
             cursor?.x = x
             cursor?.y = y
             frames += 1
             return
         }
-        let id = request.le(UInt32.self, at: 40)
-        let shape = resources[id].map {
+        let shape = resources[update.resource].map {
             Resource(format: $0.format, width: $0.width, height: $0.height, pixels: $0.pixels)
         }
         cursor = shape.flatMap(Self.cursorImage).map {
             Cursor(
-                image: $0, shape: shape, x: x, y: y, hotX: Int(request.le(UInt32.self, at: 44)),
-                hotY: Int(request.le(UInt32.self, at: 48)))
+                image: $0, shape: shape, x: x, y: y, hotX: Int(update.hotX), hotY: Int(update.hotY))
         }
         frames += 1
     }
@@ -639,7 +587,7 @@ final class VirtioGPU: VirtioPCIFunction, StatefulDevice, @unchecked Sendable {
             return resource
         }
         guard saved.preferredWidth > 0, saved.preferredHeight > 0,
-            EDID(width: saved.preferredWidth, height: saved.preferredHeight) != nil,
+            EDID(width: saved.preferredWidth, height: saved.preferredHeight, limits: Self.displayLimits) != nil,
             saved.events & ~Self.displayEvent == 0, saved.frames >= 0,
             saved.resources.allSatisfy({ $0.id != 0 }), Set(saved.resources.map(\.id)).count == saved.resources.count
         else { throw DeviceState.invalid(name, "has a display or resources this device cannot have") }

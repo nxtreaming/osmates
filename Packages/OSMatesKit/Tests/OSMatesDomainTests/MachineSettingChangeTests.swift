@@ -343,6 +343,37 @@ import Testing
         #expect(throws: RosettaError.notOnThisMachine) { try on.validate(for: firmware) }
     }
 
+    // A Linux machine with a display, from its next start (ADR-0157).
+    @Test func accelerationChangesWhileStoppedOnLinuxWithADisplay() throws {
+        var machine = Self.machine(.linux)
+        machine.display = DisplaySpec(width: 1280, height: 800)
+        var spec = Self.spec(of: machine)
+        let before = spec
+        let on = MachineSettingChange.acceleratedGraphics(true)
+
+        try on.validate(for: spec)
+        on.apply(to: &machine)
+        on.apply(to: &spec)
+
+        #expect(on.timing == .whileStopped)
+        #expect(machine.acceleratedGraphics == true && spec == before, "a running machine's spec never takes it")
+        #expect(Self.spec(of: machine).hasAcceleratedGraphics, "the next start has it")
+        #expect(on.description == "3D acceleration on")
+        let off = MachineSettingChange.acceleratedGraphics(false)
+        off.apply(to: &machine)
+        #expect(machine.acceleratedGraphics == nil, "off is absent")
+        #expect(off.description == "3D acceleration off")
+
+        #expect(throws: AcceleratedGraphicsError.notOnThisMachine) {
+            try on.validate(for: Self.spec(of: Self.machine(.linux)))
+        }
+        for system in [GuestOperatingSystem.macOS, .windows] {
+            var other = Self.machine(system)
+            other.display = DisplaySpec(width: 1920, height: 1080)
+            #expect(throws: AcceleratedGraphicsError.notOnThisMachine) { try on.validate(for: Self.spec(of: other)) }
+        }
+    }
+
     // From the next start (ADR-0144).
     @Test func muteAndMicrophoneValidateForMacOSOnVirtualization() throws {
         var machine = Self.machine(.macOS)

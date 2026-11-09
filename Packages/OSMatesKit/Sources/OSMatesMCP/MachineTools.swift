@@ -207,6 +207,9 @@ extension VirtualMachineToolbox {
             if machine.startsAtLogin == true {
                 lines.append(HostText(host: describe(startsAtLogin: true)))
             }
+            if machine.acceleratedGraphics == true {
+                lines.append(HostText(host: describe(acceleratedGraphics: true)))
+            }
         }
         if let rosetta = info.rosetta.flatMap(describe) {
             lines.append(rosetta)
@@ -319,6 +322,14 @@ extension VirtualMachineToolbox {
         startsAtLogin
             ? "Starts without a window when the person logs in to the Mac, and resumes if it was suspended."
             : "Doesn't start at login."
+    }
+
+    // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0157).
+    public static func describe(acceleratedGraphics: Bool) -> String {
+        acceleratedGraphics
+            ? "3D acceleration: on, OpenGL ES 3.0 on the Mac's GPU; the machine can't be suspended or keep its memory "
+                + "in a snapshot."
+            : "3D acceleration: off."
     }
 
     // Only while the setting is on, or while a resumed or suspended run has otherwise; the guest's reason is a guest

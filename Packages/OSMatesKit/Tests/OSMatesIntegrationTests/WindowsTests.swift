@@ -2749,7 +2749,8 @@ extension IntegrationTests {
             let recorded = try Data(contentsOf: sourceFile)
             let refusal = environment.failure(["vm", "set", name, "--processor-name", "X"])
             let stopped =
-                "\(name)'s processors, memory, processor name, network and Rosetta change only while it is shut down."
+                "\(name)'s processors, memory, processor name, network, Rosetta and 3D acceleration change only while "
+                + "it is shut down."
             #expect(
                 refusal?.contains(stopped) == true
                     && refusal?.contains("To shut down \(name): osmates vm stop \(name)") == true,

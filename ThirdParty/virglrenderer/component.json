@@ -11,7 +11,8 @@
     "COPYING": "3b32caf16e2402c2aff2b716858713f3e1feded85c25e71bf829816ee5009402",
     "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
     "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9",
-    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "ce78220749b0241ac885f8d1503a0dcd62729a1864c69afa66567c0a47b52ae8"
+    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "ce78220749b0241ac885f8d1503a0dcd62729a1864c69afa66567c0a47b52ae8",
+    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "045fc29e91aff1da958e6a993d3cbe7ef1be6bccfb3c6b00ba0184d63afae570"
   },
   "purl": "pkg:generic/virglrenderer",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
@@ -19,5 +20,5 @@
   "copyright": "Copyright (C) 2014 Red Hat Inc., and the other holders its sources name; Copyright (C) 2002 Michael Ringgaard; xxHash Copyright (C) 2012-2016, Yann Collet",
   "notices": ["COPYING", "LICENSE-virgl-iov", "LICENSE-xxhash"],
   "usage": ["linkedIntoOSMates"],
-  "binaryTarget": "CVirgl"
+  "binaryTargets": ["CVirgl"]
 }

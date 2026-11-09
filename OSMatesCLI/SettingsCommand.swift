@@ -135,8 +135,8 @@ extension VirtualMachineCommand {
                 that starts later on the same port loses its localhost clients to the forward until --unforward \
                 removes it. Clones and `osmates run` get none.
 
-                --cpus, --memory, --processor-name, --network and --rosetta change only while the machine is shut \
-                down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
+                --cpus, --memory, --processor-name, --network, --rosetta and --3d change only while the machine is \
+                shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its \
                 engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. \
                 Machines on a shared network reach each other, this Mac and the internet; on a host-only network, \
                 each other and this Mac only. A name is one kind: one another machine uses with the other kind is \
@@ -174,6 +174,10 @@ extension VirtualMachineCommand {
                 by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and \
                 one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary \
                 machines and machines a program owns can't have it.
+
+                --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
+                --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or \
+                keep its memory in a snapshot. debian-13-desktop machines have it from their creation.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
@@ -257,6 +261,11 @@ extension VirtualMachineCommand {
         @Flag(inversion: .prefixedNo, help: "Run x86_64 Linux programs with Rosetta, from the machine's next start.")
         var rosetta: Bool?
 
+        @Flag(
+            name: .customLong("3d"), inversion: .prefixedNo,
+            help: "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.")
+        var graphics3D: Bool?
+
         @OptionGroup var output: OutputOptions<MachineInfo>
 
         func validate() throws {
@@ -264,7 +273,7 @@ extension VirtualMachineCommand {
                 clipboard != nil || shortcuts != nil || !share.isEmpty || !unshare.isEmpty || cpus != nil
                     || memory != nil || network != nil || processorName != nil || !forward.isEmpty
                     || !unforward.isEmpty || disk != nil || record != nil || mute != nil || microphone != nil
-                    || keepAwake != nil || startAtLogin != nil || rosetta != nil
+                    || keepAwake != nil || startAtLogin != nil || rosetta != nil || graphics3D != nil
             else { throw ValidationError("Name a setting to change, such as --cpus, --clipboard or --forward.") }
             guard !readOnly || !share.isEmpty else { throw ValidationError("--read-only goes with --share.") }
             guard !noEvents || !share.isEmpty else { throw ValidationError("--no-events goes with --share.") }
@@ -289,6 +298,7 @@ extension VirtualMachineCommand {
                     keepAwake.map { MachineSettingChange.keepsMacAwake($0) },
                     startAtLogin.map { MachineSettingChange.startsAtLogin($0) },
                     rosetta.map { MachineSettingChange.rosetta($0) },
+                    graphics3D.map { MachineSettingChange.acceleratedGraphics($0) },
                 ].compactMap(\.self)
             let service = makeService()
             if let disk {
@@ -366,6 +376,10 @@ extension VirtualMachineCommand {
                 lines.append(
                     VirtualMachineToolbox.describe(status)?.description ?? "Rosetta: off from the machine's next start."
                 )
+            }
+            if graphics3D != nil {
+                let on = info.configuration.map { $0.acceleratedGraphics == true } ?? (graphics3D == true)
+                lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
         }

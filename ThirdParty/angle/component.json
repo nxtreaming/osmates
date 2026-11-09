@@ -17,5 +17,6 @@
   "licenseComments": "libEGL and libGLESv2 built for Metal alone, without Perfetto: ANGLE and its copy of Chromium's base helpers under LICENSE, xxHash under BSD-2-Clause, and Chromium's zlib under Zlib, with Chromium's compression helpers under Chromium's BSD-3-Clause LICENSE.",
   "copyright": "Copyright 2018 The ANGLE Project Authors; xxHash Copyright (c) 2012-2021 Yann Collet; zlib (C) 1995-2026 Jean-loup Gailly and Mark Adler; Copyright 2015 The Chromium Authors",
   "notices": ["LICENSE", "LICENSE-xxhash", "LICENSE-zlib", "LICENSE-chromium"],
-  "usage": ["loadedByOSMates"]
+  "usage": ["loadedByOSMates"],
+  "binaryTargets": ["libEGL", "libGLESv2"]
 }

@@ -17,5 +17,5 @@
   "copyright": "Copyright © 2013-2014 Intel Corporation; registry Copyright 2013-2025 The Khronos Group Inc.",
   "notices": ["COPYING", "LICENSE-registry"],
   "usage": ["linkedIntoOSMates"],
-  "binaryTarget": "CVirgl"
+  "binaryTargets": ["CVirgl"]
 }

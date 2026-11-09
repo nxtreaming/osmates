@@ -72,16 +72,25 @@ import Testing
             ])
     }
 
+    // Package.swift's binary targets and the xcframeworks the Xcode project embeds, such as ANGLE's two.
     @Test func everyBinaryTargetIsAComponent() throws {
         let package = try Self.text("Packages/OSMatesKit/Package.swift")
         let targets = package.matches(of: /\.binaryTarget\(name: "([^"]+)"/).map { String($0.output.1) }
-        let fed = try Self.manifests().filter { $0.binaryTarget != nil }
+        let project = try Self.text("OSMates.xcodeproj/project.pbxproj")
+        let embedded = Set(project.matches(of: /path = [^;]*?([A-Za-z0-9]+)\.xcframework;/).map { String($0.output.1) })
+        let manifests = try Self.manifests()
+        func feeding(_ target: String) -> Set<String> {
+            Set(manifests.filter { $0.binaryTargets.contains(target) }.map(\.id))
+        }
 
         #expect(!targets.isEmpty)
-        for target in targets {
-            #expect(fed.contains { $0.binaryTarget == target }, "\(target)")
+        #expect(embedded == ["libEGL", "libGLESv2"])
+        for target in targets + embedded {
+            #expect(!feeding(target).isEmpty, "\(target)")
         }
-        #expect(Set(fed.filter { $0.binaryTarget == "CLibTPMS" }.map(\.id)) == ["openssl", "libtpms"])
+        #expect(feeding("CLibTPMS") == ["openssl", "libtpms"])
+        #expect(feeding("CVirgl") == ["libepoxy", "virglrenderer"])
+        #expect(feeding("libEGL") == ["angle"] && feeding("libGLESv2") == ["angle"])
     }
 
     @Test func everyPackageResolvedPinIsAComponent() throws {

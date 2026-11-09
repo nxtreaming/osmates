@@ -11,6 +11,7 @@ import OSMatesPlatform
 import OSMatesPresentation
 import OSMatesStorage
 import OSMatesVideo
+import OSMatesVirgl
 import OSMatesVirtualization
 import OSMatesVision
 import OSMatesXPC
@@ -94,6 +95,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let makeVideo: VirtualizationEngine.VideoMaker = { file, width, height, limits, frames in
             try DisplayVideo(file: file, width: width, height: height, limits: limits, frames: frames)
         }
+        // ANGLE's libraries, which the worker's bundle embeds, load only for a machine with the accelerated GPU.
+        let frameworks =
+            Bundle.main.privateFrameworksURL
+            ?? Bundle.main.bundleURL.appending(path: "Contents/Frameworks", directoryHint: .isDirectory)
         let virtualization = VirtualizationEngine(
             bindNetwork: { attachment, lease, system, path in
                 try await networks.bind(attachment, lease: lease, system: system, path: path)
@@ -110,7 +115,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo,
-            sound: SoundHosts.framework(), discImages: discImages
+            sound: SoundHosts.framework(), discImages: discImages,
+            makeGPURenderer: { try VirglRenderer(libraries: frameworks) }
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()

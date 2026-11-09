@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 import OSMatesApplication
 import OSMatesDomain
+import OSMatesGPU
+import Synchronization
 import Virtualization
 import os
 
@@ -23,6 +25,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     static let restoreLimit = Duration.seconds(15)
     static let restoreLimitPerGiB = Duration.seconds(15)
     static let microphoneAccessCheck = Duration.seconds(2)
+    // How long a resize of the accelerated GPU's display waits for the guest's driver to read it.
+    static let displayReadLimit = Duration.seconds(2)
 
     nonisolated let events: AsyncStream<MachineEvent>
     // VZVirtualMachineView hands the person's input to the guest itself.
@@ -79,6 +83,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     let memorySaving: MemorySaving
     // The discs in the run's drives, on its xHCI controller (ADR-0152).
     private var drives: FrameworkDrives
+    // A Linux machine's virgl GPU in place of the framework's, whose display the window and the stream draw from.
+    private let accelerated: AcceleratedGPU?
 
     // The machine pauses before its volume fills: `room` names its writable files, writable disks first, and the
     // reserve's base (ADR-0073). The console's pipe is read into its log.
@@ -99,9 +105,11 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
-        drives: FrameworkDrives
+        drives: FrameworkDrives,
+        accelerated: AcceleratedGPU? = nil
     ) throws {
         self.drives = drives
+        self.accelerated = accelerated
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
         self.sound = sound?.state
@@ -134,15 +142,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.guestAgent = guestAgent
         self.provisioning = provisioning
         virtualMachine = VZVirtualMachine(configuration: configuration)
-        do {
-            try configuration.validateSaveRestoreSupport()
-            memorySaving =
-                VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(configuration)
-                ? .whileGuestDrivesUSB : .supported
-        } catch {
-            memorySaving = .unsupported(
-                "Virtualization.framework cannot save this machine's configuration: \(error.localizedDescription)")
-        }
+        memorySaving = Self.memorySaving(of: configuration, accelerated: accelerated != nil)
         diskChanges = DiskImageChanges(
             files: configuration.storageDevices.compactMap { device in
                 (device.attachment as? VZDiskImageStorageDeviceAttachment).flatMap { $0.isReadOnly ? nil : $0.url }
@@ -156,14 +156,16 @@ final class VirtualizationMachine: NSObject, RunningMachine {
                 assign: { device.attachment = $0 })
         }
         self.display = display
-        if display != nil {
-            let view = VZVirtualMachineView()
+        if let display {
+            let view = accelerated.map { AcceleratedDisplayView(gpu: $0.gpu) } ?? VZVirtualMachineView()
             view.virtualMachine = virtualMachine
             // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
             view.automaticallyReconfiguresDisplay = false
             displayView = view
             personInput = PersonInput(view: view, state: input, passesEvents: keyboard == .mac)
-            displayStream = display.map { DisplayStream(view: view, width: $0.width, height: $0.height, machine: name) }
+            displayStream = DisplayStream(
+                view: view, width: display.width, height: display.height, machine: name,
+                sources: accelerated.map { .scanout($0.gpu) } ?? .screenCaptureKit)
         } else {
             displayView = nil
             personInput = nil
@@ -787,6 +789,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         guard !hasEnded else { return }
         hasEnded = true
         drives.removeAll()
+        (displayView as? AcceleratedDisplayView)?.stop()
+        accelerated?.stop()
         link?.end()
         monitor?.stop()
         liftEnd?.cancel()
@@ -861,8 +865,26 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         ).releaseHeld()
     }
 
+    // The renderer holds the accelerated GPU's resources and contexts, which a save would not keep (ADR-0157).
+    nonisolated static func memorySaving(of configuration: VZVirtualMachineConfiguration, accelerated: Bool)
+        -> MemorySaving
+    {
+        guard !accelerated else { return .unsupported(AcceleratedGraphics.memoryNotSaved) }
+        do {
+            try configuration.validateSaveRestoreSupport()
+            return VirtualMachineConfigurationBuilder.savedMemoryNeedsUSBDriver(configuration)
+                ? .whileGuestDrivesUSB : .supported
+        } catch {
+            return .unsupported(
+                "Virtualization.framework cannot save this machine's configuration: \(error.localizedDescription)")
+        }
+    }
+
     // A Mac display without a density is made for its window's screen, so that macOS can draw it sharp (ADR-0048).
     func resizeDisplay(to requested: DisplaySpec) async throws -> DisplayDeviceResult {
+        if let accelerated {
+            return await resizeAccelerated(accelerated, to: requested)
+        }
         guard let graphicsDisplay else { throw VirtualizationError.displayUnavailable }
         do {
             if let macDisplay = graphicsDisplay as? VZMacGraphicsDisplay {
@@ -887,6 +909,33 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             return .failed(error.localizedDescription)
         }
         requestedScale = requested.scale
+        return .acknowledged
+    }
+
+    // Done once the guest's driver read the size and EDID, or after `displayReadLimit`; its compositor sets the mode.
+    private func resizeAccelerated(_ gpu: AcceleratedGPU, to requested: DisplaySpec) async -> DisplayDeviceResult {
+        displayStream?.reconfigurationBegan()
+        let answer = OneAnswer()
+        let described = await withCheckedContinuation { continuation in
+            answer.wait(continuation)
+            guard gpu.resize(width: requested.width, height: requested.height, read: { answer.give(true) }) else {
+                return answer.give(false)
+            }
+            Task {
+                try? await Task.sleep(for: Self.displayReadLimit)
+                answer.give(true)
+            }
+        }
+        guard described else {
+            if let shown = displayStream?.frames.shown() {
+                displayStream?.reconfigurationEnded(width: shown.width, height: shown.height)
+            }
+            return .failed(
+                "The accelerated GPU's display is at most \(EDID.largestSide) pixels on each side; ask for "
+                    + "\(requested.width) x \(requested.height) without it.")
+        }
+        requestedScale = requested.scale
+        displayShows(width: requested.width, height: requested.height, density: nil)
         return .acknowledged
     }
 
@@ -1165,15 +1214,47 @@ extension VirtualizationMachine: @MainActor VZGraphicsDisplayObserver {
 
     func displayDidEndReconfiguration(_ graphicsDisplay: VZGraphicsDisplay) {
         let size = graphicsDisplay.sizeInPixels
-        let density = (graphicsDisplay as? VZMacGraphicsDisplay)?.pixelsPerInch
-        displayStream?.reconfigurationEnded(width: Int(size.width), height: Int(size.height))
-        guard let current = display, size.width >= 1, size.height >= 1 else { return }
+        displayShows(
+            width: Int(size.width), height: Int(size.height),
+            density: (graphicsDisplay as? VZMacGraphicsDisplay)?.pixelsPerInch)
+    }
+
+    // The end of a reconfiguration, at the size the display shows from now on.
+    private func displayShows(width: Int, height: Int, density: Int?) {
+        displayStream?.reconfigurationEnded(width: width, height: height)
+        guard let current = display, width >= 1, height >= 1 else { return }
         let shown = DisplaySpec(
-            width: Int(size.width), height: Int(size.height), scale: requestedScale ?? current.scale,
+            width: width, height: height, scale: requestedScale ?? current.scale,
             pixelsPerInch: density ?? current.pixelsPerInch)
         guard shown != current else { return }
         display = shown
         eventContinuation.yield(.displayChanged(shown))
+    }
+}
+
+// The first of several answers, to a caller that waits for one.
+private final class OneAnswer: Sendable {
+    private let state = Mutex<(waiter: CheckedContinuation<Bool, Never>?, answer: Bool?)>((nil, nil))
+
+    func wait(_ continuation: CheckedContinuation<Bool, Never>) {
+        let answered = state.withLock { state -> Bool? in
+            guard state.answer == nil else { return state.answer }
+            state.waiter = continuation
+            return nil
+        }
+        if let answered {
+            continuation.resume(returning: answered)
+        }
+    }
+
+    func give(_ answer: Bool) {
+        let waiter = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+            guard state.answer == nil else { return nil }
+            state.answer = answer
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(returning: answer)
     }
 }
 
