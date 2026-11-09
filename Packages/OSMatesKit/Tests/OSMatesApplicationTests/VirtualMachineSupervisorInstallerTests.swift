@@ -1,0 +1,160 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesTesting
+import Testing
+
+// Omarchy's ISO installs in an install worker without a window; the console sign-in runs the set-up, whose lines say
+// how far it is, and the guest's own stop ends the creation (ADR-0156).
+extension VirtualMachineSupervisorTests {
+    static let omarchyRequest = MachineRequest(
+        name: "arch", image: "omarchy", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+        display: DisplaySpec(width: 1920, height: 1080))
+
+    func installingOmarchy(_ supervisor: VirtualMachineSupervisor) async throws
+        -> (Task<MachineConfiguration, any Error>, VirtualMachineID, MachineAssignment)
+    {
+        let creation = Task { try await supervisor.createMachine(Self.omarchyRequest) }
+        let id = try await launchedWorker()
+        let assignment = try await supervisor.checkIn(id, worker: 9, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        return (creation, id, assignment)
+    }
+
+    func omarchyStep(in supervisor: VirtualMachineSupervisor) async throws -> CreationStep? {
+        guard case .inProgress(let step, _) = try await state(of: "arch", in: supervisor) else { return nil }
+        return step
+    }
+
+    @Test func installsOmarchyInAnInstallWorker() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, assignment) = try await installingOmarchy(supervisor)
+        let bundle = store.stagingBundle(for: id)
+
+        #expect(assignment.installation != nil && !assignment.opensWindow)
+        #expect(assignment.spec.consoleSignIn?.prompt == "arch login:")
+        #expect(assignment.spec.disks.map(\.image) == [bundle.rootDisk])
+        #expect(assignment.spec.discDrives?.map(\.disc) == [bundle.installationMedia, bundle.answerFile])
+        #expect(assignment.spec.discDrives?.allSatisfy(\.required) == true)
+        #expect(assignment.spec.display == DisplaySpec(width: 1920, height: 1080))
+        #expect(
+            assignment.ownDiscs.contains(bundle.installationMedia) && assignment.ownDiscs.contains(bundle.answerFile))
+        #expect(await store.installerAnswers[id]?.hostname == "arch")
+        try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: nil) }
+        store.setConsole("arch login: root\r\nPassword: \r\n" + Self.desktopConsole("progress 50"), of: id)
+        try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: 0.5) }
+        store.setConsole(Self.desktopConsole("progress 50", "progress 100", "installed"), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        try await until { try await omarchyStep(in: supervisor) == .finishing }
+        launcher.exit(9)
+
+        let machine = try await creation.value
+        #expect(machine.source?.image == "omarchy")
+        #expect(await store.configurations[id] == machine)
+        #expect(await store.staged.isEmpty)
+        #expect(control.powerOffCount == 0 && control.stopCount == 0, "the guest turned itself off")
+        #expect(try await events(of: id, in: supervisor).last == .created)
+    }
+
+    @Test func anOmarchySetUpFailsWithTheGuestsWords() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let (creation, id, _) = try await installingOmarchy(supervisor)
+
+        store.setConsole(Self.desktopConsole("progress 50", "failed session: exit 1"), of: id)
+
+        let failure = Self.desktopFailure("session: exit 1")
+        await #expect(throws: failure) { try await creation.value }
+        #expect(control.powerOffCount == 1, "the worker ends the guest left up")
+        #expect(try await state(of: "arch", in: supervisor) == .interrupted(.failed(failure.explanation)))
+        #expect(await store.records[id] != nil, "Resume and Delete stay")
+    }
+
+    // The installer reboots by itself; only the set-up's own stop after `installed` counts.
+    @Test func anOmarchyGuestThatStopsBeforeItsSetUpFails() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, id, _) = try await installingOmarchy(supervisor)
+        store.setConsole("omarchy-n1x-rescue login: ", of: id)
+
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(9)
+
+        await #expect(throws: Self.desktopStoppedEarly) { try await creation.value }
+    }
+
+    @Test func anOmarchyInstallationHasItsOwnLimit() async throws {
+        let supervisor = makeSupervisor(
+            desktopSetUpTimeout: .seconds(60 * 60), installerSetUpTimeout: .milliseconds(300))
+        exitsOnPowerOff()
+        let (creation, _, _) = try await installingOmarchy(supervisor)
+
+        await #expect(throws: ServiceError.installationFailed("The desktop was not installed in time.")) {
+            try await creation.value
+        }
+    }
+
+    @Test func cancellingAnOmarchyInstallationEndsTheWorkerFirst() async throws {
+        let supervisor = makeSupervisor()
+        let (creation, _, _) = try await installingOmarchy(supervisor)
+        exitsOnPowerOff()
+        let ranAtDiscard = Seen()
+        await store.onDiscard { [launcher] _ in ranAtDiscard.see(launcher.isRunning(9)) }
+
+        creation.cancel()
+
+        await #expect(throws: CancellationError.self) { try await creation.value }
+        #expect(control.powerOffCount == 1)
+        #expect(ranAtDiscard.wasSeen == false, "the staged files went after the worker")
+        #expect(await store.staged.isEmpty)
+        #expect(try await supervisor.creations().isEmpty)
+    }
+
+    @Test func resumeInstallsOmarchyAgainWithANewSignIn() async throws {
+        let supervisor = makeSupervisor()
+        exitsOnPowerOff()
+        let (creation, id, first) = try await installingOmarchy(supervisor)
+        store.setConsole(Self.desktopConsole("failed agent: exit 1"), of: id)
+        _ = try? await creation.value
+        store.setConsole("", of: id)
+        launcher.nextWorker = 10
+
+        let resumed = Task { try await supervisor.resumeCreation(named: "arch") }
+        try await until { launcher.launched.count == 2 }
+        let assignment = try await supervisor.checkIn(id, worker: 10, control: control)
+        try await supervisor.report(.running, detail: nil, for: id)
+        #expect(await store.restaged == [id])
+        #expect(assignment.spec.consoleSignIn?.password != first.spec.consoleSignIn?.password)
+        store.setConsole(Self.desktopConsole("progress 100", "installed"), of: id)
+        try await supervisor.report(.stopped, detail: nil, for: id)
+        launcher.exit(10)
+
+        #expect(try await resumed.value.source?.image == "omarchy")
+    }
+
+    // A daemon that restarts during the installation adopts its worker with the installer's limit and checks.
+    @Test func anAdoptedOmarchyInstallationKeepsItsChecks() async throws {
+        let gone = FakeWorkerLauncher()
+        let first = makeSupervisor(workerExit: .milliseconds(10), launcher: gone)
+        let creation = Task { try await first.createMachine(Self.omarchyRequest) }
+        let id = try await launchedWorker(by: gone)
+        let assignment = try await first.checkIn(id, worker: 9, control: control)
+        try await first.report(.running, detail: nil, for: id)
+        let record = try #require(await store.records[id])
+        let staged = try #require(await store.staged[id])
+        creation.cancel()
+        _ = try? await creation.value
+        await store.record(record)
+        _ = try await store.stage(staged)
+
+        let restarted = makeSupervisor(rejoinGrace: .seconds(10), installerSetUpTimeout: .milliseconds(300))
+        await restarted.resume()
+        exitsOnPowerOff()
+        _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
+
+        #expect(try await omarchyStep(in: restarted) == .installingDesktop(fraction: nil))
+        let late = Self.desktopLate.explanation
+        try await until { try await state(of: "arch", in: restarted) == .interrupted(.failed(late)) }
+    }
+
+    static let desktopLate = ServiceError.installationFailed("The desktop was not installed in time.")
+}

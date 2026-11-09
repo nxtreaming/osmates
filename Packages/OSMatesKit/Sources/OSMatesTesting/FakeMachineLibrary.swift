@@ -232,6 +232,20 @@ public actor FakeMachineStore: MachineStore {
         return try await stage(configuration)
     }
 
+    // What each installer's staging wrote on its answer disc, and the ISO it took (ADR-0156).
+    public private(set) var installerAnswers: [VirtualMachineID: InstallerAnswers] = [:]
+    public private(set) var installerMedia: [VirtualMachineID: URL] = [:]
+
+    public func stageLinuxInstall(
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+    ) async throws -> MachineBundle {
+        if let failure { throw failure }
+        installerAnswers[configuration.id] = answers
+        installerMedia[configuration.id] = media
+        seeds[configuration.id] = seed
+        return try await stage(configuration)
+    }
+
     // Imports' stagings, by machine: the boot option and the clock (ADR-0117).
     // What an import staged beside its disk: Windows' boot option and clock, and whether it has the OSMATES disc.
     public struct ImportStaging: Hashable, Sendable {
@@ -287,6 +301,7 @@ public actor FakeMachineStore: MachineStore {
         restaged.append(id)
         staged[id] = nil
         answerFiles[id] = nil
+        installerAnswers[id] = nil
     }
 
     // The creations whose handed file was refused and discarded (ADR-0104).

@@ -160,8 +160,8 @@ extension IntegrationTests {
                     return abs(guestTime - Date.now.timeIntervalSince1970) < 2
                 }, "the guest's clock was set after the resume")
 
-            // `vm stop` lifts the person's pause and asks the agent as for a running machine, which leaves Linux's
-            // shutdown to the power button (ADR-0049 as ADR-0048 amends it).
+            // `vm stop` lifts the person's pause and asks the agent as for a running machine, which shuts a systemd
+            // guest down (ADR-0049 as ADR-0048 and ADR-0156 amend it).
             let mark = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "pause", name)
             try environment.run(environment.cli, "vm", "stop", name)
@@ -171,7 +171,7 @@ extension IntegrationTests {
                 })
             let asking = "stopping: Asking the guest agent to shut the guest down."
             let asked = try #require(try environment.event(asking, of: name, after: mark))
-            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: asked) != nil)
+            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: asked) == nil)
             #expect(try environment.event("could not shut the guest down", of: name, after: mark) == nil)
             #expect(try environment.event("Turning the paused machine off.", of: name, after: mark) == nil)
             #expect(try environment.status(of: spec)?.detail == nil, "turned off")

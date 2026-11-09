@@ -125,7 +125,11 @@ extension VirtualMachineCommand {
         @Flag(help: "macOS: turn on Remote Login (SSH) for the account, for `osmates ssh`.")
         var remoteLogin = false
 
-        @Option(help: "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.")
+        @Option(
+            help: """
+                How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows and Linux by \
+                default.
+                """)
         var clipboard: SharingArgument?
 
         @Option(help: "Its network access from its first boot: open, allowlist or blocked; open by default.")
@@ -662,8 +666,8 @@ extension VirtualMachineCommand {
                 let title =
                     switch template.source {
                     case .cloudImage:
-                        template.desktop.map {
-                            "\(template.title): \($0.title), signed in by itself, set up in the creation"
+                        template.desktopTitle.map {
+                            "\(template.title): \($0), signed in by itself, set up in the creation"
                         }
                             ?? template.title
                     case .diskImage:

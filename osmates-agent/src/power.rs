@@ -53,37 +53,62 @@ pub fn off() -> Result<(), RpcError> {
 #[cfg(target_os = "macos")]
 pub fn off() -> Result<(), RpcError> {
     // SAFETY: `geteuid` cannot fail.
-    can_shut_down(unsafe { libc::geteuid() })
+    can_shut_down(unsafe { libc::geteuid() }, true)
 }
 
-// shutdown(8) takes the request from root only.
-#[cfg(target_os = "macos")]
-fn can_shut_down(uid: libc::uid_t) -> Result<(), RpcError> {
+// Omarchy ignores the power button, so systemd powers Linux off; a guest without systemd keeps the button (ADR-0156).
+#[cfg(target_os = "linux")]
+pub fn off() -> Result<(), RpcError> {
+    // SAFETY: `geteuid` cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    can_shut_down(uid, std::path::Path::new("/run/systemd/system").is_dir())
+}
+
+// shutdown(8) and systemctl take the request from root only.
+#[cfg(unix)]
+fn can_shut_down(uid: libc::uid_t, systemd: bool) -> Result<(), RpcError> {
+    if !systemd {
+        return Err(RpcError::unavailable(
+            "the agent leaves the shutdown of a guest without systemd to the power button",
+        ));
+    }
     if uid == 0 {
         return Ok(());
     }
     Err(RpcError::new(
         RpcError::SYSTEM_ERROR,
-        format!("only root can shut macOS down, and the agent runs as user {uid}"),
+        format!("only root can shut the guest down, and the agent runs as user {uid}"),
     ))
 }
 
 // Once power/off's answer is out, so a failure reaches only the agent's log.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn shut_down() {
-    if let Err(error) = shut_down_with(std::path::Path::new("/sbin/shutdown")) {
+    #[cfg(target_os = "macos")]
+    let result = shut_down_with(
+        "shutdown",
+        std::path::Path::new("/sbin/shutdown"),
+        &["-h", "now"],
+    );
+    #[cfg(target_os = "linux")]
+    let result = shut_down_with(
+        "systemctl",
+        std::path::Path::new("systemctl"),
+        &["poweroff", "--no-block"],
+    );
+    if let Err(error) = result {
         eprintln!("power/off: {}", error.message);
     }
 }
 
-#[cfg(target_os = "macos")]
-fn shut_down_with(program: &std::path::Path) -> Result<(), RpcError> {
+#[cfg(unix)]
+fn shut_down_with(name: &str, program: &std::path::Path, args: &[&str]) -> Result<(), RpcError> {
     use std::process::{Command, Stdio};
     let output = Command::new(program)
-        .args(["-h", "now"])
+        .args(args)
         .stdin(Stdio::null())
         .output()
-        .map_err(|error| RpcError::system("cannot run shutdown", &error))?;
+        .map_err(|error| RpcError::system(&format!("cannot run {name}"), &error))?;
     if output.status.success() {
         return Ok(());
     }
@@ -92,23 +117,15 @@ fn shut_down_with(program: &std::path::Path) -> Result<(), RpcError> {
     Err(RpcError::new(
         RpcError::SYSTEM_ERROR,
         format!(
-            "shutdown failed ({}): {}",
+            "{name} failed ({}): {}",
             output.status,
             last.unwrap_or("it said nothing").trim()
         ),
     ))
 }
 
-// logind powers Linux off at the press of the power button.
-#[cfg(target_os = "linux")]
-pub fn off() -> Result<(), RpcError> {
-    Err(RpcError::unavailable(
-        "the agent leaves Linux's shutdown to the power button",
-    ))
-}
-
-// Stand-ins for shutdown(8): the real one would shut the Mac down.
-#[cfg(all(test, target_os = "macos"))]
+// Stand-ins for shutdown(8) and systemctl: the real ones would shut the host down.
+#[cfg(all(test, unix))]
 mod tests {
     use std::path::Path;
 
@@ -117,32 +134,47 @@ mod tests {
 
     #[test]
     fn only_root_can_shut_down() {
-        assert_eq!(can_shut_down(0), Ok(()));
-        let refused = can_shut_down(501).unwrap_err();
+        assert_eq!(can_shut_down(0, true), Ok(()));
+        let refused = can_shut_down(501, true).unwrap_err();
         assert_eq!(refused.code, RpcError::SYSTEM_ERROR);
         assert_eq!(
             refused.message,
-            "only root can shut macOS down, and the agent runs as user 501"
+            "only root can shut the guest down, and the agent runs as user 501"
+        );
+    }
+
+    // The host presses the power button then (ADR-0049).
+    #[test]
+    fn a_guest_without_systemd_keeps_the_power_button() {
+        for uid in [0, 1000] {
+            assert_eq!(
+                can_shut_down(uid, false).unwrap_err().code,
+                RpcError::UNAVAILABLE
+            );
+        }
+    }
+
+    #[test]
+    fn shuts_down_once_the_program_takes_it() {
+        assert_eq!(
+            shut_down_with("shutdown", Path::new("/usr/bin/true"), &["-h", "now"]),
+            Ok(())
         );
     }
 
     #[test]
-    fn shuts_down_once_shutdown_takes_it() {
-        assert_eq!(shut_down_with(Path::new("/usr/bin/true")), Ok(()));
-    }
-
-    #[test]
-    fn says_why_shutdown_did_not_take_it() {
-        let refused = shut_down_with(Path::new("/usr/bin/false")).unwrap_err();
+    fn says_why_the_program_did_not_take_it() {
+        let refused = shut_down_with("systemctl", Path::new("/usr/bin/false"), &[]).unwrap_err();
         assert_eq!(refused.code, RpcError::SYSTEM_ERROR);
         assert!(
             refused
                 .message
-                .starts_with("shutdown failed (exit status: 1)"),
+                .starts_with("systemctl failed (exit status: 1)"),
             "{}",
             refused.message
         );
-        let missing = shut_down_with(Path::new("/nonexistent/shutdown")).unwrap_err();
+        let missing =
+            shut_down_with("shutdown", Path::new("/nonexistent/shutdown"), &[]).unwrap_err();
         assert_eq!(missing.code, RpcError::SYSTEM_ERROR);
         assert!(
             missing.message.starts_with("cannot run shutdown: "),

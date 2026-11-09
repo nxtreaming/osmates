@@ -5,25 +5,26 @@ import Testing
 struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
-    // The desktop follows the catalog's cloud images (ADR-0136), Linux from a disk image follows it (ADR-0090), and
-    // the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
+    // The desktops follow the catalog's cloud images (ADR-0136, ADR-0156), Linux from a disk image follows them
+    // (ADR-0090), and the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
         #expect(
             catalog.map(\.id)
-                == GuestImage.catalog.map(\.id) + [
-                    "debian-13-desktop", "linux", "macos", "windows", "windows-import", "linux-import", "macos-import",
+                == GuestImage.catalog.filter { !$0.isInstaller }.map(\.id) + [
+                    "debian-13-desktop", "omarchy", "linux", "macos", "windows", "windows-import", "linux-import",
+                    "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
-                == [.linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows, .linux, .macOS])
+                == [.linux, .linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
                 == [
-                    .cloudImage, .cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage, .installationMedia,
-                    .otherApp, .otherApp, .otherApp,
+                    .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage,
+                    .installationMedia, .otherApp, .otherApp, .otherApp,
                 ])
         #expect(
-            catalog.map(\.takesUserData) == [true, true, true, true, true, false, false, false, false, false])
+            catalog.map(\.takesUserData) == [true, true, true, true, false, true, false, false, false, false, false])
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
         #expect(!MachineTemplate.isImport("linux"))
@@ -35,7 +36,7 @@ struct MachineTemplateTests {
     // The values `vm create` and `vm_create` had of their own before the catalog.
     @Test func defaultsMatchTheFormerCLIAndMCPValues() {
         for template in catalog {
-            let installs = template.system != .linux
+            let installs = template.system != .linux || template.installer != nil
             #expect(template.defaults.cpuCount == 4)
             #expect(template.defaults.memorySize == (installs ? 8 << 30 : 4 << 30))
             #expect(template.defaults.diskSize == (installs ? 64 << 30 : 32 << 30))
@@ -67,6 +68,30 @@ struct MachineTemplateTests {
         #expect(GuestImage.defaultID == "debian-13")
         #expect(MachineTemplate.catalog(images: []).allSatisfy { !$0.isDesktop }, "no desktop without its image")
         #expect(LinuxDesktop.xfce.packages.contains("firefox-esr") && LinuxDesktop.xfce.packagesDownload == 331_225_732)
+    }
+
+    // Omarchy's signed ISO, kept in the image cache, installs itself and signs in to Hyprland (ADR-0156).
+    @Test func theOmarchyTemplateInstallsFromItsISO() throws {
+        let omarchy = try #require(MachineTemplate.named("omarchy"))
+        #expect(omarchy.title == "Omarchy" && omarchy.image == "omarchy" && omarchy.installer == .omarchy)
+        #expect(omarchy.isDesktop && omarchy.desktop == nil && omarchy.desktopTitle == "Hyprland")
+        #expect(omarchy.system == .linux && omarchy.engine == .virtualization && omarchy.source == .cloudImage)
+        #expect(!omarchy.takesUserData && !omarchy.takesPassword && !omarchy.needsInstallationFile)
+        #expect(omarchy.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
+        #expect(omarchy.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 32 << 30))
+        #expect(omarchy.display == DisplaySpec(width: 1920, height: 1080, scale: 1))
+        #expect(omarchy.downloadSize == 6_071_351_296 && omarchy.unpackedSize == omarchy.downloadSize)
+        #expect(omarchy.installedSize == 6 << 30)
+        #expect(MachineTemplate.named("debian-13-desktop")?.desktopTitle == "Xfce")
+        #expect(MachineTemplate.catalog(images: []).allSatisfy { $0.installer == nil }, "no installer without its ISO")
+
+        let image = try #require(GuestImage.catalog.first { $0.id == "omarchy" })
+        #expect(image.isInstaller && image.format == .iso && image.checksums == nil)
+        #expect(image.url.absoluteString == "https://iso.omarchy.org/omarchy-4.5.0-aarch64.iso")
+        #expect(
+            image.digest?.description
+                == "sha256:c9a9dd1107c10924eeb1e885226f9884080b1ffbf227d1f7f9ad255e4cebfb17")
+        #expect(GuestImage.catalog.filter { !$0.isInstaller }.allSatisfy { $0.checksums != nil && $0.digest == nil })
     }
 
     @Test func windowsMinimumsAreWindows11s() {

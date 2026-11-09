@@ -95,7 +95,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         keyboard: FrameworkKeyboard,
         pointer: FrameworkPointer,
         checkShareFolder: @escaping VirtualizationEngine.ShareFolderCheck,
-        console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs)? = nil,
+        console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs, typist: ConsoleTypist?)? = nil,
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
@@ -111,7 +111,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
             let faults = ConsoleFaults { eventContinuation.yield(.guestKernelFault($0)) }
             do {
                 self.console = ConsoleDrain(
-                    reading: console.pipe, into: try console.logs.open(console.log, lines: faults.read))
+                    reading: console.pipe, into: try console.logs.open(console.log, lines: faults.read),
+                    typist: console.typist)
             } catch {
                 throw VirtualizationError.consoleLogUnavailable(console.log.path, String(describing: error))
             }

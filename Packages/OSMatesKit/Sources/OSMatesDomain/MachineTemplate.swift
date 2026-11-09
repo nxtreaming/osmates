@@ -14,7 +14,7 @@ public struct MachineResources: Codable, Hashable, Sendable {
 
 // Where a template's system comes from.
 public enum MachineSource: String, Codable, Hashable, Sendable, CaseIterable {
-    // A vendor's cloud image, downloaded into the image cache (ADR-0015).
+    // A catalog image in the image cache: a vendor's cloud image (ADR-0015) or an installer's ISO (ADR-0156).
     case cloudImage
     // Apple's newest restore image for this Mac, or an IPSW file the person hands over (ADR-0017).
     case restoreImage
@@ -44,16 +44,19 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // The catalog image a cloud image template downloads: its own id, or the image a desktop goes on (ADR-0136).
     public var image: String
     public var desktop: LinuxDesktop?
+    // The installer the template's ISO runs, which sets the desktop up itself (ADR-0156).
+    public var installer: LinuxInstaller?
 
     public init(
         id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
         downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
-        desktop: LinuxDesktop? = nil
+        desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil
     ) {
         self.id = id
         self.image = image ?? id
         self.desktop = desktop
+        self.installer = installer
         self.title = title
         self.system = system
         self.engine = engine
@@ -81,18 +84,23 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090); an imported one has no seed
-    // (ADR-0147 point 3).
+    // (ADR-0147 point 3), and an installed system has no cloud-init (ADR-0156).
     public var takesUserData: Bool {
-        system == .linux && source != .otherApp
+        system == .linux && source != .otherApp && installer == nil
     }
 
     public var isDesktop: Bool {
-        desktop != nil
+        desktop != nil || installer != nil
+    }
+
+    public var desktopTitle: String? {
+        desktop?.title ?? installer?.desktop
     }
 
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
-        images.map(cloudImage) + desktopTemplates(images: images) + [linuxImage, macOS, windows]
-            + [windowsImport, linuxImport, macOSImport]
+        let cloudImages = images.filter { !$0.isInstaller }.map(cloudImage)
+        return cloudImages + desktopTemplates(images: images) + installerTemplates(images: images)
+            + [linuxImage, macOS, windows, windowsImport, linuxImport, macOSImport]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -134,6 +142,22 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                 unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce)
         ]
     }
+
+    // Omarchy's configurator asks 32 GiB; its install used under 2 GiB of memory and 4.5 GB of disk (ADR-0156).
+    static func installerTemplates(images: [GuestImage]) -> [MachineTemplate] {
+        guard let omarchy = images.first(where: { $0.id == LinuxInstaller.omarchy.rawValue }) else { return [] }
+        return [
+            MachineTemplate(
+                id: omarchy.id, title: "Omarchy", system: .linux, engine: .virtualization, source: .cloudImage,
+                defaults: MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30),
+                minimums: MachineResources(
+                    cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
+                display: DisplaySpec(width: 1920, height: 1080), downloadSize: omarchyISOSize,
+                unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy)
+        ]
+    }
+
+    static let omarchyISOSize: UInt64 = 6_071_351_296
 
     // Its download and unpacked sizes are the image's, known once it is inspected or the server answers (ADR-0090).
     public static let linuxImage = MachineTemplate(

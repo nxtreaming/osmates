@@ -262,6 +262,50 @@ extension FileMachineStore {
 }
 
 extension FileMachineStoreTests {
+    // The cached ISO becomes the installation media, kept for Resume; the answer disc and seed are written each time,
+    // and none of the installation's files joins the library (ADR-0156).
+    @Test func stagesAnInstallersMachineBesideItsISOAndAnswerDisc() async throws {
+        let agent = root.appending(path: "osmates-agent-linux-arm64")
+        let executable = Data("\u{7F}ELF a recognisable executable".utf8)
+        try executable.write(to: agent)
+        let store = FileMachineStore(
+            library: library, sshConfiguration: root.appending(path: "SSH/config"), guestAgent: agent)
+        let machine = configuration(name: "arch")
+        try await store.beginCreation(
+            MachineCreation(
+                id: machine.id,
+                request: MachineRequest(
+                    name: "arch", image: "omarchy", cpuCount: 2, memorySize: 4 << 30, diskSize: 8 << 30)))
+        let answers = InstallerAnswers(
+            hostname: "arch", user: "dat", diskSize: machine.diskSize, rootPasswordHash: "$6$s$root",
+            userPasswordHash: "$6$s$user")
+
+        let staging = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+
+        #expect(try Data(contentsOf: staging.installationMedia) == Data(contentsOf: baseImage))
+        let disc = try Data(contentsOf: staging.answerFile)
+        #expect(disc.range(of: executable) != nil)
+        let credentials = try #require(answers.files[InstallerAnswers.credentialsName])
+        #expect(disc.range(of: Data(credentials.utf8)) != nil)
+        let descriptor = disc[(16 * 2048)..<(17 * 2048)]
+        let label = String(decoding: descriptor.dropFirst(40).prefix(32), as: UTF8.self)
+        #expect(label.trimmingCharacters(in: .whitespaces.union(["\0"])).lowercased() == "cidata", "the loader's label")
+        try expectSeed(at: staging.seed)
+        let size = try FileManager.default.attributesOfItem(atPath: staging.rootDisk.path)[.size] as? UInt64
+        #expect(size == machine.diskSize)
+        #expect(try await store.machines().isEmpty, "not in the library yet")
+
+        try await store.restageInstall(machine.id)
+        #expect(FileManager.default.fileExists(atPath: staging.installationMedia.path), "kept for Resume")
+        #expect(!FileManager.default.fileExists(atPath: staging.answerFile.path))
+        _ = try await store.stageLinuxInstall(machine, media: baseImage, answers: answers, seed: seed)
+        try await store.commitStaged(machine.id)
+        let bundle = store.bundle(for: machine.id)
+        #expect(!FileManager.default.fileExists(atPath: bundle.installationMedia.path))
+        #expect(!FileManager.default.fileExists(atPath: bundle.answerFile.path))
+        #expect(FileManager.default.fileExists(atPath: bundle.seed.path))
+    }
+
     @Test func stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary() async throws {
         let root = library.deletingLastPathComponent()
         let firmware = UEFIFirmware(

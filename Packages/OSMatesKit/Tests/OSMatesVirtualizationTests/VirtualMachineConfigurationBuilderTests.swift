@@ -36,6 +36,28 @@ import Virtualization
         try Self.expectEmptySharesDevice(configuration.directorySharingDevices)
     }
 
+    // The console reads the guest's input from a pipe only for a sign-in (ADR-0156).
+    @Test func theConsoleTakesInputOnlyWhenGiven() throws {
+        let spec = VirtualMachineSpec(
+            name: "arch", cpuCount: 2, memorySize: 2 << 30,
+            boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "console=hvc0")),
+            guestSystem: .linux)
+        let output = Pipe()
+        let input = Pipe()
+        let builder = VirtualMachineConfigurationBuilder()
+
+        let plain = try builder.assemble(for: spec, networkAttachment: nil, console: output.fileHandleForWriting)
+        let typed = try builder.assemble(
+            for: spec, networkAttachment: nil, console: output.fileHandleForWriting,
+            consoleInput: input.fileHandleForReading)
+
+        let plainPort = try #require(plain.serialPorts.first?.attachment as? VZFileHandleSerialPortAttachment)
+        #expect(plainPort.fileHandleForReading == nil && plainPort.fileHandleForWriting === output.fileHandleForWriting)
+        let typedPort = try #require(typed.serialPorts.first?.attachment as? VZFileHandleSerialPortAttachment)
+        #expect(typedPort.fileHandleForReading === input.fileHandleForReading)
+        #expect(typed.serialPorts.first is VZVirtioConsoleDeviceSerialPortConfiguration)
+    }
+
     @Test func aMacOSMachineKeepsItsToolsBesideTheSharesDevice() throws {
         let spec = VirtualMachineSpec(
             name: "mac", cpuCount: 4, memorySize: 8 << 30,

@@ -52,7 +52,10 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-crypto.git", exact: "3.15.1"),
     ],
     targets: [
-        .target(name: "OSMatesDomain"),
+        .target(name: "OSMatesDomain", dependencies: ["CMuslCrypt"]),
+        // musl's SHA-512-crypt, unchanged, for an installer's password hashes (ADR-0156); it narrows a rounds count it
+        // has range-checked.
+        .target(name: "CMuslCrypt", cSettings: [.disableWarning("shorten-64-to-32")]),
         .target(name: "OSMatesApplication", dependencies: ["OSMatesDomain"]),
         .target(name: "OSMatesContracts", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesXPC", dependencies: ["OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),

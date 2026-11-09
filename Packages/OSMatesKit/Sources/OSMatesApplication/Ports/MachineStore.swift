@@ -56,6 +56,10 @@ public protocol MachineStore: Sendable {
         _ configuration: MachineConfiguration, firmware: UEFIFirmware, answerFile: WindowsAnswerFile,
         clock: RealTimeClockOffset
     ) async throws -> MachineBundle
+    // The cached ISO is cloned as the installation media where the volume allows, else copied (ADR-0156).
+    func stageLinuxInstall(
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+    ) async throws -> MachineBundle
     // An imported machine's disk and configuration; for Windows the firmware, its variables with Windows Boot Manager
     // first, an empty TPM folder and its clock; for Windows and Linux the OSMATES disc, which the machine keeps
     // unchanged for its life (ADR-0117, ADR-0147). The import's child then writes its disks and a macOS machine's

@@ -40,8 +40,8 @@ final class CreatorUITests: UITestCase {
         CreatorUITestSupport.open(app)
 
         for choice in [
-            "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "linux", "macos", "macos-file", "windows",
-            "import",
+            "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "linux", "macos", "macos-file",
+            "windows", "import",
         ] {
             XCTAssertTrue(CreatorUITestSupport.element("creator.choice.\(choice)", in: app).exists, choice)
         }

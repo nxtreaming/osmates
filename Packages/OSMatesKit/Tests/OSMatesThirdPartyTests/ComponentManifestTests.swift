@@ -60,6 +60,18 @@ import Testing
         }
     }
 
+    @Test func carriesMuslsSHA512CryptUnchanged() throws {
+        let musl = try Self.manifest("musl")
+        let data = try Data(
+            contentsOf: Self.repository.appending(path: "Packages/OSMatesKit/Sources/CMuslCrypt/crypt_sha512.c"))
+
+        #expect(musl.usage.contains(.linkedIntoOSMates))
+        #expect(
+            musl.carried == [
+                "src/crypt/crypt_sha512.c": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            ])
+    }
+
     @Test func everyBinaryTargetIsAComponent() throws {
         let package = try Self.text("Packages/OSMatesKit/Package.swift")
         let targets = package.matches(of: /\.binaryTarget\(name: "([^"]+)"/).map { String($0.output.1) }

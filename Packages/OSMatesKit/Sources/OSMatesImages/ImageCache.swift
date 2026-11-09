@@ -338,10 +338,34 @@ public actor ImageCache: ImageProvider {
         }
         let record = CacheRecord(
             image: image.id, url: image.url, name: image.fileName, digest: digest, downloadedAt: .now)
+        if image.isInstaller {
+            return try keep(download, record: record, into: entry)
+        }
         try await unpack(
             download, format: image.format, record: record, into: entry,
             limit: Self.left(of: limit, after: download, kept: kept), progress: progress)
         try? FileManager.default.removeItem(at: download)
+    }
+
+    // An installer's ISO is the entry's disk as downloaded, never unpacked (ADR-0156).
+    private func keep(_ download: URL, record: CacheRecord, into entry: URL) throws {
+        let staging = directory.appending(path: "\(entry.lastPathComponent).unpacking", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: staging)
+        do {
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+            let disk = staging.appending(path: Self.diskName)
+            try FileManager.default.moveItem(at: download, to: disk)
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: disk.path)
+            var record = record
+            record.format = .raw
+            record.virtualSize = Self.size(of: disk)
+            try JSONEncoder().encode(record).write(to: staging.appending(path: Self.recordName))
+            try? FileManager.default.removeItem(at: entry)
+            try FileManager.default.moveItem(at: staging, to: entry)
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
+        }
     }
 
     private static func size(of file: URL) -> UInt64 {
@@ -639,15 +663,19 @@ public actor ImageCache: ImageProvider {
     }
 
     private func publishedDigest(of image: GuestImage) async throws -> FileDigest {
-        let sources = [image.url, image.checksums] + (image.signature.flatMap(\.url).map { [$0] } ?? [])
+        let sources = [image.url] + [image.checksums, image.signature.flatMap(\.url)].compactMap(\.self)
         guard sources.allSatisfy({ ["https", "file"].contains($0.scheme) }) else {
             throw ImageError.checksumUnavailable("images, checksums and signatures must come over HTTPS")
         }
-        let checksums = try await small(image.checksums)
+        if let pinned = image.digest { return pinned }
+        guard let list = image.checksums else {
+            throw ImageError.checksumUnavailable("the catalog names no checksum for \(image.fileName)")
+        }
+        let checksums = try await small(list)
         let signature = try await image.signature.flatMap(\.url).asyncMap(small)
         let text = try Self.verifiedChecksums(checksums, of: image, detachedSignature: signature)
         guard let digest = FileDigest.find(image.fileName, in: text, algorithm: image.digestAlgorithm) else {
-            throw ImageError.checksumUnavailable("\(image.checksums.absoluteString) does not list \(image.fileName)")
+            throw ImageError.checksumUnavailable("\(list.absoluteString) does not list \(image.fileName)")
         }
         return digest
     }

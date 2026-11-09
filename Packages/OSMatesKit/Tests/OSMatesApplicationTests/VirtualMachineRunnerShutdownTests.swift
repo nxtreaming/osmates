@@ -98,7 +98,7 @@ extension VirtualMachineRunnerTests {
             ])
     }
 
-    // Linux's agent leaves the shutdown to the power button, which is no failure.
+    // A Linux agent without systemd leaves the shutdown to the power button, which is no failure.
     @Test(.timeLimit(.minutes(1))) func pressesThePowerButtonWhenTheAgentDeclines() async throws {
         let (runner, machine, run, coordinator) = try await machineWithAnAgent(.unavailable)
 

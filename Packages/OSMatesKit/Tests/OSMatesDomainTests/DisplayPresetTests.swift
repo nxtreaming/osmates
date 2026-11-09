@@ -31,6 +31,16 @@ struct DisplayPresetTests {
         #expect(screen.display == DisplaySpec(width: 1512, height: 982))
     }
 
+    // Omarchy's 1920 x 1080 comes first, before the desktops' sizes (ADR-0156).
+    @Test func aTemplatesOwnDisplayComesFirst() throws {
+        let omarchy = try #require(MachineTemplate.named("omarchy"))
+        #expect(
+            DisplayPreset.presets(for: omarchy).map(\.display) == [
+                DisplaySpec(width: 1920, height: 1080), DisplaySpec(width: 1280, height: 800),
+                DisplaySpec(width: 1920, height: 1200),
+            ])
+    }
+
     // ADR-0048: a new Mac is sharp on a Retina screen before its window is first resized.
     @Test func macOSDefaultsToRetina() {
         #expect(

@@ -145,7 +145,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 rebind: { lease in try await bindNetwork(network, lease, system, networkPath) }
             )
         }
-        let console = spec.serialConsoleLog.map { (log: $0, pipe: Pipe()) }
+        // A console sign-in types into a pipe of its own (ADR-0156).
+        let console = spec.serialConsoleLog.map {
+            (log: $0, pipe: Pipe(), input: spec.consoleSignIn.map { (signIn: $0, pipe: Pipe()) })
+        }
         let caching = diskCaching(spec.id)
         let runSound = Self.soundState(for: spec, host: sound)
         var built = spec
@@ -156,7 +159,9 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             configuration = try VirtualMachineConfigurationBuilder(macGuestTools: macGuestTools)
                 .makeConfiguration(
                     for: built, networkAttachment: networkBinding?.binding.attachment,
-                    console: console?.pipe.fileHandleForWriting, diskCaching: caching, discs: drives.clones)
+                    console: console?.pipe.fileHandleForWriting,
+                    consoleInput: console?.input?.pipe.fileHandleForReading,
+                    diskCaching: caching, discs: drives.clones)
         } catch {
             drives.removeAll()
             throw error
@@ -181,7 +186,12 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 diskImages: diskImages, guestAgent: guestAgent,
                 provisioning: spec.provisioning, keyboard: FrameworkKeyboard(configuration.keyboards),
                 pointer: FrameworkPointer(configuration.pointingDevices), checkShareFolder: checkShareFolder,
-                console: console.map { ($0.pipe.fileHandleForReading, $0.log, consoleLogs) },
+                console: console.map { console in
+                    (
+                        console.pipe.fileHandleForReading, console.log, consoleLogs,
+                        console.input.map { ConsoleTypist($0.signIn, writingTo: $0.pipe.fileHandleForWriting) }
+                    )
+                },
                 room: (
                     persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                     { reserve(id) }

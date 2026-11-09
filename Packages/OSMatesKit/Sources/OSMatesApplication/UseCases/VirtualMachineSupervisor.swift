@@ -120,6 +120,8 @@ public actor VirtualMachineSupervisor {
         // A desktop's set-up boot, counted as installTimeout: about 4 minutes when measured, the rest for slow mirrors
         // (ADR-0136).
         public var desktopSetUpTimeout: Duration
+        // An installer's boot: about a minute when measured, from its ISO with no downloads (ADR-0156).
+        public var installerSetUpTimeout: Duration
         // A deleted machine's or a creation's worker gets this from the stop to exit (ADR-0063).
         public var workerExit: Duration
         // How long a worker gets to turn its machine off, and a force-quit one to exit before it is killed (ADR-0060,
@@ -173,7 +175,7 @@ public actor VirtualMachineSupervisor {
             thumbnailReuse: Duration = .seconds(2), thumbnailSaving: Duration = .seconds(30),
             finalThumbnail: Duration = .seconds(2), installTimeout: Duration = .seconds(2 * 60 * 60),
             setUpTimeout: Duration = .seconds(30 * 60), desktopSetUpTimeout: Duration = .seconds(60 * 60),
-            workerExit: Duration = .seconds(10),
+            installerSetUpTimeout: Duration = .seconds(20 * 60), workerExit: Duration = .seconds(10),
             powerOffTimeout: Duration = .seconds(5),
             forceQuitTimeout: Duration = VirtualMachineRunner.longestTermination + .seconds(5),
             stopTimeout: Duration = VirtualMachineRunner.longestShutDown + .seconds(15),
@@ -213,6 +215,7 @@ public actor VirtualMachineSupervisor {
             self.installTimeout = installTimeout
             self.setUpTimeout = setUpTimeout
             self.desktopSetUpTimeout = desktopSetUpTimeout
+            self.installerSetUpTimeout = installerSetUpTimeout
             self.workerExit = workerExit
             self.powerOffTimeout = powerOffTimeout
             self.forceQuitTimeout = forceQuitTimeout
@@ -2939,10 +2942,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         case .linux:
             guard template.isDesktop else { return try await library.finishLinuxCreation(creation, progress: progress) }
             // A worker without a window boots the staged machine once; the set-up installs the desktop and turns the
-            // machine off (ADR-0136).
-            let (staged, machine, install) = try await library.stageLinuxDesktop(creation, progress: progress)
+            // machine off (ADR-0136, ADR-0156).
+            let (staged, machine, install) =
+                template.installer == nil
+                ? try await library.stageLinuxDesktop(creation, progress: progress)
+                : try await library.stageLinuxInstall(creation, progress: progress)
             setRecord(staged)
-            try await installDesktop(with: install, progress: progress)
+            try await installDesktop(with: install, within: desktopLimit(of: template), progress: progress)
             try await library.commitStaged(machine)
             return machine
         case .macOS:
@@ -3009,13 +3015,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // The guest shows only a text console, and the creator's bar is the set-up's surface (ADR-0136).
-    private func installDesktop(with spec: VirtualMachineSpec, progress: (CreationStep) -> Void) async throws {
+    private func installDesktop(
+        with spec: VirtualMachineSpec, within limit: Duration, progress: (CreationStep) -> Void
+    ) async throws {
         defer { desktopReads[spec.id] = nil }
         try await install(
             "The desktop", with: spec, showing: .installingDesktop(fraction: nil), then: .finishing, opensWindow: false,
-            within: timing.desktopSetUpTimeout, progress: progress,
+            within: limit, progress: progress,
             failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
             installed: { try self.desktopSetUpOutcome(of: spec) })
+    }
+
+    private func desktopLimit(of template: MachineTemplate?) -> Duration {
+        template?.installer == nil ? timing.desktopSetUpTimeout : timing.installerSetUpTimeout
     }
 
     // The console's tail at most once a second: a new progress line shows, and a failed line fails the creation with
@@ -3208,8 +3220,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 }
                 // The same checks and limit as a set-up started here, counted again from the adoption (ADR-0136).
                 defer { desktopReads[id] = nil }
+                let limit = desktopLimit(of: try? library.template(named: creation.request.image))
                 try await waitUntilInstalled(
-                    id, system: "The desktop", within: timing.desktopSetUpTimeout,
+                    id, system: "The desktop", within: limit,
                     failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
                     installed: { try self.desktopSetUpOutcome(of: spec) })
                 try await endWorker(of: id, name: creation.name, showing: .finishing, progress: progress)

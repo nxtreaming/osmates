@@ -31,6 +31,7 @@ The app updates itself with [Sparkle](https://github.com/sparkle-project/Sparkle
 Sparkle uses MIT and the other licenses in its `LICENSE`, including bsdiff's BSD license.
 The command-line tool links Swift Argument Parser under Apache 2.0 with its Runtime Library Exception.
 The worker links libtpms and OpenSSL's libcrypto.
+OSMates links musl's SHA-512-crypt, one file carried unchanged, for an installer's password hashes.
 
 The guest agents link Rust's standard library and their crates, plus LLVM's compiler-rt and libunwind.
 They also link musl on Linux and the mingw-w64 runtime on Windows.

@@ -90,7 +90,7 @@ import Testing
                     "SPDXRef-Component-swift-atomics", "SPDXRef-Component-swift-collections",
                     "SPDXRef-Component-swift-system", "SPDXRef-Component-swift-certificates",
                     "SPDXRef-Component-swift-asn1", "SPDXRef-Component-swift-crypto", "SPDXRef-Component-boringssl",
-                    "SPDXRef-Component-virglrenderer", "SPDXRef-Component-libepoxy",
+                    "SPDXRef-Component-virglrenderer", "SPDXRef-Component-libepoxy", "SPDXRef-Component-musl",
                 ])
         #expect(
             Self.related(document, OSMatesElement.app, .dynamicLink)
@@ -241,7 +241,7 @@ import Testing
         #expect(byName["WinFsp"]?.first?.usages == [.onAnswerDisc])
         #expect(byName["virtio-win"]?.first?.section == .answerDisc)
         #expect(byName["EDK2 (Debian trixie's qemu-efi-aarch64)"]?.first?.usages == [.downloadedOnFirstUse])
-        #expect(byName["musl"]?.first?.usages == [.linkedIntoAgent(.linux)])
+        #expect(byName["musl"]?.first?.usages == [.linkedIntoOSMates, .linkedIntoAgent(.linux)])
         #expect(byName["LLVM libunwind"]?.count == 2)
         #expect(
             byName["serde"]?.first?.usages == [

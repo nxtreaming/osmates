@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesDomain
 import OSMatesTesting
 import Synchronization
 import Testing
@@ -25,6 +26,37 @@ import Testing
         #expect(String(decoding: log.bytes, as: UTF8.self) == "[    1.0] Linux\nlogin: ")
         #expect(lines.withLock { $0 } == ["[    1.0] Linux"])
         _ = drain
+    }
+
+    // Blocks until the typist wrote `count` bytes; the suite's time limit ends a typist that never does.
+    static func read(_ count: Int, from handle: FileHandle) throws -> String {
+        var data = Data()
+        while data.count < count, let more = try handle.read(upToCount: count - data.count), !more.isEmpty {
+            data.append(more)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // An installer boot's sign-in answers the prompts the drain reads, on the pipe the framework reads (ADR-0156).
+    @Test func typesTheSignInIntoTheConsoleInput() async throws {
+        let output = Pipe()
+        let input = Pipe()
+        let logs = FakeConsoleLogs()
+        let signIn = ConsoleSignIn(prompt: "arch login:", user: "root", password: "pw", command: "sh /run/setup")
+        let typist = ConsoleTypist(signIn, writingTo: input.fileHandleForWriting)
+        let drain = ConsoleDrain(
+            reading: output.fileHandleForReading, into: try logs.open(url) { _ in }, typist: typist)
+        let log = try #require(logs.log(at: url))
+        try output.fileHandleForWriting.write(contentsOf: Data("\r\narch login: ".utf8))
+        #expect(try Self.read(5, from: input.fileHandleForReading) == "root\n")
+        try output.fileHandleForWriting.write(contentsOf: Data("Password: ".utf8))
+        #expect(try Self.read(3, from: input.fileHandleForReading) == "pw\n")
+        try output.fileHandleForWriting.write(contentsOf: Data("\r\n[root@arch ~]# ".utf8))
+        #expect(try Self.read(14, from: input.fileHandleForReading) == "sh /run/setup\n")
+        await withCheckedContinuation { continuation in drain.end { continuation.resume() } }
+        #expect(typist.step == .done)
+        #expect(log.isClosed)
+        #expect(try input.fileHandleForReading.readToEnd() == nil, "the input closes with the console")
     }
 
     // What the guest wrote last reaches the log, and the log closes, before the machine reports its end.
