@@ -41,6 +41,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
     public var egress: EgressPolicy?
     // 3D acceleration; nil takes the template's (ADR-0157).
     public var acceleratedGraphics: Bool?
+    // The volume whose library the machine goes in, by its UUID or name; nil is the startup volume's (ADR-0159).
+    public var volume: String?
 
     public init(
         name: String,
@@ -65,7 +67,8 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         importIdentity: ImportIdentity? = nil,
         importOtherDisks: Bool? = nil,
         egress: EgressPolicy? = nil,
-        acceleratedGraphics: Bool? = nil
+        acceleratedGraphics: Bool? = nil,
+        volume: String? = nil
     ) {
         self.name = name
         self.image = image
@@ -90,6 +93,7 @@ public struct MachineRequest: Codable, Hashable, Sendable {
         self.importOtherDisks = importOtherDisks
         self.egress = egress
         self.acceleratedGraphics = acceleratedGraphics
+        self.volume = volume
     }
 }
 

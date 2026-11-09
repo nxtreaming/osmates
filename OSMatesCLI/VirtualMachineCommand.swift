@@ -15,7 +15,8 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             run programs, copy files and use the clipboard in their guests.
             """,
         subcommands: [
-            Create.self, Import.self, Export.self, Clone.self, Start.self, List.self, Info.self, Settings.self,
+            Create.self, Import.self, Export.self, Clone.self, MoveTo.self, Volumes.self, Start.self, List.self,
+            Info.self, Settings.self,
             Disc.self, RemountShares.self,
             Suspend.self,
             Stop.self, Restart.self, Pause.self, Resume.self, Control.self, UndoSession.self, Delete.self,
@@ -147,8 +148,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
             abstract: "List virtual machines, and the machines being created with their progress or why they stopped.",
             discussion: """
                 A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and \
-                its snapshots' part of that. The last line names the library's shared and host-only networks, the \
-                machines on each and whether it runs.
+                its snapshots' part of that, and the volume it is on when that isn't the startup volume. A machine \
+                whose volume isn't attached is offline until the volume is back. The last line names the library's \
+                shared and host-only networks, the machines on each and whether it runs.
                 """)
 
         @OptionGroup var output: OutputOptions<LibraryListing>
@@ -170,12 +172,14 @@ struct VirtualMachineCommand: AsyncParsableCommand {
                     case .paused: status.detail.map { "  (\($0))" } ?? ""
                     case .starting: status.macOSWait.map { "  (\($0.summary))" } ?? ""
                     case .suspended: status.suspension.map { "  (\($0.summary))" } ?? ""
+                    case .offline: status.detail.map { "  (\($0))" } ?? ""
                     default: ""
                     }
                 let compaction = machine.compaction.map { "  (compacting its disk, job \($0))" } ?? ""
                 let control = status.control.map { "  (\($0.summary))" } ?? ""
                 let space = Self.space(of: machine).map { "  \($0)" } ?? ""
-                print("\(status.id)  \(state)  \(status.name)\(space)\(reason)\(compaction)\(control)")
+                let volume = machine.volume.map { "  (on \($0))" } ?? ""
+                print("\(status.id)  \(state)  \(status.name)\(space)\(volume)\(reason)\(compaction)\(control)")
             }
             for creation in listing.creations {
                 switch creation.state {

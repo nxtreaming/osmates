@@ -278,6 +278,8 @@ public actor VirtualMachineSupervisor {
     // until it trashes them: each refuses the others' work.
     private var compacting: [VirtualMachineID: JobID] = [:]
     private var growing: [VirtualMachineID: JobID] = [:]
+    // Machines a job moves to another volume (ADR-0159).
+    private var moving: [VirtualMachineID: JobID] = [:]
     private var reverting: Set<VirtualMachineID> = []
     private var deleting: Set<VirtualMachineID> = []
     // Reverts that restore memory of a run that recorded the Mac's microphone, which no lease waits out (ADR-0144).
@@ -1271,6 +1273,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // A machine of the library with its own record, else one from a spec file whose record is kept, by name or id: the
     // one that runs, else the one that ended last.
+    // A library machine whose volume is not attached is refused, unless its worker still runs it (ADR-0159).
     private func lookUp(_ name: String) async throws -> (configuration: MachineConfiguration?, record: Record?) {
         if let configuration = try await libraryMachines().first(where: { Self.names($0.id, $0.name, name) }) {
             return (configuration, records[configuration.id])
@@ -1278,6 +1281,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let named = records.values.filter { Self.names($0.status.id, $0.status.name, name) }
         let record =
             named.first { !$0.status.state.isFinal } ?? named.max { $0.status.updatedAt < $1.status.updatedAt }
+        if record.map({ $0.status.state.isFinal }) ?? true,
+            let offline = await library.offlineMachines().first(where: {
+                Self.names($0.configuration.id, $0.configuration.name, name)
+            })
+        {
+            throw ServiceError.machineOffline(machine: offline.configuration.name, volume: offline.volume)
+        }
         return (nil, record)
     }
 
@@ -1328,7 +1338,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     public func info(of name: String, includingSpace: Bool) async throws -> MachineInfo {
         await pruneForeign()
-        let (configuration, record) = try await lookUp(name)
+        let found: (configuration: MachineConfiguration?, record: Record?)
+        do {
+            found = try await lookUp(name)
+        } catch ServiceError.machineOffline {
+            return try await offlineInfo(of: name)
+        }
+        let (configuration, record) = found
         let listed: VirtualMachineStatus? =
             if let configuration { await status(of: configuration) } else { record?.status }
         guard let status = listed else { throw ServiceError.noSuchMachine(name) }
@@ -1346,6 +1362,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             info.dataDisks = await library.dataDiskUsage(of: configuration)
             info.compaction = compacting[configuration.id]
             info.diskGrowth = growing[configuration.id]
+            info.move = moving[configuration.id]
+            let volume = await library.volume(of: configuration)
+            info.volume = volume?.name
+            info.bundle = library.bundle(of: configuration).url.path
             if includingSpace {
                 info.space = await library.space(of: configuration)
             }
@@ -2727,10 +2747,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
     }
 
+    // On the volume a creation would go on, by its UUID or name; nil is the startup volume (ADR-0159).
     public func storageEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+        volume: String?
     ) async throws -> StorageEstimate {
-        try await library.estimate(template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+        try await library.estimate(
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
     }
 
     // Creations with their state, which `library()` lists, as clients see them.
@@ -2814,15 +2837,26 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let creations = try await creations()
         let creating = Set(creations.map(\.id))
         let configurations = try await libraryMachines()
-        let known = Set(configurations.map(\.id))
+        let offline = await library.offlineMachines()
+        let known = Set(configurations.map(\.id) + offline.map(\.configuration.id))
         let ssh = await library.sshNames(of: configurations)
         var machines: [ListedMachine] = []
         for configuration in configurations {
+            let volume = await library.volume(of: configuration)
             machines.append(
                 ListedMachine(
                     status: await status(of: configuration), configuration: configuration,
                     compaction: compacting[configuration.id], ssh: ssh[configuration.id],
-                    space: includingSpace ? await library.space(of: configuration) : nil))
+                    space: includingSpace ? await library.space(of: configuration) : nil,
+                    volume: volume?.isStartup == false ? volume?.name : nil,
+                    volumeID: volume?.isStartup == false ? volume?.id : nil,
+                    bundle: library.bundle(of: configuration).url.path, move: moving[configuration.id]))
+        }
+        for machine in offline where !creating.contains(machine.configuration.id) {
+            machines.append(
+                ListedMachine(
+                    status: offlineStatus(of: machine), configuration: machine.configuration, volume: machine.volume,
+                    volumeID: machine.volumeID))
         }
         machines += records.values.filter { !known.contains($0.status.id) && !creating.contains($0.status.id) }
             .map { ListedMachine(status: $0.status) }
@@ -2833,7 +2867,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         return LibraryListing(
             machines: machines, creations: creations,
-            networks: KnownNetwork.list(library: configurations, running: await networks.networks()))
+            networks: KnownNetwork.list(library: configurations, running: await networks.networks()),
+            volumes: await library.volumes())
     }
 
     // Runs a new creation to its machine; only JobQueue calls it, so that a creation is always a job.
@@ -4575,7 +4610,7 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A compaction, a growth or a revert counts the disk it leaves, and a delete leaves none.
     private func isBusy(_ id: VirtualMachineID) -> Bool {
         compacting[id] != nil || growing[id] != nil || reverting.contains(id) || deleting.contains(id)
-            || workspaceWork[id] != nil
+            || workspaceWork[id] != nil || moving[id] != nil
     }
 
     private func refuseWhileBusy(_ id: VirtualMachineID, name: String) throws {
@@ -4584,6 +4619,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         if let job = growing[id] {
             throw ServiceError.diskBeingGrown(name, job: job)
+        }
+        if let job = moving[id] {
+            throw ServiceError.machineBeingMoved(name, job: job)
         }
         if reverting.contains(id) {
             throw ServiceError.machineBeingReverted(name)
@@ -4634,6 +4672,78 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             countLayout(of: grown)
             append(.diskGrown(size: size), for: machine.id, name: machine.name)
         }
+        return result
+    }
+
+    // MARK: - Volumes (ADR-0159)
+
+    // A worker that still runs a machine whose volume went keeps its state until it ends; then it is offline.
+    private func offlineStatus(of machine: OfflineMachine) -> VirtualMachineStatus {
+        let configuration = machine.configuration
+        if let record = records[configuration.id], !record.status.state.isFinal {
+            return record.status
+        }
+        return VirtualMachineStatus(
+            id: configuration.id, name: configuration.name, state: .offline,
+            detail: "\(machine.volume) isn't attached", display: configuration.display)
+    }
+
+    private func offlineInfo(of name: String) async throws -> MachineInfo {
+        guard
+            let machine = await library.offlineMachines().first(where: {
+                Self.names($0.configuration.id, $0.configuration.name, name)
+            })
+        else { throw ServiceError.noSuchMachine(name) }
+        var info = MachineInfo(status: offlineStatus(of: machine), configuration: machine.configuration)
+        info.volume = machine.volume
+        return info
+    }
+
+    // Checked as a growth is, in the machine's settings turn; the move then holds the machine against every other
+    // operation until its copy has joined the other volume's library or gone.
+    public func moveMachine(
+        _ request: MachineMoveRequest, job: JobID, progress: @escaping @Sendable (MoveProgress) -> Void
+    ) async throws -> MachineMoveResult {
+        if let creation = try await library.creation(named: request.machine) {
+            throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
+        }
+        let found = try await library.machine(named: request.machine)
+        let volume = try await library.volume(named: request.volume)
+        let turn = Turn(machine: found.id, kind: .settings)
+        await waitForTurn(turn)
+        let machine: MachineConfiguration
+        do {
+            machine = try await library.machine(named: request.machine)
+            if machine.isEphemeral {
+                throw ServiceError.volumeRefused(.temporary(machine: machine.name))
+            }
+            try refuseWhileBusy(machine.id, name: machine.name)
+            if isActive(machine.id) {
+                throw ServiceError.volumeRefused(.running(machine: machine.name))
+            }
+            try await refuseHeldElsewhere(machine)
+            // Its saved memory belongs to the disks where they are (ADR-0064).
+            if let refusal = await suspendedRefusal(of: machine) {
+                throw refusal
+            }
+            if let from = await library.volume(of: machine), from.id == volume.id {
+                throw ServiceError.volumeRefused(.sameVolume(machine: machine.name, volume: volume.name))
+            }
+        } catch {
+            endTurn(turn)
+            throw error
+        }
+        moving[machine.id] = job
+        endTurn(turn)
+        append(.moveStarted(job: job), for: machine.id, name: machine.name)
+        var movedTo: String?
+        defer {
+            moving[machine.id] = nil
+            append(.moveEnded(to: movedTo), for: machine.id, name: machine.name)
+        }
+        let result = try await library.move(machine, to: volume, progress: progress)
+        movedTo = result.to
+        forgetLayout(of: machine.id)
         return result
     }
 

@@ -35,6 +35,7 @@ extension ServiceError: EncodedCases {
         case discHeldByGuest, discUnavailable, discNotNow, noDiscDrive
         case sessionSnapshotChanged
         case agentSandbox
+        case machineOffline, volumeRefused, machineBeingMoved
     }
 
     public var encodedCase: EncodedCase {
@@ -174,6 +175,9 @@ extension ServiceError: EncodedCases {
         case .noDiscDrive: .noDiscDrive
         case .sessionSnapshotChanged: .sessionSnapshotChanged
         case .agentSandbox: .agentSandbox
+        case .machineOffline: .machineOffline
+        case .volumeRefused: .volumeRefused
+        case .machineBeingMoved: .machineBeingMoved
         }
     }
 }

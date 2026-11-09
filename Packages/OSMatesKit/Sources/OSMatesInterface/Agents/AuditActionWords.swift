@@ -130,6 +130,7 @@ public enum AuditActionWords {
         case "workspace-push": String(localized: "Copy in a workspace", bundle: .module)
         case "workspace-diff": String(localized: "Take the workspace’s changes", bundle: .module)
         case "export-disk": String(localized: "Export the disk", bundle: .module)
+        case "move": String(localized: "Move to another volume", bundle: .module)
         default: nil
         }
     }

@@ -113,7 +113,7 @@ extension MachineConfiguration {
     public func savedBeforeRevert(state: VirtualMachineState, pauseReason: PauseReason?) -> SavedBeforeRevert {
         guard !isEphemeral, snapshotPolicy.beforeReverting else { return .notAsked }
         switch state {
-        case .stopped, .failed:
+        case .stopped, .failed, .offline:
             return .disk(runningWorkIsLost: false)
         case .stopping:
             return .disk(runningWorkIsLost: true)

@@ -15,7 +15,10 @@ public struct WindowsImportFirmware: Sendable {
 }
 
 public protocol MachineStore: Sendable {
+    // The library on the startup volume, in Application Support.
     var library: URL { get }
+    // Every library machine whose volume is attached. A bundle counts only under its identifier's name, in the one
+    // library that holds that identifier: a copy Finder made, there or on another volume, stays out (ADR-0159).
     func machines() async throws -> [MachineConfiguration]
     // One bundle's configuration; nil when the library has no readable bundle of that machine.
     func machine(_ id: VirtualMachineID) async throws -> MachineConfiguration?
@@ -28,14 +31,15 @@ public protocol MachineStore: Sendable {
     func update(_ configuration: MachineConfiguration) async throws
     // A new machine with the files of another, as they are in its bundle or in `files`, a snapshot of it. The clone
     // gets no machine identifier, so the engine makes a new one on its first start. `outOfBackups` sets the backup
-    // exclusion on its staging bundle, which the bundle keeps in the library (ADR-0124).
+    // exclusion on its staging bundle, which the bundle keeps in the library (ADR-0124). It goes in its source's
+    // library, where its files clone (ADR-0159).
     func clone(
         _ configuration: MachineConfiguration, from source: VirtualMachineID, files: SnapshotFiles?,
         seed: CloudInitSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle
 
     // A new machine is made in a staging bundle that holds its creation's record, and appears in the library once
-    // it is whole (ADR-0047).
+    // it is whole (ADR-0047), in the library on the volume its request names (ADR-0159).
     func stagingBundle(for id: VirtualMachineID) -> MachineBundle
     func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws
     func updateCreation(_ creation: MachineCreation) async throws
@@ -91,6 +95,7 @@ public protocol MachineStore: Sendable {
     func size(of file: HandedFile) async throws -> UInt64
     func receive(_ file: HandedFile, at destination: URL, progress: @escaping @Sendable (UInt64, UInt64) -> Void)
         async throws
+    // The startup volume's library's.
     func libraryVolume() async throws -> LibraryVolume
     // Whether a file at `url`, or the folder that would hold it, is on the library's volume, where a bundle clones it
     // without taking space; false when either cannot be read.
@@ -155,6 +160,26 @@ public protocol MachineStore: Sendable {
         -> DiskGrowthPlan
     // A cancel or a failure leaves the disk as it was.
     func growDisk(of id: VirtualMachineID, _ plan: DiskGrowthPlan, progress: @escaping @Sendable (Double) -> Void)
+        async throws
+
+    // MARK: Volumes (ADR-0159)
+
+    // Every library folder OSMates keeps, where each volume was last attached, the startup volume's first.
+    func libraryFolders() -> [URL]
+    // The startup volume, every other attached volume the Finder shows, and the volume of each library that is not
+    // attached, with the library machines on each.
+    func volumes() async -> [MachineVolume]
+    // Library machines on volumes that are not attached, as osmatesd last read them.
+    func offlineMachines() async -> [OfflineMachine]
+    // The volume of the library that holds the machine's bundle, or its staging bundle while it is made.
+    func volume(of id: VirtualMachineID) async -> MachineVolume?
+    // The space of the library on a volume, by its UUID; nil is the startup volume's.
+    func libraryVolume(on volume: String?) async throws -> LibraryVolume
+    // What a copy of the bundle on another volume writes: each file's data, a clone's counted again.
+    func moveSize(of id: VirtualMachineID) async throws -> UInt64
+    // A stopped machine's bundle into the library on the volume: a copy, read back before the bundle goes. A cancel
+    // or a failure leaves the bundle as it was and puts the copy in the trash of the volume's library.
+    func move(_ id: VirtualMachineID, to volume: String, progress: @escaping @Sendable (MoveProgress) -> Void)
         async throws
 
     // OSMates' ssh_config file, outside every bundle (ADR-0056).
@@ -241,6 +266,23 @@ public struct LibraryVolume: Hashable, Sendable {
         self.name = name
         self.available = available
         self.free = free
+    }
+}
+
+// A move's copy, then its reading back (ADR-0159).
+public struct MoveProgress: Hashable, Sendable {
+    public var copied: UInt64
+    public var checked: UInt64
+    public var total: UInt64
+
+    public init(copied: UInt64 = 0, checked: UInt64 = 0, total: UInt64) {
+        self.copied = copied
+        self.checked = checked
+        self.total = total
+    }
+
+    public var fraction: Double {
+        total == 0 ? 1 : min(1, Double(copied + checked) / Double(2 * total))
     }
 }
 

@@ -12,10 +12,13 @@ public enum VirtualMachineState: String, Codable, Sendable, CaseIterable {
     case failed
     // Off, with its memory and devices saved in its bundle, which `vm start` resumes (ADR-0064).
     case suspended
+    // A library machine whose volume is not attached: nothing of it starts or changes until the volume is back
+    // (ADR-0159).
+    case offline
 
     // No further state follows.
     public var isFinal: Bool {
-        self == .stopped || self == .failed || self == .suspended
+        self == .stopped || self == .failed || self == .suspended || self == .offline
     }
 
     public var runsTheGuest: Bool {

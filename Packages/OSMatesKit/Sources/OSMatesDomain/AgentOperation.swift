@@ -318,6 +318,9 @@ public struct AgentOperation: Hashable, Sendable {
             }
         case .compactDisk:
             throw AgentOperationError.personOnly("Compacting a disk")
+        // It takes the machine off for as long as the copy runs, onto a volume the person chose (ADR-0159).
+        case .moveMachine:
+            throw AgentOperationError.personOnly("Moving a machine to another volume")
         case .growDisk(let name, _):
             return [.growDisk(try machine(name))]
         case .workspacePush(let name, let request, _):

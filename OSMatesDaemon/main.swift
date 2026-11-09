@@ -155,9 +155,11 @@ let rosettaAvailability: @Sendable () -> RosettaAvailability = {
 }
 // What an earlier osmatesd left is what was born before this one started; what this one stages is not (ADR-0124).
 let startedAt = Date.now
+let librarySettings = DefaultsLibrarySettings()
+// A library on another volume that comes back takes the backup setting of now (ADR-0159).
 let store = FileMachineStore(
     sshConfiguration: sshConfiguration, guestAgent: guestAgents[.linux], windowsGuestAgent: guestAgents[.windows],
-    windowsDrivers: windowsDrivers)
+    windowsDrivers: windowsDrivers, backsUpMachines: { [librarySettings] in librarySettings.backsUpMachines })
 // A handed machine folder takes up to 1,024 descriptors, which its import child inherits (ADR-0117).
 HandedFiles.raiseOpenFileLimit()
 // Each machine's egress log, by its identifier, which outlives the machine until a purge (ADR-0086).
@@ -169,7 +171,7 @@ let library = MachineLibrary(
     secrets: KeychainSecretStore(),
     hostNetwork: hostNetwork,
     bundleLock: FileBundleLock(),
-    settings: DefaultsLibrarySettings(),
+    settings: librarySettings,
     hostLocale: SystemHostLocale(),
     importer: MachineImportReader(executable: executable, allow: { try await gate.allowLaunch() }),
     exporter: DiskExport(),

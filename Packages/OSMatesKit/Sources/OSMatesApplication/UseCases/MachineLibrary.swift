@@ -130,14 +130,95 @@ public actor MachineLibrary {
         try? await store.machine(id)
     }
 
+    // A machine whose volume is not attached is named in the refusal, so that nothing of it is made again elsewhere
+    // (ADR-0159).
     public func machine(named name: String) async throws -> MachineConfiguration {
         let machines = try await machines()
-        guard
-            let machine = machines.first(where: {
-                $0.name == name || $0.id.description.caseInsensitiveCompare(name) == .orderedSame
-            })
-        else { throw ServiceError.noSuchMachine(name) }
+        guard let machine = machines.first(where: { Self.names($0, name) }) else {
+            if let offline = await store.offlineMachines().first(where: { Self.names($0.configuration, name) }) {
+                throw ServiceError.machineOffline(machine: offline.configuration.name, volume: offline.volume)
+            }
+            throw ServiceError.noSuchMachine(name)
+        }
         return machine
+    }
+
+    private static func names(_ machine: MachineConfiguration, _ name: String) -> Bool {
+        machine.name == name || machine.id.description.caseInsensitiveCompare(name) == .orderedSame
+    }
+
+    // MARK: - Volumes (ADR-0159)
+
+    public func offlineMachines() async -> [OfflineMachine] {
+        await store.offlineMachines()
+    }
+
+    public func volumes() async -> [MachineVolume] {
+        await store.volumes()
+    }
+
+    public func volume(of machine: MachineConfiguration) async -> MachineVolume? {
+        await store.volume(of: machine.id)
+    }
+
+    // The volume a request or a move names, by its UUID or its name, checked: an APFS volume attached to this Mac.
+    public func volume(named name: String) async throws -> MachineVolume {
+        let volume: MachineVolume
+        do {
+            volume = try MachineVolume.named(name, in: await store.volumes())
+        } catch {
+            throw ServiceError.volumeRefused(error)
+        }
+        if let refusal = volume.refusal {
+            throw ServiceError.volumeRefused(.volume(refusal, volume: volume.name, format: volume.format))
+        }
+        return volume
+    }
+
+    // A request's volume as its UUID, nil for the startup volume, so that its record outlives a rename.
+    private func resolvedVolume(of request: MachineRequest) async throws -> String? {
+        guard let name = request.volume else { return nil }
+        let volume = try await volume(named: name)
+        return volume.isStartup ? nil : volume.id
+    }
+
+    // The space of the library that holds the machine.
+    private func libraryVolume(of machine: MachineConfiguration) async throws -> LibraryVolume {
+        let volume = await store.volume(of: machine.id)
+        return try await storing { try await store.libraryVolume(on: volume?.isStartup == false ? volume?.id : nil) }
+    }
+
+    private func libraryVolume(on volume: String?) async throws -> LibraryVolume {
+        try await storing { try await store.libraryVolume(on: volume) }
+    }
+
+    // The bundle is copied onto the volume and read back before it leaves where it was; the volume then needs what
+    // each file holds, a clone's data counted again (ADR-0159).
+    public func move(
+        _ machine: MachineConfiguration, to volume: MachineVolume, progress: @escaping @Sendable (MoveProgress) -> Void
+    ) async throws -> MachineMoveResult {
+        let from = await store.volume(of: machine.id)
+        guard from?.id != volume.id else {
+            throw ServiceError.volumeRefused(.sameVolume(machine: machine.name, volume: volume.name))
+        }
+        let needed = try await storing { try await store.moveSize(of: machine.id) }
+        var space = try await libraryVolume(on: volume.isStartup ? nil : volume.id)
+        if needed > space.available, await store.settleDeletes(within: Self.deleteWait) {
+            space = try await libraryVolume(on: volume.isStartup ? nil : volume.id)
+        }
+        guard needed <= space.available else {
+            throw ServiceError.insufficientSpace(
+                needed: needed, available: space.available, volume: volume.name, purpose: .move)
+        }
+        do {
+            try await storing { try await store.move(machine.id, to: volume.id, progress: progress) }
+        } catch let filled as VolumeFilled {
+            throw ServiceError.volumeFilled(volume: filled.volume, purpose: .move, creation: nil, file: nil)
+        }
+        _ = try? await writeSSHConfiguration()
+        return MachineMoveResult(
+            machine: machine.name, from: from?.name ?? "", to: volume.name, copiedBytes: needed,
+            note: MacICloud.moveNote(machine, to: volume))
     }
 
     public nonisolated func spec(for machine: MachineConfiguration) -> VirtualMachineSpec {
@@ -289,6 +370,7 @@ public actor MachineLibrary {
         }
         var request = request
         request.installationFileName = file?.name
+        request.volume = try await resolvedVolume(of: request)
         let template: MachineTemplate
         do {
             template = try validate(request)
@@ -311,7 +393,8 @@ public actor MachineLibrary {
             info = InstallationFileInfo(name: file.name, size: try await examining { try await store.size(of: file) })
         }
         try await checkSpace(
-            template, diskSize: request.diskSize, file: info, imageURL: request.imageURL, checksum: request.checksum)
+            template, diskSize: request.diskSize, file: info, imageURL: request.imageURL, checksum: request.checksum,
+            volume: request.volume)
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
             installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) },
@@ -405,7 +488,8 @@ public actor MachineLibrary {
         }
         let size = try await examining { try await store.size(of: file) }
         try await checkSpace(
-            template, diskSize: creation.request.diskSize, file: InstallationFileInfo(name: file.name, size: size))
+            template, diskSize: creation.request.diskSize, file: InstallationFileInfo(name: file.name, size: size),
+            volume: creation.request.volume)
         creation.phase = .copy
         creation.mediaStaged = false
         creation.installationFile = InstallationFileRecord(name: file.name, size: size)
@@ -486,7 +570,9 @@ public actor MachineLibrary {
         }
         let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
         var machine = try newMachine(for: creation, template: template)
-        try await checkSpace(template, diskSize: machine.diskSize, file: nil, fileIsStaged: creation.mediaStaged)
+        try await checkSpace(
+            template, diskSize: machine.diskSize, file: nil, fileIsStaged: creation.mediaStaged,
+            volume: creation.request.volume)
         machine.source = source
         guard let seed = seed(for: machine, userData: nil) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
@@ -528,7 +614,7 @@ public actor MachineLibrary {
         guard let image = catalog.first(where: { $0.id == template.image }) else {
             throw ServiceError.unknownImage(template.image)
         }
-        let limit = try await room(for: template)
+        let limit = try await room(for: template, machineOn: creation.request.volume)
         let base = try await resumable(creation, file: nil) {
             try await fetching { try await images.baseImage(of: image, limit: limit, progress: progress) }
         }
@@ -544,7 +630,9 @@ public actor MachineLibrary {
         if let size = base.info.virtualSize {
             machine.diskSize = max(machine.diskSize, MachineRequest.diskSize(forImage: size))
         }
-        try await checkSpace(template, diskSize: machine.diskSize, file: nil, cached: true)
+        try await checkSpace(
+            template, diskSize: machine.diskSize, file: nil, imageInfo: base.info, cached: true,
+            volume: creation.request.volume)
         machine.source = source
         let userData = try await storing { try await store.userData(of: creation.id) }
         guard let seed = seed(for: machine, userData: userData) else {
@@ -559,7 +647,7 @@ public actor MachineLibrary {
         _ creation: MachineCreation, file: HandedFile?, template: MachineTemplate, progress: @escaping ImageProgress
     ) async throws -> (MachineCreation, BaseImage) {
         var creation = creation
-        let limit = try await room(for: template)
+        let limit = try await room(for: template, machineOn: creation.request.volume)
         if let url = creation.request.imageURL {
             guard let checksum = creation.request.checksum else {
                 throw ServiceError.imageChecksumRequired(offered: await images.offeredChecksum(for: url))
@@ -613,10 +701,12 @@ public actor MachineLibrary {
         return (creation, base)
     }
 
-    // What a creation's download and unpacked disk may take: the room left once its first boot has its own.
-    private func room(for template: MachineTemplate) async throws -> UInt64 {
-        let volume = try await storing { try await store.libraryVolume() }
-        return volume.available - min(volume.available, template.installedSize)
+    // What a creation's download and unpacked disk may take of the image cache's volume, the startup volume's: the room
+    // left once its first boot has its own, when the machine is made there too.
+    private func room(for template: MachineTemplate, machineOn volume: String?) async throws -> UInt64 {
+        let space = try await libraryVolume(on: nil)
+        let firstBoot = volume == nil ? template.installedSize : 0
+        return space.available - min(space.available, firstBoot)
     }
 
     // What the unpacker reads of a handed disk image, before a creation (ADR-0090).
@@ -914,28 +1004,50 @@ public actor MachineLibrary {
     // allocates (ADR-0090).
     public func estimate(
         template id: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL? = nil,
-        image: DiskImageInfo? = nil
+        image: DiskImageInfo? = nil, volume: String? = nil
     ) async throws -> StorageEstimate {
         if let imageURL {
             try Self.checkImageURL(imageURL)
         }
+        var target: MachineVolume?
+        if let volume {
+            target = try await self.volume(named: volume)
+        }
         return try await estimate(
             template(named: id), diskSize: diskSize, file: file, restoreImage: nil, imageURL: imageURL,
-            imageInfo: image)
+            imageInfo: image, volume: target?.isStartup == false ? target?.id : nil
+        ).machine
+    }
+
+    // The estimate of the machine's volume, and on another volume the image cache's: what the download and the
+    // unpacked image take there, when the cache is on the startup volume (ADR-0159).
+    private struct CreationRoom {
+        var machine: StorageEstimate
+        var cache: StorageEstimate?
+
+        var shortfall: StorageEstimate? {
+            [cache, machine].compactMap(\.self).first { !$0.isEnough }
+        }
     }
 
     // A macOS creation without a file downloads `restoreImage`, or else Apple's newest. A download counts only what
     // an earlier attempt did not keep. A disk image unpacks to about four times its download, at most its disk.
-    // `fileIsStaged` leaves out the copy of a handed file or an installer's ISO that the staging bundle holds.
+    // `fileIsStaged` leaves out the copy of a handed file or an installer's ISO that the staging bundle holds. The
+    // download and the unpacked image go to the image cache. On the startup volume they count against the machine's
+    // volume; on another one, which gets a copy of the unpacked image, against the cache's when that is the startup
+    // volume, and a cache elsewhere stops its download with its volume's name when it fills (ADR-0104, ADR-0159).
     private func estimate(
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage?,
         fileIsStaged: Bool = false, imageURL: URL? = nil, checksum: ImageChecksum? = nil, digest: FileDigest? = nil,
-        imageInfo: DiskImageInfo? = nil, cached: Bool = false
-    ) async throws -> StorageEstimate {
-        let volume = try await storing { try await store.libraryVolume() }
+        imageInfo: DiskImageInfo? = nil, cached: Bool = false, volume target: String? = nil
+    ) async throws -> CreationRoom {
+        let volume = try await libraryVolume(on: target)
         var download: UInt64 = 0
-        var system = template.installedSize
+        let system = template.installedSize
         var mediaCopy = fileIsStaged ? 0 : file?.size ?? 0
+        // The unpacked image the cache gains, and the copy another volume takes of one the cache has.
+        var unpacked: UInt64 = 0
+        var copy: UInt64 = 0
         switch template.source {
         case .diskImage:
             mediaCopy = 0
@@ -943,8 +1055,14 @@ public actor MachineLibrary {
             if known == nil, case .digest(let given) = checksum {
                 known = given
             }
-            if let known, await images.isCached(known) { break }
-            guard !cached else { break }
+            var isCached = cached
+            if !isCached, let known {
+                isCached = await images.isCached(known)
+            }
+            guard !isCached else {
+                copy = imageInfo?.unpackedSize(disk: diskSize) ?? 0
+                break
+            }
             if let imageURL {
                 let size = await downloadSize(of: imageURL) ?? 0
                 var kept: UInt64 = 0
@@ -952,31 +1070,35 @@ public actor MachineLibrary {
                     kept = await images.downloadedPart(of: known)
                 }
                 download = size - min(size, kept)
-                system += (imageInfo ?? DiskImageInfo(format: .raw, fileSize: size)).unpackedSize(disk: diskSize)
+                unpacked = (imageInfo ?? DiskImageInfo(format: .raw, fileSize: size)).unpackedSize(disk: diskSize)
             } else if let file {
                 var info = imageInfo ?? DiskImageInfo(format: .raw)
                 info.fileSize = info.fileSize ?? file.size
-                system += info.unpackedSize(disk: diskSize)
+                unpacked = info.unpackedSize(disk: diskSize)
             }
         case .cloudImage where template.installer != nil:
             // An installer's ISO is kept as downloaded, and the staging bundle clones it from a cache on the library's
-            // volume. A cache on another volume takes the download, which stops with that volume's name when it
-            // fills, and the staging bundle copies the ISO unless an earlier attempt did (ADR-0156).
+            // volume, or copies it unless an earlier attempt did. A cache on another volume than the startup library's
+            // takes the download, which stops with that volume's name when it fills (ADR-0156).
             guard let image = catalog.first(where: { $0.id == template.image }) else { break }
             let cached = await images.isCached(image)
-            if await store.isOnLibraryVolume(images.directory) {
-                guard !cached else { break }
+            let cacheIsHere = target == nil ? await store.isOnLibraryVolume(images.directory) : false
+            if !cached, cacheIsHere || target != nil {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
                 download = size - min(size, await images.downloadedPart(of: image))
-            } else if !fileIsStaged {
+            }
+            if !cacheIsHere, !fileIsStaged {
                 mediaCopy = cached ? template.downloadSize : await downloadSize(of: image.url) ?? template.downloadSize
             }
         case .cloudImage:
-            if let image = catalog.first(where: { $0.id == template.image }), await !images.isCached(image) {
+            guard let image = catalog.first(where: { $0.id == template.image }) else { break }
+            if await images.isCached(image) {
+                copy = template.unpackedSize
+            } else {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
                 let kept = await images.downloadedPart(of: image)
                 download = size - min(size, kept)
-                system += template.unpackedSize
+                unpacked = template.unpackedSize
             }
         case .restoreImage where file == nil:
             var image = restoreImage
@@ -995,9 +1117,24 @@ public actor MachineLibrary {
         case .restoreImage, .installationMedia, .otherApp:
             break
         }
-        return StorageEstimate(
-            volumeName: volume.name, available: volume.available, download: download, mediaCopy: mediaCopy,
-            system: system, diskSize: diskSize)
+        guard target != nil else {
+            return CreationRoom(
+                machine: StorageEstimate(
+                    volumeName: volume.name, available: volume.available, download: download, mediaCopy: mediaCopy,
+                    system: system + unpacked, diskSize: diskSize))
+        }
+        let machine = StorageEstimate(
+            volumeName: volume.name, available: volume.available, download: 0, mediaCopy: mediaCopy,
+            system: system + unpacked + copy, diskSize: diskSize)
+        guard download + unpacked > 0, await store.isOnLibraryVolume(images.directory) else {
+            return CreationRoom(machine: machine)
+        }
+        let cache = try await libraryVolume(on: nil)
+        return CreationRoom(
+            machine: machine,
+            cache: StorageEstimate(
+                volumeName: cache.name, available: cache.available, download: download, mediaCopy: 0,
+                system: unpacked, diskSize: 0))
     }
 
     // Before a resumed creation goes on, from its record: a file it was handed is staged, or is handed again and
@@ -1007,33 +1144,35 @@ public actor MachineLibrary {
         // Its system is on its disk already.
         guard creation.phase != .setUp else { return }
         if let survey = creation.importSurvey {
-            return try await checkImportRoom(survey, otherDisks: creation.request.importOtherDisks != false)
+            return try await checkImportRoom(
+                survey, otherDisks: creation.request.importOtherDisks != false, volume: creation.request.volume)
         }
         let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
         try await checkSpace(
             template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,
             restoreImage: creation.restoreImage, fileIsStaged: staged != nil || creation.mediaStaged,
-            imageURL: creation.request.imageURL, checksum: creation.request.checksum, digest: creation.imageDigest)
+            imageURL: creation.request.imageURL, checksum: creation.request.checksum, digest: creation.imageDigest,
+            volume: creation.request.volume)
     }
 
     private func checkSpace(
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage? = nil,
         fileIsStaged: Bool = false, imageURL: URL? = nil, checksum: ImageChecksum? = nil, digest: FileDigest? = nil,
-        cached: Bool = false
+        imageInfo: DiskImageInfo? = nil, cached: Bool = false, volume: String? = nil
     ) async throws {
-        func measure() async throws -> StorageEstimate {
+        func measure() async throws -> CreationRoom {
             try await self.estimate(
                 template, diskSize: diskSize, file: file, restoreImage: restoreImage, fileIsStaged: fileIsStaged,
-                imageURL: imageURL, checksum: checksum, digest: digest, cached: cached)
+                imageURL: imageURL, checksum: checksum, digest: digest, imageInfo: imageInfo, cached: cached,
+                volume: volume)
         }
-        var estimate = try await measure()
-        if !estimate.isEnough, await store.settleDeletes(within: Self.deleteWait) {
-            estimate = try await measure()
+        var room = try await measure()
+        if room.shortfall != nil, await store.settleDeletes(within: Self.deleteWait) {
+            room = try await measure()
         }
-        guard estimate.isEnough else {
+        if let short = room.shortfall {
             throw ServiceError.insufficientSpace(
-                needed: estimate.needed, available: estimate.available, volume: estimate.volumeName,
-                purpose: .creation)
+                needed: short.needed, available: short.available, volume: short.volumeName, purpose: .creation)
         }
     }
 
@@ -1048,12 +1187,12 @@ public actor MachineLibrary {
     public func checkRoom(_ purpose: SpacePurpose, for machine: MachineConfiguration, needing: UInt64 = 0)
         async throws
     {
-        var volume = try await storing { try await store.libraryVolume() }
+        var volume = try await libraryVolume(of: machine)
         let toRun = roomToRun()
         if Self.shortfall(of: volume, for: purpose, memorySize: machine.memorySize, needing: needing, toRun: toRun)
             != nil, await store.settleDeletes(within: Self.deleteWait)
         {
-            volume = try await storing { try await store.libraryVolume() }
+            volume = try await libraryVolume(of: machine)
         }
         if let refusal = Self.shortfall(
             of: volume, for: purpose, memorySize: machine.memorySize, needing: needing, toRun: toRun)
@@ -1134,8 +1273,11 @@ public actor MachineLibrary {
     }
 
     // A name belongs to a machine, to a creation, or to one being checked or cloned.
+    // An offline machine keeps its name, so that it finds it free when its volume is back (ADR-0159).
     private func reserve(_ name: String) async throws {
-        guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }) else {
+        guard !reservedNames.contains(name), try await !machines().contains(where: { $0.name == name }),
+            await !store.offlineMachines().contains(where: { $0.configuration.name == name })
+        else {
             throw ServiceError.machineExists(name)
         }
         guard try await !creations().contains(where: { $0.name == name }) else {
@@ -1181,6 +1323,7 @@ public actor MachineLibrary {
         var request = request
         request.image = template.id
         request.installationFileName = source.name
+        request.volume = try await resolvedVolume(of: request)
         if request.name.isEmpty {
             let taken = try await Set(machines().map(\.name) + creations().map(\.name)).union(reservedNames)
             request.name = MachineImportName.unique(survey.suggestedName, taken: taken)
@@ -1212,7 +1355,7 @@ public actor MachineLibrary {
         }
         try await reserve(request.name)
         defer { reservedNames.remove(request.name) }
-        try await checkImportRoom(survey, otherDisks: request.importOtherDisks != false)
+        try await checkImportRoom(survey, otherDisks: request.importOtherDisks != false, volume: request.volume)
         let creation = MachineCreation(
             id: id, request: request, phase: .copy,
             installationFile: InstallationFileRecord(name: source.name, size: survey.disk.estimate),
@@ -1279,13 +1422,13 @@ public actor MachineLibrary {
     // Sources of sparse extents take what their grains and clusters hold, and an ASIF disk its file twice, which is
     // refused up front when it does not fit; one with flat, plain or RAW data skips its zeros and the copy's own bound
     // decides (ADR-0104, ADR-0147 point 7).
-    private func checkImportRoom(_ survey: ImportSurvey, otherDisks: Bool) async throws {
+    private func checkImportRoom(_ survey: ImportSurvey, otherDisks: Bool, volume target: String?) async throws {
         let disks = otherDisks ? survey.disks : [survey.disk]
         let needed = disks.filter(\.sparseOnly).map(\.room).saturatingSum
         guard needed > 0 else { return }
-        var volume = try await storing { try await store.libraryVolume() }
+        var volume = try await libraryVolume(on: target)
         if needed > volume.available, await store.settleDeletes(within: Self.deleteWait) {
-            volume = try await storing { try await store.libraryVolume() }
+            volume = try await libraryVolume(on: target)
         }
         guard needed <= volume.available else {
             throw ServiceError.insufficientSpace(
@@ -1321,7 +1464,7 @@ public actor MachineLibrary {
         let machine = try newImport(for: creation, template: template, survey: recorded, network: network)
         try await gate.allowLaunch()
         let bundle = try await storing { try await store.stageImport(machine, windows: windows) }
-        let volume = try await storing { try await store.libraryVolume() }
+        let volume = try await libraryVolume(on: creation.request.volume)
         let limit = volume.available - min(volume.available, roomToRun())
         let otherDisks = creation.request.importOtherDisks != false
         let options = ImportConversion(
@@ -1330,7 +1473,7 @@ public actor MachineLibrary {
         progress(.readingMachine)
         let total = (otherDisks ? recorded.disks : [recorded.disk]).map(\.estimate).saturatingSum
         let converted = try await resumable(creation, file: .machine) {
-            try await importing {
+            try await importing(onto: creation.request.volume) {
                 try await importer.convert(source, into: bundle.url, limit: limit, options: options) { written in
                     if written > 0 {
                         progress(.convertingDisk(written: min(written, total), total: total))
@@ -1451,13 +1594,15 @@ public actor MachineLibrary {
         return machine
     }
 
-    private func importing<Result: Sendable>(_ operation: () async throws -> Result) async throws -> Result {
+    private func importing<Result: Sendable>(
+        onto volume: String? = nil, _ operation: () async throws -> Result
+    ) async throws -> Result {
         do {
             return try await operation()
         } catch let problem as ImportProblem {
             throw ServiceError.importRefused(problem)
         } catch let exceeded as ImportRoomExceeded {
-            let volume = try await storing { try await store.libraryVolume() }
+            let volume = try await libraryVolume(on: volume)
             throw ServiceError.insufficientSpace(
                 needed: exceeded.needed, available: exceeded.available, volume: volume.name, purpose: .creation)
         } catch {
@@ -1570,9 +1715,10 @@ public actor MachineLibrary {
     // OSMates' own folders, which no share may hold or be inside: the machines' disks, the images new machines start
     // from (ADR-0043), OSMates' ssh_config (ADR-0056), the disc clones of spec files' machines (ADR-0152) and its
     // Application Support and Caches folders (ADR-0098).
+    // Every volume's library among them (ADR-0159).
     public nonisolated var protectedFolders: [URL] {
-        [store.library, images.directory, store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones]
-            + protecting
+        store.libraryFolders()
+            + [images.directory, store.sshConfiguration.deletingLastPathComponent(), specFileDiscClones] + protecting
     }
 
     public nonisolated func checkShares(_ shares: [SharedFolder]) throws {
@@ -1958,7 +2104,7 @@ public actor MachineLibrary {
     // What the volume keeps beside the machine's disk as it is now, and its memory file, for a snapshot programs in the
     // guest or an agent ask for (ADR-0131, ADR-0079).
     public func snapshotRoom(for machine: MachineConfiguration, memory: Bool) async throws -> SnapshotRoom {
-        let volume = try await storing { try await store.libraryVolume() }
+        let volume = try await libraryVolume(of: machine)
         let allocated = await store.diskUsage(of: machine.id)?.allocated ?? 0
         return SnapshotRoom(
             free: volume.free, floor: roomToRun(), allocated: allocated,
@@ -2190,7 +2336,7 @@ public actor MachineLibrary {
 
     public func diskUsage(of machine: MachineConfiguration) async -> DiskUsage? {
         var usage = await store.diskUsage(of: machine.id)
-        usage?.volumeAvailable = try? await store.libraryVolume().available
+        usage?.volumeAvailable = try? await libraryVolume(of: machine).available
         return usage
     }
 
@@ -2343,9 +2489,9 @@ public actor MachineLibrary {
         let started = clock.now
         let before = try await layout(of: machine)
         let needed = before.spaceToCompact
-        var volume = try await storing { try await store.libraryVolume() }
+        var volume = try await libraryVolume(of: machine)
         if volume.available < needed, await store.settleDeletes(within: Self.deleteWait) {
-            volume = try await storing { try await store.libraryVolume() }
+            volume = try await libraryVolume(of: machine)
         }
         guard volume.available >= needed else {
             throw ServiceError.insufficientSpace(
@@ -2481,6 +2627,8 @@ public actor MachineLibrary {
             return try await operation()
         } catch let error as ServiceError {
             throw error
+        } catch let problem as VolumeProblem {
+            throw ServiceError.volumeRefused(problem)
         } catch let error as VolumeFilled {
             throw error
         } catch let error as DiskImageFileNeeded {

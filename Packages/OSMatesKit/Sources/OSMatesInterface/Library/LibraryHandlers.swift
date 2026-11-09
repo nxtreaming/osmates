@@ -107,6 +107,8 @@ extension MachineAction {
         case .ejectDisc: "eject"
         case .compactDisk: "arrow.down.right.and.arrow.up.left"
         case .exportDisk: "square.and.arrow.up"
+        case .moveToVolume: "externaldrive"
+        case .showInFinder: "folder"
         case .stopCreating: "xmark.circle"
         case .delete: "trash"
         case .showActivity: "list.bullet.rectangle"

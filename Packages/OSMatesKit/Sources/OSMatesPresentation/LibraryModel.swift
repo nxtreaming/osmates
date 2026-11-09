@@ -52,6 +52,8 @@ public final class LibraryModel {
 
     public enum Action: Hashable, Sendable {
         case start, shutDown, forceStop, delete, cancel, resume, create, compact
+        // Moving a machine to another volume, and opening a bundle from Finder (ADR-0159).
+        case move, open
         // Stop, then start: what applies an allowlist chosen while the machine ran (ADR-0086).
         case restart
         // The person's pause and its resume, and a suspend (ADR-0111).
@@ -229,6 +231,12 @@ public final class LibraryModel {
     private var compactions: [VirtualMachineID: LibraryEntry.Compaction] = [:]
     private var followedCompactions: Set<JobID> = []
     private var compactionsStartedHere: Set<JobID> = []
+    // Moves to other volumes, followed as compactions are (ADR-0159).
+    private var moves: [VirtualMachineID: LibraryEntry.Export] = [:]
+    private var followedMoves: Set<JobID> = []
+    private var movesStartedHere: Set<JobID> = []
+    // The volumes osmatesd lists, attached or not.
+    public private(set) var volumes: [MachineVolume] = []
     // The machines whose disc changes from here now, and the check of a chosen file before it is sent (ADR-0152).
     public private(set) var discChanges: Set<VirtualMachineID> = []
     @ObservationIgnored private var listingsAsked = 0
@@ -439,12 +447,17 @@ public final class LibraryModel {
         listingShown = asked
         let before = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         let selectedBefore = selectedItem
+        volumes = listing.volumes
         items = LibraryEntry.items(from: listing, templates: templates).map { item in
             var item = item
             if let listed = item.compaction, !followedCompactions.contains(listed.job) {
                 followCompaction(listed.job, of: item.id)
             }
             item.compaction = compactions[item.id]
+            if let listed = item.move, !followedMoves.contains(listed.job) {
+                followMove(listed.job, of: item.id)
+            }
+            item.move = moves[item.id]
             item.network = guestNetworks[item.id]
             item.microphone = microphones[item.id]
             return item
@@ -1085,6 +1098,79 @@ public final class LibraryModel {
         }
     }
 
+    // MARK: - Moves (ADR-0159)
+
+    // What a move of the machine copies, the bundle as du counts it; nil while osmatesd does not say.
+    public func moveSize(of item: LibraryEntry) async -> UInt64? {
+        try? await service.info(of: item.id.description, includingSpace: true).space?.bundle.allocated
+    }
+
+    // The job runs in osmatesd, which holds the machine until its copy is whole on the volume or gone.
+    public func move(_ item: LibraryEntry, to volume: MachineVolume) async {
+        guard item.canMove else { return }
+        do {
+            let job = try await jobs.startJob(
+                .moveMachine(MachineMoveRequest(machine: item.name, volume: volume.id)), media: nil)
+            movesStartedHere.insert(job.id)
+            followMove(job.id, of: item.id)
+        } catch {
+            fail(.move, item, error)
+        }
+    }
+
+    public func cancelMove(_ item: LibraryEntry) async {
+        guard let move = moves[item.id] else { return }
+        do {
+            try await jobs.cancelJob(move.job)
+        } catch {
+            fail(.move, item, error)
+        }
+    }
+
+    private func followMove(_ job: JobID, of id: VirtualMachineID) {
+        followedMoves.insert(job)
+        if moves[id]?.job != job {
+            setMove(LibraryEntry.Export(job: job, message: ""), of: id)
+        }
+        Task {
+            var status: JobStatus?
+            while status?.state.isFinal != true {
+                do {
+                    let current = try await jobs.job(job, waiting: timing.creationPoll)
+                    status = current
+                    if let progress = current.progress, !current.state.isFinal {
+                        setMove(
+                            LibraryEntry.Export(
+                                job: job, fraction: progress.fraction ?? 0, message: progress.message.description),
+                            of: id)
+                    }
+                } catch ServiceError.noSuchJob {
+                    status = nil
+                    break
+                } catch {
+                    try? await Task.sleep(for: timing.retry)
+                }
+            }
+            if moves[id]?.job == job {
+                setMove(nil, of: id)
+            }
+            if movesStartedHere.remove(job) != nil, let status, status.state == .failed, let failure = status.failure {
+                report(.move, machine: status.machine, error: failure)
+            }
+            try? await reloadListing()
+            if selection == id {
+                refreshSelectedInfo()
+            }
+        }
+    }
+
+    private func setMove(_ move: LibraryEntry.Export?, of id: VirtualMachineID) {
+        moves[id] = move
+        if let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].move = move
+        }
+    }
+
     // MARK: - The welcome's first machine (ADR-0106)
 
     // Starts the machine once its creation joins the library stopped, while this app runs.
@@ -1330,7 +1416,7 @@ extension LibraryEntry.State {
     // window.
     var isOver: Bool {
         switch self {
-        case .stopped, .failed, .suspended, .interrupted: true
+        case .stopped, .failed, .suspended, .interrupted, .offline: true
         default: false
         }
     }

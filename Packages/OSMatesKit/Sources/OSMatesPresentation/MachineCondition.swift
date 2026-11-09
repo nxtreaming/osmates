@@ -11,6 +11,8 @@ public struct MachineCondition: Hashable, Sendable {
         // A macOS machine's start that waits for one of the two that run to stop (ADR-0104).
         case waitingToStart
         case starting, running, paused, stopping, stopped, failed, suspended
+        // Its volume is not attached (ADR-0159).
+        case offline
 
         public init(_ state: VirtualMachineState) {
             self =
@@ -22,6 +24,7 @@ public struct MachineCondition: Hashable, Sendable {
                 case .stopped: .stopped
                 case .failed: .failed
                 case .suspended: .suspended
+                case .offline: .offline
                 }
         }
 
@@ -38,6 +41,7 @@ public struct MachineCondition: Hashable, Sendable {
                 case .stopped: .stopped
                 case .failed: .failed
                 case .suspended: .suspended
+                case .offline: .offline
                 }
         }
 
@@ -112,6 +116,8 @@ public struct MachineCondition: Hashable, Sendable {
     // While its disk is compacted, a machine neither starts nor goes (ADR-0053).
     public var isCompacting: Bool
     public var isExporting: Bool
+    // While a job moves it to another volume, a machine neither starts nor goes (ADR-0159).
+    public var isMoving: Bool
     // A start from this surface that waits for the machine to run.
     public var isStartInFlight: Bool
     // What an interrupted creation needs again to resume (ADR-0122).
@@ -127,6 +133,8 @@ public struct MachineCondition: Hashable, Sendable {
     public var otherBuild: String?
     public var network: GuestNetwork?
     public var usesMicrophone: Bool
+    // The volume of a library machine on another than the startup one (ADR-0159).
+    public var volume: String?
 
     public init(
         phase: Phase, pauseReason: PauseReason? = nil, origin: Origin? = .library, isListed: Bool = false,
@@ -134,11 +142,11 @@ public struct MachineCondition: Hashable, Sendable {
         hasWorker: Bool = false, agent: Agent? = nil, canUndoAgentSession: Bool = false, isRecorded: Bool = false,
         canSuspendNow: Bool = false, suspendKeepsWindow: Bool = false, isSnapshotPending: Bool = false,
         hasDiscDrive: Bool = true, hasDisc: Bool = false, takesDiscsWhileRunning: Bool? = nil,
-        isChangingDisc: Bool = false, isCompacting: Bool = false, isExporting: Bool = false,
+        isChangingDisc: Bool = false, isCompacting: Bool = false, isExporting: Bool = false, isMoving: Bool = false,
         isStartInFlight: Bool = false, neededFile: InstallationFileKind? = nil, isInstallationPaused: Bool = false,
         shutdownWait: ShutdownWait? = nil, isShutDownRequested: Bool = false, isShutDownUnanswered: Bool = false,
         isSuspending: Bool = false, isInstallingDrivers: Bool = false, showsBasicDisplay: Bool = false,
-        otherBuild: String? = nil, network: GuestNetwork? = nil, usesMicrophone: Bool = false
+        otherBuild: String? = nil, network: GuestNetwork? = nil, usesMicrophone: Bool = false, volume: String? = nil
     ) {
         self.phase = phase
         self.pauseReason = pauseReason
@@ -160,6 +168,7 @@ public struct MachineCondition: Hashable, Sendable {
         self.isChangingDisc = isChangingDisc
         self.isCompacting = isCompacting
         self.isExporting = isExporting
+        self.isMoving = isMoving
         self.isStartInFlight = isStartInFlight
         self.neededFile = neededFile
         self.isInstallationPaused = isInstallationPaused
@@ -172,6 +181,7 @@ public struct MachineCondition: Hashable, Sendable {
         self.otherBuild = otherBuild
         self.network = network
         self.usesMicrophone = usesMicrophone
+        self.volume = volume
     }
 
     public var isPausedByThePerson: Bool {
@@ -211,9 +221,10 @@ extension MachineCondition {
             agent: entry.control.map { Agent(name: $0.name, isPaused: $0.isPaused) },
             canUndoAgentSession: info?.sessionSnapshot != nil, canSuspendNow: entry.workerCanSuspend,
             hasDiscDrive: entry.configuration != nil, hasDisc: entry.disc != nil,
-            isCompacting: entry.compaction != nil, isExporting: entry.export != nil, neededFile: entry.neededFileKind,
+            isCompacting: entry.compaction != nil, isExporting: entry.export != nil, isMoving: entry.move != nil,
+            neededFile: entry.neededFileKind,
             isInstallationPaused: entry.installationPause != nil, shutdownWait: entry.shutdownWait,
-            network: entry.network, usesMicrophone: entry.microphone?.reachesGuest == true)
+            network: entry.network, usesMicrophone: entry.microphone?.reachesGuest == true, volume: entry.volume)
     }
 
     // The machine's window: its worker's report, with what the window knows of it and a start it waits for. Without

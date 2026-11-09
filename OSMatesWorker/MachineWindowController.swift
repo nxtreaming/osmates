@@ -801,7 +801,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         case .showRecordings: openLink(AppLink(machine: model.spec.id, destination: .recordings))
         case .showInLibrary: openLink(AppLink(machine: model.spec.id, destination: .library))
         case .showWindow, .openTerminal, .openVSCode, .compactDisk, .exportDisk, .stopCreating, .resumeCreation,
-            .delete:
+            .delete, .moveToVolume, .showInFinder:
             break
         }
     }

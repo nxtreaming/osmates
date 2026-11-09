@@ -113,6 +113,9 @@ public final class MachineCreatorModel {
     public private(set) var latestRestoreImageProblem: (any Error)?
     // What each cloud image downloads: zero once it is in the cache.
     public private(set) var downloadSizes: [String: UInt64] = [:]
+    // The volumes a machine can go on, and the one chosen; nil is the startup volume (ADR-0159).
+    public private(set) var volumes: [MachineVolume] = []
+    public var volume: MachineVolume.ID? { didSet { refresh() } }
 
     public var name = "" { didSet { refresh() } }
     public var cpuCount = 4 { didSet { refresh() } }
@@ -234,6 +237,7 @@ public final class MachineCreatorModel {
         } catch {
             latestRestoreImageProblem = error
         }
+        await loadVolumes()
         for choice in choices where choice.template.source == .cloudImage {
             let template = choice.template
             downloadSizes[template.id] =
@@ -244,6 +248,25 @@ public final class MachineCreatorModel {
     }
 
     public var template: MachineTemplate? { choice?.template }
+
+    // Attached volumes only; a volume a machine can't go on stays listed with why (ADR-0159).
+    public func loadVolumes() async {
+        guard let listing = try? await service.library(includingSpace: false) else { return }
+        volumes = listing.volumes.filter(\.isAttached)
+        if let volume, !volumes.contains(where: { $0.id == volume && $0.refusal == nil }) {
+            self.volume = nil
+        }
+    }
+
+    public var chosenVolume: MachineVolume? {
+        volumes.first { $0.id == volume } ?? volumes.first(where: \.isStartup)
+    }
+
+    // ADR-0132 point 6's sentence, for a macOS machine made on a volume that can leave the Mac.
+    public var volumeNote: String? {
+        guard template?.system == .macOS, let chosenVolume, chosenVolume.canLeaveTheMac else { return nil }
+        return MacICloud.moveNote(name: name.isEmpty ? "the machine" : name, to: chosenVolume)
+    }
 
     // The template the form checks against: an import has one only once its survey says its system.
     private var formTemplate: MachineTemplate? {
@@ -378,6 +401,7 @@ public final class MachineCreatorModel {
         request.memorySize = memorySize
         request.diskSize = diskSize
         request.display = display
+        request.volume = volume
         request.user = user.isEmpty ? nil : user
         request.authorizedKeys = template.system == .linux ? authorizedKeys : []
         request.password = template.takesPassword && !password.isEmpty ? password : nil
@@ -437,6 +461,7 @@ public final class MachineCreatorModel {
         request.installationFileName = importSource?.name
         request.importIdentity = importIdentity
         request.importOtherDisks = bringsOtherDisks ? nil : false
+        request.volume = volume
         return request
     }
 
@@ -855,11 +880,12 @@ public final class MachineCreatorModel {
         var diskSize: UInt64
         var file: InstallationFileInfo?
         var image: DiskImageInfo?
+        var volume: MachineVolume.ID?
     }
 
     private var estimateQuery: EstimateQuery? {
         guard let template else { return nil }
-        var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo)
+        var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo, volume: volume)
         if template.source == .diskImage {
             query.image = imageInfo
             query.file = installationFile.map { InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0) }
@@ -898,7 +924,8 @@ public final class MachineCreatorModel {
         let estimate: StorageEstimate
         do {
             estimate = try await service.storageEstimate(
-                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: nil, image: query.image)
+                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: nil, image: query.image,
+                volume: query.volume)
         } catch {
             guard !Task.isCancelled else { return }
             self.estimate = nil

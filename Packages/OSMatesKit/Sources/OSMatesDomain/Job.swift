@@ -57,6 +57,8 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case workspaceDiff(machine: String, output: String?)
     // A stopped machine's disk into a file the client opened, from a clone (ADR-0147 point 8).
     case exportDisk(DiskExportRequest)
+    // A stopped library machine's bundle to the library on another volume (ADR-0159).
+    case moveMachine(MachineMoveRequest)
 
     public var kind: JobKind {
         switch self {
@@ -77,6 +79,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .workspacePush: .workspacePush
         case .workspaceDiff: .workspaceDiff
         case .exportDisk: .exportDisk
+        case .moveMachine: .moveMachine
         }
     }
 
@@ -121,6 +124,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
             "Take the diff of \(machine)'s workspace" + (output.map { " to \($0)" } ?? "")
         case .exportDisk(let request):
             "Export disk \(request.disk) of \(request.machine) as \(request.format.spoken)"
+        case .moveMachine(let request): "Move \(request.machine) to \(request.volume)"
         }
     }
 
@@ -138,6 +142,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .compactDisk(let machine), .growDisk(let machine, _): machine
         case .workspacePush(let machine, _, _), .workspaceDiff(let machine, _): machine
         case .exportDisk(let request): request.machine
+        case .moveMachine(let request): request.machine
         }
     }
 }
@@ -166,6 +171,7 @@ public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case workspacePush = "workspace-push"
     case workspaceDiff = "workspace-diff"
     case exportDisk = "export-disk"
+    case moveMachine = "move"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -220,6 +226,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case workspace(WorkspaceRecord)
     case workspaceDiff(WorkspaceDiffResult)
     case exported(DiskExportResult)
+    case moved(MachineMoveResult)
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -445,7 +452,7 @@ extension StartOptions {
 extension JobResult: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
-        case diskGrowth, workspace, workspaceDiff, exported
+        case diskGrowth, workspace, workspaceDiff, exported, moved
     }
 
     public var encodedCase: EncodedCase {
@@ -465,6 +472,7 @@ extension JobResult: EncodedCases {
         case .workspace: .workspace
         case .workspaceDiff: .workspaceDiff
         case .exported: .exported
+        case .moved: .moved
         }
     }
 }

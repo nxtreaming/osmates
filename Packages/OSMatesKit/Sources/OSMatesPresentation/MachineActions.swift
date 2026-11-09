@@ -13,6 +13,8 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case insertDisc, ejectDisc, compactDisk
     // In no placement while the app leaves it to `osmates vm export`.
     case exportDisk
+    // A shut-down library machine to the library on another volume, and its bundle in Finder (ADR-0159).
+    case moveToVolume, showInFinder
     case stopCreating, resumeCreation, delete
     case showActivity, showRecordings, showInLibrary
 }
@@ -27,6 +29,7 @@ public enum MachineActionRefusal: Hashable, Sendable {
     case heldByHost(PauseReason)
     case compacting
     case exporting
+    case moving
     case starting
     case snapshotPending
     case cannotSuspendNow
@@ -107,7 +110,7 @@ public struct MachineActions: Hashable, Sendable {
             return condition.phase == .suspended || condition.phase == .paused ? .resume : .start
         case .primary:
             switch condition.phase {
-            case .stopped, .failed, .waitingToStart, .creating, .creationInterrupted: return .start
+            case .stopped, .failed, .waitingToStart, .creating, .creationInterrupted, .offline: return .start
             case .suspended, .paused: return .resume
             case .starting, .running, .stopping: return .pause
             }
@@ -155,6 +158,8 @@ public struct MachineActions: Hashable, Sendable {
         case .waitingToStart, .starting: return .starting
         case .stopping: return .stopping
         case .suspended: return .suspended
+        // Every action waits for its volume (ADR-0159).
+        case .offline: return nil
         case .stopped, .failed:
             switch condition.origin {
             case .specFile: return .fromSpecFile
@@ -168,7 +173,11 @@ public struct MachineActions: Hashable, Sendable {
     // MARK: - The rules
 
     public func refusal(of action: MachineAction) -> MachineActionRefusal? {
-        switch action {
+        // Nothing of a machine whose volume is not attached runs or changes until it is back (ADR-0159).
+        if condition.phase == .offline, action != .showActivity, action != .showRecordings {
+            return .phase(.offline)
+        }
+        return switch action {
         case .start: startRefusal
         case .startWithBasicDisplay: basicDisplayRefusal
         case .resume: resumeRefusal
@@ -188,8 +197,14 @@ public struct MachineActions: Hashable, Sendable {
         case .showSnapshots, .openSettings: origin(in: [.library, .temporary])
         case .insertDisc: first(drive, discBlock.map(MachineActionRefusal.disc))
         case .ejectDisc: first(drive, discBlock.map(MachineActionRefusal.disc), condition.hasDisc ? nil : .noDisc)
-        case .compactDisk: first(off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil)
+        case .compactDisk:
+            first(
+                off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil,
+                condition.isMoving ? .moving : nil)
         case .exportDisk: exportRefusal
+        case .moveToVolume:
+            first(phase(in: [.stopped, .failed]), origin(in: [.library]), busy)
+        case .showInFinder: origin(in: [.library, .temporary])
         case .stopCreating: stopCreatingRefusal
         case .resumeCreation: phase(is: .creationInterrupted)
         case .delete: deleteRefusal
@@ -271,9 +286,14 @@ public struct MachineActions: Hashable, Sendable {
 
     // A disk is exported from a shut-down machine, not a suspended one (ADR-0147 point 8).
     private var exportRefusal: MachineActionRefusal? {
+        first(phase(in: [.stopped, .failed]), origin(in: [.library, .temporary]), busy)
+    }
+
+    // A compaction, an export or a move holds the machine's files.
+    private var busy: MachineActionRefusal? {
         first(
-            phase(in: [.stopped, .failed]), origin(in: [.library, .temporary]),
-            condition.isCompacting ? .compacting : nil, condition.isExporting ? .exporting : nil)
+            condition.isCompacting ? .compacting : nil, condition.isExporting ? .exporting : nil,
+            condition.isMoving ? .moving : nil)
     }
 
     // A creation whose worker ends is cancelled already (ADR-0063).
@@ -284,7 +304,9 @@ public struct MachineActions: Hashable, Sendable {
 
     private var deleteRefusal: MachineActionRefusal? {
         if condition.phase == .creationInterrupted { return nil }
-        return first(off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil)
+        return first(
+            off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil,
+            condition.isMoving ? .moving : nil)
     }
 
     // The library lists a spec-file machine only while it runs.
@@ -307,7 +329,9 @@ public struct MachineActions: Hashable, Sendable {
     }
 
     private var startable: MachineActionRefusal? {
-        first(condition.isCompacting ? .compacting : nil, condition.isStartInFlight ? .starting : nil)
+        first(
+            condition.isCompacting ? .compacting : nil, condition.isMoving ? .moving : nil,
+            condition.isStartInFlight ? .starting : nil)
     }
 
     private var worker: MachineActionRefusal? {
@@ -381,6 +405,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .action(.forceStop), .action(.cancelStart)),
                 hidden(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 hidden(.control, .action(.endAgentSession)), hidden(.action(.takeSnapshot), .action(.openSettings)),
+                hidden(.action(.showInFinder), .action(.moveToVolume)),
                 hidden(.action(.stopCreating), .action(.resumeCreation)), hidden(.action(.delete)),
             ]
         case .machineMenu:
@@ -392,6 +417,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 shown(.control, .action(.endAgentSession), .action(.undoAgentSession)),
                 shown(.action(.takeSnapshot), .action(.insertDisc), .action(.ejectDisc), .action(.compactDisk)),
                 shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings)),
+                shown(.action(.showInFinder), .action(.moveToVolume)),
                 shown(.action(.delete)),
             ]
         case .menuBarExtra:

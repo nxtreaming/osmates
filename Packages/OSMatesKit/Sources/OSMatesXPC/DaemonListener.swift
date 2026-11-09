@@ -717,9 +717,10 @@ struct Router: Sendable {
                 return (.diskImage(try await service.inspectDiskImage(file)), nil)
             case .offeredChecksum(let url):
                 return (.offeredChecksum(try await service.offeredChecksum(for: url)), nil)
-            case .storageEstimate(let template, let diskSize, let info, let imageURL, let image):
+            case .storageEstimate(let template, let diskSize, let info, let imageURL, let image, let volume):
                 let estimate = try await service.storageEstimate(
-                    template: template, diskSize: diskSize, file: info, imageURL: imageURL, image: image)
+                    template: template, diskSize: diskSize, file: info, imageURL: imageURL, image: image,
+                    volume: volume)
                 return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)

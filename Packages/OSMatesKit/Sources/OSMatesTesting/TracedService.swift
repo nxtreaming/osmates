@@ -215,10 +215,11 @@ public final class TracedService: VirtualMachineService {
         try await current("writePreparationDisc").writePreparationDisc(into: file)
     }
     public func storageEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+        volume: String?
     ) async throws -> StorageEstimate {
         try await current("storageEstimate").storageEstimate(
-            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
     }
     public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
         try await current("cloneMachine").cloneMachine(request)

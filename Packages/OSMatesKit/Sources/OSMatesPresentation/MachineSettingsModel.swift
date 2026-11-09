@@ -1108,6 +1108,17 @@ public final class WindowRequests {
         snapshotSheets.insert(machine)
     }
 
+    // Move to…, which the library window takes as its sheet (ADR-0159).
+    public private(set) var moveSheet: VirtualMachineID?
+
+    public func requestMoveSheet(of machine: VirtualMachineID) {
+        moveSheet = machine
+    }
+
+    public func endMoveSheet() {
+        moveSheet = nil
+    }
+
     public func takeSnapshotSheet(of machine: VirtualMachineID) -> Bool {
         snapshotSheets.remove(machine) != nil
     }

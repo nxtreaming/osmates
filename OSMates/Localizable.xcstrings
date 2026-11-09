@@ -23,6 +23,9 @@
     "%@ could not be forced to stop" : {
 
     },
+    "%@ could not be moved" : {
+
+    },
     "%@ could not be reached with ssh" : {
 
     },
@@ -248,10 +251,16 @@
     "The installation stopped, as when the Mac restarts. Resume starts it over." : {
 
     },
+    "The machine could not be opened" : {
+
+    },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 
     },
     "The window of %@ could not be shown" : {
+
+    },
+    "To run a copy of a machine, clone it in OSMates. You can delete this copy in Finder." : {
 
     },
     "Try Again" : {
@@ -285,6 +294,9 @@
 
     },
     "time zone %@" : {
+
+    },
+    "“%@” is a copy of a machine, and OSMates keeps copies out of the library." : {
 
     }
   },

@@ -507,6 +507,22 @@ private struct StorageSection: View {
 
     var body: some View {
         Section {
+            // The startup volume is nil, the request's default (ADR-0159).
+            if creator.volumes.count > 1 {
+                Picker(selection: Bindable(creator).volume) {
+                    ForEach(creator.volumes) { volume in
+                        Text(verbatim: volume.name)
+                            .tag(volume.isStartup ? nil : Optional(volume.id))
+                            .selectionDisabled(volume.refusal != nil)
+                    }
+                } label: {
+                    Text("Volume", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.volume")
+                if let note = creator.volumeNote {
+                    ProblemLabel(note, severity: .warning)
+                }
+            }
             if let estimate = creator.estimate {
                 ReadableRow(Text("Saved In", bundle: .module)) {
                     Text("Machines on “\(estimate.volumeName)”", bundle: .module)

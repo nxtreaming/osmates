@@ -355,6 +355,7 @@ public enum AuditDetail {
         case .workspaceDiff(_, let output): output.map { ["output": AuditValue($0)] } ?? [:]
         case .exportDisk(let request):
             ["disk": AuditValue(request.disk), "format": AuditValue(request.format.rawValue)]
+        case .moveMachine(let request): ["volume": AuditValue(request.volume)]
         }
     }
 
@@ -363,7 +364,7 @@ public enum AuditDetail {
         switch kind {
         case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
         case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
-            .growDisk, .workspacePush, .workspaceDiff, .exportDisk:
+            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine:
             true
         }
     }
@@ -410,6 +411,7 @@ public enum AuditDetail {
         case .workspace: [:]
         case .workspaceDiff(let diff): ["patch": AuditValue(diff.patchPath), "patchBytes": AuditValue(diff.patchBytes)]
         case .exported(let export): ["written": AuditValue(export.written)]
+        case .moved(let move): ["to": AuditValue(move.to), "copied": AuditValue(move.copiedBytes)]
         }
     }
 

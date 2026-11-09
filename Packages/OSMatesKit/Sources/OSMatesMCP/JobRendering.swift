@@ -206,6 +206,10 @@ extension VirtualMachineToolbox {
         case .exported(let export):
             return MCPToolResult(
                 content: [.text(export.line)], structuredContent: (try? JSONValue(encoding: export)) ?? [:])
+        case .moved(let move):
+            let line = "Moved \(move.machine) from \(move.from) to \(move.to)." + (move.note.map { " \($0)" } ?? "")
+            return MCPToolResult(
+                content: [.text(line)], structuredContent: (try? JSONValue(encoding: move)) ?? [:])
         }
     }
 

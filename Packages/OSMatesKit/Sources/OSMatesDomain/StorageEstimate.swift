@@ -5,8 +5,8 @@ public struct StorageEstimate: Codable, Hashable, Sendable {
     public var volumeName: String
     // The volume's space for data a person asked to store (volumeAvailableCapacityForImportantUsage).
     public var available: UInt64
-    // The image to download, nothing when it is in the cache or is an installer's ISO for an image cache on another
-    // volume (ADR-0156).
+    // The image to download, nothing when it is in the cache, is an installer's ISO for an image cache on another
+    // volume (ADR-0156), or goes to the cache on another volume than the machine's (ADR-0159).
     public var download: UInt64
     // The copy of a handed installation file, which osmatesd reads through its descriptor, or of an installer's ISO
     // from an image cache on another volume (ADR-0156).

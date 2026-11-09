@@ -589,7 +589,7 @@ public final class MachineWindowModel {
                     throw ServiceFailure(
                         explanation: status.failure
                             ?? Explanation(problem: status.detail ?? "The machine stayed suspended."))
-                case .starting, .stopping, .stopped: break
+                case .starting, .stopping, .stopped, .offline: break
                 }
             }
             if let deadline, ContinuousClock.now >= deadline {

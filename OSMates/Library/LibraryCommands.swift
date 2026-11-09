@@ -68,6 +68,7 @@ struct LibraryPerformer {
         switch action {
         case .openVSCode: model.hasVSCode && model.isSSHConfigured
         case .resumeCreation: !entry.needsInstallationFile
+        case .showInFinder: entry.bundle != nil
         default: true
         }
     }
@@ -93,6 +94,11 @@ struct LibraryPerformer {
             }
         case .ejectDisc: Task { await model.ejectDisc(of: entry) }
         case .compactDisk: Task { await Confirmation.compact(entry, in: model) }
+        case .moveToVolume: requests.requestMoveSheet(of: entry.id)
+        case .showInFinder:
+            if let bundle = entry.bundle {
+                NSWorkspace.shared.activateFileViewerSelecting([bundle])
+            }
         case .stopCreating: Task { await Confirmation.cancel(entry, in: model) }
         case .resumeCreation: Task { await model.resume(entry) }
         case .delete: Task { await Confirmation.delete(entry, in: model) }

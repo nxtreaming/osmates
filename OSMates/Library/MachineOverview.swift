@@ -30,6 +30,7 @@ struct LibraryMachineOverview: View {
         OverviewHandlers(
             recover: { LibraryActions.perform($0, in: model, openURL: openURL) },
             cancelCompaction: { entry in Task { await model.cancelCompaction(entry) } },
+            cancelMove: { entry in Task { await model.cancelMove(entry) } },
             insertDisc: { file, entry in Task { await model.insertDisc(file, into: entry) } },
             turnOnSSHByName: { SSHByName.show(with: openSettings) },
             refreshInfo: { model.refreshInfo() },

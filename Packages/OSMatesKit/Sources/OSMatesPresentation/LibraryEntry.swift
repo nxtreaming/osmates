@@ -14,6 +14,8 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         case suspended(Suspension?, String?)
         case creating(CreationStep, job: JobID?)
         case interrupted(CreationInterruption)
+        // Its volume is not attached (ADR-0159).
+        case offline
     }
 
     public enum PrimaryAction: Hashable, Sendable {
@@ -66,6 +68,13 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var compaction: Compaction?
     // An export started from this app, which the machine may start during.
     public var export: Export? = nil
+    // A move to another volume, which holds the machine until it ends (ADR-0159).
+    public var move: Export? = nil
+    // The name and UUID of its bundle's volume when that isn't the startup volume, and the bundle, which Show in Finder
+    // selects.
+    public var volume: String? = nil
+    public var volumeID: String? = nil
+    public var bundle: URL? = nil
     // The names osmatesd's ssh_config serves for a library machine (ADR-0056).
     public var ssh: SSHNames? = nil
     // What a stop waits for while Windows works on its shutdown (ADR-0060).
@@ -137,6 +146,9 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var canStartWithBasicDisplay: Bool { actions.allows(.startWithBasicDisplay) }
     public var canCompact: Bool { actions.allows(.compactDisk) }
     public var canExport: Bool { actions.allows(.exportDisk) }
+    public var canMove: Bool { actions.allows(.moveToVolume) }
+    public var canShowInFinder: Bool { actions.allows(.showInFinder) }
+    public var isOffline: Bool { state == .offline }
 
     public var diskCount: Int { 1 + (configuration?.dataDisks?.count ?? 0) }
 
@@ -266,6 +278,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             case .stopped: .stopped
             case .failed: .failed(status.detail)
             case .suspended: .suspended(status.suspension, status.detail)
+            case .offline: .offline
             }
         // A Windows machine is named by the edition chosen at its creation (ADR-0115).
         return LibraryEntry(
@@ -275,7 +288,10 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
             display: status.display ?? configuration?.display,
             worker: status.state.isFinal ? nil : status.workerProcessIdentifier, configuration: configuration,
             creation: nil, isInLibrary: configuration != nil,
-            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) }, ssh: machine.ssh,
+            compaction: machine.compaction.map { LibraryEntry.Compaction(job: $0) },
+            move: machine.move.map { LibraryEntry.Export(job: $0, message: "") }, volume: machine.volume,
+            volumeID: machine.volumeID,
+            bundle: machine.bundle.map { URL(filePath: $0, directoryHint: .isDirectory) }, ssh: machine.ssh,
             shutdownWait: status.shutdownWait,
             failure: status.lastFailure,
             control: status.control, workerCanSuspend: status.canSuspend)

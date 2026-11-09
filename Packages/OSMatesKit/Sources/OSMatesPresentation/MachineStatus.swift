@@ -12,6 +12,8 @@ public struct MachineStatus: Hashable, Sendable {
         // With why: the person's pause, the Mac's sleep, or a hold of the host (ADR-0046, ADR-0109).
         case paused(PauseReason?)
         case stopping, stopped, failed, suspended
+        // Its volume, which is not attached (ADR-0159).
+        case offline(volume: String?)
     }
 
     public enum Overlay: Hashable, Sendable {
@@ -49,6 +51,7 @@ public struct MachineStatus: Hashable, Sendable {
             case .stopped: .stopped
             case .failed: .failed
             case .suspended: .suspended
+            case .offline: .offline(volume: condition.volume)
             }
         overlays = Self.overlays(of: condition)
     }
