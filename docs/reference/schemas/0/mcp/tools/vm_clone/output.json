@@ -1039,6 +1039,9 @@
   "$id": "https://osmates.com/schemas/0/mcp/tools/vm_clone/output.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "acceleratedGraphics": {
+      "type": "boolean"
+    },
     "account": {
       "$ref": "#/$defs/GuestAccount"
     },

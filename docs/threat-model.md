@@ -523,7 +523,8 @@ Notices reach the app's service alone, never the command line or an agent's sess
 | DNS queries from the guest and answers from the gateway's proxy, with name compression and EDNS | `OSMatesEgress/DNSMessage.swift`, `DNSForwarder.swift` | the guest, the network | worker, the filter's port | the machine | `egress-dns` |
 | A TLS ClientHello's SNI, over one or more segments | `OSMatesEgress/TLSHold.swift` | the guest | worker, the filter's port | the machine | `egress-tls-hello` |
 | HTTP request heads on port 80, their Host and pipelined requests | `OSMatesEgress/HTTPRequestStream.swift`, `Divert.swift` | the guest | worker, the filter's queue | the machine | `egress-http-requests` |
-| virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
+| virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift`, `OSMatesGPU/GPURequest.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
+| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources, contexts, transfers and fences; the command streams, walked for the sub-contexts, objects and shader text they make, go on to virglrenderer | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `VirglHoldings.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
@@ -616,6 +617,11 @@ These input surfaces have no fuzz target. The list includes features not yet imp
 
 - The worker runs without App Sandbox. A memory fault in a device model, in the parsing of the agent's replies or in
   ImageIO runs as the person, with the hypervisor entitlement. This is the main residual risk.
+- virglrenderer, libepoxy and ANGLE are C and C++ in the worker, and read what an accelerated Linux guest sends: its
+  command streams, shaders and transfers. Upstream fuzzes them (virglrenderer in its tree, ANGLE in Chromium's
+  ClusterFuzz), not as OSMates builds them, and OSMates' target stops at the device: it does not run them. Contexts
+  have robust buffer access and robust resource initialization, so a guest's shaders read no memory past its buffers
+  and its new resources show nothing the Mac's GPU held before.
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the

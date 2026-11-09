@@ -25,6 +25,8 @@ Reverting discards changes since the snapshot. OSMates saves the current machine
 
 A Windows snapshot with memory needs free space equal to the machine's memory plus 1 GiB. Windows gets a new VM Generation ID after every revert and in a clone.
 
+A Linux machine with [3D acceleration](linux.md#use-3d-acceleration) on can't save memory. Turn it off and restart the machine first.
+
 A Linux machine with a display, or one started with a disc, needs its guest's USB controller driver to save memory. The supplied images include it. Without that driver, `snapshot create --memory` fails without saving anything. Automatic snapshots save only disks. See [Save memory in a Linux machine with a display](known-issues.md#save-memory-in-a-linux-machine-with-a-display) to add the driver.
 
 ## Use the Snapshots view
@@ -217,7 +219,8 @@ Suspending isn't available for:
 - temporary machines, which end when they stop;
 - machines still starting;
 - machines paused by OSMates, such as when the volume is nearly full;
-- Linux machines with a display or disc whose guest lacks the USB controller driver.
+- Linux machines with a display or disc whose guest lacks the USB controller driver;
+- Linux machines with [3D acceleration](linux.md#use-3d-acceleration) on.
 
 `vm suspend` explains why and leaves the machine running. Quitting asks whether to shut down instead; logging out shuts it down.
 

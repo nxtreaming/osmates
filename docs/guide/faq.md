@@ -21,7 +21,7 @@ Get the Compatibility Pack from the Microsoft Store inside Windows. It runs Open
 
 These results were checked with Windows 11 build 26300, Edge 156 and Compatibility Pack 1.2608.3.0. Later versions may differ.
 
-macOS machines get Metal. Linux machines have no 3D yet.
+macOS machines get Metal. Linux machines get OpenGL ES 3.0 on your Mac's GPU with [3D acceleration](linux.md#use-3d-acceleration).
 
 ## How does Windows run?
 

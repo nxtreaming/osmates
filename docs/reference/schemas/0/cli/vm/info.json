@@ -1962,6 +1962,9 @@
     },
     "MachineConfiguration": {
       "properties": {
+        "acceleratedGraphics": {
+          "type": "boolean"
+        },
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },

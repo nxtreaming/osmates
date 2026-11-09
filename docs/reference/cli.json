@@ -226,6 +226,44 @@
                 "valueName": "scale"
               },
               {
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "3d"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "3d"
+                },
+                "shouldDisplay": true,
+                "valueName": "3d"
+              },
+              {
+                "abstract": "Linux with a display: draw with the Mac's GPU, OpenGL ES 3.0; on for debian-13-desktop.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-3d"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-3d"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-3d"
+              },
+              {
                 "abstract": "The guest account's name. Defaults to your user name.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -454,7 +492,7 @@
                 "valueName": "remote-login"
               },
               {
-                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows and Linux by default.",
+                "abstract": "How the clipboard meets the Mac's: off, to-guest, to-mac or both; both for Windows by default.",
                 "allValues": [
                   "off",
                   "to-guest",
@@ -561,7 +599,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
+            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. It has 3D acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1844,6 +1882,44 @@
                 "valueName": "no-rosetta"
               },
               {
+                "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "3d"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "3d"
+                },
+                "shouldDisplay": true,
+                "valueName": "3d"
+              },
+              {
+                "abstract": "Draw a Linux machine's display with the Mac's GPU, OpenGL ES 3.0, from its next start.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-3d"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-3d"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-3d"
+              },
+              {
                 "abstract": "Print machine-readable JSON.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -1864,7 +1940,7 @@
               }
             ],
             "commandName": "set",
-            "discussion": "--clipboard says how a Windows or Linux machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both. Linux shares plain text only.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name, --network and --rosetta change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. Machines on a shared network reach each other, this Mac and the internet; on a host-only network, each other and this Mac only. A name is one kind: one another machine uses with the other kind is refused. The machine keeps its MAC address. Machines on either lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, without sound. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--mute and --no-mute say whether the Mac plays a Windows or macOS machine's sound; muted, the guest still plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and clone. On a Windows machine both apply at once: turned on while the machine runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it records and no agent drives the machine, and silence otherwise. On a macOS machine both apply from its next start, on the Mac's default output and input, and macOS asks once when a run hears the microphone; no agent drives the machine while its run hears it, and a run started while an agent's session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted.\n\n--keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone don't.\n\n--start-at-login starts the machine without a window when you log in to the Mac, and resumes it when it was suspended; --no-start-at-login, the default, leaves it stopped or suspended at a login. After the Mac restarts, it starts once someone logs in; with FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen until someone does. Machines start one at a time, by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary machines and machines a program owns can't have it.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, forwards, --keep-awake and, on OSMates' engine, mute and microphone.",
+            "discussion": "--clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its window is in front) or both.\n\n--shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the Windows or Super key. Agents' keys go as named either way. macOS machines get the Mac's keys as they are.\n\n--share gives a machine a folder of the Mac, which Windows shows under its share drive, such as Z:\\name, and Linux and macOS under /mnt/osmates/name and /Volumes/osmates/name once the guest agent has mounted them. A share of the same name is replaced, which is how --read-only goes on or off for one. --read-only keeps the guest from changing the shares the command gives. The Mac's changes to a writable share reach the guest's file watchers as changes; --no-events leaves them out for the shares the command gives. --unshare takes one away.\n\n--forward listens on the Mac's 127.0.0.1 and ::1 and carries each connection through the guest agent to the guest: to its localhost unless an address it has is given, such as 8080:80, 15353:53/udp or 9000:[::1]:9000. A forward of a port already forwarded replaces its target; --unforward 8080 or 15353/udp removes one. Mac ports below 1024 are refused: only root binds them there. A Mac program that starts later on the same port loses its localhost clients to the forward until --unforward removes it. Clones and `osmates run` get none.\n\n--cpus, --memory, --processor-name, --network, --rosetta and --3d change only while the machine is shut down. --cpus and --memory stay within what the machine may have on this Mac: the Mac's processors and memory, its engine's limits and its system's minimums. --network is nat, shared:<name> or host-only:<name>. Machines on a shared network reach each other, this Mac and the internet; on a host-only network, each other and this Mac only. A name is one kind: one another machine uses with the other kind is refused. The machine keeps its MAC address. Machines on either lose their connection for a few seconds, and get new addresses, when osmatesd restarts.\n\n--record on keeps each agent's session on the machine: the screenshots it got, a screen after each of its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, without sound. It applies at once, and an agent's session already going is recorded from its next call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings through OSMates.\n\n--mute and --no-mute say whether the Mac plays a Windows or macOS machine's sound; muted, the guest still plays. --microphone and --no-microphone say whether the guest hears the Mac's microphone. It's off on every new machine and clone. On a Windows machine both apply at once: turned on while the machine runs, macOS asks once whether OSMates may use the microphone, and the guest hears it only while it records and no agent drives the machine, and silence otherwise. On a macOS machine both apply from its next start, on the Mac's default output and input, and macOS asks once when a run hears the microphone; no agent drives the machine while its run hears it, and a run started while an agent's session holds the machine records silence. Machines that agents make or clone, and throwaway runs, start muted.\n\n--keep-awake keeps the Mac from sleeping on its own while the machine starts, runs or stops, on either engine; --no-keep-awake, the default, lets it sleep. Closing a laptop's lid, the Apple menu's Sleep and a low battery still sleep the Mac; the machine pauses then and continues when the Mac wakes. The display still turns off. Clones and osmates run keep it; machines agents make or clone don't.\n\n--start-at-login starts the machine without a window when you log in to the Mac, and resumes it when it was suspended; --no-start-at-login, the default, leaves it stopped or suspended at a login. After the Mac restarts, it starts once someone logs in; with FileVault on, macOS can't log in by itself, so after a power loss the Mac waits at its login screen until someone does. Machines start one at a time, by name; a second one that would leave the Mac less than 4 GiB of memory, a third macOS machine and one that fails to start twice don't, and OSMates notifies you. Clones don't keep it; temporary machines and machines a program owns can't have it.\n\n--3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or keep its memory in a snapshot. debian-13-desktop machines have it from their creation.\n\n--processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when the machine was made.\n\n--disk grows the disk of a machine that is shut down, such as to 96G, as a job that Control-C cancels; a disk never shrinks, and the same size asks the guest again. The guest grows its system volume to fill the disk at its next start, which `osmates vm info` shows. A macOS machine's recovery container moves to the disk's new end first. A snapshot keeps the size it was taken with, which a revert to it or a clone of it gives back. The other options apply once the disk has grown.\n\nA machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, forwards, --keep-awake and, on OSMates' engine, mute and microphone.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -4088,7 +4164,7 @@
             ]
           },
           {
-            "abstract": "Read and write the clipboard of the user at a Windows or Linux machine's screen.",
+            "abstract": "Read and write the clipboard of the user at a Windows machine's screen.",
             "arguments": [],
             "commandName": "clipboard",
             "discussion": "These use the guest's clipboard only, never the Mac's pasteboard. What was pasted from the Mac, or a program marked as concealed, is not read. Files go as a tar stream through the agent as the user at the screen, as a job.",

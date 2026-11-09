@@ -3394,6 +3394,9 @@
           },
           {
             "properties": {
+              "acceleratedGraphics": {
+                "type": "boolean"
+              },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
@@ -7295,6 +7298,9 @@
           }
         },
         "properties": {
+          "acceleratedGraphics": {
+            "type": "boolean"
+          },
           "account": {
             "$ref": "#/$defs/GuestAccount"
           },
@@ -8783,6 +8789,9 @@
           },
           {
             "properties": {
+              "acceleratedGraphics": {
+                "type": "boolean"
+              },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
@@ -13932,6 +13941,9 @@
           },
           {
             "properties": {
+              "acceleratedGraphics": {
+                "type": "boolean"
+              },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
@@ -17941,6 +17953,9 @@
           },
           "configuration": {
             "properties": {
+              "acceleratedGraphics": {
+                "type": "boolean"
+              },
               "account": {
                 "$ref": "#/$defs/GuestAccount"
               },
@@ -19841,6 +19856,9 @@
           },
           "MachineRequest": {
             "properties": {
+              "acceleratedGraphics": {
+                "type": "boolean"
+              },
               "authorizedKeys": {
                 "items": {
                   "type": "string"
