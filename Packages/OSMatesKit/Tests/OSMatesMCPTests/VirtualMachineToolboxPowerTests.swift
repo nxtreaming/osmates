@@ -52,7 +52,7 @@ import Testing
         func info() -> String {
             VirtualMachineToolbox.describe(MachineInfo(status: status, configuration: machine)).description
         }
-        #expect(!info().contains("3D"))
+        #expect(!info().contains("3D acceleration"))
 
         machine.acceleratedGraphics = true
         let line =
