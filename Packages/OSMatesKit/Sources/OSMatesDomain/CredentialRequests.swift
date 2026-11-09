@@ -51,7 +51,20 @@ public enum CredentialRevocation: Codable, Hashable, Sendable {
     case all
 }
 
+// Why osmatesd refuses a grant on a machine (ADR-0160 point 4).
+public enum CredentialGrantProblem: Hashable, Sendable {
+    // Open on Virtualization.framework: the run's connections don't pass through OSMates.
+    case unfiltered
+    case hostNotAllowed(CredentialHost)
+}
+
 extension EgressPolicy {
+    // Engine runs are always filtered, Virtualization.framework ones only under a limit (ADR-0086 decision 1).
+    public func grantProblem(for uses: [CredentialUse], engine: VirtualMachineEngineKind) -> CredentialGrantProblem? {
+        if engine == .virtualization, mode == .open { return .unfiltered }
+        return uses.first { !allows($0.host) }.map { .hostNotAllowed($0.host) }
+    }
+
     // A connection by name to the host's port passes: Open, or a name rule of an allowlist for TCP to that port. A
     // range rule allows addresses, which a grant can't tell from a name (ADR-0086 decision 8).
     public func allows(_ host: CredentialHost) -> Bool {

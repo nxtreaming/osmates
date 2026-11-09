@@ -21,8 +21,12 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
             local network. The folder goes in as the machine's workspace, a copy in the account's home and never a \
             share, so the machine sees no other file of this Mac. Each open starts the machine when it is stopped, \
             installs the harness with npm when it is missing, takes a snapshot, and opens the harness in the \
-            workspace through `osmates ssh`; arguments after -- go to the harness. The harness keeps your API key \
-            or sign-in inside the machine. Once it ends, `osmates workspace diff <machine>` takes its changes back \
+            workspace through `osmates ssh`; arguments after -- go to the harness. With a credential whose variable \
+            is ANTHROPIC_API_KEY or OPENAI_API_KEY and that goes to the vendor's API, each open grants it to the \
+            machine for 24 hours, allowing the API's host; a grant you made for another time stays as it is. The \
+            harness gets a placeholder, and the key stays in your Keychain. \
+            Without one, the harness keeps your API key or sign-in inside the machine, and the command says how to \
+            add one. Once the harness ends, `osmates workspace diff <machine>` takes its changes back \
             as a git patch, with a report of what in it can run on this Mac. The machine keeps running; `osmates vm \
             stop` stops it. --undo returns the machine to its latest open's snapshot: what the session changed, in \
             the workspace and outside it, is gone. --vm names another library machine, or a new one's name; one \
@@ -73,12 +77,12 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         guard FileManager.default.fileExists(atPath: request.folder, isDirectory: &isFolder), isFolder.boolValue else {
             throw ValidationError("\(request.folder) is not a folder.")
         }
-        let session = try await open(request, in: service)
+        let (session, credential, allowed) = try await open(request, in: service)
         if output.json {
             try output.printJSON(session)
             return
         }
-        for line in summary(of: session) {
+        for line in summary(of: session, credential: credential, allowed: allowed) {
             printNow(line)
         }
         let endpoint = try await service.sshEndpoint(of: session.machine, user: nil, renewHostKey: false)
@@ -91,10 +95,12 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         if status != 0 { throw ExitCode(status) }
     }
 
-    // The plan from the library as it is, then each step in order.
-    private func open(_ request: CodeRequest, in service: XPCVirtualMachineService) async throws -> CodeSession {
+    // `allowed` is what the open added to the machine's network access, which stays when the grant fails.
+    private func open(_ request: CodeRequest, in service: XPCVirtualMachineService) async throws
+        -> (CodeSession, CodeCredential, allowed: [EgressRule])
+    {
         let listing = try await service.library()
-        let opening: CodeOpening
+        var opening: CodeOpening
         let found: ListedMachine?
         var snapshots: [SnapshotRecord] = []
         do {
@@ -103,7 +109,12 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
                 snapshots = try await service.snapshots(of: found.status.name, includingReclaimableBytes: false)
                     .map(\.record)
             }
-            opening = try CodeOpening.plan(request, library: listing, found: found, snapshots: snapshots)
+            let credentials = try await Self.credentials(from: service)
+            opening = try CodeOpening.plan(
+                request, library: listing, found: found, snapshots: snapshots, credentials: credentials.list)
+            if let failure = credentials.failure {
+                opening.credential = .failed(failure)
+            }
         } catch let refusal as CodeRefusal {
             throw CommandLineFailure.refused(CodeCommandLine.refusal(refusal))
         }
@@ -111,6 +122,11 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         var made: MachineConfiguration?
         var snapshot: SnapshotRecord?
         var pushed = false
+        var granted: CredentialSummary?
+        if case .kept(let summary) = opening.credential {
+            granted = summary
+        }
+        var allowed: [EgressRule] = []
         do {
             for step in opening.steps {
                 switch step {
@@ -146,6 +162,21 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
                         .workspacePush(machine: name, request: workspace, replace: false))
                     _ = try result(of: try await follow(job, in: service, quiet: quiet))
                     pushed = true
+                case .grantCredential(let grant, let allowing):
+                    do {
+                        if !allowing.isEmpty {
+                            _ = try await service.change(.egress(.allow(allowing)), of: name)
+                            allowed = allowing
+                        }
+                        var summary = try await service.grantCredential(grant)
+                        summary.grants = summary.grants.filter { $0.machine == name }
+                        granted = summary.grants.isEmpty ? nil : summary
+                    } catch let error where !(error is CancellationError) {
+                        opening.credential = .failed(Explanation(error).description)
+                    }
+                    if granted == nil, case .grant = opening.credential {
+                        opening.credential = .failed("osmatesd lists no grant of \(grant.credential) on \(name).")
+                    }
                 case .installHarness(let agent):
                     guard let account = try await service.info(of: name).configuration?.account.user, !account.isEmpty
                     else {
@@ -172,12 +203,27 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         guard let snapshot, let configuration, let workspace = configuration.workspace else {
             throw CommandLineFailure.explained(Explanation(problem: "\(name) has no workspace after the open."))
         }
-        return CodeSession(
+        let environment = granted?.grants.first.map {
+            CodeTerminal.environment(agent: opening.agent, placeholder: $0.placeholder)
+        }
+        let session = CodeSession(
             machine: name, madeMachine: opening.makesMachine, agent: opening.agent, folder: request.folder,
             guestPath: workspace.guestPath, snapshot: snapshot, egress: configuration.egressPolicy,
-            shares: configuration.shares,
+            shares: configuration.shares, credential: granted,
             terminal: CodeTerminal.sshArguments(
-                agent: opening.agent, guestPath: workspace.guestPath, arguments: arguments))
+                agent: opening.agent, guestPath: workspace.guestPath, arguments: arguments,
+                environment: environment ?? [:]))
+        return (session, opening.credential, allowed)
+    }
+
+    private static func credentials(from service: XPCVirtualMachineService) async throws
+        -> (list: [CredentialSummary], failure: String?)
+    {
+        do {
+            return (try await service.credentials(), nil)
+        } catch let error where !(error is CancellationError) {
+            return ([], Explanation(error).description)
+        }
     }
 
     // The script's output reaches this command's standard error.
@@ -227,7 +273,7 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
         }
     }
 
-    private func summary(of session: CodeSession) -> [String] {
+    private func summary(of session: CodeSession, credential: CodeCredential, allowed: [EgressRule]) -> [String] {
         var lines = [
             "\(session.agent.title) in \(session.machine), on a copy of \(session.folder) at \(session.guestPath)."
         ]
@@ -238,7 +284,8 @@ struct CodeCommand: AsyncParsableCommand, JSONCommand, CommandExitStatuses {
             "Took snapshot \"\(session.snapshot.name)\": `osmates code --undo \(session.folder)` returns "
                 + "\(session.machine) to it.")
         lines += CodeCommandLine.network(session.egress, machine: session.machine, agent: session.agent)
-        lines.append(CodeCommandLine.credentials(session.agent, machine: session.machine))
+        lines += CodeCommandLine.credentials(
+            credential, granted: session.credential, allowed: allowed, agent: session.agent, machine: session.machine)
         if let shares = CodeCommandLine.shares(session.shares, machine: session.machine) {
             lines.append(shares)
         }

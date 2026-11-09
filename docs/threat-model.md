@@ -691,9 +691,11 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   ([ADR-0109](adr/0109-machine-sleep-and-wake-behavior.md)).
 - A guest writes files without quarantine into the folders the person shares with it
   ([ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md)).
-- `osmates code` leaves the coding agent's API key or sign-in in its guest until credentials can stay on the Mac:
-  anything that runs there reads it and can send it to any host the machine's allowlist has, the model APIs among
-  them. The command says so at each open ([ADR-0163](adr/0163-coding-agent-machines.md)).
+- `osmates code` grants the person's credential for the coding agent's API key when there is one: the guest holds a
+  placeholder, and anything that runs there can use the key against the vendor's API while the grant lasts. Without
+  one, and with a subscription's sign-in, the key or token is in the guest: anything that runs there reads it and can
+  send it to any host the machine's allowlist has, the model APIs among them. The command says which at each open
+  ([ADR-0163](adr/0163-coding-agent-machines.md), [ADR-0160](adr/0160-proxy-credentials.md)).
 - A guest with a share of a volume's root reaches that volume's item replacement folder, and by swapping a folder for a
   link between the walk and the mark can make OSMates quarantine a file of the person's that it names; the mark goes by
   path, as Foundation sets it, while modes and renames go through descriptors

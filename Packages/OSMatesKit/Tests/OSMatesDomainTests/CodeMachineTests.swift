@@ -7,6 +7,7 @@ import Testing
 @Suite struct CodeMachineTests {
     static let folder = "/Users/dat/Projects/web shop"
     static let since = Date(timeIntervalSince1970: 1_800_000_000)
+    static let sandbox = MachinePreset.agentSandbox.egress(from: .open).policy
 
     static func configuration(
         _ name: String, system: GuestOperatingSystem = .linux, workspace folder: String? = nil,
@@ -46,11 +47,13 @@ import Testing
     }
 
     static func plan(
-        _ request: CodeRequest, _ machines: [ListedMachine], creations: [String] = [], snapshots: [SnapshotRecord] = []
+        _ request: CodeRequest, _ machines: [ListedMachine], creations: [String] = [], snapshots: [SnapshotRecord] = [],
+        credentials: [CredentialSummary] = []
     ) throws(CodeRefusal) -> CodeOpening {
         let found = try CodeMachine.find(for: request, in: machines)
         return try CodeOpening.plan(
-            request, library: library(machines, creations: creations), found: found, snapshots: snapshots)
+            request, library: library(machines, creations: creations), found: found, snapshots: snapshots,
+            credentials: credentials)
     }
 
     static func snapshot(_ origin: SnapshotOrigin, at seconds: TimeInterval, name: String = "s") -> SnapshotRecord {
@@ -250,6 +253,250 @@ import Testing
             } == .severalMachines(folder: Self.folder, machines: ["a-code", "b-code"]))
     }
 
+    // MARK: - The harness's API key
+
+    static func credential(
+        _ name: String, variable: String?, uses: [CredentialUse] = [CodingAgent.claude.apiKeyUse]
+    ) -> CredentialSummary {
+        CredentialSummary(CredentialDefinition(name: name, uses: uses, variable: variable, createdAt: since))
+    }
+
+    static func credentialPlan(
+        _ credentials: [CredentialSummary], agent: CodingAgent = .claude, policy: EgressPolicy,
+        engine: VirtualMachineEngineKind = .virtualization
+    ) -> CodeCredential {
+        CodeCredential.plan(for: agent, on: "dev", among: credentials, policy: policy, engine: engine)
+    }
+
+    static func grant(
+        _ name: String, on machine: String = "dev", includesClones: Bool = false
+    ) -> CodeCredential {
+        .grant(CredentialGrantRequest(credential: name, machine: machine, includesClones: includesClones), allowing: [])
+    }
+
+    static func granted(
+        _ credential: CredentialSummary, on machine: String = "dev", expiry: CredentialExpiry,
+        includesClones: Bool = false, ended: CredentialGrantEnd? = nil, at date: Date = since + 60
+    ) -> CredentialSummary {
+        var credential = credential
+        let grant = CredentialGrant(
+            credential: credential.id, grantedAt: since, expiry: expiry, includesClones: includesClones, ended: ended)
+        credential.grants.append(
+            CredentialGrantSummary(machine: machine, machineID: VirtualMachineID(), grant: grant, at: date))
+        return credential
+    }
+
+    @Test func eachHarnessesKeyGoesToItsVendorsAPIInTheHeaderItReads() throws {
+        #expect(CodingAgent.claude.apiKeyUse.description == "header x-api-key on api.anthropic.com")
+        #expect(CodingAgent.codex.apiKeyUse.description == "header Authorization after \"Bearer \" on api.openai.com")
+        for agent in CodingAgent.allCases {
+            try Credential.validate([agent.apiKeyUse])
+            try Credential.validateVariable(agent.apiKeyVariable)
+            try Credential.validateName(agent.credentialName)
+            #expect(EgressPreset.models.rules.contains(try EgressRule(agent.apiKeyUse.host.name)))
+        }
+    }
+
+    @Test func aCredentialForTheHarnessIsGrantedBeforeTheHarnessIsInstalled() throws {
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        let opening = try CodeOpening.plan(
+            CodeRequest(folder: Self.folder), library: Self.library([]), found: nil, snapshots: [],
+            credentials: [Self.credential("gh", variable: "GH_TOKEN"), anthropic])
+        let request = CredentialGrantRequest(credential: "anthropic", machine: "web-shop-code")
+        #expect(opening.credential == .grant(request, allowing: []))
+        #expect(
+            Array(opening.steps.dropFirst()) == [
+                .size, .start, .pushWorkspace(WorkspaceRequest(folder: Self.folder)),
+                .grantCredential(request, allowing: []), .installHarness(.claude), .snapshot(.claude),
+            ])
+
+        let machine = Self.configuration(
+            "web-shop-code", workspace: Self.folder, egress: Self.sandbox)
+        let openAI = Self.credential("work-openai", variable: "openai_api_key", uses: [CodingAgent.codex.apiKeyUse])
+        let reopened = try Self.plan(
+            CodeRequest(folder: Self.folder, agent: .codex), [Self.listed(machine, .running)],
+            credentials: [anthropic, openAI])
+        #expect(
+            reopened.steps == [
+                .waitForAgent,
+                .grantCredential(
+                    CredentialGrantRequest(credential: "work-openai", machine: "web-shop-code"), allowing: []),
+                .installHarness(.codex), .snapshot(.codex),
+            ])
+    }
+
+    @Test func withoutACredentialTheOpenGrantsNothingAndNamesOneToAdd() throws {
+        let opening = try CodeOpening.plan(
+            CodeRequest(folder: Self.folder), library: Self.library([]), found: nil, snapshots: [],
+            credentials: [Self.credential("gh", variable: "GH_TOKEN", uses: [Self.use("api.github.com")])])
+        #expect(opening.credential == .none(name: "anthropic"))
+        #expect(!opening.steps.contains { if case .grantCredential = $0 { true } else { false } })
+
+        let taken = [
+            Self.credential("openai", variable: nil, uses: [Self.use("api.example.com")]),
+            Self.credential("openai-2", variable: nil, uses: [Self.use("api.example.org")]),
+        ]
+        #expect(
+            Self.credentialPlan(taken, agent: .codex, policy: Self.sandbox) == .none(name: "openai-3"))
+    }
+
+    @Test func addsTheAPIsHostToAnAllowlistThatLacksIt() throws {
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        let narrow = try EgressPolicy(mode: .allowlist, rules: [EgressRule("pypi.org")])
+        let api = try EgressRule("api.anthropic.com")
+        let request = CredentialGrantRequest(credential: "anthropic", machine: "dev")
+        #expect(Self.credentialPlan([anthropic], policy: narrow) == .grant(request, allowing: [api]))
+
+        let wildcard = try EgressPolicy(mode: .allowlist, rules: [EgressRule("*.anthropic.com")])
+        #expect(Self.credentialPlan([anthropic], policy: wildcard) == Self.grant("anthropic"))
+
+        let machine = Self.configuration("dev", image: GuestImage.defaultID, egress: narrow)
+        let opening = try Self.plan(
+            CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(machine)], credentials: [anthropic])
+        #expect(opening.steps.contains(.grantCredential(request, allowing: [api])))
+
+        // The template narrowed the clone's allowlist below the sandbox's: only the API's host comes back.
+        let template = Self.configuration("agent-linux", templateSince: Self.since, egress: narrow)
+        let made = try Self.plan(CodeRequest(folder: Self.folder), [Self.listed(template)], credentials: [anthropic])
+        #expect(
+            made.credential
+                == .grant(CredentialGrantRequest(credential: "anthropic", machine: "web-shop-code"), allowing: [api]))
+    }
+
+    @Test func otherHostsOfTheCredentialAreNeverAdded() throws {
+        let gateway = Self.use("llm.example.com")
+        let wide = Self.credential(
+            "anthropic", variable: "ANTHROPIC_API_KEY", uses: [CodingAgent.claude.apiKeyUse, gateway])
+        #expect(
+            Self.credentialPlan([wide], policy: Self.sandbox)
+                == .unusable(credential: "anthropic", .refused(.hostNotAllowed(gateway.host))))
+        var allowing = Self.sandbox
+        allowing.rules.append(try EgressRule("llm.example.com"))
+        #expect(Self.credentialPlan([wide], policy: allowing) == Self.grant("anthropic"))
+    }
+
+    @Test func grantsOnlyWhereOSMatesFiltersTheMachinesConnections() throws {
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        #expect(
+            Self.credentialPlan([anthropic], policy: .open)
+                == .unusable(credential: "anthropic", .refused(.unfiltered)))
+        #expect(
+            Self.credentialPlan([anthropic], policy: .open, engine: .hypervisor) == Self.grant("anthropic"))
+        #expect(Self.credentialPlan([anthropic], policy: .blocked) == .unusable(credential: "anthropic", .blocked))
+        let blocked = try EgressPolicy(mode: .blocked, rules: [EgressRule("pypi.org")])
+        #expect(Self.credentialPlan([anthropic], policy: blocked) == .unusable(credential: "anthropic", .blocked))
+
+        let open = Self.configuration("dev", image: GuestImage.defaultID, egress: .open)
+        let opening = try Self.plan(
+            CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(open, .running)], credentials: [anthropic])
+        #expect(
+            opening.steps == [
+                .waitForAgent, .pushWorkspace(WorkspaceRequest(folder: Self.folder)), .installHarness(.claude),
+                .snapshot(.claude),
+            ])
+        #expect(opening.credential == .unusable(credential: "anthropic", .refused(.unfiltered)))
+    }
+
+    @Test func aCredentialMustBeTheHarnesssByVariableAndPlace() throws {
+        let bearer = CredentialUse(
+            host: CredentialHost(name: "api.anthropic.com"), place: .header(field: "Authorization", prefix: "Bearer "))
+        #expect(
+            Self.credentialPlan(
+                [Self.credential("anthropic", variable: "ANTHROPIC_API_KEY", uses: [bearer])],
+                policy: Self.sandbox) == .unusable(credential: "anthropic", .notForHarness))
+        let otherPort = CredentialUse(
+            host: CredentialHost(name: "api.anthropic.com", port: 8443), place: CodingAgent.claude.apiKeyUse.place)
+        #expect(
+            Self.credentialPlan(
+                [Self.credential("anthropic", variable: "ANTHROPIC_API_KEY", uses: [otherPort])],
+                policy: Self.sandbox) == .unusable(credential: "anthropic", .notForHarness))
+
+        let anyCase = CredentialUse(
+            host: CredentialHost(name: "api.anthropic.com"), place: .header(field: "X-Api-Key", prefix: nil))
+        #expect(
+            Self.credentialPlan(
+                [Self.credential("claude", variable: "ANTHROPIC_API_KEY", uses: [anyCase])],
+                policy: Self.sandbox) == Self.grant("claude"))
+        let lowerPrefix = CredentialUse(
+            host: CredentialHost(name: "api.openai.com"), place: .header(field: "authorization", prefix: "bearer "))
+        #expect(
+            Self.credentialPlan(
+                [Self.credential("openai", variable: "OPENAI_API_KEY", uses: [lowerPrefix])], agent: .codex,
+                policy: Self.sandbox) == .unusable(credential: "openai", .notForHarness))
+
+        #expect(
+            Self.credentialPlan([Self.credential("key", variable: nil)], policy: Self.sandbox)
+                == .unusable(credential: "key", .otherVariable(nil)))
+        #expect(
+            Self.credentialPlan([Self.credential("key", variable: "CLAUDE_KEY")], policy: Self.sandbox)
+                == .unusable(credential: "key", .otherVariable("CLAUDE_KEY")))
+    }
+
+    @Test func anOpenRenewsAStandardOrEndedGrantAndKeepsItsClones() throws {
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        let standard = Self.granted(anthropic, expiry: .at(Self.since + 86_400), includesClones: true)
+        #expect(
+            Self.credentialPlan([standard], policy: Self.sandbox) == Self.grant("anthropic", includesClones: true))
+        let ended = Self.granted(
+            anthropic, expiry: .machineStop, ended: CredentialGrantEnd(at: Self.since + 30, reason: .machineStopped))
+        #expect(Self.credentialPlan([ended], policy: Self.sandbox) == Self.grant("anthropic"))
+        let elsewhere = Self.granted(anthropic, on: "other", expiry: .never, includesClones: true)
+        #expect(Self.credentialPlan([elsewhere], policy: Self.sandbox) == Self.grant("anthropic"))
+    }
+
+    @Test func anOpenNeverChangesAGrantThePersonMadeForAnotherTime() throws {
+        let anthropic = Self.credential("anthropic", variable: "ANTHROPIC_API_KEY")
+        let expiries: [CredentialExpiry] = [.at(Self.since + 3600), .machineStop, .never]
+        for expiry in expiries {
+            let made = Self.granted(anthropic, expiry: expiry, includesClones: true)
+            #expect(Self.credentialPlan([made], policy: Self.sandbox) == .kept(made))
+        }
+        // Even where the open would add the API's host: it changes nothing for a grant it leaves.
+        let narrow = try EgressPolicy(mode: .allowlist, rules: [EgressRule("pypi.org")])
+        let always = Self.granted(anthropic, expiry: .never)
+        #expect(Self.credentialPlan([always], policy: narrow) == .kept(always))
+
+        var elsewhere = Self.granted(anthropic, on: "other", expiry: .at(Self.since + 600))
+        elsewhere = Self.granted(elsewhere, expiry: .machineStop)
+        guard case .kept(let kept) = Self.credentialPlan([elsewhere], policy: Self.sandbox) else {
+            Issue.record("The grant on dev isn't kept.")
+            return
+        }
+        #expect(kept.grants.map(\.machine) == ["dev"])
+
+        let machine = Self.configuration(
+            "dev", workspace: Self.folder, image: GuestImage.defaultID, egress: Self.sandbox)
+        let opening = try Self.plan(
+            CodeRequest(folder: Self.folder, machine: "dev"), [Self.listed(machine, .running)],
+            credentials: [Self.granted(anthropic, expiry: .machineStop)])
+        #expect(opening.steps == [.waitForAgent, .installHarness(.claude), .snapshot(.claude)])
+    }
+
+    @Test func aCredentialGrantedOnTheMachineComesBeforeAnotherWithTheVariable() throws {
+        let gateway = Self.credential("gateway", variable: "ANTHROPIC_API_KEY", uses: [Self.use("llm.example.com")])
+        let anthropic = Self.credential("anthropic", variable: "anthropic_api_key")
+        #expect(Self.credentialPlan([gateway, anthropic], policy: Self.sandbox) == Self.grant("anthropic"))
+        #expect(
+            Self.credentialPlan([gateway], policy: Self.sandbox) == .unusable(credential: "gateway", .notForHarness))
+
+        var allowing = Self.sandbox
+        allowing.rules.append(try EgressRule("llm.example.com"))
+        let gatewayHere = Self.granted(gateway, expiry: .at(Self.since + 86_400))
+        #expect(Self.credentialPlan([anthropic, gatewayHere], policy: allowing) == Self.grant("gateway"))
+        let narrow = try EgressPolicy(mode: .allowlist, rules: [EgressRule("llm.example.com")])
+        #expect(Self.credentialPlan([anthropic, gatewayHere], policy: narrow) == Self.grant("gateway"))
+
+        let endedHere = Self.granted(
+            anthropic, expiry: .at(Self.since + 30), ended: CredentialGrantEnd(at: Self.since + 30, reason: .expired))
+        let activeHere = Self.granted(
+            Self.credential("second", variable: "ANTHROPIC_API_KEY"), expiry: .at(Self.since + 86_400))
+        #expect(Self.credentialPlan([endedHere, activeHere], policy: Self.sandbox) == Self.grant("second"))
+    }
+
+    static func use(_ host: String) -> CredentialUse {
+        CredentialUse(host: CredentialHost(name: host), place: .header(field: "Authorization", prefix: "Bearer "))
+    }
+
     // MARK: - Undo
 
     @Test func undoReturnsToTheNewestSessionsSnapshot() throws {
@@ -333,6 +580,62 @@ import Testing
         #expect(
             CodeTerminal.command(machine: "web-code", sshArguments: ["-t", "a b"])
                 == "osmates ssh web-code -- '-t' 'a b'")
+    }
+
+    @Test func aGrantedSessionsTerminalHoldsThePlaceholderAfterTheProfile() {
+        let placeholder = "osm_" + String(repeating: "a", count: 32)
+        let environment = CodeTerminal.environment(agent: .claude, placeholder: placeholder)
+        #expect(
+            environment == [
+                "ANTHROPIC_API_KEY": placeholder, "NODE_EXTRA_CA_CERTS": "/etc/osmates/authority.pem",
+            ])
+        #expect(
+            CodeTerminal.environment(agent: .codex, placeholder: placeholder).keys.sorted() == [
+                "NODE_EXTRA_CA_CERTS", "OPENAI_API_KEY",
+            ])
+        let arguments = CodeTerminal.sshArguments(
+            agent: .claude, guestPath: "/home/dat/web", arguments: [], environment: environment)
+        #expect(
+            arguments[1]
+                == "exec \"$SHELL\" -l -c 'export PATH=\"$HOME/.local/bin:$PATH\"; export ANTHROPIC_API_KEY='\\''"
+                + placeholder
+                + "'\\'' NODE_EXTRA_CA_CERTS='\\''/etc/osmates/authority.pem'\\''; cd '\\''/home/dat/web'\\'' "
+                + "&& exec claude'")
+    }
+
+    // A key the person kept in ~/.profile before stays out of the harness's environment.
+    @Test(.timeLimit(.minutes(1))) func theHarnessGetsThePlaceholderOverAKeyInTheProfile() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "code-terminal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let workspace = home.appending(path: "shop")
+        let bin = home.appending(path: ".local/bin")
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data("export PROFILE_READ=yes ANTHROPIC_API_KEY=sk-ant-kept-in-the-profile\n".utf8)
+            .write(to: home.appending(path: ".profile"))
+        let harness = bin.appending(path: "claude")
+        try Data("#!/bin/sh\nprintf '%s\\n' \"$PROFILE_READ\" \"$ANTHROPIC_API_KEY\" \"$NODE_EXTRA_CA_CERTS\"\n".utf8)
+            .write(to: harness)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: harness.path)
+
+        let placeholder = "osm_" + String(repeating: "b", count: 32)
+        let remote = CodeTerminal.sshArguments(
+            agent: .claude, guestPath: workspace.path, arguments: [],
+            environment: CodeTerminal.environment(agent: .claude, placeholder: placeholder))[1]
+        let shell = Process()
+        shell.executableURL = URL(filePath: "/bin/sh")
+        shell.arguments = ["-c", remote]
+        shell.environment = ["HOME": home.path, "SHELL": "/bin/sh", "PATH": "/usr/bin:/bin"]
+        let output = Pipe()
+        shell.standardOutput = output
+        try shell.run()
+        let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        shell.waitUntilExit()
+
+        #expect(shell.terminationStatus == 0)
+        #expect(
+            printed.split(separator: "\n").suffix(3) == ["yes", Substring(placeholder), "/etc/osmates/authority.pem"])
+        #expect(!printed.contains("sk-ant-kept-in-the-profile"))
     }
 
     // The remote command as sshd hands it to the account's shell, with a folder and arguments that need quoting.

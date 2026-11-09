@@ -159,15 +159,14 @@ extension VirtualMachineSupervisor: CredentialService {
         try Self.check(definition.uses, on: machine)
     }
 
-    // Engine runs are always filtered, and a Virtualization.framework run only while its policy limits it; the policy
-    // then allows each host (ADR-0086 decision 1).
     static func check(_ uses: [CredentialUse], on machine: MachineConfiguration) throws {
-        let policy = machine.egressPolicy
-        if machine.engine == .virtualization, policy.mode == .open {
+        switch machine.egressPolicy.grantProblem(for: uses, engine: machine.engine) {
+        case .unfiltered?:
             throw ServiceError.credentialNeedsAllowlist(machine: machine.name)
-        }
-        if let refused = uses.first(where: { !policy.allows($0.host) }) {
-            throw ServiceError.credentialHostNotAllowed(host: refused.host.description, machine: machine.name)
+        case .hostNotAllowed(let host)?:
+            throw ServiceError.credentialHostNotAllowed(host: host.description, machine: machine.name)
+        case nil:
+            break
         }
     }
 

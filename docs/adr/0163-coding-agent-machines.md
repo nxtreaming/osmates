@@ -144,7 +144,34 @@ date: 2026-11-10
 - Agent sessions' snapshots ([ADR-0077](0077-agent-permissions-approvals-and-leases.md) point 10): they belong to an
   MCP session and its lease.
 
-Tests: `CodeMachineTests`, `VirtualMachineSupervisorTests.aCodingSessionsSnapshotsAreKeptByThePolicysKeep`,
+## Amendments
+
+- 2026-11-10, [ADR-0160](0160-proxy-credentials.md): points 4, 8, 9 and 10, and the consequence that the key is in
+  the machine. Proxy credentials exist now, so the key can stay on the Mac. An open takes the person's credential whose
+  variable is the harness's, `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` compared without case as osmatesd compares
+  variables: one granted on the machine first, an active grant before an ended one, else one that goes to the vendor's
+  API in the header the harness writes: `x-api-key` on `api.anthropic.com`, `Authorization` after `Bearer ` on
+  `api.openai.com`, the field's name without case. When the machine's network lets osmatesd grant it, the open grants
+  it with the person's `grantCredential` request for the standard 24 hours, which each open renews with the same
+  placeholder and the grant's own choice of clones, after the workspace and before the harness's install, whose
+  program starts wait for the guest to trust the authority. An open never widens or shortens a grant the person made:
+  an active grant for another time than the standard 24 hours, such as until the machine stops, stays as it is, with
+  no grant and no network change, and the terminal takes its placeholder. For a credential that goes to the API, an
+  allowlist that lacks the API's host gets that host first, through the ordinary `egress` change, and the open says
+  so even when the grant then fails; no other host of the credential is added. The terminal's remote command
+  exports the grant's placeholder under the harness's variable and `NODE_EXTRA_CA_CERTS`, after the login shell has
+  read `~/.profile`, since an ssh session is no program osmatesd starts; neither value is secret. `CodeSession` gains
+  `credential`, the credential with its grant on the machine. Without such a credential the open grants nothing, says
+  the key or sign-in stays in the machine, and gives the `osmates credential add` line that makes one. A credential the
+  open can't grant leaves the same fallback, with the reason and its fix: another variable, another host or place, a
+  blocked network, Open on Virtualization.framework, or another host of the credential that the allowlist lacks. A
+  listing or grant osmatesd refuses does the same with its words. A subscription's sign-in is no credential, and its
+  `vm egress --allow` line stays. With a credential, the key is in no file, environment or process of the machine;
+  anything there can still use it against the vendor's API through the placeholder while the grant lasts. An undo
+  keeps the grant, which the machine's configuration holds, and the authority, which the snapshot holds.
+
+Tests: `CodeMachineTests`, `CodeCommandLineTests`, `SupervisorCredentialTests`,
+`VirtualMachineSupervisorTests.aCodingSessionsSnapshotsAreKeptByThePolicysKeep`,
 `VirtualMachineSupervisorTests.aCodingSessionsSnapshotSavesMemoryOfARunningMachineAsThePolicySays`,
 `VirtualMachineSupervisorTests.aTemplateTakesNoCodingSessionsSnapshot`,
 `PeerRoleTests.onlyThePersonsCommandLineSnapshotsACodingSession`, `DaemonRequestAuditTests`, `GuideTests`.
