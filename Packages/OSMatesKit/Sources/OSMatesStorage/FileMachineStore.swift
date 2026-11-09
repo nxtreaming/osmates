@@ -22,16 +22,22 @@ public struct FileMachineStore: MachineStore {
     public let windowsGuestAgent: URL?
     // The folder with a folder for each of `WindowsDriver.all` and WinFsp's, and virtio-win's license.
     public let windowsDrivers: URL?
-    // Where deleted machines, snapshots and disks go (ADR-0053).
+    // Where deleted machines, snapshots and disks go, in each library (ADR-0053, ADR-0159).
     public let trash: LibraryTrash
-    private let volume: @Sendable (URL) throws -> LibraryVolume
+    let volume: @Sendable (URL) throws -> LibraryVolume
     public let sshConfiguration: URL
+    // The startup volume's library and every other volume's (ADR-0159).
+    let folders: LibraryFolders
+    // Whether bundles go into Time Machine, which a library that comes back gets (ADR-0124, ADR-0159).
+    let backsUpMachines: @Sendable () -> Bool
 
     // `volume` reads the space of the volume that holds a folder.
     public init(
         library: URL = Self.defaultLibrary, sshConfiguration: URL, guestAgent: URL? = nil,
         windowsGuestAgent: URL? = nil, windowsDrivers: URL? = nil,
         volume: @escaping @Sendable (URL) throws -> LibraryVolume = Self.volume(holding:),
+        volumes: any HostVolumes = SystemVolumes(),
+        backsUpMachines: @escaping @Sendable () -> Bool = { false },
         removeTrashed: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem
     ) {
         self.library = library
@@ -40,7 +46,10 @@ public struct FileMachineStore: MachineStore {
         self.windowsDrivers = windowsDrivers
         self.sshConfiguration = sshConfiguration
         self.volume = volume
-        trash = LibraryTrash(library: library, remove: removeTrashed)
+        self.backsUpMachines = backsUpMachines
+        let folders = LibraryFolders(startup: library, host: volumes)
+        self.folders = folders
+        trash = LibraryTrash(library: library, remove: removeTrashed, others: { folders.attachedOthers })
     }
 
     // The volume of the folder's nearest existing parent: a snapshot's folder does not exist before its save. Its
@@ -82,20 +91,77 @@ public struct FileMachineStore: MachineStore {
         return status.f_bavail * UInt64(status.f_bsize)
     }
 
+    // Each attached library's bundles. A bundle counts only under its identifier's name, in the library that holds that
+    // identifier: the one it was last found or put in, else the one whose record lists it, else the first. A copy
+    // elsewhere, as Finder's Duplicate or a copy onto another volume makes, is left alone, and a machine whose library
+    // is not attached is offline whatever copy another has (ADR-0159).
     public func machines() async throws -> [MachineConfiguration] {
         let interval = inputPathSignposter.beginInterval("library", id: inputPathSignposter.makeSignpostID(), "list")
         defer { inputPathSignposter.endInterval("library", interval) }
-        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
-        return entries.filter { $0.pathExtension == MachineBundle.pathExtension }
-            .compactMap { url -> MachineConfiguration? in
+        let libraries = folders.libraries()
+        let attached = Set(libraries.map(\.url))
+        cleanUpReturning()
+        var found: [VirtualMachineID: [(library: URL, configuration: MachineConfiguration)]] = [:]
+        var order: [VirtualMachineID] = []
+        for library in libraries {
+            let entries =
+                (try? FileManager.default.contentsOfDirectory(at: library.url, includingPropertiesForKeys: nil)) ?? []
+            for url in entries where url.pathExtension == MachineBundle.pathExtension {
+                let configuration: MachineConfiguration
                 do {
-                    return try MachineConfiguration.decode(Data(contentsOf: MachineBundle(url: url).configuration))
+                    configuration = try MachineConfiguration.decode(
+                        Data(contentsOf: MachineBundle(url: url).configuration))
                 } catch {
                     Self.skipping(url, error)
-                    return nil
+                    continue
                 }
+                guard
+                    url.lastPathComponent
+                        == MachineBundle(library: library.url, id: configuration.id).url.lastPathComponent
+                else {
+                    Self.leaving(url, "its name is not its machine's identifier, as a copy's")
+                    continue
+                }
+                if found[configuration.id] == nil {
+                    order.append(configuration.id)
+                }
+                found[configuration.id, default: []].append((library.url, configuration))
             }
-            .sorted { $0.name < $1.name }
+        }
+        var machines: [MachineConfiguration] = []
+        var places: [VirtualMachineID: URL] = [:]
+        for id in order {
+            guard let candidates = found[id] else { continue }
+            let owner = folders.library(of: id)
+            let chosen: (library: URL, configuration: MachineConfiguration)
+            if let held = candidates.first(where: { $0.library == owner }) {
+                chosen = held
+            } else if folders.recordedVolume(of: id) != nil, !attached.contains(owner) {
+                for candidate in candidates {
+                    Self.leaving(
+                        MachineBundle(library: candidate.library, id: id).url,
+                        "a copy of a machine whose own library is not attached")
+                }
+                continue
+            } else {
+                chosen = candidates[0]
+            }
+            for candidate in candidates where candidate.library != chosen.library {
+                Self.leaving(
+                    MachineBundle(library: candidate.library, id: id).url,
+                    "a copy of the machine OSMates lists in \(chosen.library.path)")
+            }
+            machines.append(chosen.configuration)
+            places[id] = chosen.library
+        }
+        folders.setListed(places)
+        folders.remember(
+            Dictionary(grouping: machines, by: { places[$0.id] ?? library }).filter { $0.key != library })
+        return machines.sorted { $0.name < $1.name }
+    }
+
+    private static func leaving(_ url: URL, _ reason: String) {
+        logger.notice("Leaving \(url.path, privacy: .public): \(reason, privacy: .public)")
     }
 
     // A machine started from a spec file has no bundle; one copied under another machine's identifier is not this one.
@@ -139,6 +205,7 @@ public struct FileMachineStore: MachineStore {
     public func delete(_ id: VirtualMachineID) async throws {
         let bundle = bundle(for: id)
         guard FileManager.default.fileExists(atPath: bundle.url.path) else { throw StorageError.noBundle(id) }
+        defer { folders.forget(id) }
         // The machine's key and pin go when the delete returns, not when the trash empties (ADR-0056).
         if exists(bundle.sshFolder) {
             do {
@@ -151,7 +218,7 @@ public struct FileMachineStore: MachineStore {
     }
 
     public func bundle(for id: VirtualMachineID) -> MachineBundle {
-        MachineBundle(library: library, id: id)
+        MachineBundle(library: folders.library(of: id), id: id)
     }
 
     public func volumeIdentifier(of id: VirtualMachineID) async throws -> String? {
@@ -182,11 +249,13 @@ public struct FileMachineStore: MachineStore {
         seed: CloudInitSeed?, outOfBackups: Bool
     ) async throws -> MachineBundle {
         let original = bundle(for: source)
+        // Beside its source, where its files clone (ADR-0159).
+        folders.place(configuration.id, in: original.url.deletingLastPathComponent())
         let bundle = bundle(for: configuration.id)
         let staging = stagingBundle(for: configuration.id)
         do {
             try? trash.discard(staging.url)
-            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: false)
             if outOfBackups {
                 try Self.setExcludedFromBackup(true, staging.url)
             }
@@ -227,10 +296,16 @@ public struct FileMachineStore: MachineStore {
     // MARK: - Creations (ADR-0047)
 
     public func stagingBundle(for id: VirtualMachineID) -> MachineBundle {
-        MachineBundle(url: library.appending(path: ".\(id).creating", directoryHint: .isDirectory))
+        MachineBundle(url: folders.library(of: id).appending(path: ".\(id).creating", directoryHint: .isDirectory))
     }
 
+    // In the library on the volume its request names, which its first creation on that volume makes (ADR-0159).
     public func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws {
+        let target = try folders.library(on: creation.request.volume, making: true)
+        if target == library {
+            try makeStartupLibrary()
+        }
+        folders.place(creation.id, in: target)
         let staging = stagingBundle(for: creation.id)
         guard !exists(bundle(for: creation.id).url) else {
             throw StorageError.bundleExists(bundle(for: creation.id).url.path)
@@ -239,7 +314,7 @@ public struct FileMachineStore: MachineStore {
         guard !exists(staging.creationRecord) else { throw StorageError.bundleExists(staging.url.path) }
         do {
             try? FileManager.default.removeItem(at: staging.url)
-            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: false)
             // The rename into the library keeps the folder, and the exclusion with it (ADR-0124 point 6).
             if outOfBackups {
                 try Self.setExcludedFromBackup(true, staging.url)
@@ -261,21 +336,32 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
+    // Each attached library's; a creation on a volume that is not attached is not listed until the volume is back.
     public func creations() async throws -> [MachineCreation] {
-        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
-        return entries.filter { $0.lastPathComponent.hasPrefix(".") && $0.pathExtension == "creating" }
-            .compactMap { url -> MachineCreation? in
+        var creations: [MachineCreation] = []
+        var places: [VirtualMachineID: URL] = [:]
+        for library in folders.libraries() {
+            let entries =
+                (try? FileManager.default.contentsOfDirectory(at: library.url, includingPropertiesForKeys: nil)) ?? []
+            for url in entries where url.lastPathComponent.hasPrefix(".") && url.pathExtension == "creating" {
                 let record = MachineBundle(url: url).creationRecord
-                guard exists(record) else { return nil }
+                guard exists(record) else { continue }
                 do {
-                    return try MachineCreation.decode(Data(contentsOf: record))
+                    let creation = try MachineCreation.decode(Data(contentsOf: record))
+                    guard places[creation.id] == nil else {
+                        Self.leaving(url, "a copy of the creation \(creation.id)")
+                        continue
+                    }
+                    places[creation.id] = library.url
+                    creations.append(creation)
                 } catch {
                     Self.logger.error(
                         "Skipping \(record.path, privacy: .public): \(String(describing: error), privacy: .public)")
-                    return nil
                 }
             }
-            .sorted { $0.startedAt < $1.startedAt }
+        }
+        folders.setPlaces(places)
+        return creations.sorted { $0.startedAt < $1.startedAt }
     }
 
     public func stage(_ configuration: MachineConfiguration, rootDiskFrom baseImage: URL, seed: CloudInitSeed)
@@ -337,7 +423,11 @@ public struct FileMachineStore: MachineStore {
         }
         let staging = stagingBundle(for: configuration.id)
         do {
-            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: true)
+            if staging.url.deletingLastPathComponent() == library {
+                try makeStartupLibrary()
+            }
+            try FileManager.default.createDirectory(at: staging.url, withIntermediateDirectories: false)
+        } catch CocoaError.fileWriteFileExists {
         } catch {
             throw StorageError.writeFailed(staging.url.path, error.localizedDescription)
         }
@@ -391,7 +481,7 @@ public struct FileMachineStore: MachineStore {
             variables.enrollSecureBoot()
             variables.bootNext(WindowsInstallation.setup, number: WindowsInstallation.setupOption)
             try variables.image().write(to: staging.variableStore)
-            try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: false)
             try clock.encoded.write(to: staging.realTimeClock, options: .atomic)
             let (agent, drivers) = (windowsGuestAgent, windowsDrivers)
             // The answer disc boots Setup as the media would without its key (ADR-0051).
@@ -489,7 +579,7 @@ public struct FileMachineStore: MachineStore {
                 variables.bootFirst(.windowsBootManager(windows.boot), number: 0)
                 try variables.image().write(to: staging.variableStore)
                 // An empty folder: libtpms makes a new TPM at the first start.
-                try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: staging.tpmState, withIntermediateDirectories: false)
                 try windows.clock.encoded.write(to: staging.realTimeClock, options: .atomic)
             }
             if configuration.operatingSystem != .macOS {
@@ -549,7 +639,12 @@ public struct FileMachineStore: MachineStore {
     // By the path the descriptor has, against the library's real path, both in the kernel's form. A file with another
     // name is also in it when one of the library's files is that file: F_GETPATH gives a hard link's last looked-up
     // name.
+    // Every attached library's (ADR-0159).
     public func isInLibrary(_ file: HandedFile) -> Bool {
+        folders.libraries().contains { isIn(file, library: $0.url) }
+    }
+
+    private func isIn(_ file: HandedFile, library: URL) -> Bool {
         let descriptor = file.handle.fileDescriptor
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(descriptor, F_GETPATH, &buffer) == 0,
@@ -685,11 +780,15 @@ public struct FileMachineStore: MachineStore {
 
     public func libraryVolume() async throws -> LibraryVolume {
         do {
-            try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+            try makeStartupLibrary()
             return try volume(library)
         } catch {
             throw StorageError.writeFailed(library.path, error.localizedDescription)
         }
+    }
+
+    private func makeStartupLibrary() throws {
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
     }
 
     public func isOnLibraryVolume(_ url: URL) async -> Bool {
@@ -758,7 +857,7 @@ public struct FileMachineStore: MachineStore {
         let line = try Self.keyMaking.withLock { _ -> Data in
             do {
                 if !exists(identity) {
-                    try Self.makePrivateFolder(bundle.sshFolder)
+                    try Self.makePrivateFolder(bundle.sshFolder, withParents: false)
                     try? FileManager.default.removeItem(at: publicKey)
                     _ = try Tool.run(
                         "/usr/bin/ssh-keygen",
@@ -834,9 +933,13 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
-    private static func makePrivateFolder(_ folder: URL) throws {
+    private static func makePrivateFolder(_ folder: URL, withParents: Bool = true) throws {
+        if !withParents, FileManager.default.fileExists(atPath: folder.path) {
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            return
+        }
         try FileManager.default.createDirectory(
-            at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            at: folder, withIntermediateDirectories: withParents, attributes: [.posixPermissions: 0o700])
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
     }
 
@@ -863,6 +966,7 @@ public struct FileMachineStore: MachineStore {
 
     public func stageSnapshot(_ snapshot: UUID, of id: VirtualMachineID, withSuspendedMemory: Bool) async throws {
         let bundle = bundle(for: id)
+        guard exists(bundle.url) else { throw StorageError.noBundle(id) }
         let staged = bundle.stagedSnapshot(snapshot)
         do {
             try FileManager.default.createDirectory(at: staged.url, withIntermediateDirectories: true)
@@ -1167,11 +1271,11 @@ public struct FileMachineStore: MachineStore {
         guard stat(disk.path, &status) == 0 else { throw StorageError.noBundle(id) }
         let current = UInt64(max(status.st_size, 0))
         guard system == .macOS else { return DiskGrowthPlan(current: current, size: size) }
-        let values = try? URL(filePath: library.path).resourceValues(forKeys: [
+        let values = try? URL(filePath: bundle(for: id).url.path).resourceValues(forKeys: [
             .volumeSupportsFileCloningKey, .volumeLocalizedNameKey,
         ])
         guard values?.volumeSupportsFileCloning == true else {
-            throw DiskLayoutProblem.volumeCannotClone(values?.volumeLocalizedName ?? library.path)
+            throw DiskLayoutProblem.volumeCannotClone(values?.volumeLocalizedName ?? bundle(for: id).url.path)
         }
         let table = try DiskImageFile.partitionTable(of: disk, diskSize: current)
         let layout = try MacOSDiskLayout.growthPlan(table, to: size)
@@ -1215,9 +1319,40 @@ public struct FileMachineStore: MachineStore {
     // What an earlier osmatesd left: the trash's items, and, born before `startedAt` so that nothing this osmatesd
     // stages goes, a revert's, a compaction's or a growth's copy, a clone cut before it joined, a snapshot or a running
     // machine's clone cut while staged, and a suspension cut while saved by a worker that has gone (ADR-0124 point 8).
+    // Each attached library's; one that comes back later gets the same at the listing that finds it (ADR-0159).
     public func reclaim(leftBefore startedAt: Date) async {
+        let libraries = folders.libraries()
         trash.resume()
+        for library in libraries {
+            reclaim(in: library.url, leftBefore: startedAt)
+        }
+    }
+
+    // A library that came back: its trash goes on, what a cut operation left before it went goes, and its bundles get
+    // the backup setting, which may have changed meanwhile (ADR-0124, ADR-0159).
+    private func cleanUpReturning() {
+        for (library, missingAt) in folders.takeReturned() {
+            Self.logger.notice("\(library.path, privacy: .public) is attached again")
+            trash.resume(library: library)
+            reclaim(in: library, leftBefore: missingAt)
+            let entries =
+                (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+            do {
+                try keepBundles(entries, outOfBackups: !backsUpMachines())
+            } catch {
+                Self.logger.error(
+                    "Bundles in \(library.path, privacy: .public) keep their backup setting: \(String(describing: error), privacy: .public)"
+                )
+            }
+        }
+    }
+
+    private func reclaim(in library: URL, leftBefore startedAt: Date) {
         let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        // A move's copy that did not join the library (ADR-0159).
+        for entry in entries where movingMachine(entry) != nil {
+            takeUp(entry, bornBefore: startedAt)
+        }
         for entry in entries where entry.lastPathComponent.hasPrefix(".") && entry.pathExtension == "creating" {
             guard stagedMachine(entry) != nil else {
                 Self.logger.debug("Leaving \(entry.path, privacy: .public): not a name OSMates makes")
@@ -1255,6 +1390,20 @@ public struct FileMachineStore: MachineStore {
                 takeUp(bundle.discs, bornBefore: startedAt)
             }
         }
+    }
+
+    // `.<identifier>.moving`, a move's copy, named as OSMates names it.
+    private func movingMachine(_ entry: URL) -> VirtualMachineID? {
+        let name = entry.lastPathComponent
+        guard name.hasPrefix("."), entry.pathExtension == "moving",
+            let id = VirtualMachineID(String(name.dropFirst().dropLast(".moving".count))),
+            Self.movingName(of: id) == name
+        else { return nil }
+        return id
+    }
+
+    static func movingName(of id: VirtualMachineID) -> String {
+        ".\(id).moving"
     }
 
     // `.<identifier>.creating`, a creation's or a clone's staging bundle, named as OSMates names it.
@@ -1305,8 +1454,11 @@ public struct FileMachineStore: MachineStore {
 
     // MARK: - Backups (ADR-0124)
 
+    // Every attached library's.
     public func keepBundles(outOfBackups excluded: Bool) async throws {
-        let entries = (try? FileManager.default.contentsOfDirectory(at: library, includingPropertiesForKeys: nil)) ?? []
+        let entries = folders.libraries().flatMap { library in
+            (try? FileManager.default.contentsOfDirectory(at: library.url, includingPropertiesForKeys: nil)) ?? []
+        }
         try keepBundles(entries, outOfBackups: excluded)
     }
 

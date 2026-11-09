@@ -36,6 +36,9 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // A growth's job, and the guest's step at the next start (ADR-0088).
         case diskGrowthStarted(job: JobID)
         case diskGrowthEnded
+        // A job moves the machine's bundle to another volume, and where it ended (ADR-0159).
+        case moveStarted(job: JobID)
+        case moveEnded(to: String?)
         case diskGrown(size: UInt64)
         case partitionGrown(volume: String, size: UInt64, free: UInt64)
         case partitionGrowthWaits(reason: String)
@@ -268,6 +271,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .diskCounted(let extents): "its disk image is in \(extents) pieces"
         case .diskGrowthStarted(let job): "growing its disk (job \(job))"
         case .diskGrowthEnded: "no longer growing its disk"
+        case .moveStarted(let job): "moving to another volume (job \(job))"
+        case .moveEnded(let volume?): "moved to \(volume)"
+        case .moveEnded(nil): "no longer moving"
         case .diskGrown(let size): "its disk grew to \(DiskGrowth.spoken(size))"
         case .restarted(let inARow?) where inARow > 0:
             "the guest restarted (\(inARow) quick restart\(inARow == 1 ? "" : "s") in a row)"
@@ -366,6 +372,11 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var egress: EgressStatus?
     // Its DVD drives: the worker's while the machine runs, the configuration's otherwise (ADR-0152).
     public var discDrives: [DiscDrive]?
+    // The volume and the path of a library machine's bundle (ADR-0159).
+    public var volume: String?
+    public var bundle: String?
+    // The job moving it to another volume (ADR-0159).
+    public var move: JobID?
 
     public init(
         status: VirtualMachineStatus, configuration: MachineConfiguration? = nil, display: DisplayState? = nil,
@@ -375,8 +386,11 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         forwards: [ForwardStatus]? = nil, agentNeverAnswered: Bool = false, sound: SoundStatus? = nil,
         space: MachineSpace? = nil, basicDisplay: BasicDisplayCause? = nil, rosetta: RosettaStatus? = nil,
         dataDisks: [DataDiskUsage]? = nil, memory: MachineMemory? = nil, egress: EgressStatus? = nil,
-        discDrives: [DiscDrive]? = nil
+        discDrives: [DiscDrive]? = nil, volume: String? = nil, bundle: String? = nil, move: JobID? = nil
     ) {
+        self.volume = volume
+        self.bundle = bundle
+        self.move = move
         self.dataDisks = dataDisks
         self.status = status
         self.configuration = configuration
@@ -544,8 +558,9 @@ extension VirtualMachineEvent.Kind {
         case .workspaceForgotten(let reason): ("workspaceForgotten", ["reason": AuditValue(reason)])
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .agentLost, .guestUnresponsive, .loginScreen,
             .signedIn, .locked, .unlocked, .dialogShown, .dialogClosed, .displayChanged, .shareUnavailable,
-            .compactionStarted, .compactionEnded, .diskGrowthStarted, .diskGrowthEnded, .diskGrown, .partitionGrown,
-            .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged, .settingsChanged,
+            .compactionStarted, .compactionEnded, .diskGrowthStarted, .diskGrowthEnded, .moveStarted, .moveEnded,
+            .diskGrown, .partitionGrown, .partitionGrowthWaits, .partitionGrowthFailed, .diskCounted, .snapshotsChanged,
+            .settingsChanged,
             .automaticSnapshotFailed, .automaticSnapshotWithoutMemory, .retentionFailed, .clockChanged,
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
@@ -589,6 +604,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case discInserted, discEjected, discUnavailable
         case screenKeptOn, screenNotKeptOn
         case watchdogRestarting, watchdogLeftStopped, watchdogRefused
+        case moveStarted, moveEnded
     }
 
     public var encodedCase: EncodedCase {
@@ -615,6 +631,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .compactionEnded: .compactionEnded
         case .diskGrowthStarted: .diskGrowthStarted
         case .diskGrowthEnded: .diskGrowthEnded
+        case .moveStarted: .moveStarted
+        case .moveEnded: .moveEnded
         case .diskGrown: .diskGrown
         case .partitionGrown: .partitionGrown
         case .partitionGrowthWaits: .partitionGrowthWaits

@@ -3,7 +3,9 @@
 <!--
     Only what has no INFOPLIST_KEY_ build setting: the osmates URL scheme, whose links bring a question for the person
     forward (ADR-0077) or open a machine's Snapshots or Settings window (ADR-0079) and do nothing else, ISO images and
-    IPSW files, which the app takes to create a machine (ADR-0122), Sparkle's feed and key, which only a release sets,
+    IPSW files, which the app takes to create a machine (ADR-0122), the machine bundle's package type with the icon the
+    system draws from the app's, which opening a bundle selects in the library (ADR-0159), Sparkle's feed and key, which
+    only a release sets,
     and its checks (ADR-0083, ADR-0154), the release's channel, which makes a build a beta (ADR-0092), where a release sends the reports the person turns
     on, empty in any other build (ADR-0126), and the Bonjour service the app browses for the person's other Macs, which
     osmates-remoted advertises (ADR-0151, TN3179).
@@ -25,6 +27,34 @@
             <array>
                 <string>osmates</string>
             </array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.osmates.machine</string>
+            <key>UTTypeDescription</key>
+            <string>OSMates Machine</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>com.apple.package</string>
+                <string>public.composite-content</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>osmate</string>
+                </array>
+            </dict>
+            <key>UTTypeIcons</key>
+            <dict>
+                <key>UTTypeIconBadgeName</key>
+                <string>OSMates</string>
+                <key>UTTypeIconText</key>
+                <string>Machine</string>
+            </dict>
         </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>
@@ -78,6 +108,20 @@
             <array>
                 <string>public.iso-image</string>
                 <string>com.apple.itunes.ipsw</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>OSMates Machine</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSTypeIsPackage</key>
+            <true/>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.osmates.machine</string>
             </array>
         </dict>
     </array>

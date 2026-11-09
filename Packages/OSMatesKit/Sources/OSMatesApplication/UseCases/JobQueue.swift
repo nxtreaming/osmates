@@ -203,7 +203,29 @@ public actor JobQueue {
             return .workspaceDiff(try await service.diffWorkspace(of: machine, output: output, progress: progress))
         case .exportDisk(let request):
             return .exported(try await exportDisk(request, job: id, into: media, progress: progress))
+        case .moveMachine(let request):
+            return .moved(try await moveMachine(request, job: id, progress: progress))
         }
+    }
+
+    // The copy, then its reading back; a cancel leaves the machine where it was (ADR-0159).
+    private func moveMachine(
+        _ request: MachineMoveRequest, job: JobID, progress: @escaping FileTransfers.Progress
+    ) async throws -> MachineMoveResult {
+        await progress(JobProgress(fraction: 0, message: "Moving \(host: request.machine) to \(host: request.volume)"))
+        let (reports, reporter) = AsyncStream.makeStream(of: MoveProgress.self, bufferingPolicy: .bufferingNewest(1))
+        let reporting = Task {
+            for await report in reports {
+                let message = MachineMoveResult.progress(
+                    copied: report.copied, checked: report.checked, total: report.total)
+                await progress(JobProgress(fraction: report.fraction, message: message))
+            }
+        }
+        defer { reporting.cancel() }
+        let result = try await service.moveMachine(request, job: job) { reporter.yield($0) }
+        reporter.finish()
+        await reporting.value
+        return result
     }
 
     // The client's file comes as the job's one handed file, kept open for the job's life (ADR-0147 point 8).

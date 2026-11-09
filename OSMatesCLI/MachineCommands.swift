@@ -34,9 +34,10 @@ extension VirtualMachineCommand {
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
-                to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that \
-                was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation \
-                and deletes what it made, but keeps what it downloaded.
+                to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). --volume puts \
+                the machine in the library on another APFS volume attached to this Mac (`osmates vm volumes`). A \
+                creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops \
+                a creation and deletes what it made, but keeps what it downloaded.
                 """
         )
 
@@ -146,6 +147,9 @@ extension VirtualMachineCommand {
 
         @Option(help: ArgumentHelp("A destination its allowlist allows; repeat for more.", valueName: "rule"))
         var allow: [String] = []
+
+        @Option(help: "The volume whose library it goes in, by name or UUID; the startup volume's by default.")
+        var volume: String?
 
         @Flag(
             help:
@@ -269,6 +273,7 @@ extension VirtualMachineCommand {
                 throw ValidationError("--3d needs a display: add --display, such as --display 1600x900.")
             }
             request.acceleratedGraphics = graphics3D
+            request.volume = volume
             request.user = user
             request.authorizedKeys = try sshKeys.map { path in
                 try String(contentsOf: URL(filePath: (path as NSString).expandingTildeInPath), encoding: .utf8)

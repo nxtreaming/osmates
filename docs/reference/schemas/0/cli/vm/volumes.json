@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "MachineVolume": {
+      "properties": {
+        "canLeaveTheMac": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isAttached": {
+          "type": "boolean"
+        },
+        "isStartup": {
+          "type": "boolean"
+        },
+        "machines": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/VolumeRefusal"
+        }
+      },
+      "required": [
+        "canLeaveTheMac",
+        "id",
+        "isAttached",
+        "isStartup",
+        "machines",
+        "name"
+      ],
+      "type": "object"
+    },
+    "VolumeRefusal": {
+      "enum": [
+        "notAPFS",
+        "readOnly",
+        "notLocal",
+        "notAttached"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/volumes.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/MachineVolume"
+  },
+  "type": "array"
+}

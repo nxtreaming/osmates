@@ -117,6 +117,8 @@ extension AgentGate: VirtualMachineService {
         info.access = try await access.machineAccess(for: session, on: [facts]).first
         // An agent learns no name of the Mac's sound devices, through any tool or resource (ADR-0099 point 13).
         info.sound = info.sound?.withoutMacDevices
+        // Nor where a bundle is on the Mac: it works through OSMates, not the bundle's files (ADR-0159).
+        info.bundle = nil
         return info
     }
 
@@ -252,7 +254,11 @@ extension AgentGate: VirtualMachineService {
     }
 
     public func library(includingSpace: Bool) async throws -> LibraryListing {
-        try await supervisor.library(includingSpace: includingSpace)
+        var listing = try await supervisor.library(includingSpace: includingSpace)
+        for index in listing.machines.indices {
+            listing.machines[index].bundle = nil
+        }
+        return listing
     }
 
     // Settings stay the person's (ADR-0124 point 7).
@@ -324,13 +330,14 @@ extension AgentGate: VirtualMachineService {
 
     // An image's URL has the Mac ask its server for the size.
     public func storageEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+        volume: String?
     ) async throws -> StorageEstimate {
         if imageURL != nil {
             try await authorize(.makeMachine(.create), nil)
         }
         return try await supervisor.storageEstimate(
-            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+            template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
     }
 
     // An agent's clone is its own, with no shares, the clipboard off (ADR-0077 point 4) and its source's recording

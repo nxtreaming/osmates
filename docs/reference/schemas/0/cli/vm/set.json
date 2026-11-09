@@ -3577,7 +3577,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },
@@ -3935,6 +3936,9 @@
     "basicDisplay": {
       "$ref": "#/$defs/BasicDisplayCause"
     },
+    "bundle": {
+      "type": "string"
+    },
     "clipboard": {
       "$ref": "#/$defs/ClipboardStatus"
     },
@@ -3983,6 +3987,9 @@
     "memory": {
       "$ref": "#/$defs/MachineMemory"
     },
+    "move": {
+      "$ref": "#/$defs/JobID"
+    },
     "rosetta": {
       "$ref": "#/$defs/RosettaStatus"
     },
@@ -4006,6 +4013,9 @@
     },
     "status": {
       "$ref": "#/$defs/VirtualMachineStatus"
+    },
+    "volume": {
+      "type": "string"
     }
   },
   "required": [

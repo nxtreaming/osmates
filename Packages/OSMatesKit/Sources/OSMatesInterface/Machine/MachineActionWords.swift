@@ -28,6 +28,8 @@ extension MachineAction {
         case .ejectDisc: String(localized: "Eject", bundle: .module)
         case .compactDisk: String(localized: "Compact Disk…", bundle: .module)
         case .exportDisk: String(localized: "Export Disk…", bundle: .module)
+        case .moveToVolume: String(localized: "Move to…", bundle: .module)
+        case .showInFinder: String(localized: "Show in Finder", bundle: .module)
         case .stopCreating: String(localized: "Stop Creating…", bundle: .module)
         case .resumeCreation: String(localized: "Resume", bundle: .module)
         case .delete: String(localized: "Delete Machine…", bundle: .module)
@@ -66,6 +68,8 @@ extension MachineAction {
         case .compactDisk:
             String(localized: "Give the space the machine no longer uses back to this Mac", bundle: .module)
         case .exportDisk: String(localized: "Save a copy of one of the machine’s disks", bundle: .module)
+        case .moveToVolume: String(localized: "Move the machine to another volume", bundle: .module)
+        case .showInFinder: String(localized: "Show the machine’s file in Finder", bundle: .module)
         case .stopCreating: String(localized: "Stop creating the machine", bundle: .module)
         case .resumeCreation: String(localized: "Go on creating the machine", bundle: .module)
         case .delete: String(localized: "Delete the machine and its snapshots", bundle: .module)

@@ -21,6 +21,7 @@ extension VirtualMachineToolbox {
                 case .paused: machine.detail.map { " (\($0))" } ?? ""
                 case .starting: machine.macOSWait.map { " (\($0.summary))" } ?? ""
                 case .suspended: machine.suspension.map { " (memory \($0.summary))" } ?? ""
+                case .offline: machine.detail.map { " (\($0))" } ?? ""
                 default: ""
                 }
             let compaction = listed.compaction.map { ", compacting its disk (job \($0))" } ?? ""
@@ -161,6 +162,14 @@ extension VirtualMachineToolbox {
             }
             if let job = info.diskGrowth {
                 lines.append("Its disk is growing (job \(job)); wait for it or cancel it.")
+            }
+            if let volume = info.volume {
+                lines.append(
+                    info.bundle.map { "Its bundle is \(host: $0), on \(host: volume)." }
+                        ?? "Its bundle is on \(host: volume).")
+            }
+            if let job = info.move {
+                lines.append("It is moving to another volume (job \(job)); wait for it or cancel it.")
             }
             if let growth = machine.partitionGrowth {
                 lines.append(describe(growth, of: machine))

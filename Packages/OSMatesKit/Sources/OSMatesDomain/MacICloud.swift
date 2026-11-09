@@ -22,4 +22,18 @@ public enum MacICloud {
             ? "iCloud in \(clone.name) may ask the person for their Apple Account again."
             : "iCloud in \(clone.name) may ask for your Apple Account again."
     }
+
+    // The identity is the Mac's, so a move between this Mac's volumes says nothing; one to a volume that can leave the
+    // Mac says what happens if it starts on another (ADR-0132 point 6).
+    public static func moveNote(_ machine: MachineConfiguration, to volume: MachineVolume) -> String? {
+        guard machine.operatingSystem == .macOS, hasICloud(machine.source) else { return nil }
+        return moveNote(name: machine.name, to: volume)
+    }
+
+    // A new macOS machine's, before it has a configuration.
+    public static func moveNote(name: String, to volume: MachineVolume) -> String? {
+        guard volume.canLeaveTheMac else { return nil }
+        return "If \(name) starts on another Mac, it gets a new identity there, and iCloud in it asks you to sign in "
+            + "again."
+    }
 }

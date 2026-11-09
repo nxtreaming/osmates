@@ -62,6 +62,12 @@ import Testing
         case .workspaceDiff: .workspaceDiff(try GuestDataMarkingTests.hostileDiff(in: folder, returnPaths: 3))
         case .exported:
             .exported(DiskExportResult(machine: "dev", disk: 2, format: .qcow2, virtualSize: 8 << 30, written: 1 << 30))
+        case .moved:
+            .moved(
+                MachineMoveResult(
+                    machine: "dev", from: "Macintosh HD", to: "Samsung T7", copiedBytes: 8 << 30,
+                    note: "If dev starts on another Mac, it gets a new identity there, and iCloud in it asks you to "
+                        + "sign in again."))
         }
     }
 

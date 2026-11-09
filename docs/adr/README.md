@@ -159,3 +159,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0156 | [Omarchy installs from its signed ISO with a CIDATA drive, and the worker signs in on its console once](0156-omarchy-installs-from-its-signed-iso.md) | proposed |
 | 0157 | [A Linux machine with 3D acceleration draws OpenGL ES 3.0 through virglrenderer on ANGLE and Metal](0157-accelerated-linux-graphics.md) | proposed |
 | 0158 | [A machine's watchdog restarts it when its guest agent stops answering](0158-watchdog-restarts-unresponsive-machines.md) | proposed |
+| 0159 | [Machines live in a library on any APFS volume, and one whose volume is not attached is offline](0159-machine-libraries-on-any-volume.md) | proposed |

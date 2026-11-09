@@ -77,6 +77,13 @@ struct LibraryView: View {
         .sheet(isPresented: Binding(get: { update.isSheetShown }, set: { if !$0 { update.later() } })) {
             UpdateSheet()
         }
+        .sheet(isPresented: Binding(get: { requests.moveSheet != nil }, set: { if !$0 { requests.endMoveSheet() } })) {
+            if let id = requests.moveSheet, let entry = model.items.first(where: { $0.id == id }) {
+                MoveMachineSheet(
+                    entry: entry, volumes: model.volumes, size: { await model.moveSize(of: entry) },
+                    move: { volume in Task { await model.move(entry, to: volume) } })
+            }
+        }
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             if let diagnostics {
                 DiagnosticsSheet(model: diagnostics)
@@ -227,6 +234,10 @@ struct LibraryView: View {
     // opened or dropped, waits for the creator (ADR-0122), another app's machine for its import (ADR-0117). Anything
     // else is dropped. A beta link's callback belongs to its web session, and its code is never logged (ADR-0154).
     private func open(_ url: URL) {
+        if url.isFileURL, url.pathExtension == MachineBundle.pathExtension {
+            openBundle(url)
+            return
+        }
         if url.isFileURL {
             requests.requestCreation(ChosenFiles.opened(url))
             return
@@ -264,6 +275,28 @@ struct LibraryView: View {
         case .recordings:
             navigation.show(.recordings, machine: link.machine)
         }
+    }
+
+    // A bundle where the library keeps it selects its machine; a copy, as Finder's Duplicate makes, stays out of the
+    // library (ADR-0159).
+    private func openBundle(_ url: URL) {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        if let entry = model.items.first(where: {
+            $0.bundle?.standardizedFileURL.resolvingSymlinksInPath().path == path
+        }) {
+            navigation.show(machine: entry.id)
+            return
+        }
+        let copy = Explanation(
+            problem: String(
+                localized:
+                    "“\(url.lastPathComponent)” is a copy of a machine, and OSMates keeps copies out of the library."
+            ),
+            suggestion: String(
+                localized: "To run a copy of a machine, clone it in OSMates. You can delete this copy in Finder."),
+            kind: .wrongInput)
+        model.report(
+            .open, machine: url.deletingPathExtension().lastPathComponent, error: ServiceFailure(explanation: copy))
     }
 
     private var blocksWelcome: Bool {
@@ -377,6 +410,8 @@ struct LibraryView: View {
         case .resume: String(localized: "The creation of \(name) could not resume")
         case .create: String(localized: "\(name) could not be created")
         case .compact: String(localized: "The disk of \(name) could not be compacted")
+        case .move: String(localized: "\(name) could not be moved")
+        case .open: String(localized: "The machine could not be opened")
         case .ssh: String(localized: "\(name) could not be reached with ssh")
         case .renewHostKey: String(localized: "The host key of \(name) changed")
         case .controlAgent: String(localized: "The agent on \(name) could not be changed")

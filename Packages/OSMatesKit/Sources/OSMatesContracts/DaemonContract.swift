@@ -108,8 +108,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // A disk image the client hands over, as the attachment; the checksum file beside an image's URL (ADR-0090).
     case inspectDiskImage(name: String)
     case offeredChecksum(URL)
+    // On the volume a creation would go on (ADR-0159).
     case storageEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?)
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+        volume: String?)
     case cloneMachine(CloneRequest)
     case startMachine(named: String, options: StartOptions)
     // The person's restart, which applies a policy that waits for it (ADR-0086 decision 5).

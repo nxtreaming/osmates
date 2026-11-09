@@ -291,6 +291,18 @@ struct OverviewStorage: View {
         let entry = facts.entry
         if let configuration = entry.configuration {
             Section(String(localized: "Storage", bundle: .module)) {
+                if let volume = entry.volume {
+                    ValueRow(volume, identifier: "overview.volume") { Text("Volume", bundle: .module) }
+                }
+                if entry.isOffline {
+                    Label {
+                        Text(verbatim: OverviewWords.offline(entry.volume))
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .symbolRenderingMode(.multicolor)
+                    }
+                    .accessibilityIdentifier("overview.offline")
+                }
                 ValueRow(
                     OverviewWords.disk(size: configuration.diskSize, allocated: facts.info?.disk?.allocated),
                     identifier: "overview.disk"
@@ -314,6 +326,21 @@ struct OverviewStorage: View {
                         Text(verbatim: OverviewWords.snapshots(snapshots.count))
                             .foregroundStyle(.primary)
                     }
+                }
+                if let move = entry.move {
+                    LabeledContent {
+                        Button(String(localized: "Cancel", bundle: .module)) { overview.cancelMove(entry) }
+                            .disabled(!handlers.isAvailable)
+                            .help(String(localized: "Stop moving; the machine stays where it is", bundle: .module))
+                            .accessibilityIdentifier("overview.move.cancel")
+                    } label: {
+                        ProgressView(value: move.fraction) {
+                            Text("Moving to Another Volume", bundle: .module)
+                        } currentValueLabel: {
+                            Text(verbatim: move.message.isEmpty ? Formats.percent(move.fraction) : move.message)
+                        }
+                    }
+                    .accessibilityIdentifier("overview.move")
                 }
                 if let compaction = entry.compaction {
                     LabeledContent {

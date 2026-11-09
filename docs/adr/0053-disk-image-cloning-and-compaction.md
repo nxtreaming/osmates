@@ -268,5 +268,7 @@ cannot take a new top layer, and an ASIF host file fragmented like RAW.
   [ADR-0147](0147-importing-machines-and-exporting-disks.md)
   on 2026-11-03: compaction stays with the root disk; an export clones a disk in its bundle, opens and unlinks
   the clone, and copies it without the machine's turn.
+- Amended by [ADR-0159](0159-machine-libraries-on-any-volume.md) on 2026-11-09: each volume's library has its own trash, and what goes there goes to the trash of
+  the library that holds it.
 
 Tests: `DiskImageFileTests`, `FileMachineStoreTests`, `LibraryTrashTests`, `MachineHoldsTests`, `PausedTimeTests`, `DiskImageCopierTests`, `NVMeTests`, `BlockStorageTests`, `NVMeTests.letsGoOfItsImageWhenClosed`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests.asksForTheWindowsSizeOnceASnapshotEnds`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `JobQueueTests`, `VirtualMachineToolboxDiskTests`, `DiskUsageTests`, `LibraryModelTests`, `IntegrationTests.HostStorage`, `IntegrationTests.HypervisorEngine.separatesASharedDiskBeforeTheGuestRuns`, `IntegrationTests.Windows.checksWindows`, `WindowsSuitePlanTests.listsTheDiskSteps`, `DiskStepBoundsTests`, `IntegrationTests.CloudImages`, `IntegrationTests.Snapshots.snapshotsAPausedMachine`, `IntegrationTests.Windows`.

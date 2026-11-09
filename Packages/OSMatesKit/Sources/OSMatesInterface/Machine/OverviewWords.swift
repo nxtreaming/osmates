@@ -14,10 +14,18 @@ public enum OverviewWords {
         case .phase(.creating), .phase(.creationInterrupted):
             String(localized: "It is being created.", bundle: .module)
         case .compacting: String(localized: "Its disk is being compacted.", bundle: .module)
+        case .moving: String(localized: "It is moving to another volume.", bundle: .module)
+        case .phase(.offline): offline(entry.volume)
         case .disc(let reason): disc(reason)
         case .noDisc: String(localized: "Its drive is empty.", bundle: .module)
         default: nil
         }
+    }
+
+    // A machine whose volume is not attached (ADR-0159).
+    public static func offline(_ volume: String?) -> String {
+        guard let volume else { return String(localized: "Its volume isn’t attached.", bundle: .module) }
+        return String(localized: "“\(volume)” isn’t attached. Attach it to use the machine.", bundle: .module)
     }
 
     // Why drive 1's disc cannot change now (ADR-0152).

@@ -3,7 +3,8 @@ import Foundation
 import Synchronization
 import os
 
-// APFS takes tens of seconds to free a fragmented image, slowing other syncs, so deletes end here (ADR-0053).
+// APFS takes tens of seconds to free a fragmented image, slowing other syncs, so deletes end here (ADR-0053). Each
+// library has its own, on its volume, where a rename puts what goes (ADR-0159).
 public final class LibraryTrash: Sendable {
     public static let folderName = ".trash"
     public static let removeItem: @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
@@ -15,13 +16,33 @@ public final class LibraryTrash: Sendable {
         var settling: [CheckedContinuation<Void, Never>] = []
     }
 
+    // The startup volume's library's.
     public let folder: URL
+    // The other libraries attached now.
+    private let others: @Sendable () -> [URL]
     private let remove: @Sendable (URL) throws -> Void
     private let work = Mutex(Work())
 
-    public init(library: URL, remove: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem) {
-        folder = library.appending(path: Self.folderName, directoryHint: .isDirectory)
+    public init(
+        library: URL, remove: @escaping @Sendable (URL) throws -> Void = LibraryTrash.removeItem,
+        others: @escaping @Sendable () -> [URL] = { [] }
+    ) {
+        folder = Self.folder(of: library)
+        self.others = others
         self.remove = remove
+    }
+
+    private static func folder(of library: URL) -> URL {
+        library.appending(path: folderName, directoryHint: .isDirectory)
+    }
+
+    // The trash of the library that holds `item`; the startup volume's for anything else.
+    func folder(for item: URL) -> URL {
+        let path = item.standardizedFileURL.path
+        for library in others() where path.hasPrefix(library.standardizedFileURL.path + "/") {
+            return Self.folder(of: library)
+        }
+        return folder
     }
 
     // A file that still shares all its data with a clone costs APFS nothing to delete.
@@ -36,11 +57,13 @@ public final class LibraryTrash: Sendable {
                 of: file.path, size: size, took: clock.now - started, note: "; it still shared its data with a clone")
         }
         guard DiskImageFile.exists(item) else { return }
+        let folder = folder(for: item)
         let trashed = folder.appending(path: UUID().uuidString)
         do {
             if !DiskImageFile.exists(folder) {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                keepOutOfBackups()
+                // Never a folder on a volume that went: another volume's library is there, as the item is.
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: folder == self.folder)
+                keepOutOfBackups(folder)
             }
         } catch {
             throw StorageError.writeFailed(folder.path, error.localizedDescription)
@@ -51,17 +74,30 @@ public final class LibraryTrash: Sendable {
         schedule(trashed, was: item.path)
     }
 
-    // Removes what an earlier osmatesd, or a worker that ended first, left in the trash.
+    // Removes what an earlier osmatesd, or a worker that ended first, left in the trash of each library attached.
     public func resume() {
-        keepOutOfBackups()
+        resume(folder)
+        for library in others() {
+            resume(Self.folder(of: library))
+        }
+    }
+
+    // Removes what waits in one library's trash, as when its volume comes back.
+    public func resume(library: URL) {
+        resume(Self.folder(of: library))
+    }
+
+    private func resume(_ folder: URL) {
+        keepOutOfBackups(folder)
         let items = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        for item in items {
+        let waiting = Set(work.withLock { $0.items.map(\.item.path) })
+        for item in items where !waiting.contains(item.path) {
             schedule(item, was: item.path)
         }
     }
 
     // Whatever the backup setting: what waits here is deleted (ADR-0124 point 6). A failure costs a backup copy only.
-    private func keepOutOfBackups() {
+    private func keepOutOfBackups(_ folder: URL) {
         guard DiskImageFile.exists(folder) else { return }
         do {
             try FileMachineStore.setExcludedFromBackup(true, folder)

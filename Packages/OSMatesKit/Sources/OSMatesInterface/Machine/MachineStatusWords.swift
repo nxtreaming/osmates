@@ -29,6 +29,7 @@ extension MachineStatus.Phase {
         case .stopped: return String(localized: "Stopped", bundle: .module)
         case .failed: return String(localized: "Failed", bundle: .module)
         case .suspended: return String(localized: "Suspended", bundle: .module)
+        case .offline: return String(localized: "Offline", bundle: .module)
         }
     }
 
@@ -43,6 +44,7 @@ extension MachineStatus.Phase {
         case .stopped: "stop.circle"
         case .failed: "exclamationmark.triangle"
         case .suspended: "moon.zzz"
+        case .offline: "externaldrive.badge.xmark"
         }
     }
 

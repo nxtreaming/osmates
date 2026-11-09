@@ -2004,7 +2004,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },
@@ -4133,6 +4134,38 @@
         "written"
       ],
       "title": "exported",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "copiedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "copiedBytes",
+        "from",
+        "job",
+        "machine",
+        "to"
+      ],
+      "title": "moved",
       "type": "object"
     }
   ],

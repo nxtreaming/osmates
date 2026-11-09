@@ -157,6 +157,11 @@ document against the fuzz corpus.
   copy to a volume without native extended attributes, or with a path past `PATH_MAX`, is refused before anything
   moves, and its staging folder goes at any depth without recursion
   ([ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md)).
+- Libraries on other volumes ([ADR-0159](adr/0159-machine-libraries-on-any-volume.md)): a drive can be changed on
+  another computer while it is away, so a bundle that comes back is read as any bundle is, through `config.json`'s
+  versioned decoding and its checks, and only from a library OSMates recorded; a library some other drive brings is
+  not read. Each library is a folder no share or disc may hold or sit in. A bundle that is not named by its own
+  identifier, or whose identifier another library holds, is never read past its configuration nor written.
 - Left: shares and the files `git apply` writes from a workspace patch carry no quarantine on purpose: the person
   shares that folder, and OSMates applies no patch. Recording exports, diagnostics, screenshots and clipboard images are
   OSMates' own files. Quarantine makes Gatekeeper judge an app or a script once; one the person allows, or whose

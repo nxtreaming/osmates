@@ -242,6 +242,11 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case noDiscDrive(machine: String, drive: Int, required: Bool)
     // An agent sandbox takes no clipboard, share or open network, from anyone (ADR-0082 point 12).
     case agentSandbox(machine: String, refused: SandboxRefusal)
+    // A library machine whose volume is not attached; a machine that cannot go to a volume; one a move holds
+    // (ADR-0159).
+    case machineOffline(machine: String, volume: String)
+    case volumeRefused(VolumeProblem)
+    case machineBeingMoved(String, job: JobID)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -283,12 +288,14 @@ public enum SpacePurpose: String, Codable, Hashable, Sendable {
     case diskGrowth
     // A disk written into a file of the person's, on that file's volume (ADR-0147 point 9).
     case export
+    // A copy of a machine's bundle on another volume, where its clones take their own room (ADR-0159).
+    case move
 
     // Of the space free now, which leaves out what macOS may purge.
     var isFree: Bool {
         switch self {
         case .start, .clone, .snapshot: true
-        case .creation, .compaction, .memory, .diskGrowth, .export: false
+        case .creation, .compaction, .memory, .diskGrowth, .export, .move: false
         }
     }
 }
@@ -372,6 +379,7 @@ extension ServiceError: CustomStringConvertible {
         case .snapshot: "a snapshot needs \(gigabytes(bytes)), since the machine's writes take new room after it"
         case .diskGrowth: "growing the machine's disk needs \(gigabytes(bytes))"
         case .export: "exporting its disk needs \(gigabytes(bytes))"
+        case .move: "moving the machine there needs about \(gigabytes(bytes))"
         }
     }
 
@@ -386,6 +394,7 @@ extension ServiceError: CustomStringConvertible {
         case .snapshot: "the snapshot was taken"
         case .diskGrowth: "the machine's disk grew"
         case .export: "its disk was exported"
+        case .move: "OSMates copied the machine there"
         }
     }
 
@@ -735,6 +744,14 @@ extension ServiceError: CustomStringConvertible {
                     ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
                     : "\(machine) has no disc drive \(drive).",
                 kind: .wrongInput)
+        case .machineOffline(let machine, let volume):
+            Explanation(
+                problem: "\(machine) is on \(volume), which isn't attached.",
+                suggestion: "Attach \(volume) to use \(machine).", kind: .temporary)
+        case .volumeRefused(let problem):
+            problem.explanation
+        case .machineBeingMoved(let name, let job):
+            Self.waits("\(name) is moving to another volume (job \(job)).", "Wait for it, or cancel it.")
         case .agentSandbox(let machine, let refused):
             Explanation(
                 problem: "\(machine) is an agent sandbox, which never \(refused).",

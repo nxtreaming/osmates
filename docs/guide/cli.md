@@ -234,6 +234,10 @@ A symbolic link, a file with an invalid disc-image size or a file in OSMates' ow
 
 Use `osmates vm export` to write a RAW or qcow2 file. See [Export a disk](files.md#export-a-disk) for commands, overwrite rules and how to import it again.
 
+## Move a machine to another drive
+
+Use `osmates vm volumes` to list the volumes, `osmates vm create --volume` to create a machine on one and `osmates vm move-to` to move a shut-down machine. See [Keep machines on another drive](volumes.md) for what a move copies and what happens while a drive is away.
+
 ## Back up machines
 
 Use `osmates backups include` or `osmates backups exclude` to change whether Time Machine backs up machines. See [Back up machines with Time Machine](app.md#back-up-machines-with-time-machine) for defaults and exclusions.

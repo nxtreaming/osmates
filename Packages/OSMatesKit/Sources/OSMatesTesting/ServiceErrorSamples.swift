@@ -204,6 +204,20 @@ public enum ServiceErrorSamples {
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
         case .agentSandbox: SandboxRefusal.allCases.map { .agentSandbox(machine: machine, refused: $0) }
+        case .machineOffline: [.machineOffline(machine: machine, volume: "Samsung T7")]
+        case .volumeRefused:
+            [
+                .volumeRefused(.running(machine: machine)),
+                .volumeRefused(.sameVolume(machine: machine, volume: "Macintosh HD")),
+                .volumeRefused(.volume(.notAPFS, volume: "USB Stick", format: "exfat")),
+                .volumeRefused(.volume(.readOnly, volume: "Installer", format: "apfs")),
+                .volumeRefused(.volume(.notLocal, volume: "Share", format: "smbfs")),
+                .volumeRefused(.volume(.notAttached, volume: "Samsung T7", format: nil)),
+                .volumeRefused(.noSuchVolume("Backup")),
+                .volumeRefused(.sameName("Samsung T7")),
+                .volumeRefused(.temporary(machine: machine)),
+            ]
+        case .machineBeingMoved: [.machineBeingMoved(machine, job: JobID())]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

@@ -146,10 +146,11 @@
         }
 
         func storageEstimate(
-            template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+            template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+            volume: String?
         ) async throws -> StorageEstimate {
             try await service.storageEstimate(
-                template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image)
+                template: template, diskSize: diskSize, file: file, imageURL: imageURL, image: image, volume: volume)
         }
 
         func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {

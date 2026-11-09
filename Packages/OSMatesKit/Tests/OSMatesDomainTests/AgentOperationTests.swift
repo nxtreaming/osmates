@@ -151,6 +151,13 @@ import Testing
         #expect(throws: AgentOperationError.personOnly("Compacting a disk")) {
             try AgentOperation.classify(.compactDisk(machine: "dev"), by: "me", media: nil, diffs: diffs) { _ in dev }
         }
+        // A move takes the machine off for as long as its copy runs, onto a volume the person chose (ADR-0159).
+        #expect(throws: AgentOperationError.personOnly("Moving a machine to another volume")) {
+            try AgentOperation.classify(
+                .moveMachine(MachineMoveRequest(machine: "dev", volume: "Samsung T7")), by: "me", media: nil,
+                diffs: diffs
+            ) { _ in dev }
+        }
     }
 
     // A growth reaches only the Mac's room, which the room check guards; it takes the lease, so that the session's

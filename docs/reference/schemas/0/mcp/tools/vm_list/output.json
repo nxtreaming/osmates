@@ -1338,6 +1338,9 @@
         "userData": {
           "$ref": "#/$defs/GuestUserData"
         },
+        "volume": {
+          "type": "string"
+        },
         "windows": {
           "$ref": "#/$defs/WindowsChoices"
         }
@@ -1877,7 +1880,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },

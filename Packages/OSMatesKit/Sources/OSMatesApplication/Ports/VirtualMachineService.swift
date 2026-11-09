@@ -76,7 +76,8 @@ public protocol VirtualMachineService: Sendable {
     // The space a machine of the template with a disk of `diskSize` needs, the file handed for it included, or a
     // disk image's download by its URL and its inspection.
     func storageEstimate(
-        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?
+        template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
+        volume: String?
     ) async throws -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
@@ -166,7 +167,8 @@ extension VirtualMachineService {
     public func storageEstimate(template: String, diskSize: UInt64, file: InstallationFileInfo?) async throws
         -> StorageEstimate
     {
-        try await storageEstimate(template: template, diskSize: diskSize, file: file, imageURL: nil, image: nil)
+        try await storageEstimate(
+            template: template, diskSize: diskSize, file: file, imageURL: nil, image: nil, volume: nil)
     }
 }
 

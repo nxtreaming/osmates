@@ -116,7 +116,7 @@ import Testing
         Call(name: "estimate by URL", asked: .newMachines, leases: nil) { gate, _ in
             _ = try await gate.storageEstimate(
                 template: MachineTemplate.linuxImage.id, diskSize: 32 << 30, file: nil,
-                imageURL: URL(string: "https://dl.example/os.qcow2")!, image: nil)
+                imageURL: URL(string: "https://dl.example/os.qcow2")!, image: nil, volume: nil)
         },
         Call(name: "throwaway run", asked: .grant(.execAdmin), leases: false) { gate, machine in
             _ = try await gate.startJob(.run(RunRequest(source: machine.name, process: Self.process)), media: nil)
@@ -518,7 +518,7 @@ import Testing
     @Test func estimatesWithoutAURLAskNothing() async throws {
         let gate = world.gate(try await world.session())
         _ = try await gate.storageEstimate(
-            template: "debian-13", diskSize: 8 << 30, file: nil, imageURL: nil, image: nil)
+            template: "debian-13", diskSize: 8 << 30, file: nil, imageURL: nil, image: nil, volume: nil)
     }
 
     // A run without the virtio GPU and a driver install are the person's, from the command line, as a call or a job

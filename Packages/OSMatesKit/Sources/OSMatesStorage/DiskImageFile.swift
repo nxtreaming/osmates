@@ -63,8 +63,10 @@ enum DiskImageFile {
         }
     }
 
+    // A copy keeps the image's holes where the cache is on another volume than the machine's library (ADR-0159).
     static func clone(_ source: URL, to destination: URL, size: UInt64) throws {
-        guard copyfile(source.path, destination.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0 else {
+        let flags = copyfile_flags_t(COPYFILE_CLONE | COPYFILE_DATA_SPARSE)
+        guard copyfile(source.path, destination.path, nil, flags) == 0 else {
             throw StorageError.diskCopyFailed(source.path, String(cString: strerror(errno)))
         }
         // The source in the image cache is read-only.

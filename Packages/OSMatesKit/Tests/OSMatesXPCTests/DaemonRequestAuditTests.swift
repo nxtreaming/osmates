@@ -40,7 +40,7 @@ import Testing
         .listTemplates, .latestRestoreImage, .library(includingSpace: false), .thumbnail(id),
         .inspectInstallationFile(template: "windows-11", name: "x.iso"), .inspectDiskImage(name: "x.img"),
         .offeredChecksum(URL(filePath: "/x")),
-        .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil),
+        .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil, volume: nil),
         .cloneMachine(CloneRequest(source: "dev", name: "copy")),
         .startMachine(named: "dev", options: StartOptions()), .restartMachine(named: "dev"),
         .deleteMachine(named: "dev"),

@@ -3123,7 +3123,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           },
@@ -5250,6 +5251,38 @@
               "written"
             ],
             "title": "exported",
+            "type": "object"
+          },
+          {
+            "properties": {
+              "copiedBytes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "from": {
+                "type": "string"
+              },
+              "job": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "copiedBytes",
+              "from",
+              "job",
+              "machine",
+              "to"
+            ],
+            "title": "moved",
             "type": "object"
           }
         ],
@@ -10306,7 +10339,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           },
@@ -12207,6 +12241,41 @@
                       },
                       "required": [
                         "watchdogRefused"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "moveStarted": {
+                          "properties": {
+                            "job": {
+                              "$ref": "#/$defs/JobID"
+                            }
+                          },
+                          "required": [
+                            "job"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "moveStarted"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "moveEnded": {
+                          "properties": {
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "moveEnded"
                       ],
                       "type": "object"
                     }
@@ -17172,7 +17241,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           },
@@ -17884,6 +17954,9 @@
           "basicDisplay": {
             "$ref": "#/$defs/BasicDisplayCause"
           },
+          "bundle": {
+            "type": "string"
+          },
           "clipboard": {
             "properties": {
               "channel": {
@@ -18513,6 +18586,9 @@
           "memory": {
             "$ref": "#/$defs/MachineMemory"
           },
+          "move": {
+            "$ref": "#/$defs/JobID"
+          },
           "rosetta": {
             "properties": {
               "availability": {
@@ -18754,6 +18830,9 @@
           },
           "status": {
             "$ref": "#/$defs/VirtualMachineStatus"
+          },
+          "volume": {
+            "type": "string"
           }
         },
         "required": [
@@ -20129,6 +20208,9 @@
               "userData": {
                 "$ref": "#/$defs/GuestUserData"
               },
+              "volume": {
+                "type": "string"
+              },
               "windows": {
                 "$ref": "#/$defs/WindowsChoices"
               }
@@ -20668,7 +20750,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           },
@@ -22763,7 +22846,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           },
@@ -26112,7 +26196,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           }
@@ -27165,7 +27250,8 @@
               "stopping",
               "stopped",
               "failed",
-              "suspended"
+              "suspended",
+              "offline"
             ],
             "type": "string"
           }

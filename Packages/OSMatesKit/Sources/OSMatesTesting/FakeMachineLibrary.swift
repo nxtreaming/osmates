@@ -128,6 +128,9 @@ public actor FakeMachineStore: MachineStore {
 
     public func beginCreation(_ creation: MachineCreation, outOfBackups: Bool) async throws {
         if let failure { throw failure }
+        if let volume = creation.request.volume, volume != Self.startupVolume {
+            placedOn[creation.id] = volume
+        }
         stagedOutOfBackups[creation.id] = outOfBackups
         backupEvents.append(.staged(creation.id, outOfBackups: outOfBackups))
         records[creation.id] = creation
@@ -1027,6 +1030,137 @@ public actor FakeMachineStore: MachineStore {
         }
         if let sshConfigurationFailure { throw sshConfigurationFailure }
         writtenSSHConfigurations.append(text)
+    }
+
+    // MARK: - Volumes (ADR-0159)
+
+    public static let startupVolume = "4B3C1D2E-0000-4000-8000-000000000001"
+    public private(set) var knownVolumes = [
+        MachineVolume(id: FakeMachineStore.startupVolume, name: "Macintosh HD", isStartup: true)
+    ]
+    // The volume of each machine and creation not on the startup volume.
+    public private(set) var placedOn: [VirtualMachineID: String] = [:]
+    public private(set) var offline: [OfflineMachine] = []
+    public private(set) var offlinePlaces: [VirtualMachineID: String] = [:]
+    public private(set) var moves: [(machine: VirtualMachineID, volume: String)] = []
+    public private(set) var spaceOnVolumes: [String: LibraryVolume] = [:]
+    // What a move copies, and the failure it ends with halfway; a held move waits for `releaseMoves()`.
+    public var moveSizeOfBundles: UInt64 = 8 << 30
+    public private(set) var moveFailure: (any Error)?
+    private var heldMoves: [CheckedContinuation<Void, Never>]?
+
+    public func addVolume(_ volume: MachineVolume, space: LibraryVolume? = nil) {
+        knownVolumes.removeAll { $0.id == volume.id }
+        knownVolumes.append(volume)
+        if let space {
+            spaceOnVolumes[volume.id] = space
+        }
+    }
+
+    public func place(_ id: VirtualMachineID, onVolume volume: String) {
+        placedOn[id] = volume
+    }
+
+    // Its machines go offline, kept as listed, and come back with `attach`.
+    public func detach(_ volume: String) {
+        guard let index = knownVolumes.firstIndex(where: { $0.id == volume }) else { return }
+        knownVolumes[index].isAttached = false
+        knownVolumes[index].refusal = .notAttached
+        for (id, on) in placedOn where on == volume {
+            guard let configuration = configurations[id] else { continue }
+            offline.append(
+                OfflineMachine(configuration: configuration, volume: knownVolumes[index].name, volumeID: volume))
+            offlinePlaces[id] = volume
+            configurations[id] = nil
+        }
+    }
+
+    public func attach(_ volume: String) {
+        guard let index = knownVolumes.firstIndex(where: { $0.id == volume }) else { return }
+        knownVolumes[index].isAttached = true
+        knownVolumes[index].refusal = nil
+        for machine in offline where offlinePlaces[machine.configuration.id] == volume {
+            configurations[machine.configuration.id] = machine.configuration
+            offlinePlaces[machine.configuration.id] = nil
+        }
+        offline.removeAll { offlinePlaces[$0.configuration.id] == nil }
+    }
+
+    public func setMoveFailure(_ error: (any Error)?) {
+        moveFailure = error
+    }
+
+    public func holdMoves() {
+        heldMoves = heldMoves ?? []
+    }
+
+    public func releaseMoves() {
+        let held = heldMoves ?? []
+        heldMoves = nil
+        for move in held { move.resume() }
+    }
+
+    public var waitingMoves: Int {
+        heldMoves?.count ?? 0
+    }
+
+    public nonisolated func libraryFolders() -> [URL] {
+        [library]
+    }
+
+    public func volumes() async -> [MachineVolume] {
+        knownVolumes.map { volume in
+            var volume = volume
+            volume.machines =
+                volume.isAttached
+                ? configurations.keys.filter { (placedOn[$0] ?? Self.startupVolume) == volume.id }.count
+                : offlinePlaces.values.filter { $0 == volume.id }.count
+            return volume
+        }
+    }
+
+    public func offlineMachines() async -> [OfflineMachine] {
+        offline
+    }
+
+    public func volume(of id: VirtualMachineID) async -> MachineVolume? {
+        let volume = placedOn[id] ?? offlinePlaces[id] ?? records[id]?.request.volume ?? Self.startupVolume
+        return await volumes().first { $0.id == volume }
+    }
+
+    public func libraryVolume(on volume: String?) async throws -> LibraryVolume {
+        guard let volume, volume != Self.startupVolume else { return try await libraryVolume() }
+        guard let known = knownVolumes.first(where: { $0.id == volume }) else {
+            throw VolumeProblem.noSuchVolume(volume)
+        }
+        guard known.isAttached else { throw VolumeProblem.volume(.notAttached, volume: known.name, format: nil) }
+        return spaceOnVolumes[volume] ?? LibraryVolume(name: known.name, available: 1 << 40, free: 1 << 40)
+    }
+
+    public func moveSize(of id: VirtualMachineID) async throws -> UInt64 {
+        guard configurations[id] != nil else { throw FakeStoreError.unreadable }
+        return moveSizeOfBundles
+    }
+
+    // Half the copy, then the failure set, a cancel or the rest; a bundle that did not move stays where it was.
+    public func move(_ id: VirtualMachineID, to volume: String, progress: @escaping @Sendable (MoveProgress) -> Void)
+        async throws
+    {
+        guard configurations[id] != nil else { throw FakeStoreError.unreadable }
+        let total = moveSizeOfBundles
+        progress(MoveProgress(copied: total / 2, total: total))
+        if heldMoves != nil {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { heldMoves?.append($0) }
+            } onCancel: {
+                Task { await self.releaseMoves() }
+            }
+        }
+        try Task.checkCancellation()
+        if let moveFailure { throw moveFailure }
+        progress(MoveProgress(copied: total, checked: total, total: total))
+        moves.append((id, volume))
+        placedOn[id] = volume == Self.startupVolume ? nil : volume
     }
 }
 

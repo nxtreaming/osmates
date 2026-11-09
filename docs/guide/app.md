@@ -414,13 +414,13 @@ Storage and `osmates vm info` show pending growth and why it waits. After a fail
 
 ## Keep room on your Mac
 
-Free space when OSMates warns that the machine volume has less than about 14 GiB available. Finder includes purgeable space, so its figure can be higher.
+Free space when OSMates warns that the machine volume has less than about 14 GiB available. Finder includes purgeable space, so its figure can be higher. To make room on your startup disk, [move machines to another drive](volumes.md#move-a-machine). The warning watches your startup disk only.
 
 Windows machines pause when their disk volume fills. `vm list` and `vm info` show `paused` and the reason. Guest requests fail until space returns, then the machine continues automatically with its programs intact. `vm resume` can't override this pause. `vm stop` turns the machine off immediately.
 
 Linux and macOS machines pause earlier, with about 4 GiB free. They report the reason and refuse guest requests too. They continue once about 6 GiB has been free for a few seconds. Their reserved space lets `vm stop` and Shut Down shut the guest down cleanly.
 
-Starts, clones, snapshots and `osmates run` are refused below 6 GiB free on the library volume. Errors identify the volume and how much to free. If a copy or download fills it, Resume continues after you make room.
+Starts, clones, snapshots and `osmates run` are refused below 6 GiB free on the machine's volume. Errors identify the volume and how much to free. If a copy or download fills it, Resume continues after you make room.
 
 Windows returns deleted space through NTFS trim and the weekly Optimize Drives retrim. Your Mac reclaims it once no snapshot or clone uses those blocks. ExFAT and FAT volumes can't reclaim it this way. The Overview and `vm info` show current disk usage.
 

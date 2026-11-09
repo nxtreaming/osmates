@@ -74,7 +74,7 @@ public final class DockTileModel {
         switch report.state {
         case .running where !report.isTakingSnapshot && !report.isSuspending: return .screen
         case .running, .paused, .stopping: return .lastScreen
-        case .starting, .stopped, .failed, .suspended: return .appIcon
+        case .starting, .stopped, .failed, .suspended, .offline: return .appIcon
         }
     }
 
