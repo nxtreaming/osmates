@@ -237,6 +237,8 @@ When the guest agent connects, OSMates turns off the guest's own idle timers and
 
 One agent session drives a machine at a time. Its first change takes a snapshot of the machine's disks.
 
+Snapshots an agent takes itself show Agent as their origin. OSMates keeps only the newest of them, five unless you change Keep, and deletes older ones you didn't keep. See [Schedule automatic snapshots](snapshots.md#schedule-automatic-snapshots).
+
 To stop the agent, choose Take Control. You can also click or scroll on the display, or type while it has the keyboard. Typing stops, pressed keys release and the first click doesn't reach the guest.
 
 Choose Resume Agent to give control back, or End Agent Session to finish. These actions appear in the Machine menu, the library's Overview and the machine window. Overview also shows the agent, when it started and whether it's recorded.

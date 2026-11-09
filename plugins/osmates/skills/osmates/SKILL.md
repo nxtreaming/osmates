@@ -25,21 +25,23 @@ machine.
 
 ## The screen
 
-1. `osmates agent screenshot dev` writes a JPEG and names it on standard error as `image: <path>`; read that file to
+1. Read the controls first. On Windows, macOS and a Linux desktop, `osmates agent elements dev --mode interactive`
+   lists them with refs, and `osmates agent act dev <ref> invoke` acts on one; a Linux Wayland desktop gives no boxes.
+   `--mode skeleton` then `--scope element --ref <ref>` finds a region; `--since <read_id>` lists only what changed.
+   `osmates agent text dev` reads the screen's text with boxes.
+2. `osmates agent screenshot dev` writes a JPEG and names it on standard error as `image: <path>`; read that file to
    see it. The output gives the `frame_id` and the scale.
-2. `osmates agent text dev` reads the screen's text with boxes. On Windows, macOS and a Linux desktop,
-   `osmates agent elements dev --mode interactive` lists controls with refs, and `osmates agent act dev <ref> invoke`
-   acts on one; a Linux Wayland desktop gives no boxes. `--mode skeleton` then `--scope element --ref <ref>` finds a
-   region; `--since <read_id>` after an action lists only what changed, and unchanged elements keep their refs.
-3. `osmates agent click dev 640 400 --frame-id <frame_id>` clicks in display pixels; with a scaled screenshot add
-   `--coordinate-space screenshot --screenshot-width <width>`. Also `move`, `drag`, `scroll --dy 3`,
-   `key dev ctrl+s`, and `type dev "text" --submit`.
-4. `osmates agent wait dev --until stable` waits for the screen to settle; take a new screenshot before the next
-   click.
+3. Drag and drop, drawing on a canvas and scrolling a very long list need the pointer, then a screenshot to check:
+   `osmates agent drag dev 100 200 400 200 --frame-id <frame_id>`, or `click`, `move` and `scroll --dy 3`, in display
+   pixels; with a scaled screenshot add `--coordinate-space screenshot --screenshot-width <width>`.
+4. Type with `osmates agent type dev "text" --submit` and `key dev ctrl+s`. Never type or click in the machine's
+   window on this Mac with a computer-use tool: it can drop `/` and the shifted `?`, `>` and `_`, and the window takes
+   it as the person's input.
+5. `osmates agent wait dev --until stable` waits for the screen to settle; take a new screenshot before the next
+   click. Output that says `Unverified` means the input may not have landed: look before you go on or repeat it.
 
 `osmates agent actions dev '<json>'` sends an `input_actions` batch. `clipboard read|write`, `resize dev 1920x1080`
-and `sign-in dev` do what their tools do. A Linux X11 desktop changes its mode on a resize; a Linux console keeps its
-own, with bars around it.
+and `sign-in dev` do what their tools do.
 
 ## Every other tool
 

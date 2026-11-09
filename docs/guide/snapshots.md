@@ -77,6 +77,8 @@ Without options, `snapshot auto` shows the policy. With options, it changes only
 
 By default, OSMates saves the disk before each revert. It always saves one before the first start on a new OSMates version and before [installing Windows drivers](windows.md#get-new-drivers). It keeps the last five of each. Every agent session starts with a snapshot too; OSMates keeps the last three of those.
 
+Snapshots agents take with `vm_snapshot` or `osmates agent` show Agent as their origin. Keep counts them together, whichever agent took them, so OSMates deletes the oldest beyond the limit. Each one needs room for the machine's current disk data, plus memory when requested, beyond the 6 GiB required to start. Snapshots you take in the app or Terminal are never deleted automatically.
+
 ## Recover after an OSMates update
 
 Look for `Before OSMates <version>` in the Snapshots view. OSMates saves it before a machine first starts on a new version.
