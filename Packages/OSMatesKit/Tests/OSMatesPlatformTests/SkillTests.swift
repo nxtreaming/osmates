@@ -60,6 +60,25 @@ import Testing
         }
     }
 
+    // As the server's instructions say it (ADR-0143 points 11 and 14).
+    @Test func saysHowToDriveADesktop() throws {
+        let skill = try Self.skill()
+        let screen = try #require(skill.firstRange(of: "## The screen\n\n1. Read the controls first."))
+        let elements = try #require(skill.firstRange(of: "osmates agent elements dev --mode interactive"))
+        let drag = try #require(skill.firstRange(of: "osmates agent drag dev"))
+        #expect(screen.lowerBound < elements.lowerBound && elements.lowerBound < drag.lowerBound)
+        // A sentence may wrap anywhere in the Markdown.
+        let text = skill.replacing(/\n +/, with: " ")
+        #expect(
+            text.contains(
+                "Drag and drop, drawing on a canvas and scrolling a very long list need the pointer, then a "
+                    + "screenshot to check"))
+        #expect(text.contains("Type with `osmates agent type dev"))
+        #expect(text.contains("Never type or click in the machine's window on this Mac with a computer-use tool"))
+        #expect(text.contains("the shifted `?`, `>` and `_`"))
+        #expect(text.contains("Output that says `Unverified` means the input may not have landed"))
+    }
+
     // The rest of `osmates` is the person's.
     @Test(arguments: ["SKILL.md", "agents.md"]) func namesNoOtherCommand(_ source: String) throws {
         let text = source == "SKILL.md" ? try Self.skill() : try Self.snippet()

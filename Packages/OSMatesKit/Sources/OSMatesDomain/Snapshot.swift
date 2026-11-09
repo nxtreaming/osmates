@@ -147,11 +147,15 @@ public struct SnapshotRecord: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-// Why a snapshot was taken. Every origin but `manual` is automatic, and retention keeps a number of each (ADR-0079).
+// Why a snapshot was taken. Every origin but `manual`, the person's, is automatic, and retention keeps a number of each
+// (ADR-0079).
 public enum SnapshotOrigin: Codable, Hashable, Sendable {
     case manual
     // As an agent's session took the machine's lease: whose session, and when it ended (ADR-0077 point 10).
     case agentSession(AgentSessionMark)
+    // Asked for by an agent through `vm_snapshot` or `osmates agent`, named by its client; kept by the policy's Keep,
+    // so that an agent cannot fill the Mac's disk (ADR-0079).
+    case agent(client: String)
     // Before a revert to `target`; `undoing` names the client whose session the revert undoes.
     case beforeRevert(target: String, undoing: String?)
     case schedule(SnapshotSchedule)
@@ -165,13 +169,14 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     case beforeGuestRevert(target: String)
 
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case manual, agentSession, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
+        case manual, agentSession, agent, beforeRevert, schedule, beforeUpdate, beforeDrivers, guest, beforeGuestRevert
     }
 
     public var kind: Kind {
         switch self {
         case .manual: .manual
         case .agentSession: .agentSession
+        case .agent: .agent
         case .beforeRevert: .beforeRevert
         case .schedule: .schedule
         case .beforeUpdate: .beforeUpdate
@@ -193,7 +198,7 @@ public enum SnapshotOrigin: Codable, Hashable, Sendable {
     public var automaticName: String? {
         let name: String? =
             switch self {
-            case .manual: nil
+            case .manual, .agent: nil
             case .agentSession(let mark): SnapshotRecord.sessionName(for: mark.clientName, at: mark.startedAt)
             case .beforeRevert(_, let client?): "Before undoing \(client) session"
             case .beforeRevert(let target, nil): "Before reverting to \(target)"

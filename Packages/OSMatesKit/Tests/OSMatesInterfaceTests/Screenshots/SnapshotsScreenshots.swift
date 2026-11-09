@@ -207,6 +207,10 @@ final class SnapshotsFixture {
                     origin: .agentSession(agent)), screen, 1_510_000_000, 95_000_000
             ),
             (
+                record("Before migration", at: now.addingTimeInterval(-90 * 60), origin: .agent(client: "Claude Code")),
+                screen, 1_520_000_000, 70_000_000
+            ),
+            (
                 record("Mid-build", at: now.addingTimeInterval(-50 * 60), crashConsistent: true), screen,
                 1_530_000_000, 60_000_000
             ),

@@ -467,9 +467,11 @@ extension VirtualMachineToolbox {
             name: "vm_snapshot", title: "Snapshot a virtual machine",
             description: """
                 Snapshots a machine's disk, and its memory with include_memory, so that vm_revert can return to it. \
-                Take one before changes you may want to undo. A running machine keeps running, on either engine; a \
-                suspended one's memory is its suspension's. The memory of a Linux machine whose guest has no driver \
-                for its USB controller is refused before anything is saved; the refusal says why.
+                Your session's first change of the machine already took one, which undoes your session; take one only \
+                of a state you mean to return to. The machine's policy keeps the newest of agents' snapshots, 5 \
+                unless the person chose another number, and deletes older ones. A running machine keeps running, on \
+                either engine; a suspended one's memory is its suspension's. The memory of a Linux machine whose guest \
+                has no driver for its USB controller is refused before anything is saved; the refusal says why.
                 """,
             inputSchema: object(
                 [

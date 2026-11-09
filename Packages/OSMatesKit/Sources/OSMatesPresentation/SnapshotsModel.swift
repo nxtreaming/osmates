@@ -281,13 +281,14 @@ public final class SnapshotsModel {
         case .manual: 0
         case .beforeRevert: 1
         case .agentSession: 2
-        case .schedule(.hourly): 3
-        case .schedule(.daily): 4
-        case .schedule(.never): 5
-        case .beforeUpdate: 6
-        case .beforeDrivers: 7
-        case .guest: 8
-        case .beforeGuestRevert: 9
+        case .agent: 3
+        case .schedule(.hourly): 4
+        case .schedule(.daily): 5
+        case .schedule(.never): 6
+        case .beforeUpdate: 7
+        case .beforeDrivers: 8
+        case .guest: 9
+        case .beforeGuestRevert: 10
         }
     }
 

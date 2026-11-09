@@ -184,7 +184,9 @@ public actor GuestHostRequests {
         if let name {
             try await library.checkFreeGuestName(name, of: machine)
         }
-        if let refusal = try await library.guestSnapshotRoom(for: machine, memory: memory).refusal(of: machine.name) {
+        if let refusal = try await library.snapshotRoom(for: machine, memory: memory).refusal(
+            of: machine.name, by: .programs)
+        {
             return .refused(refusal)
         }
         let before = try await library.snapshots(of: machine).takenByGuest
