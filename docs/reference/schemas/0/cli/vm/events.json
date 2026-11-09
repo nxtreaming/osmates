@@ -2524,6 +2524,41 @@
             "watchdogRefused"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "moveStarted": {
+              "properties": {
+                "job": {
+                  "$ref": "#/$defs/JobID"
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "moveStarted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "moveEnded": {
+              "properties": {
+                "to": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "moveEnded"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2539,7 +2574,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },

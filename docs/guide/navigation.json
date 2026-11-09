@@ -5,7 +5,7 @@
   },
   {
     "title": "Everyday use",
-    "pages": ["app", "files", "snapshots", "network"]
+    "pages": ["app", "files", "snapshots", "volumes", "network"]
   },
   {
     "title": "Guest systems",

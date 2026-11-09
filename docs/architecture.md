@@ -511,7 +511,9 @@ ended. See [ADR-0060](adr/0060-stops-wait-for-windows-servicing.md),
 
 ## Persistence and recovery
 
-The daemon manages versioned machine bundles under the person's Application Support directory. `MachineConfiguration`
+The daemon manages versioned machine bundles under the person's Application Support directory, and in a library on
+any other APFS volume, which it finds by a bookmark and lists offline while the volume is not attached
+([ADR-0159](adr/0159-machine-libraries-on-any-volume.md)). `MachineConfiguration`
 becomes the `VirtualMachineSpec` sent to a worker. The worker writes the files belonging to the live machine, including
 disks, firmware state, logs and saved memory. Configuration writes replace complete files, and loading refuses newer
 formats that this build cannot safely rewrite. A machine clone receives a new identity; a copied bundle preserves its

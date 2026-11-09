@@ -560,6 +560,25 @@
                 "valueName": "rule"
               },
               {
+                "abstract": "The volume whose library it goes in, by name or UUID; the startup volume's by default.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "volume"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "volume"
+                },
+                "shouldDisplay": true,
+                "valueName": "volume"
+              },
+              {
                 "abstract": "Go on with the interrupted creation of this name; with --iso, --ipsw or --image <path> when osmatesd needs the file again.",
                 "isOptional": true,
                 "isRepeating": false,
@@ -599,7 +618,7 @@
               }
             ],
             "commandName": "create",
-            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. omarchy is Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
+            "discussion": "The first machine made from an image downloads the image, which can take a few minutes. A macOS machine downloads Apple's newest restore image for this Mac, tens of gigabytes, unless --ipsw names one, and installs it, which takes several minutes more. macOS 27 or later needs --password-stdin: the first boot creates your account with it, installs the guest agent, and sets this Mac's languages, region, time zone and keyboard layouts unless --language, --region, --time-zone and --keyboard say otherwise, and the machine stops; one an agent makes types on U.S. An older IPSW runs Setup Assistant in its window instead, which asks for those. A Windows machine installs from Microsoft's Windows 11 multi-edition ISO for Arm64 that --iso names, which OSMates reads before anything is copied and refuses with the reason when it cannot install it; it takes about 20 minutes and needs --password-stdin for its account. The ISO decides the editions and the display language: Pro by default, Home with your product key (--product-key-stdin), and Pro for Workstations, Pro Education, Education and Enterprise as Pro upgraded at its first sign-in with Microsoft's setup key, which activates nothing. Region formats, keyboards and the time zone follow this Mac unless --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. omarchy is Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine also comes from an arm64 disk image, qcow2, RAW, RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). --volume puts the machine in the library on another APFS volume attached to this Mac (`osmates vm volumes`). A creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops a creation and deletes what it made, but keeps what it downloaded.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",
@@ -1172,6 +1191,86 @@
             ]
           },
           {
+            "abstract": "Move a shut-down machine to the library on another volume.",
+            "arguments": [
+              {
+                "abstract": "The machine, shut down.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "machine"
+              },
+              {
+                "abstract": "The volume's name, or its UUID from `osmates vm volumes`.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "volume"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "move-to",
+            "discussion": "The machine's bundle is copied into the volume's OSMates Machines folder, read back and compared, and only then leaves where it was: a cancelled or failed move leaves the machine where it was and puts the copy in the trash of the volume's library. The volume must be APFS and attached to this Mac. The copy needs the room of every file in the bundle, each snapshot's clone counted again. Name the startup volume to bring a machine back to the library in Application Support. A macOS machine moved to a volume that can leave this Mac says what iCloud in it does if it starts on another Mac. `osmates vm volumes` lists the volumes.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
+            "abstract": "List the volumes machines are on or can go to.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "volumes",
+            "discussion": "The startup volume holds the library in Application Support; any other APFS volume attached to this Mac holds one in its OSMates Machines folder once a machine is made on it or moved to it. A volume that isn't attached is listed with its machines, which are offline until it is back. A volume no machine can go to says why.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "vm"
+            ]
+          },
+          {
             "abstract": "Start a machine by name, or from a spec file; a suspended machine resumes where it was.",
             "arguments": [
               {
@@ -1352,7 +1451,7 @@
               }
             ],
             "commandName": "list",
-            "discussion": "A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and its snapshots' part of that. The last line names the library's shared and host-only networks, the machines on each and whether it runs.",
+            "discussion": "A library machine's line gives its disk's size, what its bundle takes on the Mac as du counts it, and its snapshots' part of that, and the volume it is on when that isn't the startup volume. A machine whose volume isn't attached is offline until the volume is back. The last line names the library's shared and host-only networks, the machines on each and whether it runs.",
             "shouldDisplay": true,
             "superCommands": [
               "osmates",

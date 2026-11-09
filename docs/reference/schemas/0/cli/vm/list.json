@@ -1398,11 +1398,17 @@
     },
     "ListedMachine": {
       "properties": {
+        "bundle": {
+          "type": "string"
+        },
         "compaction": {
           "$ref": "#/$defs/JobID"
         },
         "configuration": {
           "$ref": "#/$defs/MachineConfiguration"
+        },
+        "move": {
+          "$ref": "#/$defs/JobID"
         },
         "space": {
           "$ref": "#/$defs/MachineSpace"
@@ -1412,6 +1418,12 @@
         },
         "status": {
           "$ref": "#/$defs/VirtualMachineStatus"
+        },
+        "volume": {
+          "type": "string"
+        },
+        "volumeID": {
+          "type": "string"
         }
       },
       "required": [
@@ -1908,6 +1920,9 @@
         "userData": {
           "$ref": "#/$defs/GuestUserData"
         },
+        "volume": {
+          "type": "string"
+        },
         "windows": {
           "$ref": "#/$defs/WindowsChoices"
         }
@@ -1954,6 +1969,43 @@
       "required": [
         "bundle",
         "snapshots"
+      ],
+      "type": "object"
+    },
+    "MachineVolume": {
+      "properties": {
+        "canLeaveTheMac": {
+          "type": "boolean"
+        },
+        "format": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "isAttached": {
+          "type": "boolean"
+        },
+        "isStartup": {
+          "type": "boolean"
+        },
+        "machines": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "refusal": {
+          "$ref": "#/$defs/VolumeRefusal"
+        }
+      },
+      "required": [
+        "canLeaveTheMac",
+        "id",
+        "isAttached",
+        "isStartup",
+        "machines",
+        "name"
       ],
       "type": "object"
     },
@@ -2823,7 +2875,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },
@@ -2884,6 +2937,15 @@
         "updatedAt"
       ],
       "type": "object"
+    },
+    "VolumeRefusal": {
+      "enum": [
+        "notAPFS",
+        "readOnly",
+        "notLocal",
+        "notAttached"
+      ],
+      "type": "string"
     },
     "WindowsBoot": {
       "properties": {
@@ -3235,12 +3297,19 @@
         "$ref": "#/$defs/KnownNetwork"
       },
       "type": "array"
+    },
+    "volumes": {
+      "items": {
+        "$ref": "#/$defs/MachineVolume"
+      },
+      "type": "array"
     }
   },
   "required": [
     "creations",
     "machines",
-    "networks"
+    "networks",
+    "volumes"
   ],
   "type": "object"
 }

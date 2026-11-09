@@ -691,7 +691,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     }

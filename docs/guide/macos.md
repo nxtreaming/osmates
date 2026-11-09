@@ -167,6 +167,7 @@ iCloud works in machines installed from macOS 15 or later. Eligibility depends o
 
 - A clone gets a new identifier and may ask for your Apple Account again. `vm clone` explains this.
 - A machine copied to another Mac, manually or through Migration Assistant, gets a new identity and asks you to sign in again.
+- A machine [moved to a drive you can unplug](volumes.md#move-a-macos-machine-to-an-external-drive) gets a new identity if it starts on another Mac, and asks you to sign in again there.
 - If two copies run together, the second gets a new identity and asks you to sign in again.
 
 A machine starts only on a Mac that supports its original hardware model. If yours doesn't, OSMates stops before launch and names both macOS versions when they differ. Update this Mac, return to the original Mac or create a new machine.

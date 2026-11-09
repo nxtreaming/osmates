@@ -1250,7 +1250,8 @@
         "grow-disk",
         "workspace-push",
         "workspace-diff",
-        "export-disk"
+        "export-disk",
+        "move"
       ],
       "type": "string"
     },
@@ -1561,6 +1562,25 @@
           },
           "required": [
             "exported"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "moved": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MachineMoveResult"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "moved"
           ],
           "type": "object"
         }
@@ -2054,6 +2074,33 @@
         "cpuCount",
         "diskSize",
         "memorySize"
+      ],
+      "type": "object"
+    },
+    "MachineMoveResult": {
+      "properties": {
+        "copiedBytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "from": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "copiedBytes",
+        "from",
+        "machine",
+        "to"
       ],
       "type": "object"
     },
@@ -3227,7 +3274,8 @@
         "stopping",
         "stopped",
         "failed",
-        "suspended"
+        "suspended",
+        "offline"
       ],
       "type": "string"
     },
