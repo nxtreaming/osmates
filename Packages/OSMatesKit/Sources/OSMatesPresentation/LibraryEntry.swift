@@ -209,7 +209,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public var cancellingLosesAnInstallation: Bool {
         switch state {
         case .creating(.installingMacOS, _), .creating(.installingWindows, _), .creating(.installingDesktop, _),
-            .creating(.startingMacOS, _), .creating(.installingGuestAgent, _):
+            .creating(.installingLinux, _), .creating(.startingMacOS, _), .creating(.installingGuestAgent, _):
             true
         default: false
         }

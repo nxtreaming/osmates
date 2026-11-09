@@ -54,6 +54,8 @@ struct MachineStatusWordsTests {
         #expect(windows.title(system: .windows) == "Installing Windows")
         let macOS = MachineStatus.Phase.creating(CreationProgress(.installingMacOS(fraction: 0.5)))
         #expect(macOS.title(system: .macOS) == "Installing macOS \(Formats.percent(0.5))")
+        let omarchy = MachineStatus.Phase.creating(CreationProgress(.installingLinux(installer: .omarchy)))
+        #expect(omarchy.title(system: .linux) == "Installing Omarchy")
         #expect(MachineStatus.Phase.creating(CreationProgress(.preparing)).title() == "Preparing")
     }
 

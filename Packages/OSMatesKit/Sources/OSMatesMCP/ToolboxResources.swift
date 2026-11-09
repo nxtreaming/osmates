@@ -164,7 +164,8 @@ extension VirtualMachineToolbox {
         fetches, or by absolute path, which asks the person; `user_data` is cloud-init's, applied with OSMates' account \
         and agent.
         - For desktop apps on Linux, `vm_create` with image `debian-13-desktop`: Xfce on X11 with Firefox ESR, signed \
-        in by itself, never locked or asleep; a clone of one takes seconds.
+        in by itself, never locked or asleep; a clone of one takes seconds. Image `omarchy` is Arch Linux with \
+        Hyprland on Wayland, signed in and never locked or asleep the same way; its controls have no screen positions.
         - A creation that was interrupted goes on with `vm_create` and `resume`, or goes with `vm_delete`.
         - `vm_import` brings in a Windows 11 for Arm, Linux for Arm or macOS machine another Mac app made, which asks \
         the person for its path; `check` first says what stays behind and the preparation the person runs in the old \
@@ -242,8 +243,9 @@ extension VirtualMachineToolbox {
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard
-        - `vm_read_clipboard` reads the clipboard of the user at a Windows guest's screen: text, an image or the \
-        paths of files. `vm_write_clipboard` puts text or a PNG there for a program in the guest to paste.
+        - `vm_read_clipboard` reads the clipboard of the user at a Windows or Linux guest's screen: text, an image \
+        or the paths of files, and on Linux text only. `vm_write_clipboard` puts text or a PNG there for a program in \
+        the guest to paste, and on Linux text only.
         - Neither touches the Mac's pasteboard. Whether a machine's clipboard is shared with the Mac is the person's \
         setting, and what the person pasted from the Mac is withheld from you.
 

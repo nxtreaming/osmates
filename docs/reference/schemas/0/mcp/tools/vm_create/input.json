@@ -79,7 +79,7 @@
       "type": "object"
     },
     "image": {
-      "description": "A catalog image (default debian-13; debian-13-desktop for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
+      "description": "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which asks the person.",
       "type": "string"
     },
     "installation_media": {

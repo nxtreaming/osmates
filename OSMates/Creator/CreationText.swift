@@ -79,6 +79,7 @@ enum CreationText {
         case .installingDesktop:
             return progress.fraction.map { String(localized: "Installing the desktop, \(Int(($0 * 100).rounded()))%") }
                 ?? String(localized: "Installing the desktop")
+        case .installingLinux(let installer): return String(localized: "Installing \(installer.title)")
         case .startingMacOS: return String(localized: "Starting macOS for the first time")
         case .installingGuestAgent: return String(localized: "Installing the guest agent")
         case .readingMachine: return String(localized: "Reading the machine")

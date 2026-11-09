@@ -97,15 +97,25 @@ osmates vm start dev
 
 The first Omarchy machine downloads Omarchy's 6 GB installer for Arm and checks it against the checksum of Omarchy's signed release. Later machines reuse it.
 
-Creation installs Omarchy without questions, adds the guest agent and turns on SSH. Once the installer is downloaded, this takes a minute or two. The form shows Installing the desktop. If the installation fails, the form shows the guest's error.
+Creation installs Omarchy without questions, adds the guest agent and turns on SSH. Once the installer is downloaded, this takes a minute or two. The form shows Installing Omarchy while the installer runs, which reports no progress, then Installing the desktop and its progress while OSMates sets it up. If the installation fails, the form shows the guest's error.
+
+If the image cache and your machines are on different volumes, the installer downloads to the cache's volume, and your machines' volume also needs room for a 6 GB copy of it while Omarchy installs. New Machine counts the copy.
 
 The machine starts with 4 CPUs, 8 GB of memory, a 64 GB disk and a 1920 × 1080 display. It needs at least 4 GB of memory and a 32 GB disk.
 
 ### Sign in to Omarchy
 
-Your account signs in to Hyprland at every start. It has no password and uses sudo without one; SSH keys you added at creation still work. Omarchy's idle lock and screensaver stay off, and the machine never sleeps.
+Your account signs in to Hyprland at every start. It has no password and uses sudo without one; SSH keys you added at creation still work.
 
-If you lock the screen yourself, you can't unlock it. Stop and start the machine to get back in.
+The desktop never locks or sleeps. Omarchy's lock screen is turned off, so nothing locks it, `omarchy-system-lock` included. Super+Ctrl+L does nothing, Lock is gone from the System menu, the idle lock and screensaver are off, and Suspend and Hibernate are unavailable. The rest of Omarchy is as it ships.
+
+To change those defaults, first give your account a password with `passwd`, then:
+
+- Run `omarchy plugin enable omarchy.lock` on the desktop to turn the lock screen back on.
+- Remove the `hl.unbind("SUPER + CTRL + L")` line from `~/.config/hypr/bindings.lua`.
+- Remove the `"system.lock"` entry from `~/.config/omarchy/extensions/omarchy-menu.jsonc`.
+- Set `idle.lock` in `~/.config/omarchy/shell.json` to the seconds before the idle lock, then press Super+Ctrl+I to turn Stay Awake off.
+- Run `sudo rm /etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf`, then unmask the sleep targets as on [the Debian desktop](#get-back-after-logging-out).
 
 ### Use Omarchy
 
@@ -113,6 +123,7 @@ If you lock the screen yourself, you can't unlock it. Stop and start the machine
 - Hyprland draws with your Mac's GPU: [3D acceleration](#use-3d-acceleration) is on for a new Omarchy machine.
 - Copy and paste plain text between Omarchy and your Mac. See [Share the clipboard](files.md#share-the-clipboard).
 - Run programs on the desktop with `osmates vm exec dev --desktop`. Agents can read the screen and use the keyboard and pointer.
+- Clone it with `osmates vm clone dev dev-2`. Omarchy has no cloud-init, so the guest agent sets the clone's host name at its first start.
 - Shut it down from the window or with `osmates vm stop dev`. Omarchy ignores the power button, so shutdown goes through the guest agent.
 
 These aren't available yet:

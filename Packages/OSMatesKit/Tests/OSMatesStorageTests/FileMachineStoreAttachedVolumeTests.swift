@@ -134,6 +134,22 @@ extension FileMachineStoreTests {
             #expect(plan.macOS == nil && plan.current == 1 << 20)
         }
 
+        // An installer's ISO is cloned from an image cache on the library's volume, copied from another (ADR-0156).
+        @Test func tellsWhetherAFileIsOnTheLibrarysVolume() async throws {
+            let attached = try AttachedVolume(in: fixture.root)
+            defer { #expect(throws: Never.self) { try attached.detach() } }
+            let iso = "Images/omarchy/disk.raw"
+
+            #expect(await fixture.store.isOnLibraryVolume(fixture.root.appending(path: iso)), "not made yet")
+            #expect(await !fixture.store.isOnLibraryVolume(attached.mountPoint.appending(path: iso)))
+            let link = fixture.root.appending(path: "Linked")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: attached.mountPoint)
+            #expect(await !fixture.store.isOnLibraryVolume(link.appending(path: iso)), "the link's target")
+            let onAttached = libraryStore(on: attached)
+            #expect(await onAttached.isOnLibraryVolume(attached.mountPoint.appending(path: iso)))
+            #expect(await !onAttached.isOnLibraryVolume(fixture.baseImage))
+        }
+
         func libraryStore(on volume: AttachedVolume) -> FileMachineStore {
             FileMachineStore(
                 library: volume.mountPoint.appending(path: "Machines", directoryHint: .isDirectory),

@@ -46,6 +46,11 @@ read-only USB mass storage and a 64 GiB virtio disk:
    - `user_configuration.json` and `user_credentials.json` (point 3), and `user_encrypt_installation.txt` with `false`;
    - `authorized_keys`, the person's SSH keys, only when there are some;
    - the guest agent, `osmates-install` and OSMates' set-up, `osmates-setup`, which the loader leaves alone.
+
+   The creation's space check counts the ISO once: as its download where the image cache is on the library's
+   volume, and as its copy where the cache is on another volume, whose download stops with that volume's name when it
+   fills (ADR-0104). The copy stays for a resumed installation, and the creation records it as staged, so a resume
+   counts no second copy. The installed system counts on the library's volume.
 3. **The answers.** `user_configuration.json` follows the upstream fixture for arm64: Limine's `limine_aa64.efi`,
    `linux-omarchy`, Omarchy's ARM mirror, UTC, a US keyboard, the stable packages, and a full-disk layout of
    `/dev/vda` with a 1 MiB gap, a 2 GiB ESP and Btrfs to the disk's end less 1 MiB. The host name is the machine's.
@@ -63,25 +68,46 @@ read-only USB mass storage and a 64 GiB virtio disk:
    host and is left alone. The command mounts the answer disc and runs `osmates-setup`.
 6. **Set-up.** `osmates-setup` refuses to run in the live system, installs the agent with `osmates-install`, gives the
    account the Mac user's ID when no account has it (ADR-0082), adds it to `render`, writes
-   `/etc/sddm.conf.d/autologin.conf` for Omarchy's session, writes the account's `stay-awake`, masks the sleep
-   targets, enables sshd, gives the account sudo without a password, locks the account's and root's passwords, and
-   writes `/var/lib/osmates/desktop-installed`. It reports on the console with the desktop's lines (ADR-0136),
+   `/etc/sddm.conf.d/autologin.conf` for Omarchy's session, turns off what would lock the screen or sleep, enables
+   sshd, gives the account sudo without a password, locks the account's and root's passwords, and writes
+   `/var/lib/osmates/desktop-installed`. It reports on the console with the desktop's lines (ADR-0136),
    `progress 50` to `progress 100` and `installed`, then powers the machine off.
-7. **Completion.** The creation shows the desktop's step, ends at `installed` and the guest's own stop, and fails
-   with the guest's words, a stop before `installed`, or 20 minutes. Cancel, Resume and a restarted daemon's adoption
-   are the desktop's. Resume stages a new answer disc and password.
+
+   The account has no password to unlock with, so, as the Debian desktop pins its lockers out (ADR-0136), the set-up
+   uses Omarchy 4.5's own switches and leaves the rest as shipped:
+   - `omarchy.lock`, the shell's lock screen plugin, added to `disabledPlugins` in `~/.config/omarchy/shell.json`,
+     Omarchy's switch for a first-party plugin, so that no command can lock, `omarchy-system-lock` and
+     `omarchy-shell lock lock` included; the file's other settings stay;
+   - the account's `stay-awake`, which keeps the shell's idle lock and screensaver off, and `idle.lock` 0 in the same
+     file, so that turning Stay Awake off starts no idle lock;
+   - `hl.unbind("SUPER + CTRL + L")` added to `~/.config/hypr/bindings.lua`, which loads after Omarchy's bindings;
+   - `"system.lock": {"when": "false"}` in `~/.config/omarchy/extensions/omarchy-menu.jsonc`, which hides the menu's
+     Lock row;
+   - `/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf`, Omarchy's switch that turns sleep off and takes Suspend
+     and Hibernate out of its menu, and the sleep targets masked.
+7. **Completion.** The creation shows Installing Omarchy, without a fraction, until the set-up's first line, then the
+   desktop's step. It ends at `installed` and the guest's own stop, and fails with the guest's words, a stop before
+   `installed`, or 20 minutes. Cancel, Resume and a restarted daemon's adoption are the desktop's. Resume stages a new
+   answer disc and password.
 8. **Stop.** The Linux agent answers `power/off` where systemd runs, and runs `systemctl poweroff --no-block` once the
    answer is out, as the macOS agent runs `shutdown`. A guest without systemd keeps the power button.
 9. **3D.** The machine has Virtualization.framework's virtio GPU without acceleration until the accelerated GPU
    setting lands.
+10. **Clones.** The installed system has no cloud-init, so a clone's guest keeps its source's host name. A clone of an
+    Omarchy machine records `guestHostName`, its own name. At its agent's next answer osmatesd runs
+    `/usr/bin/hostnamectl set-hostname <name>` through the agent, and clears the record once it exits 0; otherwise
+    it asks again at the agent's next answer.
 
 ## Consequences
 
 - An Omarchy machine is one click in the creator, `osmates vm create <name> --image omarchy` and `vm_create`.
-- The live installer's own progress is not on the console, so the creator shows no fraction until the set-up's first
-  line.
+- The live installer's own progress is not on the console. Its screen draws a picture whose fill is partly paced by
+  time, and reading the live system's state would need a sign-in to it, so the creator names the installer without a
+  fraction until the set-up's first line.
 - Root's password exists from the installation to the set-up's end, on the answer disc as a hash and in the worker.
-- The account has no password: Hyprland's lock screen, if someone locks it, cannot be unlocked by typing.
+- The account has no password, and nothing can lock the screen; someone who gives it one can turn the lock screen
+  back on with `omarchy plugin enable omarchy.lock`.
+- A later Omarchy that moves these switches needs the set-up changed with it.
 - A new Omarchy release changes the URL and digest in the catalog.
 - A musl update replaces `crypt_sha512.c` with the release's and its digest in `ThirdParty/musl`; glibc's and
   OpenSSL's hashes check it.
@@ -95,6 +121,8 @@ read-only USB mass storage and a 64 GiB virtio disk:
   needs its password; the console needs neither.
 - **A disk image built ahead.** Omarchy publishes none, and building one on the Mac needs the same installation.
 - **The power button.** The installed system ignores it, and the grace then cuts power.
+- **Removing the lock screen's files.** They are part of Omarchy's shell package, and the PAM file it checks comes
+  back with an update; the documented switches keep the package as shipped.
 - **SHA-512-crypt written here on CryptoKit.** CryptoKit gives SHA-512 alone, so the scheme's rounds and encoding
   would be code of our own; musl's is maintained, MIT, and one file.
 - **Homebrew's OpenSSL or Python.** Neither comes with macOS; Python's `crypt` calls the system's `crypt(3)`, and
@@ -110,5 +138,7 @@ read-only USB mass storage and a 64 GiB virtio disk:
   pin its digest instead of naming a checksum file, and an installer's ISO is kept as downloaded.
 - This decision amends [ADR-0087](0087-open-source-notices-and-sbom.md): musl is linked into OSMates as well as into
   the Linux agent, for its SHA-512-crypt.
+- This decision changes point 4 of [ADR-0033](0033-clones-and-runs.md): a clone without cloud-init takes its host name
+  through its agent (point 10).
 
-Tests: `MachineTemplateTests.theOmarchyTemplateInstallsFromItsISO`, `InstallerAnswersTests`, `ConsoleSignInTests`, `SHA512CryptTests`, `ComponentManifestTests.carriesMuslsSHA512CryptUnchanged`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `DisplayPresetTests.aTemplatesOwnDisplayComesFirst`, `ImageCacheTests.keepsAnInstallersISOAsDownloaded`, `ImageCacheTests.refusesAnISOThatIsNotThePinnedOne`, `ConsoleDrainTests.typesTheSignInIntoTheConsoleInput`, `VirtualMachineConfigurationBuilderTests.theConsoleTakesInputOnlyWhenGiven`, `MachineLibraryTests.anOmarchyMachineInstallsFromTheCachedISO`, `MachineLibraryTests.theAnswersNameTheMachineAndItsAccount`, `VirtualMachineSupervisorTests.installsOmarchyInAnInstallWorker`, `VirtualMachineSupervisorTests.anOmarchySetUpFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.anOmarchyInstallationHasItsOwnLimit`, `VirtualMachineSupervisorTests.cancellingAnOmarchyInstallationEndsTheWorkerFirst`, `VirtualMachineSupervisorTests.resumeInstallsOmarchyAgainWithANewSignIn`, `VirtualMachineSupervisorTests.anAdoptedOmarchyInstallationKeepsItsChecks`, `MachineCreatorModelTests.theOmarchyChoiceTakesItsDisplayAndNoUserData`, `power::tests`.
+Tests: `MachineTemplateTests.theOmarchyTemplateInstallsFromItsISO`, `InstallerAnswersTests`, `ConsoleSignInTests`, `SHA512CryptTests`, `ComponentManifestTests.carriesMuslsSHA512CryptUnchanged`, `SBOMBuilderTests.linksAreStaticOrDynamic`, `DisplayPresetTests.aTemplatesOwnDisplayComesFirst`, `ImageCacheTests.keepsAnInstallersISOAsDownloaded`, `ImageCacheTests.refusesAnISOThatIsNotThePinnedOne`, `ConsoleDrainTests.typesTheSignInIntoTheConsoleInput`, `VirtualMachineConfigurationBuilderTests.theConsoleTakesInputOnlyWhenGiven`, `MachineLibraryTests.anOmarchyMachineInstallsFromTheCachedISO`, `MachineLibraryTests.theAnswersNameTheMachineAndItsAccount`, `VirtualMachineSupervisorTests.installsOmarchyInAnInstallWorker`, `VirtualMachineSupervisorTests.anOmarchySetUpFailsWithTheGuestsWords`, `VirtualMachineSupervisorTests.anOmarchyInstallationHasItsOwnLimit`, `VirtualMachineSupervisorTests.cancellingAnOmarchyInstallationEndsTheWorkerFirst`, `VirtualMachineSupervisorTests.resumeInstallsOmarchyAgainWithANewSignIn`, `VirtualMachineSupervisorTests.anAdoptedOmarchyInstallationKeepsItsChecks`, `MachineCreatorModelTests.theOmarchyChoiceTakesItsDisplayAndNoUserData`, `power::tests`, `InstallerAnswersTests.setUpLeavesNothingThatLocksTheScreen`, `InstallerAnswersTests.theLockRowEntryKeepsTheMenuReadable`, `InstallerAnswersTests.theShellSettingsTurnTheLockScreenOff`, `MachineCreationTests.installingLinux`, `MachineStatusWordsTests.aCreationShowsItsStepAndHowFarItIs`, `LibraryModelTests.showsAnOmarchyInstallationsScreen`, `MachineLibraryTests.anOmarchyEstimateCountsTheISOCopyFromAnotherVolume`, `MachineLibraryTests.anOmarchyStagingNeedsRoomForTheISOCopy`, `MachineLibraryTests.aResumedOmarchyInstallationNeedsNoRoomForAnotherCopy`, `MachineLibraryTests.anOmarchyEstimateCountsTheISOAndTheInstall`, `MachineLibraryTests.anOmarchyCloneLeavesItsHostNameToItsAgent`, `VirtualMachineSupervisorTests.aClonesAgentSetsItsGuestsHostNameOnce`, `VirtualMachineSupervisorTests.aGuestThatDidNotTakeItsHostNameIsAskedAtTheNextAnswer`, `FileMachineStoreTests.AttachedVolumes.tellsWhetherAFileIsOnTheLibrarysVolume`.

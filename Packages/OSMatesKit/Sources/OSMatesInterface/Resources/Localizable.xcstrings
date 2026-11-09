@@ -1836,6 +1836,9 @@
     "Installing" : {
 
     },
+    "Installing %@" : {
+
+    },
     "Installing Updates" : {
 
     },
@@ -4991,13 +4994,13 @@
     "Windows 11 Pro installs, and its first sign-in upgrades it with Microsoft’s setup key." : {
 
     },
-    "Windows and Linux machines share the clipboard with this Mac." : {
-
-    },
     "Windows Answer Disc" : {
 
     },
     "Windows Drivers" : {
+
+    },
+    "Windows and Linux machines share the clipboard with this Mac." : {
 
     },
     "Windows drivers installed" : {

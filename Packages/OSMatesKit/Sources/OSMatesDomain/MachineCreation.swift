@@ -15,6 +15,8 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
     case installingWindows
     // A desktop's set-up boot, with what its console last said, nil before its first progress line (ADR-0136).
     case installingDesktop(fraction: Double?)
+    // An installer's own run, which says nothing on the console before the desktop's set-up starts (ADR-0156).
+    case installingLinux(installer: LinuxInstaller)
     // A macOS creation's set-up boot (ADR-0080).
     case startingMacOS
     case installingGuestAgent
@@ -60,6 +62,7 @@ public enum CreationStep: Codable, Hashable, Sendable, CustomStringConvertible {
         case .installingDesktop(let fraction?) where Self.clamped(fraction) != nil:
             "Installing the desktop, \(Int(((Self.clamped(fraction) ?? 0) * 100).rounded()))%"
         case .installingDesktop: "Installing the desktop"
+        case .installingLinux(let installer): "Installing \(installer.title)"
         case .startingMacOS: "Starting macOS for the first time"
         case .installingGuestAgent: "Installing the guest agent"
         case .readingMachine: "Reading the machine"
@@ -138,7 +141,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     public var startedAt: Date
     public var phase: CreationPhase
     public var installationFile: InstallationFileRecord?
-    // The handed file is copied whole into the staging bundle.
+    // The handed file, or an installer's ISO, is copied whole into the staging bundle.
     public var mediaStaged: Bool
     // The restore image a macOS creation installs, once it is known: a resumed download fetches the same, and the
     // library shows the version of an IPSW once it is copied.
@@ -278,8 +281,8 @@ extension CreationState: EncodedCases {
 extension CreationStep: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case preparing, downloading, verifying, unpacking, copyingInstallationFile, waitingForMacOS, installingMacOS
-        case installingWindows, installingDesktop, startingMacOS, installingGuestAgent, readingMachine, convertingDisk
-        case finishing, stopping
+        case installingWindows, installingDesktop, installingLinux, startingMacOS, installingGuestAgent, readingMachine
+        case convertingDisk, finishing, stopping
     }
 
     public var encodedCase: EncodedCase {
@@ -293,6 +296,7 @@ extension CreationStep: EncodedCases {
         case .installingMacOS: .installingMacOS
         case .installingWindows: .installingWindows
         case .installingDesktop: .installingDesktop
+        case .installingLinux: .installingLinux
         case .startingMacOS: .startingMacOS
         case .installingGuestAgent: .installingGuestAgent
         case .readingMachine: .readingMachine

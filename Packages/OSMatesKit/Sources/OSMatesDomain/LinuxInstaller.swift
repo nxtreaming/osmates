@@ -4,6 +4,12 @@ import Foundation
 public enum LinuxInstaller: String, Codable, Hashable, Sendable, CaseIterable {
     case omarchy
 
+    public var title: String {
+        switch self {
+        case .omarchy: "Omarchy"
+        }
+    }
+
     public var desktop: String {
         switch self {
         case .omarchy: "Hyprland"
@@ -175,6 +181,30 @@ public struct InstallerAnswers: Hashable, Sendable {
     public static let sudoersPath = "/etc/sudoers.d/90-osmates"
     // Omarchy's switch for its idle lock and screensaver, which `omarchy-toggle-idle` writes.
     public static let stayAwakePath = ".local/state/omarchy/indicators/stay-awake"
+    // `omarchy.lock` in `disabledPlugins` turns the shell's lock screen off, so that no command locks, and an
+    // `idle.lock` of 0 keeps the idle lock off once stay-awake is toggled off. The file's other settings stay.
+    public static let shellSettingsPath = ".config/omarchy/shell.json"
+    static let lockPlugin = "omarchy.lock"
+    static let shellSettingsProgram =
+        #".idle.lock = 0 | .disabledPlugins = ((.disabledPlugins // []) - ["\#(lockPlugin)"]) + ["\#(lockPlugin)"]"#
+    // The account's bindings load after Omarchy's, and `hl.unbind` drops one of them.
+    public static let bindingsPath = ".config/hypr/bindings.lua"
+    public static let lockKeyOff = #"hl.unbind("SUPER + CTRL + L")"#
+    // The account's entries replace Omarchy's of the same id; a `when` that fails hides the row.
+    public static let menuExtensionPath = ".config/omarchy/extensions/omarchy-menu.jsonc"
+    public static let lockRowOff = #"  "system.lock": {"when": "false"},"#
+    // The entry goes after the opening brace; the menu's parser drops a comma before a closing one.
+    static let menuEntryProgram = "!done && /^[[:space:]]*[{]/ { print; print entry; done = 1; next } { print }"
+    // Omarchy's own switch for sleep, which also takes Suspend and Hibernate out of its menu.
+    public static let sleepOffPath = "/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf"
+    static let sleepOff = """
+        [Sleep]
+        AllowSuspend=no
+        AllowHibernation=no
+        AllowSuspendThenHibernate=no
+        AllowHybridSleep=no
+
+        """
 
     // Each step names itself in its failure line, and the guest stays up after one.
     var setUpScript: String {
@@ -196,6 +226,10 @@ public struct InstallerAnswers: Hashable, Sendable {
         fail() {
             say "failed $1: exit $2"
             exit "$2"
+        }
+
+        as_user() {
+            runuser -u "$user" -- "$@"
         }
 
         # The live system runs from its medium at /run/archiso.
@@ -220,8 +254,20 @@ public struct InstallerAnswers: Hashable, Sendable {
             || fail autologin $?
         say "progress 80"
         home=$(getent passwd "$user" | cut -d: -f6)
+        # The account has no password to unlock with: no lock screen, idle lock, lock key or menu row, and no sleep.
         stay="$home/\#(Self.stayAwakePath)"
-        { runuser -u "$user" -- mkdir -p "${stay%/*}" && runuser -u "$user" -- touch "$stay"; } || fail idle $?
+        { as_user mkdir -p "${stay%/*}" && as_user touch "$stay"; } || fail idle $?
+        as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh "$home/\#(Self.shellSettingsPath)" \
+            '\#(Self.shellSettingsProgram)' > "$console" 2>&1 || fail lock $?
+        bindings="$home/\#(Self.bindingsPath)"
+        as_user sh -c 'printf "\n%s\n" "$2" >> "$1"' sh "$bindings" '\#(Self.lockKeyOff)' || fail key $?
+        menu="$home/\#(Self.menuExtensionPath)"
+        as_user sh -c '[ -f "$1" ] || { mkdir -p "${1%/*}" && printf "{\n}\n" > "$1"; }' sh "$menu" || fail menu $?
+        as_user sh -c 'awk -v entry="$2" "$3" "$1" > "$1.new" && mv "$1.new" "$1"' sh "$menu" '\#(Self.lockRowOff)' \
+            '\#(Self.menuEntryProgram)' > "$console" 2>&1 || fail menu $?
+        grep -q '"system.lock"' "$menu" || fail menu 1
+        sleep_off=\#(Self.sleepOffPath)
+        { mkdir -p "${sleep_off%/*}" && printf '%s' '\#(Self.sleepOff)' > "$sleep_off"; } || fail sleep $?
         systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
             > "$console" 2>&1 || fail sleep $?
         systemctl enable sshd.service > "$console" 2>&1 || fail sshd $?

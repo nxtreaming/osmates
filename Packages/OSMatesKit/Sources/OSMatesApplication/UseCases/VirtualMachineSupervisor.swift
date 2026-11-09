@@ -314,6 +314,8 @@ public actor VirtualMachineSupervisor {
     // answer waits for their settings turn to be recorded (ADR-0090).
     private var agentWaitsEnded: Set<VirtualMachineID> = []
     private var recordingFirstAnswers: Set<VirtualMachineID> = []
+    // Clones whose agent sets their guest's host name now (ADR-0156).
+    private var namingGuests: Set<VirtualMachineID> = []
     // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
     private var deletedCreations: Set<VirtualMachineID> = []
     // Machines in workers of another build, and creations a drain stops for the next osmatesd (ADR-0093).
@@ -1458,6 +1460,27 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         _ = try? await library.recordFirstAgentAnswer(of: id)
         endTurn(turn)
     }
+
+    // A clone whose guest has no cloud-init takes its host name through its agent, in a task of its own; one that does
+    // not take it is asked again at the agent's next answer (ADR-0156).
+    private func nameGuest(of id: VirtualMachineID) async {
+        guard let machine = await library.machine(id: id), let hostName = machine.guestHostName,
+            namingGuests.insert(id).inserted
+        else { return }
+        Task {
+            let command = GuestCommand(
+                ["/usr/bin/hostnamectl", "set-hostname", hostName], timeout: Self.guestNamingLimit)
+            if let result = try? await run(command, in: id, machine: machine.name), result.exitCode == 0 {
+                let turn = Turn(machine: id, kind: .settings)
+                await waitForTurn(turn)
+                _ = try? await library.recordGuestHostName(hostName, of: id)
+                endTurn(turn)
+            }
+            namingGuests.remove(id)
+        }
+    }
+
+    static let guestNamingLimit = Duration.seconds(30)
 
     // A machine's next cold boot leaves its first-run tools out once its agent answered in this run (ADR-0093 point 13,
     // ADR-0117).
@@ -2697,11 +2720,19 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     private func workerStep(of creation: MachineCreation) -> CreationStep {
         if creation.phase == .setUp { return .startingMacOS }
         if creation.request.image == RestoreImage.catalogID { return .installingMacOS(fraction: 0) }
-        return installsDesktop(creation) ? .installingDesktop(fraction: nil) : .installingWindows
+        guard let template = try? library.template(named: creation.request.image), template.isDesktop else {
+            return .installingWindows
+        }
+        return Self.firstDesktopStep(of: template)
     }
 
     private func installsDesktop(_ creation: MachineCreation) -> Bool {
         (try? library.template(named: creation.request.image))?.isDesktop == true
+    }
+
+    // An installer tells nothing until the desktop's set-up starts, so the step names it without a fraction (ADR-0156).
+    private static func firstDesktopStep(of template: MachineTemplate) -> CreationStep {
+        template.installer.map { .installingLinux(installer: $0) } ?? .installingDesktop(fraction: nil)
     }
 
     // The library's machines with the names ssh reaches them by, machines from spec files, and creations, with a
@@ -2950,7 +2981,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 ? try await library.stageLinuxDesktop(creation, progress: progress)
                 : try await library.stageLinuxInstall(creation, progress: progress)
             setRecord(staged)
-            try await installDesktop(with: install, within: desktopLimit(of: template), progress: progress)
+            try await installDesktop(
+                with: install, showing: Self.firstDesktopStep(of: template), within: desktopLimit(of: template),
+                progress: progress)
             try await library.commitStaged(machine)
             return machine
         case .macOS:
@@ -3018,12 +3051,13 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // The guest shows only a text console, and the creator's bar is the set-up's surface (ADR-0136).
     private func installDesktop(
-        with spec: VirtualMachineSpec, within limit: Duration, progress: (CreationStep) -> Void
+        with spec: VirtualMachineSpec, showing first: CreationStep, within limit: Duration,
+        progress: (CreationStep) -> Void
     ) async throws {
         defer { desktopReads[spec.id] = nil }
         try await install(
-            "The desktop", with: spec, showing: .installingDesktop(fraction: nil), then: .finishing, opensWindow: false,
-            within: limit, progress: progress,
+            "The desktop", with: spec, showing: first, then: .finishing, opensWindow: false, within: limit,
+            progress: progress,
             failure: { self.desktopSetUpFailure(of: spec, progress: progress) },
             installed: { try self.desktopSetUpOutcome(of: spec) })
     }
@@ -5217,6 +5251,7 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             agentWaitsEnded.remove(id)
             await recordFirstAnswer(of: id)
             await recordAnswerInRun(of: id)
+            await nameGuest(of: id)
         }
         if case .signedIn(let user) = event {
             await fillAccount(of: id, with: user)
