@@ -5,7 +5,8 @@ import Synchronization
 
 // osmatesd's executable run as a child for handed files: a fault in a reader ends the child, not osmatesd (ADR-0090,
 // ADR-0115, ADR-0117). posix_spawn with POSIX_SPAWN_CLOEXEC_DEFAULT gives it only standard input, its pipes and the
-// handed descriptors, numbered from 3. The child prints one line, and says on standard error what failed.
+// handed descriptors, numbered from 3, and every signal at its default, unblocked. The child prints one line, and says
+// on standard error what failed.
 enum ImageChild {
     struct Ran {
         var line: Data?
@@ -98,7 +99,16 @@ enum ImageChild {
             posix_spawn_file_actions_destroy(&actions)
             posix_spawnattr_destroy(&attributes)
         }
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT))
+        // osmatesd ignores SIGTERM to handle it itself, and the spawning thread may block signals: the child starts with
+        // every signal as the system sets it, so a cancel's SIGTERM ends it.
+        var defaults = sigset_t()
+        sigfillset(&defaults)
+        posix_spawnattr_setsigdefault(&attributes, &defaults)
+        var mask = sigset_t()
+        sigemptyset(&mask)
+        posix_spawnattr_setsigmask(&attributes, &mask)
+        posix_spawnattr_setflags(
+            &attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         posix_spawnattr_set_qos_class_np(&attributes, QOS_CLASS_UTILITY)
         if writesInput {
             posix_spawn_file_actions_adddup2(&actions, stdin[0], 0)
