@@ -778,7 +778,7 @@
     "Automatic Snapshots…" : {
 
     },
-    "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. A machine’s first start on a new version of OSMates begins with one too, and Keep counts those." : {
+    "Automatic snapshots use about %@. An agent’s session always begins with a snapshot of the disks, and the last 3 are kept. Keep also counts the snapshots agents take, and those taken before a machine’s first start on a new version of OSMates." : {
 
     },
     "Available" : {
@@ -4090,6 +4090,9 @@
 
     },
     "Take the workspace’s changes" : {
+
+    },
+    "Taken by %@" : {
 
     },
     "Taken by you" : {

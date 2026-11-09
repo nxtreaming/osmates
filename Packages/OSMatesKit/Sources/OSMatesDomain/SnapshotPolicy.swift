@@ -1,7 +1,7 @@
 import Foundation
 
 // When osmatesd takes a machine's snapshots by itself, beside an agent session's (ADR-0077 point 10), an update's
-// (ADR-0094) and a driver set's (ADR-0114), and how many of each origin it keeps (ADR-0079).
+// (ADR-0094) and a driver set's (ADR-0114), and how many of each origin it keeps, agents' included (ADR-0079).
 public struct SnapshotPolicy: Codable, Hashable, Sendable {
     public var beforeReverting: Bool
     public var schedule: SnapshotSchedule
@@ -28,15 +28,17 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
     }
 
     // The automatic snapshots retention deletes: of each origin, the oldest beyond `keep`, never a manual or kept one or
-    // the newest of an origin. Agent sessions' snapshots follow their own rule (ADR-0077 point 10). Programs in the
-    // guest's snapshots and the saves before their reverts are kinds of their own, so they never push out the
-    // person's or a session's (ADR-0131).
+    // the newest of an origin. Agent sessions' snapshots follow their own rule (ADR-0077 point 10). The snapshots
+    // agents ask for are one kind, whichever client took them (ADR-0079). Programs in the guest's snapshots and the
+    // saves before their reverts are kinds of their own, so they never push out the person's or a session's
+    // (ADR-0131).
     public func prunable(_ snapshots: [SnapshotRecord]) -> [SnapshotRecord] {
         SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0) }
     }
 
     public func prunable(_ snapshots: [SnapshotRecord], of kind: SnapshotOrigin.Kind) -> [SnapshotRecord] {
-        guard [.beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert].contains(kind)
+        guard
+            [.agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert].contains(kind)
         else { return [] }
         let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept }.sorted { $0.createdAt < $1.createdAt }
         guard counted.count > keep else { return [] }

@@ -51,6 +51,33 @@ import Testing
         #expect(info.contains(VirtualMachineToolbox.describe(guestRequests: false)), "\(info)")
     }
 
+    // An agent's snapshot names its client, which is the host's word, not the guest's (ADR-0079).
+    @Test func anAgentsSnapshotSaysWhichAgentTookIt() async throws {
+        let harness = Harness()
+        let machine = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let snapshot = try await harness.supervisor.takeSnapshot(
+            of: machine, origin: .agent(client: "codex"), named: "before tests", includingMemory: false)
+
+        let result = try await harness.callTool("vm_snapshots", ["vm": "dev"])
+        let line = try #require(text(result).split(separator: "\n").last)
+        let record = result["structuredContent"]?["snapshots"]?.arrayValue?.first?["record"]
+
+        #expect(line.hasPrefix("\(snapshot.id) before tests (disk, "), "\(line)")
+        #expect(line.contains("taken by agent codex"), "\(line)")
+        #expect(record?["origin"]?["agent"]?["client"] == "codex")
+    }
+
+    // The session's snapshot already undoes the session, and the policy keeps the newest of agents' snapshots.
+    @Test func vmSnapshotNoLongerAsksForASnapshotBeforeEveryChange() throws {
+        let tool = try #require(VirtualMachineToolbox.allTools.first { $0.name == "vm_snapshot" })
+        #expect(!tool.description.contains("before changes"))
+        #expect(tool.description.contains("Your session's first change of the machine already took one"))
+        #expect(tool.description.contains("keeps the newest of agents' snapshots"))
+        #expect(!VirtualMachineToolbox.guide.contains("Take a snapshot before risky changes"))
+        #expect(VirtualMachineToolbox.guide.contains("The policy keeps the newest of agents' snapshots"))
+    }
+
     // `snapshot list` asks for what deleting each frees and shares the line.
     @Test func aLineSaysWhatDeletingFreesWhenTheListingHasIt() {
         let record = SnapshotRecord(

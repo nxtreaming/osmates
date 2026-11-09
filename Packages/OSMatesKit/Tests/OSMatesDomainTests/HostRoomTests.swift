@@ -152,3 +152,34 @@ import Testing
         #expect(watch.fall(within: .seconds(2), at: at(1.25)) == 2 << 30)
     }
 }
+
+// The room a snapshot programs in the guest or an agent ask for needs (ADR-0131, ADR-0079).
+struct SnapshotRoomTests {
+    @Test func refusedWhenFreeLessAllocatedIsUnderTheFloor() throws {
+        let floor = HostRoom.toRun
+        let room = SnapshotRoom(free: floor + (28 << 30) - 1, allocated: 28 << 30)
+        let refusal = try #require(room.refusal(of: "dev", by: .programs))
+        #expect(
+            refusal.contains("A snapshot that programs in dev ask for needs room for dev's disk as it is now (28 GiB)"))
+        #expect(refusal.contains("The Mac has "))
+        #expect(SnapshotRoom(free: floor + (28 << 30), allocated: 28 << 30).refusal(of: "dev", by: .programs) == nil)
+    }
+
+    @Test func memoryAddsTheMemoryFile() throws {
+        let memory = SavedStateFiles.spaceNeeded(forMemory: 8 << 30)
+        let room = SnapshotRoom(free: HostRoom.toRun + (10 << 30), allocated: 2 << 30, memory: memory)
+        let refusal = try #require(room.refusal(of: "dev", by: .programs))
+        #expect(refusal.contains("and its memory (9 GiB)"))
+        let without = SnapshotRoom(free: HostRoom.toRun + (10 << 30), allocated: 2 << 30)
+        #expect(without.refusal(of: "dev", by: .programs) == nil)
+    }
+
+    @Test func anAgentsRefusalSaysAnAgentAskedAndWhy() throws {
+        let room = SnapshotRoom(free: 44 << 30, allocated: 40 << 30)
+        let refusal = try #require(room.refusal(of: "dev", by: .agent))
+        #expect(
+            refusal
+                == "The Mac has 44 GiB free. A snapshot of dev that an agent asks for needs room for dev's disk as it is "
+                + "now (40 GiB) beside the 6 GiB that starts need, so OSMates did not take it.")
+    }
+}

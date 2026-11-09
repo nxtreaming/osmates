@@ -1951,11 +1951,11 @@ public actor MachineLibrary {
     }
 
     // What the volume keeps beside the machine's disk as it is now, and its memory file, for a snapshot programs in the
-    // guest ask for (ADR-0131).
-    public func guestSnapshotRoom(for machine: MachineConfiguration, memory: Bool) async throws -> GuestSnapshotRoom {
+    // guest or an agent ask for (ADR-0131, ADR-0079).
+    public func snapshotRoom(for machine: MachineConfiguration, memory: Bool) async throws -> SnapshotRoom {
         let volume = try await storing { try await store.libraryVolume() }
         let allocated = await store.diskUsage(of: machine.id)?.allocated ?? 0
-        return GuestSnapshotRoom(
+        return SnapshotRoom(
             free: volume.free, floor: roomToRun(), allocated: allocated,
             memory: memory ? SavedStateFiles.spaceNeeded(forMemory: machine.memorySize) : nil)
     }

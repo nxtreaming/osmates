@@ -232,6 +232,14 @@ extension IntegrationTests {
             let text = MCPSession.text(of:)
 
             #expect(text(try call("vm_snapshot", ["vm": name, "name": "clean"])).contains("Took snapshot"))
+            // An agent's snapshot carries its client, which the policy's Keep counts (ADR-0079).
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let clean = try decoder.decode(
+                [SnapshotDetails].self,
+                from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)
+            ).map(\.record).first { $0.name == "clean" }
+            #expect(clean?.origin.kind == .agent, "\(String(describing: clean?.origin))")
             #expect(text(try call("vm_exec", ["vm": name, "argv": ["touch", "/root/later"]])).contains("status 0"))
             #expect(text(try call("vm_revert", ["vm": name, "snapshot": "clean"])).contains("Reverted"))
             // The reverted machine starts again, and a call waits for its agent.

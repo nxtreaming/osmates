@@ -25,7 +25,8 @@ struct SnapshotWordsTests {
             AgentSessionMark(
                 clientKey: "claude-code", clientName: "Claude Code",
                 session: .process(MachineOwner(processIdentifier: 1, startedAt: at)), startedAt: at)),
-        .beforeRevert(target: "clean", undoing: nil), .beforeRevert(target: "clean", undoing: "Codex"),
+        .agent(client: "Codex"), .beforeRevert(target: "clean", undoing: nil),
+        .beforeRevert(target: "clean", undoing: "Codex"),
         .schedule(.hourly), .schedule(.daily), .schedule(.never),
         .beforeUpdate(from: AppBuild(version: "0.9.1", signature: "a"), to: AppBuild(version: "0.9.2", signature: "b")),
         .beforeDrivers(set: "virtio-win 0.1.302", at: at), .guest(account: "alex"), .beforeGuestRevert(target: "clean"),
@@ -47,9 +48,10 @@ struct SnapshotWordsTests {
         let words = Self.origins.map(SnapshotWords.origin)
         #expect(
             words == [
-                "Manual", "Agent Session", "Before Revert", "Before Revert", "Hourly", "Daily", "Scheduled", "Update",
-                "Windows Drivers", "Program in the Machine", "Before Revert",
+                "Manual", "Agent Session", "Agent", "Before Revert", "Before Revert", "Hourly", "Daily", "Scheduled",
+                "Update", "Windows Drivers", "Program in the Machine", "Before Revert",
             ])
+        #expect(SnapshotWords.originDetail(.agent(client: "Codex")) == "Taken by Codex")
         for origin in Self.origins {
             let detail = SnapshotWords.originDetail(origin)
             #expect(!detail.isEmpty && !detail.hasSuffix("."), "\(origin)")

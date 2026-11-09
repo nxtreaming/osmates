@@ -256,6 +256,42 @@ enum ElementReadRules {
         #expect(file?.inputSchema["properties"]?["max_bytes"]?["maximum"] == 32768)
     }
 
+    // The tree first, the pointer where the tree cannot act and a screenshot after it, typing through OSMates, and the
+    // word an unconfirmed input's result starts with (ADR-0143 points 11 and 14).
+    @Test func theInstructionsAndTheGuideSayHowToDriveADesktop() throws {
+        let instructions = VirtualMachineToolbox.instructions
+        #expect(instructions.contains("Use a desktop through its controls first"))
+        #expect(instructions.contains(#"(mode "interactive" to act, "skeleton" to find a region)"#))
+        #expect(
+            instructions.contains(
+                "Drag and drop, drawing on a canvas and scrolling a very long list need the pointer: use "
+                    + "input_actions, then check the result with screen_capture."))
+        #expect(
+            instructions.contains(
+                "Type with type_text. Never type or click in the machine's window on this Mac with a computer-use "
+                    + "tool: it can drop characters such as / and the shifted ? > _"))
+        #expect(instructions.contains("an input whose result says Unverified may not have landed"))
+        let tree = try #require(instructions.firstRange(of: "screen_elements lists the controls"))
+        let pointer = try #require(instructions.firstRange(of: "need the pointer"))
+        #expect(tree.lowerBound < pointer.lowerBound)
+
+        let guide = VirtualMachineToolbox.guide
+        let driving = try #require(guide.firstRange(of: "## Driving a desktop\n- Read the controls first."))
+        let seeing = try #require(guide.firstRange(of: "## Seeing and using the screen"))
+        #expect(driving.lowerBound < seeing.lowerBound)
+        #expect(guide.contains("for drag and drop, drawing on a canvas, a game, and scrolling a very long list"))
+        #expect(guide.contains("Then check the result with `screen_capture`"))
+        #expect(guide.contains("Never type or click in the machine's window on this Mac with a computer-use tool"))
+        #expect(guide.contains("the shifted `?`, `>` and `_`"))
+        #expect(guide.contains("After `Unverified`, look at a new screenshot before you go on"))
+        #expect(!guide.contains("A canvas, a game or a drag still needs"))
+
+        let verified = Verification(.verified, "").description.prefix { $0 != ":" }
+        let unverified = Verification(.unverified, "").description.prefix { $0 != ":" }
+        #expect(guide.contains("says `\(verified)` when") && guide.contains("and `\(unverified)`, with why"))
+        #expect(instructions.contains("says \(unverified) may"))
+    }
+
     @Test func theRulesCatchWhatClientsReject() {
         let bad = MCPTool(
             name: "bad tool", title: "", description: String(repeating: "a", count: 1025),

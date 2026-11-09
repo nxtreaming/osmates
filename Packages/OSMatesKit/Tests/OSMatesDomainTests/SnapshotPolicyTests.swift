@@ -50,6 +50,22 @@ import Testing
         #expect(policy.prunable(kept, of: .guest).isEmpty, "never a kept one")
     }
 
+    // The snapshots agents take are one kind, whichever client took them, apart from the person's and a session's
+    // (ADR-0079).
+    @Test func keepsTheNewestOfAgentsSnapshotsAndThoseThePersonKeeps() {
+        let policy = SnapshotPolicy.standard
+        let snapshots =
+            [Self.snapshot(.manual, minute: 0), Self.snapshot(Self.session(ended: false), minute: 1)]
+            + (2...9).map { minute in
+                let client = minute.isMultiple(of: 2) ? "claude-code" : "codex"
+                return Self.snapshot(.agent(client: client), minute: minute, isKept: minute == 3)
+            }
+        #expect(policy.prunable(snapshots, of: .agent).map(\.name) == ["s2", "s4"])
+        #expect(policy.prunable(snapshots).map(\.name) == ["s2", "s4"])
+        let agent = SnapshotOrigin.agent(client: "codex")
+        #expect(agent.isAutomatic && agent.automaticName == nil)
+    }
+
     @Test func prunesOnlyAutomaticSnapshotsOfOneOrigin() {
         var policy = SnapshotPolicy.standard
         policy.keep = 1

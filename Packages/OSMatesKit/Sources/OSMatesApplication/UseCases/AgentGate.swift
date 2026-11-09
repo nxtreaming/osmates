@@ -396,7 +396,8 @@ extension AgentGate: VirtualMachineService {
     {
         let facts = try await lookUp(machine)
         try await authorize(.snapshot(facts), facts)
-        return try await supervisor.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+        return try await supervisor.createSnapshot(
+            of: machine, named: name, includingMemory: includingMemory, by: session.client.name)
     }
 
     public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {

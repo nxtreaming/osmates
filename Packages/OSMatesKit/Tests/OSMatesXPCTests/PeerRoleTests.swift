@@ -300,6 +300,28 @@ import Testing
         }
     }
 
+    // The app's and the command line's snapshots are the person's; an agent's session's carry its client (ADR-0079).
+    @Test func onlyAnAgentsSessionTakesAgentSnapshots() async throws {
+        _ = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        identities.sign(file: Self.claude.executable, as: Self.claude)
+        _ = try await PersonAccess(access, machines: supervisor).grant(
+            GrantRequest(client: Self.claude.executable, target: .machine("dev"), scopes: [.snapshots], duration: .day))
+        let agent = await agentPeer()
+
+        for (peer, name, origin): (Peer, String, SnapshotOrigin) in [
+            (self.peer(.app), "app", .manual), (self.peer(.commandLine), "cli", .manual),
+            (agent, "agent", .agent(client: "claude-code")),
+        ] {
+            let reply = await send(.createSnapshot(machine: "dev", name: name, includingMemory: false), from: peer)
+            guard case .snapshot(let snapshot) = reply else {
+                Issue.record("\(name): \(reply)")
+                continue
+            }
+            #expect(snapshot.origin == origin, "\(name)")
+        }
+    }
+
     // An agent changes forwards through its gate; only the person's ssh opens a stream to a guest (ADR-0084).
     @Test func forwardsAreEveryonesAndGuestStreamsThePersons() {
         let change = DaemonRequest.changeForwards(machine: "dev", add: [], remove: [])

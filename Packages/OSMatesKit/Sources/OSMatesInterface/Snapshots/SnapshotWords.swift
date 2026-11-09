@@ -41,6 +41,7 @@ public enum SnapshotWords {
         case .manual: String(localized: "Manual", bundle: .module)
         case .beforeRevert, .beforeGuestRevert: String(localized: "Before Revert", bundle: .module)
         case .agentSession: String(localized: "Agent Session", bundle: .module)
+        case .agent: String(localized: "Agent", bundle: .module)
         case .schedule(.hourly): String(localized: "Hourly", bundle: .module)
         case .schedule(.daily): String(localized: "Daily", bundle: .module)
         case .schedule(.never): String(localized: "Scheduled", bundle: .module)
@@ -62,6 +63,8 @@ public enum SnapshotWords {
             }
             return String(
                 localized: "Before \(mark.clientName)’s session, \(start) to \(Formats.time(end))", bundle: .module)
+        case .agent(let client):
+            return String(localized: "Taken by \(client)", bundle: .module)
         case .beforeRevert(let target, nil):
             return String(localized: "Saved before reverting to “\(target)”", bundle: .module)
         case .beforeRevert(_, let client?):

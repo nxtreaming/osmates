@@ -419,32 +419,3 @@ public struct GuestCallTally: Sendable {
         return counted
     }
 }
-
-// A snapshot programs ask for needs the library's volume to keep ADR-0073's floor beside what the machine's root disk
-// takes now and, with memory, its memory file: a new snapshot can come to hold at most the blocks its disk holds now.
-public struct GuestSnapshotRoom: Hashable, Sendable {
-    public var free: UInt64
-    public var floor: UInt64
-    public var allocated: UInt64
-    public var memory: UInt64?
-
-    public init(free: UInt64, floor: UInt64 = HostRoom.toRun, allocated: UInt64, memory: UInt64? = nil) {
-        self.free = free
-        self.floor = floor
-        self.allocated = allocated
-        self.memory = memory
-    }
-
-    public var needed: UInt64 {
-        floor + allocated + (memory ?? 0)
-    }
-
-    // Nil when there is room.
-    public func refusal(of machine: String) -> String? {
-        guard free < needed else { return nil }
-        let memory = self.memory.map { " and its memory (\(DiskGrowth.spoken($0)))" } ?? ""
-        return "The Mac has \(DiskGrowth.spoken(free)) free. A snapshot that programs in \(machine) ask for needs room "
-            + "for \(machine)'s disk as it is now (\(DiskGrowth.spoken(allocated)))\(memory) beside the "
-            + "\(DiskGrowth.spoken(floor)) that starts need, so OSMates did not take it."
-    }
-}

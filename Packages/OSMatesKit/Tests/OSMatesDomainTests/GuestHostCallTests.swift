@@ -159,22 +159,3 @@ struct GuestCallRateTests {
         #expect(rate.summary(at: start + .seconds(120)) == nil, "nothing new to say")
     }
 }
-
-struct GuestSnapshotRoomTests {
-    @Test func refusedWhenFreeLessAllocatedIsUnderTheFloor() throws {
-        let floor = HostRoom.toRun
-        let room = GuestSnapshotRoom(free: floor + (28 << 30) - 1, allocated: 28 << 30)
-        let refusal = try #require(room.refusal(of: "dev"))
-        #expect(refusal.contains("needs room for dev's disk as it is now (28 GiB)"))
-        #expect(refusal.contains("The Mac has "))
-        #expect(GuestSnapshotRoom(free: floor + (28 << 30), allocated: 28 << 30).refusal(of: "dev") == nil)
-    }
-
-    @Test func memoryAddsTheMemoryFile() throws {
-        let memory = SavedStateFiles.spaceNeeded(forMemory: 8 << 30)
-        let room = GuestSnapshotRoom(free: HostRoom.toRun + (10 << 30), allocated: 2 << 30, memory: memory)
-        let refusal = try #require(room.refusal(of: "dev"))
-        #expect(refusal.contains("and its memory (9 GiB)"))
-        #expect(GuestSnapshotRoom(free: HostRoom.toRun + (10 << 30), allocated: 2 << 30).refusal(of: "dev") == nil)
-    }
-}

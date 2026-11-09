@@ -190,8 +190,11 @@ extension VirtualMachineToolbox {
         when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files. \
         For untrusted code, `vm_clone` with `preset` `agent-sandbox`: no shares or clipboard, network access only \
         to an allowlist, and a screen that does not lock.
-        - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`, which first snapshots \
-        the machine as it is unless its policy says not to.
+        - The snapshot your session's first change takes already lets the person undo your session. Take one with \
+        `vm_snapshot` only of a state you mean to return to with `vm_revert`, which first snapshots the machine as it \
+        is unless its policy says not to. The policy keeps the newest of agents' snapshots, 5 unless the person chose \
+        another number, and deletes older ones, except those the person keeps. Each needs room for the machine's disk \
+        as it is now beside the 6 GiB that starts need.
 
         ## Long operations
         - Creating, starting, reverting, deleting a machine that is shutting down, copying and running programs can \
@@ -206,6 +209,29 @@ extension VirtualMachineToolbox {
         second Firefox, exits at once. A program waits for any child that keeps its output, as one cmd's `start` \
         opens; PowerShell's `Start-Process` does not keep it.
 
+        ## Driving a desktop
+        - Read the controls first. In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the \
+        focus as controls with roles, names, values, refs and boxes, which is exacter than pixels for buttons, \
+        fields, lists and menus; `element_action` invokes, toggles, expands, selects, sets a value or focuses one by \
+        its ref, without keys or clicks. A Linux Wayland desktop gives no boxes: act by ref, or click what \
+        `screen_text` finds. Refs are new at every read; read again after the window changes, with `since` the last \
+        `read_id` to list only what was added, removed or changed, whose unchanged elements keep their refs. Read \
+        `mode` `interactive` to act, and `skeleton` to find a region, then read it with `scope` `element` and its \
+        ref. A full read of a large window can come cut at 32 KiB, without a `read_id`. macOS asks a person once per \
+        machine to allow OSMates Agent, and clones keep it; until then the call fails saying so, and you leave \
+        macOS's request on the screen to the person.
+        - Use the pointer, through `input_actions`, for drag and drop, drawing on a canvas, a game, and scrolling a \
+        very long list to an item the controls do not list yet. Then check the result with `screen_capture`: the \
+        result of a drag says only whether the screen changed, not where the item went.
+        - Type with `type_text`. Never type or click in the machine's window on this Mac with a computer-use tool: \
+        its typing can drop characters such as `/` and the shifted `?`, `>` and `_`, and the window takes its input \
+        as the person's, which pauses you.
+        - The result of `input_actions`, `type_text` and `element_action` says `Verified` when OSMates saw its \
+        effect, the screen or the element changing, and `Unverified`, with why, when it could not confirm it, such \
+        as a screen that did not change within a second; `verification` in structured content says the same. After \
+        `Unverified`, look at a new screenshot before you go on: the input may have landed, and sending it again may \
+        do it twice.
+
         ## Seeing and using the screen
         - `screen_capture` returns an image and its `frame_id`, which you pass to `input_actions` with the coordinates \
         you read from the image. Pass `region` to zoom into part of the display at full resolution.
@@ -213,10 +239,10 @@ extension VirtualMachineToolbox {
         - `screen_text` reads the text on the screen with boxes, which is cheaper and exacter than reading pixels.
         - `input_actions` takes Anthropic, OpenAI and Gemini computer-use actions. Coordinates are pixels of what the \
         display shows now, or pass `coordinate_space` `screenshot` with `screenshot_width`, or `normalized_1000`. \
-        Results say whether the screen changed. With `frame_id`, a pointer action is refused with `frameOutdated` once \
-        the display has shown another size or the machine started again since that screenshot: take a new one and \
-        read the coordinates from it. Without `frame_id` the call holds to the display it finds first, so a resize \
-        during the call fails its next pointer action.
+        With `frame_id`, a pointer action is refused with `frameOutdated` once the display has shown another size or \
+        the machine started again since that screenshot: take a new one and read the coordinates from it. Without \
+        `frame_id` the call holds to the display it finds first, so a resize during the call fails its next pointer \
+        action.
         - `vm_resize` changes the display size of any machine with a display, and a Windows machine's scale. At the \
         login screen or a User Account Control prompt Windows waits for the user's desktop, and a new scale shows from \
         the sign-in after the one where Windows takes it. A Linux X11 desktop changes its mode; a Linux console keeps \
@@ -232,16 +258,6 @@ extension VirtualMachineToolbox {
         snapshot, before its agent serves; `vm_start` with `wait_for` `agent` waits for it.
         - An event that the display fell back to the firmware framebuffer means Windows shows its basic display at \
         1024x768: the virtio GPU stopped. Screenshots and input work at that size; tell the user.
-        - In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the focus as controls with \
-        roles, names, values, refs and boxes, which is exacter than pixels for buttons, fields, lists and menus; \
-        `element_action` invokes, toggles, expands, selects, sets a value or focuses one by its ref, without keys or \
-        clicks. A Linux Wayland desktop gives no boxes: act by ref, or click what `screen_text` finds. Refs are new \
-        at every read; read again after the window changes, with `since` the last `read_id` to list only what \
-        was added, removed or changed, whose unchanged elements keep their refs. Read `mode` `interactive` to act, \
-        and `skeleton` to find a region, then read it with `scope` `element` and its ref. A full read of a large \
-        window can come cut at 32 KiB, without a `read_id`. A canvas, a game or a drag still needs `input_actions`. \
-        macOS asks a person once per machine to allow OSMates Agent, and clones keep it; until then the call fails \
-        saying so, and you leave macOS's request on the screen to the person.
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard

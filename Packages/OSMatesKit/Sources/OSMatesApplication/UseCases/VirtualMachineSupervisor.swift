@@ -3920,15 +3920,30 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     // MARK: - Snapshots (ADR-0013, ADR-0079)
 
+    // The person's, from the app or the command line.
     public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
     {
+        try await createSnapshot(of: name, named: snapshotName, includingMemory: includingMemory, origin: .manual)
+    }
+
+    // An agent's, which retention keeps by the policy's Keep, and which needs the room a program's in the guest does.
+    public func createSnapshot(of name: String, named snapshotName: String?, includingMemory: Bool, by client: String)
+        async throws -> SnapshotRecord
+    {
+        try await createSnapshot(
+            of: name, named: snapshotName, includingMemory: includingMemory, origin: .agent(client: client))
+    }
+
+    private func createSnapshot(
+        of name: String, named snapshotName: String?, includingMemory: Bool, origin: SnapshotOrigin
+    ) async throws -> SnapshotRecord {
         let machine = try await library.machine(named: name)
         if let snapshotName {
             try await library.checkFreeName(snapshotName, of: machine)
         }
         return try await takeSnapshot(
-            of: machine, origin: .manual, named: snapshotName, includingMemory: includingMemory)
+            of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
     }
 
     public func takeSnapshot(
@@ -3943,6 +3958,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         let isSuspended = await isSuspended(machine)
         let savesMemory = includingMemory && !isSuspended
         try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
+        if origin.kind == .agent,
+            let refusal = try await library.snapshotRoom(for: machine, memory: savesMemory).refusal(
+                of: machine.name, by: .agent)
+        {
+            throw ServiceError.snapshotFailed(refusal)
+        }
         try refuseWhileBusy(machine.id, name: machine.name)
         return try await snapshot(
             of: machine, origin: origin, named: snapshotName, includingMemory: includingMemory)
@@ -4033,9 +4054,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         }
         try await library.commitSnapshot(snapshot, screen: screen, of: machine)
         append(.snapshotsChanged, for: machine.id, name: machine.name)
-        // A manual snapshot is the request's, which the trail records, and so is one a program in the guest asked for.
+        // A manual snapshot is the request's, which the trail records, and so is one a program in the guest or an agent
+        // asked for.
         if snapshot.origin.isAutomatic {
-            if snapshot.origin.kind != .guest {
+            if ![.guest, .agent].contains(snapshot.origin.kind) {
                 audit?.note(.snapshot(machine: AuditMachine(id: machine.id, name: machine.name), snapshot: snapshot))
             }
             await prune(machine, kinds: [snapshot.origin.kind])
@@ -4261,8 +4283,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 try await library.checkRoom(savesMemory ? .memory : .snapshot, for: machine)
                 // A program's revert saves under its own kind, with the room a snapshot it asks for needs (ADR-0131).
                 if forGuest,
-                    let refusal = try await library.guestSnapshotRoom(for: machine, memory: savesMemory).refusal(
-                        of: machine.name)
+                    let refusal = try await library.snapshotRoom(for: machine, memory: savesMemory).refusal(
+                        of: machine.name, by: .programs)
                 {
                     throw ServiceError.snapshotFailed(refusal)
                 }

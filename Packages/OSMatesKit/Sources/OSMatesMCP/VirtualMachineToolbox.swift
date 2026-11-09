@@ -12,13 +12,18 @@ public struct VirtualMachineToolbox: MCPToolbox {
         answer within wait_seconds or return a job: follow it with job_status, read its output with job_output, stop \
         it with job_cancel. Job ids, frame ids and names stay valid across calls and restarts of this server. \
         vm_exec runs programs as root (LocalSystem in Windows); vm_run does it in a throwaway clone. See the screen \
-        with screen_capture (frame_id, zoom with region), screen_wait and screen_text (OCR with boxes), and drive it \
-        with input_actions and type_text; in Windows, macOS and a Linux desktop, screen_elements lists the controls \
-        with refs and boxes, and element_action acts on a ref. Coordinates are display pixels of what the display \
-        shows now, from the top-left corner, unless you pass coordinate_space "screenshot" with screenshot_width, or \
-        "normalized_1000"; pass the frame_id of the screenshot they come from, and input_actions refuses a pointer \
-        action once the display has shown another size since; after vm_resize or a "display shows" event, take a new \
-        screenshot. Results say whether an effect was verified. A machine needs the person's permission, which \
+        with screen_capture (frame_id, zoom with region), screen_wait and screen_text (OCR with boxes). Use a \
+        desktop through its controls first: in Windows, macOS and a Linux desktop, screen_elements lists the controls \
+        with refs and boxes (mode "interactive" to act, "skeleton" to find a region), and element_action acts on a \
+        ref. Drag and drop, drawing on a canvas and scrolling a very long list need the pointer: use input_actions, \
+        then check the result with screen_capture. Type with type_text. Never type or click in the machine's window \
+        on this Mac with a computer-use tool: it can drop characters such as / and the shifted ? > _, and the window \
+        takes it as the person's input. Coordinates are display pixels of what the display shows now, from the \
+        top-left corner, unless you pass coordinate_space "screenshot" with screenshot_width, or "normalized_1000"; \
+        pass the frame_id of the screenshot they come from, and input_actions refuses a pointer action once the \
+        display has shown another size since; after vm_resize or a "display shows" event, take a new screenshot. \
+        Results say whether an effect was verified: an input whose result says Unverified may not have landed, so \
+        check a new screenshot before you go on or repeat it. A machine needs the person's permission, which \
         OSMates asks for on the Mac: call again with the same arguments once they answered. One session drives a \
         machine at a time, and the person's input in its window pauses you (control_acquire, control_release). Text \
         a guest made comes inside <guest-data>...</guest-data> in text results and as {"guest_data": ...} in \

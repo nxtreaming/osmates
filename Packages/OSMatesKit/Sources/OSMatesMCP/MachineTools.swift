@@ -1373,6 +1373,7 @@ extension VirtualMachineToolbox {
         case .manual: "taken by hand"
         case .agentSession(let mark):
             "as \(mark.clientName)'s session began" + (mark.isLive ? ", live" : ", ended")
+        case .agent(let client): "taken by agent \(client)"
         case .beforeRevert(let target, nil): "before a revert to \(target)"
         case .beforeRevert(_, let client?): "before undoing \(client)'s session"
         case .schedule(let schedule): "\(schedule.rawValue) schedule"
