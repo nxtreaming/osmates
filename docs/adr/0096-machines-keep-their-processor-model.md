@@ -132,5 +132,8 @@ date: 2026-10-28
   processor's name is cut from the app for the first beta, with its return deferred; `osmates vm set --processor-name` changes it
   while the machine is shut down, `vm info` and `vm_info` read it, and a memory snapshot's revert still
   brings it back.
+- The cut above is undone on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Machine Settings > Hardware has
+  Processor Name for an engine machine, sent on Return or when the field loses focus while the machine is shut
+  down, and a name type 4 cannot carry is refused before it is sent.
 
 Tests: `ProcessorModelTests`, `MachineConfigurationTests`, `VirtualMachineSpecTests`, `MachineSettingChangeTests`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `SMBIOSTablesTests`, `VirtualCPUTests`, `HypervisorRestoreTests`, `aMachineWithoutAProcessorNeitherStartsNorRestores`, `MachineSettingsModelTests`, `SnapshotsModelTests`, `SnapshotMessageTests`, `VirtualMachineToolboxProcessorTests`, `WindowsSuitePlanTests`, `IntegrationTests.HypervisorEngine`, `describesTheMachineWithSMBIOS`, `keepsTheProcessorItIsGiven`, `IntegrationTests.Windows`, `IntegrationTests.Update.suspendsAWindowsCloneAcrossABuild`, `MachineSettingsScreenshots`, `MachineSettingsUITests`, `smbios`, `stops`, `snapshot-revert`, `memory-snapshot`, `clone`, `moved-bundle`.

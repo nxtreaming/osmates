@@ -292,4 +292,16 @@ Windows runs on OSMates' own engine. `osmates vm info win` shows its hardware an
 - The processor is named OSMates Virtual CPU. Its name, maker and ID stay the same across Macs and updates. Windows' reported speed may differ by Mac or macOS version.
 - The clock keeps local time in Windows' time zone. It survives stops, reverts and clones. Later changes to your Mac's zone don't change it.
 
-To rename the processor, shut the machine down and use `osmates vm set win --processor-name "..."`. Clones keep the name. The app doesn't show it in this beta.
+To rename the processor:
+
+1. Shut the machine down.
+2. Open Machine Settings… > Hardware.
+3. Enter a name in Processor Name.
+
+From Terminal:
+
+```sh
+osmates vm set win --processor-name "<name>"
+```
+
+Windows shows the new name from the next start. Clones keep the name.

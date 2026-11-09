@@ -135,7 +135,17 @@ These aren't available yet:
 
 ## Make one from any disk image
 
-Choose or drop an arm64 disk image in [New Machine](app.md#create-a-machine). For an HTTPS URL, use the command line or the `vm_create` MCP tool.
+Choose or drop an arm64 disk image in [New Machine](app.md#create-a-machine).
+
+To use an HTTPS URL:
+
+1. Set Source to URL under Disk Image.
+2. Enter the URL.
+3. Enter the image's checksum.
+
+If OSMates finds a checksum file beside the image, Use Checksum File fills it in. Check that it's the vendor's.
+
+From Terminal:
 
 ```sh
 osmates vm create box --image ~/Downloads/alpine.qcow2
@@ -143,7 +153,9 @@ osmates vm create web --image https://download.opensuse.org/distribution/leap/16
     --checksum https://download.opensuse.org/distribution/leap/16.0/appliances/Leap-16.0-Minimal-VM.aarch64-Cloud.qcow2.sha256
 ```
 
-A URL requires `--checksum`. Use `sha256:<hex>`, `sha512:<hex>`, a bare digest or the vendor's checksum-file URL. Without it, OSMates downloads nothing. If it finds a checksum file beside the image, the error names it.
+Agents pass the same values to `vm_create`.
+
+A URL requires a checksum. Use `sha256:<hex>`, `sha512:<hex>`, a bare digest or the vendor's checksum-file URL. Without it, OSMates downloads nothing. If it finds a checksum file beside the image, the error names it.
 
 OSMates reads a local file in place and reuses the unpacked image for later machines from that file or URL. The new disk is at least as large as the image.
 
@@ -206,13 +218,19 @@ To create a fresh instance from the disk instead, use `osmates vm create <name> 
 
 ## Add your own user-data
 
-Pass cloud-init user-data when creating a Linux machine:
+1. Choose a Linux system in New Machine.
+2. Click Choose… beside User Data, under Advanced.
+3. Select your user-data file.
+
+Kind shows the file's kind, such as `#cloud-config`. To take the file out, click Remove.
+
+From Terminal:
 
 ```sh
 osmates vm create api --user-data setup.yaml
 ```
 
-This beta accepts user-data through the command line or `vm_create`'s `user_data`, not the app.
+Agents pass it as `vm_create`'s `user_data`.
 
 cloud-init applies it on the first boot alongside OSMates' account and guest agent. Your values win where both set the same thing, such as the host name. Cloning doesn't run it again.
 

@@ -99,8 +99,10 @@ within 30 seconds of the person's input starts paused. `LibraryAgentControlUITes
 running ([ADR-0085](../adr/0085-the-agents-pointer-and-taking-control.md)).
 
 `LibraryUITests.testAThirdMacOSMachineWaitsForOneToStop` runs only with `OSMATES_UITEST_MACOS_MACHINE` naming a stopped
-macOS machine, such as the macOS base, which it clones three times. The plan ends a UI test after 20 minutes
-and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
+macOS machine, such as the macOS base, which it clones three times. `OSMATES_UITEST_WINDOWS_MACHINE` naming a stopped
+Windows machine adds `MachineSettingsUITests.testWindowsNamesItsProcessorAndSoundAppliesAtOnce` and
+`AgentRecordingsUITests.testATreeTheAgentReadIsAnOutline`, which clone it and delete the clone. The plan ends a UI test
+after 20 minutes and an install after 2 hours. A test scrolls a form control into view with `UITestSupport.reveal(_:in:)` before
 clicking it; `UITestSupport.audit` drops only what a plain SwiftUI app shows too on that macOS build, each entry
 naming it. It scrolls a text its window does not show whole into view before it judges its contrast, and fails one no
 scroll shows; a test whose form scrolls audits again with the form's last section revealed. `AuditReadingTests`

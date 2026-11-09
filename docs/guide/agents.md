@@ -55,7 +55,12 @@ Full is the default. The background service refuses tools outside the profile, e
 
 ### Limit every session of an agent
 
-Set an agent program's Access Limit from Terminal:
+1. Select Permissions in the library.
+2. Select one of the program's rows.
+3. Click Inspector (⌃⌘I) in the toolbar.
+4. Choose a profile under Access Limit.
+
+From Terminal:
 
 ```sh
 osmates agents profile ~/.local/bin/claude operator
@@ -63,7 +68,7 @@ osmates agents profile ~/.local/bin/claude operator
 
 The limit applies from its next call. `osmates agent` uses this profile. An MCP session uses the narrower of this limit and its connection profile. Programs default to Full until you set a limit.
 
-Read the limit with `osmates agents list` or in the inspector in the library's Permissions view. Permissions below Full say Limited by followed by the profile name. The app displays this limit; only the command line changes it.
+`osmates agents list` shows the limit too. Permissions below Full say Limited by followed by the profile name. Programs in a machine and programs OSMates can't identify have no limit to set.
 
 ## Allow an agent
 
@@ -90,10 +95,14 @@ Per-use questions, questions about using a machine again and clients identified 
 ### Give access before the agent asks
 
 1. Select Permissions in the library.
-2. Click Allow an Agent… and choose a program OSMates has already seen.
-3. Choose a machine, what the agent may do and how long it may do it. Click Allow.
+2. Click Allow an Agent….
+3. Choose a program under Agent.
+4. Choose a machine, what the agent may do and how long it may do it.
+5. Click Allow.
 
-For a program that hasn't asked yet, use its executable path in Terminal:
+Agent lists the programs that have asked before. For another program, choose Choose Program… under Agent and select the program or its app.
+
+From Terminal:
 
 ```sh
 osmates agents list
@@ -302,16 +311,31 @@ Records remain after a machine or temporary clone is deleted. Find them by name 
 osmates audit show dev
 osmates audit show --newest-first --limit 50
 osmates audit machines
-osmates audit verify
 ```
 
-The app displays the trail; `audit verify` checks it. The trail keeps 90 days. Once it exceeds 1 GiB, it removes files older than 14 days and keeps newer ones.
+The trail keeps 90 days. Once it exceeds 1 GiB, it removes files older than 14 days and keeps newer ones.
 
-Agents can't read or change it through MCP, shared folders or agent file copies. A program running as your account could rewrite it. `audit verify` checks against recent system-log records and copies kept by Time Machine.
+Agents can't read or change it through MCP, shared folders or agent file copies. A program running as your account could rewrite it.
 
 If the trail can't be written, such as when the disk is full, agent calls stop. Your own actions can continue.
 
 To remove locked audit files, follow [Uninstall OSMates](install.md#uninstall-osmates).
+
+### Verify the audit trail
+
+1. Select Activity in the library.
+2. Click Verify Trail… in the toolbar.
+
+The result names the file and line of each problem.
+
+From Terminal:
+
+```sh
+osmates audit verify
+osmates audit verify --against <folder>
+```
+
+Only Terminal checks a copy kept elsewhere, such as in Time Machine, with `--against`.
 
 ## Record what agents do
 
@@ -341,8 +365,12 @@ Recordings include visible text, including text typed on screen. They don't save
 ### Watch or export a recording
 
 1. Select Recordings in the library. Use Machine or search to find a recording.
-2. Double-click it or press Return. Select a step to see its Screen, Video or program Output. Press Space for the screen in Quick Look.
-3. Use Export… to save everything, including trees and call requests that the app doesn't display. Use the back button to return to the list.
+2. Double-click it or press Return.
+3. Select a step.
+4. Click a view above it, such as Tree or Details.
+5. Use Export… to save everything. Use the back button to return to the list.
+
+Tree shows the accessibility tree the agent read. Details shows the call, its outcome and each request. Press Space for the screen in Quick Look.
 
 The list starts with the newest recording and shows its machine, agent, start, duration, steps and size. If it's empty, Open Machine Settings… takes you to the recording switch. To delete a recording, use Show in Finder.
 

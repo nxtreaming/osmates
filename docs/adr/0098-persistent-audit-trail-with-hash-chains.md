@@ -318,6 +318,8 @@ date: 2026-10-28
   with a code or a nonce; and a device session's `session` record names the Mac.
 - The app's view is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the trail shows in the library's Activity, not an
   Agents window ([ADR-0107](0107-agent-window-and-machine-access-settings.md) point 7), and Verify Trail… is cut from the app; `osmates audit verify` keeps it.
+- The cut above is undone on 2026-11-10 by [ADR-0155](0155-library-window-and-shared-engine.md) point 17's amendment: Activity's toolbar has Verify
+  Trail…, which checks the whole trail whatever the filters show; a copy kept elsewhere stays `--against`'s.
 - Point 2 is amended by [ADR-0160](0160-proxy-credentials.md) on 2026-11-09: the `credential` event, a grant made,
   renewed, revoked or ended, is recorded by the credential's name; a credential's add, change, remove, grant and revoke
   are recorded with its hosts, places and variable, never its value, and an add's or a change's failure keeps no text.
