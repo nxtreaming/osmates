@@ -18,10 +18,11 @@ final class ClipboardToolbarItem: NSMenuToolbarItem {
         show(nil, canChoose: false)
     }
 
-    func show(_ status: ClipboardStatus?, canChoose: Bool) {
+    func show(_ status: ClipboardStatus?, canChoose: Bool, isAgentSandbox: Bool = false) {
         let menu = NSMenu(title: String(localized: "Clipboard"))
         menu.autoenablesItems = false
-        MachineMenus.fillClipboard(menu, status: status, canChoose: canChoose, target: menuTarget)
+        MachineMenus.fillClipboard(
+            menu, status: status, canChoose: canChoose, isAgentSandbox: isAgentSandbox, target: menuTarget)
         self.menu = menu
     }
 }

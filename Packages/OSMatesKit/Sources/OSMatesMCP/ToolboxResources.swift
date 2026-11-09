@@ -187,7 +187,9 @@ extension VirtualMachineToolbox {
         guest grows its system volume at that start. Until it has, `vm_info` shows the growth and why it waits; \
         `vm_events` says when the volume grew. A disk never shrinks, and a snapshot keeps the size it was taken with.
         - Work on a copy when you may break things: `vm_clone` (with `ephemeral` and `bind_to_session` it disappears \
-        when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files.
+        when it stops or this session ends), or `vm_run` to run one command in a throwaway clone and collect files. \
+        For untrusted code, `vm_clone` with `preset` `agent-sandbox`: no shares or clipboard, network access only \
+        to an allowlist, and a screen that does not lock.
         - Take a snapshot before risky changes (`vm_snapshot`), and go back with `vm_revert`, which first snapshots \
         the machine as it is unless its policy says not to.
 

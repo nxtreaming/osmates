@@ -16,11 +16,17 @@ public struct MachineTraits: Hashable, Sendable {
     public var system: GuestOperatingSystem?
     // From osmatesd, or for an installation from its assignment; nil until known.
     public var origin: Origin?
+    // Its clipboard stays off and its network is never open; false until osmatesd says (ADR-0082 point 12).
+    public var isAgentSandbox: Bool
 
-    public init(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil) {
+    public init(
+        engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil,
+        isAgentSandbox: Bool = false
+    ) {
         self.engine = engine
         self.system = system
         self.origin = origin
+        self.isAgentSandbox = isAgentSandbox
     }
 
     // Once it stopped, Start runs it again: osmatesd deletes a throwaway clone, and an unknown origin leaves open

@@ -153,10 +153,22 @@ public enum OverviewWords {
             return String(
                 localized: "Runs from a spec file. Start it again from its file or its window.", bundle: .module)
         }
+        if entry.isAgentSandbox {
+            return String(
+                localized:
+                    "Deleted when it stops. It shares no folders or clipboard with this Mac, and its network access is never open.",
+                bundle: .module)
+        }
         if entry.isTemporary {
             return String(localized: "Deleted when it stops.", bundle: .module)
         }
         return nil
+    }
+
+    // The lifetime row's title: a sandbox's preset, a temporary machine, or one from a spec file.
+    public static func lifetime(_ entry: LibraryEntry) -> String {
+        guard entry.isInLibrary else { return LibraryWords.notInLibrary }
+        return entry.isAgentSandbox ? LibraryWords.agentSandbox : LibraryWords.temporary
     }
 
     public static func clonedFrom(_ origin: MachineOrigin) -> String {

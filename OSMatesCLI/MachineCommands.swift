@@ -539,8 +539,11 @@ extension VirtualMachineCommand {
                 the source's forwards of the Mac's ports: a port serves one machine at a time. --preset \
                 agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
                 on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
-                Its network is the source's. A macOS clone says when iCloud in it may ask for your Apple Account \
-                again.
+                Its network is never open: an open source's clone reaches package registries, GitHub and AI model \
+                APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local \
+                network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its \
+                clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on \
+                and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again.
                 """)
 
         @Argument(help: "The machine to clone.")
@@ -574,7 +577,8 @@ extension VirtualMachineCommand {
 
         func run() async throws {
             let service = makeService()
-            let forwards = try? await service.info(of: source).configuration?.forwards
+            let sourceInfo = try? await service.info(of: source)
+            let forwards = sourceInfo?.configuration?.forwards
             let clone = try await service.cloneMachine(
                 CloneRequest(
                     source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
@@ -597,7 +601,15 @@ extension VirtualMachineCommand {
                         + "`osmates vm set \(clone.name) --forward`.")
             }
             if let preset = clone.preset {
-                print(VirtualMachineToolbox.describe(preset))
+                print(VirtualMachineToolbox.describe(preset, of: clone))
+                print("Network access: \(clone.egressPolicy).")
+                let leftOut = VirtualMachineToolbox.sandboxLeftOut(
+                    clone, source: sourceInfo?.egress?.policy ?? .open)
+                if !leftOut.isEmpty {
+                    print(
+                        VirtualMachineToolbox.describe(leftOut: leftOut, of: source) + " Add one back with "
+                            + "`osmates vm egress \(clone.name) --allow <rule>`.")
+                }
             }
         }
     }

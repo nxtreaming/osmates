@@ -6,6 +6,7 @@ public enum LibraryWords {
     public static var machines: String { String(localized: "Machines", bundle: .module) }
     public static var temporary: String { String(localized: "Temporary", bundle: .module) }
     public static var notInLibrary: String { String(localized: "Not in Library", bundle: .module) }
+    public static var agentSandbox: String { String(localized: "Agent Sandbox", bundle: .module) }
     public static var agents: String { String(localized: "Agents", bundle: .module) }
     public static var remoteMacs: String { String(localized: "Remote Macs", bundle: .module) }
 

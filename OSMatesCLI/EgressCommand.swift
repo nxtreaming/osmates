@@ -17,7 +17,7 @@ extension VirtualMachineCommand {
                 443, and a range every port. A running Linux or macOS machine on the framework's NAT or a shared \
                 network takes blocked and open at once; an allowlist turns its network off now and applies when OSMates restarts it, with \
                 `osmates vm restart`. Inside a run that started limited, every change applies at once. A stopped \
-                machine takes the change at its next start.
+                machine takes the change at its next start. A clone made with --preset agent-sandbox is never open.
                 """)
 
         @Argument(help: "The machine's name or identifier.")

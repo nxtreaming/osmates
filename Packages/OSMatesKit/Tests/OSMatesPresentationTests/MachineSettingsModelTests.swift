@@ -228,6 +228,23 @@ import Testing
         #expect(try await model(try await windows("win")).offersClipboard)
     }
 
+    // The panes disable what osmatesd refuses an agent sandbox, which still says why when asked (ADR-0082 point 12).
+    @Test func anAgentSandboxKeepsItsClipboardSharesAndNetworkClosed() async throws {
+        let machine = try await machine()
+        #expect(!(try await model(machine)).isAgentSandbox)
+        let sandbox = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "sbx", preset: .agentSandbox))
+        let model = try await model(sandbox)
+        #expect(model.isAgentSandbox && model.egress.policy.mode == .allowlist)
+
+        await model.setClipboard(.both)
+        await model.setEgressMode(.open)
+
+        #expect(model.error(of: .clipboard) as? ServiceError == .agentSandbox(machine: "sbx", refused: .clipboard))
+        #expect(model.error(of: .egress) as? ServiceError == .agentSandbox(machine: "sbx", refused: .openNetwork))
+        let stored = try #require(await store.configurations[sandbox.id])
+        #expect(stored.clipboard == .off && stored.egressPolicy.mode == .allowlist)
+    }
+
     // Linux and macOS machines on Virtualization.framework take shares too (ADR-0082).
     @Test func sharesOnEveryLibraryMachine() async throws {
         let model = try await model(try await machine())

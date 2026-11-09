@@ -64,7 +64,7 @@ public enum GuestFields {
         "kind.workspaceKept.reason", "kind.workspaceForgotten.reason", "kind.stopCodeShown._0.name",
         "kind.guestKernelFault._0.message", "kind.windowsDriversInstalled._0.results.*.output",
         "kind.windowsDriversNotInstalled.reason", "kind.rosettaNotRegistered.reason", "kind.guestRequest.snapshot",
-        "kind.egressBlocked._0.destination",
+        "kind.egressBlocked._0.destination", "kind.screenKeptOn.account", "kind.screenNotKeptOn.reason",
     ]
 
     // A snapshot a program in the guest took has its name and account from the guest, and the save before such a

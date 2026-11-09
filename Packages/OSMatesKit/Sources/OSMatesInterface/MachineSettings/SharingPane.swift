@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // The clipboard on Windows and Linux machines, and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
-// share's folder, so macOS may ask the person about OSMatesWorker.
+// share's folder, so macOS may ask the person about OSMatesWorker. An agent sandbox offers neither (ADR-0082 point 12).
 struct SharingPane: View {
     @Bindable var model: MachineSettingsModel
     @State private var showsImporter = false
@@ -24,6 +24,7 @@ struct SharingPane: View {
                     } label: {
                         Text("Clipboard", bundle: .module)
                     }
+                    .disabled(model.isAgentSandbox)
                     .accessibilityIdentifier("settings.clipboard")
                     SettingProblem(model.error(of: .clipboard))
                 } else {
@@ -60,6 +61,7 @@ struct SharingPane: View {
                         } label: {
                             Image(systemName: "plus")
                         }
+                        .disabled(model.isAgentSandbox)
                         .accessibilityLabel(Text("Add Shared Folder", bundle: .module))
                         Button {
                             Task { await model.removeSelectedShare() }
@@ -79,6 +81,10 @@ struct SharingPane: View {
                 Text("Shared Folders", bundle: .module)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
+                    if model.isAgentSandbox {
+                        Text("An agent sandbox shares no folders or clipboard with this Mac.", bundle: .module)
+                            .accessibilityIdentifier("settings.sharing.sandbox")
+                    }
                     Text("OSMatesWorker may ask for access to a folder you add.", bundle: .module)
                     if model.error(of: .newShare) != nil {
                         Text(

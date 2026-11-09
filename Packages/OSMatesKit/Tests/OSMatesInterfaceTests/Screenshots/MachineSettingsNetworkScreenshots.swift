@@ -146,6 +146,17 @@ struct MachineSettingsNetworkScreenshots {
         try await shoot(try await model(windows, pane: .sharing), "machine-settings-sharing", "windows-running")
     }
 
+    // A Windows agent sandbox: the clipboard, shares and Open off (ADR-0082 point 12).
+    @Test func agentSandbox() async throws {
+        _ = try await windows()
+        let sandbox = try await supervisor.cloneMachine(
+            CloneRequest(source: "windows", name: "windows-sandbox", preset: .agentSandbox))
+        try await run(sandbox)
+        for pane in [MachineSettingsPane.sharing, .network] {
+            try await shoot(try await model(sandbox, pane: pane), "machine-settings-\(pane.rawValue)", "agent-sandbox")
+        }
+    }
+
     // osmatesd went away after the window loaded.
     @Test func unreachable() async throws {
         let machine = try await debian()

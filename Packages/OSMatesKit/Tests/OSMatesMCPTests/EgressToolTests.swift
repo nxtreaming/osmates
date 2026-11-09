@@ -108,6 +108,43 @@ import Testing
         #expect(modes == ["allowlist", "blocked"])
     }
 
+    // An agent sandbox's network is never open, and its result says what of the source's it left out, which only the
+    // person adds back (ADR-0082 point 12).
+    @Test func aSandboxSaysItsNetworkAndWhatItLeftOut() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let rules = [try EgressRule("github.com"), try EgressRule("tcp host:5432")]
+        _ = try await harness.supervisor.change(
+            .egress(.replace(EgressPolicy(mode: .allowlist, rules: rules))), of: "dev")
+
+        let result = try await harness.callTool(
+            "vm_clone", ["source": "dev", "name": "sbx", "preset": "agent-sandbox"])
+
+        #expect(result["isError"] != true)
+        let said = text(result)
+        #expect(said.contains("Agent sandbox: ephemeral, no shares, the clipboard off"))
+        #expect(said.contains("Its network access: allowlist: github.com."))
+        #expect(said.contains("Left out of dev's rules, as they reach this Mac or a local network: tcp host:5432."))
+        #expect(said.contains("Only the person adds one back."))
+        #expect(result["structuredContent"]?["egress"]?["mode"] == "allowlist")
+        ToolResultCheck.check(result, tool: "vm_clone")
+    }
+
+    // egress_mode narrows the sandbox's own rules, not the open source's none.
+    @Test func aSandboxsModeKeepsThePresetsRules() async throws {
+        _ = try await harness.supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+
+        let result = try await harness.callTool(
+            "vm_clone", ["source": "dev", "name": "sbx", "preset": "agent-sandbox", "egress_mode": "blocked"])
+
+        #expect(result["isError"] != true)
+        let rules = result["structuredContent"]?["egress"]?["rules"]?.arrayValue?.compactMap(\.stringValue)
+        #expect(result["structuredContent"]?["egress"]?["mode"] == "blocked")
+        #expect(rules == ["preset:packages", "preset:github", "preset:models"])
+        #expect(!text(result).contains("Left out"))
+    }
+
     @Test func egressIsInTheOperatorAndFullProfiles() {
         #expect(VirtualMachineToolbox.allows(.operator, "vm_egress"))
         #expect(VirtualMachineToolbox.allows(.full, "vm_egress"))

@@ -118,6 +118,19 @@ struct OverviewWordsTests {
         #expect(OverviewWords.origin(temporary)?.hasPrefix("Runs from a spec file") == true)
         #expect(OverviewWords.origin(MachineOverviewFactsWords.entry(ephemeral: false)) == nil)
     }
+
+    @Test func anAgentSandboxSaysWhatItShares() {
+        var sandbox = MachineOverviewFactsWords.entry(ephemeral: true)
+        #expect(OverviewWords.lifetime(sandbox) == "Temporary")
+        sandbox.configuration?.preset = .agentSandbox
+        #expect(OverviewWords.lifetime(sandbox) == "Agent Sandbox")
+        #expect(
+            OverviewWords.origin(sandbox)
+                == "Deleted when it stops. It shares no folders or clipboard with this Mac, and its network access is "
+                + "never open.")
+        sandbox.isInLibrary = false
+        #expect(OverviewWords.lifetime(sandbox) == "Not in Library")
+    }
 }
 
 enum MachineOverviewFactsWords {

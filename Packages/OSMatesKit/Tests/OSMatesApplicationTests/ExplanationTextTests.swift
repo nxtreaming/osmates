@@ -70,7 +70,7 @@ import Testing
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
             "imageChanged", "frameOutdated", "notTypeable", "machineRequestRefused", "exportRefused",
             "invalidEgressRule", "noEgressLog", "egressAllowlistNeedsSpec", "networkNameTaken",
-            "sessionSnapshotChanged",
+            "sessionSnapshotChanged", "agentSandbox",
         ]
         for error in ServiceErrorSamples.all {
             let expected: ProblemKind =

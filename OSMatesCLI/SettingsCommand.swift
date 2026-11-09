@@ -191,6 +191,8 @@ extension VirtualMachineCommand {
 
                 A machine from a spec file changes while it runs only, and only its clipboard, shortcuts, shares, \
                 forwards, --keep-awake and, on OSMates' engine, mute and microphone.
+
+                A clone made with --preset agent-sandbox takes no clipboard and no share.
                 """)
 
         @Argument(help: "The machine's name or identifier.")

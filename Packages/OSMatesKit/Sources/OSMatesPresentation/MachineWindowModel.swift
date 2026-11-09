@@ -160,6 +160,7 @@ public final class MachineWindowModel {
         let info = try await service.info(of: spec.id.description)
         let origin = info.configuration.map { MachineTraits.Origin.library(isEphemeral: $0.isEphemeral) } ?? .specFile
         traits.origin = origin
+        traits.isAgentSandbox = info.configuration?.preset == .agentSandbox
         return origin
     }
 
