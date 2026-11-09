@@ -223,4 +223,11 @@ What the platforms give:
   `NotificationRequests`), and a question's post still waiting when the question goes is cancelled. Point 11:
   a notice's actions find their machine or creation by its ID, whatever name it has since.
 
+- Points 4, 6, 8, 9 and 10 are amended by
+  [ADR-0158](0158-watchdog-restarts-unresponsive-machines.md)
+  (2026-11-09): a machine its watchdog left stopped, the fourth time in an hour or after a start that failed,
+  notifies as `watchdog-<id>` in its machine's thread, "<name> stopped responding", with the explanation and Start,
+  always shows, and is withdrawn when the machine starts or is deleted; a machine with the watchdog gets no hang
+  notice while its watchdog can act, and gets it once the watchdog records `watchdogRefused` in a silence.
+
 Tests: `IntegrationTests.Notices`, `NotificationsUITests`, `NoticeTests.titlesInTitleCaseWithoutEndingPunctuation`, `NotificationPostingTests`, `NotificationPostingTests.postsOnceWhenTheCenterTakesIt`, `NotificationPostingTests.asksOnceMoreAfterARefusal`, `NotificationPostingTests.reportsBothRefusalsAndStops`, `NotificationPostingTests.aWithdrawalBeforeItIsReadyPostsNothing`, `NotificationPostingTests.aWithdrawalDuringTheWaitForTheSecondTryAsksNoMore`, `LibraryModelTests`, `LibraryModelTests.aNoticesActionTargetsItsMachineWhateverItsName`, `LibraryModelTests.aNoticesResumeTargetsItsCreationWhateverTookItsName`, `NotificationsUITests.testANoticesStartFindsItsMachineByID`, `NoticeTests`, `HostRoomTests.warnsUnderFourteenAndClearsAtSixteen`, `NoticesTests`, `NoticeModelTests`, `SupervisorNoticeSourceTests`, `VirtualMachineRunnerTests.recordsUnresponsiveAgainAfterAHold`, `VirtualMachineSupervisorTests.pushesEveryEventToItsNoticeSink`, `VirtualMachineSupervisorMacOSQueueTests.anUpdatesDrainInterruptsAWaitingCreation`, `PeerRoleTests.onlyTheAppFollowsNotices`, `DaemonRequestAuditTests.recordsNoNoticeRequest`, `FileMachineStoreTests.freeSpaceIsStatfs`, `LibraryModelTests.revealSelectsAMachineOrCreation`, `LibraryModelTests.anActionWaitsForTheLoad`, `LibraryModelTests.aMarkedCreationThatJoinsStoppedStartsOnce`, `MCPStaticSurfaceTests`, `AppLinkUITests.testAQuestionGoesToItsMachinesThread`.

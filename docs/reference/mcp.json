@@ -3587,6 +3587,9 @@
               "version": {
                 "type": "integer"
               },
+              "watchdog": {
+                "type": "boolean"
+              },
               "windowsDrivers": {
                 "$ref": "#/$defs/WindowsDriverRecord"
               },
@@ -7491,6 +7494,9 @@
           "version": {
             "type": "integer"
           },
+          "watchdog": {
+            "type": "boolean"
+          },
           "windowsDrivers": {
             "$ref": "#/$defs/WindowsDriverRecord"
           },
@@ -8987,6 +8993,9 @@
               },
               "version": {
                 "type": "integer"
+              },
+              "watchdog": {
+                "type": "boolean"
               },
               "windowsDrivers": {
                 "$ref": "#/$defs/WindowsDriverRecord"
@@ -12143,6 +12152,63 @@
                         "screenNotKeptOn"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "watchdogRestarting": {
+                          "properties": {
+                            "count": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "watchdogRestarting"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "watchdogLeftStopped": {
+                          "properties": {
+                            "_0": {
+                              "$ref": "#/$defs/Explanation"
+                            }
+                          },
+                          "required": [
+                            "_0"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "watchdogLeftStopped"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "watchdogRefused": {
+                          "properties": {
+                            "_0": {
+                              "$ref": "#/$defs/Explanation"
+                            }
+                          },
+                          "required": [
+                            "_0"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "watchdogRefused"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -14193,6 +14259,9 @@
               },
               "version": {
                 "type": "integer"
+              },
+              "watchdog": {
+                "type": "boolean"
               },
               "windowsDrivers": {
                 "$ref": "#/$defs/WindowsDriverRecord"
@@ -18224,6 +18293,9 @@
               },
               "version": {
                 "type": "integer"
+              },
+              "watchdog": {
+                "type": "boolean"
               },
               "windowsDrivers": {
                 "$ref": "#/$defs/WindowsDriverRecord"
