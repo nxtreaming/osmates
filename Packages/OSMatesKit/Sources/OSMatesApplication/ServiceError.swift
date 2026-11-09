@@ -262,6 +262,12 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     // its words (ADR-0160 point 7).
     case credentialsStillGranted(machine: String)
     case credentialTrustUnavailable(machine: String, reason: String)
+    // A template never starts or changes; a machine that cannot become one now, and one that is not one (ADR-0161).
+    case machineIsTemplate(String)
+    case templateRefused(String, reason: TemplateRefusal)
+    case notATemplate(String)
+    // A request that names no machine where none of the templates for agents has been made (ADR-0162).
+    case noAgentTemplate
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -505,6 +511,27 @@ extension ServiceError: CustomStringConvertible {
                 suggestion: "Shut it down, insert the disc, then start it.", actions: [.shutDown(machine: machine)],
                 kind: .temporary)
         case .changing: waits("Another change of \(machine)'s disc is under way.", "Wait for it, then try again.")
+        }
+    }
+
+    private static func templateRefused(_ machine: String, _ reason: TemplateRefusal) -> Explanation {
+        switch reason {
+        case .running:
+            Explanation(
+                problem: "\(machine) runs, and only a shut-down machine becomes a template.",
+                suggestion: "Shut it down first.", actions: [.shutDown(machine: machine)])
+        case .suspended:
+            Explanation(
+                problem: "\(machine) is suspended, and a template keeps no saved memory.",
+                suggestion: "Resume it and shut it down, or discard its saved memory, first.")
+        case .temporary:
+            Explanation(
+                problem: "\(machine) is temporary: it is deleted once it stops.",
+                suggestion: "Make a template from a machine that stays.", kind: .wrongInput)
+        case .owned:
+            Explanation(
+                problem: "\(machine) belongs to a program on this Mac, and stops when that program exits.",
+                suggestion: "Make a template from a machine no program owns.", kind: .wrongInput)
         }
     }
 
@@ -767,6 +794,22 @@ extension ServiceError: CustomStringConvertible {
             problem.explanation
         case .machineBeingMoved(let name, let job):
             Self.waits("\(name) is moving to another volume (job \(job)).", "Wait for it, or cancel it.")
+        case .machineIsTemplate(let name):
+            Explanation(
+                problem: "\(name) is a template, which never starts or changes: the machines made from it share its "
+                    + "disk.",
+                suggestion: "Make a machine from it and use that, or turn \(name) back into a machine first.",
+                kind: .wrongInput)
+        case .templateRefused(let name, let reason):
+            Self.templateRefused(name, reason)
+        case .notATemplate(let name):
+            Explanation(problem: "\(name) is not a template.", kind: .wrongInput)
+        case .noAgentTemplate:
+            Explanation(
+                problem: "There is no template for agents yet, which a machine is cloned from when no source is named.",
+                suggestion: "Name a machine to clone, or ask the person to make it: their first run that names no "
+                    + "machine makes it, in about a minute.",
+                kind: .wrongInput)
         case .agentSandbox(let machine, let refused):
             Explanation(
                 problem: "\(machine) is an agent sandbox, which never \(refused).",

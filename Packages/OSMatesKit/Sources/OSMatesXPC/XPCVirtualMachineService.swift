@@ -232,6 +232,18 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         }
     }
 
+    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await send(.makeTemplate(machine: machine), "makeTemplate") {
+            if case .machine(let machine) = $0 { machine } else { nil }
+        }
+    }
+
+    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+        try await send(.removeTemplate(machine: machine), "removeTemplate") {
+            if case .machine(let machine) = $0 { machine } else { nil }
+        }
+    }
+
     public func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
         try await send(.startMachine(named: name, options: options), "startMachine") {
             if case .virtualMachine(let status) = $0 { status } else { nil }
@@ -258,6 +270,12 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
         try await send(
             .createSnapshot(machine: machine, name: name, includingMemory: includingMemory), "createSnapshot"
         ) { if case .snapshot(let snapshot) = $0 { snapshot } else { nil } }
+    }
+
+    public func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
+        try await send(.snapshotCodeSession(machine: machine, agent: agent), "snapshotCodeSession") {
+            if case .snapshot(let snapshot) = $0 { snapshot } else { nil }
+        }
     }
 
     public func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {

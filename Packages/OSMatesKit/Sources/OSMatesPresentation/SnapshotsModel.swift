@@ -289,6 +289,7 @@ public final class SnapshotsModel {
         case .beforeDrivers: 8
         case .guest: 9
         case .beforeGuestRevert: 10
+        case .codeSession: 11
         }
     }
 
@@ -298,6 +299,7 @@ public final class SnapshotsModel {
             switch info.configuration {
             case nil: .specFile
             case let configuration? where configuration.isEphemeral: .temporary
+            case let configuration? where configuration.isTemplate: .template
             case _?: .library
             }
         return MachineCondition(
@@ -426,8 +428,9 @@ public final class SnapshotsModel {
         state == .running || state == .paused || state == .starting
     }
 
+    // A template's snapshots are listed, renamed, kept and deleted, never reverted to (ADR-0161 point 3).
     public var canRevert: Bool {
-        isLoaded && pending == nil
+        isLoaded && pending == nil && condition.origin != .template
     }
 
     public func revert(to target: SnapshotRecord) async {

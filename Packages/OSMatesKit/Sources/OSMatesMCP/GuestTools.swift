@@ -281,8 +281,10 @@ extension VirtualMachineToolbox {
             try WorkspaceRequest.validate(guestPath: workspace?.guestPath)
             diffOutput = try given["diff_path"]?.stringValue.map(Self.absoluteHostPath)
         }
+        let source = arguments["source"]?.stringValue
+        guard source != nil || arguments["snapshot"] == nil else { throw ToolError("snapshot goes with a source.") }
         return RunRequest(
-            source: try Self.string(arguments, "source"), snapshot: arguments["snapshot"]?.stringValue,
+            source: source, snapshot: arguments["snapshot"]?.stringValue,
             process: try process(arguments, background: false), copiesIn: try copies("copy_in"),
             copiesOut: try copies("copy_out"), workspace: workspace, diffOutput: diffOutput,
             queue: arguments["queue"]?.boolValue ?? true)

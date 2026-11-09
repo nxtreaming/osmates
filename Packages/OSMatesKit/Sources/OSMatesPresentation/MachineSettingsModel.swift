@@ -1147,6 +1147,18 @@ public final class WindowRequests {
         return welcome
     }
 
+    // New Machine from Template…, which the creator opens at the template's form (ADR-0161).
+    public private(set) var creatorTemplate: VirtualMachineID?
+
+    public func requestCreator(template: VirtualMachineID) {
+        creatorTemplate = template
+    }
+
+    public func takeCreatorTemplate() -> VirtualMachineID? {
+        defer { creatorTemplate = nil }
+        return creatorTemplate
+    }
+
     // The newest file until a creator takes it; the one it replaces closes its descriptor (ADR-0122).
     public private(set) var creationFile: OpenedFile?
 

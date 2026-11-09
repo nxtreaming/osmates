@@ -80,6 +80,10 @@ public protocol VirtualMachineService: Sendable {
         volume: String?
     ) async throws -> StorageEstimate
     func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
+    // A shut-down library machine becomes a template, which never starts or changes and which new machines are clones
+    // of, and a template a machine again (ADR-0161).
+    func makeTemplate(of machine: String) async throws -> MachineConfiguration
+    func removeTemplate(of machine: String) async throws -> MachineConfiguration
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
     // Stop, then start with the run's window and network choice: the person's, which applies a policy that waits for
     // it; an agent stops and starts the machine instead (ADR-0086 decision 5).
@@ -93,6 +97,9 @@ public protocol VirtualMachineService: Sendable {
     // has is refused (ADR-0079).
     func createSnapshot(of machine: String, named name: String?, includingMemory: Bool) async throws
         -> SnapshotRecord
+    // The person's, as `osmates code` opens a session: an automatic snapshot, with memory as the machine's policy
+    // says, whose newest `osmates code --undo` reverts to (ADR-0163).
+    func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord
     // Oldest first; what deleting each frees only when asked, as it takes a file system call per file (ADR-0079).
     func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails]
     // A snapshot with memory resumes the machine, with the hardware it was taken with; one without boots it again if

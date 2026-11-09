@@ -64,6 +64,7 @@ extension MachineStatus.Phase {
             }
         case .installingDesktop: String(localized: "Setting Up the Desktop", bundle: .module)
         case .installingLinux(let installer): String(localized: "Installing \(installer.title)", bundle: .module)
+        case .settingUpTemplate: String(localized: "Setting Up the Template", bundle: .module)
         case .startingMacOS: String(localized: "First Start", bundle: .module)
         case .installingGuestAgent: String(localized: "Installing the Agent", bundle: .module)
         case .readingMachine: String(localized: "Reading the Machine", bundle: .module)

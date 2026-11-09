@@ -157,6 +157,14 @@
             try await service.cloneMachine(request)
         }
 
+        func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+            try await service.makeTemplate(of: machine)
+        }
+
+        func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+            try await service.removeTemplate(of: machine)
+        }
+
         func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus {
             try await service.startMachine(named: name, options: options)
         }
@@ -177,6 +185,10 @@
             -> SnapshotRecord
         {
             try await service.createSnapshot(of: machine, named: name, includingMemory: includingMemory)
+        }
+
+        func snapshotCodeSession(of machine: String, agent: CodingAgent) async throws -> SnapshotRecord {
+            try await service.snapshotCodeSession(of: machine, agent: agent)
         }
 
         func snapshots(of machine: String, includingReclaimableBytes: Bool) async throws -> [SnapshotDetails] {

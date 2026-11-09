@@ -114,6 +114,9 @@ extension MachineAction {
         case .showActivity: "list.bullet.rectangle"
         case .showRecordings: "record.circle"
         case .showInLibrary: "sidebar.left"
+        case .makeTemplate: "square.stack"
+        case .removeTemplate: "arrow.uturn.backward.circle"
+        case .newFromTemplate: "plus.square.on.square"
         }
     }
 }
@@ -154,6 +157,7 @@ public struct MachineActionItems: View {
                     case .lifecycle: .shutDown
                     case .window: .showWindow
                     case .control: .takeControl
+                    case .template: .makeTemplate
                     }
                 var item = none.item(action)
                 item.refusal = .origin(nil)

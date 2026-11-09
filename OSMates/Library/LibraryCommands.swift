@@ -104,6 +104,9 @@ struct LibraryPerformer {
         case .delete: Task { await Confirmation.delete(entry, in: model) }
         case .showActivity: navigation.show(.activity, machine: entry.id)
         case .showRecordings: navigation.show(.recordings, machine: entry.id)
+        case .makeTemplate: Task { await model.makeTemplate(entry) }
+        case .removeTemplate: Task { await model.removeTemplate(entry) }
+        case .newFromTemplate: requests.requestCreator(template: entry.id)
         // In no library placement: the command line exports a disk, and the library is where this is.
         case .exportDisk, .showInLibrary: break
         }

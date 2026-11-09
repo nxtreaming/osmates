@@ -137,7 +137,9 @@ public struct LocaleChoices: Codable, Hashable, Sendable {
 // A new machine from another one, or from one of its snapshots: the same disk, with a new name, identity and network
 // address.
 public struct CloneRequest: Codable, Hashable, Sendable {
-    public var source: String
+    // Nil clones the template for agents: a clone job makes it first when there is none, a request finds it or is
+    // refused (ADR-0162).
+    public var source: String?
     public var snapshot: String?
     public var name: String
     // Deleted once it stops.
@@ -165,7 +167,7 @@ public struct CloneRequest: Codable, Hashable, Sendable {
     public var keepsDisc: Bool?
 
     public init(
-        source: String, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
+        source: String?, snapshot: String? = nil, name: String, isEphemeral: Bool = false, ownerProcess: Int32? = nil,
         boundToSession: Bool = false, clipboard: ClipboardSharing? = nil, shares: [SharedFolder]? = nil,
         creator: String? = nil,
         preset: MachinePreset? = nil, recording: RecordingSetting? = nil, muted: Bool? = nil,

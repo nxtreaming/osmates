@@ -48,18 +48,23 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     public var installer: LinuxInstaller?
     // A new machine's 3D acceleration, which a request may turn on or off (ADR-0157).
     public var acceleratedGraphics: Bool
+    // The creation boots it once, empties what each machine made from it must have of its own, and makes it a
+    // template (ADR-0162).
+    public var becomesTemplate: Bool
 
     public init(
         id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
         downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
-        desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil, acceleratedGraphics: Bool = false
+        desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil, acceleratedGraphics: Bool = false,
+        becomesTemplate: Bool = false
     ) {
         self.id = id
         self.image = image ?? id
         self.desktop = desktop
         self.installer = installer
         self.acceleratedGraphics = acceleratedGraphics
+        self.becomesTemplate = becomesTemplate
         self.title = title
         self.system = system
         self.engine = engine
@@ -87,9 +92,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     }
 
     // cloud-init's user-data, which every Linux machine's seed can carry (ADR-0090); an imported one has no seed
-    // (ADR-0147 point 3), and an installed system has no cloud-init (ADR-0156).
+    // (ADR-0147 point 3), an installed system has no cloud-init (ADR-0156), and a template's set-up boot ends its
+    // seed's work by turning it off (ADR-0162).
     public var takesUserData: Bool {
-        system == .linux && source != .otherApp && installer == nil
+        system == .linux && source != .otherApp && installer == nil && !becomesTemplate
     }
 
     public var isDesktop: Bool {
@@ -102,8 +108,10 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
 
     public static func catalog(images: [GuestImage] = GuestImage.catalog) -> [MachineTemplate] {
         let cloudImages = images.filter { !$0.isInstaller }.map(cloudImage)
-        return cloudImages + desktopTemplates(images: images) + installerTemplates(images: images)
-            + [linuxImage, macOS, windows, windowsImport, linuxImport, macOSImport]
+        return cloudImages + desktopTemplates(images: images) + agentTemplates(images: images)
+            + installerTemplates(images: images) + [
+                linuxImage, macOS, windows, windowsImport, linuxImport, macOSImport,
+            ]
     }
 
     public static func named(_ id: String, in catalog: [MachineTemplate] = catalog()) -> MachineTemplate? {
@@ -144,6 +152,23 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                 display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
                 unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce,
                 acceleratedGraphics: true)
+        ]
+    }
+
+    public static let agentLinuxID = "agent-linux"
+
+    // Debian's cloud image without a desktop, at 2 vCPUs, 1 GiB and 8 GiB, which machines without a source are cloned
+    // from: the creation boots it once and makes it a template (ADR-0162).
+    static func agentTemplates(images: [GuestImage]) -> [MachineTemplate] {
+        guard let debian = images.first(where: { $0.id == GuestImage.defaultID }) else { return [] }
+        let base = cloudImage(debian)
+        return [
+            MachineTemplate(
+                id: agentLinuxID, title: "Debian 13 for Agents", system: .linux, engine: .virtualization,
+                source: .cloudImage, defaults: MachineResources(cpuCount: 2, memorySize: 1 << 30, diskSize: 8 << 30),
+                minimums: base.minimums, display: nil, downloadSize: base.downloadSize,
+                unpackedSize: base.unpackedSize, installedSize: base.installedSize, image: debian.id,
+                becomesTemplate: true)
         ]
     }
 

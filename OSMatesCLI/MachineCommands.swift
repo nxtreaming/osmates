@@ -2,6 +2,7 @@ import ArgumentParser
 import Darwin
 import Foundation
 import OSMatesApplication
+import OSMatesClients
 import OSMatesDomain
 import OSMatesMCP
 import OSMatesXPC
@@ -536,11 +537,13 @@ extension VirtualMachineCommand {
     struct Clone: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(
             abstract: "Make a new machine from another, or from one of its snapshots, without copying its disk.",
+            usage: "osmates vm clone [<source>] <name> [<options>]",
             discussion: """
                 The clone gets a new name, identity and MAC address. A running machine is cloned as it is now and \
                 keeps running; it is held while its disk is copied, longer when `vm info` says its disk image is in \
                 many pieces. --ephemeral deletes the clone once it stops; --owner-pid stops it once that process \
-                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. The clone has none of \
+                exits, so `--ephemeral --owner-pid $$` makes a machine for the life of a shell. A clone of a template \
+                (`osmates template`) is a machine like any other, and the template stays as it is. The clone has none of \
                 the source's forwards of the Mac's ports: a port serves one machine at a time. --preset \
                 agent-sandbox makes an ephemeral clone with no shares and the clipboard off, for an agent to work in \
                 on a copy of a folder: start it, then `osmates workspace push`; its stop takes the workspace's diff. \
@@ -548,14 +551,26 @@ extension VirtualMachineCommand {
                 APIs, a limited one's keeps the source's mode and rules but those that reach this Mac or a local \
                 network, which `osmates vm egress --allow` adds back; --egress and --allow set another. Its \
                 clipboard, shares and network can't be opened later. Its Windows or macOS guest keeps its screen on \
-                and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again.
+                and unlocked while idle. A macOS clone says when iCloud in it may ask for your Apple Account again. \
+                With the name alone the clone is of the template for agents, which `osmates run` without a machine \
+                uses too; the first clone that needs it makes it, a minute or two more.
                 """)
 
-        @Argument(help: "The machine to clone.")
+        // With one argument it is the clone's name, and the source is the template for agents.
+        @Argument(help: "The machine to clone; the template for agents when only the name is given.")
         var source: String
 
         @Argument(help: "The clone's name: lowercase letters, digits and hyphens.")
-        var name: String
+        var name: String?
+
+        var sourceMachine: String? { name == nil ? nil : source }
+        var cloneName: String { name ?? source }
+
+        func validate() throws {
+            guard sourceMachine != nil || snapshot == nil else {
+                throw ValidationError("--snapshot goes with a source.")
+            }
+        }
 
         @Option(help: "A snapshot of the source to clone instead of its current state.")
         var snapshot: String?
@@ -582,18 +597,28 @@ extension VirtualMachineCommand {
 
         func run() async throws {
             let service = makeService()
-            let sourceInfo = try? await service.info(of: source)
+            let request = CloneRequest(
+                source: sourceMachine, snapshot: snapshot, name: cloneName, isEphemeral: ephemeral, ownerProcess: owner,
+                clipboard: clipboard?.sharing, preset: preset?.preset,
+                egress: try EgressRules.policy(mode: egress, allow: allow))
+            let clone: MachineConfiguration
+            if sourceMachine != nil {
+                clone = try await service.cloneMachine(request)
+            } else {
+                // The template for agents may be made first, which is a job's (ADR-0162).
+                let job = try await service.startJob(.cloneMachine(request))
+                guard case .machine(let made) = try result(of: try await follow(job, in: service, quiet: output.json))
+                else { throw CommandLineFailure.explained(Explanation(problem: "Job \(job.id) made no machine.")) }
+                clone = made
+            }
+            let sourceName = clone.origin?.name ?? source
+            let sourceInfo = try? await service.info(of: sourceName)
             let forwards = sourceInfo?.configuration?.forwards
-            let clone = try await service.cloneMachine(
-                CloneRequest(
-                    source: source, snapshot: snapshot, name: name, isEphemeral: ephemeral, ownerProcess: owner,
-                    clipboard: clipboard?.sharing, preset: preset?.preset,
-                    egress: try EgressRules.policy(mode: egress, allow: allow)))
             if output.json {
                 try output.printJSON(clone)
                 return
             }
-            print("Cloned \(source) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
+            print("Cloned \(sourceName) as \(clone.name). Start it with `osmates vm start \(clone.name)`.")
             if let note = MacICloud.cloneNote(clone, forAgent: false) {
                 print(note)
             }
@@ -612,7 +637,7 @@ extension VirtualMachineCommand {
                     clone, source: sourceInfo?.egress?.policy ?? .open)
                 if !leftOut.isEmpty {
                     print(
-                        VirtualMachineToolbox.describe(leftOut: leftOut, of: source) + " Add one back with "
+                        VirtualMachineToolbox.describe(leftOut: leftOut, of: sourceName) + " Add one back with "
                             + "`osmates vm egress \(clone.name) --allow <rule>`.")
                 }
             }
@@ -698,6 +723,9 @@ extension VirtualMachineCommand {
             for template in templates {
                 let title =
                     switch template.source {
+                    case .cloudImage where template.becomesTemplate:
+                        "\(template.title): a template without a desktop, which `osmates run` and `vm clone` take "
+                            + "when they name no machine and make the first time"
                     case .cloudImage:
                         template.desktopTitle.map {
                             "\(template.title): \($0), signed in by itself, set up in the creation"

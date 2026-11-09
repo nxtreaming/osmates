@@ -108,6 +108,12 @@ struct LibraryView: View {
                 welcome.reopen()
             }
         }
+        // New Machine from Template… opens the creator at the template's form (ADR-0161).
+        .onChange(of: requests.creatorTemplate) { _, template in
+            if template != nil, !showsCreator {
+                newMachine()
+            }
+        }
         // An open creator takes the file itself, or the library opens a new one once it has gone.
         .onChange(of: fileWaits, initial: true) { _, waits in
             if waits, !showsCreator {
@@ -421,6 +427,8 @@ struct LibraryView: View {
         case .suspend: String(localized: "\(name) could not be suspended")
         case .disc: String(localized: "The disc of \(name) could not change")
         case .showWindow: String(localized: "The window of \(name) could not be shown")
+        case .makeTemplate: String(localized: "\(name) could not become a template")
+        case .removeTemplate: String(localized: "\(name) could not become a machine again")
         }
     }
 }

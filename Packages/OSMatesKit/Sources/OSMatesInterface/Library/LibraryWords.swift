@@ -4,6 +4,7 @@ import OSMatesPresentation
 
 public enum LibraryWords {
     public static var machines: String { String(localized: "Machines", bundle: .module) }
+    public static var templates: String { String(localized: "Templates", bundle: .module) }
     public static var temporary: String { String(localized: "Temporary", bundle: .module) }
     public static var notInLibrary: String { String(localized: "Not in Library", bundle: .module) }
     public static var agentSandbox: String { String(localized: "Agent Sandbox", bundle: .module) }

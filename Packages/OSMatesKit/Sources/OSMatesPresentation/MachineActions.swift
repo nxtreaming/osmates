@@ -17,6 +17,9 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case moveToVolume, showInFinder
     case stopCreating, resumeCreation, delete
     case showActivity, showRecordings, showInLibrary
+    // A shut-down machine becomes a template, a template a machine again, and the creator makes a machine from one
+    // (ADR-0161).
+    case makeTemplate, removeTemplate, newFromTemplate
 }
 
 // Why an action is off now, which a help tag or a disabled item's reason words.
@@ -123,6 +126,8 @@ public struct MachineActions: Hashable, Sendable {
             return !condition.hasDisplay && reachedBySSH ? .openTerminal : .showWindow
         case .control:
             return condition.agent?.isPaused == true ? .resumeAgent : .takeControl
+        case .template:
+            return condition.origin == .template ? .removeTemplate : .makeTemplate
         }
     }
 
@@ -194,9 +199,11 @@ public struct MachineActions: Hashable, Sendable {
         case .endAgentSession: condition.agent == nil ? .noAgent : nil
         case .undoAgentSession: condition.canUndoAgentSession ? nil : .noSessionSnapshot
         case .takeSnapshot: snapshotRefusal
-        case .showSnapshots, .openSettings: origin(in: [.library, .temporary])
-        case .insertDisc: first(drive, discBlock.map(MachineActionRefusal.disc))
-        case .ejectDisc: first(drive, discBlock.map(MachineActionRefusal.disc), condition.hasDisc ? nil : .noDisc)
+        case .showSnapshots: origin(in: [.library, .temporary, .template])
+        case .openSettings: origin(in: [.library, .temporary])
+        case .insertDisc: first(drive, unchanging, discBlock.map(MachineActionRefusal.disc))
+        case .ejectDisc:
+            first(drive, unchanging, discBlock.map(MachineActionRefusal.disc), condition.hasDisc ? nil : .noDisc)
         case .compactDisk:
             first(
                 off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil,
@@ -211,6 +218,9 @@ public struct MachineActions: Hashable, Sendable {
         case .showActivity, .showRecordings:
             condition.phase.isCreation || condition.origin == .installation ? .origin(.installation) : nil
         case .showInLibrary: showInLibraryRefusal
+        case .makeTemplate: first(phase(in: [.stopped, .failed]), origin(in: [.library]), startable)
+        case .removeTemplate: first(origin(in: [.template]), startable)
+        case .newFromTemplate: first(origin(in: [.template]), condition.isCompacting ? .compacting : nil)
         }
     }
 
@@ -247,7 +257,7 @@ public struct MachineActions: Hashable, Sendable {
             switch condition.origin {
             case .library: nil
             case .specFile, nil: condition.suspendKeepsWindow ? nil : .origin(condition.origin)
-            case .temporary, .installation: .origin(condition.origin)
+            case .temporary, .installation, .template: .origin(condition.origin)
             }
         return first(
             state, kind, worker, condition.canSuspendNow ? nil : .cannotSuspendNow,
@@ -305,14 +315,14 @@ public struct MachineActions: Hashable, Sendable {
     private var deleteRefusal: MachineActionRefusal? {
         if condition.phase == .creationInterrupted { return nil }
         return first(
-            off, origin(in: [.library, .temporary]), condition.isCompacting ? .compacting : nil,
+            off, origin(in: [.library, .temporary, .template]), condition.isCompacting ? .compacting : nil,
             condition.isMoving ? .moving : nil)
     }
 
     // The library lists a spec-file machine only while it runs.
     private var showInLibraryRefusal: MachineActionRefusal? {
         switch condition.origin {
-        case .library, .temporary, .installation: nil
+        case .library, .temporary, .installation, .template: nil
         case .specFile: condition.phase.isUnderway ? nil : .phase(condition.phase)
         case nil: .origin(nil)
         }
@@ -322,6 +332,11 @@ public struct MachineActions: Hashable, Sendable {
 
     private var isKeptByTheLibrary: Bool {
         condition.origin == .library || condition.origin == .temporary
+    }
+
+    // A template's disc stays as it was made (ADR-0161).
+    private var unchanging: MachineActionRefusal? {
+        condition.origin == .template ? .origin(.template) : nil
     }
 
     private var off: MachineActionRefusal? {
@@ -387,6 +402,8 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
         case window
         // Take Control, or Resume Agent while the agent's lease is paused (ADR-0085).
         case control
+        // Make Template, or Turn Back into Machine for a template (ADR-0161).
+        case template
     }
 
     public struct Slot: Hashable, Sendable {
@@ -406,6 +423,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 hidden(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 hidden(.control, .action(.endAgentSession)), hidden(.action(.takeSnapshot), .action(.openSettings)),
                 hidden(.action(.showInFinder), .action(.moveToVolume)),
+                hidden(.action(.newFromTemplate), .template),
                 hidden(.action(.stopCreating), .action(.resumeCreation)), hidden(.action(.delete)),
             ]
         case .machineMenu:
@@ -416,6 +434,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 shown(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 shown(.control, .action(.endAgentSession), .action(.undoAgentSession)),
                 shown(.action(.takeSnapshot), .action(.insertDisc), .action(.ejectDisc), .action(.compactDisk)),
+                shown(.template, .action(.newFromTemplate)),
                 shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings)),
                 shown(.action(.showInFinder), .action(.moveToVolume)),
                 shown(.action(.delete)),
@@ -447,6 +466,7 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 hidden(.control, .action(.endAgentSession), .action(.undoAgentSession), .action(.showActivity)),
                 shown(.action(.openTerminal), .action(.openVSCode)), hidden(.action(.compactDisk)),
                 shown(.action(.insertDisc), .action(.ejectDisc)),
+                hidden(.action(.newFromTemplate), .action(.removeTemplate)),
                 hidden(.action(.stopCreating), .action(.resumeCreation), .action(.delete)),
             ]
         case .stoppedPage:

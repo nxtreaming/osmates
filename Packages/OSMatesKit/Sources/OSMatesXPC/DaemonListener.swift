@@ -727,6 +727,10 @@ struct Router: Sendable {
                 return (.estimate(estimate), nil)
             case .cloneMachine(let request):
                 return (.machine(try await service.cloneMachine(request)), nil)
+            case .makeTemplate(let machine):
+                return (.machine(try await service.makeTemplate(of: machine)), nil)
+            case .removeTemplate(let machine):
+                return (.machine(try await service.removeTemplate(of: machine)), nil)
             case .startMachine(let name, let options):
                 return (.virtualMachine(try await service.startMachine(named: name, options: options)), nil)
             case .restartMachine(let name):
@@ -741,6 +745,8 @@ struct Router: Sendable {
                 let snapshot = try await service.createSnapshot(
                     of: machine, named: name, includingMemory: includingMemory)
                 return (.snapshot(snapshot), nil)
+            case .snapshotCodeSession(let machine, let agent):
+                return (.snapshot(try await service.snapshotCodeSession(of: machine, agent: agent)), nil)
             case .listSnapshots(let machine, let includingReclaimableBytes):
                 let snapshots = try await service.snapshots(
                     of: machine, includingReclaimableBytes: includingReclaimableBytes)

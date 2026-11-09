@@ -218,6 +218,10 @@ public enum ServiceErrorSamples {
                 .volumeRefused(.temporary(machine: machine)),
             ]
         case .machineBeingMoved: [.machineBeingMoved(machine, job: JobID())]
+        case .machineIsTemplate: [.machineIsTemplate(machine)]
+        case .templateRefused: TemplateRefusal.allCases.map { .templateRefused(machine, reason: $0) }
+        case .notATemplate: [.notATemplate(machine)]
+        case .noAgentTemplate: [.noAgentTemplate]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

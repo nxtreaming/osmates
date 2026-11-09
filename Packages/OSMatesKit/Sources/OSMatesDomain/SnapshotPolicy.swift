@@ -31,14 +31,15 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
     // the newest of an origin. Agent sessions' snapshots follow their own rule (ADR-0077 point 10). The snapshots
     // agents ask for are one kind, whichever client took them (ADR-0079). Programs in the guest's snapshots and the
     // saves before their reverts are kinds of their own, so they never push out the person's or a session's
-    // (ADR-0131).
+    // (ADR-0131). `osmates code`'s sessions are a kind too, whose newest `--undo` returns to (ADR-0163).
     public func prunable(_ snapshots: [SnapshotRecord]) -> [SnapshotRecord] {
         SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0) }
     }
 
     public func prunable(_ snapshots: [SnapshotRecord], of kind: SnapshotOrigin.Kind) -> [SnapshotRecord] {
         guard
-            [.agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert].contains(kind)
+            [.agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert, .codeSession]
+                .contains(kind)
         else { return [] }
         let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept }.sorted { $0.createdAt < $1.createdAt }
         guard counted.count > keep else { return [] }

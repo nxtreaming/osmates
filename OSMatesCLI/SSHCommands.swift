@@ -45,14 +45,16 @@ struct SSHCommand: AsyncParsableCommand, CommandExitStatuses {
         if renewHostKey {
             printError("osmates: the pinned host keys of \(endpoint.name) are now those its guest agent reads.")
         }
-        let arguments =
-            ["ssh", "-F", endpoint.configuration.path] + (user.map { ["-l", $0] } ?? []) + [endpoint.hostName]
-            + sshArguments
-        var pointers = arguments.map { strdup($0) } + [nil]
+        var pointers = Self.arguments(to: endpoint, user: user, sshArguments).map { strdup($0) } + [nil]
         execv("/usr/bin/ssh", &pointers)
         let reason = String(cString: strerror(errno))
         for pointer in pointers { free(pointer) }
         throw CommandLineFailure.explained(Explanation(problem: "/usr/bin/ssh could not be run: \(reason)."))
+    }
+
+    // ssh's own arguments: OSMates' configuration only, then the machine's host name and the rest.
+    static func arguments(to endpoint: SSHEndpoint, user: String?, _ rest: [String]) -> [String] {
+        ["ssh", "-F", endpoint.configuration.path] + (user.map { ["-l", $0] } ?? []) + [endpoint.hostName] + rest
     }
 }
 

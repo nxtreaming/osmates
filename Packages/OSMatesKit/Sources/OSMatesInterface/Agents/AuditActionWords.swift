@@ -74,6 +74,8 @@ public enum AuditActionWords {
         case "openGuestStream": String(localized: "Open a connection in the machine", bundle: .module)
         case "changeForwards": String(localized: "Change port forwards", bundle: .module)
         case "cloneMachine": String(localized: "Clone", bundle: .module)
+        case "makeTemplate": String(localized: "Make a template", bundle: .module)
+        case "removeTemplate": String(localized: "Turn a template back into a machine", bundle: .module)
         case "deleteMachine": String(localized: "Delete", bundle: .module)
         case "createSnapshot": String(localized: "Take a snapshot", bundle: .module)
         case "revertSnapshot": String(localized: "Revert to a snapshot", bundle: .module)

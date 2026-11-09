@@ -18,8 +18,8 @@ extension DaemonRequest {
         switch self {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
-            .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
-            .editSnapshot,
+            .makeTemplate, .removeTemplate, .startMachine, .restartMachine, .deleteMachine, .createSnapshot,
+            .snapshotCodeSession, .revertSnapshot, .deleteSnapshot, .editSnapshot,
             .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
@@ -103,11 +103,12 @@ extension DaemonRequest {
             .resizeDisplay(let name, _, _, _), .signIn(let name, _), .setPassword(_, let name),
             .sshEndpoint(let name, _, _), .openGuestStream(let name, _), .changeForwards(let name, _, _),
             .startMachine(let name, _), .restartMachine(let name), .deleteMachine(let name),
-            .createSnapshot(let name, _, _),
+            .createSnapshot(let name, _, _), .snapshotCodeSession(let name, _),
             .listSnapshots(let name, _), .revertSnapshot(let name, _), .deleteSnapshot(let name, _),
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
-            .personControl(_, let name), .undoAgentSession(let name, _):
+            .personControl(_, let name), .undoAgentSession(let name, _), .makeTemplate(let name),
+            .removeTemplate(let name):
             AuditMachine(name: name)
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
@@ -163,6 +164,7 @@ extension DaemonRequest {
         case .startMachine(_, let options): AuditDetail.start(options)
         case .createSnapshot(_, let name, let memory):
             ["memory": AuditValue(memory)].merging(name.map { ["name": AuditValue($0)] } ?? [:]) { _, new in new }
+        case .snapshotCodeSession(_, let agent): ["agent": AuditValue(agent.rawValue)]
         case .revertSnapshot(_, let snapshot), .deleteSnapshot(_, let snapshot), .snapshotScreen(_, let snapshot):
             ["snapshot": AuditValue(snapshot)]
         case .editSnapshot(_, let snapshot, let edit):
@@ -224,7 +226,8 @@ extension DaemonRequest {
             .displayState, .waitForDisplay, .showWindow, .waitForGuestAgent, .setPassword, .listTemplates,
             .latestRestoreImage, .library, .thumbnail, .inspectInstallationFile, .inspectDiskImage, .surveyImport,
             .writePreparationDisc, .offeredChecksum,
-            .storageEstimate, .deleteMachine, .restartMachine, .listSnapshots, .resourceLimits, .events, .job,
+            .storageEstimate, .deleteMachine, .restartMachine, .makeTemplate, .removeTemplate, .listSnapshots,
+            .resourceLimits, .events, .job,
             .jobOutput, .listJobs,
             .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
             .credentialRoutes, .admitCredentialFlow, .openAgentSession,

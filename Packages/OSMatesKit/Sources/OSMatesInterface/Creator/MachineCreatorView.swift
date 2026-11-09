@@ -9,6 +9,8 @@ public struct MachineCreatorView: View {
     let waitingFile: String?
     let created: (JobStatus) -> Void
     let cancel: () -> Void
+    // A template's clone, made at once without a job (ADR-0161).
+    let madeFromTemplate: (MachineConfiguration) -> Void
     @State private var selection: MachineCreatorModel.Choice.ID?
 
     public static let minimumSize = CGSize(width: 520, height: 460)
@@ -16,13 +18,14 @@ public struct MachineCreatorView: View {
 
     public init(
         creator: MachineCreatorModel, host: CreatorHost, waitingFile: String?, created: @escaping (JobStatus) -> Void,
-        cancel: @escaping () -> Void
+        cancel: @escaping () -> Void, madeFromTemplate: @escaping (MachineConfiguration) -> Void = { _ in }
     ) {
         self.creator = creator
         self.host = host
         self.waitingFile = waitingFile
         self.created = created
         self.cancel = cancel
+        self.madeFromTemplate = madeFromTemplate
     }
 
     public var body: some View {
@@ -98,7 +101,11 @@ public struct MachineCreatorView: View {
                 .accessibilityIdentifier("creator.previous")
                 Button {
                     Task {
-                        if let job = await creator.create() {
+                        if creator.chosenTemplate != nil {
+                            if let machine = await creator.createFromTemplate() {
+                                madeFromTemplate(machine)
+                            }
+                        } else if let job = await creator.create() {
                             created(job)
                         }
                     }
@@ -113,7 +120,7 @@ public struct MachineCreatorView: View {
     }
 
     private func choose() {
-        guard let choice = creator.choices.first(where: { $0.id == selection }) else { return }
-        creator.choose(choice)
+        guard let selection else { return }
+        creator.choose(id: selection)
     }
 }

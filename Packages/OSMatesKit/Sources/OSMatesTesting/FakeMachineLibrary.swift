@@ -1652,7 +1652,7 @@ extension HostCapacity {
 
 extension MachineLibrary {
     public static func fake(
-        store: FakeMachineStore = FakeMachineStore(),
+        store: any MachineStore = FakeMachineStore(),
         images: FakeImageProvider = FakeImageProvider(),
         restoreImages: FakeRestoreImageCatalog = FakeRestoreImageCatalog(),
         secrets: FakeSecretStore = FakeSecretStore(),

@@ -206,6 +206,38 @@
         }
       }
     },
+    "%@, a %@ disk, %lld machines made from it" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, a %2$@ disk, %#@machines@"
+          },
+          "substitutions" : {
+            "machines" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg machine made from it"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg machines made from it"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@, copied first." : {
 
     },
@@ -467,6 +499,9 @@
 
     },
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
+
+    },
+    "A template never changes. Turn it back into a machine first." : {
 
     },
     "A temporary machine takes no automatic snapshots." : {
@@ -1115,6 +1150,9 @@
     "Code" : {
 
     },
+    "Coding Session" : {
+
+    },
     "Collect Diagnostics" : {
 
     },
@@ -1672,6 +1710,9 @@
     "From Homebrew, which removes it with OSMates:" : {
 
     },
+    "From Template “%@”" : {
+
+    },
     "From This Mac" : {
 
     },
@@ -2127,6 +2168,9 @@
     "Keep it when OSMates deletes older automatic snapshots" : {
 
     },
+    "Keep the machine as it is, to make new machines from" : {
+
+    },
     "Keep the mouse still and press ⌃⌥ to release the pointer and keyboard" : {
 
     },
@@ -2216,6 +2260,9 @@
 
     },
     "Let a Mac that chooses Connect to a Mac… pair with this one" : {
+
+    },
+    "Let the template start and change again" : {
 
     },
     "Let your other Macs connect" : {
@@ -2375,6 +2422,12 @@
     "Made by %@." : {
 
     },
+    "Made from Template" : {
+
+    },
+    "Make Template" : {
+
+    },
     "Make Token" : {
 
     },
@@ -2382,6 +2435,12 @@
 
     },
     "Make a new key for this Mac?" : {
+
+    },
+    "Make a new machine from the template" : {
+
+    },
+    "Make a template" : {
 
     },
     "Makes %@ with two lines. Turning this off removes the file." : {
@@ -2492,6 +2551,9 @@
     "Never in the Archive" : {
 
     },
+    "Never starts or changes. A machine made from it shares its disk until either writes, and keeps its own when the template goes." : {
+
+    },
     "New Device Key" : {
 
     },
@@ -2502,6 +2564,9 @@
 
     },
     "New Identity" : {
+
+    },
+    "New Machine from Template…" : {
 
     },
     "New Machines" : {
@@ -3753,6 +3818,9 @@
     "Setting Up the Desktop" : {
 
     },
+    "Setting Up the Template" : {
+
+    },
     "Settings" : {
 
     },
@@ -4155,6 +4223,16 @@
     "Take the workspace’s changes" : {
 
     },
+    "Taken as you opened %@ at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Taken as you opened %1$@ at %2$@"
+          }
+        }
+      }
+    },
     "Taken by %@" : {
 
     },
@@ -4168,6 +4246,15 @@
 
     },
     "Target of “%@”" : {
+
+    },
+    "Template" : {
+
+    },
+    "Template Since" : {
+
+    },
+    "Templates" : {
 
     },
     "Temporary" : {
@@ -4404,6 +4491,9 @@
 
     },
     "The new device key couldn’t be made." : {
+
+    },
+    "The new machine starts as the template is, with its settings, and shares its disk until either writes." : {
 
     },
     "The newest macOS this Mac runs: %@ (%@)" : {
@@ -4739,7 +4829,13 @@
     "Try Again at Next Start" : {
 
     },
+    "Turn Back into Machine" : {
+
+    },
     "Turn On…" : {
+
+    },
+    "Turn a template back into a machine" : {
 
     },
     "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
