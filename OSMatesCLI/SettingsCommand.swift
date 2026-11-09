@@ -177,7 +177,7 @@ extension VirtualMachineCommand {
 
                 --3d draws a Linux machine's display with the Mac's GPU, with OpenGL ES 3.0, from its next start; \
                 --no-3d goes back to Virtualization.framework's 2D display. A machine with it can't be suspended or \
-                keep its memory in a snapshot. debian-13-desktop machines have it from their creation.
+                keep its memory in a snapshot. debian-13-desktop and omarchy machines have it from their creation.
 
                 --processor-name renames the processor a machine on OSMates' engine shows its guest, which Windows \
                 reads as the processor's name, from its next start. Its maker, speed and ID stay as they were when \
