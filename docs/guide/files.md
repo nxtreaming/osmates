@@ -151,7 +151,7 @@ A workspace is a folder copied from your Mac into a machine. OSMates returns cha
 - editor tasks and shell settings such as `.vscode/tasks.json` and `.envrc`;
 - links, executables and names that refer to the same file on your Mac.
 
-The `agent-sandbox` preset makes a temporary clone with no shares, clipboard sharing off and agent sessions recorded. Windows and macOS clones are muted too. The clone keeps the source network.
+The `agent-sandbox` preset makes a temporary clone with no shares, clipboard sharing off and agent sessions recorded. Windows and macOS clones are muted too. Its network access is never open, and its guest keeps its screen on and unlocked. See [Give an agent a sandbox](agents.md#give-an-agent-a-sandbox).
 
 When a temporary machine with a workspace stops, OSMates collects its diff before deleting it. If that fails, the machine stays until you run `workspace diff` or `vm delete`.
 

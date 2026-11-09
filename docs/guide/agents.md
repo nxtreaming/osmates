@@ -194,6 +194,45 @@ The shortcut commands don't accept paths on your Mac. `osmates agent call` accep
 
 `--json` prints structured content on one line. A failure ends standard error with the MCP error object. Exit 1 means failure, 65 means wrong input and 75 means retry later, such as after you answer a question.
 
+## Give an agent a sandbox
+
+A sandbox is a temporary clone for work you don't trust, such as running code an agent downloaded. Make one from the source machine:
+
+```sh
+osmates vm clone dev scratch --preset agent-sandbox
+osmates vm start scratch
+```
+
+An agent makes one with `vm_clone` and `preset` set to `agent-sandbox`.
+
+The sandbox:
+
+- is deleted when it stops;
+- has no shared folders and doesn't share the clipboard;
+- records agent sessions, and Windows and macOS sandboxes are muted;
+- never has open network access;
+- keeps a Windows or macOS guest's screen on and unlocked while idle.
+
+Its network access depends on the source:
+
+- An Open source gives Allowed Destinations Only with the package registry, GitHub and model API presets.
+- A source with Allowed Destinations Only or Blocked keeps that mode and its rules, except `host` rules and ranges that reach a private or local address. `vm clone` lists the rules it left out.
+
+Add a rule back with `osmates vm egress scratch --allow <rule>`, or set another policy with `--egress` and `--allow` on `vm clone`. OSMates refuses to share a folder or the clipboard with a sandbox, or to set its network access to Open, whoever asks. An agent can only narrow its access.
+
+The sandbox starts from its disk with its allowlist, so OSMates filters its network from the first packet. On a shared network it reaches no other machine unless a rule allows it. Windows may say it has no internet connection, because its connectivity check isn't in the presets. Allowed destinations still work.
+
+When the guest agent connects, OSMates turns off the guest's own idle timers and locks:
+
+- Windows: `powercfg` sets the display and sleep timeouts to never, the display timeout at the lock and sign-in screen to never, and stops asking for a password at wake. The machine inactivity limit is set to never. The screen saver and its password are turned off for the account signed in.
+- macOS: `pmset` turns display and system sleep off, and `defaults` turns off the screen saver of the account signed in.
+- Linux: nothing changes. The library's Linux desktops never lock or blank their screen.
+
+`osmates vm events scratch` shows whether the guest took the settings. If a setting didn't take, OSMates tries again the next time the guest agent connects. Two cases on Windows need more from you:
+
+- The source had a machine inactivity limit. Windows applies the change only after a restart, so restart Windows once from inside the guest, for example with `osmates vm exec scratch -- shutdown.exe /r /t 0`. The sandbox keeps running.
+- A Group Policy turns on the screen saver or sets a display or sleep timeout. OSMates doesn't override it. The event names the policy, so change it in the source.
+
 ## Take control from an agent
 
 One agent session drives a machine at a time. Its first change takes a snapshot of the machine's disks.
@@ -391,7 +430,7 @@ For a Linux desktop, choose `debian-13-desktop` or `omarchy`. Both sign in autom
 
 `vm_egress` can narrow access to Allowed Destinations Only, Blocked or fewer rules. It needs network permission and control of the machine. Only you can broaden access or add a rule.
 
-Clones keep the original's network access, or narrower access with `egress_mode`. If an allowlist needs a restart, use `vm_stop` then `vm_start`. See [Limit what a machine reaches](network.md#limit-what-a-machine-reaches).
+Clones keep the original's network access, or narrower access with `egress_mode`. A clone with `preset` `agent-sandbox` gets the sandbox's own network access, which `egress_mode` can narrow further. If an allowlist needs a restart, use `vm_stop` then `vm_start`. See [Limit what a machine reaches](network.md#limit-what-a-machine-reaches) and [Give an agent a sandbox](#give-an-agent-a-sandbox).
 
 ## Read results from the guest
 

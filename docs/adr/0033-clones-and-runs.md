@@ -96,5 +96,7 @@ keeps its source's addresses collides with it on the network.
 - Point 6 is amended by [ADR-0151](0151-mac-pairing-and-remote-machine-control.md) on 2026-11-04: a paired Mac's session binds no clone either.
 - Point 4 is amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md) on 2026-11-09: a clone of an Omarchy machine, which has no
   cloud-init, takes its host name through its agent at the agent's first answer.
+- Point 3 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12 on 2026-11-09: an agent sandbox takes a network access of its own, never
+  open, and its guest's idle display and lock timers are turned off when its agent connects.
 
 Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.
