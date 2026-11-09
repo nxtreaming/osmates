@@ -11,9 +11,12 @@
     "COPYING": "3b32caf16e2402c2aff2b716858713f3e1feded85c25e71bf829816ee5009402",
     "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
     "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9",
-    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "ce78220749b0241ac885f8d1503a0dcd62729a1864c69afa66567c0a47b52ae8",
-    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "045fc29e91aff1da958e6a993d3cbe7ef1be6bccfb3c6b00ba0184d63afae570",
-    "patches/0003-vrend-use-GL_ANGLE_texture_multisample-on-ES-3.0-hosts.patch": "3e097bf8fd2301411b2a59460c03091c0cf9049b6577cb53894381b7161451ce"
+    "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "3b80a92a310441db069d9844f976e9108dc4adc11398971454900ea1cb9a3af1",
+    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "4fb3f490028f7d8dbdfc58365d1ac03c5ed2c98f3c3f284cb4e970a9b2ca7162",
+    "patches/0003-vrend-read-zero-stride-integer-vertex-attributes-in-their-format.patch": "9e79fd6d6f65f21f6970c75203227c4a0c2504fef146eb352de7850ddf3a61f5",
+    "patches/0004-vrend-refuse-multisample-textures-with-more-samples-than-the-format-has.patch": "53506a07b79258b6b668494885077b75262235864274fc3662a15d6aca828252",
+    "patches/0005-vrend-use-GL_ANGLE_texture_multisample-on-ES-3.0-hosts.patch": "b2fdf261526f66fb58a90aa2b6557fba41d9ab6b1a47a3c66c6974c35c653565",
+    "patches/0006-vrend-limit-what-contexts-can-make-vrend-hold.patch": "9b264258ba08a5229754a55c0ed37b5fad06872f6483f47bcb05572fe75bf2ad"
   },
   "purl": "pkg:generic/virglrenderer",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
