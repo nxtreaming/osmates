@@ -65,6 +65,7 @@ import Testing
             "macOSMachineLimit", "previousWorkerRunning", "workerNotReady", "machinePaused", "guestAgentBusy",
             "guestAgentSilent", "diskBeingCompacted", "diskBeingGrown", "machineBeingReverted", "updatePending",
             "otherBuild", "approvalPending", "approvalExpired", "controlHeld", "controlPausedByPerson",
+            "machineOffline", "machineBeingMoved",
         ]
         let wrongInput: Set<String> = [
             "installationMediaRefused", "restoreImageRefused", "unsupportedImage", "imageChecksumRequired",
@@ -101,6 +102,13 @@ import Testing
                 continue
             default:
                 break
+            }
+            // ADR-0159: a volume that is away can come back; any other refusal of a volume is the wrong one.
+            if case .volumeRefused(let problem) = error {
+                let kind: ProblemKind =
+                    if case .volume(.notAttached, _, _) = problem { .temporary } else { .wrongInput }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
             }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =

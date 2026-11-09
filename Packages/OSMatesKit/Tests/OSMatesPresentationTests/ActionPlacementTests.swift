@@ -73,19 +73,20 @@ import Testing
         #expect(
             try actions(Self.driving, .libraryContextMenu) == [
                 [.pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
-                [.takeControl, .endAgentSession], [.takeSnapshot, .openSettings],
+                [.takeControl, .endAgentSession], [.takeSnapshot, .openSettings], [.showInFinder],
             ])
+        // Move to… is for a shut-down machine only (ADR-0159).
         #expect(
             try actions(M(state: .stopped), .libraryContextMenu) == [
-                [.start], [.takeSnapshot, .openSettings], [.delete],
+                [.start], [.takeSnapshot, .openSettings], [.showInFinder, .moveToVolume], [.delete],
             ])
         #expect(
             try actions(M(state: .suspended), .libraryContextMenu) == [
-                [.resume], [.takeSnapshot, .openSettings], [.delete],
+                [.resume], [.takeSnapshot, .openSettings], [.showInFinder], [.delete],
             ])
         #expect(
             try actions(M(state: .starting, waitsInLine: true), .libraryContextMenu) == [
-                [.cancelStart], [.openSettings],
+                [.cancelStart], [.openSettings], [.showInFinder],
             ])
         let entry = try creationEntry(.interrupted(.installerStopped))
         #expect(
@@ -101,7 +102,7 @@ import Testing
                 [.start, .pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
                 [.takeControl, .endAgentSession, .undoAgentSession],
                 [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk],
-                [.openSettings, .showActivity, .showRecordings], [.delete],
+                [.openSettings, .showActivity, .showRecordings], [.showInFinder, .moveToVolume], [.delete],
             ])
         #expect(try actions(M(state: .suspended), .machineMenu).first?.first == .resume)
         #expect(try actions(M(state: .paused, pause: .person), .machineMenu).first?.first == .resume)

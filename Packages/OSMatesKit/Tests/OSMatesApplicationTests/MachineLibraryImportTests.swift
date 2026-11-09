@@ -164,6 +164,23 @@ import Testing
         #expect(machine.id == creation.id)
     }
 
+    // The conversion's bound is the room of the volume the import goes to, which its refusal names (ADR-0159).
+    @Test func aConversionOutOfRoomNamesTheVolumeItWritesTo() async throws {
+        await store.addVolume(MachineVolume(id: "7A1B2C3D-0000-4000-8000-0000000000E7", name: "Samsung T7"))
+        importer.exceedRoom(true)
+        var request = request(name: "drive")
+        request.volume = "Samsung T7"
+        let source = try source()
+        let creation = try await library.beginCreation(request, source: source)
+
+        do {
+            _ = try await library.finishImport(creation, source: source) { _ in }
+            Issue.record("the conversion had room")
+        } catch let ServiceError.insufficientSpace(_, _, volume, purpose) {
+            #expect(volume == "Samsung T7" && purpose == .creation)
+        }
+    }
+
     // A cancel during the disk's conversion ends the child and takes the staging bundle and the creation with it.
     @Test func cancellingTheJobEndsTheConversionAndDeletesTheStaging() async throws {
         let supervisor = VirtualMachineSupervisor(
