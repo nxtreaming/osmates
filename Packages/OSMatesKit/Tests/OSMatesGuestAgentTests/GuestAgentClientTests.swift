@@ -379,7 +379,7 @@ import Testing
         #expect(!client.isConnected)
     }
 
-    // A Linux desktop answers with the mode it shows, at one pixel a point (ADR-0136).
+    // A Linux desktop answers with the mode it shows, an X11 one at scale 1 (ADR-0136).
     @Test func aLinuxDisplayAnswerMayDifferFromTheRequest() async throws {
         let agent = try ScriptedAgent { id, _, _, _ in
             .send([ScriptedAgent.result(id, ["width": 1280, "height": 800, "dpi": 96, "scale": 1])])
@@ -391,9 +391,24 @@ import Testing
         #expect(shown == GuestDisplayState(width: 1280, height: 800, dpi: 96, scale: 1))
     }
 
+    // Hyprland draws at the machine's scale, which the answer says (ADR-0157).
+    @Test func aLinuxDisplayAnswersWithTheScaleItDrawsAt() async throws {
+        let agent = try ScriptedAgent { id, _, params, _ in
+            #expect(params["scale"] as? Int == 2)
+            return .send([ScriptedAgent.result(id, ["width": 2880, "height": 1800, "dpi": 192, "scale": 2])])
+        }
+        let client = try await agent.connect()
+
+        let shown = try await client.setDisplay(
+            DisplaySpec(width: 2880, height: 1800, scale: 2), mayShowAnotherSize: true)
+
+        #expect(shown == GuestDisplayState(width: 2880, height: 1800, dpi: 192, scale: 2))
+    }
+
     @Test(arguments: [
         ["width": 1280, "height": 800, "dpi": 192, "scale": 1],
         ["width": 1280, "height": 800, "dpi": 96, "scale": 2],
+        ["width": 1280, "height": 800, "dpi": 288, "scale": 3],
         ["width": 100, "height": 800, "dpi": 96, "scale": 1],
         ["width": 1280, "height": 9000, "dpi": 96, "scale": 1],
     ])

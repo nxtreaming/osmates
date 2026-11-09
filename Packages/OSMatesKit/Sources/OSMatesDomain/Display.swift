@@ -5,7 +5,8 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
     public var width: Int
     public var height: Int
     // Guest pixels per point of the window, and the scale Windows draws at: 1 for 100%, 2 for 200% (ADR-0044). A Mac
-    // display at 2 is drawn by macOS in a HiDPI mode on a Retina screen (ADR-0048).
+    // display at 2 is drawn by macOS in a HiDPI mode on a Retina screen (ADR-0048), and a Linux display at 2 by a
+    // desktop that picks its scale from the display's size (ADR-0157).
     public var scale: Int
     // A Mac display's density, which macOS picks its modes by; nil is 80 per point of the scale.
     public var pixelsPerInch: Int?
@@ -25,6 +26,18 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
         pixelsPerInch ?? 80 * scale
     }
 
+    // The points an inch of a Linux display's size: a MacBook Pro's 254 pixels an inch at scale 2, so that Hyprland,
+    // which takes 2 above 200 pixels an inch, and GNOME, a scale for each 135, pick the display's (ADR-0157).
+    public static let linuxPointsPerInch = 127
+
+    // A Linux display's size in millimetres, which its EDID gives.
+    public var linuxPhysicalSize: (width: Int, height: Int) {
+        let pixelsPerMillimetre = Double(Self.linuxPointsPerInch * scale) / 25.4
+        return (
+            Int((Double(width) / pixelsPerMillimetre).rounded()), Int((Double(height) / pixelsPerMillimetre).rounded())
+        )
+    }
+
     // The same pixels at the same scale, whatever the density.
     public func sameSize(as other: DisplaySpec) -> Bool {
         width == other.width && height == other.height && scale == other.scale
@@ -36,9 +49,18 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
         public var heights: ClosedRange<Int>
         // Widths are multiples of it.
         public var step: Int
+        // Heights are multiples of it.
+        public var heightStep = 1
+
+        public init(widths: ClosedRange<Int>, heights: ClosedRange<Int>, step: Int, heightStep: Int = 1) {
+            self.widths = widths
+            self.heights = heights
+            self.step = step
+            self.heightStep = heightStep
+        }
 
         public func contains(width: Int, height: Int) -> Bool {
-            widths.contains(width) && heights.contains(height) && width % step == 0
+            widths.contains(width) && heights.contains(height) && width % step == 0 && height % heightStep == 0
         }
 
         public var description: String {
@@ -46,7 +68,11 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
                 step == 1
                 ? "\(self.widths.lowerBound) to \(self.widths.upperBound) pixels wide"
                 : "\(self.widths.lowerBound) to \(self.widths.upperBound) pixels wide in steps of \(step)"
-            return "\(widths), and \(heights.lowerBound) to \(heights.upperBound) high"
+            let heights =
+                heightStep == 1
+                ? "\(self.heights.lowerBound) to \(self.heights.upperBound) high"
+                : "\(self.heights.lowerBound) to \(self.heights.upperBound) high in steps of \(heightStep)"
+            return "\(widths), and \(heights)"
         }
     }
 
@@ -59,8 +85,10 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
             switch (engine, system) {
             case (.hypervisor, _): Limits(widths: 640...4088, heights: 480...4095, step: 8)
             // Virtualization.framework's virtio GPU gives no EDID, so Linux takes the CVT mode of the size, whose
-            // width the kernel rounds down to a multiple of 8 (ADR-0136).
-            case (.virtualization, .linux): Limits(widths: 320...8192, heights: 320...8192, step: 8)
+            // width the kernel rounds down to a multiple of 8 (ADR-0136). The accelerated GPU's EDID holds 12 bits a
+            // side, and Hyprland draws at scale 2 only on whole points (ADR-0157).
+            case (.virtualization, .linux):
+                Limits(widths: 320...4088, heights: 320...4095, step: 8, heightStep: scale)
             case (.virtualization, _): Limits(widths: 320...8192, heights: 320...8192, step: 1)
             }
         if system == .windows {
@@ -72,8 +100,9 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
 
     public func validate(engine: VirtualMachineEngineKind, system: GuestOperatingSystem?) throws {
         guard Self.scales.contains(scale) else { throw DisplayError.unsupportedScale(scale) }
-        guard scale == 1 || system == .windows || system == .macOS else {
-            throw DisplayError.scaleNeedsWindowsOrMacOS(scale)
+        guard scale == 1 || system == .windows || system == .macOS || (engine, system) == (.virtualization, .linux)
+        else {
+            throw DisplayError.scaleUnavailable(scale)
         }
         if let pixelsPerInch {
             guard system == .macOS else { throw DisplayError.densityNeedsMacOS }
@@ -101,7 +130,7 @@ public struct DisplaySpec: Codable, Hashable, Sendable {
             Double(limits.widths.upperBound) / exact.width, Double(limits.heights.upperBound) / exact.height, 1)
         exact = (exact.width * shrink, exact.height * shrink)
         let width = Int(exact.width.rounded(.down)) / limits.step * limits.step
-        let height = Int(exact.height.rounded(.down))
+        let height = Int(exact.height.rounded(.down)) / limits.heightStep * limits.heightStep
         return DisplaySpec(
             width: min(max(width, limits.widths.lowerBound), limits.widths.upperBound),
             height: min(max(height, limits.heights.lowerBound), limits.heights.upperBound), scale: scale)
@@ -296,7 +325,7 @@ public struct DisplayWait: Codable, Hashable, Sendable {
 public enum DisplayError: Error, Codable, Hashable, Sendable {
     case unsupportedSize(width: Int, height: Int, limits: DisplaySpec.Limits)
     case unsupportedScale(Int)
-    case scaleNeedsWindowsOrMacOS(Int)
+    case scaleUnavailable(Int)
     case densityNeedsMacOS
     case unsupportedDensity(Int)
 }
@@ -308,8 +337,9 @@ extension DisplayError: CustomStringConvertible {
             "A \(width) x \(height) display is not supported here: it must be \(limits)."
         case .unsupportedScale(let scale):
             "A scale of \(scale) is not supported; use 1 or 2."
-        case .scaleNeedsWindowsOrMacOS(let scale):
-            "A scale of \(scale) is for Windows and macOS machines; other machines use 1."
+        case .scaleUnavailable(let scale):
+            "A scale of \(scale) is for Windows, macOS, and Linux on Virtualization.framework; other machines "
+                + "use 1."
         case .densityNeedsMacOS:
             "Only a macOS machine's display has a density."
         case .unsupportedDensity(let density):
@@ -350,9 +380,11 @@ public struct GuestDisplayState: Codable, Hashable, Sendable, CustomStringConver
         width == display.width && height == display.height && scale == display.scale && Self.dpis.contains(dpi)
     }
 
-    // A Linux desktop answers with the mode it shows, which may be another, at one pixel a point (ADR-0136).
+    // A Linux desktop answers with the mode it shows, which may be another, and the scale it draws at (ADR-0136,
+    // ADR-0157).
     public var isLinuxMode: Bool {
-        Self.linuxSides.contains(width) && Self.linuxSides.contains(height) && dpi == 96 && scale == 1
+        Self.linuxSides.contains(width) && Self.linuxSides.contains(height) && DisplaySpec.scales.contains(scale)
+            && dpi == 96 * scale
     }
 
     static let linuxSides = 320...8192
@@ -477,11 +509,15 @@ public struct DisplayPreset: Hashable, Sendable {
         .map(DisplayPreset.init)
     }
 
-    // Linux draws at one pixel a point (ADR-0044, ADR-0048). Nil when the rule takes no such size.
+    // A Linux desktop draws at its template's scale at most, since one that keeps its own scale would turn small
+    // (ADR-0157). Nil when the rule takes no such size.
     public static func screen(
         width: Int, height: Int, backingScale: Int, for template: MachineTemplate
     ) -> DisplayPreset? {
-        let scale = template.system == .linux ? 1 : min(max(backingScale, 1), DisplaySpec.scales.upperBound)
+        var scale = min(max(backingScale, 1), DisplaySpec.scales.upperBound)
+        if template.system == .linux {
+            scale = min(scale, template.display?.scale ?? 1)
+        }
         let display = DisplaySpec.fitted(
             width: width * scale, height: height * scale, scale: scale, engine: template.engine,
             system: template.system)

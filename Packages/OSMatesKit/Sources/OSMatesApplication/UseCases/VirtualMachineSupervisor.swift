@@ -2350,11 +2350,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
             throw ServiceError.noSuchMachine(name)
         }
         guard let current = spec.display else { throw ServiceError.displayUnavailable(spec.id) }
-        // A Virtualization.framework display keeps the scale and density its window gave it (ADR-0048).
-        if spec.boot.engine == .virtualization, let scale, scale != current.scale {
+        // A Mac display keeps the scale and density its window gave it (ADR-0048).
+        if spec.system == .macOS, let scale, scale != current.scale {
             throw ServiceError.invalidInput(
-                "\(spec.name) runs on Virtualization.framework, whose window sets its scale; resize it without a scale."
-            )
+                "\(spec.name) is a macOS machine, whose window sets its scale; resize it without a scale.")
         }
         let display = DisplaySpec(
             width: width, height: height, scale: scale ?? current.scale,

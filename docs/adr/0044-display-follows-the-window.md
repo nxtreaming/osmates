@@ -165,5 +165,8 @@ and give a temporary profile.
   `vm_resize` keep. A resize that osmatesd answers as pending or failed shows its reason under the picker:
   the size a stopped machine starts with, a running guest whose agent or desktop has not shown it yet, or
   why it did not change; a resize made elsewhere ends a pending one.
+- Points 1 and 4 are amended by [ADR-0157](0157-accelerated-linux-graphics.md) (2026-11-09): a Linux display on
+  Virtualization.framework takes scale 2 too, at most 4088 x 4095 and in whole points, and the accelerated GPU's
+  EDID gives a Linux display's size at 127 points an inch; the engine's EDID still gives none, as Alternatives says.
 
 Tests: `EDIDTests`, `VirtioGPUTests`, `MachineDisplayTests`, `USBInputTests`, `DisplayWindowSizingTests`, `DisplayTests`, `InputActionTests`, `MachineConfigurationTests`, `WindowsAnswerFileTests`, `MachineLibraryTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `GuestAgentClientTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `set_mode_reads_back_the_source_mode`, `IntegrationTests.HypervisorEngine`, `aResizeInTheFirmwareWaitsForADriver`, `IntegrationTests.DisplayControl`, `resizeIsNotAvailableAndInputFollowsTheShownSize`, `IntegrationTests.Windows`, `osmates-agent tests`, `MachineSettingsModelTests`, `offersTheScreenAndTheMachinesOwnSize`, `showsWhyTheRunningGuestDidNotShowTheSize`, `aStoppedMachineTakesTheSizeForItsNextStart`, `aResizeFromElsewhereEndsAPendingOne`, `MachineSettingsUITests.testDisplayPaneOffersSizesWithoutCustom`.

@@ -915,10 +915,12 @@ import Testing
             await #expect(throws: ServiceError.self) { try await library.setDisplay(display, of: machine) }
         }
         #expect(try await library.machine(named: "win").display == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        // A Linux display at scale 2 is whole points, and its EDID holds 12 bits a side (ADR-0157).
         let linux = try await create(request())
-        await #expect(throws: ServiceError.self) {
-            try await library.setDisplay(DisplaySpec(width: 1600, height: 1000, scale: 2), of: linux)
+        for display in [DisplaySpec(width: 1600, height: 1001, scale: 2), DisplaySpec(width: 4096, height: 2160)] {
+            await #expect(throws: ServiceError.self) { try await library.setDisplay(display, of: linux) }
         }
+        try await library.setDisplay(DisplaySpec(width: 1600, height: 1000, scale: 2), of: linux)
     }
 
     @Test func createsWindowsAndLinuxMachinesSharingByDefault() async throws {

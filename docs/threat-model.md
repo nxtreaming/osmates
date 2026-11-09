@@ -560,7 +560,7 @@ for a temporary machine, and a clone does not take it
 | The credential proxy's HTTP/1.1: request heads, chunked bodies and trailers from the guest, response heads, bodies and trailers from the service ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/HTTPMessageReader.swift`, `ProxyExchange.swift` | the guest, the granted service | `osmatesd`, a connection's task | that connection's requests | `credential-http-messages` |
 | A granted service's WebSocket frames, scanned per message ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/WebSocketRelay.swift` | the granted service | `osmatesd`, a connection's task | that connection | `credential-websocket-frames` |
 | virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift`, `OSMatesGPU/GPURequest.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
-| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources, contexts, transfers and fences; the command streams, walked for the sub-contexts, objects and shader text they make, go on to virglrenderer | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `VirglHoldings.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
+| The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources, contexts, transfers and fences; the command streams go on to virglrenderer, whose own limits bound the sub-contexts, objects and shader text they make and each shader's length | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `OSMatesVirgl/VirglRenderer.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |
 | PL011, PL031, flash, the generic event device, the battery's registers, the TPM's physical presence region, the PCI host's ECAM and memory window | `OSMatesHypervisor/PL011.swift`, `PL031.swift`, `Flash.swift`, `GenericEventDevice.swift`, `PowerSupply.swift`, `PhysicalPresence.swift`, `PCI.swift` | the guest | worker, vCPU | the machine | `mmio` |
 | fw_cfg's registers and DMA, ramfb's mode, the generation counter's address | `OSMatesHypervisor/FirmwareConfiguration.swift`, `Ramfb.swift`, `GenerationCounter.swift` | the guest | worker, vCPU | the machine | `fw-cfg` |
@@ -658,7 +658,10 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   command streams, shaders and transfers. Upstream fuzzes them (virglrenderer in its tree, ANGLE in Chromium's
   ClusterFuzz), not as OSMates builds them, and OSMates' target stops at the device: it does not run them. Contexts
   have robust buffer access and robust resource initialization, so a guest's shaders read no memory past its buffers
-  and its new resources show nothing the Mac's GPU held before.
+  and its new resources show nothing the Mac's GPU held before. vrend counts the GL contexts, objects and shader text
+  each context's streams make it hold, and fails a context whose stream would pass its half of the guest's limits or
+  the guest's total, or declare a shader longer than Mesa writes, 16 MiB of text or 2^24 tokens; those limits are a
+  patch OSMates carries until virglrenderer has them.
 - libtpms and libcrypto are C in the worker. libtpms is fuzzed upstream in OSS-Fuzz, not as OSMates builds it, and
   AddressSanitizer does not see either; libtpms also reads the TPM state a machine's bundle holds.
 - One microphone grant serves every worker. A guest that escapes into any worker's process inherits it; the

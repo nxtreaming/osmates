@@ -210,8 +210,7 @@ extension VirtualMachineToolbox {
                                 "Pixels; on windows a multiple of 8, at least 1024 times the scale.", 320...8192),
                             "height": integer("Pixels; on windows at least 720 times the scale.", 320...8192),
                             "scale": integer(
-                                "windows: 2 draws at 200% in a window of half as many points, 1 at 100%. Default 1.",
-                                1...2),
+                                "2 draws at 200% in a window of half as many points, 1 at 100%. Default 1.", 1...2),
                         ],
                         required: ["width", "height"], description: "windows: 2880x1800 at scale 2 when left out."),
                     "egress": object(
@@ -405,26 +404,28 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_resize", title: "Resize a virtual machine's display",
             description: """
-                Changes the size of a machine's display in pixels, and a Windows machine's scale, 1 for 100% or 2 \
-                for 200%. A running Windows machine shows the size within a second at a user's desktop or its lock \
-                screen; at the login screen or a User Account Control prompt it waits for the desktop, and it draws at \
-                a new scale from the next sign-in. A Linux X11 desktop changes its mode; a Linux console keeps its own, \
-                with bars around it; a macOS machine keeps the scale its window gave it. A stopped machine starts with \
-                the display. The result says whether the display shows it, or what it waits for. Coordinates are of the \
-                new size: take a new screenshot.
+                Changes the size of a machine's display in pixels, and a Windows or Linux machine's scale, 1 for \
+                100% or 2 for 200%. A running Windows machine shows the size within a second at a user's desktop or \
+                its lock screen; at the login screen or a User Account Control prompt it waits for the desktop, and it \
+                draws at a new scale from the next sign-in. A Linux X11 desktop changes its mode and keeps its scale; \
+                Hyprland takes both; a Linux console keeps its own, with bars around it; a macOS machine keeps the \
+                scale its window gave it. A stopped machine starts with the display. The result says whether the \
+                display shows it, or what it waits for. Coordinates are of the new size: take a new screenshot.
                 """,
             inputSchema: object(
                 [
                     "vm": vm,
                     "width": integer(
                         """
-                        Pixels, a multiple of 8 for Linux and on the engine; on the Hypervisor.framework engine from \
-                        640 to 4088, and for Windows at least 1024 times the scale.
+                        Pixels, a multiple of 8 for Linux and on the engine, at most 4088 there; on the \
+                        Hypervisor.framework engine at least 640, and for Windows at least 1024 times the scale.
                         """, 320...8192),
                     "height": integer(
-                        "Pixels; on the engine from 480 to 4095, and for Windows at least 720 times the scale.",
-                        320...8192),
-                    "scale": integer("Windows only: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
+                        """
+                        Pixels; for Linux and on the engine at most 4095, even for Linux at scale 2; on the engine \
+                        at least 480, and for Windows at least 720 times the scale.
+                        """, 320...8192),
+                    "scale": integer("Windows and Linux: 1 for 100%, 2 for 200%; default the machine's.", 1...2),
                 ], required: ["vm", "width", "height"]),
             annotations: annotations(readOnly: false)),
         MCPTool(

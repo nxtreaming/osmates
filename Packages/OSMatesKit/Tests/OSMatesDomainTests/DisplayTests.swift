@@ -13,10 +13,44 @@ import Testing
         #expect(throws: DisplayError.unsupportedScale(3)) {
             try DisplaySpec(width: 2880, height: 1800, scale: 3).validate(engine: .hypervisor, system: .windows)
         }
-        #expect(throws: DisplayError.scaleNeedsWindowsOrMacOS(2)) {
+        #expect(throws: DisplayError.scaleUnavailable(2)) {
             try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .hypervisor, system: .linux)
         }
-        #expect(!accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .virtualization, .linux))
+        #expect(throws: DisplayError.scaleUnavailable(2)) {
+            try DisplaySpec(width: 2880, height: 1800, scale: 2).validate(engine: .virtualization, system: nil)
+        }
+        #expect(accepts(DisplaySpec(width: 1920, height: 1200, scale: 2), .virtualization, .linux))
+    }
+
+    // A Linux display at scale 2 is whole points, since Hyprland draws at 2 only on whole logical pixels (ADR-0157).
+    @Test func linuxOnVirtualizationTakesScaleTwoInWholePoints() {
+        #expect(accepts(DisplaySpec(width: 2880, height: 1800, scale: 2), .virtualization, .linux))
+        #expect(accepts(DisplaySpec(width: 2880, height: 1801), .virtualization, .linux))
+        #expect(!accepts(DisplaySpec(width: 2880, height: 1801, scale: 2), .virtualization, .linux))
+        let limits = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: 2)
+        #expect(limits.heightStep == 2 && limits.step == 8)
+        #expect(limits.description == "320 to 4088 pixels wide in steps of 8, and 320 to 4095 high in steps of 2")
+        let fitted = { (width: Int, height: Int) in
+            DisplaySpec.fitted(width: width, height: height, scale: 2, engine: .virtualization, system: .linux)
+        }
+        #expect(fitted(2880, 1801) == DisplaySpec(width: 2880, height: 1800, scale: 2))
+        #expect(fitted(3025, 1965) == DisplaySpec(width: 3024, height: 1964, scale: 2))
+        #expect(fitted(5120, 2880) == DisplaySpec(width: 4088, height: 2298, scale: 2), "a 5K screen")
+    }
+
+    // 127 points an inch, so a scale 2 display is 254 pixels an inch and a scale 1 display 127 (ADR-0157).
+    @Test func aLinuxDisplaysSizeFollowsItsScale() {
+        #expect(DisplaySpec(width: 2880, height: 1800, scale: 2).linuxPhysicalSize == (288, 180))
+        #expect(DisplaySpec(width: 1440, height: 900).linuxPhysicalSize == (288, 180), "the same points")
+        #expect(DisplaySpec(width: 1280, height: 800).linuxPhysicalSize == (256, 160))
+        #expect(DisplaySpec(width: 3024, height: 1963, scale: 2).linuxPhysicalSize == (302, 196))
+        for scale in DisplaySpec.scales {
+            let display = DisplaySpec(width: 1600 * scale, height: 1000 * scale, scale: scale)
+            let size = display.linuxPhysicalSize
+            let inches = (Double(size.width * size.width + size.height * size.height)).squareRoot() / 25.4
+            let pixels = (Double(display.width * display.width + display.height * display.height)).squareRoot()
+            #expect(abs(pixels / inches - 127 * Double(scale)) < 1, "\(pixels / inches) pixels an inch")
+        }
     }
 
     // A Mac display its window made for a Retina screen has two pixels a point (ADR-0048).
@@ -62,10 +96,13 @@ import Testing
         #expect(!accepts(DisplaySpec(width: 100, height: 768), .virtualization, .linux))
     }
 
-    // The virtio GPU gives no EDID, and the kernel's CVT mode of 1603 x 900 is 1600 x 900 (ADR-0136).
+    // The virtio GPU gives no EDID, and the kernel's CVT mode of 1603 x 900 is 1600 x 900 (ADR-0136). The accelerated
+    // GPU's EDID holds 12 bits a side (ADR-0157).
     @Test func linuxWidthsOnVirtualizationGoInStepsOfEight() {
         let limits = DisplaySpec.limits(engine: .virtualization, system: .linux)
-        #expect(limits.step == 8 && limits.widths == 320...8192 && limits.heights == 320...8192)
+        #expect(limits.step == 8 && limits.widths == 320...4088 && limits.heights == 320...4095)
+        #expect(limits.heightStep == 1)
+        #expect(!accepts(DisplaySpec(width: 4096, height: 2160), .virtualization, .linux))
         #expect(accepts(DisplaySpec(width: 1600, height: 900), .virtualization, .linux))
         #expect(throws: DisplayError.unsupportedSize(width: 1603, height: 900, limits: limits)) {
             try DisplaySpec(width: 1603, height: 900).validate(engine: .virtualization, system: .linux)

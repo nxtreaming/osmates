@@ -125,7 +125,7 @@ final class InputCapture {
     }
 
     func firstResponderChanged(_ responder: NSResponder?) {
-        apply(state.focusChanged(displayHasFocus: responder === container.displayView))
+        apply(state.focusChanged(displayHasFocus: responder === container.focusView))
     }
 
     func windowKeyChanged(_ isKey: Bool) {
@@ -141,7 +141,7 @@ final class InputCapture {
         guard let window else { return }
         state.personCame()
         window.makeKeyAndOrderFront(nil)
-        _ = window.makeFirstResponder(container.displayView)
+        _ = window.makeFirstResponder(container.focusView)
     }
 
     // A click on the Dock icon.
@@ -154,7 +154,7 @@ final class InputCapture {
     func shownForThePerson() -> Bool {
         guard state.shownForThePerson(), let window else { return false }
         if container.page == nil {
-            _ = window.makeFirstResponder(container.displayView)
+            _ = window.makeFirstResponder(container.focusView)
         }
         return true
     }
@@ -171,7 +171,7 @@ final class InputCapture {
         guard let window else { return }
         let change = state.personCapturesPointer()
         window.makeKeyAndOrderFront(nil)
-        _ = window.makeFirstResponder(container.displayView)
+        _ = window.makeFirstResponder(container.focusView)
         apply(change)
     }
 
@@ -232,7 +232,7 @@ final class InputCapture {
             guard event.window === window || window.isKeyWindow else { return event }
             guard state.isCaptured else {
                 // A display that keeps the focus while its machine starts, pauses or stops takes no keys.
-                guard window.firstResponder === container.displayView else { return event }
+                guard window.firstResponder === container.focusView else { return event }
                 if event.type == .keyDown {
                     _ = NSApp.mainMenu?.performKeyEquivalent(with: event)
                 }
@@ -278,7 +278,7 @@ final class InputCapture {
                 if activates {
                     window.makeKeyAndOrderFront(nil)
                 } else if case .press = routed, state.clickCaptures {
-                    _ = window.makeFirstResponder(container.displayView)
+                    _ = window.makeFirstResponder(container.focusView)
                 }
                 return nil
             case .pass(let counts):
@@ -304,7 +304,7 @@ final class InputCapture {
             return event
         case .press:
             if state.clickCaptures {
-                _ = window?.makeFirstResponder(container.displayView)
+                _ = window?.makeFirstResponder(container.focusView)
             }
             if let modifiers = secondaryClick {
                 return pointer(event, .secondaryClick, macModifiers: modifiers)

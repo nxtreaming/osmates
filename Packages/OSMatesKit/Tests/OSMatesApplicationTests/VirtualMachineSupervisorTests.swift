@@ -1847,18 +1847,39 @@ extension VirtualMachineSupervisorTests {
         #expect(control.displayResizes == [DisplaySpec(width: 2560, height: 1600, scale: 2, pixelsPerInch: 220)])
     }
 
-    @Test func refusesAScaleForAVirtualizationMachine() async throws {
+    // A Linux display's scale is the machine's, as Windows' is (ADR-0157).
+    @Test func takesAScaleForALinuxMachine() async throws {
         let supervisor = makeSupervisor()
         var request = MachineRequest(
             name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30)
         request.display = DisplaySpec(width: 1280, height: 800)
         _ = try await supervisor.createMachine(request)
 
+        let stopped = try await resize(supervisor, "dev", to: 2560, 1600, scale: 2)
+
+        #expect(stopped.outcome == .pending(reason: .machineStopped))
+        #expect(
+            try await supervisor.info(of: "dev").configuration?.display
+                == DisplaySpec(width: 2560, height: 1600, scale: 2))
+        await #expect(throws: ServiceError.self) {
+            try await resize(supervisor, "dev", to: 2560, 1601, scale: 2)
+        }
+    }
+
+    @Test func refusesAScaleForAMacDisplay() async throws {
+        let supervisor = makeSupervisor()
+        let spec = VirtualMachineSpec(
+            name: "mac", cpuCount: 4, memorySize: 8 << 30,
+            boot: .macOS(MacOSBoot(hardwareModel: URL(filePath: "/m/hw"), auxiliaryStorage: URL(filePath: "/m/aux"))),
+            disks: [DiskSpec(image: URL(filePath: "/m/disk.img"))],
+            display: DisplaySpec(width: 2880, height: 1800, scale: 2, pixelsPerInch: 220), guestSystem: .macOS)
+        _ = try await supervisor.start(spec)
+
         await #expect(
             throws: ServiceError.invalidInput(
-                "dev runs on Virtualization.framework, whose window sets its scale; resize it without a scale.")
+                "mac is a macOS machine, whose window sets its scale; resize it without a scale.")
         ) {
-            try await resize(supervisor, "dev", to: 1600, 1000, scale: 2)
+            try await resize(supervisor, "mac", to: 1440, 900, scale: 1)
         }
     }
 

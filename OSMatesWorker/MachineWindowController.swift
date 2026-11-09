@@ -89,7 +89,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.toolbar = toolbar
 
         let container = DisplayContainerView(
-            displaying: view, width: display.width, height: display.height, machineName: spec.name)
+            displaying: view, focusing: input.focusView, width: display.width, height: display.height,
+            machineName: spec.name)
         self.container = container
         window.contentView = container
         let frameName = "OSMates machine \(spec.id)"
@@ -107,7 +108,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let capture = InputCapture(
             window: window, container: container, input: input, style: model.shortcuts,
             system: model.traits.system, attended: attended)
-        window.initialFirstResponder = capture.state.opensWithDisplayFocus ? view : container
+        window.initialFirstResponder = capture.state.opensWithDisplayFocus ? container.focusView : container
         capture.changed = { [weak self] change in self?.captureChanged(change) }
         capture.personUsed = { [weak model] in
             guard let model else { return }
@@ -419,7 +420,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let page = MachineStatePage.hostingView(shown)
         self.page = page
         if let container {
-            displayTakesFocusBack = machineWindow.firstResponder === container.displayView
+            displayTakesFocusBack = machineWindow.firstResponder === container.focusView
             _ = machineWindow.makeFirstResponder(nil)
             container.page = page
         } else {
@@ -432,7 +433,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         container.page = nil
         page = nil
         if displayTakesFocusBack {
-            _ = machineWindow.makeFirstResponder(container.displayView)
+            _ = machineWindow.makeFirstResponder(container.focusView)
         }
         displayTakesFocusBack = false
     }

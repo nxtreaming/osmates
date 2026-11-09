@@ -248,7 +248,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             return nil
         }
         do {
-            return try AcceleratedGPU(width: display.width, height: display.height, renderer: makeGPURenderer)
+            return try AcceleratedGPU(display: display, renderer: makeGPURenderer)
         } catch {
             Self.logger.error(
                 "\(spec.name, privacy: .public) runs on the framework's display: \(String(describing: error), privacy: .public)"

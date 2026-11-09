@@ -3,9 +3,22 @@ import OSMatesDomain
 
 // A VESA E-EDID 1.4 base block preferring `width` by `height` at CVT 1.2 reduced blanking, 60 Hz or else 30 Hz.
 public struct EDID: Equatable, Sendable {
+    // The image's size in millimetres (3.6.2, 3.10.2).
+    public struct ImageSize: Equatable, Sendable {
+        public var width: Int
+        public var height: Int
+
+        public init(width: Int, height: Int) {
+            self.width = width
+            self.height = height
+        }
+    }
+
     public let width: Int
     public let height: Int
     public let refreshRate: Int
+    // Nil leaves the size unknown, and with it the density a guest could pick its scale from.
+    public let imageSize: ImageSize?
 
     static let name = "OSMates"
     // A PNP ID, which the UEFI Forum no longer issues (ADR-0030), and its product (ADR-0057).
@@ -15,6 +28,8 @@ public struct EDID: Equatable, Sendable {
     public static let largestSide = 4095
     // A detailed timing's pixel clock is two bytes of 10 kHz.
     static let fastestClock = 655.35
+    // The base block gives each side a byte of whole centimetres, which is 0 only for an unknown size.
+    static let imageSides = 5...2554
     static let refreshRates = [60, 30]
 
     // Standard timings (3.9): the modes besides the preferred one, at 60 Hz.
@@ -26,16 +41,23 @@ public struct EDID: Equatable, Sendable {
         (640, 480, 0, 0x20), (800, 600, 0, 0x01), (1024, 768, 1, 0x08),
     ]
 
-    // Nil for a size outside the engine's display rule, `limits`, or one a detailed timing cannot hold.
-    public init?(width: Int, height: Int, limits: DisplaySpec.Limits) {
+    // Nil for a size outside the engine's display rule, `limits`, one a detailed timing cannot hold, or an image size
+    // the base block cannot.
+    public init?(width: Int, height: Int, limits: DisplaySpec.Limits, imageSize: ImageSize? = nil) {
         guard limits.contains(width: width, height: height), width <= Self.largestSide, height <= Self.largestSide,
             let refreshRate = Self.refreshRates.first(where: {
                 Self.timing(width: width, height: height, refreshRate: $0).clock <= Self.fastestClock
             })
         else { return nil }
+        if let imageSize {
+            guard Self.imageSides.contains(imageSize.width), Self.imageSides.contains(imageSize.height) else {
+                return nil
+            }
+        }
         self.width = width
         self.height = height
         self.refreshRate = refreshRate
+        self.imageSize = imageSize
     }
 
     public var bytes: [UInt8] {
@@ -45,8 +67,9 @@ public struct EDID: Equatable, Sendable {
         block += [UInt8(vendor >> 8), UInt8(vendor & 0xFF)] + Self.littleEndian(Self.product) + [0, 0, 0, 0]
         // Week 0 and the model year 2026, then version 1.4.
         block += [0, UInt8(2026 - 1990), 1, 4]
-        // Digital input at 8 bits a primary colour; no size, so the guest derives no scale; gamma 2.2; sRGB, native.
-        block += [0xA0, 0, 0, 120, 0x06]
+        // Digital input at 8 bits a primary colour; the size to the nearest centimetre; gamma 2.2; sRGB, native.
+        let centimetres = imageSize.map { [UInt8(($0.width + 5) / 10), UInt8(($0.height + 5) / 10)] }
+        block += [0xA0] + (centimetres ?? [0, 0]) + [120, 0x06]
         // sRGB's chromaticity.
         block += [0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54]
         var established: [UInt8] = [0, 0, 0]
@@ -127,6 +150,7 @@ public struct EDID: Equatable, Sendable {
         let horizontalFront = 48
         let horizontalSync = 32
         let verticalFront = 3
+        let image = imageSize ?? ImageSize(width: 0, height: 0)
         var timing = Self.littleEndian(UInt16((clock * 100).rounded()))
         timing += [
             UInt8(width & 0xFF), UInt8(horizontalBlank & 0xFF),
@@ -138,7 +162,8 @@ public struct EDID: Equatable, Sendable {
             UInt8(
                 (horizontalFront >> 8) << 6 | (horizontalSync >> 8) << 4 | (verticalFront >> 4) << 2
                     | verticalSync >> 4),
-            0, 0, 0, 0, 0,
+            UInt8(image.width & 0xFF), UInt8(image.height & 0xFF), UInt8((image.width >> 8) << 4 | image.height >> 8),
+            0, 0,
             // Digital separate sync, vertical negative, horizontal positive.
             0x1A,
         ]

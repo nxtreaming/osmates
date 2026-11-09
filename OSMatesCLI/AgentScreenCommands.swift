@@ -487,7 +487,7 @@ struct AgentResize: AgentToolCommand, CommandExitStatuses {
     @Argument(help: "The size as WxH, such as 1920x1080.")
     var size: String
 
-    @Option(help: "Windows only: 1 for 100%, 2 for 200%; the machine's by default.")
+    @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; the machine's by default.")
     var scale: Int?
 
     @OptionGroup var output: AgentOutput

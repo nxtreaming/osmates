@@ -10,7 +10,8 @@ Check these limits before you plan a task around OSMates. For problems with feat
 - A Linux machine with 3D acceleration on can't be suspended or keep its memory in a snapshot.
 - Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
 - Linux shares only plain text with your Mac's clipboard, not images or files. macOS machines don't share their clipboard.
-- Linux desktops draw at one pixel per point. In a Retina window, they appear at twice the size.
+- Xfce keeps its own scale. With [Retina](linux.md#draw-sharp-on-a-retina-screen) off, it looks twice the size and soft in a Retina window; with Retina on, it looks small.
+- On the standard display, without 3D acceleration, GNOME doesn't pick a Retina scale by itself.
 
 ## Choose a Linux desktop
 

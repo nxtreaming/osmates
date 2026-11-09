@@ -52,7 +52,11 @@ struct DisplayPane: View {
                         if model.isSuspended {
                             Text("“\(model.name)” is suspended. Resume it to change its display.", bundle: .module)
                         }
-                        if model.offersRetina {
+                        if model.offersRetina, model.configuration?.operatingSystem == .linux {
+                            Text(
+                                "With Retina, Hyprland draws at twice the size, and GNOME does with 3D acceleration on. Xfce keeps its size, so it looks small.",
+                                bundle: .module)
+                        } else if model.offersRetina {
                             Text("Windows takes a new scale the next time someone signs in.", bundle: .module)
                         }
                     }

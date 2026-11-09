@@ -68,7 +68,7 @@ import Testing
         #expect(Array(edid[66..<69]) == [0, 0, 0], "the detailed timing's image size")
     }
 
-    // Virtualization.framework's Linux machines go up to 8192 pixels a side; past 4095 a detailed timing cannot say it.
+    // Past 4095 pixels a side a detailed timing cannot say it, which is why Linux's rule stops there (ADR-0157).
     @Test func refusesASideOverTwelveBits() throws {
         let linux = DisplaySpec.limits(engine: .virtualization, system: .linux)
         #expect(EDID(width: 4096, height: 2160, limits: linux) == nil)
@@ -76,5 +76,65 @@ import Testing
         let edid = try #require(EDID(width: 2880, height: 1800, limits: linux))
         #expect(edid.bytes == EDID(width: 2880, height: 1800, limits: Self.engine)?.bytes)
         #expect(Array(edid.bytes[8..<12]) == [0x3E, 0x6D, 0x01, 0x00], "OSM, product 1 (ADR-0057)")
+    }
+
+    // A Linux display's size: whole centimetres in the base block, millimetres in the detailed timing (ADR-0157).
+    @Test func writesTheImageSize() throws {
+        let linux = DisplaySpec.limits(engine: .virtualization, system: .linux, scale: 2)
+        let edid = try #require(
+            EDID(width: 2880, height: 1800, limits: linux, imageSize: EDID.ImageSize(width: 288, height: 180))
+        ).bytes
+        #expect(edid.count == 128 && edid.reduce(0, &+) == 0, "the checksum")
+        #expect(edid[21] == 29 && edid[22] == 18, "28.8 and 18 cm")
+        #expect(Array(edid[66..<69]) == [0x20, 0xB4, 0x10], "288 and 180 mm, their high nibbles last")
+        let unknown = try #require(EDID(width: 2880, height: 1800, limits: linux)).bytes
+        let differ = (0..<128).filter { edid[$0] != unknown[$0] }
+        #expect(differ == [21, 22, 66, 67, 68, 127], "the size alone, and the checksum: \(differ)")
+    }
+
+    @Test func refusesAnImageSizeTheBaseBlockCannotHold() {
+        let linux = DisplaySpec.limits(engine: .virtualization, system: .linux)
+        for (width, height) in [(0, 180), (288, 4), (2555, 180), (288, 4096)] {
+            #expect(
+                EDID(width: 1440, height: 900, limits: linux, imageSize: EDID.ImageSize(width: width, height: height))
+                    == nil, "\(width) x \(height) mm")
+        }
+        #expect(EDID(width: 1440, height: 900, limits: linux, imageSize: EDID.ImageSize(width: 5, height: 2554)) != nil)
+    }
+
+    // What a guest takes from the EDID: Linux gives a connector the base block's centimetres as millimetres, Hyprland
+    // takes scale 2 above 200 pixels an inch and 1.5 above 140 (src/output/Monitor.cpp, getDefaultScale, 0.57.2), and
+    // GNOME the whole scale nearest its 135 pixels an inch below 20 inches, 110 above, less 0.125
+    // (src/backends/meta-monitor.c, calculate_scale). Both pick the display's scale at the sizes of Mac screens and
+    // windows; GNOME reads 16 x 9 and 16 x 10 cm as an aspect ratio, which windows of about 800 x 450 and 800 x 500
+    // points have (ADR-0157).
+    @Test func desktopsThatScaleByDensityPickTheDisplaysScale() throws {
+        let points = [
+            (1024, 640), (1280, 720), (1280, 800), (1440, 900), (1470, 956), (1512, 982), (1680, 1050), (1728, 1117),
+            (1920, 1080), (1920, 1200), (2040, 1200),
+        ]
+        for scale in DisplaySpec.scales {
+            for (width, height) in points {
+                let display = DisplaySpec.fitted(
+                    width: width * scale, height: height * scale, scale: scale, engine: .virtualization,
+                    system: .linux)
+                let size = display.linuxPhysicalSize
+                let edid = try #require(
+                    EDID(
+                        width: display.width, height: display.height,
+                        limits: DisplaySpec.limits(engine: .virtualization, system: .linux, scale: scale),
+                        imageSize: EDID.ImageSize(width: size.width, height: size.height))
+                ).bytes
+                let millimetres = (Double(edid[21]) * 10, Double(edid[22]) * 10)
+                let inches = (millimetres.0 * millimetres.0 + millimetres.1 * millimetres.1).squareRoot() / 25.4
+                let pixels = Double(display.width * display.width + display.height * display.height).squareRoot()
+                let density = pixels / inches
+                let hyprland = density > 200 ? 2.0 : density > 140 ? 1.5 : 1.0
+                #expect(hyprland == Double(scale), "Hyprland at \(display): \(density) pixels an inch")
+                let perfect = density / (inches < 20 ? 135 : 110) - 0.125
+                let gnome = [1.0, 2.0].min { abs($0 - perfect) < abs($1 - perfect) }
+                #expect(gnome == Double(scale), "GNOME at \(display): \(perfect)")
+            }
+        }
     }
 }

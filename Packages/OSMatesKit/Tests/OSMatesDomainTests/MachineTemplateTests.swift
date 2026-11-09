@@ -84,7 +84,7 @@ struct MachineTemplateTests {
         #expect(!omarchy.takesUserData && !omarchy.takesPassword && !omarchy.needsInstallationFile)
         #expect(omarchy.defaults == MachineResources(cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30))
         #expect(omarchy.minimums == MachineResources(cpuCount: 1, memorySize: 4 << 30, diskSize: 32 << 30))
-        #expect(omarchy.display == DisplaySpec(width: 1920, height: 1080, scale: 1))
+        #expect(omarchy.display == DisplaySpec(width: 2880, height: 1800, scale: 2), "Retina (ADR-0157)")
         #expect(omarchy.downloadSize == 6_071_351_296 && omarchy.unpackedSize == omarchy.downloadSize)
         #expect(omarchy.installedSize == 6 << 30)
         #expect(MachineTemplate.named("debian-13-desktop")?.desktopTitle == "Xfce")

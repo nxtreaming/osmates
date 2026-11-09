@@ -201,3 +201,51 @@ fn selects_the_focused_monitor_and_rejects_a_missing_or_malformed_monitor() {
         );
     }
 }
+
+#[test]
+fn applies_the_machines_scale_and_answers_with_it() {
+    let tools = fake();
+    let rule = r#"hl.monitor({output="Virtual-1",mode="2880x1800@59.94",position="auto",scale=2})"#;
+    fs::write(tools.root.join("expected-rule"), rule).unwrap();
+    fs::write(
+        tools.root.join("after"),
+        r#"[{"name":"Virtual-1","width":2880,"height":1800,"refreshRate":59.94,"scale":2,"focused":true}]"#,
+    )
+    .unwrap();
+    let shown = set(
+        &tools.screen,
+        &tools.account,
+        &tools.environment,
+        Params {
+            width: 2880,
+            height: 1800,
+            scale: 2,
+        },
+        Instant::now() + Duration::from_secs(1),
+    )
+    .unwrap();
+    assert_eq!(
+        (shown.width, shown.height, shown.dpi, shown.scale),
+        (2880, 1800, 192, 2)
+    );
+    assert_eq!(fs::read_to_string(tools.root.join("rule")).unwrap(), rule);
+}
+
+#[test]
+fn a_scale_between_whole_ones_is_not_an_answer() {
+    let tools = fake();
+    fs::write(
+        tools.root.join("after"),
+        r#"[{"name":"Virtual-1","width":1600,"height":900,"refreshRate":59.94,"scale":1.5,"focused":true}]"#,
+    )
+    .unwrap();
+    let error = set(
+        &tools.screen,
+        &tools.account,
+        &tools.environment,
+        params(),
+        Instant::now() + Duration::from_millis(350),
+    )
+    .unwrap_err();
+    assert!(error.message.contains("scale 1 or 2"));
+}

@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use serde::Deserialize;
 
-use super::{LINUX_SIDES, POLL, Params, Shown, WAYLAND};
+use super::{LINUX_SCALES, LINUX_SIDES, POLL, Params, Shown, WAYLAND};
 use crate::desktop::{Screen, command, is_hyprland, require_wayland};
 use crate::protocol::RpcError;
 use crate::users::Account;
@@ -31,21 +31,27 @@ fn monitors(text: &str) -> Result<Vec<Monitor>, RpcError> {
         .collect())
 }
 
+// The scale the monitor draws at, when it is a whole one Linux takes.
+fn whole_scale(monitor: &Monitor) -> Option<u32> {
+    LINUX_SCALES
+        .clone()
+        .find(|&scale| (monitor.scale - f64::from(scale)).abs() < 0.001)
+}
+
 fn shown(monitor: &Monitor) -> Result<Shown, RpcError> {
-    if !LINUX_SIDES.contains(&monitor.width)
-        || !LINUX_SIDES.contains(&monitor.height)
-        || (monitor.scale - 1.0).abs() > 0.001
-    {
+    let scale = whole_scale(monitor)
+        .filter(|_| LINUX_SIDES.contains(&monitor.width) && LINUX_SIDES.contains(&monitor.height));
+    let Some(scale) = scale else {
         return Err(RpcError::new(
             RpcError::SYSTEM_ERROR,
-            "Hyprland did not report a supported mode at scale 1",
+            "Hyprland did not report a supported mode at scale 1 or 2",
         ));
-    }
+    };
     Ok(Shown {
         width: monitor.width,
         height: monitor.height,
-        dpi: 96,
-        scale: 1,
+        dpi: 96 * scale,
+        scale,
     })
 }
 
@@ -80,8 +86,8 @@ pub(super) fn set(
     // JSON string quoting is also valid Lua here because control characters were rejected above.
     let output = serde_json::to_string(&monitor.name)?;
     let rule = format!(
-        "hl.monitor({{output={output},mode=\"{}x{}@{}\",position=\"auto\",scale=1}})",
-        params.width, params.height, monitor.refresh_rate
+        "hl.monitor({{output={output},mode=\"{}x{}@{}\",position=\"auto\",scale={}}})",
+        params.width, params.height, monitor.refresh_rate, params.scale
     );
     let answer = run(&["hyprctl", "eval", &rule])?;
     if answer.trim() != "ok" {
@@ -99,7 +105,7 @@ pub(super) fn set(
                 RpcError::new(RpcError::SYSTEM_ERROR, "the Hyprland monitor disappeared")
             })?;
         if (current.width, current.height) == (params.width, params.height)
-            && (current.scale - 1.0).abs() < 0.001
+            && whole_scale(current) == Some(params.scale)
             && (current.refresh_rate - monitor.refresh_rate).abs() < 0.1
             || Instant::now() + POLL >= deadline
         {

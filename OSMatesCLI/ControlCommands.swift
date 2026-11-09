@@ -101,15 +101,16 @@ extension VirtualMachineCommand {
         static let exitStatuses = [ExitStatus.checkFailed]
 
         static let configuration = CommandConfiguration(
-            abstract: "Change the size of a machine's display, and a Windows machine's scale.",
+            abstract: "Change the size of a machine's display, and a Windows or Linux machine's scale.",
             discussion: """
                 A running Windows machine shows the new size within a second at a user's desktop or its lock screen; \
                 at the login screen or a User Account Control prompt it waits for that desktop. Windows takes a new \
                 scale on the user's desktop and draws at it from the next sign-in, so a scale set at the login screen \
                 or on a stopped machine shows from the second. A Linux X11 desktop changes its mode, and the result \
-                says when it keeps its own; a Linux console keeps its own mode inside the new size, with bars around \
-                it; a macOS machine keeps the scale and density its window gave it. A stopped machine starts with the \
-                new display.
+                says when it keeps its own; at scale 2 Hyprland draws at twice the size, GNOME does with 3D \
+                acceleration on, and Xfce keeps its own scale; a Linux console keeps its own mode inside the new \
+                size, with bars around it; a macOS machine keeps the scale and density its window gave it. A stopped \
+                machine starts with the new display.
                 """)
 
         @Argument(help: "The machine's name or identifier.")
@@ -117,11 +118,12 @@ extension VirtualMachineCommand {
 
         @Argument(
             help: """
-                The size in pixels, such as 1920x1200; a width of a multiple of 8 for Linux and on the engine.
+                The size in pixels, such as 1920x1200; a width of a multiple of 8 for Linux and on the engine, and \
+                an even height for Linux at scale 2.
                 """)
         var size: DisplaySize
 
-        @Option(help: "Windows only: 1 for 100%, 2 for 200%; by default the machine's.")
+        @Option(help: "Windows and Linux: 1 or 2 pixels a point, 2 for 200%; by default the machine's.")
         var scale: Int?
 
         @OptionGroup var output: OutputOptions<DisplayResizeResult>

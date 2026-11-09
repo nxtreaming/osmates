@@ -429,10 +429,11 @@ public final class MachineSettingsModel {
             screen: screen, current: current)
     }
 
-    // Retina, two pixels a point, on Windows, whose engine takes a new scale and Windows at its next sign-in. A macOS
-    // machine's window sets its own scale (ADR-0048).
+    // Retina, two pixels a point, on Windows, whose engine takes a new scale and Windows at its next sign-in, and on
+    // Linux, whose desktop draws at it when it picks its scale from the display's size (ADR-0157). A macOS machine's
+    // window sets its own scale (ADR-0048).
     public var offersRetina: Bool {
-        configuration.map { $0.engine == .hypervisor && $0.operatingSystem == .windows } ?? false
+        configuration.map { $0.operatingSystem != .macOS } ?? false
     }
 
     // The same size in points at the other scale, fitted to the engine's rule (ADR-0044).

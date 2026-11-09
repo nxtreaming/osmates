@@ -197,6 +197,12 @@ Workaround: change the view, search or click the item's text.
 - In Thunar, choose View > Detailed List to make files appear.
 - In Settings Manager, use `set_value` on its search field until one result remains, then press Return with `input_actions`. Or click the item's text box from `screen_text`.
 
+## Set the scale of a GNOME or KDE desktop
+
+With [3D acceleration](linux.md#use-3d-acceleration) on, a Linux machine tells its desktop the display's size, and desktops that pick their scale from it choose their own. GNOME keeps 100% in a window of about 800 × 450 or 800 × 500 points, whose size it reads as an aspect ratio. KDE Plasma picks about 130%, or 225% with [Retina](linux.md#draw-sharp-on-a-retina-screen) on.
+
+Workaround: set the scale in the desktop's display settings, or resize the window.
+
 ## Connect an MCP client to this Mac
 
 OSMates doesn't yet listen on IPv6's `::1`. A client that resolves `localhost` to `::1` may fail without trying IPv4.

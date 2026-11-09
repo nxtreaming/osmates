@@ -7,8 +7,9 @@
 //
 // In Linux the kernel gives the connector the new size as its preferred mode, which an X11 desktop such as Xfce does
 // not take by itself: `display/set` applies it with xrandr as the session's user and answers with the mode the
-// desktop shows, within 6 seconds. It opens no DRM device, whose first opener would become its master while the
-// display server has none (ADR-0136).
+// desktop shows, within 6 seconds; the desktop keeps its own scale. Hyprland takes the mode and the machine's scale.
+// It opens no DRM device, whose first opener would become its master while the display server has none (ADR-0136,
+// ADR-0157).
 
 use std::ops::RangeInclusive;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -26,6 +27,8 @@ pub const HEIGHTS: RangeInclusive<u32> = 480..=8192;
 pub const SCALES: RangeInclusive<u32> = 1..=2;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 pub const LINUX_SIDES: RangeInclusive<u32> = 320..=8192;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub const LINUX_SCALES: RangeInclusive<u32> = 1..=2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,8 +110,8 @@ pub fn plan(
 #[cfg(any(target_os = "linux", all(test, unix)))]
 impl Params {
     pub fn checked_for_linux(self) -> Result<Self, RpcError> {
-        if self.scale != 1 {
-            return Err(RpcError::invalid_params("Linux draws at scale 1"));
+        if !LINUX_SCALES.contains(&self.scale) {
+            return Err(RpcError::invalid_params("Linux draws at scale 1 or 2"));
         }
         if LINUX_SIDES.contains(&self.width) && LINUX_SIDES.contains(&self.height) {
             return Ok(self);
@@ -866,19 +869,25 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
     }
 
     #[test]
-    fn linux_takes_320_to_8192_at_scale_1() {
-        for good in [(320, 320), (1600, 900), (8192, 8192), (1603, 900)] {
+    fn linux_takes_320_to_8192_at_scale_1_or_2() {
+        for good in [
+            (320, 320, 1),
+            (1600, 900, 1),
+            (8192, 8192, 1),
+            (1603, 900, 1),
+            (2880, 1800, 2),
+        ] {
             let params = Params {
                 width: good.0,
                 height: good.1,
-                scale: 1,
+                scale: good.2,
             };
             assert_eq!(params.checked_for_linux().unwrap(), params);
         }
         for bad in [
             (319, 900, 1),
             (1600, 8193, 1),
-            (1600, 900, 2),
+            (1600, 900, 3),
             (1600, 900, 0),
         ] {
             let error = Params {
@@ -890,13 +899,13 @@ Virtual-1 connected 1600x900+0+0 (normal left inverted right x axis y axis) 0mm 
             .unwrap_err();
             assert_eq!(error.code, RpcError::INVALID_PARAMS, "{bad:?}");
         }
-        let two = Params {
-            scale: 2,
+        let three = Params {
+            scale: 3,
             ..wanted()
         }
         .checked_for_linux()
         .unwrap_err();
-        assert_eq!(two.message, "Linux draws at scale 1");
+        assert_eq!(three.message, "Linux draws at scale 1 or 2");
     }
 
     #[test]

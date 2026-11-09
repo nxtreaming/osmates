@@ -49,7 +49,6 @@ final class VirglDevice {
     private struct Context {
         var name: String
         var isLost = false
-        let holdings = VirglHoldings()
     }
 
     // A reply without a fence still waits for the fenced ones before it.
@@ -233,7 +232,6 @@ final class VirglDevice {
         counters.resourceBytes = 0
         counters.contexts = 0
         counters.backingEntries = 0
-        counters.holdings = VirglHoldings.Totals()
         counters.resets += 1
     }
 
@@ -367,25 +365,20 @@ final class VirglDevice {
             guard id != 0, contexts[id] == nil else { return reply(GPUResponse.invalidContext) }
             // VIRTIO_GPU_F_CONTEXT_INIT is not offered, so a capability set here is the guest's mistake.
             guard contextInit == 0 else { return reply(GPUResponse.invalidParameter) }
-            guard contexts.count < limits.contexts, counters.subContexts < limits.subContexts else {
-                return reply(GPUResponse.outOfMemory)
-            }
+            guard contexts.count < limits.contexts else { return reply(GPUResponse.outOfMemory) }
             guard renderer.createContext(id, name: name) else {
                 rendererFailed("a context", context: nil)
                 return reply(GPUResponse.unspecified)
             }
-            let context = Context(name: Self.printable(name))
-            contexts[id] = context
+            contexts[id] = Context(name: Self.printable(name))
             counters.contexts = contexts.count
-            counters.holdings = counters.holdings + context.holdings.totals
             return reply(GPUResponse.noData)
         case .contextDestroy:
-            guard let context = contexts.removeValue(forKey: header.context) else {
+            guard contexts.removeValue(forKey: header.context) != nil else {
                 return reply(GPUResponse.invalidContext)
             }
             renderer.destroyContext(header.context)
             counters.contexts = contexts.count
-            counters.holdings = counters.holdings - context.holdings.totals
             return reply(GPUResponse.noData)
         case .contextAttachResource(let id), .contextDetachResource(let id):
             guard contexts[header.context] != nil else { return reply(GPUResponse.invalidContext) }
@@ -400,7 +393,7 @@ final class VirglDevice {
             guard let context = contexts[header.context] else { return reply(GPUResponse.invalidContext) }
             guard !commands.isEmpty else { return reply(GPUResponse.noData) }
             guard !context.isLost else { return reply(GPUResponse.unspecified) }
-            return reply(submit(commands, to: header.context, holdings: context.holdings))
+            return reply(submit(commands, to: header.context))
         case .updateCursor, .moveCursor:
             return reply(GPUResponse.unspecified)
         }
@@ -471,32 +464,19 @@ final class VirglDevice {
         counters.backingEntries -= backing.regions.count
     }
 
-    // The stream is walked and run from one aligned copy, as the renderer reads it in words.
-    private func submit(_ commands: Data, to context: UInt32, holdings: VirglHoldings) -> UInt32 {
+    // The renderer reads the stream in words, from one aligned copy; it bounds what the stream makes it hold.
+    private func submit(_ commands: Data, to context: UInt32) -> UInt32 {
         if (stream?.count ?? 0) < commands.count {
             stream?.deallocate()
             stream = UnsafeMutableRawBufferPointer.allocate(byteCount: commands.count, alignment: 16)
         }
         guard let stream else { return GPUResponse.unspecified }
         commands.withUnsafeBytes { stream.copyMemory(from: $0) }
-        let words = UnsafeRawBufferPointer(rebasing: stream[0..<commands.count])
-        let before = holdings.totals
-        switch holdings.take(words, others: counters.holdings - before, limits: limits) {
-        case .failure(let refusal):
-            lose(context, because: "the device refused its commands, \(refusal)")
-            return refusal == .shaderTooLong ? GPUResponse.invalidParameter : GPUResponse.outOfMemory
-        case .success(let ceiling):
-            let ran = renderer.submit(words, toContext: context)
-            if !ran {
-                holdings.freeze(at: ceiling)
-            }
-            counters.holdings = counters.holdings + (holdings.totals - before)
-            guard ran else {
-                rendererFailed("commands", context: context)
-                return GPUResponse.invalidParameter
-            }
-            return GPUResponse.noData
+        guard renderer.submit(UnsafeRawBufferPointer(rebasing: stream[0..<commands.count]), toContext: context) else {
+            rendererFailed("commands", context: context)
+            return GPUResponse.invalidParameter
         }
+        return GPUResponse.noData
     }
 
     private func setCursor(_ cursor: GPUCursor, shape: Bool) -> UInt32 {
@@ -576,31 +556,26 @@ final class VirglDevice {
         guard (1...GPULimits.largestSide).contains(d.width), (1...GPULimits.largestSide).contains(d.height),
             (1...GPULimits.largestDepth).contains(d.depth), (1...GPULimits.largestDepth).contains(d.arraySize)
         else { return nil }
-        return bytes(of: d, block: TexelBlock(), blockBytes: GPULimits.largestTexel)
+        return bytes(of: d) { width in width * GPULimits.largestTexel }
     }
 
-    // The renderer's first row gives the format's block bytes; nil for a format of unknown layout.
+    // The renderer's row of the first level, which no level's row is longer than, for every texel row of every level:
+    // a block-compressed format's row of blocks counts once for each texel row it covers.
     static func bytes(of description: GPUResourceDescription, rowBytes: Int) -> Int? {
+        guard rowBytes > 0 else { return nil }
         guard description.target != 0 else { return rowBytes }
-        guard let block = TexelBlock(format: description.format) else { return nil }
-        let across = block.across(Int(description.width))
-        guard rowBytes > 0, rowBytes % across == 0 else { return nil }
-        return bytes(of: description, block: block, blockBytes: rowBytes / across)
+        return bytes(of: description) { _ in rowBytes }
     }
 
-    // Each level in whole blocks, sides halving and layers and samples fixed; nil past Int.
-    static func bytes(of d: GPUResourceDescription, block: TexelBlock, blockBytes: Int) -> Int? {
+    // Each level by its own sides, layers and samples fixed; nil past Int.
+    private static func bytes(of d: GPUResourceDescription, row: (_ width: Int) -> Int) -> Int? {
         // vrend gives a cube its six faces whatever the array size says.
         let layers = d.target == 4 ? max(Int(d.arraySize), 6) : Int(d.arraySize)
         var total = 0
         for level in 0...Int(d.lastLevel) {
             let depth = d.target == 3 ? max(1, Int(d.depth) >> level) : Int(d.depth)
-            let factors = [
-                block.across(max(1, Int(d.width) >> level)), block.down(max(1, Int(d.height) >> level)),
-                block.deep(depth), layers, max(Int(d.samples), 1),
-            ]
-            var bytes = blockBytes
-            for factor in factors {
+            var bytes = row(max(1, Int(d.width) >> level))
+            for factor in [max(1, Int(d.height) >> level), depth, layers, max(Int(d.samples), 1)] {
                 let (product, overflow) = bytes.multipliedReportingOverflow(by: factor)
                 guard !overflow else { return nil }
                 bytes = product
