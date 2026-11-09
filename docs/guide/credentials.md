@@ -62,6 +62,8 @@ osmates vm exec dev -- sh -c 'git clone https://x:$GH_TOKEN@github.com/you/priva
 
 A request you write by hand in the machine works the same way. Copy the placeholder from `osmates vm info dev`.
 
+`osmates code` grants a credential for Claude Code's or Codex CLI's API key by itself, and allows the API's host when the machine's allowlist lacks it. The agent's session gets the placeholder too. See [Keep your API key on your Mac](code.md#keep-your-api-key-on-your-mac).
+
 The placeholder is replaced only where the credential puts it:
 
 - In a header, the whole header must be the prefix followed by the placeholder.

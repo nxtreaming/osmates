@@ -9,11 +9,11 @@ cd ~/Projects/shop
 osmates code .
 ```
 
-The first time, OSMates makes a machine for the folder and names it after it, such as `shop-code`. It's a clone of the [template for agents](templates.md#the-template-for-agents) with 4 CPUs, 4 GiB of memory and a 32 GiB disk. It copies your folder into the machine, installs Claude Code, takes a snapshot and opens Claude Code in the copy. The first open takes a few minutes. Later opens take seconds.
+The first time, OSMates makes a machine for the folder and names it after it, such as `shop-code`. It's a clone of the [template for agents](templates.md#the-template-for-agents) with 4 CPUs, 4 GiB of memory and a 32 GiB disk. It copies your folder into the machine and grants it your API key's [credential](#keep-your-api-key-on-your-mac), if you have one. Then it installs Claude Code, takes a snapshot and opens Claude Code in the copy. The first open takes a few minutes. Later opens take seconds.
 
 When you quit Claude Code, you're back on your Mac. The machine keeps running, so the next `osmates code .` opens right away. Stop it with `osmates vm stop shop-code` when you're done for the day.
 
-The machine is an ordinary library machine. It shows in the library, and `osmates ssh shop-code` opens a shell in it.
+It's an ordinary library machine. `osmates ssh shop-code` opens a shell in it.
 
 ## What the machine sees
 
@@ -23,7 +23,7 @@ Your edits on the Mac after the first open don't reach the machine. The machine 
 
 ## What the machine reaches
 
-The machine gets the agent sandbox's network allowlist from its first start: npm, PyPI and other package registries, the Debian archive, GitHub, and the Anthropic, OpenAI and Gemini APIs. It can't reach your Mac or your local network. `osmates code` says this each time it opens.
+The machine gets the agent sandbox's network allowlist from its first start: npm, PyPI and other package registries, the Debian archive, GitHub, and the Anthropic, OpenAI and Gemini APIs. It can't reach your Mac or your local network.
 
 To allow another host, use `osmates vm egress`:
 
@@ -33,26 +33,58 @@ osmates vm egress shop-code --allow registry.example.com
 
 See [Limit what a machine reaches](network.md#limit-what-a-machine-reaches).
 
-## Sign in
+## Keep your API key on your Mac
 
-The agent runs inside the machine, so it signs in there and keeps your key or sign-in there. Anything that runs in the machine can read it. OSMates can't keep it on your Mac yet.
+Add your API key once as a [credential](credentials.md). OSMates asks for it and keeps it in your Mac's Keychain:
 
-With an API key, put it in the machine's `~/.profile`. The session reads it when it starts:
+```sh
+osmates credential add anthropic --host api.anthropic.com --header x-api-key --variable ANTHROPIC_API_KEY
+```
+
+For Codex CLI:
+
+```sh
+osmates credential add openai --host api.openai.com --header Authorization --prefix "Bearer " --variable OPENAI_API_KEY
+```
+
+Each `osmates code` then grants it to the machine for 24 hours. Claude Code gets a placeholder in `ANTHROPIC_API_KEY`. OSMates swaps in your key on the way to `api.anthropic.com`. The first time, Claude Code asks whether to use the key it found. Say yes: it's the placeholder.
+
+The key never enters the machine. While the grant lasts, anything there can use it, but only with Anthropic's API.
+
+If the machine's network access doesn't allow the API's host, `osmates code` allows it. If it can't grant the credential, it says why.
+
+If you grant it yourself for another time, such as with `--until-stop`, `osmates code` leaves that grant as it is.
+
+To end the grant early:
+
+```sh
+osmates credential revoke anthropic shop-code
+```
+
+The next `osmates code` grants it again, unless you run `osmates credential remove anthropic`.
+
+Delete any key you put in the machine's `~/.profile` before.
+
+## Sign in without a credential
+
+Without a credential, your key or sign-in stays in the machine, where anything can read it.
+
+Put an API key in the machine's `~/.profile`. The session reads it at start:
 
 ```sh
 osmates ssh shop-code
 echo 'export ANTHROPIC_API_KEY=<key>' >> ~/.profile
 ```
 
-Use `OPENAI_API_KEY` for Codex CLI. The model APIs are on the allowlist, so nothing else is needed.
+Use `OPENAI_API_KEY` for Codex CLI.
 
-To sign in with a Claude or ChatGPT subscription instead, allow its sign-in hosts first. `osmates code` prints the command, such as:
+For a Claude or ChatGPT subscription, allow its sign-in hosts first. `osmates code` prints the command, such as:
 
 ```sh
 osmates vm egress shop-code --allow claude.ai --allow platform.claude.com
 ```
 
-Codex CLI needs `auth.openai.com` and `chatgpt.com`. In the machine, `codex login --device-auth` signs in with a code you enter in your Mac's browser, once device code sign-in is on in ChatGPT's security settings.
+Codex CLI needs `auth.openai.com` and `chatgpt.com`. In the machine, `codex login --device-auth` signs in with a code you enter in your Mac's browser. Turn on device code sign-in in ChatGPT's security settings first.
 
 ## Take the changes back
 
@@ -60,7 +92,7 @@ Codex CLI needs `auth.openai.com` and `chatgpt.com`. In the machine, `codex logi
 osmates workspace diff shop-code
 ```
 
-You get a patch for `git apply` and a report beside it. Read the report before you apply the patch: it lists the changes that could run code on your Mac, such as Git hooks, `CLAUDE.md`, CI files and build scripts. Each patch holds every change since the first open, so you can take it whenever you like.
+You get a patch for `git apply` and a report beside it. Read the report before you apply the patch: it lists the changes that could run code on your Mac, such as Git hooks, `CLAUDE.md`, CI files and build scripts. Each patch holds every change since the first open.
 
 ```sh
 git apply shop-code-*.patch
@@ -74,11 +106,11 @@ Each open takes a snapshot named after the agent, such as "Before Claude Code, 2
 osmates code --undo .
 ```
 
-Everything the session changed goes: the copy of your project, and files it made elsewhere, such as in `/tmp` or the home folder. Packages it installed go too. A running machine restarts from the snapshot. Your Mac's files never changed, so they stay as they are.
+Everything the session changed goes: the copy of your project, and files it made elsewhere, such as in `/tmp` or the home folder. Packages it installed go too. A running machine restarts from the snapshot. Your Mac's files stay as they are.
 
-The machine as it was before the undo is saved first as another snapshot, so you can go back with `osmates snapshot revert`. OSMates keeps the newest session snapshots, 5 unless you change the machine's snapshot settings.
+The undo first saves the machine as another snapshot, so `osmates snapshot revert` can go back. OSMates keeps the 5 newest session snapshots unless you change the machine's snapshot settings.
 
-If you signed in during that session, the undo signs you out too.
+If you signed in during that session, the undo signs you out too. A granted credential stays granted.
 
 ## Pick the agent or the machine
 
