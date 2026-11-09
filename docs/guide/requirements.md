@@ -19,6 +19,7 @@ Every machine runs an Arm64 system. Use the defaults below or choose your own va
 | Ubuntu 26.04 LTS | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
 | Fedora 44 Cloud | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 5 GiB disk |
 | Debian 13 Desktop | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 2 GiB memory, 16 GiB disk |
+| Omarchy | 4 CPUs, 8 GiB memory, 64 GiB disk | 1 CPU, 4 GiB memory, 32 GiB disk |
 | Linux from a Disk Image | 4 CPUs, 4 GiB memory, 32 GiB disk | 1 CPU, 512 MiB memory, 4 GiB disk |
 | macOS | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 32 GiB disk |
 | Windows 11 for Arm | 4 CPUs, 8 GiB memory, 64 GiB disk | 2 CPUs, 4 GiB memory, 64 GiB disk |
@@ -36,6 +37,6 @@ A Linux disk must be at least as large as its disk image. An imported machine ke
 
 - Windows: get the Windows 11 Arm64 ISO from Microsoft and your own license.
 - macOS: let OSMates download the newest compatible restore image from Apple, or choose an IPSW file you already have.
-- Linux: choose Debian, Ubuntu or Fedora. OSMates downloads the image the first time you use it. You can also use an Arm64 disk image from a file or an HTTPS URL with its checksum.
+- Linux: choose Debian, Ubuntu, Fedora or Omarchy. OSMates downloads the image the first time you use it. You can also use an Arm64 disk image from a file or an HTTPS URL with its checksum.
 
 Next, [install OSMates](install.md) or [create a machine](app.md#create-a-machine).

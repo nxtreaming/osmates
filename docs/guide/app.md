@@ -131,13 +131,13 @@ The subtitle says Press ⌃⌥ to release the keyboard while captured. With Voic
 
 A window opened by Terminal or an agent doesn't capture keys until clicked. The first click brings it forward; the next click in the display captures the keyboard.
 
-⌘V still pastes into Windows if clipboard sharing from your Mac is on. On OSMates' own engine, ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games).
+⌘V still pastes into Windows or Linux if clipboard sharing from your Mac is on. On OSMates' own engine, ⌃⌘P still [captures the pointer](#capture-the-pointer-for-games).
 
 With Mac Style shortcuts in Windows or Linux, Control-click is a right click. Control with another key, scrolling or another mouse button stays Ctrl. On OSMates' own engine, trackpad scrolling keeps the inertia from your Mac and pinch sends Ctrl plus the wheel. A mouse wheel scrolls by notches.
 
 ### Use the toolbar and menus
 
-The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot and Keys. Windows also has Clipboard. Windows and macOS have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound) and [macOS sound](macos.md#hear-and-record-sound).
+The toolbar has Start, Pause or Resume, Shut Down, Take Snapshot and Keys. Windows and Linux also have Clipboard. Windows and macOS have Sound. Sound in the toolbar or I/O menu controls mute and microphone; macOS changes apply at the next start. See [Windows sound](windows.md#hear-and-record-sound) and [macOS sound](macos.md#hear-and-record-sound).
 
 Choose View > Customize Toolbar… to add Force Stop, Restart or Capture Keyboard.
 
@@ -147,7 +147,7 @@ The window's Machine menu has Start, Pause or Resume, Suspend, Shut Down, Restar
 - Machine Settings… (⌥⌘,), Show in Library, Show Agent Activity and Show Recordings;
 - Take Control, Resume Agent, End Agent Session and Undo Agent Session….
 
-I/O has Capture Keyboard or Release Keyboard, Capture Pointer on OSMates' own engine, Send Keys, Keyboard Shortcuts for Windows and Linux, Clipboard for Windows, Sound, Disc and [Network Access](network.md#limit-what-a-machine-reaches).
+I/O has Capture Keyboard or Release Keyboard, Capture Pointer on OSMates' own engine, Send Keys, Keyboard Shortcuts and Clipboard for Windows and Linux, Sound, Disc and [Network Access](network.md#limit-what-a-machine-reaches).
 
 Show in Library selects the machine there. The Dock menu offers Start, Pause or Resume, Suspend, Shut Down and Take Snapshot…. Help > OSMates Help opens this guide.
 
@@ -291,7 +291,7 @@ Choose the pane for your task:
 - Sound: change mute and microphone for Windows and macOS. macOS applies changes at the next start.
 - Power: set [Keep This Mac Awake While It Runs](#keep-a-machine-running-while-youre-away) or [Start at Login](#start-a-machine-when-you-log-in) at any time.
 - Network: change [Connection](network.md#put-machines-on-a-shared-or-host-only-network) while stopped and [Network Access](network.md#limit-what-a-machine-reaches) at any time. Identity lists MAC and IP addresses. Port Forwards lists forwards added from Terminal.
-- Sharing: change [shared folders and the Windows clipboard](files.md) at any time.
+- Sharing: change [shared folders and the clipboard](files.md) at any time.
 - Snapshots: set Before Reverting, While Running, Include Memory and Keep. See [Schedule automatic snapshots](snapshots.md#schedule-automatic-snapshots).
 - Agents: set Record Agent Sessions and use Show Recordings. Allow [programs inside the machine to save and restore it](snapshots.md#let-programs-in-a-machine-save-and-restore-it). Allow an Agent… grants access. Show Permissions for This Machine opens its permissions in the library. See [Record agent sessions](agents.md#record-what-agents-do).
 

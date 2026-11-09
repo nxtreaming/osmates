@@ -204,6 +204,9 @@ What the platform gives:
   resizing from the agent's request to its answer, for at most 10 seconds, and an answer starts an epoch at the
   same size.
 
+- Point 2 is amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): the `omarchy` template installs
+  Omarchy's Hyprland desktop from its ISO, and its set-up reports with this desktop's console lines.
+
 - Point 9 is amended by
   [ADR-0146](0146-linux-accessibility-through-user-session-helper.md):
   the greeter's `-32008` carries `loginScreen` in its data, and the host says to restart the machine only then.

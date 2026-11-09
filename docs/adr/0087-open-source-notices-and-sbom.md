@@ -203,5 +203,8 @@ title in the Window menu through its scene command, which `commandsRemoved()` re
   window as it lists the library.
 - Amended on 2026-11-09: BSL-1.0 is an allowed license, because virglrenderer compiles Mesa's C11 threads emulation (`src/mesa/compat/c11/threads_posix.h`) under it.
   BSL-1.0 asks for no notice in object code.
+- Amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md) on 2026-11-09: musl 1.2.5 is linked into OSMates
+  too, for the SHA-512-crypt of `src/crypt/crypt_sha512.c`, which the package carries unchanged; `carried` in its
+  manifest holds the file's SHA-256.
 
 Tests: `SPDXDocumentTests`, `AcknowledgmentsTests`, `LicenseExpressionTests`, `LicensePolicyTests`, `CargoMetadataTests`, `ComponentManifestTests`, `SBOMBuilderTests`, `AcknowledgmentsModelTests`, `WindowsDriverTests.matchesTheComponentManifest`, `SecureBootCertificateTests`, `FirmwarePackageTests.matchesTheComponentManifest`, `IntegrationTests.Acknowledgments`, `theBundleCarriesAValidDocument`, `everyFileInWindowsDriversBelongsToAComponent`, `theAgentsCratesMatchCargoTree`, `theAgentPackagesMatchGuestAgentsJSON`, `everyFrameworkInTheBundleIsAComponent`, `theCLIPrintsTheAppsVersion`, `AcknowledgmentsUITests`, `AcknowledgmentsModelTests.searchesWordByWord`, `MenuBarScreenshots.acknowledgments`, `testFindSearchesWordByWord`, `testTheDetailIsAFormAboveTheNotice`.
