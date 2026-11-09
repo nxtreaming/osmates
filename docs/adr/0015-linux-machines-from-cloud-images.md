@@ -113,5 +113,8 @@ Checks and the integration test established:
 - Points 2 and 3 are amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): Omarchy's ISO, whose
   vendor signs the image itself, is checked against a SHA-256 the catalog pins, and the cache keeps it as
   downloaded, read-only, never unpacked.
+- Points 1 and 7 are amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: the catalog's
+  `agent-linux` takes `debian-13`'s image, and its creation's seed alone seals the guest and turns it off once
+  cloud-init has set it up.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`.

@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "GuestOperatingSystem": {
+      "enum": [
+        "linux",
+        "macOS",
+        "windows"
+      ],
+      "type": "string"
+    },
+    "TemplateMachine": {
+      "properties": {
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/TemplateMachine.Made"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "operatingSystem": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "diskSize",
+        "engine",
+        "id",
+        "machines",
+        "name",
+        "operatingSystem",
+        "since"
+      ],
+      "type": "object"
+    },
+    "TemplateMachine.Made": {
+      "properties": {
+        "current": {
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "current",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineID": {
+      "format": "uuid",
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/template/list.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "items": {
+    "$ref": "#/$defs/TemplateMachine"
+  },
+  "type": "array"
+}

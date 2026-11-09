@@ -34,6 +34,16 @@ osmates vm info dev
 
 When you no longer need the machine, delete it with `osmates vm delete dev`.
 
+To make many machines from one that stays as it is, make it a template and clone it:
+
+```sh
+osmates template make base
+osmates vm clone base web
+osmates template list
+```
+
+See [Make machines from a template](templates.md).
+
 Commands accept a machine's name or identifier. `vm list` shows its disk size, the space its bundle uses on your Mac and its snapshots' share. `vm info` also shows the disk's actual space use. Counts follow `du`: blocks shared by a disk and snapshot count in both. Add `--json` for bytes.
 
 While a machine runs, `vm info` shows its memory use and budget, measured as Activity Monitor measures them. If it stays over budget, it suggests a command to reclaim memory. See [See what machines take](app.md#see-what-machines-take).

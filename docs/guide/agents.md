@@ -205,6 +205,16 @@ osmates vm start scratch
 
 An agent makes one with `vm_clone` and `preset` set to `agent-sandbox`.
 
+To run a coding agent such as Claude Code itself inside a machine, use `osmates code`. See [Code with an agent in its own machine](code.md).
+
+Leave out the source to make the sandbox from the [template for agents](templates.md#the-template-for-agents), a small Debian machine without a desktop:
+
+```sh
+osmates vm clone scratch --preset agent-sandbox
+```
+
+An agent does the same by leaving out `source`, once you've made that template.
+
 The sandbox:
 
 - is deleted when it stops;

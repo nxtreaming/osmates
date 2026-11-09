@@ -5,7 +5,7 @@
   },
   {
     "title": "Everyday use",
-    "pages": ["app", "files", "snapshots", "volumes", "network"]
+    "pages": ["app", "files", "snapshots", "templates", "volumes", "network"]
   },
   {
     "title": "Guest systems",
@@ -13,7 +13,7 @@
   },
   {
     "title": "Agents and automation",
-    "pages": ["agents", "credentials", "remote", "cli", "api"]
+    "pages": ["agents", "code", "credentials", "remote", "cli", "api"]
   },
   {
     "title": "Help",

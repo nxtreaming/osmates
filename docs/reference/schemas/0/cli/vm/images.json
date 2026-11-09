@@ -110,6 +110,9 @@
         "acceleratedGraphics": {
           "type": "boolean"
         },
+        "becomesTemplate": {
+          "type": "boolean"
+        },
         "defaults": {
           "$ref": "#/$defs/MachineResources"
         },
@@ -158,6 +161,7 @@
       },
       "required": [
         "acceleratedGraphics",
+        "becomesTemplate",
         "defaults",
         "downloadSize",
         "engine",

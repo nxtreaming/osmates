@@ -51,7 +51,7 @@ Windows programs can return statuses outside 0 to 255. A shell sees only eight b
 
 `vm exec --json` exits 0 once the program ends and OSMates prints the result. Read the program's status from that result. This lets a script using `set -e` inspect a failed program's output.
 
-`osmates ssh` uses SSH's exit status.
+`osmates ssh` and `osmates code` use SSH's exit status.
 
 ### Handle a failed check or cancelled job
 

@@ -85,7 +85,7 @@
       "type": "string"
     },
     "source": {
-      "description": "The machine to clone.",
+      "description": "The machine to clone; default the template for agents.",
       "type": "string"
     },
     "timeout_seconds": {
@@ -128,7 +128,6 @@
     }
   },
   "required": [
-    "source",
     "argv"
   ],
   "type": "object"

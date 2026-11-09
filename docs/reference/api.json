@@ -152,6 +152,18 @@
         "output": "schemas/0/cli/audit/verify.json"
       },
       {
+        "alternative": {
+          "flag": "undo",
+          "output": "schemas/0/cli/code.undo.json"
+        },
+        "command": "code",
+        "exitStatuses": [
+          "ssh"
+        ],
+        "form": "value",
+        "output": "schemas/0/cli/code.json"
+      },
+      {
         "command": "credential add",
         "exitStatuses": [],
         "form": "value",
@@ -331,6 +343,24 @@
         "exitStatuses": [],
         "form": "value",
         "output": "schemas/0/cli/status.json"
+      },
+      {
+        "command": "template list",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/list.json"
+      },
+      {
+        "command": "template make",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/make.json"
+      },
+      {
+        "command": "template remove",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/template/remove.json"
       },
       {
         "command": "vm act",
@@ -668,6 +698,7 @@
     "machineBeingReverted",
     "machineExists",
     "machineInUse",
+    "machineIsTemplate",
     "machineNotRunning",
     "machineOffline",
     "machinePaused",
@@ -679,6 +710,7 @@
     "memoryNotSaved",
     "networkNameTaken",
     "networkUnavailable",
+    "noAgentTemplate",
     "noDiscDrive",
     "noEgressLog",
     "noPassword",
@@ -691,6 +723,7 @@
     "noSuchRecording",
     "noSuchSnapshot",
     "noWorkspace",
+    "notATemplate",
     "notPaused",
     "notPausedByPerson",
     "notPermitted",
@@ -720,6 +753,7 @@
     "storageFailed",
     "suspensionNotRestored",
     "suspensionUnreadable",
+    "templateRefused",
     "unknownImage",
     "unknownMachine",
     "unsupportedImage",

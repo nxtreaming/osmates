@@ -326,6 +326,17 @@
         },
         {
           "properties": {
+            "settingUpTemplate": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "settingUpTemplate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "startingMacOS": {
               "type": "object"
             }
@@ -1861,10 +1872,76 @@
       ],
       "type": "object"
     },
+    "TemplateMachine": {
+      "properties": {
+        "diskSize": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engine": {
+          "$ref": "#/$defs/VirtualMachineEngineKind"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/TemplateMachine.Made"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "operatingSystem": {
+          "$ref": "#/$defs/GuestOperatingSystem"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "diskSize",
+        "engine",
+        "id",
+        "machines",
+        "name",
+        "operatingSystem",
+        "since"
+      ],
+      "type": "object"
+    },
+    "TemplateMachine.Made": {
+      "properties": {
+        "current": {
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "current",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "UUIDOrigin": {
       "enum": [
         "vmx",
         "settingsPlist"
+      ],
+      "type": "string"
+    },
+    "VirtualMachineEngineKind": {
+      "enum": [
+        "virtualization",
+        "hypervisor"
       ],
       "type": "string"
     },
@@ -2095,11 +2172,18 @@
         "$ref": "#/$defs/VirtualMachineStatus"
       },
       "type": "array"
+    },
+    "templates": {
+      "items": {
+        "$ref": "#/$defs/TemplateMachine"
+      },
+      "type": "array"
     }
   },
   "required": [
     "creations",
-    "machines"
+    "machines",
+    "templates"
   ],
   "type": "object"
 }

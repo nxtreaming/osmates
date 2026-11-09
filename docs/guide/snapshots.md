@@ -167,7 +167,7 @@ Run this in Terminal to make a clone that deletes itself when it stops:
 osmates vm clone dev scratch --ephemeral
 ```
 
-Leave out `--ephemeral` to keep it. Add `--snapshot` to clone a snapshot instead of the current machine.
+Leave out `--ephemeral` to keep it. Add `--snapshot` to clone a snapshot instead of the current machine. To make many machines from one state that stays as it is, use a [template](templates.md).
 
 A clone gets its own name, identity, MAC address and SMBIOS UUID. APFS shares disk blocks until they change. Cloning a running machine captures its current state and leaves it running.
 
@@ -180,6 +180,12 @@ osmates run dev --copy-in src:/srv/src -- make -C /srv/src test
 ```
 
 `osmates run` clones and starts the machine, copies `--copy-in` files, runs the command and collects `--copy-out` files. It deletes the clone even if the command fails and returns the command's exit code. The source machine stays unchanged.
+
+Leave out the machine to run the command in a clone of the [template for agents](templates.md#the-template-for-agents):
+
+```sh
+osmates run -- uname -a
+```
 
 These clones have no shared folders or forwarded ports. Files copied out are [quarantined](files.md#open-files-copied-from-a-guest), like downloads.
 

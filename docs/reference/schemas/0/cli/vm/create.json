@@ -657,6 +657,10 @@
         },
         "snapshot": {
           "type": "string"
+        },
+        "templateSince": {
+          "format": "date-time",
+          "type": "string"
         }
       },
       "required": [
@@ -1383,6 +1387,10 @@
     },
     "startsAtLogin": {
       "type": "boolean"
+    },
+    "templateSince": {
+      "format": "date-time",
+      "type": "string"
     },
     "version": {
       "type": "integer"

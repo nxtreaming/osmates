@@ -15,6 +15,7 @@ Open OSMates to see the library. On first launch, follow [Open it the first time
 
 New Machine groups the choices by system:
 
+- Templates: your templates, listed first. See [Make machines from a template](templates.md).
 - Linux: Debian 13 (trixie), Ubuntu 26.04 LTS, Fedora 44 Cloud, Debian 13 Desktop or Linux from a Disk Image…. Choose or drop a disk image for the last option.
 - macOS: macOS from Apple or macOS from an IPSW File….
 - Windows: choose Windows 11 for Arm from an ISO File… and provide the Arm64 ISO from Microsoft.
@@ -59,6 +60,7 @@ Select a machine in the sidebar. Switch between Overview and Snapshots in the to
 The sidebar groups items under:
 
 - Machines: saved machines and creations in progress, with a system symbol and state such as Running, Stopped or Downloading 34%.
+- Templates: machines that never start or change, which new machines are made from. This appears only while needed. See [Make machines from a template](templates.md).
 - Temporary: machines deleted when they stop, including temporary agent clones. This appears only while needed.
 - Not in Library: running machines opened from a spec file. They aren't deleted when stopped and can restart from their windows.
 - Agents: Permissions, Activity and Recordings. Permissions shows the number of questions waiting. See [Review agent access and activity](#review-agent-access-and-activity).
@@ -80,6 +82,7 @@ The menu includes:
 - Show Window, Open in Terminal and Open in VS Code;
 - Take Control or Resume Agent, End Agent Session and Undo Agent Session…;
 - Take Snapshot…, Insert Disc… or Change Disc…, Eject and Compact Disk…;
+- Make Template or Turn Back into Machine, and New Machine from Template…;
 - Machine Settings… (⌥⌘,), Show Agent Activity and Show Recordings;
 - Delete Machine… (⌘⌫).
 

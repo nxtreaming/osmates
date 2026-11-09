@@ -138,11 +138,13 @@ document against the fuzz corpus.
   [ADR-0045](adr/0045-clipboard.md)), writes into shares, and applied workspace patches
   ([ADR-0082](adr/0082-workspaces-and-shares-on-virtualization.md)); the console log of a desktop creation's set-up
   boot, whose tail `osmatesd` reads at most once a second
-  ([ADR-0136](adr/0136-debian-desktop-creation-with-xfce.md)).
+  ([ADR-0136](adr/0136-debian-desktop-creation-with-xfce.md)), and of the template for agents' set-up boot
+  ([ADR-0162](adr/0162-template-for-agents.md)).
 - Entry points: `OSMatesDomain/GUIDPartitionTable.swift` through `FileMachineStore.growthPlan`;
   `OSMatesDomain/DesktopSetUpReport.swift`, which takes only whole `OSMATES-DESKTOP ` lines of the last 16 KiB, a
   progress clamped to 100 and failure words of printable ASCII cut at 200, which the creation's failure keeps as the
-  guest's;
+  guest's; `TemplateSealReport` in `OSMatesDomain/AgentTemplate.swift`, which takes only whole `OSMATES-TEMPLATE `
+  lines of the same tail, `sealed` alone and failure words held to the same rules;
   `OSMatesPlatform/HostFilesFromGuest.swift`, which unpacks a guest's tar with `/usr/bin/tar -x` without `-P` in a
   staging folder and moves it in, and `OSMatesPlatform/GuestFileQuarantine.swift`.
 - Process: `osmatesd` for pulls, `run --copy-out` and `vm clipboard read --files`, the worker for drags and the
@@ -566,6 +568,7 @@ for a temporary machine, and a clone does not take it
 | TPM commands, into libtpms as OSMates links it | `OSMatesTPM/TPM.swift` | the guest | worker, the TPM's queue | the machine | `tpm-commands` |
 | Console lines and the kernel faults they tell of | `OSMatesApplication/ConsoleFaults.swift`, `OSMatesDomain/GuestKernelFault.swift` | the guest | worker, vCPU or the console's reader | the machine | `console-faults` |
 | The console lines of a desktop creation's set-up: progress, installed, the failure's words | `OSMatesDomain/DesktopSetUpReport.swift` | the guest | `osmatesd` | the creation | `desktop-setup-console` |
+| The console lines of the template for agents' set-up: sealed, the failure's words | `OSMatesDomain/AgentTemplate.swift` (`TemplateSealReport`) | the guest | `osmatesd` | the creation | `template-seal-console` |
 | The agent's frames | `OSMatesGuestAgent/GuestAgentChannel.swift` | the guest's agent | worker | the machine | `agent-frames` |
 | The agent's hello and replies: guest info, files, processes, clipboard text and BGRA images, accessibility trees, tunnels, shares, disks, network checks, USB controllers, sessions, drags, keyboard layouts, Rosetta's registration, a macOS guest's locale | `OSMatesGuestAgent/GuestAgentChannel.swift`, `GuestAgentClient.swift`, `ClipboardPixels.swift`; a checked tree's projections and comparison in `OSMatesDomain/AccessibilityRead.swift`, without recursion | the guest's agent | worker | the machine | `agent-replies` |
 | The workspace stream and the patch made of it | `OSMatesDomain/WorkspaceStream.swift`, `GitPatch.swift` | the guest's agent | `osmatesd` | requests in flight | `workspace-stream` |
@@ -685,6 +688,9 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   ([ADR-0109](adr/0109-machine-sleep-and-wake-behavior.md)).
 - A guest writes files without quarantine into the folders the person shares with it
   ([ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md)).
+- `osmates code` leaves the coding agent's API key or sign-in in its guest until credentials can stay on the Mac:
+  anything that runs there reads it and can send it to any host the machine's allowlist has, the model APIs among
+  them. The command says so at each open ([ADR-0163](adr/0163-coding-agent-machines.md)).
 - A guest with a share of a volume's root reaches that volume's item replacement folder, and by swapping a folder for a
   link between the walk and the mark can make OSMates quarantine a file of the person's that it names; the mark goes by
   path, as Foundation sets it, while modes and renames go through descriptors
