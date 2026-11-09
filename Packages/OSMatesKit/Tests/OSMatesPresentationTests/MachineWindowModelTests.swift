@@ -141,8 +141,26 @@ import Testing
 
         try await model.learnTraits()
 
-        #expect(model.traits.origin == .library(isEphemeral: false))
+        #expect(model.traits.origin == .library(isEphemeral: false) && !model.traits.isAgentSandbox)
         #expect(model.commands.canTakeSnapshot && model.hasLibraryWindows)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Its menus keep the clipboard off and the network limited (ADR-0082 point 12).
+    @Test func learnsThatItIsAnAgentSandbox() async throws {
+        _ = try await supervisor.createMachine(
+            MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
+        let sandbox = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "sbx", preset: .agentSandbox))
+        _ = try await supervisor.startMachine(named: "sbx")
+        let (model, machine, run) = try await window(
+            of: VirtualMachineSpec(
+                id: sandbox.id, name: "sbx", cpuCount: 2, memorySize: 2 << 30,
+                boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/sbx/nvram.bin"))), guestSystem: .linux))
+
+        try await model.learnTraits()
+
+        #expect(model.traits.origin == .library(isEphemeral: true) && model.traits.isAgentSandbox)
         machine.finish(with: .stopped)
         await run.value
     }

@@ -240,6 +240,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case discUnavailable(disc: String, reason: DiscRefusal)
     case discNotNow(machine: String, DiscNotNow)
     case noDiscDrive(machine: String, drive: Int, required: Bool)
+    // An agent sandbox takes no clipboard, share or open network, from anyone (ADR-0082 point 12).
+    case agentSandbox(machine: String, refused: SandboxRefusal)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -732,6 +734,11 @@ extension ServiceError: CustomStringConvertible {
                 problem: required
                     ? "Drive \(drive) of \(machine) holds OSMates' own disc, which stays in."
                     : "\(machine) has no disc drive \(drive).",
+                kind: .wrongInput)
+        case .agentSandbox(let machine, let refused):
+            Explanation(
+                problem: "\(machine) is an agent sandbox, which never \(refused).",
+                suggestion: "Clone the machine it came from without the agent-sandbox preset for a machine that can.",
                 kind: .wrongInput)
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")

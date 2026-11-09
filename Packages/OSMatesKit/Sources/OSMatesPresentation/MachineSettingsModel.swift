@@ -639,6 +639,11 @@ public final class MachineSettingsModel {
 
     // MARK: - Sharing (ADR-0043, ADR-0045)
 
+    // osmatesd refuses it a clipboard, a share and an open network, so the panes offer none (ADR-0082 point 12).
+    public var isAgentSandbox: Bool {
+        configuration?.preset == .agentSandbox
+    }
+
     public var offersClipboard: Bool {
         configuration.map { ClipboardSharing.sharesWithTheMac($0.operatingSystem) } == true
     }

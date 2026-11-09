@@ -752,6 +752,37 @@ import Testing
         #expect(narrow.egressPolicy.mode == .blocked)
     }
 
+    // An agent's sandbox of an open machine may be blocked but gets no rule beyond the preset's, as a job or at once
+    // (ADR-0082 point 12).
+    @Test func anAgentsSandboxIsNeverWiderThanThePresetGivesIt() async throws {
+        let machine = try await world.machine()
+        try await world.grant([.lifecycle], on: .machine("dev"), for: .always)
+        try await world.grant([.lifecycle], on: .newMachines, for: .always)
+        let gate = world.gate(try await world.session())
+        let personOnly: @Sendable (any Error) -> Bool = { error in
+            guard case ServiceError.notPermitted(let denial) = error else { return false }
+            return denial.reason == .personOnly
+        }
+        let mac = EgressPolicy(mode: .allowlist, rules: [try EgressRule("tcp host:22")])
+        await #expect {
+            _ = try await gate.startJob(
+                .cloneMachine(CloneRequest(source: machine.name, name: "wide", preset: .agentSandbox, egress: mac)),
+                media: nil)
+        } throws: { personOnly($0) }
+        await #expect {
+            _ = try await gate.cloneMachine(
+                CloneRequest(source: machine.name, name: "wide", preset: .agentSandbox, egress: mac))
+        } throws: { personOnly($0) }
+        let sandbox = try await gate.cloneMachine(
+            CloneRequest(source: machine.name, name: "sandbox", preset: .agentSandbox))
+        #expect(sandbox.egressPolicy == MachinePreset.agentSandbox.egress(from: .open).policy)
+        let blocked = try await gate.cloneMachine(
+            CloneRequest(
+                source: machine.name, name: "blocked", preset: .agentSandbox,
+                egress: EgressPolicy(mode: .blocked, rules: sandbox.egressPolicy.rules)))
+        #expect(blocked.egressPolicy.mode == .blocked)
+    }
+
     // A forward puts code the guest controls on a localhost port of the Mac: the person answers each request that adds
     // one, whatever the session holds (ADR-0084).
     @Test func anAdditionNeedsNetworkAndAsksEachTime() async throws {

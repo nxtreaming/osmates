@@ -69,9 +69,10 @@ public enum MachineMenus {
 
     // Off, Mac to Machine, Machine to Mac and Both Ways, checked as the machine has it and on while it runs or is
     // paused, then under Status what the channel does, and under Last Copy what it carried and what it left out. The
-    // menu does not enable its items by itself: its lines have no action.
+    // menu does not enable its items by itself: its lines have no action. An agent sandbox's clipboard stays off
+    // (ADR-0082 point 12).
     public static func fillClipboard(
-        _ menu: NSMenu, status: ClipboardStatus?, canChoose: Bool, target: AnyObject?
+        _ menu: NSMenu, status: ClipboardStatus?, canChoose: Bool, isAgentSandbox: Bool = false, target: AnyObject?
     ) {
         menu.removeAllItems()
         for sharing in ClipboardSharing.allCases {
@@ -80,8 +81,12 @@ public enum MachineMenus {
             item.target = target
             item.representedObject = sharing.rawValue
             item.state = status?.sharing == sharing ? .on : .off
-            item.isEnabled = canChoose && status != nil
+            item.isEnabled = canChoose && status != nil && (sharing == .off || !isAgentSandbox)
             menu.addItem(item)
+        }
+        if isAgentSandbox {
+            menu.addItem(
+                line(String(localized: "An agent sandbox shares no clipboard with this Mac.", bundle: .module)))
         }
         guard let status else { return }
         menu.addItem(.separator())

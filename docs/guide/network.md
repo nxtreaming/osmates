@@ -155,7 +155,7 @@ osmates vm egress dev --mode blocked
 osmates vm egress dev
 ```
 
-An agent can narrow access with `vm_egress`. Only you can widen it. `vm create` and `vm clone` accept `--egress` and `--allow`; clones keep the source's access unless you change it.
+An agent can narrow access with `vm_egress`. Only you can widen it. `vm create` and `vm clone` accept `--egress` and `--allow`; clones keep the source's access unless you change it. A clone made with the `agent-sandbox` preset is never open; see [Give an agent a sandbox](agents.md#give-an-agent-a-sandbox).
 
 ### Add destination rules
 

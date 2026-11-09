@@ -110,6 +110,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
     }
 
     public var isTemporary: Bool { configuration?.isEphemeral == true }
+    public var isAgentSandbox: Bool { configuration?.preset == .agentSandbox }
     public var hasDisplay: Bool { display != nil }
     // Reached over SSH, as Linux machines from cloud images are (ADR-0056).
     public var isHeadless: Bool { !hasDisplay }

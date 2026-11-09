@@ -203,7 +203,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         capture?.capturesPointer = model.traits.capturesPointer
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts
-        clipboardItem?.show(model.clipboard, canChoose: model.commands.actions.canChooseClipboard)
+        clipboardItem?.show(
+            model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
+            isAgentSandbox: model.traits.isAgentSandbox)
         soundItem?.show(model.sound, changes: model.traits.changesSound)
         snapshotSheet?.model.condition = model.condition
         if let display = report.display, display != shownDisplay {
@@ -224,7 +226,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         switch identifier {
         case ClipboardToolbarItem.identifier:
             let item = ClipboardToolbarItem(target: self)
-            item.show(model.clipboard, canChoose: model.commands.actions.canChooseClipboard)
+            item.show(
+                model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
+                isAgentSandbox: model.traits.isAgentSandbox)
             clipboardItem = item
             return item
         case SoundToolbarItem.identifier:
@@ -918,9 +922,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     @objc func chooseClipboard(_ sender: NSMenuItem) {
-        guard let sharing = MachineMenus.clipboardChoice(of: sender), model.commands.actions.canChooseClipboard else {
-            return
-        }
+        guard let sharing = MachineMenus.clipboardChoice(of: sender), model.commands.actions.canChooseClipboard,
+            sharing == .off || !model.traits.isAgentSandbox
+        else { return }
         run(failure: String(localized: "The clipboard setting did not change")) { try await $0.setClipboard(sharing) }
     }
 
@@ -1025,7 +1029,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             }
             let changes = model.hasLibraryWindows || model.report.state == .running || model.report.state == .paused
             let asks = chosen.map(model.asksBeforeLimiting(to:)) ?? false
-            return changes && !(asks && machineWindow.attachedSheet != nil)
+            // An agent sandbox's network is never open (ADR-0082 point 12).
+            let refused = chosen == .open && model.traits.isAgentSandbox
+            return changes && !refused && !(asks && machineWindow.attachedSheet != nil)
         case #selector(editAllowedDestinations(_:)):
             return commands.actions.allows(.openSettings)
         case #selector(showNetworkActivity(_:)):
@@ -1078,7 +1084,8 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
             MainMenu.fillMachineMenu(menu, from: model.commands, target: self)
         case MainMenu.clipboardMenu:
             MachineMenus.fillClipboard(
-                menu, status: model.clipboard, canChoose: model.commands.actions.canChooseClipboard, target: self)
+                menu, status: model.clipboard, canChoose: model.commands.actions.canChooseClipboard,
+                isAgentSandbox: model.traits.isAgentSandbox, target: self)
         case MainMenu.soundMenu:
             MachineMenus.fillSound(menu, report: model.sound, changes: model.traits.changesSound, target: self)
         default:

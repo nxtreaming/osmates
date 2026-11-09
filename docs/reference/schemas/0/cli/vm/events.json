@@ -2432,6 +2432,41 @@
             "discUnavailable"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "screenKeptOn": {
+              "properties": {
+                "account": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "screenKeptOn"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "screenNotKeptOn": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "screenNotKeptOn"
+          ],
+          "type": "object"
         }
       ]
     },

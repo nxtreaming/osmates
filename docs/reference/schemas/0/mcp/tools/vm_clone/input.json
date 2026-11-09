@@ -8,7 +8,7 @@
       "type": "boolean"
     },
     "egress_mode": {
-      "description": "The source's rules under a narrower mode; default the source's network access.",
+      "description": "The source's rules, or a sandbox's, under a narrower mode; default the source's network access, or a sandbox's.",
       "enum": [
         "allowlist",
         "blocked"

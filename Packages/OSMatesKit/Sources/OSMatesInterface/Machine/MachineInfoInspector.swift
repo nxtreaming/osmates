@@ -105,7 +105,7 @@ public struct MachineInfoInspector: View {
             if let words = OverviewWords.origin(entry) {
                 LabeledContent {
                 } label: {
-                    Text(verbatim: entry.isInLibrary ? LibraryWords.temporary : LibraryWords.notInLibrary)
+                    Text(verbatim: OverviewWords.lifetime(entry))
                     Text(verbatim: words)
                         .foregroundStyle(.primary)
                 }

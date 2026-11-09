@@ -93,6 +93,7 @@ import Testing
             .rosettaNotRegistered(reason: words),
             .guestRequest(action: "revert", snapshot: words, outcome: "reverted"),
             .egressBlocked(EgressBlock(destination: words, port: 443, transport: .tcp, reason: .noRule)),
+            .screenKeptOn(account: words), .screenNotKeptOn(reason: words),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))

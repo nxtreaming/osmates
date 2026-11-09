@@ -125,6 +125,18 @@ import Testing
         #expect(lines.last?.title == "Left out: files. Too large to copy.")
     }
 
+    // An agent sandbox's clipboard stays off, and the menu says why (ADR-0082 point 12).
+    @Test func aSandboxOffersOnlyAClipboardThatIsOff() {
+        let menu = NSMenu()
+        MachineMenus.fillClipboard(
+            menu, status: ClipboardStatus(sharing: .off, channel: .off), canChoose: true, isAgentSandbox: true,
+            target: nil)
+        let choices = menu.items.prefix(4)
+        #expect(choices.map(\.isEnabled) == [true, false, false, false])
+        #expect(
+            menu.items[4].title == "An agent sandbox shares no clipboard with this Mac." && !menu.items[4].isEnabled)
+    }
+
     @Test func clipboardWithoutAReportOffersNothing() {
         let menu = NSMenu()
         MachineMenus.fillClipboard(menu, status: nil, canChoose: true, target: nil)

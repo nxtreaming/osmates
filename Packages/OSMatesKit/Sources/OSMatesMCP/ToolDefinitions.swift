@@ -263,7 +263,9 @@ extension VirtualMachineToolbox {
                 source's forwards of this Mac's ports, and is muted on the Mac. ephemeral deletes it once it stops; \
                 bind_to_session stops it when this MCP session ends. preset agent-sandbox makes it ephemeral with no \
                 shares and the clipboard off, for an agent to work in on a copy of a folder that vm_workspace_push \
-                puts in once it runs; its network is the source's.
+                puts in once it runs. Its network is never open: the source's allowlist without rules that reach this \
+                Mac or a local network, or package registries, GitHub and model APIs for an open source. Its guest \
+                keeps its screen on and unlocked.
                 """,
             inputSchema: object(
                 [
@@ -275,7 +277,8 @@ extension VirtualMachineToolbox {
                     "preset": string(
                         "Settings the clone takes together.", MachinePreset.allCases.map(\.rawValue)),
                     "egress_mode": string(
-                        "The source's rules under a narrower mode; default the source's network access.",
+                        "The source's rules, or a sandbox's, under a narrower mode; default the source's network "
+                            + "access, or a sandbox's.",
                         ["allowlist", "blocked"]),
                 ], required: ["source", "name"]),
             annotations: annotations(readOnly: false)),

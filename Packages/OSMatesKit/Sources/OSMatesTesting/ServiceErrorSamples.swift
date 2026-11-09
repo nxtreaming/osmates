@@ -203,6 +203,7 @@ public enum ServiceErrorSamples {
                 .discUnavailable(disc: "osmdisc1.iso", reason: .askingPermission(folder: "Downloads")),
             ]
         case .discNotNow: DiscNotNow.allCases.map { .discNotNow(machine: machine, $0) }
+        case .agentSandbox: SandboxRefusal.allCases.map { .agentSandbox(machine: machine, refused: $0) }
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),

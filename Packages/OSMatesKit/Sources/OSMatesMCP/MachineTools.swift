@@ -186,7 +186,7 @@ extension VirtualMachineToolbox {
                 lines.append(HostText(host: describeDrivers(of: machine)))
             }
             if let preset = machine.preset {
-                lines.append(HostText(host: describe(preset)))
+                lines.append(HostText(host: describe(preset, of: machine)))
             }
             if machine.isEphemeral {
                 lines.append("Ephemeral: it is deleted when it stops.")
@@ -579,12 +579,28 @@ extension VirtualMachineToolbox {
             + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 
-    public static func describe(_ preset: MachinePreset) -> String {
+    public static func describe(_ preset: MachinePreset, of machine: MachineConfiguration) -> String {
         switch preset {
         case .agentSandbox:
-            "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded; its network is its "
-                + "source's."
+            "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded, network access never "
+                + "open; "
+                + (machine.operatingSystem == .linux
+                    ? "the library's Linux desktops never lock or blank their screen."
+                    : "its guest keeps its screen on and unlocked while idle.")
         }
+    }
+
+    // The source's rules an agent sandbox did not take, while it has the network the preset gave it (ADR-0082
+    // point 12).
+    public static func sandboxLeftOut(_ clone: MachineConfiguration, source: EgressPolicy) -> [EgressRule] {
+        guard let preset = clone.preset else { return [] }
+        let made = preset.egress(from: source)
+        return made.policy == clone.egressPolicy ? made.leftOut : []
+    }
+
+    public static func describe(leftOut: [EgressRule], of source: String) -> String {
+        "Left out of \(source)'s rules, as they reach this Mac or a local network: "
+            + leftOut.map(\.description).joined(separator: ", ") + "."
     }
 
     // Whether agents' sessions here are recorded, which only the person sets (ADR-0101).
@@ -1082,16 +1098,25 @@ extension VirtualMachineToolbox {
         try MachineName.validate(request.name)
         let source = try? await service.info(of: request.source)
         let forwards = source?.configuration?.forwards
-        // The source's rules under a narrower mode; osmatesd refuses a wider one (ADR-0086).
+        let sourceEgress = source?.egress?.policy ?? .open
+        // The source's rules, or a sandbox's, under a narrower mode; osmatesd refuses a wider one (ADR-0086).
         if let text = arguments["egress_mode"]?.stringValue {
             guard let mode = EgressMode(rawValue: text), mode != .open else {
                 throw ToolError("egress_mode is allowlist or blocked.")
             }
-            request.egress = EgressPolicy(mode: mode, rules: source?.egress?.policy.rules ?? [])
+            let rules = preset.map { $0.egress(from: sourceEgress).policy.rules } ?? sourceEgress.rules
+            request.egress = EgressPolicy(mode: mode, rules: rules)
         }
         let clone = try await service.cloneMachine(request)
         var notes: [String] = []
-        if let preset = clone.preset { notes.append(Self.describe(preset)) }
+        if let preset = clone.preset {
+            notes.append(Self.describe(preset, of: clone))
+            notes.append("Its network access: \(clone.egressPolicy).")
+            let leftOut = Self.sandboxLeftOut(clone, source: sourceEgress)
+            if !leftOut.isEmpty {
+                notes.append(Self.describe(leftOut: leftOut, of: request.source) + " Only the person adds one back.")
+            }
+        }
         if clone.isEphemeral { notes.append("It is deleted when it stops.") }
         if clone.owner != nil { notes.append("It stops when this session ends.") }
         if let note = MacICloud.cloneNote(clone, forAgent: true) { notes.append(note) }

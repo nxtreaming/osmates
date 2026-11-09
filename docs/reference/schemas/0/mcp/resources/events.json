@@ -2675,6 +2675,57 @@
               "discUnavailable"
             ],
             "type": "object"
+          },
+          {
+            "properties": {
+              "screenKeptOn": {
+                "properties": {
+                  "account": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "screenKeptOn"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "screenNotKeptOn": {
+                "properties": {
+                  "reason": {
+                    "properties": {
+                      "guest_data": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "guest_data"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "screenNotKeptOn"
+            ],
+            "type": "object"
           }
         ]
       },

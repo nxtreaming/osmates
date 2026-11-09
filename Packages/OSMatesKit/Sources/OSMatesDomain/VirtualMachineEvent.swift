@@ -129,6 +129,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         case discInserted(drive: Int, name: String)
         case discEjected(drive: Int, name: String, by: DiscEjection)
         case discUnavailable(drive: Int, name: String, reason: String)
+        // An agent sandbox's guest turned off its idle display and lock timers, the machine's or the screen saver of the
+        // account named; or a command for that failed, which the agent's next connection tries again (ADR-0082 point 12).
+        case screenKeptOn(account: String?)
+        case screenNotKeptOn(reason: String)
     }
 
     public var sequence: UInt64
@@ -186,6 +190,9 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .windowsDriversNotInstalled(let reason, let retries):
             "Windows drivers not installed: \(guest: reason)" + (retries ? "; the next cold start tries again" : "")
         case .rosettaNotRegistered(let reason): "the guest did not set up Rosetta: \(guest: reason)"
+        case .screenKeptOn(let account?): "\(guest: account)'s screen saver does not start while the guest is idle"
+        case .screenNotKeptOn(let reason):
+            "the guest did not keep its screen on while idle: \(guest: reason); its agent's next connection tries again"
         case .guestRequest(let action, let snapshot?, let outcome):
             "a program in the guest asked to \(host: action) \(guest: snapshot): \(host: outcome)"
         case .egressBlocked(let block): block.text
@@ -217,8 +224,10 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .agentConnected, .agentUpdating, .agentUpdateFailed, .signedIn, .partitionGrown, .partitionGrowthWaits,
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
-            .windowsDriversInstalled, .windowsDriversNotInstalled, .rosettaNotRegistered:
+            .windowsDriversInstalled, .windowsDriversNotInstalled, .rosettaNotRegistered, .screenNotKeptOn,
+            .screenKeptOn(account: .some):
             text.description
+        case .screenKeptOn(account: nil): "the guest's display stays on and its screen unlocked while idle"
         case .guestRequest(let action, let snapshot, let outcome):
             snapshot.map { _ in text.description } ?? "a program in the guest asked to \(action): \(outcome)"
         case .guestRequestsRefused(let count):
@@ -528,7 +537,7 @@ extension VirtualMachineEvent.Kind {
             .forwardUnavailable, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayCollapsed,
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
-            .discInserted, .discEjected, .discUnavailable:
+            .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn:
             nil
         }
     }
@@ -564,6 +573,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case memoryOverBudget, memoryWithinBudget
         case egressBlocked, egressChanged
         case discInserted, discEjected, discUnavailable
+        case screenKeptOn, screenNotKeptOn
     }
 
     public var encodedCase: EncodedCase {
@@ -645,6 +655,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .discInserted: .discInserted
         case .discEjected: .discEjected
         case .discUnavailable: .discUnavailable
+        case .screenKeptOn: .screenKeptOn
+        case .screenNotKeptOn: .screenNotKeptOn
         }
     }
 }

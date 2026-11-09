@@ -56,6 +56,12 @@ public actor VirtualMachineSupervisor {
         var afterUpdate: AfterUpdate?
         // Its agent answered in this run (ADR-0093 point 13).
         var agentAnswered = false
+        // An agent sandbox's screen settings its guest took in this run: "" the machine's, else an account's.
+        var keptScreens: Set<String> = []
+        // The machine's took effect only at Windows' next start, which the next try waits for.
+        var screenWaitsForRestart = false
+        // The account the agent last said is at the screen, until a login screen shows.
+        var signedIn: String?
         // Why its start failed, as osmatesd worded the worker's report, which an installation fails with (ADR-0104).
         var startError: ServiceError?
         // The framework refused the installation or set-up boot the line handed a place to, which waits again.
@@ -316,6 +322,7 @@ public actor VirtualMachineSupervisor {
     private var recordingFirstAnswers: Set<VirtualMachineID> = []
     // Clones whose agent sets their guest's host name now (ADR-0156).
     private var namingGuests: Set<VirtualMachineID> = []
+    private var keepingScreens: Set<ScreenTurn> = []
     // Creations a delete ends, whose disk image download's partial file goes with them (ADR-0090).
     private var deletedCreations: Set<VirtualMachineID> = []
     // Machines in workers of another build, and creations a drain stops for the next osmatesd (ADR-0093).
@@ -1482,6 +1489,65 @@ extension VirtualMachineSupervisor: VirtualMachineService {
 
     static let guestNamingLimit = Duration.seconds(30)
 
+    private struct ScreenTurn: Hashable {
+        var machine: VirtualMachineID
+        var account: String
+    }
+
+    // An agent sandbox's guest turns its idle timers and locks off, the machine's and each signed-in account's, once a
+    // run. What failed is tried again at the agent's next answer, the account signed in then, and a setting Windows takes
+    // at its next start only after that start (ADR-0082 point 12).
+    private func keepScreenOn(of id: VirtualMachineID, account: String? = nil) async {
+        let key = account ?? ""
+        let turn = ScreenTurn(machine: id, account: key)
+        guard let record = records[id], !record.status.state.isFinal, !record.keptScreens.contains(key),
+            account != nil || !record.screenWaitsForRestart,
+            let machine = await library.machine(id: id), machine.preset == .agentSandbox,
+            keepingScreens.insert(turn).inserted
+        else { return }
+        let commands: [GuestCommand]
+        do {
+            commands =
+                try account.map { try SandboxScreen.accountCommands(for: machine.operatingSystem, user: $0) }
+                ?? SandboxScreen.machineCommands(for: machine.operatingSystem)
+        } catch {
+            keepingScreens.remove(turn)
+            records[id]?.keptScreens.insert(key)
+            append(.screenNotKeptOn(reason: String(describing: error)), for: id, name: machine.name)
+            return
+        }
+        guard !commands.isEmpty else {
+            keepingScreens.remove(turn)
+            return
+        }
+        Task {
+            var failure: String?
+            var waitsForRestart = false
+            for command in commands where failure == nil {
+                do {
+                    let result = try await run(command, in: id, machine: machine.name)
+                    if result.exitCode != 0 || result.timedOut {
+                        failure = SandboxScreen.failure(of: command, result)
+                        waitsForRestart = account == nil && result.exitCode == SandboxScreen.restartCode
+                    }
+                } catch {
+                    failure = "\(GuestFile.lastComponent(of: command.arguments.first ?? "")) did not run: \(error)"
+                }
+            }
+            keepingScreens.remove(turn)
+            guard let now = records[id], now.run == record.run, !now.status.state.isFinal else { return }
+            if let failure {
+                if waitsForRestart {
+                    records[id]?.screenWaitsForRestart = true
+                }
+                append(.screenNotKeptOn(reason: failure), for: id, name: machine.name)
+            } else {
+                records[id]?.keptScreens.insert(key)
+                append(.screenKeptOn(account: account), for: id, name: machine.name)
+            }
+        }
+    }
+
     // A machine's next cold boot leaves its first-run tools out once its agent answered in this run (ADR-0093 point 13,
     // ADR-0117).
     private func recordAnswerInRun(of id: VirtualMachineID) async {
@@ -1705,6 +1771,9 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         // A growth writes the configuration too (ADR-0088).
         if let configuration, let job = growing[configuration.id] {
             throw ServiceError.diskBeingGrown(configuration.name, job: job)
+        }
+        if let refused = configuration?.preset?.refusal(of: change, policy: current.egressPolicy) {
+            throw ServiceError.agentSandbox(machine: current.name, refused: refused)
         }
         do {
             try change.validate(for: current, limits: configuration.map(library.resourceLimits(of:)))
@@ -3381,8 +3450,17 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // A throwaway run's clone is owned by this osmatesd, whose end is the run's end; nothing watches it here, as the
     // run ends it (ADR-0124 point 9). No client can ask for that.
     func cloneMachine(_ request: CloneRequest, ownedByRun: Bool) async throws -> MachineConfiguration {
-        let request = request.applyingPreset
+        var request = request.applyingPreset
         let source = try await library.machine(named: request.source)
+        // A clone's first start is from its disk, so a sandbox's filter has its policy from the first frame
+        // (ADR-0086 decision 1).
+        if let preset = request.preset {
+            do {
+                request.egress = try preset.egress(from: source.egressPolicy, requested: request.egress)
+            } catch {
+                throw ServiceError.agentSandbox(machine: request.name, refused: error)
+            }
+        }
         try refuseWhileBusy(source.id, name: source.name)
         try await refuseHeldElsewhere(source)
         var owner: MachineOwner?
@@ -5229,7 +5307,12 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
         }
         switch event {
         case .displayFellBack: records[id]?.displayFellBack = true
-        case .displayRecovered, .restarted: records[id]?.displayFellBack = false
+        case .displayRecovered: records[id]?.displayFellBack = false
+        case .restarted:
+            records[id]?.displayFellBack = false
+            records[id]?.screenWaitsForRestart = false
+        case .signedIn(let user): records[id]?.signedIn = user
+        case .loginScreen: records[id]?.signedIn = nil
         default: break
         }
         settleDiscs(after: event, of: id)
@@ -5252,9 +5335,15 @@ extension VirtualMachineSupervisor: WorkerCoordinator {
             await recordFirstAnswer(of: id)
             await recordAnswerInRun(of: id)
             await nameGuest(of: id)
+            await keepScreenOn(of: id)
+            // The runner says signedIn only when the account changes, not when its agent connects again.
+            if let user = records[id]?.signedIn {
+                await keepScreenOn(of: id, account: user)
+            }
         }
         if case .signedIn(let user) = event {
             await fillAccount(of: id, with: user)
+            await keepScreenOn(of: id, account: user)
         }
         if case .personTookControl = event {
             await pauseControl(of: id)

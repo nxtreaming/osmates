@@ -23,6 +23,7 @@ struct NetworkAccessSection: View {
                     })
             ) {
                 Text("Open", bundle: .module).tag(EgressMode.open)
+                    .disabled(model.isAgentSandbox)
                 Text("Allowed Destinations Only", bundle: .module).tag(EgressMode.allowlist)
                 Text("Blocked", bundle: .module).tag(EgressMode.blocked)
             } label: {
@@ -66,6 +67,10 @@ struct NetworkAccessSection: View {
             SettingProblem(model.error(of: .restart))
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
+                if model.isAgentSandbox {
+                    Text("An agent sandbox’s network access is never open.", bundle: .module)
+                        .accessibilityIdentifier("settings.egress.sandbox")
+                }
                 ForEach(model.egressNotes, id: \.self) { note in
                     Text(verbatim: MachineSettingsWords.egressNote(note, of: model.name))
                 }
