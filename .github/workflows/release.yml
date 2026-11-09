@@ -131,6 +131,29 @@ jobs:
             make libtpms
           fi
 
+      # The renderer of accelerated Linux guests changes only with its script, manifests and patches. Without the
+      # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
+      - name: Cache the GPU renderer
+        id: virgl
+        uses: actions/cache@v6
+        with:
+          path: |
+            Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+            Packages/OSMatesKit/Frameworks/libEGL.xcframework
+            Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/angle/patches/*.patch', 'ThirdParty/libepoxy/patches/*.patch', 'ThirdParty/virglrenderer/patches/*.patch') }}
+
+      - name: Build the GPU renderer
+        run: |
+          if [ "${{ steps.virgl.outputs.cache-hit }}" = true ]; then
+            touch Packages/OSMatesKit/Frameworks/libEGL.xcframework Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+            touch Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+          else
+            brew install meson ninja pkgconf pyyaml
+            xcodebuild -downloadComponent MetalToolchain
+            make virgl
+          fi
+
       - name: Cache llvm-mingw
         uses: actions/cache@v6
         with:

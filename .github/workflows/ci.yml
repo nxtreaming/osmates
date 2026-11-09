@@ -18,7 +18,8 @@ jobs:
     # The Xcode 27 image runs macOS 27, which the deployment target requires. It is a public preview as of
     # 2026-10; see https://github.com/actions/runner-images/issues/14404.
     runs-on: xcode-27
-    timeout-minutes: 30
+    # A run whose GPU renderer is not cached builds ANGLE first.
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
@@ -45,6 +46,29 @@ jobs:
           else
             brew install autoconf automake libtool
             make libtpms
+          fi
+
+      # The renderer of accelerated Linux guests changes only with its script, manifests and patches. Without the
+      # cache the build fetches and builds ANGLE, up to 30 GB and the longest step; CVirgl goes last, as make wants it.
+      - name: Cache the GPU renderer
+        id: virgl
+        uses: actions/cache@v6
+        with:
+          path: |
+            Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+            Packages/OSMatesKit/Frameworks/libEGL.xcframework
+            Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+          key: virgl-${{ hashFiles('scripts/build/build-virgl.sh', 'ThirdParty/angle/component.json', 'ThirdParty/libepoxy/component.json', 'ThirdParty/virglrenderer/component.json', 'ThirdParty/angle/patches/*.patch', 'ThirdParty/libepoxy/patches/*.patch', 'ThirdParty/virglrenderer/patches/*.patch') }}
+
+      - name: Build the GPU renderer
+        run: |
+          if [ "${{ steps.virgl.outputs.cache-hit }}" = true ]; then
+            touch Packages/OSMatesKit/Frameworks/libEGL.xcframework Packages/OSMatesKit/Frameworks/libGLESv2.xcframework
+            touch Packages/OSMatesKit/Frameworks/CVirgl.xcframework
+          else
+            brew install meson ninja pkgconf pyyaml
+            xcodebuild -downloadComponent MetalToolchain
+            make virgl
           fi
 
       # llvm-mingw links the guest agent for Windows; the build fetches it unless the cache has it.
