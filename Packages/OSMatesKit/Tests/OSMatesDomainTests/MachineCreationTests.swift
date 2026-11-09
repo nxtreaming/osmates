@@ -91,6 +91,16 @@ struct MachineCreationTests {
         #expect(try JSONDecoder().decode([CreationStep].self, from: JSONEncoder().encode(steps)) == steps)
     }
 
+    // An installer's own run says nothing to measure it by (ADR-0156).
+    @Test func installingLinux() throws {
+        let step = CreationStep.installingLinux(installer: .omarchy)
+        #expect(step.fraction == nil && step.description == "Installing Omarchy")
+        #expect(step.encodedCase == .installingLinux)
+        let json = String(decoding: try JSONEncoder().encode(step), as: UTF8.self)
+        #expect(json == #"{"installingLinux":{"installer":"omarchy"}}"#)
+        #expect(try JSONDecoder().decode(CreationStep.self, from: Data(json.utf8)) == step)
+    }
+
     // A worker can send any number; one that is not a fraction counts as none.
     @Test func aStepWithoutAFiniteFractionHasNone() {
         #expect(CreationStep.installingMacOS(fraction: .nan).fraction == nil)

@@ -385,7 +385,7 @@ Errors explain the failure in text and `error.message`. Their `actions` list pos
 
 `vm_create` accepts an Arm64 Linux disk image as an HTTPS URL with a `checksum`, or a local file. `user_data` accepts cloud-init user-data.
 
-For a Linux desktop, choose `debian-13-desktop`. It signs in automatically and never locks or sleeps. `vm_exec` with `desktop` runs as the signed-in user, and `vm_resize` changes the display mode. See [Create a desktop machine](linux.md#create-a-desktop-machine).
+For a Linux desktop, choose `debian-13-desktop` or `omarchy`. Both sign in automatically and never lock or sleep. `vm_exec` with `desktop` runs as the signed-in user, and `vm_resize` changes the display mode. See [Create a desktop machine](linux.md#create-a-desktop-machine) and [Create an Omarchy machine](linux.md#create-an-omarchy-machine).
 
 `vm_import` imports a Windows, Linux or macOS machine from another Mac app and requires Full. Set `check` to inspect it without creating a machine. You must allow the path each time.
 

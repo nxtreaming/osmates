@@ -486,7 +486,7 @@ public actor MachineLibrary {
         }
         let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
         var machine = try newMachine(for: creation, template: template)
-        try await checkSpace(template, diskSize: machine.diskSize, file: nil, cached: true)
+        try await checkSpace(template, diskSize: machine.diskSize, file: nil, fileIsStaged: creation.mediaStaged)
         machine.source = source
         guard let seed = seed(for: machine, userData: nil) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
@@ -504,6 +504,11 @@ public actor MachineLibrary {
         try await gate.allowLaunch()
         let bundle = try await storing {
             try await store.stageLinuxInstall(machine, media: base.url, answers: answers, seed: seed)
+        }
+        // A resumed installation reuses the staged ISO, so its space check leaves the copy out.
+        if !creation.mediaStaged {
+            creation.mediaStaged = true
+            try await update(creation)
         }
         var install = machine.spec(in: bundle)
         install.suspension = nil
@@ -921,6 +926,7 @@ public actor MachineLibrary {
 
     // A macOS creation without a file downloads `restoreImage`, or else Apple's newest. A download counts only what
     // an earlier attempt did not keep. A disk image unpacks to about four times its download, at most its disk.
+    // `fileIsStaged` leaves out the copy of a handed file or an installer's ISO that the staging bundle holds.
     private func estimate(
         _ template: MachineTemplate, diskSize: UInt64, file: InstallationFileInfo?, restoreImage: RestoreImage?,
         fileIsStaged: Bool = false, imageURL: URL? = nil, checksum: ImageChecksum? = nil, digest: FileDigest? = nil,
@@ -952,6 +958,19 @@ public actor MachineLibrary {
                 info.fileSize = info.fileSize ?? file.size
                 system += info.unpackedSize(disk: diskSize)
             }
+        case .cloudImage where template.installer != nil:
+            // An installer's ISO is kept as downloaded, and the staging bundle clones it from a cache on the library's
+            // volume. A cache on another volume takes the download, which stops with that volume's name when it
+            // fills, and the staging bundle copies the ISO unless an earlier attempt did (ADR-0156).
+            guard let image = catalog.first(where: { $0.id == template.image }) else { break }
+            let cached = await images.isCached(image)
+            if await store.isOnLibraryVolume(images.directory) {
+                guard !cached else { break }
+                let size = await downloadSize(of: image.url) ?? template.downloadSize
+                download = size - min(size, await images.downloadedPart(of: image))
+            } else if !fileIsStaged {
+                mediaCopy = cached ? template.downloadSize : await downloadSize(of: image.url) ?? template.downloadSize
+            }
         case .cloudImage:
             if let image = catalog.first(where: { $0.id == template.image }), await !images.isCached(image) {
                 let size = await downloadSize(of: image.url) ?? template.downloadSize
@@ -982,7 +1001,8 @@ public actor MachineLibrary {
     }
 
     // Before a resumed creation goes on, from its record: a file it was handed is staged, or is handed again and
-    // checked as it is received, and a macOS download goes on with the image it began.
+    // checked as it is received, an installer's ISO is copied again only when it is not staged, and a macOS download
+    // goes on with the image it began.
     public func checkSpace(for creation: MachineCreation) async throws {
         // Its system is on its disk already.
         guard creation.phase != .setUp else { return }
@@ -992,8 +1012,8 @@ public actor MachineLibrary {
         let staged = creation.installationFile.map { InstallationFileInfo(name: $0.name, size: $0.size) }
         try await checkSpace(
             template(named: creation.request.image), diskSize: creation.request.diskSize, file: staged,
-            restoreImage: creation.restoreImage, fileIsStaged: true, imageURL: creation.request.imageURL,
-            checksum: creation.request.checksum, digest: creation.imageDigest)
+            restoreImage: creation.restoreImage, fileIsStaged: staged != nil || creation.mediaStaged,
+            imageURL: creation.request.imageURL, checksum: creation.request.checksum, digest: creation.imageDigest)
     }
 
     private func checkSpace(
@@ -1496,6 +1516,14 @@ public actor MachineLibrary {
         return true
     }
 
+    // The guest took the host name its clone was left to take (ADR-0156).
+    public func recordGuestHostName(_ hostName: String, of id: VirtualMachineID) async throws {
+        guard var current = try await machines().first(where: { $0.id == id }), current.guestHostName == hostName
+        else { return }
+        current.guestHostName = nil
+        try await storing { [current] in try await store.update(current) }
+    }
+
     // An imported machine's empty account name, once, which its ssh block then names (ADR-0117).
     public func recordAccountUser(_ user: String, of id: VirtualMachineID) async throws {
         guard var current = try await machines().first(where: { $0.id == id }), current.account.user.isEmpty else {
@@ -1718,6 +1746,9 @@ public actor MachineLibrary {
         clone.imported = nil
         clone.id = VirtualMachineID()
         clone.name = name
+        // A guest without cloud-init keeps its source's host name until its agent sets the clone's (ADR-0156).
+        let installer = source.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.installer
+        clone.guestHostName = installer == nil ? nil : name
         clone.createdAt = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         clone.isEphemeral = isEphemeral
         // A throwaway clone takes no automatic snapshots; another keeps its source's policy (ADR-0079).

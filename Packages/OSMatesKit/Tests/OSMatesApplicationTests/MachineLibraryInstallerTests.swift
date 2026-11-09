@@ -70,15 +70,91 @@ extension MachineLibraryTests {
         await #expect(throws: ServiceError.self) { try await library.stageLinuxInstall(creation) { _ in } }
     }
 
-    // The ISO's download, then the cached ISO and the installed system's disk (ADR-0156).
+    // The ISO's download, kept as downloaded and cloned into the staging bundle, then the installed system's disk
+    // (ADR-0156).
     @Test func anOmarchyEstimateCountsTheISOAndTheInstall() async throws {
         let estimate = try await library.estimate(template: "omarchy", diskSize: 64 << 30, file: nil)
         let template = try #require(MachineTemplate.named("omarchy"))
-        #expect(estimate.download == template.downloadSize)
-        #expect(estimate.system == template.installedSize + template.unpackedSize)
+        #expect(estimate.download == template.downloadSize && estimate.mediaCopy == 0)
+        #expect(estimate.system == template.installedSize, "the ISO is not unpacked")
         await images.cache("omarchy")
         let cached = try await library.estimate(template: "omarchy", diskSize: 64 << 30, file: nil)
-        #expect(cached.download == 0 && cached.system == template.installedSize)
+        #expect(cached.download == 0 && cached.mediaCopy == 0 && cached.needed == template.installedSize)
+    }
+
+    // A cache on another volume takes the download, and the staging bundle copies the ISO's 6 GB from it.
+    @Test func anOmarchyEstimateCountsTheISOCopyFromAnotherVolume() async throws {
+        let template = try #require(MachineTemplate.named("omarchy"))
+        await store.placeOnAnotherVolume(images.directory)
+        let downloading = try await library.estimate(template: "omarchy", diskSize: 64 << 30, file: nil)
+        #expect(downloading.download == 0, "the cache's volume takes it")
+        #expect(downloading.mediaCopy == template.downloadSize && downloading.system == template.installedSize)
+
+        await images.cache("omarchy")
+        let copied = try await library.estimate(template: "omarchy", diskSize: 64 << 30, file: nil)
+        #expect(copied.download == 0 && copied.mediaCopy == template.downloadSize)
+        #expect(copied.needed == template.downloadSize + template.installedSize)
+        let debian = try await library.estimate(template: "debian-13", diskSize: 32 << 30, file: nil)
+        #expect(debian.mediaCopy == 0, "a cloud image's disk is unpacked, not copied")
+    }
+
+    // Resume boots the ISO the staging bundle holds, which takes no second copy.
+    @Test func aResumedOmarchyInstallationNeedsNoRoomForAnotherCopy() async throws {
+        let template = try #require(MachineTemplate.named("omarchy"))
+        await images.cache("omarchy")
+        await store.placeOnAnotherVolume(images.directory)
+        let (creation, _, _) = try await stageOmarchy()
+        #expect(creation.mediaStaged)
+        #expect(await store.records[creation.id]?.mediaStaged == true)
+
+        let room = template.installedSize + (1 << 30)
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: room, free: room))
+        try await library.checkSpace(for: creation)
+        try await library.restage(creation)
+        _ = try await library.stageLinuxInstall(creation) { _ in }
+
+        var unstaged = creation
+        unstaged.mediaStaged = false
+        await #expect(throws: ServiceError.self) { try await library.checkSpace(for: unstaged) }
+    }
+
+    @Test func anOmarchyStagingNeedsRoomForTheISOCopy() async throws {
+        let template = try #require(MachineTemplate.named("omarchy"))
+        await images.cache("omarchy")
+        let room = template.installedSize + (1 << 30)
+        await store.setVolume(LibraryVolume(name: "Macintosh HD", available: room, free: room))
+        _ = try await stageOmarchy(name: "cloned")
+
+        await store.placeOnAnotherVolume(images.directory)
+        let refusal = ServiceError.insufficientSpace(
+            needed: template.downloadSize + template.installedSize, available: room, volume: "Macintosh HD",
+            purpose: .creation)
+        await #expect(throws: refusal) { try await stageOmarchy(name: "copied") }
+        #expect(await store.installerMedia.count == 1)
+    }
+
+    // Without cloud-init the guest keeps its source's host name, so the clone leaves its own to the agent.
+    @Test func anOmarchyCloneLeavesItsHostNameToItsAgent() async throws {
+        let (_, machine, _) = try await stageOmarchy()
+        try await store.commitStaged(machine.id)
+
+        let clone = try await library.clone(
+            machine, files: nil, snapshot: nil, as: "arch-2", isEphemeral: false, owner: nil)
+        #expect(machine.guestHostName == nil && clone.guestHostName == "arch-2")
+        #expect(throws: Never.self) { try clone.validate() }
+        let again = try await library.clone(
+            clone, files: nil, snapshot: nil, as: "arch-3", isEphemeral: false, owner: nil)
+        #expect(again.guestHostName == "arch-3")
+
+        try await library.recordGuestHostName("arch-9", of: clone.id)
+        #expect(try await library.machine(named: "arch-2").guestHostName == "arch-2", "another name leaves it")
+        try await library.recordGuestHostName("arch-2", of: clone.id)
+        #expect(try await library.machine(named: "arch-2").guestHostName == nil)
+
+        let debian = try await create(request("dev"))
+        let plain = try await library.clone(
+            debian, files: nil, snapshot: nil, as: "dev-2", isEphemeral: false, owner: nil)
+        #expect(plain.guestHostName == nil, "cloud-init names it")
     }
 
     @Test func anOmarchyRequestTakesNoUserData() async throws {

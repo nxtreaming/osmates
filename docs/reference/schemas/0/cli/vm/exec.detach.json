@@ -239,6 +239,25 @@
         },
         {
           "properties": {
+            "installingLinux": {
+              "properties": {
+                "installer": {
+                  "$ref": "#/$defs/LinuxInstaller"
+                }
+              },
+              "required": [
+                "installer"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "installingLinux"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "startingMacOS": {
               "type": "object"
             }
@@ -1672,6 +1691,12 @@
         }
       ]
     },
+    "LinuxInstaller": {
+      "enum": [
+        "omarchy"
+      ],
+      "type": "string"
+    },
     "MACAddress": {
       "type": "string"
     },
@@ -1813,6 +1838,9 @@
         },
         "generation": {
           "$ref": "#/$defs/MachineGeneration"
+        },
+        "guestHostName": {
+          "type": "string"
         },
         "guestNotice": {
           "$ref": "#/$defs/GuestNotice"

@@ -26,9 +26,11 @@ extension VirtualMachineCommand {
                 which activates nothing. Region formats, keyboards and the time zone follow this Mac unless \
                 --region, --keyboard and --time-zone say otherwise. debian-13-desktop is Debian with an Xfce desktop \
                 that signs in by itself at its screen, with no lock screen or sleep: its creation boots it once to \
-                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. It has 3D \
-                acceleration, OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine \
-                with a display. A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine \
+                install the desktop, a few minutes and about 331 MB of packages from Debian's mirror. omarchy is \
+                Omarchy, Arch Linux with Hyprland, installed from Omarchy's 6 GB ISO for Arm in a minute or two after \
+                the download; it signs in by itself the same way and takes no --user-data. Both have 3D acceleration, \
+                OpenGL ES 3.0 on the Mac's GPU, unless --no-3d; --3d gives it to another Linux machine with a display. \
+                A machine with it can't be suspended or keep its memory in a snapshot. A Linux machine \
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \

@@ -443,6 +443,17 @@ public actor FakeMachineStore: MachineStore {
         return volume
     }
 
+    // Folders on another volume than the library's, and what is in them.
+    public private(set) var otherVolumes: [URL] = []
+
+    public func placeOnAnotherVolume(_ folder: URL) {
+        otherVolumes.append(folder)
+    }
+
+    public func isOnLibraryVolume(_ url: URL) async -> Bool {
+        !otherVolumes.contains { url.standardizedFileURL.path.hasPrefix($0.standardizedFileURL.path) }
+    }
+
     public func libraryFreeSpace() async throws -> VolumeSpace {
         guard !volumeIsUnreadable else { throw FakeStoreError.unreadable }
         return VolumeSpace(name: volume.name, free: volume.free)

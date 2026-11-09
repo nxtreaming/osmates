@@ -144,8 +144,10 @@ extension VirtualMachineToolbox {
                 Creates a virtual machine from an image without starting it: a Linux image such as debian-13, an arm64 \
                 Linux disk image by https URL with checksum or by path, macos for the newest macOS this Mac runs or one \
                 from an IPSW file, or windows for Windows 11 from an ISO image. debian-13-desktop is Debian with an \
-                Xfce desktop that signs in by itself, set up for a few minutes in its creation. Resources left out take \
-                the image's defaults. The first machine from an image downloads it; \
+                Xfce desktop that signs in by itself, set up for a few minutes in its creation. omarchy is Omarchy, \
+                Arch Linux with Hyprland, installed from its 6 GB ISO in a minute or two after the download; it signs \
+                in by itself too and takes no user_data. Resources left out take the image's defaults. The first \
+                machine from an image downloads it; \
                 macos downloads tens of GB and installs for several minutes, then boots once to create the \
                 account, install the guest agent and set the language, region, time zone and the U.S. keyboard, and \
                 ends stopped; windows installs for about 20 minutes. It \
@@ -156,9 +158,9 @@ extension VirtualMachineToolbox {
                 [
                     "name": string("Lowercase letters, digits and hyphens; also the guest's host name."),
                     "image": string(
-                        "A catalog image (default debian-13; debian-13-desktop for desktop apps), the https URL of an "
-                            + "arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this Mac, which "
-                            + "asks the person."),
+                        "A catalog image (default debian-13; debian-13-desktop or omarchy for desktop apps), the https "
+                            + "URL of an arm64 Linux disk image (qcow2, RAW, xz or ASIF), or its absolute path on this "
+                            + "Mac, which asks the person."),
                     "checksum": string(
                         "With an image URL: sha256:<hex>, sha512:<hex>, or the https URL of the vendor's checksum file. "
                             + "Required; a missing one's error names the file found beside the image."),
@@ -559,10 +561,10 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_read_clipboard", title: "Read a virtual machine's clipboard",
             description: """
-                Reads the clipboard of the user signed in at a running Windows machine's screen: text, the first 32 \
-                KiB of it with its full length; an image, scaled as screen_capture scales one; or the paths of files. \
-                It never reads the Mac's pasteboard, and withholds what was pasted from the Mac and what a program \
-                marked as concealed.
+                Reads the clipboard of the user signed in at a running Windows or Linux machine's screen: text, the \
+                first 32 KiB of it with its full length; an image, scaled as screen_capture scales one; or the paths \
+                of files. A Linux machine's holds text only. It never reads the Mac's pasteboard, and withholds what \
+                was pasted from the Mac and what a program marked as concealed.
                 """,
             inputSchema: object(
                 [
@@ -574,9 +576,9 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_write_clipboard", title: "Write a virtual machine's clipboard",
             description: """
-                Puts text, a PNG image or both on the clipboard of the user signed in at a running Windows machine's \
-                screen, for a program there to paste. It never touches the Mac's pasteboard; whether the guest's \
-                clipboard is shared with the Mac is the person's setting.
+                Puts text, a PNG image or both on the clipboard of the user signed in at a running Windows or Linux \
+                machine's screen, for a program there to paste; a Linux machine's takes text only. It never touches \
+                the Mac's pasteboard; whether the guest's clipboard is shared with the Mac is the person's setting.
                 """,
             inputSchema: object(
                 [

@@ -928,6 +928,22 @@ import Testing
         }
     }
 
+    // Omarchy's installer runs in its install worker, whose screen shows its own progress (ADR-0156).
+    @Test func showsAnOmarchyInstallationsScreen() throws {
+        let request = MachineRequest(
+            name: "arch", image: "omarchy", cpuCount: 4, memorySize: 8 << 30, diskSize: 64 << 30,
+            display: DisplaySpec(width: 1920, height: 1080))
+        let step = CreationStep.installingLinux(installer: .omarchy)
+        let status = CreationStatus(
+            creation: MachineCreation(request: request, phase: .install), state: .inProgress(step: step, job: nil))
+
+        let item = try #require(
+            LibraryEntry.items(from: LibraryListing(machines: [], creations: [status]), templates: []).first)
+
+        #expect(item.cancellingLosesAnInstallation && item.showsLiveScreen)
+        #expect(item.progress == CreationProgress(step) && item.progress?.fraction == nil)
+    }
+
     // A creation whose worker ends was cancelled already (ADR-0063).
     @Test func cannotCancelACreationThatStops() throws {
         let request = MachineRequest(

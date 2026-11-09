@@ -40,7 +40,10 @@ extension VirtualMachineSupervisorTests {
         #expect(
             assignment.ownDiscs.contains(bundle.installationMedia) && assignment.ownDiscs.contains(bundle.answerFile))
         #expect(await store.installerAnswers[id]?.hostname == "arch")
-        try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: nil) }
+        try await until { try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy) }
+        store.setConsole("omarchy-n1x-rescue login: ", of: id)
+        try await Task.sleep(for: .seconds(1.2))
+        #expect(try await omarchyStep(in: supervisor) == .installingLinux(installer: .omarchy), "the installer's run")
         store.setConsole("arch login: root\r\nPassword: \r\n" + Self.desktopConsole("progress 50"), of: id)
         try await until { try await omarchyStep(in: supervisor) == .installingDesktop(fraction: 0.5) }
         store.setConsole(Self.desktopConsole("progress 50", "progress 100", "installed"), of: id)
@@ -151,10 +154,48 @@ extension VirtualMachineSupervisorTests {
         exitsOnPowerOff()
         _ = try await restarted.rejoin(assignment, state: .running, worker: 9, control: control)
 
-        #expect(try await omarchyStep(in: restarted) == .installingDesktop(fraction: nil))
+        #expect(try await omarchyStep(in: restarted) == .installingLinux(installer: .omarchy))
         let late = Self.desktopLate.explanation
         try await until { try await state(of: "arch", in: restarted) == .interrupted(.failed(late)) }
     }
 
     static let desktopLate = ServiceError.installationFailed("The desktop was not installed in time.")
+
+    // A clone of an Omarchy machine, which has no cloud-init: its agent's first answer sets its host name, once.
+    func cloneLeftToNameItsGuest(_ supervisor: VirtualMachineSupervisor) async throws -> MachineConfiguration {
+        var machine = try await libraryMachine(supervisor, name: "arch-2")
+        machine.guestHostName = "arch-2"
+        try await store.update(machine)
+        try await run(machine, in: supervisor)
+        return machine
+    }
+
+    func hostNameStarts() -> [String] {
+        control.guest.journal.filter { $0.hasPrefix("start /usr/bin/hostnamectl") }
+    }
+
+    @Test func aClonesAgentSetsItsGuestsHostNameOnce() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await cloneLeftToNameItsGuest(supervisor)
+
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
+        try await until { try await library.machine(named: "arch-2").guestHostName == nil }
+        #expect(hostNameStarts() == ["start /usr/bin/hostnamectl set-hostname arch-2"])
+
+        try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(hostNameStarts().count == 1, "the guest has it")
+    }
+
+    @Test func aGuestThatDidNotTakeItsHostNameIsAskedAtTheNextAnswer() async throws {
+        let supervisor = makeSupervisor()
+        let machine = try await cloneLeftToNameItsGuest(supervisor)
+        control.guest.refuseToStart("/usr/bin/hostnamectl", because: "Could not set the host name.")
+
+        try await until {
+            try await supervisor.record(.agentConnected(agent: "osmates-agent 1.0"), for: machine.id)
+            return hostNameStarts().count >= 2
+        }
+        #expect(try await library.machine(named: "arch-2").guestHostName == "arch-2", "asked again later")
+    }
 }

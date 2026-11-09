@@ -83,6 +83,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // The disc in drive 1, by the path the person chose, for every start until it is ejected; absent when empty
     // (ADR-0152).
     public var disc: URL?
+    // The host name a clone's guest without cloud-init takes from its agent at its next start; absent once it has
+    // (ADR-0156).
+    public var guestHostName: String?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -128,7 +131,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         dataDisks: [DataDisk]? = nil,
         diskBus: DiskBus? = nil,
         egress: EgressPolicy? = nil,
-        disc: URL? = nil
+        disc: URL? = nil,
+        guestHostName: String? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -177,6 +181,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.diskBus = diskBus
         self.egress = egress
         self.disc = disc
+        self.guestHostName = guestHostName
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -310,6 +315,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
 
     public func validate() throws {
         try MachineName.validate(name)
+        if let guestHostName {
+            try MachineName.validate(guestHostName)
+        }
         if processor != nil, engine == .virtualization {
             throw ProcessorModelError.notOnThisEngine
         }

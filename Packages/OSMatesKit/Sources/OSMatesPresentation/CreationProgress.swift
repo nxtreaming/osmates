@@ -6,6 +6,7 @@ public struct CreationProgress: Hashable, Sendable {
     public enum Phase: Hashable, Sendable {
         case preparing, downloading, verifying, unpacking, copying, waitingForMacOS, installing, installingDesktop
         case startingMacOS, installingGuestAgent, readingMachine, converting, finishing, stopping
+        case installingLinux(LinuxInstaller)
     }
 
     public var phase: Phase
@@ -37,6 +38,8 @@ public struct CreationProgress: Hashable, Sendable {
             phase = .installing
         case .installingDesktop:
             phase = .installingDesktop
+        case .installingLinux(let installer):
+            phase = .installingLinux(installer)
         case .startingMacOS:
             phase = .startingMacOS
         case .installingGuestAgent:

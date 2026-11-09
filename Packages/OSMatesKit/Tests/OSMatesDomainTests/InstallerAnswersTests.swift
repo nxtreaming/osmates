@@ -140,12 +140,15 @@ import Testing
         #expect(answers.setUpScript.contains("\nuid=\(uid.map(String.init) ?? "")\n"))
     }
 
-    // The steps in order: the agent, the account, the sign-in, idle and sleep, sshd and sudo, then the locks.
+    // The steps in order: the agent, the account, the sign-in, the lock screen and sleep, sshd and sudo, then the
+    // passwords.
     @Test func setUpTakesItsStepsInOrder() throws {
         let script = answers.setUpScript
         let steps = [
             "[ ! -d /run/archiso ] || fail live 1", #"sh "$here/osmates-install""#, #"usermod -u "$uid" "$user""#,
-            #"usermod -a -G render "$user""#, "Session=%s", "touch \"$stay\"", "systemctl mask sleep.target",
+            #"usermod -a -G render "$user""#, "Session=%s", "touch \"$stay\"", InstallerAnswers.shellSettingsProgram,
+            InstallerAnswers.lockKeyOff, InstallerAnswers.lockRowOff, "omarchy-sleep-disabled.conf",
+            "systemctl mask sleep.target",
             "systemctl enable sshd.service", "NOPASSWD: ALL", #"usermod -p '*' "$user""#, "passwd -l root",
             "touch \"$marker\"", "say \"progress 100\"", "say installed", "systemctl --no-block poweroff",
         ]
@@ -159,12 +162,112 @@ import Testing
         #expect(script.contains("/usr/local/share/wayland-sessions/omarchy.desktop"))
         #expect(script.contains(#"printf '[Autologin]\nUser=%s\nSession=%s\n' "$user" "$session" > "$autologin""#))
         #expect(script.contains("stay=\"$home/.local/state/omarchy/indicators/stay-awake\""))
-        #expect(script.contains(#"runuser -u "$user" -- touch "$stay""#))
+        #expect(script.contains(#"as_user touch "$stay""#) && script.contains(#"runuser -u "$user" -- "$@""#))
         #expect(script.contains("sudoers=/etc/sudoers.d/90-osmates\n") && script.contains(#"chmod 0440 "$sudoers""#))
         #expect(
             InstallerAnswers(
                 hostname: "a", user: "a'b", diskSize: 64 << 30, rootPasswordHash: "", userPasswordHash: ""
             ).setUpScript.contains(#"user='a'\''b'"#))
+    }
+
+    // Omarchy's own switches, as its manual and shipped files have them: no lock screen, idle lock, lock key, Lock row
+    // or sleep.
+    @Test func setUpLeavesNothingThatLocksTheScreen() {
+        let script = answers.setUpScript
+        #expect(script.contains(#"as_user sh -c 'jq "$2" "$1" > "$1.new" && mv "$1.new" "$1"' sh"#))
+        #expect(script.contains(#" sh "$home/.config/omarchy/shell.json" \"#))
+        #expect(script.contains("'\(InstallerAnswers.shellSettingsProgram)' > \"$console\" 2>&1 || fail lock $?"))
+        #expect(script.contains(#"bindings="$home/.config/hypr/bindings.lua""#))
+        #expect(script.contains(#"'printf "\n%s\n" "$2" >> "$1"' sh "$bindings" 'hl.unbind("SUPER + CTRL + L")'"#))
+        #expect(script.contains(#"menu="$home/.config/omarchy/extensions/omarchy-menu.jsonc""#))
+        #expect(script.contains(#"'  "system.lock": {"when": "false"},'"#))
+        #expect(script.contains(#"grep -q '"system.lock"' "$menu" || fail menu 1"#))
+        #expect(script.contains("sleep_off=/etc/systemd/sleep.conf.d/omarchy-sleep-disabled.conf\n"))
+        #expect(
+            script.contains(
+                "'[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n'"))
+    }
+
+    static let shippedSettings = """
+        {
+          "version": 1,
+          "idle": {
+            "screensaver": 150,
+            "lock": 300
+          },
+          "bar": {
+            "position": "top"
+          }
+        }
+
+        """
+
+    // The lock screen plugin goes into `disabledPlugins` once, beside what is there, and the rest of the file stays.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            (shippedSettings, ["omarchy.lock"]),
+            (#"{"idle": {"lock": 300}, "disabledPlugins": ["omarchy.weather"]}"#, ["omarchy.weather", "omarchy.lock"]),
+            (#"{"idle": {"lock": 0}, "disabledPlugins": ["omarchy.lock"]}"#, ["omarchy.lock"]),
+        ])
+    func theShellSettingsTurnTheLockScreenOff(_ settings: String, disabled: [String]) throws {
+        let jq = Process()
+        let input = Pipe()
+        let output = Pipe()
+        jq.executableURL = URL(filePath: "/usr/bin/jq")
+        jq.arguments = [InstallerAnswers.shellSettingsProgram]
+        jq.standardInput = input
+        jq.standardOutput = output
+        try jq.run()
+        try input.fileHandleForWriting.write(contentsOf: Data(settings.utf8))
+        try input.fileHandleForWriting.close()
+        let written = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        jq.waitUntilExit()
+        #expect(jq.terminationStatus == 0)
+
+        let before = try Self.object(settings)
+        let after = try Self.object(written)
+        #expect(after["disabledPlugins"] as? [String] == disabled)
+        let idle = try #require(after["idle"] as? [String: Int])
+        #expect(idle["lock"] == 0 && idle["screensaver"] == (before["idle"] as? [String: Int])?["screensaver"])
+        #expect(Set(after.keys) == Set(before.keys).union(["disabledPlugins"]))
+        #expect((after["bar"] as? [String: String]) == (before["bar"] as? [String: String]))
+    }
+
+    static let shippedMenu = """
+        {
+          // Extend the Quickshell Omarchy menu with JSONC.
+          // "about": {"icon":"","label":"About","action":"omarchy-launch-or-focus-tui fastfetch"},
+        }
+
+        """
+
+    // The row's entry goes after the opening brace of Omarchy's sample, which holds only comments, or of a file of its
+    // own, and Omarchy's parser still reads the file: whole-line comments and a comma before a brace go first.
+    @Test(.timeLimit(.minutes(1)), arguments: [shippedMenu, "{\n}\n"])
+    func theLockRowEntryKeepsTheMenuReadable(_ menu: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "osmates-menu-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "omarchy-menu.jsonc")
+        try Data(menu.utf8).write(to: file)
+        let awk = Process()
+        let output = Pipe()
+        awk.executableURL = URL(filePath: "/usr/bin/awk")
+        awk.arguments = ["-v", "entry=\(InstallerAnswers.lockRowOff)", InstallerAnswers.menuEntryProgram, file.path]
+        awk.standardOutput = output
+        try awk.run()
+        let written = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        awk.waitUntilExit()
+        #expect(awk.terminationStatus == 0)
+
+        var stripped = written
+        for (pattern, template) in [(#"(?m)^\s*//[^\n]*(\n|$)"#, ""), (#",(\s*[}\]])"#, "$1")] {
+            stripped = stripped.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        let entries = try Self.object(stripped)
+        #expect(entries.count == 1)
+        #expect((entries["system.lock"] as? [String: String]) == ["when": "false"])
     }
 
     // The desktop's console protocol, so the supervisor reads it as it reads Debian's (ADR-0136).

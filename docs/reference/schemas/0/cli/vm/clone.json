@@ -1192,6 +1192,9 @@
     "generation": {
       "$ref": "#/$defs/MachineGeneration"
     },
+    "guestHostName": {
+      "type": "string"
+    },
     "guestNotice": {
       "$ref": "#/$defs/GuestNotice"
     },

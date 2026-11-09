@@ -692,6 +692,22 @@ public struct FileMachineStore: MachineStore {
         }
     }
 
+    public func isOnLibraryVolume(_ url: URL) async -> Bool {
+        guard let library = Self.volumeIdentifier(holding: library), let other = Self.volumeIdentifier(holding: url)
+        else { return false }
+        return library.isEqual(other)
+    }
+
+    // The nearest item that exists answers for a path that does not yet, as the image cache before its first download,
+    // and a link answers with its target's volume, where a clone of the file would be made.
+    private static func volumeIdentifier(holding url: URL) -> (any NSObjectProtocol)? {
+        var url = url.standardizedFileURL
+        while !FileManager.default.fileExists(atPath: url.path), url.pathComponents.count > 1 {
+            url.deleteLastPathComponent()
+        }
+        return try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier
+    }
+
     public func libraryFreeSpace() async throws -> VolumeSpace {
         do {
             try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
