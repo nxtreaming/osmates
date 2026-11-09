@@ -201,6 +201,166 @@ struct VirglRendererTests {
         #expect(gpu.counters.rendererErrors == 0 && gpu.counters.lostContexts == 0)
     }
 
+    // VIRGL2's caps as virgl_hw.h lays them out: what Mesa reads before it offers a sample count above 1.
+    @Test func offersMultisampling() throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start { try VirglRenderer(libraries: folder) }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+
+        let info = try send(gpu, R.request(R.header(0x0108) + R.words(1, 0)), ram: ram)
+        let version = info.withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 28, as: UInt32.self))
+        }
+        let caps = try send(gpu, R.request(R.header(0x0109) + R.words(2, version)), ram: ram)
+        try #require(R.type(of: caps) == 0x1103 && caps.count >= 24 + 800)
+        func word(_ offset: Int) -> UInt32 {
+            caps.withUnsafeBytes {
+                UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 24 + offset, as: UInt32.self))
+            }
+        }
+        #expect(word(260) & 1 << 14 != 0, "bset.texture_multisample")
+        #expect(word(284) >= 4, "max_samples is \(word(284))")
+        // supported_multisample_formats: B8G8R8A8_UNORM, 1, and S8_UINT_Z24_UNORM, 20, which EGL configurations take.
+        #expect(
+            word(768) & 1 << 1 != 0 && word(768) & 1 << 20 != 0, "multisample formats \(String(word(768), radix: 2))")
+    }
+
+    // A 4-sample 32 by 16 target: the left half white through the sample mask 0b0101, the right half a triangle.
+    @Test func drawsAndResolvesMultisampledTargets() throws {
+        let folder = try #require(ANGLELibraries.folder)
+        let gpu = VirglGPU(width: 1280, height: 800, edid: nil)
+        try gpu.start { try VirglRenderer(libraries: folder) }
+        defer { gpu.stop() }
+        let ram = TestRAM()
+        typealias S = VirglStream
+
+        #expect(R.type(of: try send(gpu, R.contextCreate(1, name: "osmates-msaa"), ram: ram)) == 0x1100)
+        // The 4-sample target; a resolve in its format, which glBlitFramebuffer does, and one in B8G8R8X8 and one of
+        // its samples, which shaders reading the samples do.
+        let resources = [
+            R.create3D(8, bind: 1 << 1 | 1 << 3, width: 32, height: 16, samples: 4),
+            R.create3D(9, bind: 1 << 1 | 1 << 3, width: 32, height: 16),
+            R.create3D(10, target: 0, format: 64, bind: 1 << 4, width: 96, height: 1),
+            R.create3D(11, format: 2, bind: 1 << 1 | 1 << 3, width: 32, height: 16),
+            R.create3D(12, bind: 1 << 1 | 1 << 3, width: 32, height: 16),
+        ]
+        for (resource, id) in zip(resources, [UInt32(8), 9, 10, 11, 12]) {
+            #expect(R.type(of: try send(gpu, resource, ram: ram)) == 0x1100)
+            let attach = R.request(R.header(0x0202, context: 1) + R.words(id, 0))
+            #expect(R.type(of: try send(gpu, attach, ram: ram)) == 0x1100)
+        }
+        let array = R.create3D(13, target: 7, bind: 1 << 1 | 1 << 3, width: 32, height: 16, arraySize: 2, samples: 4)
+        #expect(R.type(of: try send(gpu, array, ram: ram)) != 0x1100, "no 2D array has samples on this host")
+        // Within the device's own limit, above what any Mac GPU has.
+        let tooMany = R.create3D(14, bind: 1 << 1 | 1 << 3, width: 32, height: 16, samples: 16)
+        #expect(R.type(of: try send(gpu, tooMany, ram: ram)) != 0x1100, "16 samples of B8G8R8A8")
+        #expect(gpu.counters.rendererErrors == 2)
+
+        let vertex = """
+            VERT
+            DCL IN[0]
+            DCL OUT[0], POSITION
+            DCL TEMP[0]
+            IMM[0] FLT32 {    0.0000,     1.0000,     0.0000,     0.0000}
+            MOV TEMP[0].xy, IN[0].xyxx
+            MOV TEMP[0].zw, IMM[0].xxxy
+            MOV OUT[0], TEMP[0]
+            END
+            """
+        let white = """
+            FRAG
+            DCL OUT[0], COLOR
+            IMM[0] FLT32 {    1.0000,     1.0000,     1.0000,     1.0000}
+            MOV OUT[0], IMM[0]
+            END
+            """
+        // Red is sample 0 of the pixel, green sample 1.
+        let samples = """
+            FRAG
+            DCL IN[0], POSITION, LINEAR
+            DCL OUT[0], COLOR
+            DCL SAMP[0]
+            DCL SVIEW[0], 2D_MSAA, FLOAT
+            DCL TEMP[0..2]
+            IMM[0] INT32 {0, 1, 0, 0}
+            IMM[1] FLT32 {    0.0000,     1.0000,     0.0000,     0.0000}
+            F2I TEMP[0].xy, IN[0].xyyy
+            MOV TEMP[0].w, IMM[0].xxxx
+            TXF TEMP[1], TEMP[0], SAMP[0], 2D_MSAA
+            MOV TEMP[0].w, IMM[0].yyyy
+            TXF TEMP[2], TEMP[0], SAMP[0], 2D_MSAA
+            MOV TEMP[1].y, TEMP[2].xxxx
+            MOV TEMP[1].zw, IMM[1].xxxy
+            MOV OUT[0], TEMP[1]
+            END
+            """
+        var stream = S.command(1, 8, [1, 8, 1, 0, 0]) + S.command(1, 8, [5, 12, 1, 0, 0])
+        stream += S.command(1, 1, [2, 0, 0, 0xF << 27] + [UInt32](repeating: 0, count: 7))
+        stream += S.command(1, 3, [3, 0, 0, 0, 0])
+        // Multisample on, which enables the sample mask.
+        stream += S.command(1, 2, [4, 1 << 1 | 1 << 25 | 1 << 29] + S.floats(1) + [0, 0] + S.floats(1) + [0, 0, 0])
+        stream += S.command(1, 5, [6, 0, 0, 0, 29])
+        stream += S.shader(7, type: 0, vertex) + S.shader(8, type: 1, white) + S.shader(9, type: 1, samples)
+        stream += S.command(2, 1, [2]) + S.command(2, 3, [3]) + S.command(2, 2, [4]) + S.command(2, 5, [6])
+        stream += S.command(31, 0, [7, 0]) + S.command(31, 0, [8, 1])
+        stream += S.command(5, 0, [1, 0, 1])
+        stream += S.command(4, 0, [0] + S.floats(16, 8, 0.5, 16, 8, 0.5))
+        // The left half as two triangles, then a triangle whose long edge crosses the right half's rows.
+        let left: [Float] = [-1, -1, 0, -1, 0, 1, -1, -1, 0, 1, -1, 1]
+        let right: [Float] = [0, -1, 1, -1, 0.9, 1]
+        stream += S.inlineWrite(10, S.floats(left + right))
+        stream += S.command(6, 0, [8, 0, 10])
+        stream += S.command(7, 0, [1 << 2] + S.floats(0, 0, 0, 1) + [0, 0, 0])
+        stream += S.command(24, 0, [0b0101])
+        stream += S.command(8, 0, [0, 6, 4, 0, 1, 0, 0, 0, 0, 0, 5, 0])
+        stream += S.command(24, 0, [0xFFFF_FFFF])
+        stream += S.command(8, 0, [6, 3, 4, 0, 1, 0, 0, 0, 0, 6, 8, 0])
+        // Resolves: same format, then into B8G8R8X8, which the blitter's shader does on OpenGL ES.
+        func blit(_ destination: UInt32, format: UInt32) -> [UInt32] {
+            S.command(16, 0, [0xF, 0, 0, destination, 0, format, 0, 0, 0, 32, 16, 1, 8, 0, 1, 0, 0, 0, 32, 16, 1])
+        }
+        stream += blit(9, format: 1) + blit(11, format: 2)
+        // Each pixel's first two samples into resource 12, through a shader that reads the multisample texture.
+        stream += S.command(1, 6, [10, 8, 1, 0, 0, 0 | 1 << 3 | 2 << 6 | 3 << 9])
+        stream += S.command(10, 0, [1, 0, 10])
+        stream += S.command(31, 0, [9, 1])
+        stream += S.command(5, 0, [1, 0, 5])
+        stream += S.command(8, 0, [0, 6, 4, 0, 1, 0, 0, 0, 0, 0, 5, 0])
+        let drew = try send(gpu, R.submit(1, stream, fence: 3), ram: ram)
+        #expect(R.type(of: drew) == 0x1100 && R.fence(of: drew) == 3)
+
+        func read(_ resource: UInt32) throws -> [UInt8] {
+            #expect(R.type(of: try send(gpu, R.attach(resource, [(TestRAM.base, 32 * 16 * 4)]), ram: ram)) == 0x1100)
+            let back = R.transfer3D(resource, box: [0, 0, 0, 32, 16, 1], stride: 32 * 4, toHost: false)
+            #expect(R.type(of: try send(gpu, back, ram: ram)) == 0x1100)
+            return Array(UnsafeRawBufferPointer(start: ram.bytes, count: 32 * 16 * 4))
+        }
+        let resolved = try read(9)
+        let converted = try read(11)
+        let sampled = try read(12)
+        func pixel(_ pixels: [UInt8], _ x: Int, _ y: Int) -> [Int] {
+            (0..<3).map { Int(pixels[(y * 32 + x) * 4 + $0]) }
+        }
+        let leftHalf = (0..<16).flatMap { y in (0..<16).map { (x: $0, y: y) } }
+        let rightHalf = (0..<16).flatMap { y in (16..<32).map { (x: $0, y: y) } }
+        let notHalf = leftHalf.filter { point in pixel(resolved, point.x, point.y).contains { abs($0 - 128) > 2 } }
+        #expect(notHalf.isEmpty, "two of four samples white: \(notHalf.prefix(4).map { pixel(resolved, $0.x, $0.y) })")
+        let edges = rightHalf.filter { point in
+            pixel(resolved, point.x, point.y).allSatisfy { (32...223).contains($0) }
+        }
+        #expect(edges.count >= 4, "partly covered pixels along the edge: \(edges.count)")
+        let differing = (leftHalf + rightHalf).filter { point in
+            zip(pixel(resolved, point.x, point.y), pixel(converted, point.x, point.y)).contains { abs($0 - $1) > 2 }
+        }
+        #expect(differing.isEmpty, "the shader's resolve differs at \(differing.prefix(4))")
+        let mixed = leftHalf.filter { pixel(sampled, $0.x, $0.y) != [0, 0, 255] }
+        #expect(mixed.isEmpty, "samples 0 and 1 read \(mixed.prefix(4).map { pixel(sampled, $0.x, $0.y) })")
+
+        #expect(gpu.counters.rendererErrors == 2 && gpu.counters.lostContexts == 0, "the two refused resources alone")
+    }
+
     // Read at its size and at twice it, and drawn into a Metal texture behind a shared event, as a drawable is.
     @Test func drawsItsScanoutOnMetal() async throws {
         let folder = try #require(ANGLELibraries.folder)
