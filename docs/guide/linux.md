@@ -84,6 +84,41 @@ GTK apps expose their controls. Qt apps and Firefox need the accessibility bus, 
 - Wayland desktops, such as GNOME or KDE Plasma installed by your user-data, and GTK 4 apps give no control positions. Use references instead of coordinates. See [controls without positions](known-issues.md#use-linux-controls-that-have-no-position).
 - GTK 4 check boxes can't be toggled by reference. See [the check-box limitation](known-issues.md#toggle-a-gtk-4-checkbox).
 
+## Create an Omarchy machine
+
+[Omarchy](https://omarchy.org) is Arch Linux with the Hyprland desktop. Choose Omarchy in New Machine, or run:
+
+```sh
+osmates vm create dev --image omarchy
+osmates vm start dev
+```
+
+The first Omarchy machine downloads Omarchy's 6 GB installer for Arm and checks it against the checksum of Omarchy's signed release. Later machines reuse it.
+
+Creation installs Omarchy without questions, adds the guest agent and turns on SSH. Once the installer is downloaded, this takes a minute or two. The form shows Installing the desktop. If the installation fails, the form shows the guest's error.
+
+The machine starts with 4 CPUs, 8 GB of memory, a 64 GB disk and a 1920 × 1080 display. It needs at least 4 GB of memory and a 32 GB disk.
+
+### Sign in to Omarchy
+
+Your account signs in to Hyprland at every start. It has no password and uses sudo without one; SSH keys you added at creation still work. Omarchy's idle lock and screensaver stay off, and the machine never sleeps.
+
+If you lock the screen yourself, you can't unlock it. Stop and start the machine to get back in.
+
+### Use Omarchy
+
+- Resize the window to change Hyprland's mode. OSMates sets it through `hyprctl`.
+- Copy and paste plain text between Omarchy and your Mac. See [Share the clipboard](files.md#share-the-clipboard).
+- Run programs on the desktop with `osmates vm exec dev --desktop`. Agents can read the screen and use the keyboard and pointer.
+- Shut it down from the window or with `osmates vm stop dev`. Omarchy ignores the power button, so shutdown goes through the guest agent.
+
+These aren't available yet:
+
+- 3D acceleration. Omarchy draws in software.
+- User-data. Omarchy has no cloud-init.
+- Control positions, as on other Wayland desktops. See [controls without positions](known-issues.md#use-linux-controls-that-have-no-position).
+- Sound, and images or files on the clipboard.
+
 ## Make one from any disk image
 
 Choose or drop an arm64 disk image in [New Machine](app.md#create-a-machine). For an HTTPS URL, use the command line or the `vm_create` MCP tool.
@@ -212,7 +247,9 @@ A console keeps the mode it chose at startup. After `vm resize`, it appears insi
 
 For saving memory with a display, see [snapshot requirements](snapshots.md#take-and-revert-snapshots) and [suspend limits](snapshots.md#suspend-a-machine).
 
-Linux desktops support plain-text clipboard reads, writes and paste-based typing. X11 needs `xclip`, included in the Debian desktop template. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when clipboard tools are unavailable. Images and files are not supported. Automatic sharing with your Mac remains unavailable; use `osmates vm clipboard read` and `osmates vm clipboard write` for explicit transfers. See [clipboard support](files.md#use-the-clipboard-with-windows).
+Linux desktops share plain text with your Mac's clipboard. See [Share the clipboard](files.md#share-the-clipboard). Sharing, `osmates vm clipboard read`, `osmates vm clipboard write` and paste-based typing need clipboard tools in the guest. X11 needs `xclip`, included in the Debian desktop. Wayland needs `wl-copy` and `wl-paste` from `wl-clipboard`, included in Omarchy. The tools run as the signed-in user; a missing tool is named in the error. Use `--method keys` when they're missing.
+
+⌘V pastes by pressing Ctrl+V in the guest, which terminals don't take as paste.
 
 ## Use a disc
 

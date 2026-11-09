@@ -52,13 +52,15 @@ import Testing
 
         #expect(
             model.choices.map(\.id) == [
-                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "linux", "macos", "macos-file",
-                "windows", "import",
+                "debian-13", "ubuntu-26.04", "fedora-44", "debian-13-desktop", "omarchy", "linux", "macos",
+                "macos-file", "windows", "import",
             ])
         #expect(model.choices.filter(\.takesFile).map(\.template.id) == ["macos", "windows"])
         #expect(model.latestRestoreImage == FakeRestoreImageCatalog.latest)
         #expect(
-            model.downloadSizes.keys.sorted() == ["debian-13", "debian-13-desktop", "fedora-44", "ubuntu-26.04"])
+            model.downloadSizes.keys.sorted() == [
+                "debian-13", "debian-13-desktop", "fedora-44", "omarchy", "ubuntu-26.04",
+            ])
     }
 
     // A desktop needs its display, so the form offers no None (ADR-0136).
@@ -85,6 +87,20 @@ import Testing
         await images.cache("debian-13")
         await model.load()
         #expect(model.downloadSizes["debian-13-desktop"] == 0, "Debian's image is cached for both")
+    }
+
+    // Omarchy installs from its ISO with its own display, and takes no user-data, which it has no cloud-init for
+    // (ADR-0156).
+    @Test func theOmarchyChoiceTakesItsDisplayAndNoUserData() async throws {
+        let model = try await makeModel()
+        try choose("omarchy", in: model)
+
+        #expect(model.display == DisplaySpec(width: 1920, height: 1080))
+        #expect(!model.presets.contains(DisplayPreset(nil)))
+        #expect(model.request?.image == "omarchy" && model.request?.memorySize == 8 << 30)
+        #expect(model.request?.diskSize == 64 << 30)
+        #expect(model.template?.takesPassword == false && model.template?.takesUserData == false)
+        #expect(model.template?.desktopTitle == "Hyprland")
     }
 
     @Test func fillsTheTemplatesDefaults() async throws {

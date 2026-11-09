@@ -58,10 +58,10 @@ person copies passwords and tokens on the same Mac.
 ## Decision
 
 1. **Setting.** Each machine has `clipboard`: `off`, `to-guest` (Mac to guest), `to-mac` (guest to Mac) or `both`.
-   - Only a Windows guest may have a value other than `off`, until Linux and macOS support it.
-   - A Windows machine made with the CLI gets `both`, unless `--clipboard` says otherwise. Machines made or cloned
-     by MCP tools and throwaway runs get `off`, and so does a spec file that leaves it out. A clone made with the CLI
-     keeps its source's setting. This amends ADR-0033, points 3 and 7.
+   - Only a Windows or Linux guest may have a value other than `off`, until macOS supports it.
+   - A Windows or Linux machine made with the CLI or the app gets `both`, unless `--clipboard` says otherwise.
+     Machines made or cloned by MCP tools and throwaway runs get `off`, and so does a spec file that leaves it out. A
+     clone made with the CLI keeps its source's setting. This amends ADR-0033, points 3 and 7.
    - No MCP tool changes it, and `vm_info` shows it. `osmates vm set <vm> --clipboard` and the machine's window
      change it, on a running machine at once. `osmatesd` checks the change, the worker applies it, then `osmatesd`
      records it, so a change the worker refuses is not recorded. The window asks `osmatesd` the same way, so there
@@ -88,13 +88,15 @@ person copies passwords and tokens on the same Mac.
      count is the one their write left, as when another program in the guest renders what it copied. The change
      count tells nothing of the content.
    - The machine's view takes no keys, so ⌘V reaches the menu. When the window captures the keyboard, ⌘V stays with the
-     menu while the setting carries to the guest. Only a Windows machine's worker has Edit > Paste, so a machine of
-     Virtualization.framework keeps ⌘V for its guest. While the window keeps the keyboard, ⌘Q and
+     menu while the setting carries to the guest, unless the agent answered `-32007` to the clipboard, as a Linux agent
+     without its tools does: ⌘V is then the guest's again. While the window keeps the keyboard, ⌘Q and
      ⌘H typed there are the guest's; released, they reach the worker's menu
      ([ADR-0091](0091-quitting-a-machine-asks-first.md)).
 3. **Formats.**
    - Text: `CF_UNICODETEXT` and the pasteboard's plain text, with line ends turned into the destination's: CR-LF in
-     Windows, LF on the Mac. In Windows text ends at its first null.
+     Windows, LF on the Mac. In Windows text ends at its first null. Linux text crosses as it is.
+   - Linux carries text only (point 12). The host leaves a Mac image or files out with that reason before it asks the
+     agent, and takes no image or files from a Linux guest, so the agent's `-32007` for them never ends the channel.
    - Images to the guest: a `PNG` that the Mac encodes from the image's pixels, then `CF_DIBV5`, bottom-up, 32 bits,
      sRGB, premultiplied. Images to the Mac: the guest's DIB only, never its PNG, so the Mac parses no image file
      from the guest; PNG and TIFF on the Mac. The agent's messages carry 32-bit BGRA, top-down and premultiplied. The
@@ -138,7 +140,8 @@ person copies passwords and tokens on the same Mac.
    - Files in a share are copied too. Shared-folder drag and drop brings the mapping of share paths to both.
 6. **Marks.** What the host puts in Windows carries `CanUploadToCloudClipboard` 0, and
    `ExcludeClipboardContentFromMonitorProcessing` when the Mac had it concealed. What the guest gives the Mac is
-   written for this Mac only, and concealed when Windows kept it out of its history or its monitors.
+   written for this Mac only, and concealed when Windows kept it out of its history or its monitors, or when a Linux
+   copy offers a password manager's mark (point 12).
 7. **Agent protocol** (Windows and Linux text; the frame of ADR-0032):
    - `clipboard/watch` `{after, waitMs}` waits up to 10 seconds for a sequence other than `after`, and answers the
      current one: `sequence`, under 2^53, `origin` (`guest`, `host` or `mac`), `concealed`, `user`, `folder` (the
@@ -203,7 +206,7 @@ person copies passwords and tokens on the same Mac.
    - `vm info` and `vm_info` show the setting, the channel's state and the last carry.
    - Requests through `osmatesd` move at most 512 KiB at a time, as files do, and each chunk carries the guest's
      digest of its part, so the chunks of one read are of one part.
-10. **The machine's window.** A Windows machine's toolbar has a Clipboard menu with the four settings and the
+10. **The machine's window.** A Windows or Linux machine's toolbar has a Clipboard menu with the four settings and the
     channel's state: waiting for the agent, ready with the guest's user, waiting for someone to sign in, waiting for
     the user to unlock the screen, copying and how far, not available, failed, and what the last carry left out. While
     the screen is locked nothing is watched; the heartbeat or a refused request tells the lock, and the heartbeat
@@ -226,24 +229,30 @@ person copies passwords and tokens on the same Mac.
       value is reported with a lower bound on its size and no digest, and cannot be read.
     - A set records its origin and concealed flag in the agent. An unchanged read keeps those marks, so the agent
       does not echo a host write. These tools expose no portable change counter or origin format: copying identical
-      text again cannot be distinguished, and marks last only for this agent and session. Guest password-manager
-      concealment is not exposed by these text commands.
+      text again cannot be distinguished, and marks last only for this agent and session.
+    - Updated 2026-11-09: a changed guest copy is concealed when it offers `x-kde-passwordManagerHint`, KDE's mark
+      that password managers such as KeePassXC set beside a password, as `wl-paste --list-types` or xclip's
+      `TARGETS` lists it. The list is read after the text, and the text again after the list; a list that fails or
+      a text that changed between the reads conceals the copy too. What the host sets carries no such mark, since
+      `wl-copy` and `xclip` offer one type.
     - Tool reads and writes have deadlines, including pipe transfer. A clear uses `wl-copy --clear` on Wayland
       and an empty selection on X11. A present text range with zero bytes publishes empty text, even without a
       stage; an absent text field clears the clipboard. Reads capture at most 4 KiB of diagnostics in the C locale.
       Exit status 1 means no text only with a known absence diagnostic and no output bytes. Other failures return
       an error and keep the cached text, sequence, origin and concealed flag. No additional guest daemon or protocol
       is introduced.
-    - The host's Linux automatic-sharing setting remains off and its validation still permits sharing only for
-      Windows. Enabling that setting is a separate host change. Explicit guest clipboard commands use this protocol.
+    - Updated 2026-11-09: the host shares a Linux machine's clipboard with the Mac under points 1 to 4 and 10, as
+      Windows'. Mac to guest is the person's ⌘V; guest to Mac is what changes while the window is key, read by
+      `clipboard/watch`. An agent of another build is replaced by the host's (ADR-0040); one that lacks
+      `wl-paste`, `wl-copy` or `xclip` answers `-32007`, and the channel says it is not available.
     - macOS still answers `-32007` to watch and read. Its set takes staged text through `pbcopy` and is reported as
       unverified. Its automatic-sharing setting remains off.
 
 ## Consequences
 
-- Text, images and files cross both ways between the Mac and a Windows guest, in the window the person is using: to
-  the guest on ⌘V, to the Mac while the window is in front. An agent's machine shares nothing with the Mac until the
-  person turns it on.
+- Text, images and files cross both ways between the Mac and a Windows guest, and plain text with a Linux guest, in
+  the window the person is using: to the guest on ⌘V, to the Mac while the window is in front. An agent's machine
+  shares nothing with the Mac until the person turns it on.
 - The worker reads the pasteboard only inside the person's paste, which the SDK documents as allowed without an
   alert, and copies do not reach the guest when its window comes to the front. Whether macOS takes Edit > Paste as
   such a paste on a Mac that alerts still needs checking. The window may add a read when the window comes to the
@@ -304,5 +313,9 @@ Point 5's archive was tried on the `tar` crate 0.4.46 on 2026-11-03 and stays th
   each part it left out, in localized phrases.
 - Point 5 is amended on 2026-11-08 by [ADR-0009](0009-per-vm-dock-identity.md) : a copy's progress shows in the window's toolbar only;
   the machine's Dock tile is its screen and carries no percentage.
+- Points 1, 2, 3, 6, 10 and 12 are amended on 2026-11-09: Linux machines share plain text with the Mac, with `both`
+  from the CLI and the app; images and files are left out with their reason; ⌘V goes back to the guest once its agent
+  answers `-32007`. A Linux guest that offers an image or files is not read for them. A Linux copy that offers a
+  password manager's mark, or whose types cannot be tied to it, reaches the Mac concealed.
 
-Tests: `clipboard_methods_refuse_unknown_fields`, `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`, `the_stage_goes_with_its_connection`, `set_refuses_a_stage_with_gaps`, `set_refuses_ranges_outside_the_stage`, `set_checks_images_and_files`, `takes_alpha_that_is_not_premultiplied_as_opaque`, `refuses_malformed_dibs`, `treats_only_name_surrogates_as_links`, `extends_paths_past_max_path`, `linux_shares_text_only`, `clipboard::linux::tests`, `macos_sets_text_only`, `a_locked_screen_names_its_user`, `errors_carry_their_data`, `a_call_crosses_the_pipe_in_frames`, `refuses_frames_that_do_not_fit`, `files_and_folders_round_trip_with_any_name`, `names_are_made_windows_names`, `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_sparse_entries`, `refuses_a_damaged_or_short_archive`, `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`, `bsdtar_reads_what_create_writes`, `bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page`, `takes_names_after_minus_c`, `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`, `the_clipboard_helper_ends_with_its_pipe`, `a_copy_that_flushes_is_not_held_up`, `a_delayed_render_is_no_change`, `set_marks_the_origin`, `a_set_is_described_without_opening_the_clipboard`, `files_round_trip_with_unicode_names`, `host_content_stays_out_of_the_cloud`, `content_kept_out_of_the_history_is_concealed`, `a_set_of_files_prunes_older_staging_folders`, `the_walk_goes_past_max_path`, `a_read_stops_at_its_deadline`, `leaves_device_names_to_windows`, `the_user_packs_and_unpacks_any_name`, `ClipboardTests`, `MachineConfigurationTests`, `VirtualMachineSpecTests`, `MachineSettingChangeTests`, `GuestRequestTests`, `ClipboardSyncTests`, `ClipboardFilesTests`, `GuestClipboardTransferTests`, `GuestArchiveStreamTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `JobQueueTests`, `GuestAgentClientClipboardTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `SystemPasteboardTests`, `HostFilesTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.Windows`, `checksTheClipboard`, `osmates-agent tests`, `MachineWindowMenusTests`, `clipboardChoicesFollowTheMachine`, `clipboardSaysItsStatusAndLastCopy`, `clipboardWithoutAReportOffersNothing`, `SharedWordsTests`, `builds_a_bottom_up_dibv5_with_alpha`, `reads_a_dibv5_with_alpha`, `builds_dropfiles`, `measures_utf16_text_as_utf8`, `windows_reads_the_dibv5_the_helper_sets`, `the_helper_reads_a_dibv5_from_another_program`, `composes_names`.
+Tests: `clipboard_methods_refuse_unknown_fields`, `every_method_refuses_unknown_fields`, `a_stage_fills_ranges_in_any_order`, `a_stage_stops_at_its_limit`, `the_stage_goes_with_its_connection`, `set_refuses_a_stage_with_gaps`, `set_refuses_ranges_outside_the_stage`, `set_checks_images_and_files`, `takes_alpha_that_is_not_premultiplied_as_opaque`, `refuses_malformed_dibs`, `treats_only_name_surrogates_as_links`, `extends_paths_past_max_path`, `linux_shares_text_only`, `clipboard::linux::tests`, `macos_sets_text_only`, `a_locked_screen_names_its_user`, `errors_carry_their_data`, `a_call_crosses_the_pipe_in_frames`, `refuses_frames_that_do_not_fit`, `files_and_folders_round_trip_with_any_name`, `names_are_made_windows_names`, `refuses_entries_that_leave_the_folder_or_are_not_files`, `refuses_sparse_entries`, `refuses_a_damaged_or_short_archive`, `reads_numbers_and_pax_records_as_tar_writes_them`, `leaves_out_symbolic_links`, `reads_what_bsdtar_writes`, `bsdtar_reads_what_create_writes`, `bsdtar_and_the_archive_agree_on_names_outside_the_ansi_code_page`, `takes_names_after_minus_c`, `the_helper_reports_a_change_on_an_idle_pipe`, `a_read_goes_on_while_a_wait_is_parked`, `the_clipboard_helper_ends_with_its_pipe`, `a_copy_that_flushes_is_not_held_up`, `a_delayed_render_is_no_change`, `set_marks_the_origin`, `a_set_is_described_without_opening_the_clipboard`, `files_round_trip_with_unicode_names`, `host_content_stays_out_of_the_cloud`, `content_kept_out_of_the_history_is_concealed`, `a_set_of_files_prunes_older_staging_folders`, `the_walk_goes_past_max_path`, `a_read_stops_at_its_deadline`, `leaves_device_names_to_windows`, `the_user_packs_and_unpacks_any_name`, `ClipboardTests`, `ClipboardTests.linuxCarriesTextOnly`, `ClipboardTests.theMacTakesThePasteWhileTheGuestCanShare`, `MachineConfigurationTests`, `VirtualMachineSpecTests`, `MachineSettingChangeTests`, `GuestRequestTests`, `ClipboardSyncTests`, `ClipboardSyncTests.linuxTakesTheTextOfAPaste`, `ClipboardSyncTests.linuxEmptiesItsClipboardForFiles`, `ClipboardSyncTests.linuxCarriesTextToTheMacWhileKey`, `ClipboardSyncTests.linuxSendsTheMacNoImageOrFiles`, `ClipboardSyncTests.linuxMarksConcealedContent`, `ClipboardSyncTests.linuxFollowsEachDirection`, `ClipboardSyncTests.aLinuxAgentWithoutItsToolsLeavesThePasteToTheGuest`, `MachineSettingChangeTests.linuxSharesItsClipboard`, `VirtualMachineSupervisorTests.linuxSharesTheClipboard`, `ClipboardFilesTests`, `GuestClipboardTransferTests`, `GuestArchiveStreamTests`, `VirtualMachineRunnerTests`, `VirtualMachineSupervisorTests`, `MachineLibraryTests`, `JobQueueTests`, `GuestAgentClientClipboardTests`, `VirtualMachineToolboxTests`, `ToolSchemaTests`, `SystemPasteboardTests`, `HostFilesTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.Windows`, `checksTheClipboard`, `osmates-agent tests`, `MachineWindowMenusTests`, `clipboardChoicesFollowTheMachine`, `clipboardSaysItsStatusAndLastCopy`, `clipboardWithoutAReportOffersNothing`, `SharedWordsTests`, `builds_a_bottom_up_dibv5_with_alpha`, `reads_a_dibv5_with_alpha`, `builds_dropfiles`, `measures_utf16_text_as_utf8`, `windows_reads_the_dibv5_the_helper_sets`, `the_helper_reads_a_dibv5_from_another_program`, `composes_names`.

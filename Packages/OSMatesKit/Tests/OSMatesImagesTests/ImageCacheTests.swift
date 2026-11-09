@@ -79,6 +79,43 @@ import Testing
         #expect(try allocatedBytes(base.url) < 16 << 20)
     }
 
+    // An installer's ISO is checked against the digest the catalog pins, with no checksum file, and kept as downloaded
+    // (ADR-0156).
+    @Test func keepsAnInstallersISOAsDownloaded() async throws {
+        let vendor = root.appending(path: "vendor")
+        let iso = Data(repeating: 0x43, count: 3 << 20) + Data("CD001".utf8)
+        try iso.write(to: vendor.appending(path: "installer.iso"))
+        let hex = SHA256.hash(data: iso).map { String(format: "%02x", $0) }.joined()
+        let digest = FileDigest(algorithm: .sha256, hex: hex)
+        let image = GuestImage(
+            id: "test", title: "Test", url: vendor.appending(path: "installer.iso"), digest: digest,
+            digestAlgorithm: .sha256, format: .iso)
+        let steps = Locked<[CreationStep]>([])
+        let base = try await cache.baseImage(of: image, limit: .max) { step in steps.withLock { $0.append(step) } }
+
+        #expect(base.digest == digest)
+        #expect(try Data(contentsOf: base.url) == iso)
+        #expect(base.info.format == .raw && base.info.virtualSize == UInt64(iso.count))
+        #expect(try FileManager.default.attributesOfItem(atPath: base.url.path)[.posixPermissions] as? Int == 0o444)
+        #expect(steps.value.contains(.verifying) && !steps.value.contains(.unpacking), "\(steps.value)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: cache.directory.path) == ["sha256-\(digest.hex)"])
+        #expect(await cache.isCached(image))
+        try FileManager.default.removeItem(at: image.url)
+        #expect(try await cache.baseImage(of: image, limit: .max) { _ in } == base, "the cached ISO, offline too")
+    }
+
+    @Test func refusesAnISOThatIsNotThePinnedOne() async throws {
+        let vendor = root.appending(path: "vendor")
+        try Data(repeating: 0x43, count: 1 << 20).write(to: vendor.appending(path: "installer.iso"))
+        let image = GuestImage(
+            id: "test", title: "Test", url: vendor.appending(path: "installer.iso"),
+            digest: FileDigest(algorithm: .sha256, hex: String(repeating: "0", count: 64)), digestAlgorithm: .sha256,
+            format: .iso)
+        await #expect(throws: ImageError.self) { try await cache.baseImage(of: image, limit: .max) { _ in } }
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: cache.directory.path)) ?? []).isEmpty)
+        #expect(await !cache.isCached(image))
+    }
+
     @Test func reusesTheCachedDisk() async throws {
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw)
         let first = try await cache.baseImage(of: image, limit: .max) { _ in }
@@ -91,7 +128,7 @@ import Testing
     @Test func usesTheCachedDiskOfTheSameFileOffline() async throws {
         let image = try publish(diskBytes(), as: "disk.raw", format: .raw)
         let cached = try await cache.baseImage(of: image, limit: .max) { _ in }
-        try FileManager.default.removeItem(at: image.checksums)
+        try FileManager.default.removeItem(at: try #require(image.checksums))
         let offline = try await cache.baseImage(of: image, limit: .max) { _ in }
         #expect(offline.digest == cached.digest)
         #expect(offline.url.resolvingSymlinksInPath().path == cached.url.resolvingSymlinksInPath().path)

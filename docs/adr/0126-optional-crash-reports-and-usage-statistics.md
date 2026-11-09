@@ -235,5 +235,7 @@ date: 2026-11-01
   selected one's JSON in a read-only, selectable text view with Find (⌘F), closed with Done or Escape.
   `Reporter.listing()` throws, so a folder or a report it cannot read says Can't Read Reports with Try Again rather
   than No Reports.
+- Point 7 is amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): the catalog's images include
+  `omarchy`, which a day's Linux machines count under as under the others.
 
 Tests: `crash-summary`, `ReportsUITests`, `OnboardingUITests`, `IntegrationTests.Reports`, `ReleaseInstallTests`, `ReportsModelTests.aListingThatFailsSaysSoInsteadOfNone`, `FileReportOutboxTests`, `ReportFinderTests.findOpensTheReportsFindBar`, `AppSettingsScreenshots.reports`, `CrashSummaryTests`, `HangSummaryTests`, `UsageDayTests`, `ReportEnvelopeTests`, `ReporterTests`, `URLSessionReportTransportTests`, `DefaultsReportSwitchesTests`, `FolderReportTransportTests`, `ReleaseReportsTests`, `ReportsModelTests`, `MetricKitHangsTests.findsTheImagesThisProcessLoads`, `OnboardingUITests.testReportSwitchesStartOff`, `ReleaseInstallTests.registersFromApplications`, `FileReportOutboxTests.aReportThatCannotBeReadFailsItsListing`, `FileReportOutboxTests.theReporterListsAgainOnceTheReportCanBeRead`, `ReportsUITests.testAnUnreadableFolderSaysSo`, `ReportsUITests.testFindSearchesTheReport`, `ReleaseReportsTests.check_reports_reach`, `mapsRecordedReports`, `sendsNothingUntilTurnedOn`, `check_reports_reach`.

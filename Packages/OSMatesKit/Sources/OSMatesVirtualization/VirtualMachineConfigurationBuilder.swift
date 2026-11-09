@@ -8,17 +8,20 @@ struct VirtualMachineConfigurationBuilder {
     var rosettaShare: () throws -> VZDirectoryShare = { try VZLinuxRosettaDirectoryShare() }
 
     // `console` is the write end of the pipe the worker drains into the console log (ADR-0073); nil makes no console.
+    // `consoleInput` is the read end of the pipe a console sign-in types into (ADR-0156).
     // A test's control row attaches the disks with `diskCaching`; nil caches them. `discs` are the clones of
     // the discs a cold start puts in its drives, by drive from 0 (ADR-0152).
     func makeConfiguration(
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle?,
+        consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
         discs: [Int: URL] = [:]
     ) throws -> VZVirtualMachineConfiguration {
         let configuration = try assemble(
-            for: spec, networkAttachment: networkAttachment, console: console, diskCaching: diskCaching, discs: discs)
+            for: spec, networkAttachment: networkAttachment, console: console, consoleInput: consoleInput,
+            diskCaching: diskCaching, discs: discs)
         do {
             try configuration.validate()
         } catch {
@@ -32,6 +35,7 @@ struct VirtualMachineConfigurationBuilder {
         for spec: VirtualMachineSpec,
         networkAttachment: VZNetworkDeviceAttachment?,
         console: FileHandle? = nil,
+        consoleInput: FileHandle? = nil,
         diskCaching: VZDiskImageCachingMode? = nil,
         discs: [Int: URL] = [:]
     ) throws -> VZVirtualMachineConfiguration {
@@ -102,7 +106,8 @@ struct VirtualMachineConfigurationBuilder {
 
         if let console {
             let port = VZVirtioConsoleDeviceSerialPortConfiguration()
-            port.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: console)
+            port.attachment = VZFileHandleSerialPortAttachment(
+                fileHandleForReading: consoleInput, fileHandleForWriting: console)
             configuration.serialPorts = [port]
         }
         return configuration

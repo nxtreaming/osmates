@@ -2,7 +2,7 @@ import AppKit
 import OSMatesDomain
 import OSMatesInterface
 
-// How a Windows machine's clipboard meets the Mac's, with the same menu as I/O > Clipboard (ADR-0045).
+// How a Windows or Linux machine's clipboard meets the Mac's, with the same menu as I/O > Clipboard (ADR-0045).
 final class ClipboardToolbarItem: NSMenuToolbarItem {
     static let identifier = NSToolbarItem.Identifier("com.osmates.OSMates.clipboard")
 

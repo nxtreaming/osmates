@@ -1209,7 +1209,7 @@ public actor VirtualMachineRunner {
 
     enum PowerOffAnswer: Sendable {
         case accepted
-        // Linux's agent leaves the shutdown to the power button (-32007).
+        // A Linux agent without systemd leaves the shutdown to the power button (-32007).
         case declined
         case failed(String)
         case paused

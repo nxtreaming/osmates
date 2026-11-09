@@ -6,8 +6,10 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var url: URL
-    // The vendor's checksum file that lists `url`, from the same host.
-    public var checksums: URL
+    // The vendor's checksum file that lists `url`, from the same host; nil when the catalog pins `digest`.
+    public var checksums: URL?
+    // The file's digest, pinned in the catalog for a vendor that signs the image itself rather than a checksum file.
+    public var digest: FileDigest?
     public var digestAlgorithm: DigestAlgorithm
     public var format: ImageFormat
     // How the vendor signs the checksum file; nil when it does not, and the checksums rest on HTTPS.
@@ -19,7 +21,8 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         id: String,
         title: String,
         url: URL,
-        checksums: URL,
+        checksums: URL? = nil,
+        digest: FileDigest? = nil,
         digestAlgorithm: DigestAlgorithm,
         format: ImageFormat,
         signature: ChecksumSignature? = nil,
@@ -29,6 +32,7 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
         self.title = title
         self.url = url
         self.checksums = checksums
+        self.digest = digest
         self.digestAlgorithm = digestAlgorithm
         self.format = format
         self.signature = signature
@@ -37,6 +41,9 @@ public struct GuestImage: Codable, Hashable, Sendable, Identifiable {
 
     // The name of the downloaded file, as the checksum file lists it.
     public var fileName: String { url.lastPathComponent }
+
+    // An installer's ISO, which machines install from rather than boot as their disk (ADR-0156).
+    public var isInstaller: Bool { format == .iso }
 }
 
 public enum DigestAlgorithm: String, Codable, Hashable, Sendable, CaseIterable {
@@ -64,6 +71,8 @@ public enum ImageFormat: Codable, Hashable, Sendable {
     // An xz-compressed tar archive with a RAW disk image named `member`.
     case tarXZ(member: String)
     case qcow2
+    // An ISO 9660 installer, kept as downloaded (ADR-0156).
+    case iso
 }
 
 extension GuestImage {
@@ -106,6 +115,16 @@ extension GuestImage {
             format: .qcow2,
             signature: .cleartext,
             signingKeys: [.fedora44]
+        ),
+        // Omarchy signs the ISO, not a checksum file: the digest is of the file its signature verified (ADR-0156).
+        GuestImage(
+            id: "omarchy",
+            title: "Omarchy 4.5",
+            url: webURL("https://iso.omarchy.org/omarchy-4.5.0-aarch64.iso"),
+            digest: FileDigest(
+                algorithm: .sha256, hex: "c9a9dd1107c10924eeb1e885226f9884080b1ffbf227d1f7f9ad255e4cebfb17"),
+            digestAlgorithm: .sha256,
+            format: .iso
         ),
     ]
 

@@ -156,3 +156,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0153 | [A guest never reaches the Mac's loopback, and host is the Mac at any other address](0153-guest-isolation-from-host-loopback.md) | proposed |
 | 0154 | [A beta's Mac links to osmates.com for its gated updates, and each release is announced in Discord](0154-beta-updates-and-release-announcements.md) | proposed |
 | 0155 | [The library is the one window for machines and agents, and every surface takes its actions and words from one engine](0155-library-window-and-shared-engine.md) | accepted |
+| 0156 | [Omarchy installs from its signed ISO with a CIDATA drive, and the worker signs in on its console once](0156-omarchy-installs-from-its-signed-iso.md) | proposed |

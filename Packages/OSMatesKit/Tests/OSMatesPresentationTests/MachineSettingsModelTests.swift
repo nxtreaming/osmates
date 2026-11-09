@@ -223,8 +223,8 @@ import Testing
         try await until { model.forwards == served }
     }
 
-    @Test func clipboardOnlyForWindows() async throws {
-        #expect(try await !model(try await machine()).offersClipboard)
+    @Test func clipboardForWindowsAndLinux() async throws {
+        #expect(try await model(try await machine()).offersClipboard)
         #expect(try await model(try await windows("win")).offersClipboard)
     }
 

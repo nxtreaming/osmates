@@ -199,7 +199,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         let report = model.report
         updateSubtitle()
         capture?.machineChanged(takesInput: model.commands.takesInput)
-        capture?.pasteIsTheMacs = model.clipboard?.sharing.carriesToGuest ?? false
+        capture?.pasteIsTheMacs = model.clipboard?.takesMacPaste ?? false
         capture?.capturesPointer = model.traits.capturesPointer
         container?.offersCapturePointer = model.traits.capturesPointer
         capture?.style = model.shortcuts

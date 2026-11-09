@@ -460,7 +460,7 @@ public struct DisplayPreset: Hashable, Sendable {
     // The presets of a template that its system's rule takes, the template's own display first (ADR-0044). A desktop
     // needs its display (ADR-0136), and a machine from another app keeps one, as it had there (ADR-0147).
     public static func presets(for template: MachineTemplate) -> [DisplayPreset] {
-        let sizes: [DisplaySpec?] =
+        var sizes: [DisplaySpec?] =
             switch template.system {
             case .linux where template.isDesktop || template.source == .otherApp:
                 [DisplaySpec(width: 1280, height: 800), DisplaySpec(width: 1920, height: 1200)]
@@ -468,6 +468,9 @@ public struct DisplayPreset: Hashable, Sendable {
             case .macOS: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             case .windows: [DisplaySpec(width: 2880, height: 1800, scale: 2), DisplaySpec(width: 1920, height: 1200)]
             }
+        if let own = template.display, !sizes.contains(own) {
+            sizes.insert(own, at: 0)
+        }
         return sizes.filter { size in
             size.map { (try? $0.validate(engine: template.engine, system: template.system)) != nil } ?? true
         }

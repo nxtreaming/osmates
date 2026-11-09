@@ -476,6 +476,46 @@ public actor MachineLibrary {
         return (creation, machine, install)
     }
 
+    // The root disk alone in the installation boot, since the installer writes /dev/vda (ADR-0156).
+    public func stageLinuxInstall(_ creation: MachineCreation, progress: @escaping ImageProgress) async throws
+        -> (MachineCreation, MachineConfiguration, VirtualMachineSpec)
+    {
+        let template = try template(named: creation.request.image)
+        guard template.installer != nil else {
+            throw ServiceError.invalidSpecification("\(template.title) is not installed from an ISO.")
+        }
+        let (base, source) = try await cloudImage(of: creation, template: template, progress: progress)
+        var machine = try newMachine(for: creation, template: template)
+        try await checkSpace(template, diskSize: machine.diskSize, file: nil, cached: true)
+        machine.source = source
+        guard let seed = seed(for: machine, userData: nil) else {
+            throw ServiceError.invalidSpecification("A machine from an image needs a network.")
+        }
+        let rootPassword = InstallerAnswers.newPassword()
+        let answers = InstallerAnswers(
+            hostname: machine.name, user: machine.account.user, uid: hostUserID,
+            authorizedKeys: machine.account.authorizedKeys, diskSize: machine.diskSize,
+            rootPasswordHash: SHA512Crypt.hash(rootPassword),
+            userPasswordHash: SHA512Crypt.hash(InstallerAnswers.newPassword()))
+        var creation = creation
+        creation.phase = .install
+        try await update(creation)
+        // The answer disc and the seed carry the guest agent of the bundle.
+        try await gate.allowLaunch()
+        let bundle = try await storing {
+            try await store.stageLinuxInstall(machine, media: base.url, answers: answers, seed: seed)
+        }
+        var install = machine.spec(in: bundle)
+        install.suspension = nil
+        install.disks = install.disks.filter { $0.image != bundle.seed }
+        install.discDrives = [
+            DiscDrive(disc: bundle.installationMedia, isRequired: true),
+            DiscDrive(disc: bundle.answerFile, isRequired: true),
+        ]
+        install.consoleSignIn = InstallerAnswers.signIn(hostname: machine.name, rootPassword: rootPassword)
+        return (creation, machine, install)
+    }
+
     // The template's catalog image from the cache, downloaded first when it is not there.
     private func cloudImage(
         of creation: MachineCreation, template: MachineTemplate, progress: @escaping ImageProgress

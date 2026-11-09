@@ -3,7 +3,7 @@ import OSMatesPresentation
 import SwiftUI
 import UniformTypeIdentifiers
 
-// The clipboard on Windows machines, and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
+// The clipboard on Windows and Linux machines, and shares on every machine (ADR-0043, ADR-0045, ADR-0082). The worker opens a
 // share's folder, so macOS may ask the person about OSMatesWorker.
 struct SharingPane: View {
     @Bindable var model: MachineSettingsModel
@@ -27,7 +27,7 @@ struct SharingPane: View {
                     .accessibilityIdentifier("settings.clipboard")
                     SettingProblem(model.error(of: .clipboard))
                 } else {
-                    Text("Windows machines share the clipboard with this Mac.", bundle: .module)
+                    Text("Windows and Linux machines share the clipboard with this Mac.", bundle: .module)
                 }
             } header: {
                 Text("Clipboard", bundle: .module)

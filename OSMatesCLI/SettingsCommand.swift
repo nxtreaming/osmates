@@ -113,9 +113,9 @@ extension VirtualMachineCommand {
             commandName: "set",
             abstract: "Change a machine's settings, at once when it runs.",
             discussion: """
-                --clipboard says how a Windows machine's clipboard meets the Mac's pasteboard: off, to-guest (the \
-                Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while its \
-                window is in front) or both.
+                --clipboard says how a Windows or Linux machine's clipboard meets the Mac's pasteboard: off, to-guest \
+                (the Mac's content on Edit > Paste in the machine's window), to-mac (what changes in the guest while \
+                its window is in front) or both. Linux shares plain text only.
 
                 --shortcuts says how Command reaches a Windows or Linux guest from the machine's window: mac, the \
                 default, makes ⌘C Ctrl+C, ⌘Tab Alt+Tab and ⌘Space the Windows or Super key; pc makes Command the \

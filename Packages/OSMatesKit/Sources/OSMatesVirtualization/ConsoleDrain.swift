@@ -10,12 +10,14 @@ final class ConsoleDrain: @unchecked Sendable {
 
     private let pipe: FileHandle
     private let log: any ConsoleLog
+    private let typist: ConsoleTypist?
     private var source: DispatchSourceRead?
     private var isEnded = false
 
-    init(reading pipe: FileHandle, into log: any ConsoleLog) {
+    init(reading pipe: FileHandle, into log: any ConsoleLog, typist: ConsoleTypist? = nil) {
         self.pipe = pipe
         self.log = log
+        self.typist = typist
         let descriptor = pipe.fileDescriptor
         _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
         let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: Self.queue)
@@ -30,7 +32,11 @@ final class ConsoleDrain: @unchecked Sendable {
         while !isEnded {
             let count = buffer.withUnsafeMutableBytes { read(pipe.fileDescriptor, $0.baseAddress, $0.count) }
             if count > 0 {
-                buffer.withUnsafeBytes { log.append(UnsafeRawBufferPointer(rebasing: $0[..<count])) }
+                buffer.withUnsafeBytes {
+                    let read = UnsafeRawBufferPointer(rebasing: $0[..<count])
+                    log.append(read)
+                    typist?.read(read)
+                }
             } else if count < 0, errno == EINTR {
                 continue
             } else {
@@ -52,6 +58,7 @@ final class ConsoleDrain: @unchecked Sendable {
             source?.cancel()
             source = nil
             log.close()
+            typist?.end()
             ended()
         }
     }

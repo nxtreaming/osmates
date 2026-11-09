@@ -252,7 +252,9 @@ extension VirtualMachineToolbox {
         if let memory = info.memory {
             lines.append(HostText(host: memory.text))
         }
-        if let clipboard = info.clipboard, clipboard.sharing != .off || info.configuration?.operatingSystem == .windows
+        if let clipboard = info.clipboard,
+            clipboard.sharing != .off
+                || info.configuration.map({ ClipboardSharing.sharesWithTheMac($0.operatingSystem) }) == true
         {
             lines.append(describe(clipboard))
         }

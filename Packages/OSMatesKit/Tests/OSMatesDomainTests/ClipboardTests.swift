@@ -18,13 +18,50 @@ import Testing
         #expect(ClipboardSharing.allCases.map(\.rawValue) == ["off", "to-guest", "to-mac", "both"])
         #expect(ClipboardSharing.allCases.map(\.carriesToGuest) == [false, true, false, true])
         #expect(ClipboardSharing.allCases.map(\.carriesToMac) == [false, false, true, true])
-        #expect(ClipboardSharing.standard(for: .windows) == .both)
-        #expect(ClipboardSharing.standard(for: .linux) == .off && ClipboardSharing.standard(for: .macOS) == .off)
+        #expect(ClipboardSharing.standard(for: .windows) == .both && ClipboardSharing.standard(for: .linux) == .both)
+        #expect(ClipboardSharing.standard(for: .macOS) == .off)
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(ClipboardSharing.self, from: Data("\"on\"".utf8))
         }
         try ClipboardSharing.both.validate(for: .windows)
-        try ClipboardSharing.off.validate(for: .linux)
+        try ClipboardSharing.toMac.validate(for: .linux)
+        try ClipboardSharing.off.validate(for: .macOS)
+        #expect(throws: ClipboardError.notOnThisGuest(.macOS)) { try ClipboardSharing.toGuest.validate(for: .macOS) }
+        #expect(throws: ClipboardError.notOnThisGuest(nil)) { try ClipboardSharing.both.validate(for: nil) }
+    }
+
+    // Linux's agent shares plain text only: the rest is left out with its reason, both ways.
+    @Test func linuxCarriesTextOnly() throws {
+        let image = try ClipboardImage(png: Self.png(width: 2, height: 2))
+        let (content, leftOut) = ClipboardContent(text: "a\nb", image: image).fitting(for: .linux)
+        #expect(content == ClipboardContent(text: "a\nb"))
+        #expect(leftOut == [ClipboardLeftOut(.image, ClipboardError.textOnly(.image).description)])
+        let files = ClipboardContent(text: "a.txt", files: ["/a.txt"]).fitting(for: .linux)
+        #expect(files.content.isEmpty && files.leftOut.map(\.part) == [.files])
+        #expect(ClipboardContent(text: "a", image: image).fitting(for: .windows).leftOut.isEmpty)
+        #expect(ClipboardText.forGuest("a\nb", system: .linux) == "a\nb")
+        #expect(ClipboardText.forMac("a\r\nb", system: .linux) == "a\r\nb")
+
+        let digest = String(repeating: "a", count: 64)
+        let state = GuestClipboardState(
+            sequence: 1, origin: .guest, user: "dat", folder: "/home/dat", text: .init(bytes: 1, digest: digest),
+            image: .init(width: 2, height: 2, digest: digest), files: .init(count: 1, bytes: 1, digest: digest))
+        #expect(state.fitting(for: .windows).parts == [.text, .image, .files])
+        let linux = state.fitting(for: .linux)
+        #expect(linux.parts == [.text])
+        #expect(
+            linux.leftOut == [
+                ClipboardLeftOut(.image, ClipboardError.textOnly(.image).description),
+                ClipboardLeftOut(.files, ClipboardError.textOnly(.files).description),
+            ])
+    }
+
+    // ⌘V is the Mac's while the setting carries to the guest and its agent has not said it cannot share.
+    @Test func theMacTakesThePasteWhileTheGuestCanShare() {
+        #expect(ClipboardStatus(sharing: .both, channel: .ready(user: "dat")).takesMacPaste)
+        #expect(ClipboardStatus(sharing: .toGuest, channel: .waitingForSignIn).takesMacPaste)
+        #expect(!ClipboardStatus(sharing: .toMac, channel: .ready(user: "dat")).takesMacPaste)
+        #expect(!ClipboardStatus(sharing: .both, channel: .unavailable("xclip is not installed")).takesMacPaste)
     }
 
     @Test(arguments: [("a\nb", "a\r\nb"), ("a\rb", "a\rb"), ("\n\n", "\r\n\r\n"), ("ü\n", "ü\r\n"), ("", "")])

@@ -110,5 +110,8 @@ Checks and the integration test established:
   [ADR-0136](0136-debian-desktop-creation-with-xfce.md): a catalog template names
   the image it downloads, so `debian-13-desktop` takes Debian's, and a desktop template adds its parts to
   OSMates' part of the seed.
+- Points 2 and 3 are amended by [ADR-0156](0156-omarchy-installs-from-its-signed-iso.md): Omarchy's ISO, whose
+  vendor signs the image itself, is checked against a SHA-256 the catalog pins, and the cache keeps it as
+  downloaded, read-only, never unpacked.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesImagesTests`, `VendorImageTests`, `OpenPGPTests`, `OSMatesStorageTests`.

@@ -226,8 +226,8 @@ fn serve_connection(
             .unwrap_or_else(|_| Err(RpcError::new(RpcError::INTERNAL_ERROR, "the agent failed")));
             send(&writer, &id, &outcome);
             in_flight.fetch_sub(1, Ordering::SeqCst);
-            // launchd ends the agent as macOS shuts down, so the answer goes out first (ADR-0073).
-            #[cfg(target_os = "macos")]
+            // launchd or systemd ends the agent as the guest shuts down, so the answer goes out first (ADR-0073).
+            #[cfg(unix)]
             if request.method == "power/off" && outcome.is_ok() {
                 power::shut_down();
             }
@@ -627,18 +627,6 @@ mod tests {
         host.call("hello", json!({ "version": 2 }));
         let response = host.call("power/off", json!(1));
         assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
-    }
-
-    // The host presses the power button instead (ADR-0049).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn power_off_is_left_to_the_power_button_in_linux() {
-        let mut host = Host::connect();
-        host.call("hello", json!({ "version": 2 }));
-        for params in [Value::Null, json!({})] {
-            let response = host.call("power/off", params);
-            assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE);
-        }
     }
 
     // A message of the bootstrap may gain optional fields, which an agent ignores (ADR-0040).

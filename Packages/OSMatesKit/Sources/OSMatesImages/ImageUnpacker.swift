@@ -96,7 +96,7 @@ public struct ImageUnpacker: Sendable {
     static func arguments(folder: URL, options: Options) -> [String] {
         var arguments = [argument, "--output", folder.path, "--limit", String(options.limit)]
         switch options.format {
-        case .raw: arguments += ["--format", "raw"]
+        case .raw, .iso: arguments += ["--format", "raw"]
         case .qcow2: arguments += ["--format", "qcow2"]
         case .tarXZ(let member): arguments += ["--format", "tar-xz:\(member)"]
         case nil: break
@@ -221,7 +221,7 @@ public struct ImageUnpacker: Sendable {
         let input = try ImageInput(handle)
         let format: DiskImageFormat
         switch options.format {
-        case .raw: format = .raw
+        case .raw, .iso: format = .raw
         case .qcow2: format = .qcow2
         case .tarXZ: format = .xz
         case nil:

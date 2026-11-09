@@ -10,14 +10,20 @@ public enum ClipboardSharing: String, Codable, Hashable, Sendable, CaseIterable 
     public var carriesToGuest: Bool { self == .toGuest || self == .both }
     public var carriesToMac: Bool { self == .toMac || self == .both }
 
-    // What a machine made with the CLI gets unless it says otherwise.
+    // What a machine made with the CLI or the app gets unless it says otherwise.
     public static func standard(for system: GuestOperatingSystem) -> ClipboardSharing {
-        system == .windows ? .both : .off
+        sharesWithTheMac(system) ? .both : .off
     }
 
-    // Only a Windows guest supports the agent's side of clipboard sharing.
     public func validate(for system: GuestOperatingSystem?) throws {
-        guard self == .off || system == .windows else { throw ClipboardError.notOnThisGuest(system) }
+        guard self == .off || system.map(Self.sharesWithTheMac) == true else {
+            throw ClipboardError.notOnThisGuest(system)
+        }
+    }
+
+    // The agents of Windows and Linux watch, read and set the user's clipboard; macOS's reads none.
+    public static func sharesWithTheMac(_ system: GuestOperatingSystem) -> Bool {
+        system == .windows || system == .linux
     }
 }
 
@@ -28,6 +34,11 @@ public enum ClipboardOrigin: String, Codable, Hashable, Sendable, CaseIterable {
 
 public enum ClipboardPart: String, Codable, Hashable, Sendable, CaseIterable {
     case text, image, files
+
+    // Linux's agent shares plain text only.
+    public func crosses(_ system: GuestOperatingSystem?) -> Bool {
+        system != .linux || self == .text
+    }
 }
 
 public enum ClipboardDirection: String, Codable, Hashable, Sendable, CaseIterable {
@@ -117,6 +128,10 @@ public struct ClipboardContent: Codable, Hashable, Sendable {
     public func fitting(for system: GuestOperatingSystem?) -> (content: ClipboardContent, leftOut: [ClipboardLeftOut]) {
         var content = carried
         var leftOut: [ClipboardLeftOut] = []
+        for part in content.parts where !part.crosses(system) {
+            if part == .image { content.image = nil } else { content.files = nil }
+            leftOut.append(ClipboardLeftOut(part, ClipboardError.textOnly(part).description))
+        }
         if let text = content.text {
             let bytes = ClipboardText.guestLength(of: text, system: system)
             if bytes > ClipboardLimits.maximumText {
@@ -260,6 +275,16 @@ public struct GuestClipboardState: Codable, Hashable, Sendable {
             }
         }
         return (parts, leftOut)
+    }
+
+    // What crosses to the Mac of what fits: Linux's text alone.
+    public func fitting(for system: GuestOperatingSystem?) -> (parts: [ClipboardPart], leftOut: [ClipboardLeftOut]) {
+        let (parts, leftOut) = fitting()
+        let refused = parts.filter { !$0.crosses(system) }
+        return (
+            parts.filter { $0.crosses(system) },
+            leftOut + refused.map { ClipboardLeftOut($0, ClipboardError.textOnly($0).description) }
+        )
     }
 
     // The guest is untrusted: a state that could not be the agent's closes the connection.
@@ -530,6 +555,14 @@ public struct ClipboardStatus: Codable, Hashable, Sendable {
         self.channel = channel
         self.lastCarry = lastCarry
     }
+
+    // ⌘V in the machine's window is Edit > Paste, and the guest's own again once its agent said it cannot share, as a
+    // Linux agent without wl-clipboard or xclip does.
+    public var takesMacPaste: Bool {
+        guard sharing.carriesToGuest else { return false }
+        if case .unavailable = channel { return false }
+        return true
+    }
 }
 
 public enum ClipboardError: Error, Hashable, Sendable {
@@ -541,6 +574,8 @@ public enum ClipboardError: Error, Hashable, Sendable {
     case tooManyFiles(Int)
     case filesTooLarge(count: Int, bytes: UInt64)
     case filesNotListed
+    // A Linux guest's image or files.
+    case textOnly(ClipboardPart)
     case notAWindowsName(String)
     case malformed(String)
 }
@@ -548,12 +583,10 @@ public enum ClipboardError: Error, Hashable, Sendable {
 extension ClipboardError: CustomStringConvertible {
     public var description: String {
         switch self {
-        case .notOnThisGuest(.linux?):
-            "Linux guests share no clipboard with the Mac yet."
         case .notOnThisGuest(.macOS?):
             "macOS guests share no clipboard with the Mac yet."
         case .notOnThisGuest:
-            "Only a Windows guest shares its clipboard with the Mac."
+            "Only Windows and Linux guests share their clipboard with the Mac."
         case .notAPNG:
             "The image is not a PNG."
         case .textTooLarge(let bytes):
@@ -574,6 +607,11 @@ extension ClipboardError: CustomStringConvertible {
         case .filesNotListed:
             "The guest could not list every file, as in a folder its user cannot open; copy them as files "
                 + "instead."
+        case .textOnly(.files):
+            "Linux guests share only plain text on the clipboard; copy the files between the Mac and the machine "
+                + "instead."
+        case .textOnly:
+            "Linux guests share only plain text on the clipboard; save the image as a file and copy that instead."
         case .notAWindowsName(let name):
             "\(name.debugDescription) cannot be a file name in Windows; rename it on the Mac first."
         case .malformed(let reason):

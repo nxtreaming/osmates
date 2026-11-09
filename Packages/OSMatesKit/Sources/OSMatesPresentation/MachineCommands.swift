@@ -40,7 +40,7 @@ public struct MachineTraits: Hashable, Sendable {
     }
 
     public var hasClipboard: Bool {
-        system == .windows
+        system.map(ClipboardSharing.sharesWithTheMac) == true
     }
 
     // On Virtualization.framework a creation's runs are silent and have no settings to change (ADR-0144).

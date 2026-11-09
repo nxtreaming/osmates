@@ -68,6 +68,12 @@
       ],
       "type": "object"
     },
+    "LinuxInstaller": {
+      "enum": [
+        "omarchy"
+      ],
+      "type": "string"
+    },
     "MachineResources": {
       "properties": {
         "cpuCount": {
@@ -126,6 +132,9 @@
         "installedSize": {
           "minimum": 0,
           "type": "integer"
+        },
+        "installer": {
+          "$ref": "#/$defs/LinuxInstaller"
         },
         "minimums": {
           "$ref": "#/$defs/MachineResources"

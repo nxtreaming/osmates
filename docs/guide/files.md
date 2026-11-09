@@ -1,6 +1,6 @@
 # Copy files and share folders
 
-Move files between your Mac and a machine, share a folder or use the Windows clipboard. For code changes, copy a repository into a machine and bring back a patch to review.
+Move files between your Mac and a machine, share a folder or share the clipboard. For code changes, copy a repository into a machine and bring back a patch to review.
 
 ## Copy files
 
@@ -68,17 +68,19 @@ Drag files from Finder into the machine's window. They arrive where you drop the
 
 To copy the other way, drag a file from Windows out of the window and drop it on your Mac. Shared files use the original file on your Mac. Other files copy when you drop them.
 
-## Use the clipboard with Windows
+## Share the clipboard
 
 1. Open the machine's window and choose I/O > Clipboard, or Clipboard in the toolbar.
 2. Pick Off, Mac to Machine, Machine to Mac or Both Ways.
-3. Paste with ⌘V to send text, images or files into Windows. For copies back, keep the machine's window in front when its clipboard changes.
+3. Paste with ⌘V to send your Mac's clipboard into the machine. For copies back, keep the machine's window in front when its clipboard changes.
+
+Windows takes text, images and files. Linux takes plain text only; Last Copy lists an image or files it left out. Linux needs `wl-clipboard` or `xclip` in the guest. See [Give it a display](linux.md#give-it-a-display). Without them, Status says the clipboard isn't available and ⌘V goes to the guest. macOS machines don't share their clipboard yet.
 
 The menu works while the machine runs or is paused. Use Machine Settings… > Sharing to change the setting at any time.
 
 Status explains what the clipboard is doing. Last Copy shows what it carried, the direction and time, and anything left out with a reason.
 
-New Windows machines share the clipboard both ways. Clones keep the source setting. Machines an agent creates or clones have clipboard sharing off.
+New Windows and Linux machines share the clipboard both ways. Clones keep the source setting. Machines an agent creates or clones have clipboard sharing off.
 
 From Terminal, `--clipboard` on `vm create`, `vm clone` or `vm set` takes `off`, `to-guest`, `to-mac` or `both`:
 
@@ -88,7 +90,7 @@ osmates vm clipboard read win
 echo hello | osmates vm clipboard write win
 ```
 
-`vm clipboard` reads or writes only the guest's clipboard. It doesn't touch the clipboard on your Mac. Linux desktops support plain text through these commands, using `xclip` on X11 or `wl-clipboard` on Wayland. Automatic clipboard sharing with your Mac remains unavailable for Linux and macOS.
+`vm clipboard` reads or writes only the guest's clipboard. It doesn't touch the clipboard on your Mac. On Linux it reads and writes plain text.
 
 ## Open files copied from a guest
 

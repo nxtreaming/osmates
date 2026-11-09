@@ -11,7 +11,7 @@ Run Windows, Linux and macOS virtual machines on your Mac. Start here to create 
 
 ## Work with your machine
 
-- [Copy files and share folders](files.md), or use the Windows clipboard.
+- [Copy files and share folders](files.md), or share the clipboard.
 - [Take snapshots](snapshots.md) before a change, make a clone or suspend your work.
 - [Connect to your machine](network.md) with SSH, forward a port or limit network access.
 - [Connect an AI agent](agents.md) and choose what it may do.

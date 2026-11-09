@@ -432,6 +432,40 @@ public struct FileMachineStore: MachineStore {
         return staging
     }
 
+    public func stageLinuxInstall(
+        _ configuration: MachineConfiguration, media: URL, answers: InstallerAnswers, seed: CloudInitSeed
+    ) async throws -> MachineBundle {
+        let staging = try await stage(configuration)
+        let written = [staging.rootDisk, staging.configuration, staging.answerFile, staging.seed]
+        do {
+            discard([staging.answerFile, staging.seed], of: staging)
+            // A copy cut by a full volume never stands as the media.
+            if !exists(staging.installationMedia) {
+                let incoming = staging.url.appending(path: ".\(staging.installationMedia.lastPathComponent).incoming")
+                try? FileManager.default.removeItem(at: incoming)
+                try DiskImageFile.copy(media, to: incoming)
+                try FileManager.default.moveItem(at: incoming, to: staging.installationMedia)
+            }
+            let agent = guestAgent
+            try DiscImage.write(to: staging.answerFile, volumeName: InstallerAnswers.volumeName) { folder in
+                for (name, text) in answers.files {
+                    try Data(text.utf8).write(to: folder.appending(path: name))
+                }
+                if let agent {
+                    try FileManager.default.copyItem(
+                        at: agent, to: folder.appending(path: InstallerAnswers.agentFileName))
+                }
+            }
+            try SeedImage.write(seed, guestAgent: guestAgent, to: staging.seed)
+        } catch {
+            abandon(staging, written: written)
+            if let error = error as? StorageError { throw error }
+            let reason = (error as? DiscImageError)?.reason ?? error.localizedDescription
+            throw StorageError.writeFailed(staging.url.path, reason)
+        }
+        return staging
+    }
+
     // MARK: - Imports (ADR-0117)
 
     // The disc stays in the bundle for the machine's life, so a saved state always finds the one it was saved with. A

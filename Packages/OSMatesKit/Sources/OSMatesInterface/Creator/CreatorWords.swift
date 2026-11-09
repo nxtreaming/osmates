@@ -41,9 +41,9 @@ public enum CreatorWords {
     static func detail(of choice: MachineCreatorModel.Choice, latest: RestoreImage?, latestFailed: Bool) -> String {
         switch (choice.template.source, choice.takesFile) {
         case (.cloudImage, _):
-            if let desktop = choice.template.desktop {
+            if let desktop = choice.template.desktopTitle {
                 return String(
-                    localized: "\(desktop.title) desktop that signs in by itself, for agents and you", bundle: .module)
+                    localized: "\(desktop) desktop that signs in by itself, for agents and you", bundle: .module)
             }
             return String(localized: "Headless server, reached over SSH", bundle: .module)
         case (.restoreImage, false):

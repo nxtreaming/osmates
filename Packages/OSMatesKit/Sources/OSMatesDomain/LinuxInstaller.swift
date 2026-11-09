@@ -1,0 +1,269 @@
+import Foundation
+
+// An ISO that installs its desktop unattended from a CIDATA drive, then OSMates' set-up runs once (ADR-0156).
+public enum LinuxInstaller: String, Codable, Hashable, Sendable, CaseIterable {
+    case omarchy
+
+    public var desktop: String {
+        switch self {
+        case .omarchy: "Hyprland"
+        }
+    }
+}
+
+// The CIDATA drive of an Omarchy installation: the files its loader copies, and OSMates' set-up (ADR-0156).
+public struct InstallerAnswers: Hashable, Sendable {
+    public var hostname: String
+    public var user: String
+    // The Mac user's ID, which the set-up gives the account when free (ADR-0082).
+    public var uid: UInt32?
+    public var authorizedKeys: [String]
+    public var diskSize: UInt64
+    // SHA-512-crypt; root's is the console sign-in's, which the set-up locks.
+    public var rootPasswordHash: String
+    public var userPasswordHash: String
+
+    public init(
+        hostname: String, user: String, uid: UInt32? = nil, authorizedKeys: [String] = [], diskSize: UInt64,
+        rootPasswordHash: String, userPasswordHash: String
+    ) {
+        self.hostname = hostname
+        self.user = user
+        self.uid = uid
+        self.authorizedKeys = authorizedKeys
+        self.diskSize = diskSize
+        self.rootPasswordHash = rootPasswordHash
+        self.userPasswordHash = userPasswordHash
+    }
+
+    public static let volumeName = "cidata"
+    public static let configurationName = "user_configuration.json"
+    public static let credentialsName = "user_credentials.json"
+    public static let encryptionName = "user_encrypt_installation.txt"
+    public static let authorizedKeysName = "authorized_keys"
+    public static let setUpScriptName = "osmates-setup"
+    public static let agentFileName = CloudInitSeed.agentFileName
+
+    public static let setUpCommand =
+        "d=$(findfs LABEL=cidata 2>/dev/null || findfs LABEL=CIDATA) && mkdir -p /run/osmates "
+        + "&& mount -o ro \"$d\" /run/osmates && sh /run/osmates/\(setUpScriptName)"
+
+    public static func newPassword() -> String {
+        let characters = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        var generator = SystemRandomNumberGenerator()
+        return String((0..<32).map { _ in characters.randomElement(using: &generator) ?? "a" })
+    }
+
+    // The live system's getty names another host, so only the installed system's prompt is answered.
+    public static func signIn(hostname: String, rootPassword: String) -> ConsoleSignIn {
+        ConsoleSignIn(prompt: "\(hostname) login:", user: "root", password: rootPassword, command: setUpCommand)
+    }
+
+    public var files: [String: String] {
+        var files = [
+            Self.configurationName: configuration,
+            Self.credentialsName: credentials,
+            Self.encryptionName: "false\n",
+            Self.setUpScriptName: setUpScript,
+            CloudInitSeed.installScriptName: CloudInitSeed.installScript(user: user),
+        ]
+        if !authorizedKeys.isEmpty {
+            files[Self.authorizedKeysName] = authorizedKeys.map { $0 + "\n" }.joined()
+        }
+        return files
+    }
+
+    // MARK: - The configurator's files
+
+    static let mebibyte: UInt64 = 1 << 20
+    static let espSize: UInt64 = 2 << 30
+
+    // The configurator's layout: a 1 MiB gap, a 2 GiB ESP, then Btrfs up to the backup GPT's last MiB.
+    var configuration: String {
+        let rootStart = Self.mebibyte + Self.espSize
+        let rootSize = diskSize - rootStart - Self.mebibyte
+        let partitions: [InstallerJSON] = [
+            .object([
+                "btrfs": .list([]), "dev_path": .null, "flags": .list([.string("boot"), .string("esp")]),
+                "fs_type": .string("fat32"), "mount_options": .list([]), "mountpoint": .string("/boot"),
+                "obj_id": .string("ea21d3f2-82bb-49cc-ab5d-6f81ae94e18d"), "size": Self.bytes(Self.espSize),
+                "start": Self.bytes(Self.mebibyte), "status": .string("create"), "type": .string("primary"),
+            ]),
+            .object([
+                "btrfs": .list(
+                    [("/", "@"), ("/home", "@home"), ("/var/log", "@log"), ("/var/cache/pacman/pkg", "@pkg")].map {
+                        .object(["mountpoint": .string($0.0), "name": .string($0.1)])
+                    }),
+                "dev_path": .null, "flags": .list([]), "fs_type": .string("btrfs"),
+                "mount_options": .list([.string("compress=zstd")]), "mountpoint": .null,
+                "obj_id": .string("8c2c2b92-1070-455d-b76a-56263bab24aa"), "size": Self.bytes(rootSize),
+                "start": Self.bytes(rootStart), "status": .string("create"), "type": .string("primary"),
+            ]),
+        ]
+        let root: InstallerJSON = .object([
+            "app_config": .null,
+            "archinstall-language": .string("English"),
+            "auth_config": .object([:]),
+            "audio_config": .object(["audio": .string("pipewire")]),
+            "bootloader_config": .object([
+                "bootloader": .string("Limine"), "uki": .bool(false), "removable": .bool(false),
+            ]),
+            "custom_commands": .list([]),
+            "omarchy_install": .object([
+                "mode": .string("full_disk"),
+                "defer_provisioning": .bool(false),
+                "target_mount": .string("/mnt"),
+                "boot": .object([
+                    "esp_mount": .string("/boot"), "esp_path": .string("/EFI/limine"),
+                    "efi_binary": .string("limine_aa64.efi"), "enable_fallback": .bool(true),
+                ]),
+                "storage": .object(["kernel": .string("linux-omarchy")]),
+            ]),
+            "disk_config": .object([
+                "config_type": .string("default_layout"),
+                "device_modifications": .list([
+                    .object(["device": .string("/dev/vda"), "partitions": .list(partitions), "wipe": .bool(true)])
+                ]),
+            ]),
+            "hostname": .string(hostname),
+            "kernels": .list([.string("linux-omarchy")]),
+            "network_config": .object(["type": .string("iso")]),
+            "ntp": .bool(true),
+            "parallel_downloads": .number(8),
+            "script": .null,
+            "services": .list([.string("sshd")]),
+            "swap": .bool(true),
+            "timezone": .string("UTC"),
+            "locale_config": .object([
+                "kb_layout": .string("us"), "sys_enc": .string("UTF-8"), "sys_lang": .string("en_US.UTF-8"),
+            ]),
+            "mirror_config": .object([
+                "custom_repositories": .list([]),
+                "custom_servers": .list([.object(["url": .string("https://arm-mirror.omarchy.org/$arch/$repo")])]),
+                "mirror_regions": .object([:]),
+                "optional_repositories": .list([]),
+            ]),
+            "packages": .list(
+                ["base-devel", "git", "omarchy-keyring", "omarchy-settings", "omarchy", "openssh"].map(
+                    InstallerJSON.string)),
+            "profile_config": .object(["gfx_driver": .null, "greeter": .null, "profile": .object([:])]),
+            "version": .string("3.0.9"),
+        ])
+        return root.rendered
+    }
+
+    var credentials: String {
+        InstallerJSON.object([
+            "root_enc_password": .string(rootPasswordHash),
+            "users": .list([
+                .object([
+                    "username": .string(user), "enc_password": .string(userPasswordHash), "sudo": .bool(true),
+                    "groups": .list([]),
+                ])
+            ]),
+        ]).rendered
+    }
+
+    private static func bytes(_ value: UInt64) -> InstallerJSON {
+        let sector: InstallerJSON = .object(["unit": .string("B"), "value": .number(512)])
+        return .object(["sector_size": sector, "unit": .string("B"), "value": .number(value)])
+    }
+
+    // MARK: - OSMates' set-up
+
+    public static let autologinPath = "/etc/sddm.conf.d/autologin.conf"
+    public static let sudoersPath = "/etc/sudoers.d/90-osmates"
+    // Omarchy's switch for its idle lock and screensaver, which `omarchy-toggle-idle` writes.
+    public static let stayAwakePath = ".local/state/omarchy/indicators/stay-awake"
+
+    // Each step names itself in its failure line, and the guest stays up after one.
+    var setUpScript: String {
+        #"""
+        #!/bin/sh
+        set -u
+        console=/dev/hvc0
+        here=$(dirname "$0")
+        user=\#(CloudInitSeed.shellWord(user))
+        uid=\#(uid.map(String.init) ?? "")
+        autologin=\#(Self.autologinPath)
+        sudoers=\#(Self.sudoersPath)
+        marker=\#(LinuxDesktop.marker)
+
+        say() {
+            printf '\n\#(LinuxDesktop.consolePrefix)%s\n' "$*" > "$console"
+        }
+
+        fail() {
+            say "failed $1: exit $2"
+            exit "$2"
+        }
+
+        # The live system runs from its medium at /run/archiso.
+        [ ! -d /run/archiso ] || fail live 1
+        say "progress 50"
+        sh "$here/\#(CloudInitSeed.installScriptName)" > "$console" 2>&1 || fail agent $?
+        say "progress 70"
+        if [ -n "$uid" ] && [ "$(id -u "$user")" != "$uid" ] && ! getent passwd "$uid" > /dev/null; then
+            usermod -u "$uid" "$user" > "$console" 2>&1 || fail uid $?
+        fi
+        usermod -a -G render "$user" > "$console" 2>&1 || fail render $?
+        session=
+        for file in /usr/local/share/wayland-sessions/omarchy.desktop /usr/share/wayland-sessions/omarchy.desktop \
+            /usr/share/wayland-sessions/hyprland-uwsm.desktop; do
+            if [ -f "$file" ]; then
+                session=${file##*/}
+                break
+            fi
+        done
+        [ -n "$session" ] || fail session 1
+        { mkdir -p "${autologin%/*}" && printf '[Autologin]\nUser=%s\nSession=%s\n' "$user" "$session" > "$autologin"; } \
+            || fail autologin $?
+        say "progress 80"
+        home=$(getent passwd "$user" | cut -d: -f6)
+        stay="$home/\#(Self.stayAwakePath)"
+        { runuser -u "$user" -- mkdir -p "${stay%/*}" && runuser -u "$user" -- touch "$stay"; } || fail idle $?
+        systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target \
+            > "$console" 2>&1 || fail sleep $?
+        systemctl enable sshd.service > "$console" 2>&1 || fail sshd $?
+        { printf '%s ALL=(ALL) NOPASSWD: ALL\n' "$user" > "$sudoers" && chmod 0440 "$sudoers"; } || fail sudo $?
+        say "progress 90"
+        usermod -p '*' "$user" > "$console" 2>&1 || fail password $?
+        passwd -l root > "$console" 2>&1 || fail root $?
+        { mkdir -p "${marker%/*}" && touch "$marker"; } || fail marker $?
+        sync
+        say "progress 100"
+        say installed
+        systemctl --no-block poweroff
+
+        """#
+    }
+}
+
+// Every string goes through JSONEncoder, so no value can change the document's structure.
+enum InstallerJSON: Encodable, Hashable, Sendable {
+    case string(String)
+    case number(UInt64)
+    case bool(Bool)
+    case null
+    case list([InstallerJSON])
+    case object([String: InstallerJSON])
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .string(let text): try container.encode(text)
+        case .number(let value): try container.encode(value)
+        case .bool(let value): try container.encode(value)
+        case .null: try container.encodeNil()
+        case .list(let items): try container.encode(items)
+        case .object(let members): try container.encode(members)
+        }
+    }
+
+    var rendered: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(self) else { preconditionFailure("a JSON value always encodes") }
+        return String(decoding: data, as: UTF8.self) + "\n"
+    }
+}

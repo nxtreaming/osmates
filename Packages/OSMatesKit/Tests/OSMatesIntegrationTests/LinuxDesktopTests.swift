@@ -8,7 +8,8 @@ import Testing
 // Desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
 // product row, made from the catalog with no step by hand; GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
 // Wayland, are made through the user-data fixtures, and a desktop there that keeps its mode is a known issue with what
-// was measured. The MCP rows read the screen and click and type in the guest only, never on the Mac.
+// was measured. Omarchy installs from its ISO, also from the catalog with no step by hand (ADR-0156). The MCP rows read
+// the screen and click and type in the guest only, never on the Mac.
 extension IntegrationTests {
     @Suite(.serialized) struct LinuxDesktop {
         let environment = IntegrationEnvironment.current
@@ -456,6 +457,62 @@ extension IntegrationTests {
             #expect(try desktop(name, "xrandr --current | head -1", in: environment).contains("current 1600 x 900"))
             let odd = environment.failure(["vm", "resize", name, "1603x900"])
             #expect(odd?.contains("in steps of 8") == true, "\(odd ?? "it took 1603")")
+        }
+
+        // MARK: - Omarchy from its ISO
+
+        // The catalog's Omarchy at its minimums: the ISO installs itself in a worker without a window, the account
+        // signs in to Hyprland by itself, the clipboard is shared, and the agent stops it (ADR-0156).
+        @Test(.timeLimit(.minutes(90))) func omarchy() async throws {
+            let environment = try #require(environment)
+            let name = "om-\(UUID().uuidString.prefix(6).lowercased())"
+            defer { release(name, row: "omarchy", in: environment) }
+            let created = try await create(
+                ["--image", "omarchy", "--user", Self.account, "--memory", "4G", "--disk", "32G"],
+                name: name, timeout: .seconds(3600), in: environment)
+            print("Linux desktop Omarchy creation: \(created.seconds) s, steps \(created.steps.map(\.description))")
+            let machine = created.machine
+            #expect(machine.source?.image == "omarchy")
+            #expect(machine.memorySize == 4 << 30 && machine.diskSize == 32 << 30)
+            #expect(machine.display == DisplaySpec(width: 1920, height: 1080))
+            #expect(machine.clipboard == .both)
+            #expect(created.setUpWorkerFound, "the install worker, looked for while the desktop installs")
+            #expect(created.windows == 0, "the install worker opens no window")
+            #expect(created.steps.contains(.installingDesktop(fraction: 1)), "\(created.steps)")
+            #expect(try environment.info(of: name).status.state == .stopped)
+
+            let started = ContinuousClock.now
+            try environment.run(environment.cli, "vm", "start", name, "--no-window", "--wait", "agent")
+            let signedIn = try await environment.eventually(timeout: .seconds(90)) {
+                try environment.info(of: name).agent?.session?.user == Self.account
+            }
+            #expect(signedIn, "the account's session within 90 s")
+            print(
+                "Linux desktop Omarchy start to the account's session: "
+                    + "\((ContinuousClock.now - started).components.seconds) s")
+            let seat = try guest(name, "\(Self.activeSession) -p Type -p Name", in: environment)
+            #expect(seat.contains("Type=wayland") && seat.contains("Name=\(Self.account)"), "\(seat)")
+            #expect(try desktop(name, "hyprctl version >/dev/null && echo Hyprland", in: environment) == "Hyprland")
+            #expect(try guest(name, "passwd -S root | cut -d' ' -f2", in: environment) == "L")
+            #expect(try guest(name, "systemctl is-enabled sleep.target || true", in: environment) == "masked")
+            let shot = try screenshot(of: name, in: environment)
+            #expect(shot.width == 1920 && shot.height == 1080)
+            #expect(Self.edgesDrawn(shot), "Hyprland fills the display")
+            #expect(
+                try await environment.eventually(timeout: .seconds(30)) {
+                    try environment.info(of: name).clipboard?.channel == .ready(user: Self.account)
+                }, "\(String(describing: try? environment.info(of: name).clipboard))")
+
+            let mark = try environment.lastEvent(of: name)
+            try environment.run(environment.cli, "vm", "stop", name)
+            #expect(
+                try await environment.eventually(timeout: .seconds(60)) {
+                    try environment.info(of: name).status.state == .stopped
+                })
+            #expect(
+                try environment.event(
+                    "stopping: Asking the guest agent to shut the guest down.", of: name, after: mark) != nil)
+            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: mark) == nil)
         }
 
         // MARK: - GNOME and KDE Plasma on Wayland

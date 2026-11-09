@@ -33,6 +33,12 @@ fi
         r#"
 [ "$WAYLAND_DISPLAY" = wayland-7 ] || exit 2
 [ "$XDG_RUNTIME_DIR" = "$FIXTURE" ] || exit 2
+if [ "$*" = --list-types ]; then
+    [ -f "$FIXTURE/text" ] || { printf 'Nothing is copied\n' >&2; exit 1; }
+    printf 'text/plain;charset=utf-8\ntext/plain\n'
+    [ ! -f "$FIXTURE/types" ] || /bin/cat "$FIXTURE/types"
+    exit 0
+fi
 [ "$1 $2 $3" = '--no-newline --type text/plain' ] || exit 2
 [ "$LC_ALL" = C ] || exit 2
 [ -f "$FIXTURE/text" ] || { printf 'Nothing is copied\n' >&2; exit 1; }
@@ -44,6 +50,12 @@ fi
         r#"
 [ "$DISPLAY" = :77 ] || exit 2
 [ "$(/usr/bin/id -un)" = "$USER" ] || exit 2
+if [ "$*" = '-selection clipboard -out -target TARGETS' ]; then
+    [ -f "$FIXTURE/text" ] || { printf 'Error: target TARGETS not available\n' >&2; exit 1; }
+    printf 'TARGETS\nUTF8_STRING\nSTRING\n'
+    [ ! -f "$FIXTURE/types" ] || /bin/cat "$FIXTURE/types"
+    exit 0
+fi
 [ "$1 $2 $4 $5" = '-selection clipboard -target UTF8_STRING' ] || exit 2
 if [ "$3" = -in ]; then /bin/cat > "$FIXTURE/text"; else
     [ -f "$FIXTURE/text" ] || { printf 'Error: target STRING not available\n' >&2; exit 1; }
@@ -133,6 +145,62 @@ fn text_changes_invalidate_reads_and_host_writes_do_not_echo() {
     let sequence = state.sequence;
     state.refresh(&other, deadline).unwrap();
     assert_ne!(state.sequence, sequence);
+}
+
+#[test]
+fn a_password_managers_hint_conceals_a_guest_copy_on_both_desktops() {
+    for kind in [SessionType::Wayland, SessionType::X11] {
+        let tools = fake(kind);
+        let session = session(&tools);
+        let mut state = State::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        fs::write(tools.root.join("text"), b"hunter2").unwrap();
+        fs::write(tools.root.join("types"), b"x-kde-passwordManagerHint\n").unwrap();
+        state.refresh(&session, deadline).unwrap();
+        let concealed = state.describe(&session);
+        assert_eq!(concealed["origin"], "guest");
+        assert_eq!(concealed["concealed"], true);
+        assert_eq!(concealed["text"]["bytes"], 7);
+
+        fs::remove_file(tools.root.join("types")).unwrap();
+        fs::write(tools.root.join("text"), b"a note").unwrap();
+        state.refresh(&session, deadline).unwrap();
+        assert_ne!(state.sequence, concealed["sequence"].as_u64().unwrap());
+        assert_eq!(state.describe(&session)["concealed"], false);
+    }
+}
+
+#[test]
+fn a_copy_whose_types_cannot_be_tied_to_it_is_concealed() {
+    let tools = fake(SessionType::Wayland);
+    let session = session(&tools);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    fs::write(tools.root.join("text"), b"guest copy").unwrap();
+    tools.executable(
+        "wl-paste",
+        "[ \"$1\" != --list-types ] || { printf 'connection failed\\n' >&2; exit 1; }\n/bin/cat \"$FIXTURE/text\"",
+    );
+    let mut state = State::new();
+    state.refresh(&session, deadline).unwrap();
+    assert_eq!(state.text.as_deref(), Some(b"guest copy".as_slice()));
+    assert!(state.concealed);
+
+    tools.executable(
+        "wl-paste",
+        r#"
+[ "$1" != --list-types ] || exit 0
+n=$(/bin/cat "$FIXTURE/count" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$FIXTURE/count"
+printf 'copy %s' "$n"
+"#,
+    );
+    let mut state = State::new();
+    state.refresh(&session, deadline).unwrap();
+    assert_eq!(state.text.as_deref(), Some(b"copy 0".as_slice()));
+    assert!(
+        state.concealed,
+        "the text changed after its types were listed"
+    );
 }
 
 #[test]

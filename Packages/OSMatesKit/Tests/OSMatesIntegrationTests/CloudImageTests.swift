@@ -10,8 +10,8 @@ extension IntegrationTests {
         static let library = URL.applicationSupportDirectory.appending(
             path: "OSMates/Machines", directoryHint: .isDirectory)
 
-        // The first run downloads every image, about 1.7 GB.
-        @Test(.timeLimit(.minutes(60)), arguments: GuestImage.catalog.map(\.id))
+        // The first run downloads every image, about 1.7 GB. An installer's ISO has its own row in LinuxDesktop.
+        @Test(.timeLimit(.minutes(60)), arguments: GuestImage.catalog.filter { !$0.isInstaller }.map(\.id))
         func createsBootsAndDeletesAMachine(from image: String) async throws {
             let environment = try #require(environment)
             let name = "it-\(image.prefix { $0 != "-" })-\(UUID().uuidString.prefix(8).lowercased())"
@@ -63,14 +63,17 @@ extension IntegrationTests {
                         elements?.contains("a Linux guest without a desktop has no accessibility tree") == true,
                         "\(elements ?? "it read the elements")")
                 }
-                // Linux's agent leaves the shutdown to the power button, which is no failure (ADR-0049).
+                // The agent of a systemd guest shuts it down, with no press of the power button (ADR-0156).
                 let mark = try environment.lastEvent(of: name)
                 try environment.run(environment.cli, "vm", "stop", name)
                 #expect(
                     try await environment.eventually(timeout: .seconds(60)) {
                         try environment.status(of: spec)?.state == .stopped
                     })
-                #expect(try environment.event("stopping: Pressing the power button.", of: name, after: mark) != nil)
+                #expect(
+                    try environment.event(
+                        "stopping: Asking the guest agent to shut the guest down.", of: name, after: mark) != nil)
+                #expect(try environment.event("stopping: Pressing the power button.", of: name, after: mark) == nil)
                 #expect(try environment.event("could not shut the guest down", of: name, after: mark) == nil)
                 #expect(try environment.status(of: spec)?.detail == nil, "turned off")
                 // What the disk takes, on Virtualization.framework too (ADR-0075).
@@ -162,7 +165,10 @@ extension IntegrationTests {
             let stop = try environment.lastEvent(of: name)
             try environment.run(environment.cli, "vm", "stop", name)
             #expect(try await environment.eventually(timeout: .seconds(60)) { try state() == .stopped })
-            #expect(try environment.event("stopping: Pressing the power button.", of: name, after: stop) != nil)
+            let asked = try environment.event(
+                "stopping: Asking the guest agent to shut the guest down.", of: name, after: stop)
+            let pressed = try environment.event("stopping: Pressing the power button.", of: name, after: stop)
+            #expect(asked != nil || pressed != nil, "the guest was asked")
             #expect(try environment.status(of: spec)?.detail == nil, "shut down, not cut")
         }
 

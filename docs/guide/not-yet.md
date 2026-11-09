@@ -6,14 +6,14 @@ Check these limits before you plan a task around OSMates. For problems with feat
 
 - USB devices connected to your Mac don't reach a machine.
 - Linux machines using Apple's Virtualization framework have no sound.
-- Linux machines have no 3D.
+- Linux machines have no 3D. Desktops, Omarchy's included, draw in software.
 - Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
-- Linux supports explicit plain-text clipboard reads and writes. Automatic clipboard sharing with your Mac remains unavailable for Linux and macOS; Linux clipboard images and files are also unavailable.
+- Linux shares only plain text with your Mac's clipboard, not images or files. macOS machines don't share their clipboard.
 - Linux desktops draw at one pixel per point. In a Retina window, they appear at twice the size.
 
 ## Choose a Linux desktop
 
-The library offers Debian 13 with Xfce. To install another desktop, supply [your own user-data](linux.md#add-your-own-user-data) from the command line.
+The library offers Debian 13 with Xfce and [Omarchy](linux.md#create-an-omarchy-machine) with Hyprland. To install another desktop on Debian, Ubuntu or Fedora, supply [your own user-data](linux.md#add-your-own-user-data) from the command line. Omarchy takes no user-data.
 
 ## Check network and agent limits
 
