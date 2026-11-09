@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesApplication
 import Testing
 
 final class WindowsNetworkEvidence {
@@ -61,15 +62,21 @@ final class WindowsNetworkEvidence {
                 $since = [DateTime]::Parse('\(began.ISO8601Format())');
                 foreach ($log in @('System','Microsoft-Windows-Dhcp-Client/Admin','Microsoft-Windows-Dhcp-Client/Operational')) {
                     "Log: $log";
-                    Get-WinEvent -FilterHashtable @{LogName=$log;StartTime=$since} -ErrorAction Continue |
-                        Select-Object TimeCreated,ProviderName,Id,Message | Format-List
+                    try {
+                        Get-WinEvent -FilterHashtable @{LogName=$log;StartTime=$since} -ErrorAction Stop |
+                            Select-Object TimeCreated,ProviderName,Id,Message | Format-List
+                    } catch {
+                        "  $($_.Exception.Message)"
+                    }
                 }
+                exit 0
                 """)
         }
         for source in ["worker", "egress"] {
             record("\(source)-log") {
                 try environment.run(
-                    environment.cli, "vm", "logs", machine, "--source", source, "--bytes", "\(16 << 20)")
+                    environment.cli, "vm", "logs", machine, "--source", source, "--bytes",
+                    "\(VirtualMachineSupervisor.maximumLog)")
             }
         }
         record("machine-info") { try environment.run(environment.cli, "vm", "info", machine, "--json") }

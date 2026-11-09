@@ -65,8 +65,9 @@ extension IntegrationTests.Windows {
         }
         public static class OSMatesVolume {
           [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+          // As FAILED() does: SetMute answers S_FALSE when the endpoint already has that state.
           static void Check(int result, string operation) {
-            if (result != 0) throw new InvalidOperationException(operation + " HRESULT 0x" + result.ToString("X8"));
+            if (result < 0) throw new InvalidOperationException(operation + " HRESULT 0x" + result.ToString("X8"));
           }
           static string Name(IMMDevice device) {
             IPropertyStore store;

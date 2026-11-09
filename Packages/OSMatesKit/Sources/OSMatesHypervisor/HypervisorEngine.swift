@@ -57,6 +57,18 @@ public struct HypervisorEngine: VirtualMachineEngine {
         }
     }
 
+    // A machine's network for its run: the link its device starts on, and another for each join after the Mac woke
+    // or osmatesd restarted, on the same network unless the lease names another (ADR-0086 point 2, ADR-0109 point 8).
+    public struct NetworkBinding: Sendable {
+        public var link: NetworkLink
+        public var rejoin: @Sendable (NetworkLease?) async throws -> NetworkLink
+
+        public init(link: NetworkLink, rejoin: @escaping @Sendable (NetworkLease?) async throws -> NetworkLink) {
+            self.link = link
+            self.rejoin = rejoin
+        }
+    }
+
     // The file server behind a machine's virtio-fs device, for its whole run (ADR-0043), which another adapter has.
     public struct FileServer: Sendable {
         // The largest request it reads and the largest reply it writes, in bytes.
@@ -196,7 +208,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     }
 
     // Supplied by the composition root: the network comes from vmnet, or from the daemon.
-    public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkLink
+    public typealias NetworkBinder = @Sendable (NetworkAttachment, NetworkLease?) async throws -> NetworkBinding
     // Over the guest's serial port, which another adapter owns; `frozenTime` is how long the guest's clock stood still.
     public typealias GuestAgentConnector =
         @Sendable (FileHandle, _ frozenTime: @escaping @Sendable () -> Duration) async throws -> GuestAgentConnection
@@ -252,10 +264,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
         await diskImages.separateDisks(of: spec)
         var network: HypervisorMachine.Network?
         if let attachment = spec.network {
-            let bindNetwork = bindNetwork
-            network = HypervisorMachine.Network(
-                link: try await bindNetwork(attachment, sharedNetwork),
-                rebind: { lease in try await bindNetwork(attachment, lease) })
+            let binding = try await bindNetwork(attachment, sharedNetwork)
+            network = HypervisorMachine.Network(link: binding.link, rebind: binding.rejoin)
         }
         let machine = try HypervisorMachine(
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,

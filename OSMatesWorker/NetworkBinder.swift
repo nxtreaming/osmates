@@ -7,6 +7,7 @@ import OSMatesVirtualization
 import OSMatesVmnet
 import OSMatesXPC
 import Virtualization
+import os
 
 // Gives both engines their network from the vmnet, egress, platform and XPC adapters, which neither may import
 // (ADR-0004). Every vmnet call goes through VmnetCalls, and one that fails or does not answer is a NetworkSetupError
@@ -28,6 +29,7 @@ struct NetworkBinder {
     let coordinator: XPCWorkerCoordinator
     let filter: EgressFilter
     let hostAddresses: HostAddressMonitor
+    nonisolated private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "worker")
 
     // A direct run takes the framework's NAT or the attachment of the shared or host-only network osmatesd keeps; a
     // filtered one a file handle through the filter to an interface without offloads, on a shared-mode network of its
@@ -57,11 +59,31 @@ struct NetworkBinder {
     }
 
     // For the Hypervisor.framework engine, whose virtio-net device exchanges frames with the filter's port in front of
-    // an interface on the network, one for the machine's whole run (ADR-0042, ADR-0086). Its NAT network is a
-    // shared-mode vmnet network of the machine's own.
-    func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkLink {
-        let network = try await network(for: attachment, lease: lease)
-        let interface = try await Self.interface(on: network, offloads: .checksumAndSegmentation)
+    // an interface on the network (ADR-0042, ADR-0086). Its NAT network is a shared-mode vmnet network of the
+    // machine's own. A join starts a new interface and port on the run's network, so the filter keeps the guest's
+    // lease, and takes another network only for a new lease of osmatesd's or when that one starts no interface.
+    func link(_ attachment: NetworkAttachment, lease: NetworkLease?) async throws -> HypervisorEngine.NetworkBinding {
+        let networks = JoinedNetwork<VmnetNetwork>(
+            make: { [self] lease in try await network(for: attachment, lease: lease) },
+            refused: { error in
+                Self.logger.notice(
+                    "The run's network started no new interface (\(String(describing: error), privacy: .public)); joining a new one"
+                )
+            })
+        let join: @Sendable (NetworkLease?) async throws -> HypervisorEngine.NetworkLink = { [self] lease in
+            try await link(attachment, on: networks, lease: lease)
+        }
+        return HypervisorEngine.NetworkBinding(link: try await join(lease), rejoin: join)
+    }
+
+    private func link(_ attachment: NetworkAttachment, on networks: JoinedNetwork<VmnetNetwork>, lease: NetworkLease?)
+        async throws -> HypervisorEngine.NetworkLink
+    {
+        // A network of the worker's own has no lease to change.
+        let lease: NetworkLease? = if case .vmnet(_, .daemon, _) = attachment { lease } else { nil }
+        let (network, interface) = try await networks.join(lease: lease) { network in
+            try await Self.interface(on: network, offloads: .checksumAndSegmentation)
+        }
         let addresses: HostAddressRead
         do {
             addresses = try Self.readHostAddresses(hostAddresses, filter: filter)

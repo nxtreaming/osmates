@@ -108,6 +108,11 @@ final class MachineGate: @unchecked Sendable {
         Self.duration(ofTicks: read { holds, now in holds.frozenTicks(at: now) })
     }
 
+    // Nil before any hold stopped the guest.
+    var sinceLastHold: Duration? {
+        read { holds, now in holds.lastHoldEnd.map { Self.duration(ofTicks: now &- $0) } }
+    }
+
     // The guest's counter, from one reading of the host's, so that it stands exactly still during a hold.
     var guestTime: Duration {
         Self.duration(ofTicks: read { holds, now in holds.guestTicks(at: now) })

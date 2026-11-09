@@ -194,6 +194,12 @@ extension IntegrationEnvironment {
         Attachment.record(replies.snapshot, named: "question-mcp-reply.txt")
     }
 
+    // NSWorkspace gives a bundle's URL with a trailing slash, which an app's URL made from a path lacks.
+    static func bundleFolder(_ url: URL) -> URL {
+        URL(filePath: url.resolvingSymlinksInPath().path(percentEncoded: false), directoryHint: .isDirectory)
+            .standardizedFileURL
+    }
+
     func openQuestion(
         session: MCPSession, machine: String, replies: QuestionReplies,
         matching subject: (ApprovalSubject) -> Bool, timeout: Duration = .seconds(30)
@@ -216,10 +222,7 @@ extension IntegrationEnvironment {
                         [question.id.url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
                     let window = QuestionWindow(
                         application: application, question: question, environment: self, replies: replies)
-                    guard
-                        application.bundleURL?.resolvingSymlinksInPath().standardizedFileURL
-                            == app.resolvingSymlinksInPath().standardizedFileURL
-                    else {
+                    guard let bundle = application.bundleURL, Self.bundleFolder(bundle) == Self.bundleFolder(app) else {
                         window.record("Opened an unexpected application")
                         Issue.record(
                             "The question opened in \(String(describing: application.bundleURL)), expected \(app)")

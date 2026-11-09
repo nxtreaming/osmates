@@ -4,6 +4,9 @@ import OSMatesDomain
 import Synchronization
 import os
 
+// The worker's phases of an agent's input (ADR-0074 point 16).
+let inputPathSignposter = OSSignposter(subsystem: "com.osmates.OSMates", category: "input-path")
+
 // The machine's USB keyboard, tablet and relative mouse, and the reports that input actions become. Keys and buttons
 // stay down until an action lets them up, as on real hardware.
 final class USBInput: Sendable {
@@ -25,14 +28,18 @@ final class USBInput: Sendable {
     private let elapsed: @Sendable () -> Duration
     private let sleepUntil: @Sendable (Duration) async throws -> Void
     private let budgetElapsed: @Sendable () -> Duration
+    // How long ago a hold of every vCPU last ended, which each request's signpost carries.
+    private let sinceHold: @Sendable () -> Duration?
 
     init<C: Clock<Duration>, B: Clock<Duration>>(
         keyInterval: Duration = InputAction.keyInterval, wakeTimeout: Duration = .seconds(1),
-        idleTimeout: Duration = USBInput.idleTimeout, clock: C = ContinuousClock(), budgetClock: B = ContinuousClock()
+        idleTimeout: Duration = USBInput.idleTimeout, clock: C = ContinuousClock(), budgetClock: B = ContinuousClock(),
+        sinceHold: @escaping @Sendable () -> Duration? = { nil }
     ) {
         self.keyInterval = keyInterval
         self.wakeTimeout = wakeTimeout
         self.idleTimeout = idleTimeout
+        self.sinceHold = sinceHold
         let start = clock.now
         elapsed = { start.duration(to: clock.now) }
         sleepUntil = { try await clock.sleep(until: start.advanced(by: $0), tolerance: USBInput.paceTolerance) }
@@ -82,12 +89,41 @@ final class USBInput: Sendable {
     // One request, whose keys keep the pace within its budget. `width` and `height` are the display's current size,
     // which points are in.
     func perform(_ actions: [InputAction], width: Int, height: Int) async throws {
+        let interval = inputPathSignposter.beginInterval(
+            "synthesize", id: inputPathSignposter.makeSignpostID(), "\(actions.caseNames, privacy: .public)")
+        let (before, afterHold) = (tablet.backlog, sinceHold())
+        var (waited, waking) = (Duration.zero, false)
+        defer {
+            let (after, didWake, tabletWait) = (tablet.backlog, waking, waited)
+            let line = {
+                Self.tabletLine(before: before, after: after, waking: didWake, waited: tabletWait, sinceHold: afterHold)
+            }
+            // Log interpolations are evaluated only when the signpost or the debug level is on.
+            inputPathSignposter.endInterval("synthesize", interval, "\(line(), privacy: .public)")
+            Self.logger.debug("\(line(), privacy: .public)")
+        }
         let typing = Typing(actions)
         for action in actions {
             try await sendReports(of: action, width: width, height: height, typing: typing)
             try await wait(for: keyboard, toHoldAtMost: 0)
+            let waiting = elapsed()
+            // Waking needs reports waiting, so it is read once they are queued.
+            waking = waking || tablet.isWaking
             try await wait(for: tablet, toHoldAtMost: 0)
+            waited += elapsed() - waiting
         }
+    }
+
+    // A request's tablet: its reports waiting and taken before and after, whether its port was waking, the wait for
+    // the guest to take them, and the time since a hold of every vCPU ended.
+    static func tabletLine(
+        before: (waiting: Int, taken: Int), after: (waiting: Int, taken: Int), waking: Bool, waited: Duration,
+        sinceHold: Duration?
+    ) -> String {
+        let milliseconds = { (duration: Duration) in String(format: "%.1f ms", duration / .milliseconds(1)) }
+        return "tablet \(before.waiting) waiting \(before.taken) taken, then \(after.waiting) waiting "
+            + "\(after.taken) taken; \(waking ? "waking" : "not waking"); waited \(milliseconds(waited)); "
+            + (sinceHold.map { "\(milliseconds($0)) after a hold" } ?? "no hold yet")
     }
 
     private func sendReports(of action: InputAction, width: Int, height: Int, typing: Typing) async throws {
