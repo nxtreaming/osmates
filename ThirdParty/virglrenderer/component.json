@@ -12,7 +12,8 @@
     "LICENSE-virgl-iov": "b85c51bf0ee7a142c2fb8e00b2ab8e9b5a1ca6c70c321881efb3be6b169c6990",
     "LICENSE-xxhash": "07ab483e553e0d2e5e03480127bce6d80db2d94a8411171785c875affc5cdfa9",
     "patches/0001-vrend-blitter-build-GLSL-ES-3.00-shaders-on-ES-3.0-hosts.patch": "ce78220749b0241ac885f8d1503a0dcd62729a1864c69afa66567c0a47b52ae8",
-    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "045fc29e91aff1da958e6a993d3cbe7ef1be6bccfb3c6b00ba0184d63afae570"
+    "patches/0002-vrend-type-integer-vertex-attributes-on-OpenGL-ES-hosts.patch": "045fc29e91aff1da958e6a993d3cbe7ef1be6bccfb3c6b00ba0184d63afae570",
+    "patches/0003-vrend-use-GL_ANGLE_texture_multisample-on-ES-3.0-hosts.patch": "3e097bf8fd2301411b2a59460c03091c0cf9049b6577cb53894381b7161451ce"
   },
   "purl": "pkg:generic/virglrenderer",
   "license": "MIT AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0",
