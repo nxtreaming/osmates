@@ -134,6 +134,8 @@ public enum CodeStep: Hashable, Sendable {
     case start
     case waitForAgent
     case pushWorkspace(WorkspaceRequest)
+    // Before the install: its program starts wait for the guest to trust the credential authority.
+    case grantCredential(CredentialGrantRequest, allowing: [EgressRule])
     case installHarness(CodingAgent)
     // Every open takes one, after the harness is in, so that `--undo` keeps it.
     case snapshot(CodingAgent)
@@ -144,20 +146,23 @@ public struct CodeOpening: Hashable, Sendable {
     public var machine: String
     public var agent: CodingAgent
     public var steps: [CodeStep]
+    public var credential: CodeCredential
 
-    public init(machine: String, agent: CodingAgent, steps: [CodeStep]) {
+    public init(machine: String, agent: CodingAgent, steps: [CodeStep], credential: CodeCredential) {
         self.machine = machine
         self.agent = agent
         self.steps = steps
+        self.credential = credential
     }
 
     public var makesMachine: Bool {
         steps.contains { if case .clone = $0 { true } else { false } }
     }
 
-    // `found` is `CodeMachine.find`'s, `snapshots` its snapshots.
+    // `found` is `CodeMachine.find`'s, `snapshots` its snapshots, `credentials` the person's.
     public static func plan(
-        _ request: CodeRequest, library: LibraryListing, found: ListedMachine?, snapshots: [SnapshotRecord]
+        _ request: CodeRequest, library: LibraryListing, found: ListedMachine?, snapshots: [SnapshotRecord],
+        credentials: [CredentialSummary] = []
     ) throws(CodeRefusal) -> CodeOpening {
         let push = CodeStep.pushWorkspace(WorkspaceRequest(folder: request.folder))
         guard let found else {
@@ -174,13 +179,16 @@ public struct CodeOpening: Hashable, Sendable {
                 let taken = Set(library.machines.map(\.status.name) + library.creations.map(\.name))
                 name = CodeMachine.name(for: request.folder, avoiding: taken)
             }
-            let steps: [CodeStep] = [
-                .clone(cloneRequest(named: name, library: library)), .size, .start, push, .installHarness(agent),
-                .snapshot(agent),
-            ]
-            return CodeOpening(machine: name, agent: agent, steps: steps)
+            let clone = cloneRequest(named: name, library: library)
+            // A Linux library machine runs on Virtualization.framework, and the clone's network is never open.
+            let credential = CodeCredential.plan(
+                for: agent, on: name, among: credentials, policy: clone.egress ?? .open, engine: .virtualization)
+            let steps: [CodeStep] =
+                [.clone(clone), .size, .start, push] + credential.steps + [.installHarness(agent), .snapshot(agent)]
+            return CodeOpening(machine: name, agent: agent, steps: steps, credential: credential)
         }
         try CodeMachine.check(found, for: request)
+        guard let configuration = found.configuration else { throw .notInLibrary(found.status.name) }
         let agent = request.agent ?? CodeMachine.agent(of: CodeMachine.lastSession(in: snapshots)) ?? .claude
         var steps: [CodeStep] = []
         switch found.status.state {
@@ -189,11 +197,14 @@ public struct CodeOpening: Hashable, Sendable {
         case .stopped, .failed, .suspended, .offline: steps.append(.start)
         case .paused, .stopping: throw .busy(found.status.name, found.status.state)
         }
-        if found.configuration?.workspace == nil {
+        if configuration.workspace == nil {
             steps.append(push)
         }
-        steps += [.installHarness(agent), .snapshot(agent)]
-        return CodeOpening(machine: found.status.name, agent: agent, steps: steps)
+        let credential = CodeCredential.plan(
+            for: agent, on: found.status.name, among: credentials, policy: configuration.egressPolicy,
+            engine: configuration.engine)
+        steps += credential.steps + [.installHarness(agent), .snapshot(agent)]
+        return CodeOpening(machine: found.status.name, agent: agent, steps: steps, credential: credential)
     }
 
     // Lasting, with no share and the clipboard off, and the agent sandbox's network from the first start: the
@@ -203,6 +214,88 @@ public struct CodeOpening: Hashable, Sendable {
         let egress = MachinePreset.agentSandbox.egress(from: template?.egressPolicy ?? .open).policy
         return CloneRequest(source: nil, name: name, clipboard: .off, shares: [], muted: true, egress: egress)
     }
+}
+
+// The person's credential for the harness's API key, which stays in the Mac's Keychain once granted (ADR-0160).
+public enum CodeCredential: Hashable, Sendable {
+    case grant(CredentialGrantRequest, allowing: [EgressRule])
+    // A grant the person made for another time, with its grant on the machine alone.
+    case kept(CredentialSummary)
+    case none(name: String)
+    case unusable(credential: String, CodeCredentialProblem)
+    case failed(String)
+
+    // Variables compare without case, as osmatesd compares them.
+    public static func plan(
+        for agent: CodingAgent, on machine: String, among credentials: [CredentialSummary], policy: EgressPolicy,
+        engine: VirtualMachineEngineKind
+    ) -> CodeCredential {
+        let variable = agent.apiKeyVariable.uppercased()
+        let holding = credentials.filter { $0.variable?.uppercased() == variable }
+        let grantedHere = holding.filter { $0.grants.contains { $0.machine == machine } }
+        let chosen =
+            grantedHere.first { $0.grants.contains { $0.machine == machine && $0.active } } ?? grantedHere.first
+            ?? holding.first { $0.uses.contains { carries($0, for: agent) } }
+        guard var credential = chosen else {
+            if let first = holding.first { return .unusable(credential: first.name, .notForHarness) }
+            if let other = credentials.first(where: { summary in summary.uses.contains { carries($0, for: agent) } }) {
+                return .unusable(credential: other.name, .otherVariable(other.variable))
+            }
+            return .none(name: MachineImportName.unique(agent.credentialName, taken: Set(credentials.map(\.name))))
+        }
+        credential.grants = credential.grants.filter { $0.machine == machine }
+        let grant = credential.grants.first
+        // A renewal would replace the time and clones the person chose.
+        if let grant, grant.active, !hasStandardLifetime(grant) {
+            return .kept(credential)
+        }
+        guard policy.mode != .blocked else { return .unusable(credential: credential.name, .blocked) }
+        let host = agent.apiKeyUse.host
+        var allowing: [EgressRule] = []
+        if credential.uses.contains(where: { carries($0, for: agent) }), policy.mode == .allowlist,
+            !policy.allows(host),
+            let rule = try? EgressRule(host.name)
+        {
+            allowing.append(rule)
+        }
+        if let problem = EgressEdit.allow(allowing).applied(to: policy).grantProblem(
+            for: credential.uses, engine: engine)
+        {
+            return .unusable(credential: credential.name, .refused(problem))
+        }
+        let request = CredentialGrantRequest(
+            credential: credential.name, machine: machine, includesClones: grant?.includesClones ?? false)
+        return .grant(request, allowing: allowing)
+    }
+
+    // The header's name compares without case (RFC 9110 5.1).
+    static func carries(_ use: CredentialUse, for agent: CodingAgent) -> Bool {
+        let wanted = agent.apiKeyUse
+        guard use.host == wanted.host else { return false }
+        switch (use.place, wanted.place) {
+        case (.header(let field, let prefix), .header(let wantedField, let wantedPrefix)):
+            return field.lowercased() == wantedField.lowercased() && prefix == wantedPrefix
+        default:
+            return use.place == wanted.place
+        }
+    }
+
+    static func hasStandardLifetime(_ grant: CredentialGrantSummary) -> Bool {
+        guard case .at(let end) = grant.expiry else { return false }
+        return end.timeIntervalSince(grant.grantedAt).rounded() == CredentialExpiry.standard.timeInterval
+    }
+
+    var steps: [CodeStep] {
+        guard case .grant(let request, let allowing) = self else { return [] }
+        return [.grantCredential(request, allowing: allowing)]
+    }
+}
+
+public enum CodeCredentialProblem: Hashable, Sendable {
+    case otherVariable(String?)
+    case notForHarness
+    case blocked
+    case refused(CredentialGrantProblem)
 }
 
 // What an open made ready, which `--json` prints in place of the terminal.
@@ -217,12 +310,15 @@ public struct CodeSession: Codable, Hashable, Sendable {
     public var egress: EgressPolicy
     // Folders of this Mac the machine sees besides its workspace's copy; none for a machine `osmates code` made.
     public var shares: [SharedFolder]
+    // With its grant on this machine alone.
+    public var credential: CredentialSummary?
     // `osmates ssh` with these arguments opens the session.
     public var terminal: [String]
 
     public init(
         machine: String, madeMachine: Bool, agent: CodingAgent, folder: String, guestPath: String,
-        snapshot: SnapshotRecord, egress: EgressPolicy, shares: [SharedFolder], terminal: [String]
+        snapshot: SnapshotRecord, egress: EgressPolicy, shares: [SharedFolder], credential: CredentialSummary? = nil,
+        terminal: [String]
     ) {
         self.machine = machine
         self.madeMachine = madeMachine
@@ -232,17 +328,32 @@ public struct CodeSession: Codable, Hashable, Sendable {
         self.snapshot = snapshot
         self.egress = egress
         self.shares = shares
+        self.credential = credential
         self.terminal = terminal
     }
 }
 
 // The session's terminal: ssh with a terminal, a login shell for the account's own settings, in the workspace.
 public enum CodeTerminal {
-    public static func sshArguments(agent: CodingAgent, guestPath: String, arguments: [String]) -> [String] {
+    // `environment` comes after the login shell's profile, so that a placeholder replaces a key kept there.
+    public static func sshArguments(
+        agent: CodingAgent, guestPath: String, arguments: [String], environment: [String: String] = [:]
+    ) -> [String] {
         let harness = ([agent.command] + arguments.map(SSHConfiguration.shellQuoted)).joined(separator: " ")
-        let inner =
-            "export PATH=\"$HOME/.local/bin:$PATH\"; cd \(SSHConfiguration.shellQuoted(guestPath)) && exec \(harness)"
+        var inner = "export PATH=\"$HOME/.local/bin:$PATH\"; "
+        if !environment.isEmpty {
+            let assignments = environment.sorted { $0.key < $1.key }.map { name, value in
+                "\(name)=\(SSHConfiguration.shellQuoted(value))"
+            }
+            inner += "export \(assignments.joined(separator: " ")); "
+        }
+        inner += "cd \(SSHConfiguration.shellQuoted(guestPath)) && exec \(harness)"
         return ["-t", "exec \"$SHELL\" -l -c \(SSHConfiguration.shellQuoted(inner))"]
+    }
+
+    // An ssh session is no program osmatesd starts, so it gets no grant's variables (ADR-0160 point 4).
+    public static func environment(agent: CodingAgent, placeholder: String) -> [String: String] {
+        [agent.apiKeyVariable: placeholder, Credential.trustFileVariable: GuestTrustFile.path(for: .linux)]
     }
 
     // `osmates ssh <machine> -- <arguments>`, for a person to paste.

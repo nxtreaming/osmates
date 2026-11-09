@@ -29,6 +29,26 @@ public enum CodingAgent: String, Codable, Hashable, Sendable, CaseIterable {
         }
     }
 
+    // Where the harness sends the key from its variable: the vendor's API, in the header the vendor's API reads.
+    public var apiKeyUse: CredentialUse {
+        switch self {
+        case .claude:
+            CredentialUse(
+                host: CredentialHost(name: "api.anthropic.com"), place: .header(field: "x-api-key", prefix: nil))
+        case .codex:
+            CredentialUse(
+                host: CredentialHost(name: "api.openai.com"), place: .header(field: "Authorization", prefix: "Bearer "))
+        }
+    }
+
+    // The name a credential for the key gets, unless the person has one by that name.
+    public var credentialName: String {
+        switch self {
+        case .claude: "anthropic"
+        case .codex: "openai"
+        }
+    }
+
     // What a subscription's sign-in reaches from the machine, which the sandbox's allowlist leaves out.
     public var signInHosts: [String] {
         switch self {
