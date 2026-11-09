@@ -241,8 +241,12 @@ check_remote_reach() {
         if grep -q -e 7NIOCore -e 8NIOHTTP1 -e 12NIOWebSocket -e 20NIOTransportServices "$file"; then
             die "$file links SwiftNIO: only osmates-remoted does (ADR-0150)"
         fi
+    done
+    # osmatesd's credential authority builds certificates with swift-certificates (ADR-0160).
+    for file in "$app/Contents/MacOS/OSMates" "$app/Contents/Helpers/osmates" \
+        "$app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker"; do
         if grep -q -e 4X509 -e 9SwiftASN1 -e CCryptoBoringSSL_ "$file"; then
-            die "$file links swift-certificates or BoringSSL: only osmates-remoted does (ADR-0151)"
+            die "$file links swift-certificates or BoringSSL: only osmates-remoted and osmatesd do (ADR-0151, ADR-0160)"
         fi
     done
     if grep -q OSMatesLicensing "$helper"; then
