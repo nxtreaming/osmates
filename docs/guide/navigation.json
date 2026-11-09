@@ -13,7 +13,7 @@
   },
   {
     "title": "Agents and automation",
-    "pages": ["agents", "remote", "cli", "api"]
+    "pages": ["agents", "credentials", "remote", "cli", "api"]
   },
   {
     "title": "Help",

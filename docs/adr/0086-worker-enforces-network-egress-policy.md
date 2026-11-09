@@ -423,6 +423,15 @@ budget.
   documents no path MTU behaviour for `VZNATNetworkDeviceAttachment`, and the run's capture, limited to the server's
   address, could not show an ICMP error from the gateway. The guide's known issues give the workaround.
 
+- 2026-11-09, [ADR-0160](0160-proxy-credentials.md): points 7 and 11. While a machine has credential routes, the divert
+  seam takes a SYN to an address the worker's DNS answered for a granted host, on that host's port, before the hold of
+  point 11, and a SYN to the gateway's port 49152, where the worker serves the authority's revocation list. A
+  `host:49152` rule, or Open access to that port, then reaches the worker instead of the Mac; port 80 stays the Mac's.
+  The relay reads the ClientHello, at most 16 KiB: a granted host's goes to `osmatesd`'s listener on 127.0.0.1 once
+  `osmatesd` admitted the relay's source port; another name goes on to where the guest connected, under point 11's
+  checks of a held hello for a flow a name rule allowed on 443. The worker's DNS answers a granted host's HTTPS and
+  SVCB queries empty in every mode, as an allowlist answers every name's.
+
 - 2026-11-09: Point 8's `github` preset also allows the OCSP, CRL and issuer hosts that the certificate chains of
   github.com, api.github.com, codeload.github.com, objects.githubusercontent.com and raw.githubusercontent.com name:
   `ocsp.sectigo.com`, `crl.sectigo.com`, `crt.sectigo.com`, `ocsp.usertrust.com`, `crl.usertrust.com`,

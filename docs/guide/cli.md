@@ -242,6 +242,10 @@ Use `osmates vm volumes` to list the volumes, `osmates vm create --volume` to cr
 
 Use `osmates backups include` or `osmates backups exclude` to change whether Time Machine backs up machines. See [Back up machines with Time Machine](app.md#back-up-machines-with-time-machine) for defaults and exclusions.
 
+## Give a machine a token
+
+Use `osmates credential add` to keep a token in your Keychain and `osmates credential grant` to give a machine its placeholder. See [Keep tokens out of your machines](credentials.md) for hosts, grants and trust.
+
 ## Read the audit trail
 
 ```sh

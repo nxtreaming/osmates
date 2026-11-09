@@ -9665,6 +9665,685 @@
         "superCommands": [
           "osmates"
         ]
+      },
+      {
+        "abstract": "Keep tokens and passwords for services in your Keychain, out of your machines.",
+        "arguments": [],
+        "commandName": "credential",
+        "discussion": "A credential is a value OSMates keeps in your login Keychain, the hosts it goes to, and where in a request to each: a header with an optional prefix, Basic authentication's password, or a query parameter. A host is an exact name with its port, 443 unless given. The value is read from standard input, or typed at the terminal without echo, and no command or reply shows it again. Changing a credential's hosts takes its value again. A machine a credential is granted to holds only a placeholder, which OSMates replaces with the value on its requests to the credential's hosts.",
+        "shouldDisplay": true,
+        "subcommands": [
+          {
+            "abstract": "List your credentials, their hosts and the machines they are granted to, never their values.",
+            "arguments": [
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "list",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Add a credential, reading its value from standard input or the terminal.",
+            "arguments": [
+              {
+                "abstract": "Its name: lower-case letters, digits, hyphens and underscores.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "A host that takes the value in --header or --query; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host"
+                },
+                "shouldDisplay": true,
+                "valueName": "host[:port]"
+              },
+              {
+                "abstract": "The header field the value goes in, such as Authorization.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "header"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "header"
+                },
+                "shouldDisplay": true,
+                "valueName": "field"
+              },
+              {
+                "abstract": "What comes before the value in the header, such as \"Bearer \".",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "prefix"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "prefix"
+                },
+                "shouldDisplay": true,
+                "valueName": "text"
+              },
+              {
+                "abstract": "The query parameter the value goes in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "query"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "query"
+                },
+                "shouldDisplay": true,
+                "valueName": "parameter"
+              },
+              {
+                "abstract": "A host that takes the value as Basic authentication's password; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "basic-host"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "basic-host"
+                },
+                "shouldDisplay": true,
+                "valueName": "host[:port]"
+              },
+              {
+                "abstract": "The variable the machine's programs find the placeholder in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "variable"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "variable"
+                },
+                "shouldDisplay": true,
+                "valueName": "variable"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "add",
+            "discussion": "--host hosts take the value in --header, after --prefix if given, or in --query; --basic-host hosts take it as Basic authentication's password, beside the user the program in the machine names. One credential can do both, as Basic on github.com and a header on api.github.com. The value has 8 to 8192 bytes, without control characters in a header or Basic.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Change a credential's variable, its value, or its hosts with a new value.",
+            "arguments": [
+              {
+                "abstract": "The credential's name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "A host that takes the value in --header or --query; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "host"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "host"
+                },
+                "shouldDisplay": true,
+                "valueName": "host[:port]"
+              },
+              {
+                "abstract": "The header field the value goes in, such as Authorization.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "header"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "header"
+                },
+                "shouldDisplay": true,
+                "valueName": "field"
+              },
+              {
+                "abstract": "What comes before the value in the header, such as \"Bearer \".",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "prefix"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "prefix"
+                },
+                "shouldDisplay": true,
+                "valueName": "text"
+              },
+              {
+                "abstract": "The query parameter the value goes in.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "query"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "query"
+                },
+                "shouldDisplay": true,
+                "valueName": "parameter"
+              },
+              {
+                "abstract": "A host that takes the value as Basic authentication's password; repeat for more.",
+                "isOptional": true,
+                "isRepeating": true,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "basic-host"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "basic-host"
+                },
+                "shouldDisplay": true,
+                "valueName": "host[:port]"
+              },
+              {
+                "abstract": "A new variable for the placeholder.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "variable"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "variable"
+                },
+                "shouldDisplay": true,
+                "valueName": "variable"
+              },
+              {
+                "abstract": "Remove the variable.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "no-variable"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "no-variable"
+                },
+                "shouldDisplay": true,
+                "valueName": "no-variable"
+              },
+              {
+                "abstract": "Read a new value from standard input or the terminal.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "value"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "value"
+                },
+                "shouldDisplay": true,
+                "valueName": "value"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "change",
+            "discussion": "Host options replace every host and place of the credential, and read its value again, so that only someone who has it can send it elsewhere. --value reads a new value alone.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Remove a credential from the Keychain, revoking it on every machine first.",
+            "arguments": [
+              {
+                "abstract": "The credential's name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "remove",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Grant a credential to a machine, whose programs see only its placeholder.",
+            "arguments": [
+              {
+                "abstract": "The credential's name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "vm"
+              },
+              {
+                "abstract": "How long it lasts, from 1m to 30d, such as 90m, 8h or 7d.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "option",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "for"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "for"
+                },
+                "shouldDisplay": true,
+                "valueName": "duration"
+              },
+              {
+                "abstract": "Until the machine stops; a suspension keeps it.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "until-stop"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "until-stop"
+                },
+                "shouldDisplay": true,
+                "valueName": "until-stop"
+              },
+              {
+                "abstract": "Until it is revoked.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "always"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "always"
+                },
+                "shouldDisplay": true,
+                "valueName": "always"
+              },
+              {
+                "abstract": "Clones of the machine keep the grant, whoever makes them; an agent sandbox never does.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "with-clones"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "with-clones"
+                },
+                "shouldDisplay": true,
+                "valueName": "with-clones"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "grant",
+            "discussion": "The machine's network access must allow each of the credential's hosts, and a machine on Virtualization.framework needs Allowed Destinations Only. A grant lasts 24 hours unless --for, --until-stop or --always says otherwise; granting again renews it with the same placeholder. Programs OSMates starts in the machine find the placeholder in the credential's variable, and Node the authority's file in NODE_EXTRA_CA_CERTS.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Revoke a credential from a machine, or from every machine with --all.",
+            "arguments": [
+              {
+                "abstract": "The credential's name.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "name"
+              },
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "vm"
+              },
+              {
+                "abstract": "Revoke it on every machine.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "all"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "all"
+                },
+                "shouldDisplay": true,
+                "valueName": "all"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "revoke",
+            "discussion": "Requests with its placeholder are refused from then on. The authority stays in the machine's trust; `osmates credential trust <vm> --remove` takes it out once no credential is granted there.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          },
+          {
+            "abstract": "Have a running machine trust OSMates' credential authority, or remove it with --remove.",
+            "arguments": [
+              {
+                "abstract": "The machine's name or identifier.",
+                "isOptional": false,
+                "isRepeating": false,
+                "kind": "positional",
+                "parsingStrategy": "default",
+                "shouldDisplay": true,
+                "valueName": "vm"
+              },
+              {
+                "abstract": "Take the authority out of the machine's trust.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "remove"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "remove"
+                },
+                "shouldDisplay": true,
+                "valueName": "remove"
+              },
+              {
+                "abstract": "Print machine-readable JSON.",
+                "isOptional": true,
+                "isRepeating": false,
+                "kind": "flag",
+                "names": [
+                  {
+                    "kind": "long",
+                    "name": "json"
+                  }
+                ],
+                "parsingStrategy": "default",
+                "preferredName": {
+                  "kind": "long",
+                  "name": "json"
+                },
+                "shouldDisplay": true,
+                "valueName": "json"
+              }
+            ],
+            "commandName": "trust",
+            "discussion": "Windows and Linux machines trust the authority by themselves once a credential is granted. A macOS machine keeps it in a file until an administrator approves it: this asks for one at the machine's screen, and waits up to 60 seconds. --remove takes the authority out of the machine's trust, which needs every credential revoked there first, and asks a macOS administrator again.",
+            "shouldDisplay": true,
+            "superCommands": [
+              "osmates",
+              "credential"
+            ]
+          }
+        ],
+        "superCommands": [
+          "osmates"
+        ]
       }
     ]
   },

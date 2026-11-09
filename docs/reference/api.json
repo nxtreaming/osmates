@@ -152,6 +152,48 @@
         "output": "schemas/0/cli/audit/verify.json"
       },
       {
+        "command": "credential add",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/add.json"
+      },
+      {
+        "command": "credential change",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/change.json"
+      },
+      {
+        "command": "credential grant",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/grant.json"
+      },
+      {
+        "command": "credential list",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/list.json"
+      },
+      {
+        "command": "credential remove",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/remove.json"
+      },
+      {
+        "command": "credential revoke",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/revoke.json"
+      },
+      {
+        "command": "credential trust",
+        "exitStatuses": [],
+        "form": "value",
+        "output": "schemas/0/cli/credential/trust.json"
+      },
+      {
         "alternative": {
           "flag": "list",
           "output": "schemas/0/cli/diagnostics.list.json"
@@ -560,6 +602,13 @@
     "controlPausedByPerson",
     "controlRefusedForMicrophone",
     "creationExists",
+    "credentialExists",
+    "credentialHostNotAllowed",
+    "credentialKeychainFailed",
+    "credentialNeedsAllowlist",
+    "credentialNotGranted",
+    "credentialTrustUnavailable",
+    "credentialsStillGranted",
     "deviceNotAllowed",
     "deviceProtocolMismatch",
     "discHeldByGuest",
@@ -604,6 +653,7 @@
     "installationFileNeeded",
     "installationMediaRefused",
     "insufficientSpace",
+    "invalidCredential",
     "invalidEgressRule",
     "invalidForward",
     "invalidGuestRequest",
@@ -632,6 +682,7 @@
     "noDiscDrive",
     "noEgressLog",
     "noPassword",
+    "noSuchCredential",
     "noSuchElementRead",
     "noSuchGuestProcess",
     "noSuchGuestTunnel",

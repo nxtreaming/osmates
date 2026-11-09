@@ -56,7 +56,7 @@ source dependencies explicit ([ADR-0004](adr/0004-layered-architecture.md)).
 | Process messages and transport | `OSMatesContracts`, `OSMatesXPC` |
 | Engines | `OSMatesVirtualization`, `OSMatesHypervisor` |
 | Device support | `OSMatesTPM`, `OSMatesFUSE` |
-| Networking | `OSMatesVmnet`, `OSMatesEgress` |
+| Networking | `OSMatesVmnet`, `OSMatesEgress`, `OSMatesCredentialProxy` |
 | Bundles and images | `OSMatesStorage`, `OSMatesImages` |
 | Host and guest services | `OSMatesPlatform`, `OSMatesGuestAgent`, `OSMatesSSH` |
 | Agent tools and API | `OSMatesMCP`, `OSMatesClients`, `OSMatesAPI` |
@@ -153,7 +153,9 @@ authenticates clients and workers over XPC and sends machine operations to the a
 in memory; persistent bundles and worker check-ins let a new daemon recover the running machines. A daemon whose app was
 replaced stops launching work and coordinates the update transition ([ADR-0005](adr/0005-process-model.md),
 [ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md), [ADR-0031](adr/0031-long-operations-run-as-jobs.md),
-[ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)).
+[ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)). It alone holds credential values, read from the
+Keychain for running machines with active grants, and listens on 127.0.0.1 for their credential proxy
+([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `osmatesd --login`, the login job
 
@@ -249,6 +251,12 @@ describe the common engine interface. It depends only on Domain. Decisions about
 operations belong here so the app, command line and remote clients share them
 ([ADR-0004](adr/0004-layered-architecture.md), [ADR-0005](adr/0005-process-model.md),
 [ADR-0031](adr/0031-long-operations-run-as-jobs.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md)).
+`CredentialLibrary` checks the person's credentials before the `CredentialStore` port keeps them, and the supervisor
+grants them to machines on the settings path; no reply carries a value. `CredentialBroker` serves each running machine's
+grants through the `CredentialProxy` port, with values for active grants only, and the supervisor sends the routes to
+the worker before it records a change. The supervisor puts active grants' placeholders and the authority's file in the
+environment of programs it starts, and the runner has the agent trust the authority while the machine has routes
+([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `OSMatesContracts`
 
@@ -285,7 +293,18 @@ Application and Domain and uses host networking APIs for permitted DNS, HTTP and
 connects it between the engine and vmnet. It enforces destination policy and protects host loopback on filtered runs; it
 is independent of whether the guest cooperates with the guest service
 ([ADR-0086](adr/0086-worker-enforces-network-egress-policy.md),
-[ADR-0153](adr/0153-guest-isolation-from-host-loopback.md)).
+[ADR-0153](adr/0153-guest-isolation-from-host-loopback.md)). While the machine has credential routes, it hands TLS
+flows to a granted host to osmatesd's listener on 127.0.0.1 by their ClientHello, and serves the authority's revocation
+list on the gateway's port 49152 ([ADR-0160](adr/0160-proxy-credentials.md)).
+
+### `OSMatesCredentialProxy`
+
+The credential proxy implements `CredentialProxy` with `NetworkCredentialProxy` and its authority, `KeychainAuthority`.
+It depends on Application and Domain, Network and Security for TLS, and swift-certificates and swift-asn1 for the
+authority's certificates and revocation list. Only `osmatesd` links it. Each machine with grants gets a TLS listener on
+127.0.0.1 that admits only connections its worker named, reads requests strictly as HTTP/1.1, puts each value in its
+placeholder's place and turns values in responses back into placeholders; the service's connection follows the
+machine's address rules ([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `OSMatesVirtualization`
 
@@ -311,7 +330,9 @@ Platform implements host services such as `WorkspaceWorkerLauncher`, `LaunchAgen
 signing checks, Keychain access, host file operations and other OS-specific mechanisms meet application ports. It
 supplies mechanisms to the composition roots; the supervisor and access use cases decide when to use them
 ([ADR-0005](adr/0005-process-model.md), [ADR-0077](adr/0077-agent-permissions-approvals-and-leases.md),
-[ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)).
+[ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)). `KeychainCredentialStore` keeps each credential
+as one generic password in the login keychain, found by its attributes and read, changed or deleted by reference
+([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `OSMatesStorage`
 
@@ -377,7 +398,9 @@ GuestAgent is the host-side protocol adapter, with `GuestAgentChannel` for frami
 for requests and checked replies. It depends on Application and Domain. Engines supply a connection; the adapter does
 not choose the machine's engine or manage its network. This Swift module is distinct from the Rust executable inside the
 guest. Both must agree on bootstrap and protocol contracts ([ADR-0016](adr/0016-guest-agent.md),
-[ADR-0032](adr/0032-agent-protocol-2.md), [ADR-0040](adr/0040-guest-agent-updates-itself.md)).
+[ADR-0032](adr/0032-agent-protocol-2.md), [ADR-0040](adr/0040-guest-agent-updates-itself.md)). `trust/set` carries the
+credential authority's certificate as bytes, and its answer is only the guest's claim
+([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### `OSMatesVision`
 
@@ -585,6 +608,10 @@ pipes. Preserve both boundaries when adding an operation: host to guest service,
 [ADR-0081](adr/0081-macos-accessibility-tree.md),
 [ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)).
 
+The agent puts the credential authority in the guest's trust: the local machine's Root store in Windows, the
+distribution's anchors in Linux, and in macOS a file that an administrator approves only when the person asks, since a
+launch daemon can't change trust settings ([ADR-0160](adr/0160-proxy-credentials.md)).
+
 Guest programs may request selected host actions through the agent, but these are relayed through the worker and checked
 by the daemon against the person's grants. They are not a general host command channel. Accessibility trees, program
 output and file contents remain guest data even after successful validation. See
@@ -608,6 +635,10 @@ networking behavior. Filtered runs protect the Mac's loopback addresses and reje
 [ADR-0086](adr/0086-worker-enforces-network-egress-policy.md) and
 [ADR-0153](adr/0153-guest-isolation-from-host-loopback.md). The [threat model](threat-model.md) records the remaining
 network exposure.
+
+A credential's value exists only in `osmatesd`. The worker hands TLS flows to a granted host to osmatesd's listener on
+127.0.0.1, which puts the value in its placeholder's place; the guest, its worker and every reply see only the
+placeholder ([ADR-0160](adr/0160-proxy-credentials.md)).
 
 Port forwards are worker listeners on host loopback whose streams pass through the guest agent. They do not require
 stable guest addresses or vmnet port-forward rules. SSH can try direct guest connectivity within a budget and fall back

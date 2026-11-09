@@ -31,7 +31,7 @@ document against the fuzz corpus.
 | Process | Runs as | Sandbox and entitlements | Untrusted bytes it reads | A crash costs | Code execution gives |
 |---|---|---|---|---|---|
 | `OSMates.app` | the person | hardened runtime; no App Sandbox | `osmates://` links any app opens, files opened with it or dropped on it, Sparkle's signed feed, a beta link's callback and osmates.com's beta answers ([ADR-0154](adr/0154-beta-updates-and-release-announcements.md)), a recording's index, casts, trees, screens and videos, which the guest made ([ADR-0107](adr/0107-agent-window-and-machine-access-settings.md)), the logs and console text diagnostics collects ([ADR-0100](adr/0100-shared-diagnostics-archive-for-all-clients.md)) | its windows; machines go on ([ADR-0005](adr/0005-process-model.md)) | the person's account |
-| `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys, the line each of its readers prints, a recorded program's output, which it writes as a cast, a recording's index, whose casts and videos it ends when an `osmatesd` before it left the recording open, programs' requests a worker relays from its guest ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)) | requests and jobs in flight and their handles ([ADR-0031](adr/0031-long-operations-run-as-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
+| `osmatesd` | the person | hardened runtime, `com.apple.security.virtualization`; no App Sandbox | signatures and checksum lists of downloads, the agent's workspace stream, a macOS disk's GPT, a guest's SSH host keys, the line each of its readers prints, a recorded program's output, which it writes as a cast, a recording's index, whose casts and videos it ends when an `osmatesd` before it left the recording open, programs' requests a worker relays from its guest ([ADR-0131](adr/0131-guest-initiated-snapshots-reverts-and-restarts.md)), HTTP/1.1 requests from granted guests and the answers and WebSocket frames of the services they reach through its credential proxy ([ADR-0160](adr/0160-proxy-credentials.md)) | requests and jobs in flight and their handles ([ADR-0031](adr/0031-long-operations-run-as-jobs.md) point 9); machines go on and their workers rejoin ([ADR-0010](adr/0010-workers-rejoin-a-restarted-daemon.md)); downloads resume | the person's account |
 | `osmatesd --unpack-image` | the person | as `osmatesd`; no sandbox ([ADR-0090](adr/0090-linux-machines-from-arm-disk-images.md)) | a downloaded or handed disk image: qcow2, tar, xz, raw, ASIF through `diskutil`, and its EFI boot files | one creation | the person's account |
 | `osmatesd --read-windows-media` | the person | as `osmatesd`; no sandbox; only its standard input and pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0115](adr/0115-windows-installation-media-and-regional-settings.md)) | a handed Windows ISO: its UDF volume, `install.wim` or `install.esd` and their XML image list | one inspection or creation | the person's account |
 | `osmatesd --import-machine` | the person | as `osmatesd`; no sandbox; only the handed descriptors from 3 on and its pipes, through posix_spawn with `POSIX_SPAWN_CLOEXEC_DEFAULT` ([ADR-0117](adr/0117-imported-windows-machines-keep-system-uuid.md)), and `diskutil` for an ASIF disk, on a copy in the staging bundle ([ADR-0147](adr/0147-importing-machines-and-exporting-disks.md)) | another app's Windows, Linux or macOS machine folder: VMDK descriptors, extents and grains, expanding images and their DiskDescriptor.xml, qcow2, RAW, ASIF, a VMX file, config.plist, a macOS machine's hardware model, machine identifier and auxiliary storage, and the disks' EFI boot files and GPTs | one import | the person's account |
@@ -124,6 +124,9 @@ document against the fuzz corpus.
   with stacks and hash maps keyed by the bounded strings, without recursion; every count and change it adds is the
   host's own, and an agent's session compares only with reads it got
   ([ADR-0142](adr/0142-bounded-accessibility-reads-and-incremental-updates.md)).
+  A `trust/set` answer is one of the states its request can have, else the connection closes; it is the guest's claim
+  of its trust in the credential authority, which `vm info` and `vm_info` report as such, and a refusal's reason is the
+  guest's words ([ADR-0160](adr/0160-proxy-credentials.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -193,6 +196,16 @@ document against the fuzz corpus.
   relay never connects to the Mac or over `lo0`; in allowlist and blocked, broadcast and multicast by either destination
   carry only the link's own messages
   ([ADR-0153](adr/0153-guest-isolation-from-host-loopback.md)).
+- Credential flows ([ADR-0160](adr/0160-proxy-credentials.md)): while a machine has grants, the filter diverts a SYN
+  to an address its own DNS answered for a granted host and port, and the worker's relay reads the guest's ClientHello,
+  at most 16 KiB. A hello to a granted host goes to `osmatesd`'s listener on 127.0.0.1, which takes the connection only
+  once the machine's own worker admitted its source port, and closes it when its server name is not the admitted host or
+  it chose a protocol other than HTTP/1.1. `osmatesd` then reads the guest's requests and the service's answers, both
+  untrusted: strict HTTP/1.1 (RFC 9112), heads of at most 64 KiB and 100 fields, a value put only in its use's place,
+  values in responses, trailers and WebSocket messages turned back into placeholders, compressed bodies refused, and
+  the service reached by the grant's name with the system's trust and the machine's address rules. Values live in
+  `osmatesd` alone; the worker and the guest hold placeholders, routes and the authority's certificate. A crash of the
+  proxy costs `osmatesd`, every machine's requests through it and its other work.
 - Left: an open Virtualization.framework run keeps the framework's NAT, which the worker does not see; macOS drops its
   packets to `127.0.0.0/8`, but services on `::1` can receive its datagrams and services on other `lo0` addresses its
   connections, as `vm info` says (ADR-0153). Port forwards
@@ -452,6 +465,14 @@ document against the fuzz corpus.
   `PATH` set to the system's folders, so that no folder a guest user can write is searched. What a failed tool wrote
   reaches the host as the guest's words, its first KiB in the event and none in `config.json`; the pass adds no parser
   ([ADR-0114](adr/0114-windows-driver-updates-and-display-recovery.md)).
+- `trust/set` takes the credential authority's certificate, one DER SEQUENCE of at most 16 KiB. In Linux and macOS it
+  writes it where only root writes: the distribution's anchor folder, `/etc/osmates` and
+  `/Library/Application Support/OSMates`. It runs the distribution's trust tool from the system's folders with `PATH`
+  and the locale set, and on macOS `security` by its full path, as root in the console user's session only when the
+  person asks. Windows takes it in the local machine's `Root` through CryptoAPI and the PEM in
+  `C:\ProgramData\OSMates`. Any user may make that folder, or a junction there, first: the agent takes it only as a
+  directory without a reparse point that SYSTEM or Administrators own, gives it a protected DACL in which only they
+  write, and makes the file anew. The Mac's key never enters the guest ([ADR-0160](adr/0160-proxy-credentials.md)).
 
 ### Guest programs to the guest agent
 
@@ -533,6 +554,9 @@ for a temporary machine, and a clone does not take it
 | DNS queries from the guest and answers from the gateway's proxy, with name compression and EDNS | `OSMatesEgress/DNSMessage.swift`, `DNSForwarder.swift` | the guest, the network | worker, the filter's port | the machine | `egress-dns` |
 | A TLS ClientHello's SNI, over one or more segments | `OSMatesEgress/TLSHold.swift` | the guest | worker, the filter's port | the machine | `egress-tls-hello` |
 | HTTP request heads on port 80, their Host and pipelined requests | `OSMatesEgress/HTTPRequestStream.swift`, `Divert.swift` | the guest | worker, the filter's queue | the machine | `egress-http-requests` |
+| A ClientHello on a flow to a granted host's address, buffered across segments up to 16 KiB, and the route it names ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesEgress/CredentialRelay.swift`, `TLSHold.swift` | the guest | worker, the divert's queue | the machine | `egress-credential-hello` |
+| The credential proxy's HTTP/1.1: request heads, chunked bodies and trailers from the guest, response heads, bodies and trailers from the service ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/HTTPMessageReader.swift`, `ProxyExchange.swift` | the guest, the granted service | `osmatesd`, a connection's task | that connection's requests | `credential-http-messages` |
+| A granted service's WebSocket frames, scanned per message ([ADR-0160](adr/0160-proxy-credentials.md)) | `OSMatesCredentialProxy/WebSocketRelay.swift` | the granted service | `osmatesd`, a connection's task | that connection | `credential-websocket-frames` |
 | virtio-gpu control and cursor requests, resources and their backing; the cursor's hot spot, kept on the scanout, places the Mac's pointer once at Capture Pointer's end | `OSMatesHypervisor/VirtioGPU.swift`, `OSMatesGPU/GPURequest.swift` | the guest | worker, virtio-gpu's queue | the machine | `virtio-gpu` |
 | The accelerated virtio-gpu of a Linux machine on Virtualization.framework: control and cursor requests, backing entries, resources, contexts, transfers and fences; the command streams, walked for the sub-contexts, objects and shader text they make, go on to virglrenderer | `OSMatesGPU/GPURequest.swift`, `VirglDevice.swift`, `VirglHoldings.swift`, `OSMatesVirtualization/GPUTransport.swift` | the guest | worker, the GPU's device queue and renderer thread | the machine | `virtio-gpu-virgl` |
 | FUSE requests of virtio-fs | `OSMatesFUSE/FUSEServer.swift`, `FUSEProtocol.swift` | the guest | worker, virtio-fs's queue | the machine | `virtio-fs` |

@@ -285,6 +285,10 @@ date: 2026-11-04
 
 ## Amendments
 
+- 2026-11-09, [ADR-0160](0160-proxy-credentials.md): point 12. `osmatesd` links swift-certificates and swift-asn1 for
+  the credential authority's certificates and revocation list, so it carries X509, SwiftASN1 and, through
+  `_CryptoExtras`, BoringSSL; its TLS stays Network's and Security's. `make release` checks that the app, the worker
+  and `osmates` carry none of them, and that only `osmates-remoted` carries SwiftNIO.
 - This decision builds on [ADR-0101](0101-recording-and-exporting-agent-sessions.md) and [ADR-0130](0130-api-versioning-and-published-json-schemas.md).
 - This decision changes points 1, 3, 6, 8, 9, 11 and 12 of [ADR-0150](0150-local-mcp-over-authenticated-http.md):
   This Network adds remote access; the helper's state carries the paired Macs, the pairing window, the machine

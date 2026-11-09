@@ -319,6 +319,8 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
 - Amended by [ADR-0093](0093-daemon-updates-restore-running-machines.md): a macOS machine gets the `MacGuestTools` share only at a cold boot whose last run saw
   no answer from its agent; a suspension and a snapshot with memory record whether their run had it.
 - Point 12 is amended by [ADR-0101](0101-recording-and-exporting-agent-sessions.md): the agent sandbox preset records agents' sessions.
+- Point 12 is amended by [ADR-0160](0160-proxy-credentials.md) on 2026-11-09: the agent sandbox preset keeps none of the
+  source's credential grants, even one made for clones.
 - Point 4 is amended on 2026-10-28, after guest checks where a deletion directly in a share's root reached no
   watch: Virtualization.framework's virtio-fs refuses a time on a share's own folder, the root of the share in
   the guest, so the agent's replay of it failed every time. A probe on a library Debian 13 machine got

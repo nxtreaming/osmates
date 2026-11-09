@@ -87,7 +87,11 @@
         "link",
         "detached",
         "loopback",
-        "host"
+        "host",
+        "credential",
+        "grant_ended",
+        "refused_request",
+        "upstream"
       ],
       "type": "string"
     },

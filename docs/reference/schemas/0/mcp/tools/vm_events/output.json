@@ -64,6 +64,40 @@
         }
       ]
     },
+    "CredentialEvent": {
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/CredentialEvent.Change"
+        },
+        "credential": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CredentialGrantEnd.Reason"
+        }
+      },
+      "required": [
+        "change",
+        "credential"
+      ],
+      "type": "object"
+    },
+    "CredentialEvent.Change": {
+      "enum": [
+        "granted",
+        "renewed",
+        "revoked",
+        "ended"
+      ],
+      "type": "string"
+    },
+    "CredentialGrantEnd.Reason": {
+      "enum": [
+        "expired",
+        "machineStopped"
+      ],
+      "type": "string"
+    },
     "DiscChange": {
       "oneOf": [
         {
@@ -201,7 +235,11 @@
         "link",
         "detached",
         "loopback",
-        "host"
+        "host",
+        "credential",
+        "grant_ended",
+        "refused_request",
+        "upstream"
       ],
       "type": "string"
     },
@@ -2823,6 +2861,25 @@
                 },
                 "required": [
                   "moveEnded"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "credential": {
+                    "properties": {
+                      "_0": {
+                        "$ref": "#/$defs/CredentialEvent"
+                      }
+                    },
+                    "required": [
+                      "_0"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "credential"
                 ],
                 "type": "object"
               }
