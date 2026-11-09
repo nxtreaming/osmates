@@ -315,6 +315,19 @@ import Testing
         #expect(temporary.condition.origin == .temporary && !temporary.canTakeSnapshot)
     }
 
+    // A template's snapshots are listed and deleted, never taken or reverted to (ADR-0161 point 3).
+    @Test func aTemplatesSnapshotsAreShownButNotTakenOrRevertedTo() async throws {
+        let machine = try await machine()
+        _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
+        _ = try await supervisor.makeTemplate(of: "dev")
+
+        let model = try await model(machine)
+
+        #expect(model.condition.origin == .template && MachineActions(model.condition).allows(.showSnapshots))
+        #expect(model.snapshots.map(\.record.name) == ["clean"])
+        #expect(!model.canTakeSnapshot && !model.canRevert)
+    }
+
     @Test func noSecondSnapshotWhileOneIsTaken() async throws {
         let machine = try await machine()
         let model = try await model(machine)

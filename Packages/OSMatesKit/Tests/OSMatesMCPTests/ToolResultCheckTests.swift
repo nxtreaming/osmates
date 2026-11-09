@@ -24,7 +24,9 @@ import Testing
     @Test func aFieldTheSchemaLacksFails() {
         withKnownIssue {
             ToolResultCheck.check(
-                MCPToolResult(content: [.text("None.")], structuredContent: ["machines": [], "creations": [], "x": 1]),
+                MCPToolResult(
+                    content: [.text("None.")],
+                    structuredContent: ["machines": [], "creations": [], "templates": [], "x": 1]),
                 tool: "vm_list")
         }
     }
@@ -85,7 +87,8 @@ import Testing
     @Test func aFailureWithItsObjectPasses() {
         ToolResultCheck.check(.failure(Explanation(problem: "No such file.", kind: .wrongInput)), tool: "vm_read_file")
         ToolResultCheck.check(
-            MCPToolResult(content: [.text("None.")], structuredContent: ["machines": [], "creations": []]),
+            MCPToolResult(
+                content: [.text("None.")], structuredContent: ["machines": [], "creations": [], "templates": []]),
             tool: "vm_list")
     }
 }

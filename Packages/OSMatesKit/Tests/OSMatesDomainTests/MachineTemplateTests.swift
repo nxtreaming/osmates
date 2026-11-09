@@ -5,26 +5,28 @@ import Testing
 struct MachineTemplateTests {
     let catalog = MachineTemplate.catalog()
 
-    // The desktops follow the catalog's cloud images (ADR-0136, ADR-0156), Linux from a disk image follows them
-    // (ADR-0090), and the three imports come last, which a request names as `import` (ADR-0117, ADR-0147).
+    // The desktops and the template for agents follow the catalog's cloud images (ADR-0136, ADR-0156, ADR-0162), Linux
+    // from a disk image follows them (ADR-0090), and the three imports come last, which a request names as `import`
+    // (ADR-0117, ADR-0147).
     @Test func listsTheCloudImagesADiskImageMacOSAndWindows() {
         #expect(
             catalog.map(\.id)
                 == GuestImage.catalog.filter { !$0.isInstaller }.map(\.id) + [
-                    "debian-13-desktop", "omarchy", "linux", "macos", "windows", "windows-import", "linux-import",
-                    "macos-import",
+                    "debian-13-desktop", "agent-linux", "omarchy", "linux", "macos", "windows", "windows-import",
+                    "linux-import", "macos-import",
                 ])
         #expect(
             catalog.map(\.system)
-                == [.linux, .linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows, .linux, .macOS])
+                == [.linux, .linux, .linux, .linux, .linux, .linux, .linux, .macOS, .windows, .windows, .linux, .macOS])
         #expect(
             catalog.map(\.source)
                 == [
-                    .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .diskImage, .restoreImage,
-                    .installationMedia, .otherApp, .otherApp, .otherApp,
+                    .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .cloudImage, .diskImage,
+                    .restoreImage, .installationMedia, .otherApp, .otherApp, .otherApp,
                 ])
         #expect(
-            catalog.map(\.takesUserData) == [true, true, true, true, false, true, false, false, false, false, false])
+            catalog.map(\.takesUserData)
+                == [true, true, true, true, false, false, true, false, false, false, false, false])
         #expect(MachineTemplate.named(MachineTemplate.importID, in: catalog) == nil)
         #expect(MachineTemplate.isImport("import") && MachineTemplate.isImport("macos-import"))
         #expect(!MachineTemplate.isImport("linux"))
@@ -33,9 +35,10 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.linuxImage.minimums.diskSize == MachineConfiguration.minimumDiskSize)
     }
 
-    // The values `vm create` and `vm_create` had of their own before the catalog.
+    // The values `vm create` and `vm_create` had of their own before the catalog; the template for agents is smaller
+    // (ADR-0162).
     @Test func defaultsMatchTheFormerCLIAndMCPValues() {
-        for template in catalog {
+        for template in catalog where !template.becomesTemplate {
             let installs = template.system != .linux || template.installer != nil
             #expect(template.defaults.cpuCount == 4)
             #expect(template.defaults.memorySize == (installs ? 8 << 30 : 4 << 30))

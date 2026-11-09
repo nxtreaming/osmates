@@ -13,7 +13,7 @@ extension MachineLibraryTests {
         request.display = DisplaySpec(width: 1280, height: 800)
         request.userData = userData
         let creation = try await library.beginCreation(request, file: nil)
-        return try await library.stageLinuxDesktop(creation) { _ in }
+        return try await library.stageLinuxSetUp(creation) { _ in }
     }
 
     @Test func aDesktopRecordsItsTemplateAsItsImage() async throws {
@@ -39,7 +39,7 @@ extension MachineLibraryTests {
         var without = request("desk-2", image: "debian-13-desktop")
         without.acceleratedGraphics = false
         let creation = try await library.beginCreation(without, file: nil)
-        #expect(try await library.stageLinuxDesktop(creation) { _ in }.1.acceleratedGraphics == nil)
+        #expect(try await library.stageLinuxSetUp(creation) { _ in }.1.acceleratedGraphics == nil)
 
         #expect(try await create(request("plain")).acceleratedGraphics == nil)
         var asked = request("asked")

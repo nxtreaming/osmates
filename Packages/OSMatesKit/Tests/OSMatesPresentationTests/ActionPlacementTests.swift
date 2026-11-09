@@ -78,7 +78,11 @@ import Testing
         // Move to… is for a shut-down machine only (ADR-0159).
         #expect(
             try actions(M(state: .stopped), .libraryContextMenu) == [
-                [.start], [.takeSnapshot, .openSettings], [.showInFinder, .moveToVolume], [.delete],
+                [.start], [.takeSnapshot, .openSettings], [.showInFinder, .moveToVolume], [.makeTemplate], [.delete],
+            ])
+        #expect(
+            try actions(M(state: .stopped, isTemplate: true), .libraryContextMenu) == [
+                [.newFromTemplate, .removeTemplate], [.delete],
             ])
         #expect(
             try actions(M(state: .suspended), .libraryContextMenu) == [
@@ -101,9 +105,11 @@ import Testing
             menu == [
                 [.start, .pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
                 [.takeControl, .endAgentSession, .undoAgentSession],
-                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk],
+                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk], [.makeTemplate, .newFromTemplate],
                 [.openSettings, .showActivity, .showRecordings], [.showInFinder, .moveToVolume], [.delete],
             ])
+        #expect(
+            try actions(M(state: .stopped, isTemplate: true), .machineMenu)[4] == [.removeTemplate, .newFromTemplate])
         #expect(try actions(M(state: .suspended), .machineMenu).first?.first == .resume)
         #expect(try actions(M(state: .paused, pause: .person), .machineMenu).first?.first == .resume)
         #expect(try actions(M(state: .running, agent: .paused), .machineMenu)[2].first == .resumeAgent)

@@ -188,6 +188,29 @@ import Testing
         #expect(denial.reason == .personOnly)
     }
 
+    // Only the app and the person's command line make templates and turn them back (ADR-0161).
+    @Test func anAgentCannotMakeOrRemoveATemplate() async throws {
+        for request in [DaemonRequest.makeTemplate(machine: "dev"), .removeTemplate(machine: "dev")] {
+            #expect(request.allowedCallers == [.app, .person] && !request.isReadOnly)
+            guard case .notPermitted(let denial)? = Self.refusal(await send(request, from: await agentPeer())) else {
+                Issue.record("An agent's session sent \(request.caseName).")
+                continue
+            }
+            #expect(denial.reason == .personOnly)
+        }
+    }
+
+    // Only the person's command line takes a coding session's snapshot (ADR-0163).
+    @Test func onlyThePersonsCommandLineSnapshotsACodingSession() async throws {
+        let request = DaemonRequest.snapshotCodeSession(machine: "dev", agent: .claude)
+        #expect(request.allowedCallers == [.person] && !request.isReadOnly)
+        guard case .notPermitted(let denial)? = Self.refusal(await send(request, from: await agentPeer())) else {
+            Issue.record("An agent's session took a coding session's snapshot.")
+            return
+        }
+        #expect(denial.reason == .personOnly)
+    }
+
     // Only the app and the person's command line change backups (ADR-0124 point 7).
     @Test func anAgentCannotChangeBackups() async throws {
         let request = DaemonRequest.setMachineBackups(included: true)

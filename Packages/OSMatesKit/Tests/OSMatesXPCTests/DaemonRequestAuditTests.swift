@@ -41,10 +41,12 @@ import Testing
         .inspectInstallationFile(template: "windows-11", name: "x.iso"), .inspectDiskImage(name: "x.img"),
         .offeredChecksum(URL(filePath: "/x")),
         .storageEstimate(template: "debian-13", diskSize: 1, file: nil, imageURL: nil, image: nil, volume: nil),
-        .cloneMachine(CloneRequest(source: "dev", name: "copy")),
+        .cloneMachine(CloneRequest(source: "dev", name: "copy")), .makeTemplate(machine: "dev"),
+        .removeTemplate(machine: "dev"),
         .startMachine(named: "dev", options: StartOptions()), .restartMachine(named: "dev"),
         .deleteMachine(named: "dev"),
         .createSnapshot(machine: "dev", name: nil, includingMemory: false),
+        .snapshotCodeSession(machine: "dev", agent: .claude),
         .listSnapshots(machine: "dev", includingReclaimableBytes: false),
         .revertSnapshot(machine: "dev", snapshot: "s"), .deleteSnapshot(machine: "dev", snapshot: "s"),
         .editSnapshot(machine: "dev", snapshot: "s", SnapshotEdit(isKept: true)),
@@ -131,7 +133,9 @@ import Testing
         switch request {
         case .start, .stop, .suspendMachine, .pause, .resume, .changeSetting, .remountShares, .perform,
             .resizeDisplay, .signIn, .setPassword, .sshEndpoint, .openGuestStream, .changeForwards, .cloneMachine,
-            .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .revertSnapshot, .deleteSnapshot,
+            .makeTemplate, .removeTemplate,
+            .startMachine, .restartMachine, .deleteMachine, .createSnapshot, .snapshotCodeSession, .revertSnapshot,
+            .deleteSnapshot,
             .editSnapshot, .startJob, .cancelJob, .acquireControl, .releaseControl, .personControl, .undoAgentSession,
             .answerApproval, .grant, .revoke, .setClientProfile, .setMachineBackups, .startAtLogin,
             .changeRemoteSettings, .createRemoteToken, .revokeRemoteToken, .unpairDevice, .openPairingWindow,
@@ -170,7 +174,7 @@ import Testing
 
     @Test func coversEveryRequest() {
         let names = Set(Self.samples.map { Mirror(reflecting: $0).children.first?.label ?? "\($0)" })
-        #expect(names.count == Self.samples.count && Self.samples.count == 120, "every request but guest, once")
+        #expect(names.count == Self.samples.count && Self.samples.count == 123, "every request but guest, once")
         #expect(Set(Self.guests.map(AuditDetail.guestOp)).count == 19)
     }
 
