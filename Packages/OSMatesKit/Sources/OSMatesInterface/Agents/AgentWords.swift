@@ -302,6 +302,7 @@ public enum AgentWords {
         switch action {
         case .save: String(localized: "What the agent may do did not change", bundle: .module)
         case .revoke: String(localized: "The permission was not revoked", bundle: .module)
+        case .profile: String(localized: "The Access Limit did not change", bundle: .module)
         }
     }
 

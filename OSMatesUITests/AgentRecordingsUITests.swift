@@ -1,9 +1,9 @@
 import Foundation
 import XCTest
 
-// Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, an
-// export as the command line writes it, a recording pushed on the list and left by navigation, and Activity's Show in
-// Recording at the call's step (ADR-0107 points 10 to 12).
+// Recordings: one step per tool call with its screen, Quick Look, a program's output as text without escapes, each
+// step's details and a tree the agent read as an outline, an export as the command line writes it, a recording pushed
+// on the list and left by navigation, and Activity's Show in Recording at the call's step (ADR-0107 points 10 to 12).
 final class AgentRecordingsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -27,6 +27,7 @@ final class AgentRecordingsUITests: UITestCase {
     static let capture = "Capture the screen"
     static let input = "Use the keyboard and pointer"
     static let exec = "Run a program"
+    static let elements = "List the screen’s controls"
 
     @MainActor
     private func recordedSession() throws -> String {
@@ -78,8 +79,17 @@ final class AgentRecordingsUITests: UITestCase {
             XCTAssertTrue(
                 header.descendants(matching: .any).matching(UITestSupport.texts("==", words)).firstMatch.exists, words)
         }
-        XCTAssertFalse(app.radioButtons["Tree"].exists, "the Tree tab is cut")
-        XCTAssertFalse(app.radioButtons["Details"].exists, "the Details tab is cut")
+        // Every step has its details: the call and each request osmatesd ran for it.
+        steps.staticTexts[Self.input].click()
+        app.radioButtons["Details"].click()
+        let details = app.descendants(matching: .any)["agents.recording.details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        XCTAssertTrue(details.staticTexts["JSON-RPC ID"].exists)
+        XCTAssertTrue(
+            details.staticTexts.matching(UITestSupport.texts("BEGINSWITH", "Request ")).firstMatch.exists,
+            "the request's section")
+        XCTAssertFalse(app.radioButtons["Tree"].exists, "a step without a tree has no Tree tab")
+        try UITestSupport.audit(app)
         steps.staticTexts[Self.capture].click()
         let screen = app.images["agents.recording.screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
@@ -124,6 +134,36 @@ final class AgentRecordingsUITests: UITestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 10))
         back.click()
         XCTAssertTrue(recordings.waitForExistence(timeout: 10))
+    }
+
+    // A tree the agent read is an outline of its elements; opt in with OSMATES_UITEST_WINDOWS_MACHINE, a stopped Windows
+    // machine whose clone signs in.
+    @MainActor
+    func testATreeTheAgentReadIsAnOutline() throws {
+        let source = ProcessInfo.processInfo.environment["OSMATES_UITEST_WINDOWS_MACHINE"] ?? ""
+        try XCTSkipIf(source.isEmpty, "OSMATES_UITEST_WINDOWS_MACHINE names a stopped Windows machine to clone")
+        let name = UITestSupport.uniqueName()
+        made.append(name)
+        try UITestSupport.osmates("vm", "clone", source, name)
+        try UITestSupport.osmates("vm", "set", name, "--record", "on")
+        try UITestSupport.osmates("vm", "start", name, "--wait", "agent")
+        try UITestSupport.signIn(name)
+        let session = try UITestSupport.mcpSession(on: name)
+        try session.call("screen_elements", ["vm": name])
+        session.end()
+
+        showRecordings(of: name)
+        let recordings = app.outlines["agents.recordings.table"]
+        XCTAssertTrue(recordings.waitForExistence(timeout: 10))
+        recordings.outlineRows.firstMatch.doubleClick()
+        let steps = app.outlines["agents.recording.steps"]
+        XCTAssertTrue(steps.waitForExistence(timeout: 20))
+        steps.staticTexts[Self.elements].click()
+        app.radioButtons["Tree"].click()
+        let tree = app.outlines["agents.recording.tree"]
+        XCTAssertTrue(tree.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(tree.outlineRows.count, 0, "the tree's root elements")
+        try UITestSupport.audit(app)
     }
 
     // Show Recordings for a machine leaves a recording open earlier for the list filtered to that machine.

@@ -188,7 +188,8 @@ private struct StepSymbols: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(step.media, id: \.self) { media in
+            // Every step has its details.
+            ForEach(step.media.filter { $0 != .details }, id: \.self) { media in
                 Image(systemName: RecordingWords.symbolName(of: media, unchanged: step.unchanged))
                     .accessibilityLabel(RecordingWords.mediaLabel(media, unchanged: step.unchanged))
             }

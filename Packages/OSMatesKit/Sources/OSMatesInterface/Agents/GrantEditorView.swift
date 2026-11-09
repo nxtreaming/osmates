@@ -13,19 +13,30 @@ public struct GrantEditorView: View {
     private let fixedTarget: Bool
     // The folder Add Folder… chose, from the app's Open panel.
     private let chooseFolder: @MainActor () -> URL?
+    // The executable's path Choose Program… chose, an app's own program for an app.
+    private let chooseProgram: @MainActor () -> String?
     private let done: @MainActor () -> Void
     @State private var editor: GrantEditor
     @State private var isSaving = false
 
     public init(
         model: PermissionsModel, editor: GrantEditor, fixedTarget: Bool,
-        chooseFolder: @escaping @MainActor () -> URL?, done: @escaping @MainActor () -> Void
+        chooseFolder: @escaping @MainActor () -> URL?, chooseProgram: @escaping @MainActor () -> String? = { nil },
+        done: @escaping @MainActor () -> Void
     ) {
         self.model = model
         self.fixedTarget = fixedTarget
         self.chooseFolder = chooseFolder
+        self.chooseProgram = chooseProgram
         self.done = done
         _editor = State(initialValue: editor)
+    }
+
+    // The Agent picker's items: an agent, a program chosen by its path, and Choose Program…, which opens a panel and
+    // keeps what was chosen before when it is cancelled.
+    private enum AgentChoice: Hashable {
+        case agent(GrantEditor.Agent?)
+        case chooseProgram
     }
 
     public var body: some View {
@@ -38,6 +49,12 @@ public struct GrantEditorView: View {
                     Text(verbatim: title)
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
+                } footer: {
+                    if editor.picksClient {
+                        Text(
+                            "Choose Program… allows a program that hasn’t asked yet. OSMates reads its signature when you allow it.",
+                            bundle: .module)
+                    }
                 }
                 Section {
                     ScopeToggles(
@@ -87,7 +104,7 @@ public struct GrantEditorView: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("grant.sheet")
-        .onChange(of: editor.client) { editor = model.loaded(editor) }
+        .onChange(of: editor.agent) { editor = model.loaded(editor) }
         .onChange(of: editor.target) { editor = model.loaded(editor) }
     }
 
@@ -108,16 +125,39 @@ public struct GrantEditorView: View {
 
     @ViewBuilder private var clientPicker: some View {
         if editor.picksClient {
-            Picker(String(localized: "Agent", bundle: .module), selection: $editor.client) {
-                Text("Choose…", bundle: .module).tag(AgentClient?.none)
+            Picker(String(localized: "Agent", bundle: .module), selection: agentChoice) {
+                Text("Choose…", bundle: .module).tag(AgentChoice.agent(nil))
                 ForEach(model.editableClients, id: \.client.key) { known in
-                    Text(verbatim: AgentWords.name(known.client)).tag(AgentClient?.some(known.client))
+                    Text(verbatim: AgentWords.name(known.client)).tag(AgentChoice.agent(.known(known.client)))
                 }
+                if let program = editor.program {
+                    Text(verbatim: AgentWords.macPath(program)).tag(AgentChoice.agent(.program(program)))
+                }
+                Divider()
+                Text("Choose Program…", bundle: .module).tag(AgentChoice.chooseProgram)
             }
             .accessibilityIdentifier("grant.client")
         } else if let client = editor.client {
             ReadableRow(Text("Agent", bundle: .module)) {
                 Text(verbatim: AgentWords.name(client))
+            }
+        }
+    }
+
+    private var agentChoice: Binding<AgentChoice> {
+        Binding {
+            .agent(editor.agent)
+        } set: { choice in
+            switch choice {
+            case .agent(let agent):
+                editor.agent = agent
+            // After the menu closes, so the panel is not opened from within the picker's own event.
+            case .chooseProgram:
+                Task { @MainActor in
+                    if let path = chooseProgram() {
+                        editor.program = path
+                    }
+                }
             }
         }
     }

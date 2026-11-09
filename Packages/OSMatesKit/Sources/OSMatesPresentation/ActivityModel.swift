@@ -474,6 +474,13 @@ actor ActivityLoader {
 @MainActor
 @Observable
 public final class ActivityModel {
+    // Verify Trail…: osmatesd checks every record, the chain between them and the heads it logged (ADR-0098 point 11).
+    public enum Verification: Sendable {
+        case checking
+        case done(AuditVerification)
+        case failed(any Error)
+    }
+
     public struct Timing: Sendable {
         public var tail: Duration
         public var retry: Duration
@@ -541,6 +548,9 @@ public final class ActivityModel {
     public private(set) var audited: [AuditedMachine] = []
     // The last read of the trail's machines failed; the picker keeps those read before.
     public private(set) var machinesProblem: (any Error)?
+    public private(set) var verification: Verification?
+    // Counts the checks asked, so that one whose sheet closed or that another replaced changes nothing.
+    @ObservationIgnored private var verifications = 0
     @ObservationIgnored private var all: [ActivityRow] = []
     @ObservationIgnored private let loader: ActivityLoader
     @ObservationIgnored private let audit: any AuditService
@@ -859,6 +869,31 @@ public final class ActivityModel {
         let names: Set<String> =
             if case .machine(let known) = id.map(machines.choice(for:)) { Set(known.names) } else { [] }
         filter = filter.navigated(to: id.map { ActivityFilter.Machine(id: $0, names: names) })
+    }
+
+    // MARK: - Verify Trail…
+
+    // A copy kept elsewhere stays the command line's: reading Time Machine's needs Full Disk Access.
+    public func verify() async {
+        verifications += 1
+        let asked = verifications
+        verification = .checking
+        let result: Verification?
+        do {
+            result = .done(try await audit.verifyAudit())
+        } catch is CancellationError {
+            result = nil
+        } catch {
+            result = .failed(error)
+        }
+        guard asked == verifications else { return }
+        verification = result
+    }
+
+    // The sheet closed: a check still running is forgotten.
+    public func endVerification() {
+        verifications += 1
+        verification = nil
     }
 
     // MARK: - Show in Recording

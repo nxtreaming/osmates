@@ -314,7 +314,7 @@ final class LibraryUITests: UITestCase {
         XCTAssertTrue(menu.menuItems["Take Snapshot…"].isEnabled)
         XCTAssertTrue(menu.menuItems["Machine Settings…"].isEnabled)
         XCTAssertTrue(menu.menuItems["Delete Machine…"].isEnabled)
-        XCTAssertFalse(menu.menuItems["Export Disk…"].exists, "cut from the app for the beta")
+        XCTAssertTrue(menu.menuItems["Export Disk…"].isEnabled, "a shut-down machine's disk")
         app.typeKey(.escape, modifierFlags: [])
     }
 

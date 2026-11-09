@@ -219,8 +219,8 @@ struct OverviewAgent: View {
     }
 }
 
-// The guest's CPU and the Mac's for an engine machine (ADR-0076), and the memory the machine takes on the Mac against
-// its budget (ADR-0149), while it runs or is paused.
+// The guest's CPU, the Mac's and the power it draws for an engine machine (ADR-0076), and the memory the machine takes
+// on the Mac against its budget (ADR-0149), while it runs or is paused.
 struct OverviewUsage: View {
     let facts: MachineOverviewFacts
 
@@ -242,6 +242,16 @@ struct OverviewUsage: View {
                                 localized:
                                     "CPU time this machine takes on the Mac, as Activity Monitor counts it: a whole core is 100 percent.",
                                 bundle: .module))
+                    if let watts = activity.watts {
+                        ValueRow(Formats.power(watts), identifier: "overview.power") {
+                            Text("Power", bundle: .module)
+                        }
+                        .help(
+                            String(
+                                localized:
+                                    "Power the machine’s process draws on the Mac.",
+                                bundle: .module))
+                    }
                 }
                 if let memory {
                     MemoryRows(memory: memory)
@@ -295,7 +305,8 @@ private struct MemoryRows: View {
 }
 
 // What the machine takes on this Mac, in every state, and the compaction osmatesd offers for a fragmented disk while
-// the machine is off, with its progress while it runs (ADR-0053, ADR-0124).
+// the machine is off; a move, an export and a compaction each show their progress with Cancel in one kind of row
+// (ADR-0053, ADR-0124, ADR-0147 point 8, ADR-0159).
 struct OverviewStorage: View {
     @Environment(\.libraryHandlers) private var handlers
     @Environment(\.overviewHandlers) private var overview
@@ -342,34 +353,28 @@ struct OverviewStorage: View {
                     }
                 }
                 if let move = entry.move {
-                    LabeledContent {
-                        Button(String(localized: "Cancel", bundle: .module)) { overview.cancelMove(entry) }
-                            .disabled(!handlers.isAvailable)
-                            .help(String(localized: "Stop moving; the machine stays where it is", bundle: .module))
-                            .accessibilityIdentifier("overview.move.cancel")
-                    } label: {
-                        ProgressView(value: move.fraction) {
-                            Text("Moving to Another Volume", bundle: .module)
-                        } currentValueLabel: {
-                            Text(verbatim: move.message.isEmpty ? Formats.percent(move.fraction) : move.message)
-                        }
-                    }
-                    .accessibilityIdentifier("overview.move")
+                    JobProgressRow(
+                        title: Text("Moving to Another Volume", bundle: .module), fraction: move.fraction,
+                        message: move.message,
+                        cancelHelp: String(localized: "Stop moving; the machine stays where it is", bundle: .module),
+                        identifier: "overview.move"
+                    ) { overview.cancelMove(entry) }
+                }
+                if let export = entry.export {
+                    JobProgressRow(
+                        title: Text("Exporting the Disk", bundle: .module), fraction: export.fraction,
+                        message: export.message,
+                        cancelHelp: String(
+                            localized: "Stop exporting; a file the export made is removed", bundle: .module),
+                        identifier: "overview.export"
+                    ) { overview.cancelExport(entry) }
                 }
                 if let compaction = entry.compaction {
-                    LabeledContent {
-                        Button(String(localized: "Cancel", bundle: .module)) { overview.cancelCompaction(entry) }
-                            .disabled(!handlers.isAvailable)
-                            .help(String(localized: "Stop compacting; the disk stays as it was", bundle: .module))
-                            .accessibilityIdentifier("overview.compaction.cancel")
-                    } label: {
-                        ProgressView(value: compaction.fraction) {
-                            Text("Compacting the Disk", bundle: .module)
-                        } currentValueLabel: {
-                            Text(verbatim: Formats.percent(compaction.fraction))
-                        }
-                    }
-                    .accessibilityIdentifier("overview.compaction")
+                    JobProgressRow(
+                        title: Text("Compacting the Disk", bundle: .module), fraction: compaction.fraction,
+                        cancelHelp: String(localized: "Stop compacting; the disk stays as it was", bundle: .module),
+                        identifier: "overview.compaction"
+                    ) { overview.cancelCompaction(entry) }
                 } else if facts.info?.disk?.isFragmented == true {
                     Label {
                         VStack(alignment: .leading) {
@@ -390,6 +395,34 @@ struct OverviewStorage: View {
                 }
             }
         }
+    }
+}
+
+// A job osmatesd runs on the machine's files: its progress, osmatesd's words for its step when it gives them, and
+// Cancel.
+struct JobProgressRow: View {
+    @Environment(\.libraryHandlers) private var handlers
+    let title: Text
+    let fraction: Double
+    var message = ""
+    let cancelHelp: String
+    let identifier: String
+    let cancel: @MainActor () -> Void
+
+    var body: some View {
+        LabeledContent {
+            Button(String(localized: "Cancel", bundle: .module), action: cancel)
+                .disabled(!handlers.isAvailable)
+                .help(cancelHelp)
+                .accessibilityIdentifier("\(identifier).cancel")
+        } label: {
+            ProgressView(value: fraction) {
+                title
+            } currentValueLabel: {
+                Text(verbatim: message.isEmpty ? Formats.percent(fraction) : message)
+            }
+        }
+        .accessibilityIdentifier(identifier)
     }
 }
 

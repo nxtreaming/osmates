@@ -82,3 +82,46 @@ import Testing
         }
     }
 }
+
+// Verify Trail…'s summary in the person's words; the problems themselves are osmatesd's.
+@Suite struct VerifyTrailWordsTests {
+    // As osmatesd sends it.
+    static func verification(first: UInt64?, last: UInt64?, from: String? = nil, to: String? = nil) throws
+        -> AuditVerification
+    {
+        let records = first.map { "\"first\": \($0), \"last\": \(last ?? $0)," } ?? ""
+        let span = from.map { "\"from\": \"\($0)\", \"to\": \"\(to ?? $0)\"," } ?? ""
+        let json = """
+            {\(records) \(span) "files": 3, "problems": [], "notes": [],
+            "headsChecked": 4, "headsMatched": 3, "headsPruned": 0,
+            "prunes": [{"file": "2026-08-01.jsonl", "first": 1, "last": 1200, "time": "2026-11-01", "reason": "age"}],
+            "gaps": [{"count": 2, "from": "10:00", "to": "10:01", "reason": "the disk was full"}]}
+            """
+        return try JSONDecoder().decode(AuditVerification.self, from: Data(json.utf8))
+    }
+
+    @Test func summarizesWhatWasChecked() throws {
+        let checked = try Self.verification(first: 1201, last: 15000)
+        #expect(ActivityWords.checkedRecords(checked) == "1201 to 15000")
+        #expect(ActivityWords.checkedRecords(try Self.verification(first: nil, last: nil)) == "None")
+        #expect(ActivityWords.matchedHeads(checked) == "3 of 4")
+        #expect(ActivityWords.checkedSpan(checked) == nil)
+        let from = "2026-11-01T10:00:00.000Z"
+        let to = "2026-11-10T12:30:15.250Z"
+        let spanned = try Self.verification(first: 1201, last: 15000, from: from, to: to)
+        let time = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let interval = try time.parse(from)..<time.parse(to)
+        #expect(
+            ActivityWords.checkedSpan(spanned)
+                == interval.formatted(.interval.year().month(.abbreviated).day().hour().minute().second()))
+        #expect(
+            ActivityWords.checkedSpan(try Self.verification(first: 1, last: 1, from: "yesterday", to: "today"))
+                == "yesterday to today", "a time that does not parse shows as the trail wrote it")
+        #expect(
+            ActivityWords.problemsFound(1) == "1 Problem Found" && ActivityWords.problemsFound(2) == "2 Problems Found")
+        #expect(
+            ActivityWords.gap(checked.gaps[0])
+                == "2 records could not be written from 10:00 to 10:01: the disk was full")
+        #expect(ActivityWords.prune(checked.prunes[0]) == "Records 1 to 1200 of 2026-08-01.jsonl, removed 2026-11-01")
+    }
+}

@@ -82,6 +82,8 @@ public final class PermissionsModel {
     public struct Failure: Identifiable, Sendable {
         public enum Action: Hashable, Sendable {
             case save, revoke
+            // An agent's Access Limit (ADR-0143).
+            case profile
         }
 
         public let id = UUID()
@@ -292,10 +294,20 @@ public final class PermissionsModel {
         }
     }
 
-    // The person's bound on every session of the client; nil until they set one, which bounds as Full. The app shows it
-    // and `osmates agents profile` changes it (ADR-0143, ADR-0155 point 17).
+    // The person's bound on every session of the client; nil until they set one, which bounds as Full (ADR-0143).
     public func profile(of client: String) -> AgentProfile? {
         known(client)?.profile
+    }
+
+    // The inspector's Access Limit: osmatesd answers with the permissions as they are now, which the list takes.
+    public func setProfile(_ profile: AgentProfile, of client: String) async {
+        guard known(client).map({ ($0.profile ?? .full) != profile }) == true else { return }
+        do {
+            permissions = try await access.setClientProfile(ClientProfileRequest(client: client, profile: profile))
+        } catch {
+            failure = Failure(action: .profile, error: error)
+            await load()
+        }
     }
 
     // The bound when it holds the client below Full.
@@ -429,7 +441,8 @@ public final class PermissionsModel {
         MachineOrder.sorted(permissions.machineNames.map { (id: $0.key, name: $0.value) }, name: \.name, id: \.id)
     }
 
-    // Allow an Agent… with the client or the machine to pick, or Edit… of a client's grants on a target.
+    // Allow an Agent… with the client or the machine to pick, or Edit… of a client's grants on a target. Choose
+    // Program… gives the editor a program by its path instead of a client.
     public func editor(for client: AgentClient? = nil, target: PermissionTarget? = nil) -> GrantEditor {
         let editor = GrantEditor(client: client, target: target, picksClient: client == nil || target == nil)
         return loaded(editor)
@@ -443,6 +456,7 @@ public final class PermissionsModel {
 
     private func loaded(_ editor: GrantEditor, from permissions: AgentPermissions?) -> GrantEditor {
         var editor = editor
+        // A program chosen by its path has nothing here until osmatesd reads its signature at Save.
         guard let client = editor.client, let target = editor.target else {
             editor.reset(start: nil, lasting: [:], sessionOnly: false)
             return editor
@@ -478,11 +492,11 @@ public final class PermissionsModel {
     // editor, which the sheet shows.
     @discardableResult
     public func save(_ editor: inout GrantEditor) async -> Bool {
-        guard editor.canSave, let client = editor.client, let target = editor.target else { return false }
+        guard editor.canSave, let reference = editor.reference, let target = editor.target else { return false }
         editor.problem = nil
         var sent = 0
         do {
-            if editor.replaces || editor.refolds {
+            if let client = editor.client, editor.replaces || editor.refolds {
                 // Its own read, which a refresh that started later keeps out of the list but not out of this check.
                 let fresh = loaded(GrantEditor(client: client, target: target), from: try await read())
                 if fresh.start != editor.start || fresh.lasting != editor.lasting {
@@ -496,11 +510,11 @@ public final class PermissionsModel {
                 case .grant(let scopes, let folders, let duration, let replacing):
                     _ = try await access.grant(
                         GrantRequest(
-                            client: client.key, target: Self.grantTarget(target), scopes: scopes, folders: folders,
+                            client: reference, target: Self.grantTarget(target), scopes: scopes, folders: folders,
                             duration: duration, replacing: replacing))
                 case .revoke(let scopes):
                     _ = try await access.revoke(
-                        RevokeRequest(client: client.key, target: Self.revokeTarget(target), scopes: scopes))
+                        RevokeRequest(client: reference, target: Self.revokeTarget(target), scopes: scopes))
                 }
                 sent += 1
             }
@@ -509,7 +523,7 @@ public final class PermissionsModel {
         } catch {
             editor.problem = .refused(Explanation(error))
             // A revoke that went through before the grant failed is what the next Save starts from.
-            if sent > 0, let fresh = try? await read() {
+            if sent > 0, let client = editor.client, let fresh = try? await read() {
                 editor.rebase(on: loaded(GrantEditor(client: client, target: target), from: fresh))
             } else {
                 await load()
@@ -577,11 +591,29 @@ public struct GrantEditor: Hashable, Sendable {
         case refused(Explanation)
     }
 
+    // An agent OSMates has seen, or a program the person chose by its path (Choose Program…), never both.
+    public enum Agent: Hashable, Sendable {
+        case known(AgentClient)
+        case program(String)
+    }
+
     public var client: AgentClient? {
         didSet {
+            if client != nil {
+                program = nil
+            }
             let durations = Self.durations(of: client)
             if !durations.contains(values.duration), let longest = durations.last {
                 values.duration = longest
+            }
+        }
+    }
+    // The executable's path, whose signature osmatesd reads when Save grants: as `osmates agents allow <path>` names
+    // a program that has not asked yet (ADR-0077 point 2).
+    public var program: String? {
+        didSet {
+            if program != nil {
+                client = nil
             }
         }
     }
@@ -603,6 +635,24 @@ public struct GrantEditor: Hashable, Sendable {
     // Allow an Agent…: the person picks the client, and the machine unless a machine's pane fixed it.
     public let picksClient: Bool
     public var problem: Problem?
+
+    public var agent: Agent? {
+        get { client.map(Agent.known) ?? program.map(Agent.program) }
+        set {
+            switch newValue {
+            case .known(let known): client = known
+            case .program(let path): program = path
+            case nil:
+                client = nil
+                program = nil
+            }
+        }
+    }
+
+    // What a request names: the client's key, or the program's path.
+    public var reference: String? {
+        client?.key ?? program
+    }
 
     public init(
         client: AgentClient?, target: PermissionTarget?, start: Values? = nil, sessionOnly: Bool = false,
@@ -679,7 +729,8 @@ public struct GrantEditor: Hashable, Sendable {
         target == .newMachines ? [.lifecycle] : AgentScope.allCases
     }
 
-    // As the client's signature allows, never for a session: only a question names one.
+    // As the client's signature allows, never for a session: only a question names one. A program chosen by its path
+    // may have any, which osmatesd checks against its signature.
     public var durations: [GrantDuration] {
         Self.durations(of: client)
     }
@@ -763,7 +814,7 @@ public struct GrantEditor: Hashable, Sendable {
     }
 
     public var canSave: Bool {
-        client != nil && target != nil && !durations.isEmpty && hasChanges
+        reference != nil && target != nil && !durations.isEmpty && hasChanges
     }
 
     public mutating func set(_ scope: AgentScope, _ isOn: Bool) {

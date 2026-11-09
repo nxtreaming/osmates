@@ -1,6 +1,6 @@
 import Foundation
 
-// Sizes, dates, durations and percentages as every surface shows them, in the person's locale.
+// Sizes, dates, durations, percentages and power as every surface shows them, in the person's locale.
 public enum Formats {
     // Memory and disks, which the person sets in whole gibibytes.
     public static func size(_ bytes: UInt64, locale: Locale = .autoupdatingCurrent) -> String {
@@ -67,5 +67,14 @@ public enum Formats {
     // Whole percents: a fraction of 0.347 is 35%.
     public static func percent(_ fraction: Double, locale: Locale = .autoupdatingCurrent) -> String {
         fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
+
+    // What a machine's process draws, to a tenth of a watt.
+    public static func power(_ watts: Double, locale: Locale = .autoupdatingCurrent) -> String {
+        Measurement(value: watts, unit: UnitPower.watts).formatted(
+            .measurement(
+                width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(1))
+            )
+            .locale(locale))
     }
 }

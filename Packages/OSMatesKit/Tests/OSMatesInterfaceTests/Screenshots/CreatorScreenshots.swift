@@ -125,6 +125,20 @@ struct CreatorScreenshots {
         await model.chooseFile(try FakeHandedFiles.make(Data(count: 4096), named: "noble-server-cloudimg-arm64.img"))
         try await until { model.estimate != nil && !model.isInspecting }
         try await shoot(model, "creator-disk-image", "read", full: 1100)
+
+        // The URL with its checksum, and the user-data the Advanced section took.
+        let url = URL(string: "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img")!
+        await images.offer(url.deletingLastPathComponent().appending(path: "SHA256SUMS"), for: url)
+        model.imageInput = .url
+        model.imageURL = url.absoluteString
+        try await until { model.checksumOffer != nil }
+        try await shoot(model, "creator-disk-image", "url-without-checksum", full: 1300)
+        model.useOfferedChecksum()
+        model.chooseUserData(Data("#cloud-config\nhostname: web\n".utf8), named: "web.yaml")
+        try await until { model.estimate != nil }
+        try await shoot(model, "creator-disk-image", "url-and-user-data", full: 1300)
+        model.chooseUserData(Data("hello".utf8), named: "notes.txt")
+        try await shoot(model, "creator-disk-image", "user-data-refused", full: 1300)
     }
 
     @Test func macOS() async throws {

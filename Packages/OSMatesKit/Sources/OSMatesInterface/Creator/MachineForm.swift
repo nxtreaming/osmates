@@ -10,6 +10,7 @@ struct MachineForm: View {
     let host: CreatorHost
     @State private var choosesFile = false
     @State private var choosesKey = false
+    @State private var choosesUserData = false
 
     var body: some View {
         Form {
@@ -33,6 +34,9 @@ struct MachineForm: View {
                 ResourcesSection(creator: creator)
                 DisplaySection(creator: creator, screen: host.screen)
                 StorageSection(creator: creator)
+                if creator.template?.takesUserData == true {
+                    AdvancedSection(creator: creator, choosesUserData: $choosesUserData)
+                }
             }
         }
         .formStyle(.grouped)
@@ -45,6 +49,18 @@ struct MachineForm: View {
         .fileImporter(isPresented: $choosesKey, allowedContentTypes: [.data]) { result in
             guard case .success(let url) = result, let line = host.publicKey(url) else { return }
             creator.addKey(line)
+        }
+        .fileImporter(isPresented: $choosesUserData, allowedContentTypes: [.data, .text]) { result in
+            guard case .success(let url) = result else { return }
+            do {
+                if let data = try host.userData(url) {
+                    creator.chooseUserData(data, named: url.lastPathComponent)
+                } else {
+                    creator.refuseOversizedUserData()
+                }
+            } catch {
+                creator.failure = error
+            }
         }
     }
 
@@ -137,48 +153,20 @@ private struct InstallationFileSection: View {
 
     var body: some View {
         Section {
-            LabeledContent {
-                Button {
-                    choosesFile = true
+            if kind == .diskImage {
+                Picker(selection: $creator.imageInput) {
+                    Text("File", bundle: .module).tag(MachineCreatorModel.ImageInput.file)
+                    Text("URL", bundle: .module).tag(MachineCreatorModel.ImageInput.url)
                 } label: {
-                    Text("Choose…", bundle: .module)
+                    Text("Source", bundle: .module)
                 }
-                .disabled(creator.isInspecting)
-                .accessibilityIdentifier("creator.chooseFile")
-            } label: {
-                if let file = creator.installationFile {
-                    Text(verbatim: file.name)
-                } else {
-                    Text("None", bundle: .module)
-                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("creator.imageInput")
             }
-            .dropDestination(for: URL.self) { urls, _ in
-                host.tookDrop(urls, "creator.fileRow")
-                guard let url = urls.first(where: \.isFileURL) else { return }
-                // A machine's folder is no installation file, and is not walked to be refused.
-                let opened = host.opened(url, [kind])
-                Task { await creator.chooseFile(opened) }
-            }
-            .dropConfiguration { _ in .oneFile }
-            // A row's identifier would otherwise replace its Choose button's (ADR-0047 point 16).
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("creator.fileRow")
-            if creator.isInspecting {
-                ProgressView {
-                    kind == .diskImage
-                        ? Text("Checking the image…", bundle: .module) : Text("Checking the file…", bundle: .module)
-                }
-                .controlSize(.small)
-            } else if let info = fileInfo {
-                Text(verbatim: info)
-                    .accessibilityIdentifier("creator.fileInfo")
-            }
-            if let problem = creator.imageProblem {
-                ProblemLabel(problem, severity: .error)
-            }
-            if let refusal = creator.fileRowRefusal {
-                ExplanationView(refusal)
-                    .accessibilityIdentifier("creator.fileRowRefusal")
+            if kind == .diskImage, creator.imageInput == .url {
+                ImageURLRows(creator: creator)
+            } else {
+                fileRows
             }
             ProblemLabels(creator.problems(for: .installationFile) + creator.problems(for: .image))
             if kind == .iso {
@@ -192,12 +180,97 @@ private struct InstallationFileSection: View {
         }
     }
 
+    @ViewBuilder private var fileRows: some View {
+        LabeledContent {
+            Button {
+                choosesFile = true
+            } label: {
+                Text("Choose…", bundle: .module)
+            }
+            .disabled(creator.isInspecting)
+            .accessibilityIdentifier("creator.chooseFile")
+        } label: {
+            if let file = creator.installationFile {
+                Text(verbatim: file.name)
+            } else {
+                Text("None", bundle: .module)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            host.tookDrop(urls, "creator.fileRow")
+            guard let url = urls.first(where: \.isFileURL) else { return }
+            // A machine's folder is no installation file, and is not walked to be refused.
+            let opened = host.opened(url, [kind])
+            Task { await creator.chooseFile(opened) }
+        }
+        .dropConfiguration { _ in .oneFile }
+        // A row's identifier would otherwise replace its Choose button's (ADR-0047 point 16).
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("creator.fileRow")
+        if creator.isInspecting {
+            ProgressView {
+                kind == .diskImage
+                    ? Text("Checking the image…", bundle: .module) : Text("Checking the file…", bundle: .module)
+            }
+            .controlSize(.small)
+        } else if let info = fileInfo {
+            Text(verbatim: info)
+                .accessibilityIdentifier("creator.fileInfo")
+        }
+        if let problem = creator.imageProblem {
+            ProblemLabel(problem, severity: .error)
+        }
+        if let refusal = creator.fileRowRefusal {
+            ExplanationView(refusal)
+                .accessibilityIdentifier("creator.fileRowRefusal")
+        }
+    }
+
     private var fileInfo: String? {
         if let image = creator.imageInfo { return CreatorWords.diskImage(image) }
         guard let info = creator.fileInfo else { return nil }
         if let media = info.windows?.media { return CreatorWords.windowsMedia(media, size: info.size) }
         if info.windows != nil { return nil }
         return CreatorWords.copiedFirst(info.size, restoreImage: kind == .ipsw)
+    }
+}
+
+// An https URL osmatesd downloads and checks against the checksum before it makes the machine; it offers a checksum
+// file it finds beside the image, which the person checks is the vendor's (ADR-0090).
+private struct ImageURLRows: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        TextField(text: $creator.imageURL, prompt: Text(verbatim: "https://")) {
+            Text("URL", bundle: .module)
+        }
+        .accessibilityIdentifier("creator.imageURL")
+        TextField(
+            text: $creator.checksum,
+            prompt: Text("sha256:… or the URL of the checksum file", bundle: .module)
+        ) {
+            Text("Checksum", bundle: .module)
+        }
+        .accessibilityIdentifier("creator.checksum")
+        if let offer = creator.checksumOffer {
+            LabeledContent {
+                Button {
+                    creator.useOfferedChecksum()
+                } label: {
+                    Text("Use Checksum File", bundle: .module)
+                }
+                .accessibilityIdentifier("creator.useChecksum")
+            } label: {
+                Text("Found “\(offer.lastPathComponent)” beside the image", bundle: .module)
+                Text("Check that it is the vendor’s.", bundle: .module)
+                    .foregroundStyle(.primary)
+            }
+        }
+        Text(
+            "OSMates downloads the image and checks it against the checksum before it makes the machine.",
+            bundle: .module
+        )
+        .foregroundStyle(.primary)
     }
 }
 
@@ -539,6 +612,68 @@ private struct DisplaySection: View {
             displays.append(creator.display)
         }
         return displays
+    }
+}
+
+// cloud-init's user-data, which runs at the first start with OSMates' own (ADR-0090).
+private struct AdvancedSection: View {
+    let creator: MachineCreatorModel
+    @Binding var choosesUserData: Bool
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                HStack {
+                    if creator.userData != nil {
+                        Button {
+                            creator.removeUserData()
+                        } label: {
+                            Text("Remove", bundle: .module)
+                        }
+                        .accessibilityIdentifier("creator.removeUserData")
+                    }
+                    Button {
+                        choosesUserData = true
+                    } label: {
+                        Text("Choose…", bundle: .module)
+                    }
+                    .accessibilityIdentifier("creator.chooseUserData")
+                }
+            } label: {
+                Text("User Data", bundle: .module)
+                if let userData = creator.userData {
+                    Text(verbatim: userData.name)
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("None", bundle: .module)
+                        .foregroundStyle(.primary)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("creator.userData")
+            if let userData = creator.userData {
+                ReadableRow(Text("Kind", bundle: .module)) {
+                    Text(verbatim: CreatorWords.userData(userData.data.kind, compressed: userData.data.wasCompressed))
+                }
+                .accessibilityIdentifier("creator.userDataKind")
+            }
+            ProblemLabels(creator.problems(for: .userData))
+        } header: {
+            Text("Advanced", bundle: .module)
+        } footer: {
+            note
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private var note: Text {
+        creator.template?.isDesktop == true
+            ? Text(
+                "cloud-init applies it at the first start with OSMates’ account and agent, before the desktop is installed. Where both set a value, yours wins.",
+                bundle: .module)
+            : Text(
+                "cloud-init applies it at the first start with OSMates’ account and agent. Where both set a value, yours wins.",
+                bundle: .module)
     }
 }
 

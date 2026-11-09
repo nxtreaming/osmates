@@ -58,8 +58,29 @@ import Testing
             return try await reader.auditMachines()
         }
 
+        // While true, a check waits until `releaseVerify()`; one that fails throws this.
+        let holdsVerify = Mutex(false)
+        let heldVerify = Mutex<CheckedContinuation<Void, Never>?>(nil)
+        let verifyFailure = Mutex<ServiceError?>(nil)
+
         func verifyAudit() async throws -> AuditVerification {
-            try await reader.verifyAudit()
+            if holdsVerify.withLock({ $0 }) {
+                await withCheckedContinuation { continuation in heldVerify.withLock { $0 = continuation } }
+            }
+            if let failure = verifyFailure.withLock({ $0 }) { throw failure }
+            return try await reader.verifyAudit()
+        }
+
+        var isVerifyHeld: Bool {
+            heldVerify.withLock { $0 != nil }
+        }
+
+        func releaseVerify() {
+            let held = heldVerify.withLock { held in
+                defer { held = nil }
+                return held
+            }
+            held?.resume()
         }
     }
 
@@ -887,6 +908,53 @@ import Testing
         #expect(await model.recording(for: covered)?.id == id)
         let other = try #require(model.rows.first { $0.tool?.call == "2" })
         #expect(await model.recording(for: other) == nil)
+    }
+
+    // Verify Trail… checks the whole trail, whatever the range and filters show.
+    @Test func verifyingChecksTheWholeTrail() async throws {
+        await trail.open()
+        try await call("vm_info", "1", op: "info")
+        let model = await model(range: .lastHour)
+
+        await model.verify()
+
+        guard case .done(let verification)? = model.verification else {
+            Issue.record("no verification: \(String(describing: model.verification))")
+            return
+        }
+        #expect(verification.problems.isEmpty && verification.files >= 1 && verification.last != nil)
+    }
+
+    @Test func aCheckOsmatesdCannotMakeSaysWhy() async throws {
+        let model = await model()
+        spy.verifyFailure.withLock { $0 = .auditUnavailable("The audit trail can't be read.") }
+
+        await model.verify()
+
+        guard case .failed(let error)? = model.verification else {
+            Issue.record("no failure: \(String(describing: model.verification))")
+            return
+        }
+        #expect(Explanation(error).description.contains("can't be read"))
+    }
+
+    // A check whose sheet closed, or that a later one replaced, changes nothing.
+    @Test func aCheckWhoseSheetClosedIsForgotten() async throws {
+        let model = await model()
+        spy.holdsVerify.withLock { $0 = true }
+        let checking = Task { await model.verify() }
+        try await waitUntil { spy.isVerifyHeld }
+        guard case .checking? = model.verification else {
+            Issue.record("not checking")
+            return
+        }
+
+        model.endVerification()
+        spy.holdsVerify.withLock { $0 = false }
+        spy.releaseVerify()
+        await checking.value
+
+        #expect(model.verification == nil)
     }
 
     func waitUntil(_ condition: @MainActor () -> Bool) async throws {

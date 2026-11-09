@@ -194,9 +194,10 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertFalse(window.pane("Sound").exists)
     }
 
-    // The engine's processor name is the command line's; its Mute and Microphone apply at once (ADR-0099).
+    // The engine's processor name commits on Return while the machine is shut down, as `osmates vm set
+    // --processor-name` does (ADR-0096); its Mute and Microphone apply at once (ADR-0099).
     @MainActor
-    func testWindowsSoundAppliesAtOnce() throws {
+    func testWindowsNamesItsProcessorAndSoundAppliesAtOnce() throws {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try MachineSettingsUITestSupport.clone(
@@ -204,10 +205,19 @@ final class MachineSettingsUITests: UITestCase {
         XCTAssertNotNil(try configuration(of: name)?.processor, "an engine machine has a processor to name")
         let (_, window) = try settingsWindow(of: name)
 
-        XCTAssertTrue(element("settings.processors", in: window).waitForExistence(timeout: 5))
-        XCTAssertFalse(element("settings.processorName", in: window).exists)
-        XCTAssertFalse(
-            window.staticTexts.containing(UITestSupport.texts("CONTAINS", "Processor Name")).firstMatch.exists)
+        let processorName = window.textFields["settings.processorName"]
+        XCTAssertTrue(processorName.waitForExistence(timeout: 5))
+        XCTAssertEqual(UITestSupport.text(of: processorName), ProcessorModel.standard.name)
+        MachineSettingsUITestSupport.type("Lab CPU", into: processorName, in: window)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.processor?.name == "Lab CPU" })
+        MachineSettingsUITestSupport.type("Lab CPU ✓", into: processorName, in: window)
+        XCTAssertTrue(
+            window.descendants(matching: .any).matching(UITestSupport.texts("CONTAINS", "cannot name a processor"))
+                .firstMatch.waitForExistence(timeout: 5),
+            "a name the firmware tables cannot carry says why")
+        XCTAssertEqual(try configuration(of: name)?.processor?.name, "Lab CPU")
+
         try MachineSettingsUITestSupport.togglesSound(of: name, in: window, applies: "Changes apply at once.")
         try UITestSupport.audit(app, window: window)
     }
@@ -312,9 +322,10 @@ final class MachineSettingsUITests: UITestCase {
                 .waitForExistence(timeout: 10))
     }
 
-    // Sizes and this Mac's screen, no Custom… sheet; a machine without a display says how to reach it.
+    // Sizes, this Mac's screen and Custom…, whose sheet takes a size the machine takes and says what it takes; a
+    // machine without a display says how to reach it.
     @MainActor
-    func testDisplayPaneOffersSizesWithoutCustom() throws {
+    func testDisplayPaneOffersSizesAndCustom() throws {
         let name = UITestSupport.uniqueName()
         made.append(name)
         try UITestSupport.createMachine(name, display: true)
@@ -330,7 +341,41 @@ final class MachineSettingsUITests: UITestCase {
         app.menuItems["1440 × 900"].click()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 10) { (try? self.configuration(of: name))??.display?.width == 1440 })
-        XCTAssertFalse(window.buttons["Custom…"].exists)
+
+        size.click()
+        app.menuItems["Custom…"].click()
+        let sheet = app.descendants(matching: .any)["settings.customDisplay"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let width = sheet.textFields["settings.customDisplay.width"]
+        let height = sheet.textFields["settings.customDisplay.height"]
+        XCTAssertEqual(UITestSupport.text(of: width), "1440", "the fields start at the machine's size")
+        let change = sheet.buttons["settings.customDisplay.change"]
+        XCTAssertFalse(change.isEnabled, "the size it has")
+        width.click()
+        width.typeKey("a", modifierFlags: .command)
+        width.typeText("1601")
+        XCTAssertTrue(sheet.descendants(matching: .any)["settings.customDisplay.problem"].waitForExistence(timeout: 5))
+        XCTAssertFalse(change.isEnabled, "a Linux width goes in steps of 8")
+        width.typeKey("a", modifierFlags: .command)
+        width.typeText("1600")
+        height.click()
+        height.typeKey("a", modifierFlags: .command)
+        height.typeText("1000")
+        XCTAssertTrue(change.isEnabled)
+        try UITestSupport.audit(app)
+        change.click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                let display = (try? self.configuration(of: name))??.display
+                return display?.width == 1600 && display?.height == 1000
+            })
+        XCTAssertEqual(size.value as? String, "1600 × 1000", "the picker lists the machine's own size")
+        size.click()
+        app.menuItems["Custom…"].click()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sheet.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Escape cancels")
         try UITestSupport.audit(app, window: window)
         window.typeKey("w", modifierFlags: .command)
 

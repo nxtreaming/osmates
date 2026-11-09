@@ -268,4 +268,56 @@ extension MachineSettingsModelTests {
             model.displayChoices(screenWidth: 1512, screenHeight: 982, fittingWidth: 1512, fittingHeight: 945)
                 .current == nil)
     }
+
+    // Custom… sends a size the machine takes and does not have, at its scale; a machine without a display has none.
+    @Test func aCustomSizeChangesTheDisplay() async throws {
+        let model = try await model(try await windows("win"))
+        var custom = try #require(model.customDisplaySize)
+        #expect(custom.width == "2048" && custom.height == "1280" && custom.scale == 2)
+
+        custom.width = "2560"
+        custom.height = "1440"
+        await model.setDisplay(custom)
+
+        #expect(try await library.machine(named: "win").display == DisplaySpec(width: 2560, height: 1440, scale: 2))
+        #expect(model.customDisplaySize?.width == "2560")
+        custom.width = "100"
+        await model.setDisplay(custom)
+        #expect(service.calls("resizeDisplay") == 1, "a size the machine doesn't take is not sent")
+        var headless = try await machine("cloud")
+        headless.display = nil
+        try await store.update(headless)
+        #expect(try await self.model(headless).customDisplaySize == nil)
+    }
+
+    // An engine machine names its processor while it is shut down; a name its firmware tables cannot carry is refused
+    // before it is sent, and a machine on Virtualization.framework has no processor to name (ADR-0096).
+    @Test func namesTheProcessorWhileShutDown() async throws {
+        let display = DisplaySpec(width: 2880, height: 1800, scale: 2)
+        let (model, traced) = try await tracedModel(try await windows("win", display: display))
+        #expect(model.processorName == ProcessorModel.standard.name)
+
+        await model.setProcessorName("  Lab CPU  ")
+
+        #expect(model.processorName == "Lab CPU" && model.error(of: .processorName) == nil)
+        #expect(try await library.machine(named: "win").processor?.name == "Lab CPU")
+        await model.setProcessorName("Lab\u{7}CPU")
+        #expect(model.error(of: .processorName) as? ProcessorModelError == .invalidName("Lab\u{7}CPU"))
+        #expect(traced.changes == [.processorName("Lab CPU")] && model.processorName == "Lab CPU")
+        await model.setProcessorName("Lab CPU")
+        #expect(model.error(of: .processorName) == nil, "the name it has clears the problem")
+        #expect(try await self.model(try await machine("linux")).processorName == nil)
+    }
+
+    @Test func theProcessorNameWaitsForTheMachineToShutDown() async throws {
+        let machine = try await windows("win", display: DisplaySpec(width: 2880, height: 1800, scale: 2))
+        try await run(machine)
+        let model = try await model(machine)
+        #expect(!model.isHardwareEditable)
+
+        await model.setProcessorName("Lab CPU")
+
+        #expect(model.error(of: .processorName) as? ServiceError == .settingNeedsStoppedMachine("win"))
+        #expect(try await library.machine(named: "win").processor?.name == ProcessorModel.standard.name)
+    }
 }

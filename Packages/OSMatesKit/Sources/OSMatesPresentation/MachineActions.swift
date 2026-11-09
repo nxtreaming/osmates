@@ -11,7 +11,7 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case takeControl, resumeAgent, endAgentSession, undoAgentSession
     case takeSnapshot, showSnapshots, openSettings
     case insertDisc, ejectDisc, compactDisk
-    // In no placement while the app leaves it to `osmates vm export`.
+    // A shut-down machine's disk into a file of the person's, from the app's Machine menu (ADR-0147 point 8).
     case exportDisk
     // A shut-down library machine to the library on another volume, and its bundle in Finder (ADR-0159).
     case moveToVolume, showInFinder
@@ -433,7 +433,9 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .action(.forceStop)),
                 shown(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 shown(.control, .action(.endAgentSession), .action(.undoAgentSession)),
-                shown(.action(.takeSnapshot), .action(.insertDisc), .action(.ejectDisc), .action(.compactDisk)),
+                shown(
+                    .action(.takeSnapshot), .action(.insertDisc), .action(.ejectDisc), .action(.compactDisk),
+                    .action(.exportDisk)),
                 shown(.template, .action(.newFromTemplate)),
                 shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings)),
                 shown(.action(.showInFinder), .action(.moveToVolume)),

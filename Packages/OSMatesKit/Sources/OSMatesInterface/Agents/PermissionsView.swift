@@ -3,17 +3,21 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// What Permissions asks of the app: the Agent Question window at a question, and the Open panel of Add Folder….
+// What Permissions asks of the app: the Agent Question window at a question, and the Open panels of Add Folder… and
+// Choose Program….
 public struct PermissionsHost {
     public var answer: @MainActor (WaitingQuestion) -> Void
     public var chooseFolder: @MainActor () -> URL?
+    public var chooseProgram: @MainActor () -> String?
 
     public init(
         answer: @escaping @MainActor (WaitingQuestion) -> Void = { _ in },
-        chooseFolder: @escaping @MainActor () -> URL? = { nil }
+        chooseFolder: @escaping @MainActor () -> URL? = { nil },
+        chooseProgram: @escaping @MainActor () -> String? = { nil }
     ) {
         self.answer = answer
         self.chooseFolder = chooseFolder
+        self.chooseProgram = chooseProgram
     }
 }
 
@@ -47,16 +51,21 @@ public struct PermissionsView: View {
         content
             .toolbar { toolbar }
             .inspector(isPresented: $isInspectorShown) {
+                let known = model.known(of: selection, among: questions)
                 PermissionsInspector(
-                    client: model.agent(of: selection, among: questions),
-                    known: model.known(of: selection, among: questions)
+                    client: model.agent(of: selection, among: questions), known: known,
+                    setProfile: { profile in
+                        if let key = known?.client.key {
+                            Task { await model.setProfile(profile, of: key) }
+                        }
+                    }
                 )
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
             }
             .sheet(item: $editing) { item in
                 GrantEditorView(
                     model: model, editor: item.editor, fixedTarget: false, chooseFolder: host.chooseFolder,
-                    done: { editing = nil }
+                    chooseProgram: host.chooseProgram, done: { editing = nil }
                 )
                 .presentationSizing(.fitted)
             }

@@ -10,6 +10,8 @@ public enum RecordingWords {
         case .screen: String(localized: "Screen", bundle: .module)
         case .video: String(localized: "Video", bundle: .module)
         case .output: String(localized: "Output", bundle: .module)
+        case .tree: String(localized: "Tree", bundle: .module)
+        case .details: String(localized: "Details", bundle: .module)
         }
     }
 
@@ -18,7 +20,35 @@ public enum RecordingWords {
         case .screen: unchanged ? "photo.badge.checkmark" : "photo"
         case .video: "film"
         case .output: "terminal"
+        case .tree: "list.bullet.indent"
+        case .details: "info.circle"
         }
+    }
+
+    // One pointer action of the step, in the display's pixels.
+    public static func pointer(_ pointer: RecordedPointer) -> String {
+        let x = pointer.x.formatted(.number.grouping(.never))
+        let y = pointer.y.formatted(.number.grouping(.never))
+        switch pointer.action {
+        case .move: return String(localized: "Move to \(x), \(y)", bundle: .module)
+        case .click:
+            let count = pointer.count ?? 1
+            return count > 1
+                ? String(localized: "Click \(count) times at \(x), \(y)", bundle: .module)
+                : String(localized: "Click at \(x), \(y)", bundle: .module)
+        case .buttonDown: return String(localized: "Press the button at \(x), \(y)", bundle: .module)
+        case .buttonUp: return String(localized: "Release the button at \(x), \(y)", bundle: .module)
+        case .scroll: return String(localized: "Scroll at \(x), \(y)", bundle: .module)
+        case .drag:
+            let endX = (pointer.endX ?? pointer.x).formatted(.number.grouping(.never))
+            let endY = (pointer.endY ?? pointer.y).formatted(.number.grouping(.never))
+            return String(localized: "Drag from \(x), \(y) to \(endX), \(endY)", bundle: .module)
+        }
+    }
+
+    // An element of a recorded tree: its name, or its native role when it has none.
+    static func element(_ element: AccessibilityElement) -> String {
+        element.name.isEmpty ? element.native : element.name
     }
 
     static func mediaLabel(_ media: RecordingMedia, unchanged: Bool) -> String {

@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 
 // Activity: an agent's calls shown live with their outcomes and filters, a deleted machine still chosen, All Sessions,
-// navigation that keeps the range, and an idle open section that costs osmatesd nothing (ADR-0107 point 7, design
-// 4.7).
+// navigation that keeps the range, Verify Trail…, and an idle open section that costs osmatesd nothing (ADR-0107
+// point 7).
 final class AgentActivityUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -471,6 +471,38 @@ final class AgentActivityUITests: UITestCase {
                 range.value as? String == "Last Hour" && !reading.exists && rows("fixture-b").exists
                     && !rows("fixture-a").exists
             })
+    }
+
+    // Verify Trail… checks the whole trail, whatever the filters show, and says what it checked; the result is the
+    // command line's (ADR-0098 point 11).
+    @MainActor
+    func testVerifyTrailChecksTheWholeTrail() throws {
+        let name = try machine()
+        try UITestSupport.osmates("vm", "info", name)
+        let window = UITestSupport.openAgents(app, section: "activity")
+        _ = table()
+        UITestSupport.choose("Last Hour", in: UITestSupport.activityRange(in: window))
+        let verify = window.buttons["agents.activity.verify"]
+        XCTAssertTrue(verify.waitForExistence(timeout: 10))
+        verify.click()
+
+        let sheet = app.descendants(matching: .any)["agents.verify"].firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        let result = sheet.descendants(matching: .any)["agents.verify.result"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 120), "osmatesd checks every record")
+        // The command line exits 1 when its check finds a problem.
+        let clean = (try? UITestSupport.osmates("audit", "verify")) != nil
+        XCTAssertEqual(
+            sheet.descendants(matching: .any)["agents.verify.noProblem"].exists, clean, "as the command line says")
+        XCTAssertTrue(result.staticTexts["Heads Matched"].exists)
+        try UITestSupport.audit(app)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Escape closes it")
+
+        verify.click()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+        sheet.buttons["agents.verify.done"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "Done closes it")
     }
 
     // Open and idle for a minute, the tail's waiting pages cost osmatesd under 1% of a core.

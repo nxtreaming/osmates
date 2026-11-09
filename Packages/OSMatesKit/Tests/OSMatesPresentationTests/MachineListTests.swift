@@ -141,6 +141,7 @@ import Testing
         #expect(Formats.relative(.now.addingTimeInterval(-3 * 86_400), locale: Self.english) == "3 days ago")
         #expect(Formats.duration(.seconds(3_725), locale: Self.english) == "1 hr, 2 min, 5 sec")
         #expect(Formats.percent(0.347, locale: Self.english) == "35%")
+        #expect(Formats.power(3.14159, locale: Self.english) == "3.1 W")
     }
 }
 

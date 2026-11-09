@@ -5,8 +5,8 @@ import OSMatesPresentation
 import QuickLook
 import SwiftUI
 
-// The guest's bytes: a screen shows only verified and decoded as PNG of its index size (ADR-0107 point 12). The
-// Tree and Details tabs are cut for the beta; Export… and `osmates recordings show` keep them.
+// The guest's bytes: a screen shows only verified and decoded as PNG of its index size, a tree only in the shape a
+// capture lets through, every string escaped (ADR-0107 point 12).
 struct StepPane: View {
     let model: RecordingModel
     let step: RecordingModel.Step
@@ -33,6 +33,8 @@ struct StepPane: View {
                 case .screen: ScreenView(model: model, step: step, quickLook: $quickLook)
                 case .video: VideoView(model: model, step: step)
                 case .output: OutputView(model: model, step: step)
+                case .tree: TreeView(model: model, step: step)
+                case .details: StepDetails(step: step)
                 case nil:
                     ContentUnavailableView {
                         Label {
@@ -215,5 +217,110 @@ private struct OutputView: View {
                 String(localized: "\(text.unreadable) lines of the recording could not be read.", bundle: .module))
         }
         return parts.joined(separator: " ")
+    }
+}
+
+private struct TreeView: View {
+    let model: RecordingModel
+    let step: RecordingModel.Step
+    @State private var state: RecordingModel.TreeState?
+    @State private var isRead = false
+
+    var body: some View {
+        Group {
+            switch state {
+            case .tree(let nodes)?:
+                List(nodes, children: \.children) { node in
+                    LabeledContent {
+                        if let value = node.element.value {
+                            Text(verbatim: value)
+                                .foregroundStyle(.primary)
+                        }
+                    } label: {
+                        Text(verbatim: RecordingWords.element(node.element))
+                        Text(verbatim: node.element.role.rawValue)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .accessibilityLabel(Text("Tree", bundle: .module))
+                .accessibilityIdentifier("agents.recording.tree")
+            case .unavailable(let error)?:
+                unavailable(Text(verbatim: RecordingWords.problem(error)))
+            case nil:
+                if isRead {
+                    unavailable(Text("This step has no tree.", bundle: .module))
+                } else {
+                    ProgressView()
+                        .accessibilityLabel(Text("Loading the Tree", bundle: .module))
+                }
+            }
+        }
+        .task(id: step.id) {
+            state = await model.tree(of: step)
+            isRead = true
+        }
+    }
+
+    private func unavailable(_ text: Text) -> some View {
+        ContentUnavailableView {
+            Label {
+                Text("No Tree", bundle: .module)
+            } icon: {
+                Image(systemName: "list.bullet.indent")
+            }
+        } description: {
+            text
+        }
+    }
+}
+
+// What the trail recorded of the step: its time, the call, its outcome, the pointer's actions and each request.
+private struct StepDetails: View {
+    let step: RecordingModel.Step
+
+    var body: some View {
+        Form {
+            Section {
+                if let time = step.time {
+                    ReadableRow(Text("Time", bundle: .module), value: ActivityWords.preciseTime(time))
+                }
+                if let callID = step.callID {
+                    ReadableRow(Text("JSON-RPC ID", bundle: .module), value: callID)
+                }
+                if let outcome = step.outcome {
+                    ReadableRow(Text("Outcome", bundle: .module), value: outcome)
+                } else if !step.message.isEmpty {
+                    Text(verbatim: step.message)
+                }
+            }
+            if !step.pointer.isEmpty {
+                Section {
+                    ForEach(Array(step.pointer.enumerated()), id: \.offset) { _, pointer in
+                        Text(verbatim: RecordingWords.pointer(pointer))
+                    }
+                } header: {
+                    Text("Pointer, in Display Pixels", bundle: .module)
+                }
+            }
+            ForEach(step.requests, id: \.seq) { request in
+                Section {
+                    ReadableRow(Text("Operation", bundle: .module), value: request.op)
+                    ForEach(request.detail.keys.sorted(), id: \.self) { key in
+                        ReadableRow(Text(verbatim: key), value: request.detail[key].map(ActivityWords.value) ?? "")
+                    }
+                    if let outcome = request.outcome {
+                        ReadableRow(Text("Result", bundle: .module), value: outcome.result.title)
+                        if let error = outcome.error {
+                            ReadableRow(Text("Error", bundle: .module), value: error)
+                        }
+                    }
+                } header: {
+                    Text("Request \(request.seq.formatted(.number.grouping(.never)))", bundle: .module)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .textSelection(.enabled)
+        .accessibilityIdentifier("agents.recording.details")
     }
 }

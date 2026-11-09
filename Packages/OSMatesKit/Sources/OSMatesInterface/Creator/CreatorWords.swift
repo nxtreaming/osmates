@@ -377,6 +377,24 @@ public enum CreatorWords {
             : nil
     }
 
+    // cloud-init's name for the kind of user-data, as the file starts.
+    public static func userData(_ kind: GuestUserData.Kind, compressed: Bool) -> String {
+        let type =
+            switch kind {
+            case .cloudConfig: "#cloud-config"
+            case .script: String(localized: "A script", bundle: .module)
+            case .include: "#include"
+            case .includeOnce: "#include-once"
+            case .boothook: "#cloud-boothook"
+            case .jinja: String(localized: "A Jinja template", bundle: .module)
+            case .archive: "#cloud-config-archive"
+            case .partHandler: "#part-handler"
+            case .jsonPatch: "#cloud-config-jsonp"
+            case .mime: String(localized: "A MIME document", bundle: .module)
+            }
+        return compressed ? String(localized: "\(type), from gzip", bundle: .module) : type
+    }
+
     public static func display(_ display: DisplaySpec?) -> String {
         guard let display else { return String(localized: "None (headless)", bundle: .module) }
         let width = display.width.formatted(.number.grouping(.never))

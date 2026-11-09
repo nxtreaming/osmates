@@ -15,6 +15,7 @@ extension CreatorHost {
             opened: { ChosenFiles.opened($0, as: $1) },
             chooseMachine: { ImportPanel.choose($0) },
             publicKey: PublicKeys.read,
+            userData: UserDataFiles.read,
             savePreparationDisc: { savePreparationDisc(creator) },
             screen: screen,
             tookDrop: { urls, target in
@@ -49,6 +50,19 @@ extension CreatorHost {
                 creator.failure = error
             }
         }
+    }
+}
+
+// A user-data file the person chose, read only when no larger than any user-data's gzip.
+enum UserDataFiles {
+    static func read(_ url: URL) throws -> Data? {
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessing { url.stopAccessingSecurityScopedResource() }
+        }
+        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        guard size <= GuestUserData.largestFile else { return nil }
+        return try Data(contentsOf: url)
     }
 }
 

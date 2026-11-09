@@ -3,9 +3,9 @@ import OSMatesApplication
 import OSMatesDomain
 import XCTest
 
-// Permissions: allowed ahead, edited and revoked with one editor that sends what changed, the agent's actions from any
-// row, a creator row's link to its source, the Machine picker and the read-only Access Limit (ADR-0107 points 3 to 5,
-// ADR-0155 point 11).
+// Permissions: allowed ahead, edited and revoked with one editor that sends what changed, a program allowed by its path
+// before it asks, the agent's actions from any row, a creator row's link to its source, the Machine picker and the
+// Access Limit the inspector changes (ADR-0107 points 3 to 5, ADR-0155 point 11).
 final class AgentPermissionsUITests: UITestCase {
     private var app: XCUIApplication!
     private var made: [String] = []
@@ -57,7 +57,6 @@ final class AgentPermissionsUITests: UITestCase {
         let window = UITestSupport.openAgents(app, section: "permissions")
         window.buttons["agents.permissions.allow"].click()
         var sheet = editor()
-        XCTAssertFalse(sheet.buttons["grant.chooseProgram"].exists, "Choose Program… is cut")
         UITestSupport.choose(containing: runner.name, in: sheet.popUpButtons["grant.client"])
         UITestSupport.choose(containing: name, in: sheet.popUpButtons["grant.target"])
         sheet.checkBoxes["scope.observe"].click()
@@ -179,9 +178,10 @@ final class AgentPermissionsUITests: UITestCase {
         XCTAssertTrue(rows(name).firstMatch.exists, "the chosen machine's row stays")
     }
 
-    // The Access Limit the command line set shows read only in the inspector and on the agent's rows.
+    // The Access Limit the command line set shows in the inspector's picker and on the agent's rows; the picker
+    // changes it as `osmates agents profile` does (ADR-0143).
     @MainActor
-    func testTheInspectorShowsTheAccessLimit() throws {
+    func testTheInspectorChangesTheAccessLimit() throws {
         let name = try machine()
         try UITestSupport.osmates(
             "agents", "allow", UITestSupport.runner, "--vm", name, "--scope", "observe", "--for", "24h")
@@ -190,10 +190,51 @@ final class AgentPermissionsUITests: UITestCase {
         let row = row(in: window)
         XCTAssertTrue(row.label.contains("Limited by Operator"), row.label)
         row.click()
-        let limit = window.descendants(matching: .any)["agents.permissions.limit"].firstMatch
+        let limit = window.popUpButtons["agents.permissions.limit"]
         XCTAssertTrue(limit.waitForExistence(timeout: 10), "the inspector shows (⌃⌘I)")
-        XCTAssertTrue(UITestSupport.text(of: limit).contains("Operator"))
-        XCTAssertFalse(window.popUpButtons["agents.permissions.profile"].exists, "no editor (A9)")
+        XCTAssertEqual(UITestSupport.chosen(in: limit), "Operator")
+
+        UITestSupport.choose("Read Only", in: limit)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                (try? UITestSupport.agentPermissions())?.clients.first { $0.client.executable == UITestSupport.runner }?
+                    .profile == .readOnly
+            })
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { self.row(in: window).label.contains("Limited by Read Only") })
+        UITestSupport.choose("Full", in: limit)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { !self.row(in: window).label.contains("Limited by") })
+        try UITestSupport.audit(app, window: window)
+    }
+
+    // Choose Program… allows a program that has not asked yet by the path of its executable, which osmatesd reads the
+    // signature of; it then shows as an agent with its grant (ADR-0077 point 2).
+    @MainActor
+    func testChooseProgramAllowsAProgramThatHasNotAsked() throws {
+        let name = try machine()
+        let program = URL(filePath: "/usr/bin/true")
+        let window = UITestSupport.openAgents(app, section: "permissions")
+        window.buttons["agents.permissions.allow"].click()
+        let sheet = editor()
+        let client = sheet.popUpButtons["grant.client"]
+        UITestSupport.choose("Choose Program…", in: client)
+        try UITestSupport.choose(program, in: app)
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { UITestSupport.chosen(in: client).hasSuffix("/usr/bin/true") },
+            UITestSupport.chosen(in: client))
+        UITestSupport.choose(containing: name, in: sheet.popUpButtons["grant.target"])
+        sheet.checkBoxes["scope.observe"].click()
+        sheet.buttons["grant.save"].click()
+
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "Save closes the sheet")
+        let permissions = try UITestSupport.agentPermissions()
+        let allowed = try XCTUnwrap(permissions.clients.first { $0.client.executable == program.path })
+        let machine = try XCTUnwrap(permissions.machineNames.first { $0.value == name }?.key)
+        XCTAssertEqual(
+            permissions.grants.filter { $0.clientKey == allowed.client.key && $0.target == .machine(machine) }
+                .map(\.scopes),
+            [[.observe]])
+        try UITestSupport.osmates("agents", "revoke", program.path, "--vm", name)
     }
 }
 

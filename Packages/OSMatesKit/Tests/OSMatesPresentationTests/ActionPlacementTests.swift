@@ -48,11 +48,15 @@ import Testing
         }
     }
 
-    // Exporting a disk stays with `osmates vm export` in this beta.
-    @Test func noSurfaceExportsADisk() {
+    // Export Disk… is the app's Machine menu's, beside Compact Disk; the window's menus are for a machine that runs.
+    @Test func onlyTheMachineMenuExportsADisk() throws {
         for placement in ActionPlacement.allCases {
-            #expect(!placement.groups.joined().contains { $0.choice == .action(.exportDisk) }, "\(placement)")
+            #expect(
+                placement.groups.joined().contains { $0.choice == .action(.exportDisk) } == (placement == .machineMenu),
+                "\(placement)")
         }
+        #expect(try enabled(M(state: .stopped), .machineMenu).contains(.exportDisk))
+        #expect(try !enabled(M(state: .suspended), .machineMenu).contains(.exportDisk))
     }
 
     // Pause, Suspend, Take Control, Resume Agent and End Agent Session are in every menu.
@@ -105,7 +109,7 @@ import Testing
             menu == [
                 [.start, .pause, .suspend, .shutDown, .restart, .forceStop], [.showWindow, .openTerminal, .openVSCode],
                 [.takeControl, .endAgentSession, .undoAgentSession],
-                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk], [.makeTemplate, .newFromTemplate],
+                [.takeSnapshot, .insertDisc, .ejectDisc, .compactDisk, .exportDisk], [.makeTemplate, .newFromTemplate],
                 [.openSettings, .showActivity, .showRecordings], [.showInFinder, .moveToVolume], [.delete],
             ])
         #expect(

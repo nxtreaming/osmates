@@ -264,6 +264,9 @@ enum OverviewFixtures {
         let compacting = entry(windows, state: .stopped, compaction: true)
         var compactingInfo = fragmentedInfo
         compactingInfo.status = status(compacting)
+        var exporting = entry(windows, state: .stopped)
+        exporting.export = LibraryEntry.Export(
+            job: JobID(), fraction: 0.31, message: "Exporting the disk, 11.8 of 38.0 GB")
 
         return [
             (
@@ -285,6 +288,10 @@ enum OverviewFixtures {
             (
                 "compaction-in-progress",
                 facts(compacting, compactingInfo, thumbnail: thumbnail(), ssh: ssh("windows-11", address: nil))
+            ),
+            (
+                "export-in-progress",
+                facts(exporting, stoppedInfo, thumbnail: thumbnail(), ssh: ssh("windows-11", address: nil))
             ),
         ]
     }
