@@ -88,6 +88,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     // The host name a clone's guest without cloud-init takes from its agent at its next start; absent once it has
     // (ADR-0156).
     public var guestHostName: String?
+    // The credentials granted to it, one grant each; nil is none (ADR-0160).
+    public var credentials: [CredentialGrant]?
 
     public init(
         id: VirtualMachineID = VirtualMachineID(),
@@ -135,7 +137,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         diskBus: DiskBus? = nil,
         egress: EgressPolicy? = nil,
         disc: URL? = nil,
-        guestHostName: String? = nil
+        guestHostName: String? = nil,
+        credentials: [CredentialGrant]? = nil
     ) {
         version = Self.currentVersion
         self.id = id
@@ -186,6 +189,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         self.egress = egress
         self.disc = disc
         self.guestHostName = guestHostName
+        self.credentials = credentials
         self.processor = processor ?? ProcessorModel.standard(for: engine)
     }
 
@@ -338,6 +342,25 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
             throw MachineConfigurationError.invalidDataDisks
         }
         try snapshotPolicy.validate()
+        if let credentials {
+            try Self.validate(credentials)
+        }
+    }
+
+    // One grant per credential, and no placeholder twice.
+    static func validate(_ grants: [CredentialGrant]) throws(CredentialError) {
+        var credentials: Set<CredentialID> = []
+        var placeholders: Set<String> = []
+        for grant in grants {
+            try grant.validate()
+            guard credentials.insert(grant.credential).inserted, placeholders.insert(grant.placeholder).inserted else {
+                throw .repeatedGrant(grant.credential.description)
+            }
+        }
+    }
+
+    public var grants: [CredentialGrant] {
+        credentials ?? []
     }
 
     public static let minimumDiskSize: UInt64 = 4 << 30

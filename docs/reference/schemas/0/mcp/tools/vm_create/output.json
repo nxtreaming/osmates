@@ -27,6 +27,110 @@
       ],
       "type": "string"
     },
+    "CredentialExpiry": {
+      "oneOf": [
+        {
+          "properties": {
+            "at": {
+              "properties": {
+                "_0": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "machineStop": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "machineStop"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "never": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "never"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialGrant": {
+      "properties": {
+        "credential": {
+          "$ref": "#/$defs/CredentialID"
+        },
+        "ended": {
+          "$ref": "#/$defs/CredentialGrantEnd"
+        },
+        "expiry": {
+          "$ref": "#/$defs/CredentialExpiry"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "includesClones": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential",
+        "expiry",
+        "grantedAt",
+        "includesClones",
+        "placeholder"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CredentialGrantEnd.Reason"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd.Reason": {
+      "enum": [
+        "expired",
+        "machineStopped"
+      ],
+      "type": "string"
+    },
+    "CredentialID": {
+      "format": "uuid",
+      "type": "string"
+    },
     "DHCPReservation": {
       "properties": {
         "ipAddress": {
@@ -1081,6 +1185,12 @@
         },
         "creator": {
           "type": "string"
+        },
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrant"
+          },
+          "type": "array"
         },
         "dataDisks": {
           "items": {

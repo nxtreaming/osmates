@@ -1889,6 +1889,9 @@ public actor MachineLibrary {
         clone.watchdog = nil
         // A workspace belongs to the machine it was pushed to (ADR-0082).
         clone.workspace = nil
+        // Only the grants made for clones too, whoever clones, with their placeholders and ends (ADR-0160).
+        let grants = preset?.keepsCredentialGrants == false ? [] : source.grants.filter(\.includesClones)
+        clone.credentials = grants.isEmpty ? nil : grants
         // A clone is a new PC, without the import's disc (ADR-0117); a Linux one gets a seed, whose account needs a
         // name (ADR-0147 point 2).
         if source.imported != nil, source.operatingSystem == .linux, clone.account.user.isEmpty {

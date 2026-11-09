@@ -4,6 +4,7 @@ import Foundation
 import OSMatesApplication
 import OSMatesClients
 import OSMatesContracts
+import OSMatesCredentialProxy
 import OSMatesDomain
 import OSMatesImages
 import OSMatesPlatform
@@ -204,6 +205,32 @@ let access = AgentAccess(
     identities: SystemCodeIdentity(processes: processes),
     processes: processes, presenter: presenter, files: hostFiles,
     library: library, commandLineIdentifier: UpdateBootstrap.commandLineIdentifier, loginShells: LoginShells.read)
+// The person's credentials, one generic password each in the login keychain, and the proxy that puts a value in its
+// placeholder's place for the machines it is granted to, with the authority's key in the login keychain (ADR-0160).
+let credentialStore: any CredentialStore
+let authorityKey: any AuthorityKeySource
+let authorityFolder: URL
+#if DEBUG
+    if UserDefaults.standard.bool(forKey: TestCredentials.defaultKey) {
+        credentialStore = TestCredentialStore()
+        authorityKey = TestAuthorityKey()
+        authorityFolder = TestCredentials.folder
+    } else {
+        credentialStore = KeychainCredentialStore()
+        authorityKey = KeychainAuthorityKey()
+        authorityFolder = URL.applicationSupportDirectory.appending(
+            path: "OSMates/Credentials", directoryHint: .isDirectory)
+    }
+#else
+    credentialStore = KeychainCredentialStore()
+    authorityKey = KeychainAuthorityKey()
+    authorityFolder = URL.applicationSupportDirectory.appending(
+        path: "OSMates/Credentials", directoryHint: .isDirectory)
+#endif
+let credentialLibrary = CredentialLibrary(store: credentialStore)
+let credentialBroker = CredentialBroker(
+    proxy: NetworkCredentialProxy(authority: KeychainAuthority(folder: authorityFolder, key: authorityKey)),
+    credentials: credentialLibrary)
 let supervisor = VirtualMachineSupervisor(
     networks: networks,
     launcher: WorkspaceWorkerLauncher(workerApplication: workerApplication),
@@ -223,7 +250,8 @@ let supervisor = VirtualMachineSupervisor(
     gate: gate,
     audit: trail,
     systems: DefaultsHostSystemHistory(),
-    rosettaAvailability: rosettaAvailability
+    rosettaAvailability: rosettaAvailability,
+    credentials: credentialLibrary
 )
 let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
 // Remote: settings, tokens and the agent sessions osmates-remoted opens with them (ADR-0150).
@@ -288,6 +316,7 @@ if installed.own != .replaced {
         await watchdog.run()
     }
     Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
+    Task { await supervisor.serveCredentials(with: credentialBroker) }
 }
 // Downloads an earlier osmatesd left go on by themselves; an installation goes on once its worker rejoins. The backup
 // setting and what an earlier osmatesd left to delete go first (ADR-0053, ADR-0124). Then the machines an update marked
@@ -374,6 +403,7 @@ do {
             },
             helperConnected: { await remote.helperConnected() },
             helperEnded: { await remote.helperEnded() }),
+        credentials: supervisor,
         exit: closeAndExit
     )
     // A build replaced in place runs under the job definition it was registered with until it is registered again.

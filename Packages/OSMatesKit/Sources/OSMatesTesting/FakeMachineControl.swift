@@ -1120,6 +1120,27 @@ public final class FakeMachineControl: MachineControl {
         return guestAnswerDelivers.withLock { $0 }
     }
 
+    // The credential routes osmatesd sent, in order, a refusal the next sends meet, and the proxy's records
+    // (ADR-0160).
+    public let credentialRoutes = Mutex<[CredentialRoutes?]>([])
+    public let credentialRoutesRefusal = Mutex<ServiceError?>(nil)
+    public let notedEgress = Mutex<[[EgressRecord]]>([])
+
+    public func setCredentialRoutes(_ routes: CredentialRoutes?) async throws {
+        if let refusal = credentialRoutesRefusal.withLock({ $0 }) { throw refusal }
+        credentialRoutes.withLock { $0.append(routes) }
+        guestOrder.withLock { $0.append("setCredentialRoutes") }
+    }
+
+    public func noteEgress(_ records: [EgressRecord]) async throws {
+        notedEgress.withLock { $0.append(records) }
+    }
+
+    // As the worker forwards it: to the guest's agent.
+    public func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState {
+        try await guest.setTrust(request)
+    }
+
     // One end of a socket pair, as the worker hands it out.
     public func openGuestStream(port: UInt16) async throws -> FileHandle {
         if let refusal = tunnels.withLock({ $0.refusal }) { throw refusal }

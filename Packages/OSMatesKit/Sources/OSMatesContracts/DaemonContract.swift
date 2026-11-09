@@ -150,6 +150,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case record(VirtualMachineEvent.Kind, machine: VirtualMachineID)
     // A program's request in the guest, which only the machine's current worker relays (ADR-0131).
     case guestAsks(GuestHostCall, worker: Int32, machine: VirtualMachineID)
+    // The machine's credential routes, with the address its guest reaches the Mac at, and a flow its filter connected
+    // to the machine's listener from `sourcePort` (ADR-0160).
+    case credentialRoutes(gateway: IPAddress, worker: Int32, machine: VirtualMachineID)
+    case admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, machine: VirtualMachineID)
 
     // The first message of every session of `osmates mcp` and `osmates agent` (ADR-0077 point 1, ADR-0143).
     case openAgentSession(AgentSessionHello)
@@ -233,6 +237,16 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case allowDeviceKey
     case renewDeviceKey
 
+    // The person's credentials, for the app and the command line only; a value goes in with an add or a change and no
+    // reply carries one (ADR-0160).
+    case credentials
+    case addCredential(CredentialRequest, value: Data)
+    case changeCredential(name: String, CredentialChange, value: Data?)
+    case removeCredential(name: String)
+    case grantCredential(CredentialGrantRequest)
+    case revokeCredential(name: String, from: CredentialRevocation)
+    case trustCredentialAuthority(machine: String, remove: Bool)
+
     // A client sends it again when its session was cut before the reply (ADR-0093 point 15).
     public var isReadOnly: Bool {
         switch self {
@@ -241,7 +255,7 @@ public indirect enum DaemonRequest: Codable, Sendable {
             .snapshotScreen, .resourceLimits, .log, .events, .job, .jobOutput, .listJobs, .machineAccess, .approvals,
             .waitForApproval, .permissions, .bringBackStatus, .auditRecords, .auditMachines, .verifyAudit, .recordings,
             .recordingIndex, .daemonLog, .notices, .handleNotice, .remoteHello, .remoteHelperState, .checkRemoteToken,
-            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus:
+            .remoteStatus, .remoteTokens, .remoteConnections, .remoteDevices, .pairingStatus, .credentials:
             true
         default:
             false
@@ -251,7 +265,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // Checked for every request before anything else.
     public var allowedCallers: Set<DaemonCaller> {
         switch self {
-        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks:
+        case .checkIn, .rejoin, .report, .reportProgress, .reportStep, .reportSetUp, .record, .guestAsks,
+            .credentialRoutes, .admitCredentialFlow:
             [.worker]
         case .notices, .handleNotice:
             [.app]
@@ -267,6 +282,10 @@ public indirect enum DaemonRequest: Codable, Sendable {
         case .remoteStatus, .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
             .remoteConnections, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus, .typePairingCode,
             .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey:
+            [.app, .person]
+        // Never an agent's session, a paired Mac or a worker (ADR-0160).
+        case .credentials, .addCredential, .changeCredential, .removeCredential, .grantCredential, .revokeCredential,
+            .trustCredentialAuthority:
             [.app, .person]
         case .permissions, .grant, .revoke, .setClientProfile, .sshEndpoint, .openGuestStream, .editSnapshot,
             .bringBackStatus,
@@ -373,6 +392,10 @@ public enum DaemonReply: Codable, Sendable {
     // The socket travels as the reply's attachment.
     case remoteMacConnection(RemoteMacConnection)
     case deviceKeyRenewed(DeviceKeyRenewal)
+    case credentials([CredentialSummary])
+    case credential(CredentialSummary)
+    case credentialTrust(GuestTrustState)
+    case credentialRoutes(CredentialRoutes?)
     case done
     case failure(ServiceError)
     case rejected(String)
@@ -424,6 +447,10 @@ public enum WorkerRequest: Codable, Sendable {
     case openGuestStream(port: UInt16)
     // osmatesd's answer to a program's request, for the agent to hand on (ADR-0131).
     case answerGuest(GuestHostCallID, GuestHostAnswer)
+    // Where the filter hands the TLS flows of the machine's grants, and the credential proxy's records (ADR-0160).
+    case setCredentialRoutes(CredentialRoutes?)
+    case noteEgress([EgressRecord])
+    case setTrust(GuestTrustRequest)
 }
 
 public enum WorkerReply: Codable, Sendable {
@@ -452,6 +479,7 @@ public enum WorkerReply: Codable, Sendable {
     case controlBegan(pausedByPerson: Bool)
     case forwards([ForwardStatus])
     case delivered(Bool)
+    case trust(GuestTrustState)
     // The stream's socket travels as the reply's attachment (ADR-0084).
     case guestStream
     case done

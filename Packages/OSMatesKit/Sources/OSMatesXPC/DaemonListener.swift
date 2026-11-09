@@ -114,6 +114,7 @@ public final class DaemonListener: Sendable {
         commandLineClient: @escaping CommandLineClient,
         startAtLogin: LoginStart? = nil,
         remote: Remote? = nil,
+        credentials: (any CredentialService)? = nil,
         exit: @escaping @Sendable () -> Void
     ) throws {
         let restart = Restart(exit: exit)
@@ -122,7 +123,7 @@ public final class DaemonListener: Sendable {
             person: person, coordinator: coordinator, openAgentSession: openAgentSession, networkObject: networkObject,
             build: build, host: host, restart: restart, audit: audit, auditing: auditing,
             commandLineClient: commandLineClient, recording: recording, recordings: recordings, notices: notices,
-            daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote)
+            daemonLog: daemonLog, startAtLogin: startAtLogin, remote: remote, credentials: credentials)
         // A session ends with its process, not with a connection (ADR-0143).
         whenAgentSessionsEnd { await router.agentSessionEnded($0) }
         func listen(_ role: PeerRole) throws -> XPCListener {
@@ -400,6 +401,8 @@ struct Router: Sendable {
     var daemonLog: DaemonListener.DaemonLogReader? = nil
     var startAtLogin: DaemonListener.LoginStart? = nil
     var remote: DaemonListener.Remote? = nil
+    // The person's credentials, which only the app and the command line reach (ADR-0160).
+    var credentials: (any CredentialService)? = nil
     let agentInputs = AgentInputs()
 
     private static let logger = Logger(subsystem: "com.osmates.OSMates", category: "xpc")
@@ -800,6 +803,12 @@ struct Router: Sendable {
                 return (.done, nil)
             case .guestAsks(let call, let worker, let id):
                 return (.guestAnswer(try await coordinator.guestAsks(call, worker: worker, for: id)), nil)
+            case .credentialRoutes(let gateway, let worker, let id):
+                let routes = try await coordinator.credentialRoutes(gateway: gateway, worker: worker, for: id)
+                return (.credentialRoutes(routes), nil)
+            case .admitCredentialFlow(let sourcePort, let host, let worker, let id):
+                try await coordinator.admitCredentialFlow(sourcePort: sourcePort, host: host, worker: worker, for: id)
+                return (.done, nil)
             case .openAgentSession, .openRemoteAgentSession:
                 return (.done, nil)
             case .remoteHello(let hello):
@@ -943,6 +952,23 @@ struct Router: Sendable {
                 }
                 guard let daemonLog else { throw ServiceError.invalidInput("This osmatesd serves no log of its own.") }
                 return (.log(try daemonLog(since, limit)), nil)
+            case .credentials:
+                return (.credentials(try await credentialed().credentials()), nil)
+            case .addCredential(let request, let value):
+                return (.credential(try await credentialed().addCredential(request, value: value)), nil)
+            case .changeCredential(let name, let change, let value):
+                return (.credential(try await credentialed().changeCredential(named: name, change, value: value)), nil)
+            case .removeCredential(let name):
+                return (.credential(try await credentialed().removeCredential(named: name)), nil)
+            case .grantCredential(let request):
+                return (.credential(try await credentialed().grantCredential(request)), nil)
+            case .revokeCredential(let name, let machines):
+                return (.credential(try await credentialed().revokeCredential(named: name, from: machines)), nil)
+            case .trustCredentialAuthority(let machine, let remove):
+                return (
+                    .credentialTrust(try await credentialed().trustCredentialAuthority(on: machine, remove: remove)),
+                    nil
+                )
             case .startAtLogin:
                 guard let startAtLogin else {
                     throw ServiceError.invalidInput("This osmatesd starts no machine at login.")
@@ -1045,6 +1071,11 @@ extension Router {
         }
         peer.agent.withLock { $0 = services }
         return info
+    }
+
+    private func credentialed() throws -> any CredentialService {
+        guard let credentials else { throw ServiceError.invalidInput("This osmatesd keeps no credentials.") }
+        return credentials
     }
 
     private func reading() throws -> any AuditService {

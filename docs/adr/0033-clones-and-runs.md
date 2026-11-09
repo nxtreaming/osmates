@@ -98,5 +98,7 @@ keeps its source's addresses collides with it on the network.
   cloud-init, takes its host name through its agent at the agent's first answer.
 - Point 3 is amended by [ADR-0082](0082-workspaces-and-shares-on-virtualization.md) point 12 on 2026-11-09: an agent sandbox takes a network access of its own, never
   open, and its guest's idle display and lock timers are turned off when its agent connects.
+- Amended by [ADR-0160](0160-proxy-credentials.md) on 2026-11-09: a clone, a throwaway run's too, keeps only the
+  credential grants made for clones, with their placeholders and ends, whoever makes it.
 
 Tests: `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `IntegrationTests.AgentCore`, `clonesRunningMachines`, `runsInAThrowawayClone`.

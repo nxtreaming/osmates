@@ -103,6 +103,9 @@ copy into the guest ran at 4 MB/s, and often stopped.
   binfmt_misc, `again` after a restore; the Windows and macOS agents answer it with `-32007`.
 - [ADR-0145](0145-windows-login-waits-for-password-focus.md) adds `login/focus`, which Linux and macOS answer with `-32007`, and which answers
   `-32003` while another runs.
+- [ADR-0160](0160-proxy-credentials.md) adds `trust/set`, whose bytes are the credential authority's certificate, at most
+  16 KiB, or none to remove it; a Linux guest without a trust tool answers `-32007`, and a macOS approval with no one
+  at the screen `-32008`.
 - [ADR-0032](0032-agent-protocol-2.md): Point 9 is amended on 2026-11-02, after checking libarchive's writer: the host's bsdtar
   packs with `--no-read-sparse` too, so a file with holes goes whole, its holes as zeros. By default bsdtar reads
   holes and writes GNU's pax sparse 1.0 format, `GNU.sparse.*` records and the entry renamed `GNUSparseFile.0/<name>` with

@@ -285,6 +285,38 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         return try await answer(call)
     }
 
+    // The routes osmatesd answers each gateway with, the gateways asked, and the flows admitted (ADR-0160).
+    public let credentialRoutesAnswer = Mutex<CredentialRoutes?>(nil)
+    public let credentialGateways = Mutex<[IPAddress]>([])
+    public let admittedFlows = Mutex<[CredentialAdmitted]>([])
+
+    public struct CredentialAdmitted: Hashable, Sendable {
+        public var sourcePort: UInt16
+        public var host: CredentialHost
+        public var worker: Int32
+
+        public init(sourcePort: UInt16, host: CredentialHost, worker: Int32) {
+            self.sourcePort = sourcePort
+            self.host = host
+            self.worker = worker
+        }
+    }
+
+    public func credentialRoutes(gateway: IPAddress, worker: Int32, for id: VirtualMachineID) async throws
+        -> CredentialRoutes?
+    {
+        credentialGateways.withLock { $0.append(gateway) }
+        return credentialRoutesAnswer.withLock { $0 }
+    }
+
+    public func admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        admittedFlows.withLock {
+            $0.append(CredentialAdmitted(sourcePort: sourcePort, host: host, worker: worker))
+        }
+    }
+
     // Where the events it hears go besides, in the order of a takeover's steps (ADR-0085).
     public func record(into order: EventOrder) {
         state.withLock { $0.order = order }

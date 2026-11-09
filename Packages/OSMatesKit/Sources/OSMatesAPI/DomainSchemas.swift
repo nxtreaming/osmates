@@ -102,6 +102,18 @@ extension EgressRecord: SchemaDescribed {
                     "path": .enumeration(EgressRunState.allCases.map(\.rawValue)),
                 ], required: ["mode", "rules"]),
             record(.suppressed, ["suppressed": .integer], required: ["suppressed"]),
+            record(
+                .credential,
+                [
+                    "transport": .string, "name": .string, "port": .unsigned, "method": .string, "target": .string,
+                    "status": .integer, "credentials": .array(.string), "decision": decision, "reason": reason,
+                    "bytes_out": .unsigned, "bytes_in": .unsigned, "redactions": .integer,
+                    "misplaced": .array(.string),
+                ],
+                required: [
+                    "transport", "name", "port", "method", "target", "status", "credentials", "decision", "reason",
+                    "bytes_out", "bytes_in", "redactions",
+                ]),
         ])
     }
 

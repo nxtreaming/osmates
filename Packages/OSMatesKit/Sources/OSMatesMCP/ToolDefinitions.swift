@@ -526,7 +526,8 @@ extension VirtualMachineToolbox {
                 otherwise. background returns at once, for servers and builds. stdin is text for its standard input. \
                 With desktop and background it opens an app on the user's desktop that stays until job_cancel ends it \
                 and what it started, without asking it to close; apps the system starts for it, such as packaged apps, \
-                are not ended.
+                are not ended. A credential the person granted is in its variable as a placeholder, which OSMates \
+                replaces with the value on requests to the credential's hosts; vm_info lists them.
                 """,
             inputSchema: object(
                 commandProperties.merging([

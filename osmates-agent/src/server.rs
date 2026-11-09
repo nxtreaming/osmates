@@ -13,7 +13,7 @@ use crate::tunnel::TUNNELS;
 use crate::update::{HangUp, Updates};
 use crate::{
     accessibility, clipboard, clock, disks, display, dragdrop, files, grow, host, info, keyboard,
-    locale, logon, network, power, rosetta, session, share, usb,
+    locale, logon, network, power, rosetta, session, share, trust, usb,
 };
 
 pub const MAX_IN_FLIGHT: usize = 64;
@@ -60,6 +60,7 @@ const METHODS: &[&str] = &[
     "host/notice",
     "locale/get",
     "locale/set",
+    "trust/set",
     "update/write",
     "update/apply",
 ];
@@ -262,7 +263,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
     if !data.is_empty()
         && !matches!(
             method,
-            "process/input" | "file/write" | "clipboard/write" | "tunnel/send"
+            "process/input" | "file/write" | "clipboard/write" | "tunnel/send" | "trust/set"
         )
     {
         return Err(RpcError::invalid_params(format!(
@@ -323,6 +324,7 @@ fn dispatch(method: &str, params: Value, data: &[u8], connection: u64) -> Answer
         "host/notice" => done(host::notice(&host::HOST, serde_json::from_value(params)?)),
         "locale/get" => no_params(params).and_then(|()| answer(locale::read())),
         "locale/set" => answer(locale::write(serde_json::from_value(params)?)),
+        "trust/set" => answer(trust::set(serde_json::from_value(params)?, data)),
         _ => Err(RpcError::new(
             RpcError::METHOD_NOT_FOUND,
             format!("there is no method \"{method}\""),
@@ -470,10 +472,11 @@ mod tests {
             "locale/get",
             "locale/set",
             "login/focus",
+            "trust/set",
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
-        assert_eq!(METHODS.len(), 43);
+        assert_eq!(METHODS.len(), 44);
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -539,6 +542,7 @@ mod tests {
             ("host/notice", json!({ "notice": 1 })),
             ("locale/get", json!({})),
             ("locale/set", json!({ "timeZone": 1 })),
+            ("trust/set", json!({ "approve": "yes" })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {

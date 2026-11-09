@@ -1,14 +1,17 @@
 import Foundation
 import Testing
 
-// ADR-0150, ADR-0151.
+// ADR-0150, ADR-0151, ADR-0160.
 @Suite(.timeLimit(.minutes(1))) struct ReleaseRemoteTests {
     static let helper = "OSMates.app/Contents/Helpers/osmates-remoted"
-    static let others = [
-        "OSMates.app/Contents/MacOS/OSMates", "OSMates.app/Contents/Helpers/osmatesd",
-        "OSMates.app/Contents/Helpers/osmates",
+    static let daemon = "OSMates.app/Contents/Helpers/osmatesd"
+    // The programs that link neither SwiftNIO nor swift-certificates.
+    static let plain = [
+        "OSMates.app/Contents/MacOS/OSMates", "OSMates.app/Contents/Helpers/osmates",
         "OSMates.app/Contents/Helpers/OSMatesWorker.app/Contents/MacOS/OSMatesWorker",
     ]
+    static let others = plain + [daemon]
+    static let certificateMarkers = [" $s4X509", " $s9SwiftASN1", " CCryptoBoringSSL_SHA256"]
 
     // A release folder whose programs are text, each holding SwiftNIO's module names or not.
     static func app(nio: Set<String>, extra: [String: String] = [:]) throws -> URL {
@@ -61,12 +64,20 @@ import Testing
         #expect(outcome.status == 1 && outcome.error.contains("carries OSMatesLicensing"), "\(outcome.error)")
     }
 
-    @Test(arguments: [" $s4X509", " $s9SwiftASN1", " CCryptoBoringSSL_SHA256"])
-    func refusesAnotherProgramWithTheDeviceCertificatesLibraries(_ marker: String) throws {
-        let folder = try Self.app(nio: [Self.helper], extra: [Self.others[0]: marker])
+    @Test(arguments: plain, certificateMarkers)
+    func refusesTheCertificateLibrariesOutsideTheHelperAndOsmatesd(_ program: String, _ marker: String) throws {
+        let folder = try Self.app(nio: [Self.helper], extra: [program: marker])
         defer { try? FileManager.default.removeItem(at: folder) }
         let outcome = try Self.check(folder)
         #expect(outcome.status == 1 && outcome.error.contains("swift-certificates or BoringSSL"), "\(outcome.error)")
+    }
+
+    // The credential authority's, without SwiftNIO.
+    @Test func acceptsTheCertificateLibrariesInOsmatesd() throws {
+        let folder = try Self.app(nio: [Self.helper], extra: [Self.daemon: Self.certificateMarkers.joined()])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let outcome = try Self.check(folder)
+        #expect(outcome.status == 0, "\(outcome.error)")
     }
 
     @Test(arguments: [helper, others[0]])

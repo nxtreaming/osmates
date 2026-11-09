@@ -316,6 +316,278 @@
       ],
       "type": "object"
     },
+    "CredentialExpiry": {
+      "oneOf": [
+        {
+          "properties": {
+            "at": {
+              "properties": {
+                "_0": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "machineStop": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "machineStop"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "never": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "never"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialGrant": {
+      "properties": {
+        "credential": {
+          "$ref": "#/$defs/CredentialID"
+        },
+        "ended": {
+          "$ref": "#/$defs/CredentialGrantEnd"
+        },
+        "expiry": {
+          "$ref": "#/$defs/CredentialExpiry"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "includesClones": {
+          "type": "boolean"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "credential",
+        "expiry",
+        "grantedAt",
+        "includesClones",
+        "placeholder"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd": {
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/CredentialGrantEnd.Reason"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CredentialGrantEnd.Reason": {
+      "enum": [
+        "expired",
+        "machineStopped"
+      ],
+      "type": "string"
+    },
+    "CredentialGrantSummary": {
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "ended": {
+          "$ref": "#/$defs/CredentialGrantEnd"
+        },
+        "expiry": {
+          "$ref": "#/$defs/CredentialExpiry"
+        },
+        "grantedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "includesClones": {
+          "type": "boolean"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "machineID": {
+          "$ref": "#/$defs/VirtualMachineID"
+        },
+        "placeholder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "expiry",
+        "grantedAt",
+        "includesClones",
+        "machine",
+        "machineID",
+        "placeholder"
+      ],
+      "type": "object"
+    },
+    "CredentialHost": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "port"
+      ],
+      "type": "object"
+    },
+    "CredentialID": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "CredentialPlace": {
+      "oneOf": [
+        {
+          "properties": {
+            "header": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "header"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "basic": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "basic"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "query": {
+              "properties": {
+                "parameter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parameter"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CredentialSummary": {
+      "properties": {
+        "changedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "createdAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "grants": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrantSummary"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/CredentialID"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uses": {
+          "items": {
+            "$ref": "#/$defs/CredentialUse"
+          },
+          "type": "array"
+        },
+        "variable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changedAt",
+        "createdAt",
+        "grants",
+        "id",
+        "name",
+        "uses"
+      ],
+      "type": "object"
+    },
+    "CredentialUse": {
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/CredentialHost"
+        },
+        "place": {
+          "$ref": "#/$defs/CredentialPlace"
+        }
+      },
+      "required": [
+        "host",
+        "place"
+      ],
+      "type": "object"
+    },
     "DHCPReservation": {
       "properties": {
         "ipAddress": {
@@ -661,7 +933,11 @@
         "link",
         "detached",
         "loopback",
-        "host"
+        "host",
+        "credential",
+        "grant_ended",
+        "refused_request",
+        "upstream"
       ],
       "type": "string"
     },
@@ -980,6 +1256,9 @@
         },
         "session": {
           "$ref": "#/$defs/GuestSessionState"
+        },
+        "trust": {
+          "$ref": "#/$defs/GuestTrustState"
         },
         "update": {
           "$ref": "#/$defs/GuestAgentUpdate"
@@ -1523,6 +1802,62 @@
       ],
       "type": "object"
     },
+    "GuestTrustState": {
+      "oneOf": [
+        {
+          "properties": {
+            "trusted": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "trusted"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "awaitingApproval": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "awaitingApproval"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "removed": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "removed"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "unavailable": {
+              "properties": {
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "unavailable"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "HostText": {
       "items": {
         "oneOf": [
@@ -1983,6 +2318,12 @@
         },
         "creator": {
           "type": "string"
+        },
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/CredentialGrant"
+          },
+          "type": "array"
         },
         "dataDisks": {
           "items": {
@@ -3950,6 +4291,12 @@
     },
     "control": {
       "$ref": "#/$defs/MachineLease"
+    },
+    "credentials": {
+      "items": {
+        "$ref": "#/$defs/CredentialSummary"
+      },
+      "type": "array"
     },
     "dataDisks": {
       "items": {

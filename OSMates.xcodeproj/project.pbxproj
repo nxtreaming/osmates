@@ -54,6 +54,7 @@
 		1B0000000000000000000026 /* OSMatesStorage in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000026 /* OSMatesStorage */; };
 		1B0000000000000000000027 /* OSMatesImages in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000027 /* OSMatesImages */; };
 		1B0000000000000000000028 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000028 /* OSMatesDomain */; };
+		1B0000000000000000000130 /* OSMatesCredentialProxy in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000130 /* OSMatesCredentialProxy */; };
 		1B0000000000000000000029 /* OSMatesClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000029 /* OSMatesClients */; };
 		1B0000000000000000000031 /* OSMatesApplication in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000031 /* OSMatesApplication */; };
 		1B0000000000000000000032 /* OSMatesDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000032 /* OSMatesDomain */; };
@@ -330,6 +331,7 @@
 				1B0000000000000000000027 /* OSMatesImages in Frameworks */,
 				1B0000000000000000000028 /* OSMatesDomain in Frameworks */,
 				1B0000000000000000000029 /* OSMatesClients in Frameworks */,
+				1B0000000000000000000130 /* OSMatesCredentialProxy in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -566,6 +568,7 @@
 				1A0000000000000000000027 /* OSMatesImages */,
 				1A0000000000000000000028 /* OSMatesDomain */,
 				1A0000000000000000000029 /* OSMatesClients */,
+				1A0000000000000000000130 /* OSMatesCredentialProxy */,
 			);
 			productName = osmatesd;
 			productReference = 0E0000000000000000000031 /* osmatesd */;
@@ -1524,6 +1527,10 @@
 		1A0000000000000000000029 /* OSMatesClients */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OSMatesClients;
+		};
+		1A0000000000000000000130 /* OSMatesCredentialProxy */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OSMatesCredentialProxy;
 		};
 		1A0000000000000000000031 /* OSMatesApplication */ = {
 			isa = XCSwiftPackageProductDependency;

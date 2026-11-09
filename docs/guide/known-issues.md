@@ -24,6 +24,18 @@ A full-tunnel VPN can leave a machine on NAT with an address but no connection b
 
 No workaround yet.
 
+## Get a credential through on a machine with Open access
+
+On a Windows machine, or a Linux machine using OSMates' own engine, with Open network access, a program can reach a [granted credential's](credentials.md) host directly if it uses HTTP/3 (QUIC) or looks up names itself, as browsers with DNS over HTTPS do. That service then gets the placeholder and refuses it, usually with 401.
+
+Workaround: set the machine's network access to Allowed Destinations Only, with the credential's hosts allowed. There, HTTP/3 is refused and connections go only to addresses OSMates looked up, so programs fall back to HTTPS, which OSMates handles.
+
+## Reach port 49152 on your Mac from a machine with credentials
+
+While a machine has a [granted credential](credentials.md), its connections to port 49152 on your Mac get OSMates' certificate revocation list instead, even with a `tcp host:49152` rule.
+
+Workaround: run the service on your Mac on another port.
+
 ## Complete connections when your Mac's MTU is below 1500
 
 Machines send packets of up to 1500 bytes. If your Mac's connection has a smaller MTU, as some PPPoE connections do at 1492, a machine's largest packets don't leave your Mac. Its connections can then stall or be reset. HTTPS from Debian 13 or current Arch Linux can fail with "Connection reset by peer", because their first TLS message doesn't fit in one packet.

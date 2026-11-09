@@ -412,6 +412,8 @@ Whole scroll notches turn the wheel one detent each. On Windows, a fraction of a
 
 Use `vm_sign_in` for the password stored in your Keychain. The password never appears in a tool result.
 
+To let an agent use an API token in a machine without seeing it, [grant a credential](credentials.md). Programs started with `vm_exec` and `vm_run` find its placeholder in the credential's variable, and `vm_info` lists the machine's grants.
+
 Pressed keys and buttons release when the session's program exits, even if killed. Pending input is dropped. An `osmates agent` command interrupted by Control-C, SIGTERM or SIGHUP releases its keys first.
 
 ### Follow long work and errors

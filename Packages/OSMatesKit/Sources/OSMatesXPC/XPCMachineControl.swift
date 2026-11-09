@@ -178,6 +178,18 @@ struct XPCMachineControl: MachineControl {
         try await send(.answerGuest(id, answer)) { if case .delivered(let delivered) = $0 { delivered } else { nil } }
     }
 
+    func setCredentialRoutes(_ routes: CredentialRoutes?) async throws {
+        try await send(.setCredentialRoutes(routes)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func noteEgress(_ records: [EgressRecord]) async throws {
+        try await send(.noteEgress(records)) { if case .done = $0 { () } else { nil } }
+    }
+
+    func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState {
+        try await send(.setTrust(request)) { if case .trust(let state) = $0 { state } else { nil } }
+    }
+
     // The worker's end of the socket pair travels as the reply's attachment.
     func openGuestStream(port: UInt16) async throws -> FileHandle {
         let response: (reply: WorkerReply, attachment: XPCObject?)

@@ -78,6 +78,27 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         }
     }
 
+    public func credentialRoutes(gateway: IPAddress, worker: Int32, for id: VirtualMachineID) async throws
+        -> CredentialRoutes?
+    {
+        switch try await connection.send(.credentialRoutes(gateway: gateway, worker: worker, machine: id)).reply {
+        case .credentialRoutes(let routes): return routes
+        case .failure(let error): throw error
+        default: throw XPCTransportError.unexpectedReply("credentialRoutes")
+        }
+    }
+
+    public func admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        let request = DaemonRequest.admitCredentialFlow(sourcePort: sourcePort, host: host, worker: worker, machine: id)
+        switch try await connection.send(request).reply {
+        case .done: return
+        case .failure(let error): throw error
+        default: throw XPCTransportError.unexpectedReply("admitCredentialFlow")
+        }
+    }
+
     // Announces the machine to osmatesd of another build every 10 seconds and once more when it ended, and serves its
     // `end`, until the machine ends or osmatesd is of this worker's build again (ADR-0093 point 14).
     public func serveAsForeign(
@@ -212,6 +233,14 @@ public final class XPCWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
             throw ServiceError.controlFailed("A stream to the guest goes with its socket.")
         case .answerGuest(let id, let answer):
             return .delivered(try await control.answerGuest(id, answer))
+        case .setCredentialRoutes(let routes):
+            try await control.setCredentialRoutes(routes)
+            return .done
+        case .noteEgress(let records):
+            try await control.noteEgress(records)
+            return .done
+        case .setTrust(let request):
+            return .trust(try await control.setTrust(request))
         }
     }
 

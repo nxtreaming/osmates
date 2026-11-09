@@ -42,7 +42,10 @@ public enum FuzzCorpus {
             "desktop-setup-console", "pairing-message", "device-message",
         ],
         "MCPFuzzTests": ["guest-data", "mcp-messages", "mcp-http"],
-        "EgressFuzzTests": ["egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests"],
+        "EgressFuzzTests": [
+            "egress-frames", "egress-dns", "egress-tls-hello", "egress-http-requests", "egress-credential-hello",
+        ],
+        "CredentialProxyFuzzTests": ["credential-http-messages", "credential-websocket-frames"],
         "ImagesFuzzTests": ["vmdk", "expanding-disk", "machine-bundle", "qcow2", "tar", "xz", "openpgp"],
         "PresentationFuzzTests": ["app-links"],
         "GPUFuzzTests": ["virtio-gpu-virgl"],

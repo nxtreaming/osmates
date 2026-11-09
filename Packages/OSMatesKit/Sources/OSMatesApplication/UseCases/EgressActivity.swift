@@ -22,7 +22,7 @@ public struct EgressActivity: Sendable {
     public init() {}
 
     // The records numbered in order, kept, and split: the refusals that become events now, and what the log takes.
-    // Loopback refusals are logged in every mode (ADR-0153 point 12).
+    // Loopback refusals and the credential proxy's records are logged in every mode (ADR-0153 point 12, ADR-0160).
     public mutating func take(_ records: [EgressRecord], at now: Date, logsTraffic: Bool)
         -> (events: [EgressBlock], logged: [EgressRecord])
     {
@@ -33,7 +33,9 @@ public struct EgressActivity: Sendable {
             seq += 1
             record.seq = seq
             recent.append(record)
-            if record.type == .policy || logsTraffic || (record.decision == .refused && record.reason == .loopback) {
+            if record.type == .policy || record.type == .credential || logsTraffic
+                || (record.decision == .refused && record.reason == .loopback)
+            {
                 logged.append(record)
             }
             guard record.decision == .refused, let reason = record.reason else { continue }

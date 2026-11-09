@@ -46,7 +46,11 @@
             "link",
             "detached",
             "loopback",
-            "host"
+            "host",
+            "credential",
+            "grant_ended",
+            "refused_request",
+            "upstream"
           ],
           "type": "string"
         },
@@ -136,7 +140,11 @@
             "link",
             "detached",
             "loopback",
-            "host"
+            "host",
+            "credential",
+            "grant_ended",
+            "refused_request",
+            "upstream"
           ],
           "type": "string"
         },
@@ -314,6 +322,123 @@
         "seq",
         "suppressed",
         "time",
+        "type"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "bytes_in": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytes_out": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "credentials": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "decision": {
+          "enum": [
+            "allowed",
+            "refused"
+          ],
+          "type": "string"
+        },
+        "machine": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "misplaced": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "enum": [
+            "open",
+            "rule",
+            "no_rule",
+            "unresolved",
+            "name_mismatch",
+            "address_mismatch",
+            "no_server_name",
+            "not_inspectable",
+            "rebinding",
+            "blocked_mode",
+            "policy_changed",
+            "local_name",
+            "spoofed",
+            "limit",
+            "link",
+            "detached",
+            "loopback",
+            "host",
+            "credential",
+            "grant_ended",
+            "refused_request",
+            "upstream"
+          ],
+          "type": "string"
+        },
+        "redactions": {
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "target": {
+          "type": "string"
+        },
+        "time": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "credential"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes_in",
+        "bytes_out",
+        "credentials",
+        "decision",
+        "machine",
+        "method",
+        "name",
+        "port",
+        "reason",
+        "redactions",
+        "seq",
+        "status",
+        "target",
+        "time",
+        "transport",
         "type"
       ],
       "type": "object"

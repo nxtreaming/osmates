@@ -405,6 +405,46 @@ public struct XPCVirtualMachineService: VirtualMachineService, JobService, Agent
     }
 }
 
+extension XPCVirtualMachineService: CredentialService {
+    public func credentials() async throws -> [CredentialSummary] {
+        try await send(.credentials, "credentials") { if case .credentials(let list) = $0 { list } else { nil } }
+    }
+
+    public func addCredential(_ request: CredentialRequest, value: Data) async throws -> CredentialSummary {
+        try await credential(.addCredential(request, value: value), "addCredential")
+    }
+
+    public func changeCredential(named name: String, _ change: CredentialChange, value: Data?) async throws
+        -> CredentialSummary
+    {
+        try await credential(.changeCredential(name: name, change, value: value), "changeCredential")
+    }
+
+    public func removeCredential(named name: String) async throws -> CredentialSummary {
+        try await credential(.removeCredential(name: name), "removeCredential")
+    }
+
+    public func grantCredential(_ request: CredentialGrantRequest) async throws -> CredentialSummary {
+        try await credential(.grantCredential(request), "grantCredential")
+    }
+
+    public func revokeCredential(named name: String, from machines: CredentialRevocation) async throws
+        -> CredentialSummary
+    {
+        try await credential(.revokeCredential(name: name, from: machines), "revokeCredential")
+    }
+
+    public func trustCredentialAuthority(on machine: String, remove: Bool) async throws -> GuestTrustState {
+        try await send(.trustCredentialAuthority(machine: machine, remove: remove), "trustCredentialAuthority") {
+            if case .credentialTrust(let state) = $0 { state } else { nil }
+        }
+    }
+
+    private func credential(_ request: DaemonRequest, _ operation: String) async throws -> CredentialSummary {
+        try await send(request, operation) { if case .credential(let summary) = $0 { summary } else { nil } }
+    }
+}
+
 extension XPCVirtualMachineService: AuditService {
     public func auditRecords(_ query: AuditQuery) async throws -> AuditPage {
         try await send(.auditRecords(query), "auditRecords") { if case .auditPage(let page) = $0 { page } else { nil } }

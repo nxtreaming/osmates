@@ -7,8 +7,9 @@ import Foundation
 // its next start (ADR-0144), whether a machine keeps the Mac awake on either engine (ADR-0109), whether it starts at
 // login at any time (ADR-0123), a Linux machine's Rosetta while it is stopped, as it adds a device (ADR-0134), its
 // egress policy while it runs too, which the worker applies by its run's path (ADR-0086), the disc in a drive while it
-// runs or is shut down, never suspended (ADR-0152), and a Linux machine's 3D acceleration while it is stopped, as it
-// changes its GPU (ADR-0157), and whether its watchdog restarts it at any time (ADR-0158).
+// runs or is shut down, never suspended (ADR-0152), a Linux machine's 3D acceleration while it is stopped, as it
+// changes its GPU (ADR-0157), whether its watchdog restarts it at any time (ADR-0158), and a library machine's
+// credential grants at any time, which only osmatesd makes (ADR-0160).
 public enum MachineSettingChange: Codable, Hashable, Sendable {
     case clipboard(ClipboardSharing)
     // Adds a share, or replaces the one of its name (ADR-0043).
@@ -37,6 +38,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     case acceleratedGraphics(Bool)
     case egress(EgressEdit)
     case disc(DiscChange)
+    // Adds a grant, or renews the credential's one in its place.
+    case grantCredential(CredentialGrant)
+    case revokeCredential(CredentialID)
+    case endCredential(CredentialID, CredentialGrantEnd)
 
     public enum Timing: String, Codable, Hashable, Sendable {
         // The running machine's worker applies it first.
@@ -53,7 +58,18 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             .keepsMacAwake, .egress, .disc:
             .live
         case .cpuCount, .memorySize, .network, .processorName, .rosetta, .acceleratedGraphics: .whileStopped
-        case .snapshotPolicy, .recording, .startsAtLogin, .watchdog: .anyTime
+        case .snapshotPolicy, .recording, .startsAtLogin, .watchdog, .grantCredential, .revokeCredential,
+            .endCredential:
+            .anyTime
+        }
+    }
+
+    // The credential a grant change is of; nil for every other change.
+    public var credential: CredentialID? {
+        switch self {
+        case .grantCredential(let grant): grant.credential
+        case .revokeCredential(let credential), .endCredential(let credential, _): credential
+        default: nil
         }
     }
 
@@ -106,6 +122,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
             if let disc = change.disc {
                 try DiscDrive.check(disc)
             }
+        case .grantCredential(let grant):
+            try grant.validate()
+        case .revokeCredential, .endCredential:
+            break
         }
     }
 
@@ -130,6 +150,34 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         case .egress(let edit): configuration.egress = Self.recorded(edit.applied(to: configuration.egress ?? .open))
         // A library machine's one drive is drive 1.
         case .disc(let change): if change.drive == 1 { configuration.disc = change.disc }
+        case .grantCredential, .revokeCredential, .endCredential:
+            configuration.credentials = Self.recorded(applied(to: configuration.grants))
+        }
+    }
+
+    // Granting again renews the grant in its place, with the placeholder the guest may hold; an end leaves a grant that
+    // already ended as it was.
+    public func applied(to grants: [CredentialGrant]) -> [CredentialGrant] {
+        switch self {
+        case .grantCredential(let grant):
+            guard let index = grants.firstIndex(where: { $0.credential == grant.credential }) else {
+                return grants + [grant]
+            }
+            var grants = grants
+            grants[index] = grants[index].renewed(
+                at: grant.grantedAt, expiry: grant.expiry, includesClones: grant.includesClones)
+            return grants
+        case .revokeCredential(let credential):
+            return grants.filter { $0.credential != credential }
+        case .endCredential(let credential, let end):
+            return grants.map { grant in
+                guard grant.credential == credential, grant.ended == nil else { return grant }
+                var grant = grant
+                grant.ended = end
+                return grant
+            }
+        default:
+            return grants
         }
     }
 
@@ -148,7 +196,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
                 spec.discDrives?[index].disc = change.disc
             }
         case .cpuCount, .memorySize, .network, .processorName, .snapshotPolicy, .recording, .startsAtLogin, .watchdog,
-            .rosetta, .acceleratedGraphics:
+            .rosetta, .acceleratedGraphics, .grantCredential, .revokeCredential, .endCredential:
             break
         }
     }
@@ -185,6 +233,10 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
     // config.json and the spec carry no empty list.
     private static func recorded(_ forwards: [PortForward]) -> [PortForward]? {
         forwards.isEmpty ? nil : forwards
+    }
+
+    private static func recorded(_ grants: [CredentialGrant]) -> [CredentialGrant]? {
+        grants.isEmpty ? nil : grants
     }
 
     // Nor an open policy without rules, which is what absent means.
@@ -246,6 +298,9 @@ extension MachineSettingChange: CustomStringConvertible {
         case .acceleratedGraphics(let on): "3D acceleration \(on ? "on" : "off")"
         case .egress(let edit): edit.description
         case .disc(let change): change.description
+        case .grantCredential(let grant): "grant credential \(grant.credential) \(grant.expiry)"
+        case .revokeCredential(let credential): "revoke credential \(credential)"
+        case .endCredential(let credential, let end): "end credential \(credential): \(end.reason.rawValue)"
         }
     }
 }

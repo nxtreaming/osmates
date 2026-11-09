@@ -67,7 +67,8 @@ struct Harness {
         instructions: String = "Test server.",
         openFile: @escaping @Sendable (String) throws -> HandedFile = Harness.openFile,
         openSource: @escaping @Sendable (String) throws -> HandedSource = { HandedSource(try Harness.openFile($0)) },
-        holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 }
+        holdClock: any Clock<Duration> = ContinuousClock(), wrap: (any MCPToolbox) -> any MCPToolbox = { $0 },
+        credentials: CredentialLibrary? = nil
     ) {
         let client = client
         supervisor = VirtualMachineSupervisor(
@@ -77,7 +78,8 @@ struct Harness {
             version: "1",
             timing: VirtualMachineSupervisor.Timing(
                 workerExit: .milliseconds(200), powerOffTimeout: .milliseconds(100),
-                forceQuitTimeout: .milliseconds(100)))
+                forceQuitTimeout: .milliseconds(100)),
+            credentials: credentials)
         jobs = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: FakeHostFileSystem())
         var toolbox = VirtualMachineToolbox(
             service: supervisor, jobs: jobs, recognizer: recognizer, profile: profile, openFile: openFile,

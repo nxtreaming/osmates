@@ -353,6 +353,19 @@ public enum ServiceErrorSamples {
             ]
         case .rosettaNotOnThisMachine: [.rosettaNotOnThisMachine(RosettaError.notOnThisMachine.description)]
         case .rosettaNeededBySavedMemory: [.rosettaNeededBySavedMemory(machine: "dev", availability: .notInstalled)]
+        case .noSuchCredential: [.noSuchCredential("github")]
+        case .credentialExists: [.credentialExists("github")]
+        case .invalidCredential: [.invalidCredential(CredentialError.valueTooShort(5).description)]
+        case .credentialNotGranted: [.credentialNotGranted(credential: "github", machine: machine)]
+        case .credentialKeychainFailed: [.credentialKeychainFailed("The keychain refused the request (-25308).")]
+        case .credentialNeedsAllowlist: [.credentialNeedsAllowlist(machine: "dev")]
+        case .credentialHostNotAllowed: [.credentialHostNotAllowed(host: "api.github.com", machine: "dev")]
+        case .credentialsStillGranted: [.credentialsStillGranted(machine: "dev")]
+        case .credentialTrustUnavailable:
+            [
+                .credentialTrustUnavailable(
+                    machine: "dev", reason: "the guest has neither update-ca-certificates nor update-ca-trust")
+            ]
         }
     }
 }

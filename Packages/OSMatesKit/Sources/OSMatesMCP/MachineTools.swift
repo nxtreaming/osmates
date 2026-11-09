@@ -229,6 +229,14 @@ extension VirtualMachineToolbox {
         if let egress = info.egress {
             lines += describe(egress, machine: info.status.name, restart: namesMacDevices ? .commandLine : .agent)
         }
+        for credential in info.credentials ?? [] {
+            if let grant = credential.grants.first {
+                lines.append(HostText(host: describe(credential, grant)))
+            }
+        }
+        if let trust = info.agent?.trust {
+            lines.append(describe(trust))
+        }
         if info.basicDisplay == .startedWithoutGPU {
             lines.append("Basic display: this run has no virtio GPU.")
         }
@@ -305,6 +313,31 @@ extension VirtualMachineToolbox {
             lines.append("Undo Agent Session returns its disks to \(host: session.name).")
         }
         return lines.joined(separator: "\n")
+    }
+
+    // A grant as the configuration has it, joined with its credential's name, hosts and variable; never a value
+    // (ADR-0160 point 11).
+    public static func describe(_ credential: CredentialSummary, _ grant: CredentialGrantSummary) -> String {
+        let state =
+            grant.active
+            ? grant.expiry.description
+            : "ended" + (grant.ended.map { " \($0.at.formatted(.iso8601))" } ?? "")
+        return "Credential \(credential.name): placeholder \(grant.placeholder)"
+            + (credential.variable.map { " in $\($0)" } ?? "") + ", \(state)"
+            + (grant.includesClones ? ", kept by clones" : "") + "; "
+            + credential.uses.map(\.description).joined(separator: ", ") + "."
+    }
+
+    // Only the guest's claim (ADR-0160 point 7).
+    static func describe(_ trust: GuestTrustState) -> HostText {
+        switch trust {
+        case .trusted: "The guest says it trusts OSMates' credential authority."
+        case .awaitingApproval:
+            "The guest holds OSMates' credential authority, which waits for an administrator's approval that the "
+                + "person starts."
+        case .removed: "The guest says it no longer trusts OSMates' credential authority."
+        case .unavailable(let reason): "The guest can't trust OSMates' credential authority: \(guest: reason)"
+        }
     }
 
     // "Disc drive 1: osmdisc1.iso (/Users/me/osmdisc1.iso)" or "Disc drive 1: empty"; OSMates' own as such.

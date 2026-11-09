@@ -30,6 +30,15 @@ public protocol WorkerCoordinator: Sendable {
     // A program's request in the guest, relayed by the machine's current worker `worker`. Nil once osmatesd answered
     // through `MachineControl.answerGuest`, as a revert and a restart do before the machine goes (ADR-0131).
     func guestAsks(_ call: GuestHostCall, worker: Int32, for id: VirtualMachineID) async throws -> GuestHostAnswer?
+    // The machine's credential routes once its filtered network is up, with `gateway` the address its guest reaches the
+    // Mac at, which the leaf names for its revocation list; nil without grants. Asked again on a new network and
+    // after a rejoin (ADR-0160).
+    func credentialRoutes(gateway: IPAddress, worker: Int32, for id: VirtualMachineID) async throws
+        -> CredentialRoutes?
+    // The filter of the machine's current worker connected from `sourcePort` to the machine's listener with a guest's
+    // flow to `host`.
+    func admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, for id: VirtualMachineID)
+        async throws
 }
 
 public struct WorkerReport: Codable, Hashable, Sendable {

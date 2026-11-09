@@ -14,6 +14,8 @@ let package = Package(
         .library(name: "OSMatesVmnet", targets: ["OSMatesVmnet"]),
         // The worker's egress filter (ADR-0086).
         .library(name: "OSMatesEgress", targets: ["OSMatesEgress"]),
+        // osmatesd's credential proxy and its authority (ADR-0160).
+        .library(name: "OSMatesCredentialProxy", targets: ["OSMatesCredentialProxy"]),
         .library(name: "OSMatesVirtualization", targets: ["OSMatesVirtualization"]),
         .library(name: "OSMatesPlatform", targets: ["OSMatesPlatform"]),
         .library(name: "OSMatesMCP", targets: ["OSMatesMCP"]),
@@ -65,6 +67,15 @@ let package = Package(
         .target(name: "OSMatesXPC", dependencies: ["OSMatesApplication", "OSMatesContracts", "OSMatesDomain"]),
         .target(name: "OSMatesVmnet", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesEgress", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
+        // TLS through Network and Security; swift-certificates and swift-asn1 build the authority's certificates and
+        // revocation list, which Security does not (ADR-0160 point 6).
+        .target(
+            name: "OSMatesCredentialProxy",
+            dependencies: [
+                "OSMatesApplication", "OSMatesDomain",
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+            ]),
         .target(name: "OSMatesVirtualization", dependencies: ["OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),
         .target(name: "OSMatesPlatform", dependencies: ["OSMatesApplication", "OSMatesDomain"]),
         .target(name: "OSMatesMCP", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain"]),
@@ -173,6 +184,13 @@ let package = Package(
         .testTarget(
             name: "OSMatesEgressTests",
             dependencies: ["OSMatesEgress", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting"]),
+        .testTarget(
+            name: "OSMatesCredentialProxyTests",
+            dependencies: [
+                "OSMatesCredentialProxy", "OSMatesApplication", "OSMatesDomain", "OSMatesTesting",
+                .product(name: "X509", package: "swift-certificates"),
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+            ]),
         .testTarget(name: "OSMatesFUSETests", dependencies: ["OSMatesFUSE", "OSMatesDomain", "OSMatesTesting"]),
         .testTarget(name: "OSMatesTPMTests", dependencies: ["OSMatesTPM", "OSMatesTesting"]),
         .testTarget(name: "OSMatesVisionTests", dependencies: ["OSMatesVision", "OSMatesDomain"]),

@@ -408,6 +408,9 @@
     "A client sends its token as “Authorization: Bearer” and the token. Each client asks you before it uses a machine." : {
 
     },
+    "A credential is granted for the host" : {
+
+    },
     "A disk can’t be made smaller. Reverting to a snapshot taken before brings back %@. %@" : {
       "localizations" : {
         "en" : {
@@ -519,6 +522,9 @@
 
     },
     "Add Shared Folder" : {
+
+    },
+    "Add a credential" : {
 
     },
     "Add a rule that lets the selected destination through" : {
@@ -943,6 +949,9 @@
     "Change Remote settings" : {
 
     },
+    "Change a credential" : {
+
+    },
     "Change a setting" : {
 
     },
@@ -956,6 +965,9 @@
 
     },
     "Change port forwards" : {
+
+    },
+    "Change the credential authority’s trust" : {
 
     },
     "Change the machine’s settings" : {
@@ -1317,6 +1329,9 @@
 
     },
     "Creation stopped" : {
+
+    },
+    "Credential grant changed" : {
 
     },
     "Daily" : {
@@ -1718,6 +1733,9 @@
 
     },
     "Goes on after the update" : {
+
+    },
+    "Grant a credential" : {
 
     },
     "Grow" : {
@@ -3359,6 +3377,9 @@
     "Remove Shared Folder" : {
 
     },
+    "Remove a credential" : {
+
+    },
     "Removes" : {
 
     },
@@ -3508,6 +3529,9 @@
 
     },
     "Revoke a Remote token" : {
+
+    },
+    "Revoke a credential" : {
 
     },
     "Revoke an agent’s access" : {
@@ -4218,6 +4242,9 @@
     "The connection names no server" : {
 
     },
+    "The credential’s grant to the machine ended" : {
+
+    },
     "The device key couldn’t be read." : {
 
     },
@@ -4398,6 +4425,9 @@
     "The permission was not revoked" : {
 
     },
+    "The request is ambiguous or names another host" : {
+
+    },
     "The screen is not a PNG of %lld by %lld pixels, so it is not shown." : {
       "localizations" : {
         "en" : {
@@ -4407,6 +4437,9 @@
           }
         }
       }
+    },
+    "The service could not be reached safely" : {
+
     },
     "The set-up stopped, as when the Mac restarts. Resume starts it again." : {
 

@@ -247,6 +247,21 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case machineOffline(machine: String, volume: String)
     case volumeRefused(VolumeProblem)
     case machineBeingMoved(String, job: JobID)
+    // A credential by its name, a name taken, one refused with why, one not granted to the machine named, and the
+    // Keychain's refusal (ADR-0160).
+    case noSuchCredential(String)
+    case credentialExists(String)
+    case invalidCredential(String)
+    case credentialNotGranted(credential: String, machine: String)
+    case credentialKeychainFailed(String)
+    // A grant takes a filtered run: Allowed Destinations Only on Virtualization.framework, and a policy that allows each
+    // of the credential's hosts (ADR-0086, ADR-0160).
+    case credentialNeedsAllowlist(machine: String)
+    case credentialHostNotAllowed(host: String, machine: String)
+    // The authority stays in a guest's trust while the machine has grants, and a guest may have no way to trust it, in
+    // its words (ADR-0160 point 7).
+    case credentialsStillGranted(machine: String)
+    case credentialTrustUnavailable(machine: String, reason: String)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -757,6 +772,36 @@ extension ServiceError: CustomStringConvertible {
                 problem: "\(machine) is an agent sandbox, which never \(refused).",
                 suggestion: "Clone the machine it came from without the agent-sandbox preset for a machine that can.",
                 kind: .wrongInput)
+        case .noSuchCredential(let name):
+            Explanation(problem: "There is no credential named \"\(name)\".", kind: .wrongInput)
+        case .credentialExists(let name):
+            Explanation(
+                problem: "A credential named \"\(name)\" already exists.",
+                suggestion: "Choose another name, or change that credential.", kind: .wrongInput)
+        case .invalidCredential(let reason):
+            Explanation(problem: reason, kind: .wrongInput)
+        case .credentialNotGranted(let credential, let machine):
+            Explanation(problem: "Credential \"\(credential)\" is not granted to \(machine).", kind: .wrongInput)
+        case .credentialKeychainFailed(let reason):
+            Self.said("The Keychain refused the credential: \(reason)")
+        case .credentialNeedsAllowlist(let machine):
+            Explanation(
+                problem: "\(machine) has Open network access on Virtualization.framework, where its connections don't "
+                    + "pass through OSMates, so no credential works there.",
+                suggestion:
+                    "Set its network access to Allowed Destinations Only, allowing the credential's hosts, then "
+                    + "grant the credential again.",
+                kind: .wrongInput)
+        case .credentialHostNotAllowed(let host, let machine):
+            Explanation(
+                problem: "\(machine)'s network access doesn't allow \(host), where the credential goes.",
+                suggestion: "Allow \(host) in its network access, then try again.", kind: .wrongInput)
+        case .credentialsStillGranted(let machine):
+            Explanation(
+                problem: "\(machine) still has credentials granted, which need the authority in its trust.",
+                suggestion: "Revoke them first, then remove the authority.", kind: .wrongInput)
+        case .credentialTrustUnavailable(let machine, let reason):
+            Self.said("\(host: machine) can't trust OSMates' credential authority: \(guest: reason)")
         case .mediaUnreadable(let reason):
             Self.said("The installation file cannot be read: \(reason)")
         case .diskBeingCompacted(let name, let job):

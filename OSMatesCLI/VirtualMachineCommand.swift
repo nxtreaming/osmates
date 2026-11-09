@@ -535,8 +535,9 @@ struct VirtualMachineCommand: AsyncParsableCommand {
         var machine: String
 
         func run() async throws {
-            guard let password = readLine(strippingNewline: true), !password.isEmpty else {
-                throw ValidationError("Write the password to standard input.")
+            let typed = try SecretInput.read(prompt: "Password of \(machine)'s account: ")
+            guard let password = String(data: typed, encoding: .utf8), !password.isEmpty else {
+                throw ValidationError("Type the password, or write it to standard input in UTF-8.")
             }
             try await makeService().setPassword(password, of: machine)
             print("Kept the new password for \(machine) in the Keychain.")

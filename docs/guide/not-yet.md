@@ -20,8 +20,6 @@ The library offers Debian 13 with Xfce and [Omarchy](linux.md#create-an-omarchy-
 
 Bridged networks, static addresses and IPv6 on NAT aren't available yet.
 
-A program in a machine needs its keys and tokens inside that machine. There's no credential proxy to keep the real values in your Mac's Keychain and pass them only to allowed hosts.
-
 For agent shell access and its limits, see [Let an agent use the command line](agents.md#let-an-agent-use-the-command-line).
 
 There's no checked recipe yet for running an accessibility driver of your choice through `vm_exec` with `desktop` across all three systems. Free, Pro and Team editions aren't available yet either.

@@ -11,7 +11,15 @@ public protocol EgressControl: Sendable {
     var records: AsyncStream<[EgressRecord]> { get }
     // The run's end: its flows end, the connections it relays close, and `records` finishes with the last ones.
     func stop()
+    // TLS flows whose hello names a route's host and port go to osmatesd's listener on 127.0.0.1, each admitted by
+    // `admit` before its first byte; the gateway serves the routes' revocation list on port 80. Nil: none (ADR-0160).
+    func setCredentialRoutes(_ routes: CredentialRoutes?, admit: CredentialAdmission?)
+    // The address the guest reaches the Mac at, each time a port on a network with another one takes over.
+    var gateways: AsyncStream<IPAddress> { get }
 }
+
+// The filter connected from the port to osmatesd's listener with a guest's flow to the host.
+public typealias CredentialAdmission = @Sendable (_ sourcePort: UInt16, _ host: CredentialHost) async throws -> Void
 
 // What the filter counted since the run began, and what it saw of the network, which readiness reports for a run that
 // sends no network/check (ADR-0086 decision 14).
