@@ -3125,6 +3125,25 @@
         },
         {
           "properties": {
+            "agent": {
+              "properties": {
+                "client": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "client"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "agent"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "beforeRevert": {
               "properties": {
                 "target": {
