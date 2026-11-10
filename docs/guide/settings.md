@@ -17,7 +17,7 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | Change the connection, limit what the machine reaches | **Network** | See [Check and change a network](network.md) and [Limit what a machine reaches](egress.md) |
 | Share folders or the clipboard | **Sharing** | See [Copy files and share folders](files.md) |
 | Take snapshots on a schedule | **Snapshots** | See [Save and restore a machine](snapshots.md#schedule-automatic-snapshots) |
-| Record agent sessions, grant an agent access | **Agents** | See [Review what an agent did](agent-history.md) |
+| Record agent sessions, grant an agent access or a credential | **Agents** | See [Review what an agent did](agent-history.md) and [Keep tokens out of your machines](credentials.md) |
 
 Defaults depend on the system. See [Requirements](requirements.md#what-each-machine-gets). Values must fit your Mac. Windows machines also have **Processor Name**. See [Check the virtual hardware](windows-use.md#virtual-hardware). Linux machines also have [Rosetta](linux-use.md#run-x86_64-programs-with-rosetta) and [Secure Boot](linux-use.md#use-secure-boot).
 

@@ -8,7 +8,8 @@ import Testing
 @Suite struct SidebarItemTests {
     @Test func everyItemKeepsItsRawValue() throws {
         let items: [SidebarItem] = [
-            .machine(VirtualMachineID()), .permissions, .activity, .recordings, .remoteMac(RemoteDeviceID()),
+            .machine(VirtualMachineID()), .permissions, .credentials, .activity, .recordings,
+            .remoteMac(RemoteDeviceID()),
         ]
         for item in items {
             #expect(SidebarItem(rawValue: item.rawValue) == item)
@@ -24,6 +25,7 @@ import Testing
         #expect(SidebarItem.remoteMac(RemoteDeviceID()).scope == .machines)
         #expect(SidebarItem.activity.scope == .activity && SidebarItem.recordings.scope == .recordings)
         #expect(SidebarItem.permissions.scope == .permissions)
+        #expect(SidebarItem.credentials.scope == .credentials)
     }
 
     // Temporary and Not in Library are sections of their own, not capsules on the rows.
@@ -46,7 +48,7 @@ import Testing
         #expect(sections.machines.map(\.name) == ["dev", "web"])
         #expect(sections.temporary.map(\.name) == ["dev-clone"])
         #expect(sections.notInLibrary.map(\.name) == ["ci"])
-        #expect(sections.agents == [.permissions, .activity, .recordings])
+        #expect(sections.agents == [.permissions, .credentials, .activity, .recordings])
         #expect(sections.waitingQuestions == 2 && sections.remoteMacs.isEmpty)
         #expect(Set(sections.entries.map(\.name)) == ["dev", "dev-clone", "ci", "web"])
     }

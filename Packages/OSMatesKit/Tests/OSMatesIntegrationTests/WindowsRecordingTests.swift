@@ -214,6 +214,69 @@ extension IntegrationTests.Windows {
                 + "\(recording.bytes / UInt64(max(agentSteps.count, 1))) bytes a step, recording \(recording.bytes) bytes, "
                 + "\(trajectory.steps.count) steps; export \(export)")
         try await recordsTheSessionsVideo(run)
+        try await recordsTheSessionsEgressLog(run)
+    }
+
+    // With an allowlist, which the engine's filter applies at once, the export has the egress lines of the session and
+    // none from before or after it, and the vm_exec step names its own (ADR-0101 point 17).
+    func recordsTheSessionsEgressLog(_ run: WindowsRun) async throws {
+        let (environment, name) = (run.environment, run.name)
+        let status = try JSONDecoder().decode(
+            EgressStatus.self,
+            from: Data(try IntegrationEnvironment.run(environment.cli, ["vm", "egress", name, "--json"]).utf8))
+        guard status.policy.mode == .open else {
+            Issue.record(
+                "the clone's network access is \(status.policy.mode.rawValue), not open: the check needs a fresh clone")
+            return
+        }
+        try environment.run(environment.cli, "vm", "egress", name, "--mode", "allowlist", "--allow", "example.com")
+        defer { _ = try? environment.run(environment.cli, "vm", "egress", name, "--mode", "open") }
+        try environment.run(environment.cli, "vm", "set", name, "--record", "on")
+        let marker = IntegrationTests.Recording.marker()
+        let curl = { (host: String) in
+            ["curl.exe", "-s", "-o", "NUL", "--max-time", "10", "https://\(host)"]
+        }
+        _ = try environment.exec(name, curl("before-\(marker).example.org"))
+        let earlier = try environment.recordings(of: name).last?.id
+        let session = try MCPSession(environment: environment, machine: name)
+        _ = try session.call("screen_capture", ["vm": name])
+        _ = try session.call("vm_exec", ["vm": name, "argv": curl("example.com")])
+        // The worker logs within milliseconds, and the step's copy is at its end: the call waits a second after curl.
+        _ = try session.call(
+            "vm_exec",
+            [
+                "vm": name,
+                "argv": [
+                    "cmd.exe", "/c",
+                    "curl.exe -s -o NUL --max-time 10 https://during-\(marker).example.org & ping -n 2 127.0.0.1 >NUL",
+                ],
+            ])
+        let execID = session.lastID
+        session.close()
+        let recording = try #require(
+            try await environment.recording(of: name) { $0.closed != nil && $0.id != earlier }, "the egress session")
+        _ = try environment.exec(name, curl("after-\(marker).example.org"))
+
+        let folder = try environment.export(recording.id)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let document = try IntegrationEnvironment.trajectory(in: folder)
+        let egress = try #require(document.extra?.osmates.egress, "the export's egress")
+        #expect(egress.logging == .traffic && egress.file == "egress.jsonl", "\(egress)")
+        let records = try String(contentsOf: folder.appending(path: "egress.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map { try EgressRecord.decode(line: Data($0.utf8)) }
+        #expect(records.count == egress.lines)
+        let names = Set(records.compactMap(\.name))
+        #expect(names.contains("example.com") && names.contains("during-\(marker).example.org"), "\(names)")
+        #expect(
+            !names.contains("before-\(marker).example.org") && !names.contains("after-\(marker).example.org"),
+            "only the session's lines: \(names)")
+        let step = try #require(
+            document.steps.first { $0.toolCalls?.first?.toolCallID == "\(execID)" }, "the refused curl's step")
+        let ranges = try #require(step.extra?.osmates.egress, "its lines")
+        let stepNames = Set(
+            records.enumerated().filter { line in ranges.contains { ($0.first...$0.last).contains(line.offset + 1) } }
+                .compactMap(\.element.name))
+        #expect(stepNames.contains("during-\(marker).example.org"), "\(ranges): \(stepNames)")
     }
 
     // The app's reading path over `osmates recordings show --json`: every screen held to its SHA-256 and decoded as PNG

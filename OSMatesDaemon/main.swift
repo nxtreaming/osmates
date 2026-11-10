@@ -275,7 +275,9 @@ let supervisor = VirtualMachineSupervisor(
     credentials: credentialLibrary,
     editions: editions
 )
-let recorder = SessionRecorder(store: recordingStore, source: supervisor, audit: trail)
+// A recording copies its machine's egress log lines from the folder the workers write them to (ADR-0101 point 17).
+let recorder = SessionRecorder(
+    store: recordingStore, source: supervisor, audit: trail, egress: (FileEgressLog(), egressFolder))
 // Remote: settings, tokens and the agent sessions osmates-remoted opens with them (ADR-0150).
 let remote = RemoteSessions(
     store: FileRemoteStore(), access: access, launcher: XPCRemoteHelperLauncher(),

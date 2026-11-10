@@ -16,6 +16,7 @@ public enum LibraryWords {
         switch item {
         case .machine: nil
         case .permissions: String(localized: "Permissions", bundle: .module)
+        case .credentials: String(localized: "Credentials", bundle: .module)
         case .activity: String(localized: "Activity", bundle: .module)
         case .recordings: String(localized: "Recordings", bundle: .module)
         case .remoteMac(let id): remoteMacs.first { $0.id == id }?.name
@@ -26,6 +27,7 @@ public enum LibraryWords {
         switch item {
         case .machine: "desktopcomputer"
         case .permissions: "person.badge.key"
+        case .credentials: "key"
         case .activity: "list.bullet.rectangle"
         case .recordings: "record.circle"
         case .remoteMac: "macmini"
@@ -84,6 +86,7 @@ public enum LibraryWords {
         switch scope {
         case .machines: String(localized: "Search Machines", bundle: .module)
         case .permissions: String(localized: "Search Permissions", bundle: .module)
+        case .credentials: String(localized: "Search Credentials", bundle: .module)
         case .activity: String(localized: "Search Activity", bundle: .module)
         case .recordings: String(localized: "Search Recordings", bundle: .module)
         }

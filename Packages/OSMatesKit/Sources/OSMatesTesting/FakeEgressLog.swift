@@ -3,13 +3,18 @@ import OSMatesApplication
 import OSMatesDomain
 import Synchronization
 
-// Logs in memory by file, with the times of their last writes, which a test may set.
+// Logs in memory by file as lines, with the times of their last writes, which a test may set, and lines a rotation took
+// away. A position's offset counts lines.
 public final class FakeEgressLog: EgressLog {
     private struct State {
-        var files: [URL: [EgressRecord]] = [:]
+        var files: [URL: [Data]] = [:]
+        var rotatedAway: [URL: Int] = [:]
         var written: [URL: Date] = [:]
         var purges: [(folder: URL, cutoff: Date, keeping: Set<VirtualMachineID>)] = []
+        var reads = 0
     }
+
+    static let identity = EgressLogPosition.File(device: 1, inode: 1)
 
     private let state = Mutex(State())
     private let now: @Sendable () -> Date
@@ -19,7 +24,30 @@ public final class FakeEgressLog: EgressLog {
     }
 
     public func records(in file: URL) -> [EgressRecord] {
+        lines(in: file).compactMap { try? EgressRecord.decode(line: $0) }
+    }
+
+    public func lines(in file: URL) -> [Data] {
         state.withLock { $0.files[file.standardizedFileURL] ?? [] }
+    }
+
+    public var reads: Int {
+        state.withLock { $0.reads }
+    }
+
+    // A line as another process may have left it.
+    public func appendLine(_ line: Data, to file: URL) {
+        state.withLock { $0.files[file.standardizedFileURL, default: []].append(line) }
+    }
+
+    // The oldest `count` lines leave, as the fourth rotation does.
+    public func rotateAway(_ count: Int, of file: URL) {
+        state.withLock { state in
+            let key = file.standardizedFileURL
+            let gone = min(count, state.files[key]?.count ?? 0)
+            state.files[key]?.removeFirst(gone)
+            state.rotatedAway[key, default: 0] += gone
+        }
     }
 
     public var files: [URL] {
@@ -36,9 +64,45 @@ public final class FakeEgressLog: EgressLog {
 
     public func append(_ records: [EgressRecord], to file: URL) throws {
         let date = now()
+        let lines = try records.map { Data(try $0.line().dropLast()) }
         state.withLock {
-            $0.files[file.standardizedFileURL, default: []] += records
+            $0.files[file.standardizedFileURL, default: []] += lines
             $0.written[file.standardizedFileURL] = date
+        }
+    }
+
+    public func end(of file: URL) -> EgressLogPosition {
+        state.withLock { state in
+            let key = file.standardizedFileURL
+            guard let lines = state.files[key] else { return .noFile }
+            return EgressLogPosition(file: Self.identity, offset: UInt64((state.rotatedAway[key] ?? 0) + lines.count))
+        }
+    }
+
+    public func read(_ file: URL, after position: EgressLogPosition, maxBytes: Int) throws -> EgressLogRead {
+        state.withLock { state in
+            state.reads += 1
+            let key = file.standardizedFileURL
+            guard let lines = state.files[key] else { return EgressLogRead(lines: [], next: position) }
+            let away = state.rotatedAway[key] ?? 0
+            let from = position.file == nil ? 0 : Int(position.offset)
+            let lost = from < away
+            var taken: [Data] = []
+            var room = maxBytes
+            var next = max(from, away)
+            while next - away < lines.count {
+                let line = lines[next - away]
+                guard line.count + 1 <= room else {
+                    return EgressLogRead(
+                        lines: taken, next: EgressLogPosition(file: Self.identity, offset: UInt64(next)), lost: lost,
+                        more: true)
+                }
+                taken.append(line)
+                room -= line.count + 1
+                next += 1
+            }
+            return EgressLogRead(
+                lines: taken, next: EgressLogPosition(file: Self.identity, offset: UInt64(next)), lost: lost)
         }
     }
 

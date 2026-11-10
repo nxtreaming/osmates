@@ -4,21 +4,22 @@ import OSMatesDomain
 // Kept in the user's defaults by its raw value (ADR-0155).
 public enum SidebarItem: Hashable, Sendable {
     case machine(VirtualMachineID)
-    case permissions, activity, recordings
+    case permissions, credentials, activity, recordings
     case remoteMac(RemoteDeviceID)
 
     // What the window's one search field filters.
     public enum Scope: Hashable, Sendable {
-        case machines, permissions, activity, recordings
+        case machines, permissions, credentials, activity, recordings
     }
 
-    // The Agents section, in the sidebar's order.
-    public static let agents: [SidebarItem] = [.permissions, .activity, .recordings]
+    // The Agents section, in the sidebar's order: Credentials after Permissions (ADR-0107 point 1).
+    public static let agents: [SidebarItem] = [.permissions, .credentials, .activity, .recordings]
 
     public var scope: Scope {
         switch self {
         case .machine, .remoteMac: .machines
         case .permissions: .permissions
+        case .credentials: .credentials
         case .activity: .activity
         case .recordings: .recordings
         }
@@ -40,6 +41,7 @@ extension SidebarItem: RawRepresentable {
             guard let id = RemoteDeviceID(parts[1]) else { return nil }
             self = .remoteMac(id)
         case ("permissions", 1): self = .permissions
+        case ("credentials", 1): self = .credentials
         case ("activity", 1): self = .activity
         case ("recordings", 1): self = .recordings
         default: return nil
@@ -51,6 +53,7 @@ extension SidebarItem: RawRepresentable {
         case .machine(let id): "machine:\(id)"
         case .remoteMac(let id): "remote-mac:\(id)"
         case .permissions: "permissions"
+        case .credentials: "credentials"
         case .activity: "activity"
         case .recordings: "recordings"
         }

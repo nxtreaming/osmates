@@ -12,7 +12,7 @@ The sidebar has these groups:
 - **Templates:** machines that never start, used to make new ones. See [Make machines from a template](templates.md).
 - **Temporary:** machines that are deleted when they stop, such as an agent's temporary clone.
 - **Not in Library:** running machines you opened from a spec file. They stay when stopped.
-- **Agents:** **Permissions**, **Activity** and **Recordings**. See [Control what an agent can do](agent-access.md) and [Review what an agent did](agent-history.md).
+- **Agents:** **Permissions**, **Credentials**, **Activity** and **Recordings**. See [Control what an agent can do](agent-access.md), [Keep tokens out of your machines](credentials.md) and [Review what an agent did](agent-history.md).
 - **Remote Macs:** Macs you paired. See [Connect clients and other Macs](remote.md#use-a-paired-mac).
 
 **Templates**, **Temporary** and **Not in Library** appear only when they have something to show.

@@ -144,8 +144,9 @@ extension VirtualMachineCommand {
                 seconds, and get new addresses, when osmatesd restarts.
 
                 --record on keeps each agent's session on the machine: the screenshots it got, a screen after each of \
-                its steps while it held the machine, the accessibility trees it read and its programs' output, for 14 \
-                days, outside Time Machine; `osmates recordings` lists, shows and exports them. --record video also \
+                its steps while it held the machine, the accessibility trees it read, its programs' output and the \
+                lines the machine's egress log got, for 14 days, outside Time Machine; `osmates recordings` lists, \
+                shows and exports them. --record video also \
                 keeps an HEVC video of the display while the agent holds the machine, on the Mac's hardware encoder, \
                 without sound. It applies at once, and an agent's session already going is recorded from its next \
                 call. Clones keep it; the agent-sandbox preset turns it on. Agents can't change it or read recordings \

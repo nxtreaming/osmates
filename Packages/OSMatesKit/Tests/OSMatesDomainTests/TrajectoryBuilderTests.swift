@@ -327,6 +327,68 @@ import Testing
         #expect(build(trail, refused).document.steps.first?.message.contains("video") == false)
     }
 
+    // Each step names the lines of egress.jsonl its requests' copies wrote, and the document the file and what the
+    // machine's log keeps (ADR-0101 point 17).
+    @Test func namesEachStepsEgressLinesAndTheFile() {
+        var trail = Trail()
+        let capture = trail.call("screen_capture", "1", "screenshot")
+        let exec = trail.call("vm_exec", "2", "exec")
+        let late = trail.call("vm_exec", "2", "exec")
+        trail.call("input_actions", "3", "perform")
+        var machine = Self.machine
+        machine.egress = .allowlist
+        let index: [RecordingIndexLine] = [
+            .open(at: Self.start, seq: capture, by: Trail.agent, machine: machine),
+            .egress(at: Self.start, seq: exec, first: 1, lines: 3, bytes: 300, sha256: "01"),
+            .egress(at: Self.start, seq: late, first: 4, lines: 1, bytes: 400, sha256: "02"),
+            .egress(at: Self.start, seq: nil, first: 5, lines: 2, bytes: 600, sha256: "03"),
+        ]
+        let document = build(trail, index).document
+        let steps = agentSteps(document)
+        #expect(steps.map { $0.extra?.osmates.egress } == [nil, [TrajectoryLines(first: 1, last: 4)], nil])
+        #expect(document.extra?.osmates.egress == TrajectoryEgress(logging: .traffic, file: "egress.jsonl", lines: 6))
+        #expect(document.steps.first?.message.hasSuffix(" 6 lines of dev's egress log are in egress.jsonl.") == true)
+    }
+
+    // A recording says what the machine's log keeps, so one without lines is not read as a network that did nothing.
+    @Test func saysWhatAMachineWithoutEgressLinesLogs() throws {
+        var trail = Trail()
+        let capture = trail.call("screen_capture", "1", "screenshot")
+        var machine = Self.machine
+        func opening(_ machine: RecordedMachine) -> TrajectoryDocument {
+            build(trail, [.open(at: Self.start, seq: capture, by: Trail.agent, machine: machine)]).document
+        }
+        machine.egress = .open
+        let nat = opening(machine)
+        #expect(nat.extra?.osmates.egress == TrajectoryEgress(logging: .unseen, file: nil, lines: 0))
+        #expect(
+            nat.steps.first?.message.hasSuffix(
+                "output. OSMates saw none of dev's network: Virtualization.framework carried it.") == true,
+            "\(nat.steps.first?.message ?? "")")
+        machine.engine = .hypervisor
+        let engine = opening(machine)
+        #expect(engine.extra?.osmates.egress?.logging == .partial)
+        #expect(
+            engine.steps.first?.message.hasSuffix(
+                "dev's network was open, so its egress log keeps only refusals to the Mac's loopback and the "
+                    + "credential proxy's requests. dev's egress log got no line.") == true)
+        machine.egress = .blocked
+        #expect(opening(machine).steps.first?.message.hasSuffix("output. dev's egress log got no line.") == true)
+        let message = try #require(build(trail, [Self.open(seq: capture)]).document.steps.first?.message)
+        #expect(
+            !message.contains("egress") && build(trail, [Self.open(seq: capture)]).document.extra?.osmates.egress == nil
+        )
+    }
+
+    @Test func mergesAdjacentLines() {
+        let ranges = [
+            TrajectoryLines(first: 3, last: 5), TrajectoryLines(first: 1, last: 2), TrajectoryLines(first: 9, last: 9),
+            TrajectoryLines(first: 4, last: 7),
+        ]
+        #expect(
+            TrajectoryLines.merged(ranges) == [TrajectoryLines(first: 1, last: 7), TrajectoryLines(first: 9, last: 9)])
+    }
+
     @Test func writesAbsolutePathsForShow() {
         var trail = Trail()
         let capture = trail.call("screen_capture", "1", "screenshot")
@@ -347,14 +409,18 @@ import Testing
         let click = trail.call("input_actions", "2", "perform", detail: ["actions": .object(["click": 1])])
         trail.event("controlStarted", ["holder": "claude-code"])
         let leaseTime = trail.now
+        var machine = Self.machine
+        machine.egress = .allowlist
         let index: [RecordingIndexLine] = [
-            Self.open(seq: capture), Self.screen(capture, .agent, sha: "aa", frame: 3),
+            .open(at: Self.start, seq: capture, by: Trail.agent, machine: machine),
+            Self.screen(capture, .agent, sha: "aa", frame: 3),
             Self.screen(click, .lease, sha: "le", frame: 3, at: leaseTime),
             .input(
                 at: leaseTime, seq: click,
                 pointer: [RecordedPointer(action: .click, x: 4, y: 5, button: .left, count: 1)],
                 more: 0),
             Self.screen(click, .after, sha: "bb", frame: 6, at: leaseTime),
+            .egress(at: leaseTime, seq: click, first: 1, lines: 2, bytes: 410, sha256: "eg"),
         ]
         let json = String(decoding: try build(trail, index).document.json, as: UTF8.self)
         #expect(json == Self.golden, "\(json)")
@@ -379,9 +445,15 @@ import Testing
               "casts" : [
 
               ],
+              "egress" : {
+                "file" : "egress.jsonl",
+                "lines" : 2,
+                "logging" : "traffic"
+              },
               "firstSeq" : 1,
               "lastSeq" : 6,
               "machine" : {
+                "egress" : "allowlist",
                 "engine" : "virtualization",
                 "height" : 800,
                 "id" : "6F9619FF-8B86-D011-B42D-00C04FC964FF",
@@ -406,6 +478,7 @@ import Testing
               "extra" : {
                 "osmates" : {
                   "machine" : {
+                    "egress" : "allowlist",
                     "engine" : "virtualization",
                     "height" : 800,
                     "id" : "6F9619FF-8B86-D011-B42D-00C04FC964FF",
@@ -417,7 +490,7 @@ import Testing
                   "recording" : "rec-0123456789ab"
                 }
               },
-              "message" : "OSMates recorded claude-code's session 500@1 on dev (linux on virtualization with a 1280 x 800 display): the screens it got and OSMates took while it held the machine, the trees it read and its programs' output.",
+              "message" : "OSMates recorded claude-code's session 500@1 on dev (linux on virtualization with a 1280 x 800 display): the screens it got and OSMates took while it held the machine, the trees it read and its programs' output. 2 lines of dev's egress log are in egress.jsonl.",
               "source" : "system",
               "step_id" : 1,
               "timestamp" : "2026-09-21T14:13:20.000Z"
@@ -479,6 +552,12 @@ import Testing
             {
               "extra" : {
                 "osmates" : {
+                  "egress" : [
+                    {
+                      "first" : 1,
+                      "last" : 2
+                    }
+                  ],
                   "frames" : [
                     "5e0c9b21-6"
                   ],

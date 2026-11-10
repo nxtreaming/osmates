@@ -149,8 +149,8 @@ document against the fuzz corpus.
   host's own, and an agent's session compares only with reads it got
   ([ADR-0142](adr/0142-bounded-accessibility-reads-and-incremental-updates.md)).
   A `trust/set` answer is one of the states its request can have, else the connection closes; it is the guest's claim
-  of its trust in the credential authority, which `vm info` and `vm_info` report as such, and a refusal's reason is the
-  guest's words ([ADR-0160](adr/0160-proxy-credentials.md)).
+  of its trust in the credential authority, which `vm info`, `vm_info` and Machine Settings > Agents report as such,
+  and a refusal's reason is the guest's words, escaped in the app ([ADR-0160](adr/0160-proxy-credentials.md)).
 - Left: what the replies say to people and models, which [Guest text to people and models](#guest-text-to-people-and-models)
   covers.
 
@@ -643,6 +643,7 @@ output, events, the trail or a log; a line of output that holds it is left out
 | An imported boot disk's system, in the import's order: Windows Boot Manager, a macOS GPT with Apple_APFS_ISC and Apple_APFS, then the arm64 removable loader | `OSMatesDomain/ImportBootCheck.swift`, `MacOSBootCheck.swift` over `GUIDPartitionTable` | another app's machine | `osmatesd --import-machine` | one import | `efi-boot-check` |
 | A recording's casts as the Output pane's text: escape and control sequences, carriage returns, backspaces and tabs | `OSMatesDomain/AsciicastText.swift`, through `RecordingFileReader` | the guest, through the recorded output | `OSMates.app` | its windows | `cast-text` |
 | A recorded program's output into a cast: its control strings left out but titles, its UTF-8 across chunks, the cut | `OSMatesDomain/Asciicast.swift` (`AsciicastWriter`), from `SessionRecorder` | the guest's programs | `osmatesd` | requests in flight | `cast-writer` |
+| A machine's egress log lines into its recording: whole lines from an offset, across the log's rotations, each read as a record of that machine and written again with the guest's strings capped ([ADR-0101](adr/0101-recording-and-exporting-agent-sessions.md) point 17) | `OSMatesStorage/FileEgressLog.swift` (`read`, plain files only), `OSMatesDomain/EgressLogCopy.swift`, from `SessionRecorder` | the worker's log of what the guest's traffic named, which a process of the person's user can change | `osmatesd` | requests in flight | none: `JSONDecoder` of `EgressRecord` within the recording's 64 MiB; `FileEgressLogTests` and `EgressLogCopyTests` cover the reads and the caps |
 | A recording's index lines and the files they name, into the trajectory and the export | `OSMatesApplication/UseCases/RecordingTrajectory.swift`, `RecordingFileReader.swift`, `OSMatesDomain/SessionRecording.swift` (`RecordingFiles.isOwn`), `Trajectory.swift` | osmatesd's index, which a process of the person's user can change | `OSMates.app`, `osmates` | its windows, or the command | `recording-index` |
 | The close of a recording left open: its index's last lines and the cast or video they name | `OSMatesApplication/UseCases/SessionRecorder.swift` (`closeLeftOpen`), `OSMatesStorage/FileRecordingStore.swift` (plain files only) | osmatesd's index, which a process of the person's user can change | `osmatesd` at its start | osmatesd's start | none: no target runs osmatesd's close; `SessionRecorderTests` and `FileRecordingStoreTests` cover its names and the store's plain-file reads |
 | The newest lines of a console and of the logs diagnostics collect, cut within a limit and escaped | `OSMatesDomain/Diagnostics.swift` (`DiagnosticsText`), `OSMatesPlatform/ProcessLog.swift` | the guest's console, the worker's and the system's logs | `OSMates.app`, `osmates` | the collection | `diagnostics-text` |

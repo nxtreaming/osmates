@@ -161,6 +161,8 @@ public final class MachineSettingsModel {
     public private(set) var recordingsProblem: (any Error)?
     // The Agents pane's clients that may use the machine, and its creator's access (ADR-0107 point 6).
     public let agents: PermissionsModel?
+    // The Agents pane's credentials granted to the machine, and those it can be granted (ADR-0160).
+    public let credentials: CredentialsModel?
     public private(set) var errors: [Field: any Error] = [:]
     // A share being added, by its name, until the worker opened its folder.
     public private(set) var addingShare: SharedFolder?
@@ -201,10 +203,11 @@ public final class MachineSettingsModel {
         machine: VirtualMachineID, service: any VirtualMachineService, jobs: any JobService,
         memory: MachineSettingsMemory, requestedPane: MachineSettingsPane? = nil, timing: Timing = Timing(),
         recordings: (any RecordingService)? = nil, access: (any AgentAccessService)? = nil,
-        registration: ServiceRegistration? = nil
+        credentials: (any CredentialService)? = nil, registration: ServiceRegistration? = nil
     ) {
         self.machine = machine
         agents = access.map { PermissionsModel(access: $0) }
+        self.credentials = credentials.map { CredentialsModel(service: $0) }
         storage = DiskGrowthModel(machine: machine, jobs: jobs)
         self.service = service
         self.recordings = recordings
@@ -308,6 +311,8 @@ public final class MachineSettingsModel {
         snapshots = try await service.snapshots(of: machine.description, includingReclaimableBytes: true)
         await refreshRecordings()
         await agents?.load()
+        // A grant, a renewal, a revoke and an end are the machine's events, which reload it.
+        await credentials?.load()
         libraryNetworks = try await service.library().networks
     }
 

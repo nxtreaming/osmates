@@ -244,6 +244,10 @@ macOS machine, granting says that Allowed Destinations Only is needed.
 
 - Amended by [ADR-0164](0164-free-pro-and-team-editions.md): adding, changing and granting a credential and installing the authority need OSMates Pro;
   grants set keep serving in every edition, and revoking, ending and removing never need it.
+- Point 11's pane is built on 2026-11-10 ([ADR-0107](0107-agent-window-and-machine-access-settings.md) point 17):
+  the library's Credentials and a machine's Settings > Agents add, change, grant, revoke and remove credentials and
+  ask for the authority's trust through `CredentialService`, as the command line does, the value only from a secure
+  field.
 
 Tests: `CredentialTests`, `CredentialGrantTests`, `CredentialSubstitutionTests`, `CredentialLibraryTests`,
 `SupervisorCredentialTests`, `KeychainCredentialAttributesTests`, `CredentialMessagesTests`,
@@ -252,7 +256,7 @@ Tests: `CredentialTests`, `CredentialGrantTests`, `CredentialSubstitutionTests`,
 `WebSocketScannerTests`, `ProxyExchangeTests`, `KeychainAuthorityTests`, `NetworkCredentialProxyTests`,
 `CredentialDivertTests`, `ClientHelloBufferTests`, `RevocationResponderTests`, `CredentialRelayTests`,
 `CredentialProxyFuzzTests`, `EgressFuzzTests`, `CredentialEnvironmentTests`, `SupervisorCredentialGuestTests`,
-`RunnerTrustTests`, `GuestAgentClientTrustTests`, and the agent's `trust::tests` (`trust_set_refuses_unknown_fields`,
+`RunnerTrustTests`, `GuestAgentClientTrustTests`, `CredentialsModelTests`, `AgentCredentialsUITests`, and the agent's `trust::tests` (`trust_set_refuses_unknown_fields`,
 `trust_set_refuses_what_is_not_a_certificate`, `linux_picks_the_anchor_directory_of_its_distribution`,
 `linux_writes_the_fixed_authority_file`, `linux_without_a_trust_tool_is_unavailable`,
 `macos_writes_the_file_and_prompts_only_when_asked`, `macos_remove_asks_only_when_trusted`), its Windows tests run in a

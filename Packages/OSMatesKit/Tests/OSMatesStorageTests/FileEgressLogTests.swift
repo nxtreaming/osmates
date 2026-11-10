@@ -84,4 +84,96 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: EgressLogs.file(of: kept, in: folder).path))
         #expect(FileManager.default.fileExists(atPath: EgressLogs.file(of: fresh, in: folder).path))
     }
+
+    // MARK: - Reading on from a position (ADR-0101 point 17)
+
+    func seqs(_ read: EgressLogRead) throws -> [UInt64] {
+        try read.lines.map { try EgressRecord.decode(line: $0).seq }
+    }
+
+    @Test func readsWhatCameAfterItsEnd() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog()
+        #expect(log.end(of: file) == .noFile)
+        try log.append(records(2), to: file)
+        let end = log.end(of: file)
+        try log.append(records(3, from: 2), to: file)
+        let read = try log.read(file, after: end, maxBytes: 1 << 20)
+        #expect(try seqs(read) == [2, 3, 4] && !read.lost && !read.more)
+        #expect(try log.read(file, after: read.next, maxBytes: 1 << 20).lines.isEmpty)
+        #expect(read.next == log.end(of: file))
+    }
+
+    @Test func readsALogThatHadNoFileFromItsStart() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog()
+        #expect(try log.read(file, after: .noFile, maxBytes: 1 << 20) == EgressLogRead(lines: [], next: .noFile))
+        try log.append(records(2), to: file)
+        #expect(try seqs(try log.read(file, after: .noFile, maxBytes: 1 << 20)) == [0, 1])
+    }
+
+    // A rename keeps the file's inode, so the reader goes on in it and then in the files after it.
+    @Test func followsItsFileThroughRotations() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog(fileLimit: 2_000, filesKept: 4)
+        try log.append(records(5), to: file)
+        let end = log.end(of: file)
+        for batch in 1..<4 {
+            try log.append(records(5, from: batch * 5), to: file)
+        }
+        let read = try log.read(file, after: end, maxBytes: 1 << 20)
+        #expect(try seqs(read) == Array(5..<20).map(UInt64.init) && !read.lost)
+    }
+
+    @Test func saysWhenItsFileRotatedAway() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog(fileLimit: 2_000, filesKept: 2)
+        try log.append(records(5), to: file)
+        let end = log.end(of: file)
+        for batch in 1..<6 {
+            try log.append(records(5, from: batch * 5), to: file)
+        }
+        let read = try log.read(file, after: end, maxBytes: 1 << 20)
+        #expect(read.lost)
+        #expect(try seqs(read).last == 29 && !(try seqs(read)).contains(5))
+    }
+
+    // A line the writer has yet to end is read once it is whole; the end of the log is before it.
+    @Test func leavesALineTheWriterHasYetToEnd() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog()
+        try log.append(records(1), to: file)
+        let start = log.end(of: file)
+        let line = try records(1, from: 1)[0].line()
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line.prefix(10))
+        #expect(log.end(of: file) == start)
+        let partial = try log.read(file, after: start, maxBytes: 1 << 20)
+        #expect(partial.lines.isEmpty && partial.next == start)
+        try handle.write(contentsOf: line.dropFirst(10))
+        try handle.close()
+        #expect(try seqs(try log.read(file, after: partial.next, maxBytes: 1 << 20)) == [1])
+    }
+
+    @Test func stopsOnAWholeLineAtMaxBytes() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog()
+        try log.append(records(3), to: file)
+        let size = try records(1)[0].line().count
+        let read = try log.read(file, after: .noFile, maxBytes: size * 2 + 5)
+        #expect(try seqs(read) == [0, 1] && read.more)
+        let rest = try log.read(file, after: read.next, maxBytes: 1 << 20)
+        #expect(try seqs(rest) == [2] && !rest.more)
+    }
+
+    @Test func readsNoLink() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = FileEgressLog()
+        let other = folder.appending(path: "other.jsonl")
+        try log.append(records(2), to: other)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: other)
+        #expect(log.end(of: file) == .noFile)
+        #expect(try log.read(file, after: .noFile, maxBytes: 1 << 20).lines.isEmpty)
+    }
 }

@@ -77,6 +77,9 @@ A recording covers one agent session on one machine. It keeps:
 - The screen when the agent takes control, after steps that can change it, and when you give control back.
 - Accessibility trees the agent reads.
 - Output from `vm_exec` and `vm_run`, as asciicast files.
+- The machine's [network log](egress.md#review-network-activity) lines from the session.
+
+The network log records traffic only when **Network Access** is **Allowed Destinations Only** or **Blocked**. With **Open**, the recording says the traffic wasn't logged.
 
 Video is silent and records only when the screen changes.
 
@@ -106,7 +109,7 @@ osmates recordings show rec-0123456789ab
 osmates recordings export rec-0123456789ab --to ~/Desktop/dev-session
 ```
 
-`recordings export` and `recordings show --json` need Pro too. Take the identifier from `recordings list`. The export is an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory with the screens, trees, casts and videos beside it. Into a new or empty folder, it writes `trajectory.json` and the `images/`, `trees/`, `casts/` and `video/` folders.
+`recordings export` and `recordings show --json` need Pro too. Take the identifier from `recordings list`. The export is an [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) v1.6 trajectory with the screens, trees, casts and videos beside it. Into a new or empty folder, it writes `trajectory.json`, `egress.jsonl` and the `images/`, `trees/`, `casts/` and `video/` folders.
 
 The export exits 1 if a file is missing or changed, the recording doesn't match the audit trail, or the recording is still in progress.
 
@@ -122,6 +125,7 @@ Recordings are in `~/Library/Application Support/OSMates/Recordings`. They're ou
 | Screens and trees per recording | 1 GiB |
 | Program output per recording | 512 MiB |
 | Video per recording | 1 GiB |
+| Network log per recording | 64 MiB |
 | All recordings | 10 GiB, oldest removed first |
 | Free space needed to write | 6 GiB |
 

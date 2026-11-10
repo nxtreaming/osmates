@@ -18,6 +18,7 @@ struct LibraryView: View {
     @Environment(UpdateModel.self) private var update
     @Environment(ActivityModel.self) private var activity
     @Environment(RecordingsModel.self) private var recordings
+    @Environment(CredentialsModel.self) private var credentials
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @Environment(\.openSettings) private var openSettings
@@ -188,6 +189,7 @@ struct LibraryView: View {
             switch left {
             case .activity: activity.filter.search = ""
             case .recordings: recordings.search = ""
+            case .credentials: credentials.search = ""
             case .machines, .permissions: break
             }
         }
@@ -229,6 +231,7 @@ struct LibraryView: View {
         case .machines: Bindable(model).searchText
         case .activity: Bindable(activity).filter.search
         case .recordings: Bindable(recordings).search
+        case .credentials: Bindable(credentials).search
         case .permissions: Bindable(navigation).destinationSearch
         }
     }

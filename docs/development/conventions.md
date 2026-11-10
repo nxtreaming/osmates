@@ -221,8 +221,9 @@ A view requests navigation through the shared `LibraryNavigation`, then opens th
 `openWindow(id: OSMatesApp.libraryWindow)`. The library, Machine Settings, Settings and menu bar extra carry it
 in their environment ([ADR-0155](../adr/0155-library-window-and-shared-engine.md)).
 
-- `show(.activity, machine:)`, `show(.recordings, machine:)` and `show(.permissions, machine:)` select an Agents
-  destination filtered to a machine, or all machines with nil. Machine Settings > Agents uses the last two.
+- `show(.activity, machine:)`, `show(.recordings, machine:)`, `show(.permissions, machine:)` and
+  `show(.credentials, machine:)` select an Agents destination filtered to a machine, or all machines with nil. Machine
+  Settings > Agents uses the last three.
 - `show(machine:in:)` selects a machine's Overview or Snapshots view.
 - `showRecording(_:step:)` selects Recordings and pushes the recording. It selects the requested step once the steps load.
 

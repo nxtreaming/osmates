@@ -180,6 +180,58 @@ import Testing
             ])
     }
 
+    // The export copies egress.jsonl against its last copy's SHA-256, and each step names its lines (ADR-0101 point 17).
+    @Test func exportsTheEgressLogAndEachStepsLines() async throws {
+        await trail.open()
+        let log = FakeEgressLog()
+        let folder = URL(filePath: "/Egress", directoryHint: .isDirectory)
+        let file = EgressLogs.file(of: Self.machine.id, in: folder)
+        var machine = Self.machine
+        machine.egress = .allowlist
+        source.add(machine)
+        let clock = clock
+        let recorder = SessionRecorder(
+            store: store, source: source, audit: trail, egress: (log, folder), now: { clock.now })
+        let record = { (name: String) in
+            EgressRecord.dns(name, type: "A", decision: .allowed, reason: .rule, machine: machine.id, at: clock.now)
+        }
+        let actor = AuditActor(kind: .agent, session: "500@1", client: "claude-code", clientKind: "team")
+        for (number, (call, name)) in [("1", "a.example"), ("2", "b.example")].enumerated() {
+            let ticket = try #require(
+                try await trail.begin(
+                    AuditCall(op: "info", machine: AuditMachine(name: "dev")), by: actor,
+                    tool: AuditToolCall(name: "vm_info", call: call)))
+            let seq = try #require(ticket.seq)
+            await recorder.willServe(
+                RecordedCall(
+                    session: Self.session, actor: actor, machine: AuditMachine(name: "dev"), seq: seq,
+                    tool: AuditToolCall(name: "vm_info", call: call), op: "info"))
+            try log.append([record(name)], to: file)
+            await recorder.served(seq, .ok)
+            await trail.end(ticket, .ok, detail: [:])
+            // Each copy runs off the request's way; the next call's line waits for it.
+            let deadline = ContinuousClock.now + .seconds(10)
+            while store.lines(of: try id).filter({ $0.type == .egress }).count <= number,
+                ContinuousClock.now < deadline
+            {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        await recorder.sessionEnded(Self.session)
+        let export = try await trajectory.build(try id, paths: .relative)
+        let data = try #require(store.data(RecordingFiles.egress, of: try id))
+        #expect(
+            export.files == [
+                RecordingFile(file: "egress.jsonl", name: "egress.jsonl", sha256: AuditDigest.sha256Hex(data))
+            ])
+        let lines = export.document.steps.filter { $0.source == .agent }.flatMap { $0.extra?.osmates.egress ?? [] }
+        #expect(lines == [TrajectoryLines(first: 1, last: 1), TrajectoryLines(first: 2, last: 2)])
+        #expect(
+            export.document.extra?.osmates.egress == TrajectoryEgress(logging: .traffic, file: "egress.jsonl", lines: 2)
+        )
+        #expect(export.problems.isEmpty, "\(export.problems)")
+    }
+
     // An index line naming a file no recording makes reaches neither the export's files nor its document
     // (ADR-0101 point 16).
     @Test func leavesOutFilesNoRecordingMakes() async throws {

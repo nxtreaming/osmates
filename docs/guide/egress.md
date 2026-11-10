@@ -87,6 +87,8 @@ osmates vm logs dev --source egress --follow
 
 With limited access, the log records allowed and refused traffic. Otherwise it records only access changes and loopback attempts. Files are JSON Lines in `~/Library/Application Support/OSMates/Egress`. Logs older than 14 days are deleted, except a running machine's.
 
+A [recording](agent-history.md#record-what-agents-do) of an agent's session keeps a copy of the lines written during it.
+
 ## Services on your Mac's loopback
 
 A machine can't reach services on your Mac that listen only on `127.0.0.1` or `::1`. No rule changes that, in any mode. The log records the attempts as `loopback`.

@@ -52,10 +52,12 @@ public struct RecordedMachine: Codable, Hashable, Sendable {
     public var width: Int?
     public var height: Int?
     public var setting: RecordingSetting
+    // Its network access as the recording opened, which says what its egress log keeps (ADR-0101 point 17).
+    public var egress: EgressMode?
 
     public init(
         id: VirtualMachineID, name: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
-        width: Int? = nil, height: Int? = nil, setting: RecordingSetting
+        width: Int? = nil, height: Int? = nil, setting: RecordingSetting, egress: EgressMode? = nil
     ) {
         self.id = id
         self.name = name
@@ -64,29 +66,57 @@ public struct RecordedMachine: Codable, Hashable, Sendable {
         self.width = width
         self.height = height
         self.setting = setting
+        self.egress = egress
     }
 
     public init(_ configuration: MachineConfiguration) {
         self.init(
             id: configuration.id, name: configuration.name, system: configuration.operatingSystem,
             engine: configuration.engine, width: configuration.display?.width, height: configuration.display?.height,
-            setting: configuration.recording ?? .off)
+            setting: configuration.recording ?? .off, egress: configuration.egressPolicy.mode)
     }
 
     public var audited: AuditMachine { AuditMachine(id: id, name: name) }
+
+    public var egressLogging: EgressLogging? {
+        egress.map { EgressLogging(engine: engine, mode: $0) }
+    }
+}
+
+// What of a machine's network reaches its egress log, by its engine and network access (ADR-0086 decision 16).
+public enum EgressLogging: String, Codable, Hashable, Sendable, CaseIterable {
+    // Allowlist or blocked: every name and flow the filter decided.
+    case traffic
+    // Open on the engine: the filter keeps the traffic in memory and logs only refusals to the Mac's loopback and the
+    // credential proxy's requests.
+    case partial
+    // Open on Virtualization.framework, whose own attachment carries the network: no frame reaches OSMates, and the
+    // log keeps none of it.
+    case unseen
+
+    public init(engine: VirtualMachineEngineKind, mode: EgressMode) {
+        switch (engine, mode) {
+        case (_, .allowlist), (_, .blocked): self = .traffic
+        case (.hypervisor, .open): self = .partial
+        case (.virtualization, .open): self = .unseen
+        }
+    }
 }
 
 // A recording's files, by their path in its folder, and where an export puts them (ADR-0101 points 9 and 15).
 public enum RecordingFiles {
     public static let index = "index.jsonl"
+    // The machine's egress log lines written while the recording was open (point 17).
+    public static let egress = "egress.jsonl"
 
     public static func screen(_ sha256: String) -> String { "screens/\(sha256).png" }
     public static func tree(_ seq: UInt64) -> String { "trees/\(seq).json" }
     public static func cast(_ job: JobID) -> String { "exec/\(job).cast" }
     public static func video(_ number: Int) -> String { "video-\(number).mp4" }
 
-    // One of the four names above, as osmatesd writes them; any other name, `..` among them, is no recording's.
+    // One of the names above, as osmatesd writes them; any other name, `..` among them, is no recording's.
     public static func isOwn(_ file: String) -> Bool {
+        if file == egress { return true }
         func decimal(_ text: Substring) -> Bool {
             guard let value = UInt64(text) else { return false }
             return String(value) == text
@@ -135,6 +165,14 @@ public enum RecordingFiles {
             else { return nil }
             return (file, digests[file])
         }
+    }
+
+    // `egress.jsonl` with the SHA-256 its last `egress` line gives, nil when no copy wrote a line.
+    public static func egressLog(in index: [RecordingIndexLine]) -> (file: String, sha256: String?)? {
+        guard let last = index.last(where: { $0.type == .egress && $0.file == egress && ($0.bytes ?? 0) > 0 }) else {
+            return nil
+        }
+        return (egress, last.sha256)
     }
 }
 
@@ -212,12 +250,14 @@ public enum RecordingBudget: String, Codable, Hashable, Sendable, CaseIterable {
     // Program output.
     case output
     case video
+    // The machine's egress log lines.
+    case egress
 }
 
 // A line of a recording's index; which fields it carries depends on its type (ADR-0101 point 10).
 public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable, CaseIterable {
-        case open, screen, tree, input, cast, castEnd, video, videoEnd, missed, capped, close
+        case open, screen, tree, input, cast, castEnd, video, videoEnd, egress, missed, capped, close
     }
 
     public enum Cause: String, Codable, Hashable, Sendable, CaseIterable {
@@ -246,11 +286,16 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
     public var frame: FrameID?
     public var width: Int?
     public var height: Int?
-    // screen, tree, castEnd, videoEnd, close
+    // screen, tree, castEnd, videoEnd, close; an egress line's is `egress.jsonl`'s size after its copy
     public var bytes: UInt64?
     public var sha256: String?
-    // screen, tree, cast, video, videoEnd: the file's path in the recording's folder.
+    // screen, tree, cast, video, videoEnd, egress: the file's path in the recording's folder.
     public var file: String?
+    // egress: the number from 1 of the first line its copy wrote, how many, and the machine's lines it left out as no
+    // egress records
+    public var first: Int?
+    public var lines: Int?
+    public var skipped: Int?
     // input
     public var pointer: [RecordedPointer]?
     public var more: Int?
@@ -389,6 +434,22 @@ public struct RecordingIndexLine: Codable, Hashable, Sendable {
         return line
     }
 
+    // A copy of the machine's egress log into `egress.jsonl`. One without `lines` gives only the file's size and SHA-256,
+    // as the next osmatesd measures a recording a crash left open.
+    public static func egress(
+        at date: Date, seq: UInt64?, first: Int? = nil, lines: Int? = nil, skipped: Int = 0, bytes: UInt64,
+        sha256: String
+    ) -> RecordingIndexLine {
+        var line = RecordingIndexLine(type: .egress, at: date, seq: seq)
+        line.file = RecordingFiles.egress
+        line.first = first
+        line.lines = lines
+        line.skipped = skipped > 0 ? skipped : nil
+        line.bytes = bytes
+        line.sha256 = sha256
+        return line
+    }
+
     public static func missed(at date: Date, seq: UInt64?, what: String, reason: String) -> RecordingIndexLine {
         var line = RecordingIndexLine(type: .missed, at: date, seq: seq)
         line.what = what
@@ -478,6 +539,7 @@ public struct RecordingLimits: Hashable, Sendable {
     public var output: UInt64
     public var cast: UInt64
     public var video: UInt64
+    public var egress: UInt64
     public var total: UInt64
     public var roll: TimeInterval
     public var rollCalls: Int
@@ -491,9 +553,10 @@ public struct RecordingLimits: Hashable, Sendable {
 
     public init(
         age: TimeInterval = 14 * 24 * 60 * 60, screens: UInt64 = 1 << 30, output: UInt64 = 512 << 20,
-        cast: UInt64 = 64 << 20, video: UInt64 = 1 << 30, total: UInt64 = 10 << 30, roll: TimeInterval = 24 * 60 * 60,
-        rollCalls: Int = 10_000, still: Duration = .milliseconds(300), settleLimit: Duration = .seconds(2),
-        captureLimit: Duration = .seconds(2), videoStopLimit: Duration = .seconds(2), freeRoom: UInt64 = HostRoom.toRun,
+        cast: UInt64 = 64 << 20, video: UInt64 = 1 << 30, egress: UInt64 = 64 << 20, total: UInt64 = 10 << 30,
+        roll: TimeInterval = 24 * 60 * 60, rollCalls: Int = 10_000, still: Duration = .milliseconds(300),
+        settleLimit: Duration = .seconds(2), captureLimit: Duration = .seconds(2),
+        videoStopLimit: Duration = .seconds(2), freeRoom: UInt64 = HostRoom.toRun,
         pruneInterval: Duration = .seconds(60 * 60)
     ) {
         self.age = age
@@ -501,6 +564,7 @@ public struct RecordingLimits: Hashable, Sendable {
         self.output = output
         self.cast = cast
         self.video = video
+        self.egress = egress
         self.total = total
         self.roll = roll
         self.rollCalls = rollCalls
@@ -517,6 +581,7 @@ public struct RecordingLimits: Hashable, Sendable {
         case .screens: screens
         case .output: output
         case .video: video
+        case .egress: egress
         }
     }
 

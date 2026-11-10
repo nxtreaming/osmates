@@ -49,6 +49,7 @@ import Testing
                 summary: VideoSummary(
                     bytes: 9, frames: 3, dropped: 1, duration: 2.5, width: 1280, height: 800, end: .capped),
                 bytes: 9, sha256: "01"),
+            .egress(at: Self.date, seq: 11, first: 1, lines: 3, skipped: 1, bytes: 420, sha256: "02"),
             .missed(at: Self.date, seq: 12, what: "screen", reason: "undrawn"),
             .capped(at: Self.date, seq: 13, budget: .output),
             .close(at: Self.date, reason: .sessionEnded, calls: 4, files: 3, bytes: 900),
@@ -61,6 +62,8 @@ import Testing
         }
         #expect(lines[0].time == "2026-09-21T14:13:20.500Z")
         #expect(lines.last?.closeReason == .sessionEnded && lines[6].closeReason == nil)
+        #expect(lines[8].file == RecordingFiles.egress && lines[8].first == 1 && lines[8].lines == 3)
+        #expect(RecordingIndexLine.egress(at: Self.date, seq: nil, bytes: 1, sha256: "03").skipped == nil)
         #expect(lines[7].end == "capped" && lines[7].frames == 3 && lines[7].dropped == 1 && lines[7].duration == 2.5)
         #expect(String(decoding: try lines[1].line, as: UTF8.self).contains(#""frame":"5e0c9b21-42""#))
         lines[1].frame = nil
@@ -75,15 +78,49 @@ import Testing
         #expect(RecordingFiles.exported("exec/job.cast") == "casts/job.cast")
         #expect(RecordingFiles.exported("trees/9.json") == "trees/9.json")
         #expect(RecordingFiles.exported(RecordingFiles.index) == RecordingFiles.index)
+        #expect(RecordingFiles.exported(RecordingFiles.egress) == "egress.jsonl")
+    }
+
+    // The export checks the file against its last copy; a copy that wrote nothing names no file (ADR-0101 point 17).
+    @Test func namesTheEgressLogByItsLastCopy() {
+        let date = Self.date
+        #expect(RecordingFiles.egressLog(in: [.missed(at: date, seq: 2, what: "egress.jsonl", reason: "x")]) == nil)
+        let log = RecordingFiles.egressLog(in: [
+            .egress(at: date, seq: 2, first: 1, lines: 2, bytes: 200, sha256: "01"),
+            .screen(
+                at: date, seq: 3, cause: .agent,
+                screenshot: Screenshot(
+                    png: Data([1]), width: 1, height: 1, frame: FrameID(epoch: DisplayEpoch(rawValue: 1), number: 1)),
+                file: "screens/ab.png", sha256: "ab"),
+            .egress(at: date, seq: 4, first: 3, lines: 1, bytes: 300, sha256: "02"),
+        ])
+        #expect(log?.file == "egress.jsonl" && log?.sha256 == "02")
+    }
+
+    // Allowlist and blocked log every name and flow; open logs some on the engine and none on Virtualization.framework,
+    // whose own NAT carries the machine (ADR-0086 decisions 1 and 16).
+    @Test func saysWhatAMachinesEgressLogKeeps() throws {
+        #expect(EgressLogging(engine: .virtualization, mode: .allowlist) == .traffic)
+        #expect(EgressLogging(engine: .hypervisor, mode: .blocked) == .traffic)
+        #expect(EgressLogging(engine: .hypervisor, mode: .open) == .partial)
+        #expect(EgressLogging(engine: .virtualization, mode: .open) == .unseen)
+        var machine = Self.machine
+        #expect(machine.egressLogging == nil)
+        machine.egress = .open
+        #expect(machine.egressLogging == .unseen)
+        let line = try RecordingIndexLine.open(
+            at: Self.date, seq: 1, by: AuditActor(kind: .agent, session: "500@1"), machine: machine
+        ).line
+        #expect(String(decoding: line, as: UTF8.self).contains(#""egress":"open""#))
     }
 
     // The names osmatesd writes, and no other: the index is read as another process may have written it (ADR-0101
     // point 16).
-    @Test func isOwnTakesTheFourForms() {
+    @Test func isOwnTakesItsForms() {
         let sha256 = String(repeating: "0a", count: 32)
         for file in [
             RecordingFiles.screen(sha256), RecordingFiles.tree(0), RecordingFiles.tree(UInt64.max),
-            RecordingFiles.cast(JobID()), RecordingFiles.video(1), RecordingFiles.video(12),
+            RecordingFiles.cast(JobID()), RecordingFiles.video(1), RecordingFiles.video(12), RecordingFiles.egress,
         ] {
             #expect(RecordingFiles.isOwn(file), "\(file)")
         }
@@ -91,7 +128,8 @@ import Testing
             "screens/\(sha256.uppercased()).png", "screens/\(sha256.dropLast()).png", "screens/../../outside.png",
             "/screens/\(sha256).png", "images/\(sha256).png", "trees/007.json", "trees/-1.json", "trees/.json",
             "trees/1/../2.json", "exec/job-0123456789AB.cast", "exec/job.cast", "exec/../job-0123456789ab.cast",
-            "video-.mp4", "video-1.mp4/..", "video/video-1.mp4", RecordingFiles.index, "", "..",
+            "video-.mp4", "video-1.mp4/..", "video/video-1.mp4", RecordingFiles.index, "", "..", "egress.jsonl/..",
+            "exec/egress.jsonl", "Egress.jsonl",
             "exec/job-\u{FF10}123456789ab.cast",
         ] {
             #expect(!RecordingFiles.isOwn(file), "\(file)")
@@ -179,6 +217,9 @@ import Testing
         #expect(limits.mayWrite(.video, spent: 1 << 30, adding: 1, free: nil) == .capped(.video))
         #expect(limits.mayWrite(.output, spent: 0, adding: 1, free: nil) == nil, "a spent video budget takes output")
         #expect(limits.video == 1 << 30)
+        #expect(limits.mayWrite(.egress, spent: 64 << 20, adding: 1, free: nil) == .capped(.egress))
+        #expect(limits.mayWrite(.screens, spent: 0, adding: 1, free: nil) == nil, "a spent egress budget takes screens")
+        #expect(limits.egress == 64 << 20)
     }
 
     @Test func stopsMediaBelowTheRoomAMachineNeeds() {

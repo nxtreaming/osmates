@@ -135,6 +135,17 @@ public struct EgressRecord: Codable, Hashable, Sendable {
         text.utf8.count <= limit ? text : String(decoding: text.utf8.prefix(limit), as: UTF8.self)
     }
 
+    // The guest's strings within the caps the filter writes them with, for a record read back from a file another
+    // process may have changed.
+    public var bounded: EgressRecord {
+        var record = self
+        let limit = type == .connection && nameSource == .request ? Self.maximumHost : Self.maximumName
+        record.name = name.map { Self.capped($0, at: limit) }
+        record.method = method.map { Self.capped($0, at: Self.maximumMethod) }
+        record.target = target.map { Self.capped($0, at: Self.maximumTarget) }
+        return record
+    }
+
     // RFC 3339 in UTC with milliseconds, one JSON object a line.
     public func line() throws -> Data {
         var data = try Self.encoder.encode(self)

@@ -61,6 +61,22 @@
         }
       ]
     },
+    "EgressLogging": {
+      "enum": [
+        "traffic",
+        "partial",
+        "unseen"
+      ],
+      "type": "string"
+    },
+    "EgressMode": {
+      "enum": [
+        "open",
+        "allowlist",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "FrameID": {
       "type": "string"
     },
@@ -84,6 +100,9 @@
     },
     "RecordedMachine": {
       "properties": {
+        "egress": {
+          "$ref": "#/$defs/EgressMode"
+        },
         "engine": {
           "$ref": "#/$defs/VirtualMachineEngineKind"
         },
@@ -236,6 +255,23 @@
       ],
       "type": "string"
     },
+    "TrajectoryEgress": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "logging": {
+          "$ref": "#/$defs/EgressLogging"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
     "TrajectoryExtra-TrajectoryClient": {
       "properties": {
         "osmates": {
@@ -284,6 +320,21 @@
       ],
       "type": "object"
     },
+    "TrajectoryLines": {
+      "properties": {
+        "first": {
+          "type": "integer"
+        },
+        "last": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "last"
+      ],
+      "type": "object"
+    },
     "TrajectoryObservation": {
       "properties": {
         "results": {
@@ -305,6 +356,9 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "egress": {
+          "$ref": "#/$defs/TrajectoryEgress"
         },
         "firstSeq": {
           "minimum": 0,
@@ -445,6 +499,12 @@
             "$ref": "#/$defs/AuditValue"
           },
           "type": "object"
+        },
+        "egress": {
+          "items": {
+            "$ref": "#/$defs/TrajectoryLines"
+          },
+          "type": "array"
         },
         "event": {
           "type": "string"
