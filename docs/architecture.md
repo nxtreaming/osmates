@@ -188,6 +188,12 @@ reconnect to the daemon through XPC, while guest traffic stays on that machine's
 [ADR-0063](adr/0063-creation-workers-end-with-creation.md),
 [ADR-0093](adr/0093-daemon-updates-restore-running-machines.md)).
 
+The worker of a Linux machine with 3D acceleration runs vrend, virglrenderer's OpenGL renderer, on its GPU thread, and
+starts virglrenderer's render server, `virgl_render_server`, from its bundle. The server runs each Venus context's
+Vulkan driver, KosmicKrisp, in a process of its own, in a process group the worker ends with the machine
+([ADR-0157](adr/0157-accelerated-linux-graphics.md),
+[ADR-0166](adr/0166-vulkan-through-venus-on-kosmickrisp.md)).
+
 ### `osmates`
 
 The command-line executable is a daemon client with several lifetimes: one ordinary command, a stdio MCP session, an

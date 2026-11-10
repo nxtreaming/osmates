@@ -385,7 +385,7 @@ import Testing
         #expect(type(of: send(Self.header(0x0101) + Self.words(3, 2, 4, 2))) == 0x1100)
         #expect(type(of: send(Self.header(0x0106) + Self.words(3, 1), extra: outside)) == 0x1205, "not in memory")
         #expect(type(of: send(Self.header(0x0105) + Self.words(0, 0, 4, 2, 0, 0, 3, 0))) == 0x1200, "no backing")
-        #expect(type(of: send(Self.header(0x0208))) == 0x1200, "a 3D command")
+        #expect(type(of: send(Self.header(0x0208) + Self.words(1, 0, 0, 0))) == 0x1200, "a 3D command")
         #expect(type(of: send([1, 2, 3])) == 0x1200, "less than a header")
 
         // Unreferencing the resource on the scanout disables it.

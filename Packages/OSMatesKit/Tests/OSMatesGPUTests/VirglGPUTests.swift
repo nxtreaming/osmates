@@ -99,6 +99,63 @@ import Testing
         #expect(gpu.counters == GPUCounters())
     }
 
+    // The region answers inside its call, as the framework could on another thread: the answer still comes back on
+    // the renderer's thread after the request that asked, and the request behind it waits.
+    @Test func answersAMapOnTheRenderersThread() throws {
+        let renderer = FakeGPURenderer()
+        let region = FakeGPUSharedMemory(size: 1 << 20)
+        region.update { $0.answersAtOnce = true }
+        let gpu = try started(renderer)
+        defer { gpu.stop() }
+        gpu.driverReady(features: .offered)
+        gpu.attach(sharedMemory: region)
+        let replies = Replies()
+        gpu.execute(R.contextCreate(1, contextInit: 2), on: .control, reply: replies.take)
+        gpu.execute(R.createBlob(2), on: .control, reply: replies.take)
+        gpu.execute(R.mapBlob(2, at: 0), on: .control, reply: replies.take)
+        gpu.execute(R.request(R.header(0x0100)), on: .control, reply: replies.take)
+        #expect(replies.wait(for: 4).map(R.type) == [0x1100, 0x1100, 0x1106, 0x1101])
+        #expect(gpu.counters.mappedBytes == 16384 && gpu.capsets == [1, 2])
+        gpu.execute(R.unmapBlob(2), on: .control, reply: replies.take)
+        #expect(replies.wait(for: 1).last.map(R.type) == 0x1100)
+        #expect(renderer.current.maps.isEmpty && region.current.mapped.isEmpty)
+        #expect(renderer.current.violations.isEmpty && region.current.violations.isEmpty)
+    }
+
+    // A reset with the region still showing a blob returns at once; the renderer lets go once the region unmapped it.
+    @Test func aResetDoesNotWaitForTheRegion() throws {
+        let renderer = FakeGPURenderer()
+        let region = FakeGPUSharedMemory(size: 1 << 20)
+        let gpu = try started(renderer)
+        defer { gpu.stop() }
+        gpu.driverReady(features: .offered)
+        gpu.attach(sharedMemory: region)
+        let replies = Replies()
+        gpu.execute(R.contextCreate(1, contextInit: 2), on: .control, reply: replies.take)
+        gpu.execute(R.createBlob(2), on: .control, reply: replies.take)
+        gpu.execute(R.mapBlob(2, at: 0), on: .control, reply: replies.take)
+        _ = replies.wait(for: 2)
+        #expect(Self.until { region.waitingCount == 1 }, "the map reached the region")
+        region.answer()
+        _ = replies.wait(for: 1)
+        gpu.reset()
+        #expect(renderer.current.resets == 0 && region.waitingCount == 1)
+        gpu.execute(R.create2D(1), on: .control, reply: replies.take)
+        region.answer()
+        #expect(replies.wait(for: 1).last.map(R.type) == 0x1100)
+        #expect(renderer.current.resets == 1 && renderer.current.violations.isEmpty)
+    }
+
+    // Polls for at most ten seconds.
+    static func until(_ condition: () -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: 10)
+        while !condition() {
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        return true
+    }
+
     struct Refusal: Error {}
 
     @Test func aRendererThatDoesNotStartStopsTheGPU() {

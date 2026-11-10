@@ -1,13 +1,18 @@
 # virglrenderer
 
 The renderer of accelerated Linux guests: it runs the VirGL command streams a guest's Mesa sends over virtio-gpu on
-OpenGL ES, which ANGLE provides on Metal, through an EGL display the app owns. `scripts/build/build-virgl.sh` downloads
-the commit `component.json` names, checks its SHA-256, applies `patches/` in name order and builds it with Meson as a
-static library with libepoxy into `CVirgl.xcframework`: the vrend renderer on EGL, with Venus, the DRM native-context
-renderers, video, tests and tracing off.
+OpenGL ES, which ANGLE provides on Metal, through an EGL display the app owns, and Venus' Vulkan commands on
+KosmicKrisp, in its render server. `scripts/build/build-virgl.sh` downloads the commit `component.json` names, checks
+its SHA-256, applies `patches/` in name order and builds it with Meson, with venus-protocol as its subproject: the
+library with libepoxy into `CVirgl.xcframework`, the vrend renderer on EGL and Venus' proxy, and the render server,
+`RenderServer/virgl_render_server`, which the worker's bundle carries in `Contents/Helpers` and starts itself. The DRM
+native-context renderers, video, tests and tracing are off. The library's prefix is `/var/empty`, so the render server
+path it would fork and exec when the worker handed it none names nothing.
 
 - Revision: a commit on `main` after 1.3.0, for the bounds checks on guest commands, transfers and shaders that landed
-  since. It builds on macOS as it is.
+  since, and Venus on macOS: the build (merge request !1600), each context's process started with `posix_spawn`
+  (!1601), shared memory for host-visible memory (!1602), a driver behind the Khronos loader (!1621), the guest's
+  device-local memory type (!1692) and ring priorities (!1705). It builds on macOS as it is.
 - License: `COPYING`, the commit's own, unchanged: MIT, for virglrenderer and the Mesa code in it. Two files the
   library builds carry other terms in their header comments, which upstream ships in no separate file:
   `LICENSE-virgl-iov` is lines 7 to 38 of `src/virgl_iov.c`, BSD-3-Clause, and `LICENSE-xxhash` lines 1 to 33 of
@@ -33,6 +38,15 @@ renderers, video, tests and tracing off.
     contexts, objects and shader text a context's streams make vrend hold, for each context and for all together,
     and on the text and tokens one shader declares; a command past one fails its context.
     `OSMatesVirgl/VirglRenderer.swift` sets them when the renderer starts.
+- Patches taken from open merge requests, unchanged, with their authors in the DEP-3 header, until they land:
+  - `0007-vkr-import-shared-memory-as-host-memory-instead-of-an-MTLBuffer.patch`, osy's merge request !1685: Venus'
+    host-visible memory is shared memory imported with `VK_EXT_external_memory_host`, where it was wrapped in an
+    `MTLBuffer` on the device `VK_EXT_metal_objects` names, which KosmicKrisp does not have, so every host-visible
+    allocation failed on it.
+- Merge requests not carried: !1688 (fences through a pipe where there is no eventfd) changes only a renderer without
+  vrend; with vrend, virglrenderer keeps no fence thread on macOS, and the worker's polling retires Venus' fences from
+  the shared memory the render server writes them to. !1696 (memory export through import) would give the guest
+  dma-bufs that vrend, on macOS, cannot import, so the guest presents Vulkan windows through Mesa's software path.
 
 To take a newer commit or release, change `version`, `source.url` and `source.sha256`, compare the three license files
 with the source and their digests, drop each patch that has landed upstream, and check that the others still apply.

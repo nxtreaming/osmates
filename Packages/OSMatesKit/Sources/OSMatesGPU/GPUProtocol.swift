@@ -1,16 +1,17 @@
 import Foundation
 
-// The numbers of the virtio GPU device (VIRTIO 1.3, 5.7).
+// The numbers of the virtio GPU device (VIRTIO 1.4, 5.7).
 public enum GPUProtocol {
     public static let deviceType: UInt16 = 16
     // PCI class display, subclass other: no VGA compatibility.
     public static let pciClass: UInt8 = 0x03
     public static let pciSubclass: UInt8 = 0x80
 
-    public static let virglFeature: UInt32 = 1 << 0
-    public static let edidFeature: UInt32 = 1 << 1
-
     public static let fenceFlag: UInt32 = 1 << 0
+    // VIRTIO_GPU_FLAG_INFO_RING_IDX: the fence is on `ringIndex` of the request's context.
+    public static let ringFlag: UInt32 = 1 << 1
+    // A context's rings, 0 to 63.
+    public static let rings = 64
 
     // VIRTIO_GPU_MAX_SCANOUTS: GET_DISPLAY_INFO always answers for 16.
     public static let scanoutSlots = 16
@@ -21,8 +22,12 @@ public enum GPUProtocol {
     // The bytes of a GET_EDID reply's EDID.
     public static let edidSpace = 1024
 
-    // VIRGL and VIRGL2, whose capability sets come from the renderer.
-    public static let capsets: [UInt32] = [1, 2]
+    // VIRTIO_GPU_SHM_ID_HOST_VISIBLE, the region blobs are mapped into.
+    public static let hostVisibleRegion: UInt8 = 1
+    // The Mac's page, which every mapping into the guest's region keeps to: a blob's size and offset in it.
+    public static let blobAlignment: UInt32 = 16384
+    // VIRTIO_GPU_MAP_CACHE_CACHED, _UNCACHED and _WC, what a map's reply may tell the guest.
+    public static let cacheModes: Set<UInt32> = [1, 2, 3]
 
     public enum Command {
         public static let getDisplayInfo: UInt32 = 0x0100
@@ -36,6 +41,8 @@ public enum GPUProtocol {
         public static let getCapsetInfo: UInt32 = 0x0108
         public static let getCapset: UInt32 = 0x0109
         public static let getEDID: UInt32 = 0x010A
+        public static let resourceCreateBlob: UInt32 = 0x010C
+        public static let setScanoutBlob: UInt32 = 0x010D
         public static let contextCreate: UInt32 = 0x0200
         public static let contextDestroy: UInt32 = 0x0201
         public static let contextAttachResource: UInt32 = 0x0202
@@ -44,9 +51,50 @@ public enum GPUProtocol {
         public static let transferToHost3D: UInt32 = 0x0205
         public static let transferFromHost3D: UInt32 = 0x0206
         public static let submit3D: UInt32 = 0x0207
+        public static let resourceMapBlob: UInt32 = 0x0208
+        public static let resourceUnmapBlob: UInt32 = 0x0209
         public static let updateCursor: UInt32 = 0x0300
         public static let moveCursor: UInt32 = 0x0301
     }
+
+    // Capability sets: what a context created with one runs.
+    public enum Capset {
+        public static let virgl: UInt32 = 1
+        public static let virgl2: UInt32 = 2
+        public static let venus: UInt32 = 4
+        // virtio_gpu_ctx_create's context_init: the capset in its low byte, no flags beyond.
+        public static let mask: UInt32 = 0xFF
+
+        // As Linux's dmesg and the worker's log name them.
+        public static func name(of id: UInt32) -> String {
+            switch id {
+            case virgl: "VIRGL"
+            case virgl2: "VIRGL2"
+            case venus: "VENUS"
+            default: "\(id)"
+            }
+        }
+    }
+}
+
+// The device's feature bits (5.7.3) of the first 32.
+public struct GPUFeatures: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt32
+
+    public init(rawValue: UInt32) {
+        self.rawValue = rawValue
+    }
+
+    public static let virgl = GPUFeatures(rawValue: 1 << 0)
+    public static let edid = GPUFeatures(rawValue: 1 << 1)
+    public static let resourceBlob = GPUFeatures(rawValue: 1 << 3)
+    public static let contextInit = GPUFeatures(rawValue: 1 << 4)
+    public static let blobAlignment = GPUFeatures(rawValue: 1 << 5)
+
+    // What this device offers.
+    public static let offered: GPUFeatures = [.virgl, .edid, .resourceBlob, .contextInit, .blobAlignment]
+    // A driver's before it negotiated, as one before blob resources took them.
+    public static let unnegotiated: GPUFeatures = [.virgl, .edid]
 }
 
 public enum GPUResponse {
@@ -55,6 +103,7 @@ public enum GPUResponse {
     public static let capsetInfo: UInt32 = 0x1102
     public static let capset: UInt32 = 0x1103
     public static let edid: UInt32 = 0x1104
+    public static let mapInfo: UInt32 = 0x1106
     public static let unspecified: UInt32 = 0x1200
     public static let outOfMemory: UInt32 = 0x1201
     public static let invalidScanout: UInt32 = 0x1202
@@ -65,7 +114,7 @@ public enum GPUResponse {
 
 // The replies, each a virtio_gpu_ctrl_hdr and what its type carries.
 public enum GPUReply {
-    // The driver matches a reply by fence and context (5.7.6.7); a ring index needs CONTEXT_INIT, not offered.
+    // The driver matches a reply by its fence alone (5.7.6.7), so it carries no ring index, as QEMU's do not.
     public static func header(_ type: UInt32, for request: GPURequest.Header) -> Data {
         var reply = Data(capacity: GPURequest.Header.size)
         reply.append(littleEndian: type)
@@ -100,6 +149,14 @@ public enum GPUReply {
         for value in [id, version, size, 0] {
             reply.append(littleEndian: value)
         }
+        return reply
+    }
+
+    // virtio_gpu_resp_map_info: how the guest caches the memory it now sees.
+    public static func mapInfo(for request: GPURequest.Header, cache: UInt32) -> Data {
+        var reply = header(GPUResponse.mapInfo, for: request)
+        reply.append(littleEndian: cache)
+        reply.append(littleEndian: UInt32(0))
         return reply
     }
 }

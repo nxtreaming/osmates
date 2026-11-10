@@ -67,14 +67,23 @@ public final class VirglRenderer: GPURenderer {
     private static let isRunning = OSAllocatedUnfairLock(initialState: false)
 
     public var fenceSignaled: ((UInt32) -> Void)?
+    public var contextFenceSignaled: ((_ context: UInt32, _ ring: UInt8, _ fence: UInt64) -> Void)?
     public private(set) var lastError: String?
     public private(set) var logLines = 0
     public private(set) var host = ""
     public private(set) var metalDevice: (any MTLDevice)?
+    // Blobs the guest maps; one of an exported shared memory object is the worker's own mapping of it.
+    private var mappings: [UInt32: (bytes: UnsafeMutableRawPointer, length: Int, isOwn: Bool)] = [:]
+    private var renderServer: RenderServer?
+    // A renderer that failed before it claimed the process's one renderer leaves the running one alone as it goes.
+    private var holdsClaim = false
+    // The process Venus runs in, which virglrenderer asks for as it starts.
+    public private(set) var renderServerProcess: RenderServerProcess?
 
     // ANGLE goes in before libepoxy looks for EGL by name, which ends the process when it finds none.
     public init(
-        libraries folder: URL, context: Limits = .context, total: Limits = .total, shader: ShaderLimits = .mesa
+        libraries folder: URL, renderServer: RenderServer? = nil, context: Limits = .context, total: Limits = .total,
+        shader: ShaderLimits = .mesa
     ) throws {
         for name in Self.libraries {
             guard dlopen(folder.appending(path: name).path, RTLD_NOW | RTLD_LOCAL) != nil else {
@@ -86,6 +95,12 @@ public final class VirglRenderer: GPURenderer {
             return !running
         }
         guard claimed else { throw VirglRendererError.alreadyRunning }
+        holdsClaim = true
+        if let renderServer, let reason = renderServer.unavailability() {
+            Self.logger.notice("Venus is off: \(reason, privacy: .public)")
+        } else {
+            self.renderServer = renderServer
+        }
         let cookie = Unmanaged.passUnretained(self).toOpaque()
         let result = osm_virgl_start(
             cookie,
@@ -93,11 +108,26 @@ public final class VirglRenderer: GPURenderer {
                 guard let cookie else { return }
                 Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().fenceSignaled?(fence)
             },
+            { cookie, context, ring, fence in
+                guard let cookie, let ring = UInt8(exactly: ring) else { return }
+                Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().contextFenceSignaled?(
+                    context, ring, fence)
+            },
             { cookie, level, message in
                 guard let cookie, let message else { return }
                 let renderer = Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue()
                 renderer.log(Int(level), String(cString: message))
-            })
+            },
+            self.renderServer == nil
+                ? nil
+                : { cookie in
+                    guard let cookie else { return -1 }
+                    return Unmanaged<VirglRenderer>.fromOpaque(cookie).takeUnretainedValue().launchRenderServer()
+                })
+        if !osm_virgl_has_venus() {
+            renderServerProcess?.stop()
+            renderServerProcess = nil
+        }
         guard result == 0 else {
             Self.isRunning.withLock { $0 = false }
             throw VirglRendererError.failed(String(cString: osm_virgl_failure()))
@@ -120,10 +150,30 @@ public final class VirglRenderer: GPURenderer {
         Self.logger.notice("The GPU renderer started: \(self.host, privacy: .public)")
     }
 
+    // The renderer closes its sockets to the render server first, which ends the server's contexts' processes.
     deinit {
+        guard holdsClaim else { return }
+        for mapping in mappings.values where mapping.isOwn {
+            munmap(mapping.bytes, mapping.length)
+        }
         osm_virgl_stop()
+        renderServerProcess?.stop()
         Self.isRunning.withLock { $0 = false }
     }
+
+    private func launchRenderServer() -> Int32 {
+        guard let renderServer, renderServerProcess == nil else { return -1 }
+        do {
+            let (process, socket) = try RenderServerProcess.launch(renderServer)
+            renderServerProcess = process
+            return socket
+        } catch {
+            Self.logger.error("Venus is off: \(String(describing: error), privacy: .public)")
+            return -1
+        }
+    }
+
+    public var hasVenus: Bool { osm_virgl_has_venus() }
 
     // Contexts of newer OpenGL ES than 3.0 are refused without a try; these are the 3.0 ones that failed.
     public var refusedContexts: Int { Int(osm_virgl_refused_contexts()) }
@@ -150,6 +200,16 @@ public final class VirglRenderer: GPURenderer {
     private func attempt(_ call: () -> Int32) -> Bool {
         lastError = nil
         return call() == 0
+    }
+
+    // VIRGL always, VIRGL2 when vrend has a version of it, as QEMU offers them, and VENUS while the server runs.
+    public var capsets: [UInt32] {
+        let virgl = [GPUProtocol.Capset.virgl, GPUProtocol.Capset.virgl2].filter { id in
+            let capset = capset(id)
+            return capset.size > 0 && (id == GPUProtocol.Capset.virgl || capset.version > 0)
+        }
+        let venus = hasVenus && capset(GPUProtocol.Capset.venus).size > 0
+        return virgl + (venus ? [GPUProtocol.Capset.venus] : [])
     }
 
     public func capset(_ id: UInt32) -> (version: UInt32, size: Int) {
@@ -193,12 +253,14 @@ public final class VirglRenderer: GPURenderer {
         virgl_renderer_resource_detach_iov(Int32(bitPattern: id), &vectors, &count)
     }
 
-    public func createContext(_ id: UInt32, name: Data) -> Bool {
+    public func createContext(_ id: UInt32, name: Data, capset: UInt32) -> Bool {
         let terminated = [UInt8](name) + [0]
         return attempt {
             terminated.withUnsafeBufferPointer { bytes in
                 bytes.withMemoryRebound(to: CChar.self) {
-                    virgl_renderer_context_create(id, UInt32(name.count), $0.baseAddress)
+                    capset == 0
+                        ? virgl_renderer_context_create(id, UInt32(name.count), $0.baseAddress)
+                        : virgl_renderer_context_create_with_flags(id, capset, UInt32(name.count), $0.baseAddress)
                 }
             }
         }
@@ -237,11 +299,82 @@ public final class VirglRenderer: GPURenderer {
         attempt { virgl_renderer_create_fence(Int32(bitPattern: id), 0) }
     }
 
+    // Mergeable, as QEMU makes them: a later fence signalled covers the ring's earlier ones.
+    public func createContextFence(_ fence: UInt64, context: UInt32, ring: UInt8) -> Bool {
+        attempt {
+            virgl_renderer_context_create_fence(
+                context, UInt32(VIRGL_RENDERER_FENCE_FLAG_MERGEABLE), UInt32(ring), fence)
+        }
+    }
+
+    public func createBlob(_ blob: GPUBlob, context: UInt32, vectors: UnsafeMutablePointer<iovec>?, count: Int)
+        -> Bool
+    {
+        guard let count = UInt32(exactly: count) else { return false }
+        var arguments = virgl_renderer_resource_create_blob_args(
+            res_handle: blob.resource, ctx_id: context, blob_mem: blob.memory, blob_flags: blob.flags,
+            blob_id: blob.id, size: blob.size, iovecs: vectors, num_iovs: count)
+        return attempt { virgl_renderer_resource_create_blob(&arguments) }
+    }
+
+    // Exported shared memory, as the render server's word is the guest's; vrend's blobs also take vrend's own map, as
+    // QEMU takes it.
+    public func mapBlob(_ id: UInt32, length: Int, capset: UInt32) -> GPUBlobMapping? {
+        guard mappings[id] == nil, length > 0 else { return nil }
+        var cache: UInt32 = 0
+        if virgl_renderer_resource_get_map_info(id, &cache) != 0 {
+            cache = 0
+        }
+        var type: UInt32 = 0
+        var descriptor: Int32 = -1
+        if virgl_renderer_resource_export_blob(id, &type, &descriptor) == 0, descriptor >= 0 {
+            defer { close(descriptor) }
+            guard let bytes = mapShared(descriptor, type: type, length: length) else { return nil }
+            mappings[id] = (bytes, length, true)
+            return GPUBlobMapping(bytes: bytes, length: length, cache: cache)
+        }
+        guard Self.vrendCapsets.contains(capset) else { return nil }
+        var mapped: UnsafeMutableRawPointer?
+        var size: UInt64 = 0
+        guard virgl_renderer_resource_map(id, &mapped, &size) == 0, let mapped else { return nil }
+        mappings[id] = (mapped, Int(clamping: size), false)
+        return GPUBlobMapping(bytes: mapped, length: Int(clamping: size), cache: cache)
+    }
+
+    private static let vrendCapsets: Set<UInt32> = [0, GPUProtocol.Capset.virgl, GPUProtocol.Capset.virgl2]
+
+    private func mapShared(_ descriptor: Int32, type: UInt32, length: Int) -> UnsafeMutableRawPointer? {
+        var status = stat()
+        // Past the object's end the guest would fault.
+        guard type == UInt32(VIRGL_RENDERER_BLOB_FD_TYPE_SHM), fstat(descriptor, &status) == 0,
+            status.st_size >= off_t(length)
+        else { return nil }
+        let bytes = mmap(nil, length, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
+        guard let bytes, bytes != MAP_FAILED else { return nil }
+        return bytes
+    }
+
+    public func unmapBlob(_ id: UInt32) {
+        guard let mapping = mappings.removeValue(forKey: id) else { return }
+        if mapping.isOwn {
+            munmap(mapping.bytes, mapping.length)
+        } else {
+            virgl_renderer_resource_unmap(id)
+        }
+    }
+
     public func poll() {
         virgl_renderer_poll()
     }
 
     public func reset() {
+        for (id, mapping) in mappings where !mapping.isOwn {
+            virgl_renderer_resource_unmap(id)
+        }
+        for mapping in mappings.values where mapping.isOwn {
+            munmap(mapping.bytes, mapping.length)
+        }
+        mappings.removeAll()
         virgl_renderer_reset()
     }
 

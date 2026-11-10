@@ -1,6 +1,6 @@
 import Foundation
 
-// Decoded from bytes copied out of guest memory (VIRTIO 1.3, 5.7.6): bounds first, and nothing read twice.
+// Decoded from bytes copied out of guest memory (VIRTIO 1.4, 5.7.6): bounds first, and nothing read twice.
 public struct GPURequest: Equatable, Sendable {
     public var header: Header
     public var command: GPUCommand
@@ -33,6 +33,8 @@ public struct GPURequest: Equatable, Sendable {
         }
 
         public var isFenced: Bool { flags & GPUProtocol.fenceFlag != 0 }
+        // A fence on one of the context's rings rather than the device's own timeline.
+        public var isOnRing: Bool { isFenced && flags & GPUProtocol.ringFlag != 0 }
     }
 
     public init(header: Header, command: GPUCommand) {
@@ -192,6 +194,71 @@ public struct GPUCursor: Equatable, Sendable {
     }
 }
 
+// virtio_gpu_resource_create_blob without its entries.
+public struct GPUBlob: Equatable, Sendable {
+    // VIRTIO_GPU_BLOB_MEM_*: where its memory is.
+    public enum Memory: UInt32, Sendable {
+        case guest = 1
+        case host3D = 2
+        case host3DGuest = 3
+
+        public var isHost: Bool { self != .guest }
+        public var isGuest: Bool { self != .host3D }
+    }
+
+    // VIRTIO_GPU_BLOB_FLAG_*.
+    public static let mappable: UInt32 = 1 << 0
+    public static let shareable: UInt32 = 1 << 1
+    public static let crossDevice: UInt32 = 1 << 2
+    public static let knownFlags = mappable | shareable | crossDevice
+
+    public var resource: UInt32
+    public var memory: UInt32
+    public var flags: UInt32
+    // What the context's commands named the host memory, for HOST3D.
+    public var id: UInt64
+    public var size: UInt64
+
+    public init(resource: UInt32, memory: UInt32, flags: UInt32, id: UInt64, size: UInt64) {
+        self.resource = resource
+        self.memory = memory
+        self.flags = flags
+        self.id = id
+        self.size = size
+    }
+
+    // Host memory the guest asked to map into the host-visible region.
+    public var isMappable: Bool {
+        Memory(rawValue: memory)?.isHost == true && flags & Self.mappable != 0
+    }
+}
+
+// virtio_gpu_set_scanout_blob.
+public struct GPUScanoutBlob: Equatable, Sendable {
+    public var rectangle: GPURectangle
+    public var scanout: UInt32
+    public var resource: UInt32
+    public var width: UInt32
+    public var height: UInt32
+    public var format: UInt32
+    public var strides: [UInt32]
+    public var offsets: [UInt32]
+
+    public init(
+        rectangle: GPURectangle, scanout: UInt32, resource: UInt32, width: UInt32, height: UInt32, format: UInt32,
+        strides: [UInt32], offsets: [UInt32]
+    ) {
+        self.rectangle = rectangle
+        self.scanout = scanout
+        self.resource = resource
+        self.width = width
+        self.height = height
+        self.format = format
+        self.strides = strides
+        self.offsets = offsets
+    }
+}
+
 public enum GPUCommand: Equatable, Sendable {
     case getDisplayInfo
     case resourceCreate2D(resource: UInt32, format: UInt32, width: UInt32, height: UInt32)
@@ -204,6 +271,9 @@ public enum GPUCommand: Equatable, Sendable {
     case getCapsetInfo(index: UInt32)
     case getCapset(id: UInt32, version: UInt32)
     case getEDID(scanout: UInt32)
+    // The entries back a blob with guest memory.
+    case resourceCreateBlob(GPUBlob, entries: [GPUMemoryEntry])
+    case setScanoutBlob(GPUScanoutBlob)
     case contextCreate(contextInit: UInt32, name: Data)
     case contextDestroy
     case contextAttachResource(resource: UInt32)
@@ -213,6 +283,9 @@ public enum GPUCommand: Equatable, Sendable {
     case transferFromHost3D(GPUTransfer)
     // The command stream, a slice of the request's bytes.
     case submit3D(Data)
+    // `offset` is from the start of the host-visible region.
+    case resourceMapBlob(resource: UInt32, offset: UInt64)
+    case resourceUnmapBlob(resource: UInt32)
     case updateCursor(GPUCursor)
     case moveCursor(GPUCursor)
 
@@ -224,14 +297,16 @@ public enum GPUCommand: Equatable, Sendable {
         case GPUProtocol.Command.resourceUnref, GPUProtocol.Command.attachBacking, GPUProtocol.Command.detachBacking,
             GPUProtocol.Command.getCapsetInfo, GPUProtocol.Command.getCapset, GPUProtocol.Command.getEDID,
             GPUProtocol.Command.contextAttachResource, GPUProtocol.Command.contextDetachResource,
-            GPUProtocol.Command.submit3D:
+            GPUProtocol.Command.submit3D, GPUProtocol.Command.resourceUnmapBlob:
             32
+        case GPUProtocol.Command.resourceMapBlob: 40
         case GPUProtocol.Command.setScanout, GPUProtocol.Command.resourceFlush: 48
         case GPUProtocol.Command.transferToHost2D, GPUProtocol.Command.updateCursor, GPUProtocol.Command.moveCursor: 56
         case GPUProtocol.Command.resourceCreate3D, GPUProtocol.Command.transferToHost3D,
             GPUProtocol.Command.transferFromHost3D:
             72
-        case GPUProtocol.Command.contextCreate: 96
+        case GPUProtocol.Command.resourceCreateBlob: 56
+        case GPUProtocol.Command.contextCreate, GPUProtocol.Command.setScanoutBlob: 96
         default: nil
         }
     }
@@ -259,14 +334,8 @@ public enum GPUCommand: Equatable, Sendable {
             self = .transferToHost2D(rectangle(24), offset: reader.u64(40) ?? 0, resource: word(48))
         case GPUProtocol.Command.attachBacking:
             let count = Int(word(28))
-            guard count > 0, count <= GPUProtocol.largestBacking else {
-                throw GPURequestError.invalid(type, "\(count) backing entries")
-            }
-            guard reader.count >= 32 + count * 16 else { throw GPURequestError.truncated(type) }
-            let entries = (0..<count).map { index in
-                GPUMemoryEntry(address: reader.u64(32 + index * 16) ?? 0, length: word(40 + index * 16))
-            }
-            self = .attachBacking(resource: word(24), entries: entries)
+            guard count > 0 else { throw GPURequestError.invalid(type, "0 backing entries") }
+            self = .attachBacking(resource: word(24), entries: try Self.entries(count, at: 32, type: type, reader))
         case GPUProtocol.Command.detachBacking:
             self = .detachBacking(resource: word(24))
         case GPUProtocol.Command.getCapsetInfo:
@@ -275,6 +344,17 @@ public enum GPUCommand: Equatable, Sendable {
             self = .getCapset(id: word(24), version: word(28))
         case GPUProtocol.Command.getEDID:
             self = .getEDID(scanout: word(24))
+        case GPUProtocol.Command.resourceCreateBlob:
+            let blob = GPUBlob(
+                resource: word(24), memory: word(28), flags: word(32), id: reader.u64(40) ?? 0,
+                size: reader.u64(48) ?? 0)
+            self = .resourceCreateBlob(blob, entries: try Self.entries(Int(word(36)), at: 56, type: type, reader))
+        case GPUProtocol.Command.setScanoutBlob:
+            self = .setScanoutBlob(
+                GPUScanoutBlob(
+                    rectangle: rectangle(24), scanout: word(40), resource: word(44), width: word(48),
+                    height: word(52), format: word(56), strides: (0..<4).map { word(64 + $0 * 4) },
+                    offsets: (0..<4).map { word(80 + $0 * 4) }))
         case GPUProtocol.Command.contextCreate:
             let length = Int(word(24))
             guard length <= GPUProtocol.largestContextName else {
@@ -307,6 +387,10 @@ public enum GPUCommand: Equatable, Sendable {
             guard length % 4 == 0 else { throw GPURequestError.invalid(type, "a stream of \(length) bytes") }
             guard reader.count - 32 >= length else { throw GPURequestError.truncated(type) }
             self = .submit3D(reader.slice(32, length))
+        case GPUProtocol.Command.resourceMapBlob:
+            self = .resourceMapBlob(resource: word(24), offset: reader.u64(32) ?? 0)
+        case GPUProtocol.Command.resourceUnmapBlob:
+            self = .resourceUnmapBlob(resource: word(24))
         case GPUProtocol.Command.updateCursor, GPUProtocol.Command.moveCursor:
             let cursor = GPUCursor(
                 scanout: word(24), x: Int32(bitPattern: word(28)), y: Int32(bitPattern: word(32)),
@@ -314,6 +398,20 @@ public enum GPUCommand: Equatable, Sendable {
             self = type == GPUProtocol.Command.updateCursor ? .updateCursor(cursor) : .moveCursor(cursor)
         default:
             throw GPURequestError.unknownCommand(type)
+        }
+    }
+
+    // virtio_gpu_mem_entry structures from `offset`, as many as the request holds of the `count` it says.
+    private static func entries(_ count: Int, at offset: Int, type: UInt32, _ reader: Reader) throws
+        -> [GPUMemoryEntry]
+    {
+        guard count <= GPUProtocol.largestBacking else {
+            throw GPURequestError.invalid(type, "\(count) backing entries")
+        }
+        guard reader.count >= offset + count * 16 else { throw GPURequestError.truncated(type) }
+        return (0..<count).map { index in
+            GPUMemoryEntry(
+                address: reader.u64(offset + index * 16) ?? 0, length: reader.u32(offset + 8 + index * 16) ?? 0)
         }
     }
 }

@@ -62,7 +62,7 @@ public struct ComponentManifest: Hashable, Sendable {
     public var copyright: String
     public var notices: [Notice]
     public var usage: [Usage]
-    // The xcframeworks it goes into: binary targets of Package.swift, or frameworks a bundle embeds.
+    // What it goes into: binary targets of Package.swift, or the frameworks and programs a bundle embeds.
     public var binaryTargets: [String]
     // The toolchain releases, by "rust" and "llvm-mingw", its facts were last checked with.
     public var checkedWith: [String: String]

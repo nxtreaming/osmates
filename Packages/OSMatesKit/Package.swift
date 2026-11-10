@@ -127,7 +127,7 @@ let package = Package(
         .target(name: "OSMatesThirdParty", dependencies: ["OSMatesDomain", "OSMatesSBOM"]),
         // libtpms and OpenSSL's libcrypto, which scripts/build/build-libtpms.sh builds (ADR-0022).
         .binaryTarget(name: "CLibTPMS", path: "Frameworks/CLibTPMS.xcframework"),
-        // virglrenderer and libepoxy; a bundle embeds ANGLE's libEGL and libGLESv2, which the renderer loads.
+        // virglrenderer and libepoxy; a bundle embeds ANGLE, the render server, the Vulkan loader and KosmicKrisp.
         .binaryTarget(name: "CVirgl", path: "Frameworks/CVirgl.xcframework"),
         .target(
             name: "OSMatesTesting", dependencies: ["OSMatesAPI", "OSMatesApplication", "OSMatesDomain", "OSMatesGPU"]),

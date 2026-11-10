@@ -28,7 +28,8 @@ Use an Apple silicon Mac with macOS 27 and Xcode 27.1 or later.
 Install [rustup](https://rustup.rs), then run these commands from the repository root:
 
 ```sh
-brew install autoconf automake libtool
+brew install autoconf automake libtool meson ninja cmake pkgconf python@3.14 llvm spirv-llvm-translator spirv-tools
+xcodebuild -downloadComponent MetalToolchain
 make build
 open .build/xcode/Build/Products/Debug/OSMates.app
 ```

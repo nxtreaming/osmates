@@ -70,7 +70,7 @@ import Testing
     // A driver without VIRTIO_GPU_F_VIRGL has the 2D commands only.
     @Test func refusesThe3DCommandsWithoutVirgl() {
         let device = makeDevice()
-        device.acceptsVirgl = false
+        device.features = []
         #expect(type(device, R.request(R.header(0x0108) + R.words(0, 0))) == 0x1200)
         #expect(type(device, R.contextCreate(1)) == 0x1200)
         #expect(type(device, R.create3D(1)) == 0x1200)
@@ -239,7 +239,7 @@ import Testing
             limits: GPULimits(
                 resources: 8, resourceBytes: 1 << 20, contexts: 2, backingEntries: 8, requestBytes: 4096))
         #expect(type(device, R.contextCreate(0)) == 0x1204, "context 0 is the device's")
-        #expect(type(device, R.contextCreate(1, contextInit: 1)) == 0x1205, "CONTEXT_INIT is not offered")
+        #expect(type(device, R.contextCreate(1, contextInit: 1)) == 0x1205, "the driver did not take CONTEXT_INIT")
         #expect(type(device, R.contextCreate(1)) == 0x1100)
         #expect(type(device, R.contextCreate(1)) == 0x1204, "the context exists")
         #expect(type(device, R.contextCreate(2)) == 0x1100)

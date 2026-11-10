@@ -74,20 +74,43 @@ import Virtualization
         transport.queue.sync { transport.receive(element, from: index, map: map) }
     }
 
-    @Test func isAVirtioGPUWithVirglAndEDID() throws {
+    @Test func isAVirtioGPUWithVirglEDIDBlobsAndContextInit() throws {
         transport.gpu.stop()
         let gpu = try AcceleratedGPU(display: DisplaySpec(width: 2880, height: 1800, scale: 2)) { FakeGPURenderer() }
         defer { gpu.stop() }
         let configuration = gpu.configuration()
         #expect(configuration.deviceID == 16 && configuration.pciClassID == 0x03 && configuration.pciSubclassID == 0x80)
         #expect(configuration.virtioQueueCount == 2)
-        // VIRGL and EDID of the GPU's feature bits 0 to 23, beside what the framework sets of the transport's.
-        #expect(configuration.optionalFeatures.subset0 & 0xFF_FFFF == 0b11)
+        // VIRGL, EDID, RESOURCE_BLOB, CONTEXT_INIT and BLOB_ALIGNMENT of the GPU's feature bits 0 to 23, beside what
+        // the framework sets of the transport's; no RESOURCE_UUID.
+        #expect(configuration.optionalFeatures.subset0 & 0xFF_FFFF == 0b11_1011)
         #expect(configuration.mandatoryFeatures.subset0 & 0xFF_FFFF == 0)
-        #expect(configuration.deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 1, 2)))
+        // Two capsets, and blobs on the Mac's 16 KiB pages.
+        #expect(configuration.deviceSpecificConfiguration?.configurationData == Data(Self.words(0, 0, 1, 2, 16384)))
         #expect(!configuration.supportsSaveRestore, "the renderer's state is not saved")
         #expect(configuration.provider is VZCustomVirtioDeviceDelegateProvider)
-        #expect(configuration.sharedMemoryRegions.isEmpty)
+        if VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0 {
+            let region = try #require(configuration.sharedMemoryRegions.first)
+            #expect(configuration.sharedMemoryRegions.count == 1)
+            #expect(region.regionID == 1 && region.size == 4 << 30, "host-visible, 4 GiB of the guest's addresses")
+        } else {
+            #expect(configuration.sharedMemoryRegions.isEmpty)
+        }
+    }
+
+    // Venus maps into the host-visible region, so a machine whose framework allows the device none gets two sets.
+    @Test func offersVenusWithTheHostVisibleRegion() throws {
+        transport.gpu.stop()
+        let gpu = try AcceleratedGPU(display: DisplaySpec(width: 1280, height: 800, scale: 1)) {
+            let renderer = FakeGPURenderer()
+            renderer.update { $0.capsets[4] = (0, 160) }
+            return renderer
+        }
+        defer { gpu.stop() }
+        let region = VZCustomVirtioDeviceConfiguration.maximumAllowedSharedMemoryRegionCount > 0
+        #expect(gpu.gpu.capsets == (region ? [1, 2, 4] : [1, 2]))
+        let space = gpu.configuration().deviceSpecificConfiguration?.configurationData
+        #expect(space == Data(Self.words(0, 0, 1, region ? 3 : 2, 16384)))
     }
 
     @Test func answersWithinTheRoomTheDriverGave() {
@@ -115,10 +138,37 @@ import Virtualization
             #expect(element.waitForReply())
             #expect(element.written == Data(Self.words(0x1200, 0, 0, 0, 0, 0)))
         }
-        let unknown = Element(Self.header(0x0208, fence: 5))
+        let unknown = Element(Self.header(0x010B, fence: 5))
         receive(unknown)
         #expect(unknown.waitForReply())
         #expect(Self.type(of: unknown.written) == 0x1200 && unknown.written[4] == 1, "its fence, in order")
+    }
+
+    // A guest blob's entries are guest memory the transport maps, as a backing's.
+    @Test func mapsABlobsGuestMemory() throws {
+        defer { transport.gpu.stop() }
+        let memory = UnsafeMutableRawPointer.allocate(byteCount: 32768, alignment: 16384)
+        defer { memory.deallocate() }
+        let owner = NSObject()
+        let ram: (UInt64, Int) -> GPUMemoryRegion? = { address, length in
+            address >= 0x4000 && address + UInt64(length) <= 0xC000
+                ? GPUMemoryRegion(bytes: memory + Int(address - 0x4000), length: length, owner: owner) : nil
+        }
+        transport.gpu.driverReady(features: .offered)
+        func blob(_ id: UInt32, _ entries: [(UInt64, UInt32)]) -> Element {
+            Element(
+                Self.header(0x010C) + Self.words(id, 1, 0, UInt32(entries.count))
+                    + withUnsafeBytes(of: UInt64(0).littleEndian, Array.init)
+                    + withUnsafeBytes(of: UInt64(16384).littleEndian, Array.init)
+                    + entries.flatMap { withUnsafeBytes(of: $0.0.littleEndian, Array.init) + Self.words($0.1, 0) })
+        }
+        let outside = blob(1, [(0x4000, 8192), (0xA000, 16384)])
+        receive(outside, map: ram)
+        #expect(outside.waitForReply() && Self.type(of: outside.written) == 0x1205)
+        let inside = blob(1, [(0x4000, 8192), (0x8000, 8192)])
+        receive(inside, map: ram)
+        #expect(inside.waitForReply() && Self.type(of: inside.written) == 0x1100)
+        #expect(renderer.current.backings[1] == [8192, 8192])
     }
 
     @Test func mapsABackingInGuestMemory() throws {
@@ -203,7 +253,7 @@ import Virtualization
         gpu.transport.queue.sync {
             gpu.writesConfiguration = { seen.write($0) }
             if driver {
-                gpu.driverStarted(acceptsVirgl: true)
+                gpu.driverStarted(features: .offered)
             }
         }
         return gpu
@@ -223,7 +273,7 @@ import Virtualization
         defer { gpu.stop() }
         #expect(gpu.resize(to: DisplaySpec(width: 1920, height: 1200)) { seen.wasRead() })
         #expect(seen.waitForWrites(1))
-        #expect(seen.configurations.withLock { $0 } == [AcceleratedGPU.configurationSpace(events: 1)])
+        #expect(seen.configurations.withLock { $0 } == [AcceleratedGPU.configurationSpace(events: 1, capsets: 2)])
         #expect(seen.configurations.withLock { $0.first?.prefix(4) } == Data(Self.words(1)), "events_read")
         let edid = ask(gpu, Self.header(0x010A) + Self.words(0, 0))
         #expect(Self.type(of: edid) == 0x1104)
@@ -234,7 +284,10 @@ import Virtualization
         #expect(seen.waitForRead())
         #expect(
             seen.configurations.withLock { $0 }
-                == [AcceleratedGPU.configurationSpace(events: 1), AcceleratedGPU.configurationSpace()])
+                == [
+                    AcceleratedGPU.configurationSpace(events: 1, capsets: 2),
+                    AcceleratedGPU.configurationSpace(capsets: 2),
+                ])
         _ = ask(gpu, Self.header(0x0100))
         gpu.transport.queue.sync {}
         #expect(seen.reads.withLock { $0 } == 1 && seen.configurations.withLock { $0.count } == 2)
@@ -291,8 +344,8 @@ import Virtualization
         #expect(seen.waitForWrites(1))
         gpu.transport.queue.sync { gpu.driverEnded() }
         #expect(seen.waitForRead())
-        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace())
-        gpu.transport.queue.sync { gpu.driverStarted(acceptsVirgl: true) }
+        #expect(seen.configurations.withLock { $0.last } == AcceleratedGPU.configurationSpace(capsets: 2))
+        gpu.transport.queue.sync { gpu.driverStarted(features: .offered) }
         #expect(gpu.resize(to: DisplaySpec(width: 1600, height: 1000)) { seen.wasRead() })
         #expect(seen.waitForWrites(3))
         gpu.stop()

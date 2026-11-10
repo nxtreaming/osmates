@@ -4,8 +4,10 @@ import Foundation
 
 // Requests as a driver writes them, and guest RAM a backing points into.
 enum GPURequests {
-    static func header(_ type: UInt32, fence: UInt64? = nil, context: UInt32 = 0) -> [UInt8] {
-        words(type, fence == nil ? 0 : 1) + bytes(fence ?? 0) + words(context, 0)
+    // A ring index sets VIRTIO_GPU_FLAG_INFO_RING_IDX beside the fence's flag.
+    static func header(_ type: UInt32, fence: UInt64? = nil, context: UInt32 = 0, ring: UInt8? = nil) -> [UInt8] {
+        let flags: UInt32 = (fence == nil ? 0 : 1) | (ring == nil ? 0 : 2)
+        return words(type, flags) + bytes(fence ?? 0) + words(context, UInt32(ring ?? 0))
     }
 
     static func words(_ values: UInt32...) -> [UInt8] {
@@ -54,10 +56,34 @@ enum GPURequests {
                 + [UInt8](repeating: 0, count: 64 - name.count))
     }
 
-    static func submit(_ context: UInt32, _ commands: [UInt32], fence: UInt64? = nil) -> GPURequest {
+    static func submit(_ context: UInt32, _ commands: [UInt32], fence: UInt64? = nil, ring: UInt8? = nil)
+        -> GPURequest
+    {
         request(
-            header(0x0207, fence: fence, context: context) + words(UInt32(commands.count * 4), 0)
+            header(0x0207, fence: fence, context: context, ring: ring) + words(UInt32(commands.count * 4), 0)
                 + commands.flatMap { bytes($0) })
+    }
+
+    // blob_mem 1 guest, 2 host, 3 both; flags 1 mappable.
+    static func createBlob(
+        _ id: UInt32, memory: UInt32 = 2, flags: UInt32 = 1, blob: UInt64 = 1, size: UInt64 = 16384,
+        entries: [(UInt64, UInt32)] = [], context: UInt32 = 1, fence: UInt64? = nil
+    ) -> GPURequest {
+        request(
+            header(0x010C, fence: fence, context: context) + words(id, memory, flags, UInt32(entries.count))
+                + bytes(blob) + bytes(size) + entries.flatMap { bytes($0.0) + words($0.1, 0) })
+    }
+
+    static func mapBlob(_ id: UInt32, at offset: UInt64, fence: UInt64? = nil) -> GPURequest {
+        request(header(0x0208, fence: fence) + words(id, 0) + bytes(offset))
+    }
+
+    static func unmapBlob(_ id: UInt32) -> GPURequest {
+        request(header(0x0209) + words(id, 0))
+    }
+
+    static func unref(_ id: UInt32) -> GPURequest {
+        request(header(0x0102) + words(id, 0))
     }
 
     // box (x, y, z, width, height, depth), offset, resource, level, stride, layer stride.
@@ -108,7 +134,11 @@ final class TestRAM: @unchecked Sendable {
     }
 
     func regions(of request: GPURequest) -> [GPUMemoryRegion]? {
-        guard case .attachBacking(_, let entries) = request.command else { return nil }
-        return GPUMemoryRegion.map(entries, with: map)
+        switch request.command {
+        case .attachBacking(_, let entries), .resourceCreateBlob(_, let entries):
+            GPUMemoryRegion.map(entries, with: map)
+        default:
+            nil
+        }
     }
 }

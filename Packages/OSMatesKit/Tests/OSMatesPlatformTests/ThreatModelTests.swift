@@ -10,7 +10,8 @@ import Testing
     static let agentFuzz = repository.appending(path: "osmates-agent/fuzz", directoryHint: .isDirectory)
 
     static let boundaries = [
-        "Guest to the worker's device models", "Guest agent to the host", "Guest files and disks on the Mac",
+        "Guest to the worker's device models", "The render server to the worker", "Guest agent to the host",
+        "Guest files and disks on the Mac",
         "Network to the worker", "Downloaded images and signatures", "Images and discs the person hands over",
         "MCP clients and agents' commands to osmatesd", "Other computers to `osmates-remoted` on This Network",
         "`osmates-remoted` to the app and the command line", "Local programs to `osmates-remoted` over HTTP",

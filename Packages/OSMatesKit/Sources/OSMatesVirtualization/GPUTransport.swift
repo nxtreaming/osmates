@@ -67,8 +67,11 @@ final class GPUTransport: @unchecked Sendable {
             return gpu.refuse(GPURequest.Header(bytes), with: response, reply: reply)
         }
         var backing: [GPUMemoryRegion]?
-        if case .attachBacking(_, let entries) = request.command {
+        switch request.command {
+        case .attachBacking(_, let entries), .resourceCreateBlob(_, let entries):
             backing = GPUMemoryRegion.map(entries, with: map)
+        default:
+            break
         }
         gpu.execute(request, on: source, backing: backing, reply: reply)
     }

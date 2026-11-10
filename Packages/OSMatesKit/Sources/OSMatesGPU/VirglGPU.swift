@@ -12,18 +12,22 @@ public final class VirglGPU: @unchecked Sendable {
     private let height: Int
     private let edid: [UInt8]?
     private let limits: GPULimits
+    private let hostVisible: Bool
     // Counts what the display showed, which the device bumps on the renderer's thread and the window reads on its own.
     private let frames = Atomic<UInt64>(0)
     private let displayReads = Mutex<(@Sendable () -> Void)?>(nil)
     // Set once by `start`, before the GPU takes jobs.
     public private(set) var metalDevice: (any MTLDevice)?
+    // The capability sets the renderer fills, which the device offers.
+    public private(set) var capsets: [UInt32] = []
 
     // The scanout's preferred size, which GET_DISPLAY_INFO tells, and its EDID, if any.
-    public init(width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard) {
+    public init(width: Int, height: Int, edid: [UInt8]?, limits: GPULimits = .standard, hostVisible: Bool = false) {
         self.width = width
         self.height = height
         self.edid = edid
         self.limits = limits
+        self.hostVisible = hostVisible
         thread = RendererThread(name: "com.osmates.gpu.renderer")
     }
 
@@ -46,11 +50,15 @@ public final class VirglGPU: @unchecked Sendable {
         let failure: String? = thread.sync { [self] in
             do {
                 let renderer = try makeRenderer()
-                let device = VirglDevice(renderer: renderer, width: width, height: height, edid: edid, limits: limits)
+                let device = VirglDevice(
+                    renderer: renderer, width: width, height: height, edid: edid, limits: limits,
+                    hostVisible: hostVisible)
                 device.frameChanged = { [weak self] in self?.frames.add(1, ordering: .releasing) }
                 device.displayRead = { [weak self] in self?.displayReads.withLock { $0 }?() }
+                device.schedule = { [thread] job in thread.async(job) }
                 self.device = device
                 metalDevice = renderer.metalDevice
+                capsets = device.capsets
                 return nil
             } catch {
                 return String(describing: error)
@@ -63,9 +71,14 @@ public final class VirglGPU: @unchecked Sendable {
         isRunning.withLock { $0 = true }
     }
 
-    // Whether the driver took VIRTIO_GPU_F_VIRGL.
-    public func driverReady(acceptsVirgl: Bool) {
-        thread.async { [self] in device?.acceptsVirgl = acceptsVirgl }
+    // The features the driver took.
+    public func driverReady(features: GPUFeatures) {
+        thread.async { [self] in device?.features = features }
+    }
+
+    // The host-visible region blobs are mapped into, once the machine has it.
+    public func attach(sharedMemory: any GPUSharedMemory) {
+        thread.async { [self] in device?.sharedMemory = sharedMemory }
     }
 
     public func execute(
@@ -90,13 +103,14 @@ public final class VirglGPU: @unchecked Sendable {
         }
     }
 
-    // Waits until the renderer let go of every resource, context and backing; replies still waiting are dropped.
+    // Waits until the renderer let go of the guest's memory; replies still waiting are dropped. The rest goes once the
+    // host unmapped what the guest saw of the Mac's memory, and requests wait till then.
     public func reset() {
         guard isRunning.withLock({ $0 }) else { return }
         thread.sync { [self] in device?.reset() }
     }
 
-    // Resets and ends the renderer and its thread.
+    // Ends the renderer and its thread once the machine stopped, without waiting for the host.
     public func stop() {
         let wasRunning = isRunning.withLock { running in
             defer { running = false }
@@ -104,7 +118,7 @@ public final class VirglGPU: @unchecked Sendable {
         }
         guard wasRunning else { return }
         thread.sync { [self] in
-            device?.reset()
+            device?.stop()
             device = nil
         }
         thread.finish()

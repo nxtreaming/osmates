@@ -14,6 +14,8 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         case transfer
         case submit
         case fence
+        case blob
+        case map
         case present
         case read
     }
@@ -23,11 +25,21 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         // The lengths of each backing's vectors.
         public var backings: [UInt32: [Int]] = [:]
         public var contexts: [UInt32: Data] = [:]
+        // Each context's capability set, 0 for the default.
+        public var contextCapsets: [UInt32: UInt32] = [:]
+        // Each blob, the context that made it and that context's capability set then.
+        public var blobs: [UInt32: (blob: GPUBlob, context: UInt32, capset: UInt32)] = [:]
+        // The blobs whose host memory the device holds mapped, and their lengths.
+        public var maps: [UInt32: Int] = [:]
+        // What a map's memory says of its caching, and how far off the Mac's pages it starts.
+        public var mapCache: UInt32 = 1
+        public var mapMisalignment = 0
         public var attachments: Set<[UInt32]> = []
         public var transfers: [(transfer: GPUTransfer, context: UInt32, toHost: Bool)] = []
         public var submitted: [(context: UInt32, commands: Data)] = []
         // Fences made and not yet signalled, in the order they were made.
         public var fences: [UInt32] = []
+        public var contextFences: [(context: UInt32, ring: UInt8, fence: UInt64)] = []
         public var polls = 0
         public var resets = 0
         public var violations: [String] = []
@@ -49,12 +61,22 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
     // `state` is guarded by itself; `vectors` and `fenceSignaled` are used on the device's thread alone.
     private let state = Mutex(State())
     private var vectors: [UInt32: (UnsafeMutablePointer<iovec>, Int)] = [:]
+    private var memory: [UInt32: UnsafeMutableRawPointer] = [:]
     public var fenceSignaled: ((UInt32) -> Void)?
+    public var contextFenceSignaled: ((_ context: UInt32, _ ring: UInt8, _ fence: UInt64) -> Void)?
+    // The region whose mappings the fake checks: no blob's memory goes while the guest still sees it.
+    public weak var region: FakeGPUSharedMemory?
     public var lastError: String? { "the fake renderer refused" }
 
     public let metalDevice: (any MTLDevice)? = MTLCreateSystemDefaultDevice()
 
     public init() {}
+
+    deinit {
+        for bytes in memory.values {
+            bytes.deallocate()
+        }
+    }
 
     public var current: State { state.withLock { $0 } }
 
@@ -79,6 +101,18 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         fenceSignaled?(fence)
     }
 
+    // Signals `fence` on the context's ring, which means every fence made before it on that ring too.
+    public func signal(_ fence: UInt64, context: UInt32, ring: UInt8) {
+        state.withLock { state in
+            state.contextFences.removeAll { $0.context == context && $0.ring == ring && $0.fence <= fence }
+        }
+        contextFenceSignaled?(context, ring, fence)
+    }
+
+    public var capsets: [UInt32] {
+        state.withLock { $0.capsets.filter { $0.value.size > 0 }.keys.sorted() }
+    }
+
     public func capset(_ id: UInt32) -> (version: UInt32, size: Int) {
         state.withLock { $0.capsets[id] ?? (0, 0) }
     }
@@ -92,7 +126,7 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
     public func createResource(_ resource: GPUResourceDescription) -> Bool {
         guard !fails(.resource) else { return false }
         return state.withLock { state in
-            guard state.resources[resource.resource] == nil else {
+            guard state.resources[resource.resource] == nil, state.blobs[resource.resource] == nil else {
                 state.violations.append("resource \(resource.resource) made twice")
                 return false
             }
@@ -112,8 +146,12 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         if vectors[id] != nil {
             violation("resource \(id) destroyed with its backing attached")
         }
+        if memory[id] != nil {
+            violation("blob \(id) destroyed while mapped")
+        }
         state.withLock { state in
             state.resources[id] = nil
+            state.blobs[id] = nil
             state.attachments = state.attachments.filter { $0[1] != id }
         }
     }
@@ -124,7 +162,7 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
             violation("a second backing on resource \(id)")
             return false
         }
-        guard current.resources[id] != nil else {
+        guard current.resources[id] != nil || current.blobs[id] != nil else {
             violation("a backing on resource \(id), which does not exist")
             return false
         }
@@ -139,15 +177,20 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         state.withLock { $0.backings[id] = nil }
     }
 
-    public func createContext(_ id: UInt32, name: Data) -> Bool {
+    public func createContext(_ id: UInt32, name: Data, capset: UInt32) -> Bool {
         guard !fails(.context) else { return false }
-        state.withLock { $0.contexts[id] = name }
+        state.withLock { state in
+            state.contexts[id] = name
+            state.contextCapsets[id] = capset
+        }
         return true
     }
 
     public func destroyContext(_ id: UInt32) {
         state.withLock { state in
             state.contexts[id] = nil
+            state.contextCapsets[id] = nil
+            state.contextFences.removeAll { $0.context == id }
             state.attachments = state.attachments.filter { $0[0] != id }
         }
     }
@@ -190,6 +233,73 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         guard !fails(.fence) else { return false }
         state.withLock { $0.fences.append(id) }
         return true
+    }
+
+    public func createContextFence(_ fence: UInt64, context: UInt32, ring: UInt8) -> Bool {
+        guard !fails(.fence) else { return false }
+        return state.withLock { state in
+            guard state.contexts[context] != nil else {
+                state.violations.append("a fence on context \(context), which does not exist")
+                return false
+            }
+            state.contextFences.append((context, ring, fence))
+            return true
+        }
+    }
+
+    // Keeps the vectors of a blob with guest memory, as virglrenderer does.
+    public func createBlob(_ blob: GPUBlob, context: UInt32, vectors: UnsafeMutablePointer<iovec>?, count: Int)
+        -> Bool
+    {
+        guard !fails(.blob) else { return false }
+        let made = state.withLock { state in
+            guard state.resources[blob.resource] == nil, state.blobs[blob.resource] == nil else {
+                state.violations.append("resource \(blob.resource) made twice")
+                return false
+            }
+            if blob.memory != 1, state.contexts[context] == nil {
+                state.violations.append("blob \(blob.resource) of context \(context), which does not exist")
+                return false
+            }
+            state.blobs[blob.resource] = (blob, context, state.contextCapsets[context] ?? 0)
+            return true
+        }
+        guard made else { return false }
+        if let vectors, count > 0 {
+            self.vectors[blob.resource] = (vectors, count)
+            let lengths = (0..<count).map { vectors[$0].iov_len }
+            state.withLock { $0.backings[blob.resource] = lengths }
+        }
+        return true
+    }
+
+    // Page-aligned memory of the length asked for, or off its pages by `mapMisalignment`.
+    public func mapBlob(_ id: UInt32, length: Int, capset: UInt32) -> GPUBlobMapping? {
+        guard !fails(.map) else { return nil }
+        guard memory[id] == nil, let made = current.blobs[id] else {
+            violation("blob \(id) mapped twice or unknown")
+            return nil
+        }
+        if made.capset != capset {
+            violation("blob \(id) of capset \(made.capset) mapped as one of \(capset)")
+        }
+        let (cache, misalignment) = state.withLock { ($0.mapCache, $0.mapMisalignment) }
+        let bytes = UnsafeMutableRawPointer.allocate(byteCount: length + misalignment, alignment: 16384)
+        memory[id] = bytes
+        state.withLock { $0.maps[id] = length }
+        return GPUBlobMapping(bytes: bytes + misalignment, length: length, cache: cache)
+    }
+
+    public func unmapBlob(_ id: UInt32) {
+        guard let bytes = memory.removeValue(forKey: id) else {
+            violation("blob \(id) unmapped and not mapped")
+            return
+        }
+        if let region, region.sees(bytes, length: current.maps[id] ?? 0) {
+            violation("blob \(id)'s memory went while the guest still saw it")
+        }
+        bytes.deallocate()
+        state.withLock { $0.maps[id] = nil }
     }
 
     public func poll() {
@@ -237,13 +347,19 @@ public final class FakeGPURenderer: GPURenderer, @unchecked Sendable {
         if !vectors.isEmpty {
             violation("a reset with backing attached to \(vectors.keys.sorted())")
         }
+        if !memory.isEmpty {
+            violation("a reset with blobs mapped: \(memory.keys.sorted())")
+        }
         vectors.removeAll()
         state.withLock { state in
             state.resources.removeAll()
+            state.blobs.removeAll()
             state.backings.removeAll()
             state.contexts.removeAll()
+            state.contextCapsets.removeAll()
             state.attachments.removeAll()
             state.fences.removeAll()
+            state.contextFences.removeAll()
             state.resets += 1
         }
     }
