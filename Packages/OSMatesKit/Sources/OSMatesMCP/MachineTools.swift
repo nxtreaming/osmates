@@ -131,6 +131,18 @@ extension VirtualMachineToolbox {
             + "region \(setup.region), keyboards \(keyboards.joined(separator: ", ")), time zone \(setup.timeZone)."
     }
 
+    // The build in firmware.fd, and the one a new machine gets when the cache has another (ADR-0172).
+    static func describeFirmware(of machine: MachineDetails, in info: MachineInfo) -> String? {
+        if let job = info.firmwareUpdate {
+            return "Its firmware is being updated (job \(job)); wait for it or cancel it."
+        }
+        let offered = info.firmwareOffered.map { "; a new machine gets EDK2 \($0)" } ?? ""
+        if let firmware = machine.firmware {
+            return "Firmware: EDK2 \(firmware.version)\(offered)."
+        }
+        return offered.isEmpty ? nil : "Firmware: an unrecorded build\(offered)."
+    }
+
     // `vm info` names the Mac's sound devices; `vm_info` says the Mac's default output and input.
     // What the guest says is a guest piece; the CLI shows it escaped, `osmates mcp` marked (ADR-0102).
     public static func describe(_ info: MachineInfo, namesMacDevices: Bool = false) -> HostText {
@@ -222,6 +234,9 @@ extension VirtualMachineToolbox {
             }
             if machine.operatingSystem == .windows {
                 lines.append(HostText(host: describeDrivers(of: machine)))
+                if let firmware = describeFirmware(of: machine, in: info) {
+                    lines.append(HostText(host: firmware))
+                }
             }
             if let macOS = machine.macOS {
                 lines.append(HostText(host: describe(macOS, snapshots: info.snapshots)))
@@ -1536,6 +1551,8 @@ extension VirtualMachineToolbox {
         case .beforeGuestRevert: "before a program in the machine reverted it"
         case .codeSession(let agent, _): "as osmates code opened \(agent.title)"
         case .beforeMacOSUpdate(let mark): mark.reason
+        case .beforeFirmwareUpdate(let from, let to):
+            "before its firmware went from \(from.map { "EDK2 \($0)" } ?? "an unrecorded build") to EDK2 \(to)"
         }
     }
 }

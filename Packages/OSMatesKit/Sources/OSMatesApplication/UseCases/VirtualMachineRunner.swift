@@ -96,6 +96,10 @@ public actor VirtualMachineRunner {
         // How long an insert waits for its image to open, and an eject the guest holds for the guest (ADR-0152).
         public var discOpen: Duration
         public var discGuestWait: Duration
+        // How often a firmware update's wait for Windows reads the screen while the agent is silent, and how long it
+        // waits while the screen shows update work (ADR-0172).
+        public var windowsBootPoll: Duration
+        public var windowsLongestBoot: Duration
         // The clock WinFsp's tries count the guest's time on, which tests move.
         var installerClock: @Sendable () -> SuspendingClock.Instant = { .now }
         // The Mac's time a read-back of the guest's clock brackets, which tests fix.
@@ -134,7 +138,8 @@ public actor VirtualMachineRunner {
             installerRetryFor: Duration = .seconds(2 * 60), gpuDrawsAfterLogin: Duration = .seconds(10),
             rosettaWait: Duration = .seconds(10), memoryInterval: Duration = MemoryWatch.interval,
             discOpen: Duration = DiscDrive.openLimit, discGuestWait: Duration = DiscDrive.guestWait,
-            trustWait: Duration = .seconds(30)
+            trustWait: Duration = .seconds(30), windowsBootPoll: Duration = .seconds(5),
+            windowsLongestBoot: Duration = FirmwareUpdate.longestBootWait
         ) {
             self.guestAgentWait = guestAgentWait
             self.heartbeatInterval = heartbeatInterval
@@ -191,6 +196,8 @@ public actor VirtualMachineRunner {
             self.memoryInterval = memoryInterval
             self.discOpen = discOpen
             self.discGuestWait = discGuestWait
+            self.windowsBootPoll = windowsBootPoll
+            self.windowsLongestBoot = windowsLongestBoot
         }
     }
 

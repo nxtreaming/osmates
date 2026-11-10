@@ -1141,6 +1141,28 @@ public final class FakeMachineControl: MachineControl {
         try await guest.setTrust(request)
     }
 
+    public func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer {
+        try await guest.bitLocker(request)
+    }
+
+    // Each wait's end in turn, then the agent's answer; each wait's timeout.
+    private let windowsBoots = Mutex<(ends: [WindowsBootWait], timeouts: [Duration])>(([], []))
+
+    public func endWindowsBoots(_ ends: [WindowsBootWait]) {
+        windowsBoots.withLock { $0.ends = ends }
+    }
+
+    public var windowsBootTimeouts: [Duration] {
+        windowsBoots.withLock { $0.timeouts }
+    }
+
+    public func waitForWindowsBoot(timeout: Duration) async throws -> WindowsBootWait {
+        windowsBoots.withLock { boots in
+            boots.timeouts.append(timeout)
+            return boots.ends.isEmpty ? .agentAnswered : boots.ends.removeFirst()
+        }
+    }
+
     // One end of a socket pair, as the worker hands it out.
     public func openGuestStream(port: UInt16) async throws -> FileHandle {
         if let refusal = tunnels.withLock({ $0.refusal }) { throw refusal }

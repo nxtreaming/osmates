@@ -129,7 +129,10 @@ public final class MachineSettingsModel {
     // osmatesd's last answer given while none of the window's changes waited; `configuration` adds those since.
     public private(set) var info: MachineInfo? {
         didSet {
-            if let info { storage.update(info) }
+            if let info {
+                storage.update(info)
+                firmware.update(info)
+            }
             // A selection whose row went elsewhere is no selection.
             chosenRules.formIntersection(egressRules)
             if let chosenShare, !shares.contains(where: { $0.id == chosenShare }) { self.chosenShare = nil }
@@ -145,6 +148,8 @@ public final class MachineSettingsModel {
     }
     // The Storage pane's disk growth (ADR-0088).
     public let storage: DiskGrowthModel
+    // The Hardware pane's firmware update of a Windows machine (ADR-0172).
+    public let firmware: FirmwareUpdateModel
     public private(set) var limits: ResourceLimits?
     // The library's networks of a kind the machine can join, and its own (ADR-0148). One a spec file's machine runs
     // with settings of its own would refuse this machine at its start.
@@ -209,6 +214,7 @@ public final class MachineSettingsModel {
         agents = access.map { PermissionsModel(access: $0) }
         self.credentials = credentials.map { CredentialsModel(service: $0) }
         storage = DiskGrowthModel(machine: machine, jobs: jobs)
+        firmware = FirmwareUpdateModel(machine: machine, jobs: jobs)
         self.service = service
         self.recordings = recordings
         self.registration = registration

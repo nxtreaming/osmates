@@ -158,6 +158,14 @@ import Testing
                 .updateMacOS(machine: "dev", label: nil, install: false), by: "me", media: nil, diffs: diffs
             ) { _ in dev }
         }
+        // It suspends BitLocker in the guest, which puts the drive's key in the clear for a start (ADR-0172).
+        for withoutAgent in [false, true] {
+            #expect(throws: AgentOperationError.personOnly("Updating a machine's firmware")) {
+                try AgentOperation.classify(
+                    .updateFirmware(machine: "dev", withoutAgent: withoutAgent), by: "me", media: nil, diffs: diffs
+                ) { _ in dev }
+            }
+        }
         // A move takes the machine off for as long as its copy runs, onto a volume the person chose (ADR-0159).
         #expect(throws: AgentOperationError.personOnly("Moving a machine to another volume")) {
             try AgentOperation.classify(

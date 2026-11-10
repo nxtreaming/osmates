@@ -126,6 +126,130 @@ public struct FirmwareVariableStore: Hashable, Sendable {
     }
 }
 
+// Where a flash image's headers put the variables and EDK2's fault-tolerant write blocks, read from the headers alone,
+// so that a damaged or guest-written store still gives it. A build of the code reads only a store laid out as its own
+// template (ADR-0172).
+extension FirmwareVariableStore {
+    public struct Layout: Hashable, Sendable {
+        public struct Blocks: Hashable, Sendable {
+            public var count: UInt32
+            public var length: UInt32
+
+            public init(count: UInt32, length: UInt32) {
+                self.count = count
+                self.length = length
+            }
+        }
+
+        // EDKII_WORKING_BLOCK_SIGNATURE_GUID's header right after the variable store.
+        public struct WorkingBlock: Hashable, Sendable {
+            public var offset: Int
+            public var writeQueueSize: UInt64
+
+            public init(offset: Int, writeQueueSize: UInt64) {
+                self.offset = offset
+                self.writeQueueSize = writeQueueSize
+            }
+        }
+
+        public var fileSize: UInt64
+        public var volumeLength: UInt64
+        public var headerLength: Int
+        public var blocks: [Blocks]
+        public var storeOffset: Int
+        public var storeSize: Int
+        public var workingBlock: WorkingBlock?
+
+        public init(
+            fileSize: UInt64, volumeLength: UInt64, headerLength: Int, blocks: [Blocks], storeOffset: Int,
+            storeSize: Int, workingBlock: WorkingBlock?
+        ) {
+            self.fileSize = fileSize
+            self.volumeLength = volumeLength
+            self.headerLength = headerLength
+            self.blocks = blocks
+            self.storeOffset = storeOffset
+            self.storeSize = storeSize
+            self.workingBlock = workingBlock
+        }
+
+        // The first field that differs from `other`, in words, or nil when the two are laid out alike.
+        public func difference(from other: Layout) -> String? {
+            if fileSize != other.fileSize { return "its file is \(fileSize) bytes, not \(other.fileSize)" }
+            if volumeLength != other.volumeLength {
+                return "its firmware volume is \(volumeLength) bytes, not \(other.volumeLength)"
+            }
+            if headerLength != other.headerLength {
+                return "its volume header is \(headerLength) bytes, not \(other.headerLength)"
+            }
+            if blocks != other.blocks {
+                return "its blocks are \(Self.spoken(blocks)), not \(Self.spoken(other.blocks))"
+            }
+            if storeOffset != other.storeOffset || storeSize != other.storeSize {
+                return "its variable store is \(storeSize) bytes at \(storeOffset), not \(other.storeSize) at "
+                    + "\(other.storeOffset)"
+            }
+            if workingBlock != other.workingBlock {
+                return
+                    "its fault-tolerant write area is \(Self.spoken(workingBlock)), not \(Self.spoken(other.workingBlock))"
+            }
+            return nil
+        }
+
+        private static func spoken(_ blocks: [Blocks]) -> String {
+            blocks.map { "\($0.count) of \($0.length) bytes" }.joined(separator: ", ")
+        }
+
+        private static func spoken(_ block: WorkingBlock?) -> String {
+            block.map { "at \($0.offset) with a \($0.writeQueueSize)-byte queue" } ?? "missing"
+        }
+    }
+
+    private static let workingBlockSignature = UUID(uuidString: "9E58292B-7C68-497D-A0CE-6500FD9F1B95")
+    // Far more than any flash volume's map; a longer one is no EDK2 header.
+    private static let maximumBlockEntries = 64
+
+    // `head` is the file's first bytes, the whole file or enough to hold its headers; `fileSize` its length.
+    public static func layout(of head: Data, fileSize: UInt64) throws -> Layout {
+        let head = Data(head)
+        guard head.count >= 64, head[40..<44] == volumeSignature, UUID(efi: head[16..<32]) == nonVolatileDataVolume
+        else { throw FirmwareVariableStoreError.notAVariableVolume }
+        let volumeLength = head.little(UInt64.self, at: 32)
+        let headerLength = Int(head.little(UInt16.self, at: 48))
+        var blocks: [Layout.Blocks] = []
+        var entry = 56
+        while true {
+            guard entry + 8 <= headerLength, entry + 8 <= head.count, blocks.count < maximumBlockEntries else {
+                throw FirmwareVariableStoreError.notAVariableVolume
+            }
+            let count = head.little(UInt32.self, at: entry)
+            let length = head.little(UInt32.self, at: entry + 4)
+            if count == 0, length == 0 { break }
+            blocks.append(Layout.Blocks(count: count, length: length))
+            entry += 8
+        }
+        guard head.count >= headerLength + storeHeaderSize,
+            UUID(efi: head[headerLength..<headerLength + 16]) == authenticatedStore
+        else { throw FirmwareVariableStoreError.notAnAuthenticatedStore }
+        let storeSize = Int(head.little(UInt32.self, at: headerLength + 16))
+        guard storeSize >= storeHeaderSize, UInt64(headerLength) + UInt64(storeSize) <= fileSize else {
+            throw FirmwareVariableStoreError.notAnAuthenticatedStore
+        }
+        var workingBlock: Layout.WorkingBlock?
+        let working = headerLength + storeSize
+        if working + 32 <= head.count, UUID(efi: head[working..<working + 16]) == workingBlockSignature {
+            workingBlock = Layout.WorkingBlock(
+                offset: working, writeQueueSize: head.little(UInt64.self, at: working + 24))
+        }
+        return Layout(
+            fileSize: fileSize, volumeLength: volumeLength, headerLength: headerLength, blocks: blocks,
+            storeOffset: headerLength, storeSize: storeSize, workingBlock: workingBlock)
+    }
+
+    // Enough of a file for `layout(of:fileSize:)`: the headers, the store's and the working block's.
+    public static let layoutHead = 1 << 20
+}
+
 public enum FirmwareVariableStoreError: Error, Equatable, Sendable {
     case notAVariableVolume
     case notAnAuthenticatedStore

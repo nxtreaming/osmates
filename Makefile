@@ -34,6 +34,7 @@ TEST_TOOLS    := .cache/test-tools
 FIO_MSI       := $(TEST_TOOLS)/fio-3.43-x64.msi
 ALSA_DEBS     := $(TEST_TOOLS)/alsa
 WEBVIEW2_SDK  := $(TEST_TOOLS)/webview2
+EDK2_OTHER    := $(TEST_TOOLS)/edk2-2025.02-8
 WINDOWS_UPDATE := $(TEST_TOOLS)/windows-update/KB5127648
 ATTACHMENTS   := .cache/integration-attachments
 LIBRARY       := $(HOME)/Library/Application Support/OSMates/Machines
@@ -264,6 +265,10 @@ $(ALSA_DEBS)/fetched: scripts/test/fetch-test-tools.sh
 $(WEBVIEW2_SDK)/fetched: scripts/test/fetch-test-tools.sh
 	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) webview2
 
+## Another trixie build of EDK2, which the Windows suite's firmware-update step updates a machine from (ADR-0172).
+$(EDK2_OTHER)/fetched: scripts/test/fetch-test-tools.sh
+	scripts/test/fetch-test-tools.sh $(TEST_TOOLS) edk2
+
 ## The cumulative update the Windows suite's servicing-stop installs, 4.5 GB, fetched only for the runs that take the
 ## step: from the ISO, or with OSMATES_WINDOWS_STEPS, which can name it in a range (ADR-0060).
 $(WINDOWS_UPDATE)/build.txt: scripts/test/fetch-test-tools.sh
@@ -293,7 +298,7 @@ integration windows-base macos-base uitest contract soak:
 		$(MAKE) --no-print-directory $@-locked
 
 integration: $(TEST_GUEST)/Image $(ARCH_PROBES)/arch-probe-arm64x.exe $(GRAPHICS_PROBES)/graphics-probe.exe $(FIO_MSI) \
-	$(ALSA_DEBS)/fetched $(WEBVIEW2_SDK)/fetched $(WINDOWS_TOOLS)
+	$(ALSA_DEBS)/fetched $(WEBVIEW2_SDK)/fetched $(EDK2_OTHER)/fetched $(WINDOWS_TOOLS)
 windows-base macos-base uitest contract: $(TEST_GUEST)/Image
 # swift test links libtpms and virglrenderer, which a build makes first unless SOAK_APP skips it.
 windows-base soak: $(LIBTPMS) $(VIRGL)
@@ -306,7 +311,7 @@ integration-locked: build agent-variant $(STATE_PROBE) ## Run integration while 
 		OSMATES_AGENT_VARIANT="$(abspath $(AGENT_VARIANT))" OSMATES_STATE_PROBE="$(abspath $(STATE_PROBE))" \
 		OSMATES_ARCH_PROBES="$(abspath $(ARCH_PROBES))" OSMATES_FIO_MSI="$(abspath $(FIO_MSI))" \
 		OSMATES_ALSA_DEBS="$(abspath $(ALSA_DEBS))" OSMATES_GRAPHICS_PROBES="$(abspath $(GRAPHICS_PROBES))" \
-		OSMATES_WEBVIEW2_SDK="$(abspath $(WEBVIEW2_SDK))/sdk" \
+		OSMATES_WEBVIEW2_SDK="$(abspath $(WEBVIEW2_SDK))/sdk" OSMATES_EDK2_OTHER="$(abspath $(EDK2_OTHER))" \
 		$(if $(WINDOWS_TOOLS),OSMATES_WINDOWS_UPDATE="$(abspath $(WINDOWS_UPDATE))") \
 		$(if $(wildcard $(UPDATE_VARIANT_APP)),OSMATES_UPDATE_VARIANT="$(abspath $(UPDATE_VARIANT_APP))") \
 		scripts/test/integration.sh

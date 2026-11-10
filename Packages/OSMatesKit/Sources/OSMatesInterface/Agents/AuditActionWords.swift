@@ -140,6 +140,7 @@ public enum AuditActionWords {
         case "export-disk": String(localized: "Export the disk", bundle: .module)
         case "move": String(localized: "Move to another volume", bundle: .module)
         case "update-macos": String(localized: "Update macOS", bundle: .module)
+        case "update-firmware": String(localized: "Update the firmware", bundle: .module)
         default: nil
         }
     }
@@ -211,6 +212,7 @@ public enum AuditActionWords {
         case "recordingRemoved": String(localized: "Recording removed", bundle: .module)
         case "snapshotsPruned": String(localized: "Old snapshots deleted", bundle: .module)
         case "macOSChanged": String(localized: "macOS version changed", bundle: .module)
+        case "firmwareUpdated": String(localized: "Firmware updated", bundle: .module)
         default: nil
         }
     }

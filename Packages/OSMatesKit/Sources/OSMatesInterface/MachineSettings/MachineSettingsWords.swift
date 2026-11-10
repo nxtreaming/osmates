@@ -108,6 +108,64 @@ enum MachineSettingsWords {
         }
     }
 
+    // The Hardware pane's firmware of a Windows machine (ADR-0172).
+    static func firmware(_ record: FirmwareRecord?) -> String {
+        guard let record else { return String(localized: "Unknown build", bundle: .module) }
+        return String(localized: "EDK2 \(record.version)", bundle: .module)
+    }
+
+    static func firmwareWaits(_ availability: FirmwareUpdateModel.Availability, of name: String) -> String? {
+        switch availability {
+        case .stopFirst: String(localized: "Shut down “\(name)” to update its firmware.", bundle: .module)
+        case .suspended:
+            String(
+                localized: "“\(name)” is suspended. Resume it, then shut it down, to update its firmware.",
+                bundle: .module)
+        case .busy: String(localized: "“\(name)” is being changed. Wait for it, or cancel it.", bundle: .module)
+        case .canUpdate, .unavailable: nil
+        }
+    }
+
+    static func firmwareOffered(_ version: String) -> String {
+        String(localized: "A new machine gets EDK2 \(version).", bundle: .module)
+    }
+
+    static func firmwareResult(_ result: FirmwareUpdateResult) -> String {
+        result.updated
+            ? String(localized: "The firmware is EDK2 \(result.to.version) now.", bundle: .module)
+            : String(localized: "The firmware is EDK2 \(result.to.version) already.", bundle: .module)
+    }
+
+    static func firmwareQuestion(of name: String) -> String {
+        String(localized: "Update the firmware of “\(name)”?", bundle: .module)
+    }
+
+    static var firmwareDetail: String {
+        String(
+            localized:
+                "OSMates saves a snapshot, then starts Windows without a window to suspend BitLocker for one start. It replaces the firmware and starts Windows again to resume BitLocker. This takes about 5 minutes. Until BitLocker resumes, the drive’s key is unprotected on its disk.",
+            bundle: .module)
+    }
+
+    static func withoutAgentQuestion(of name: String) -> String {
+        String(localized: "Update the firmware of “\(name)” without asking Windows?", bundle: .module)
+    }
+
+    static var withoutAgentDetail: String {
+        String(
+            localized:
+                "If BitLocker protects the drive and you didn’t suspend it in Windows, Windows asks for its 48-digit recovery key at the next start. A snapshot is saved first.",
+            bundle: .module)
+    }
+
+    static func revertQuestion(of name: String, to snapshot: String) -> String {
+        String(localized: "Revert “\(name)” to “\(snapshot)”?", bundle: .module)
+    }
+
+    static var revertDetail: String {
+        String(localized: "What the machine changed since the snapshot is lost.", bundle: .module)
+    }
+
     static func growsAtNextStart(_ system: GuestOperatingSystem) -> String {
         switch system {
         case .windows: String(localized: "Windows grows C: to fill the disk at its next start.", bundle: .module)

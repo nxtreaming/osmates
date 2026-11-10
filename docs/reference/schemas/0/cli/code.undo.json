@@ -146,6 +146,21 @@
     "Explanation": {
       "$ref": "#/$defs/CommandLineError.Body"
     },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
     "FrameworkSound": {
       "properties": {
         "plays": {
@@ -601,6 +616,28 @@
             "beforeMacOSUpdate"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "beforeFirmwareUpdate": {
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeFirmwareUpdate"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -616,6 +653,9 @@
         },
         "discController": {
           "type": "boolean"
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
         },
         "frameworkSound": {
           "$ref": "#/$defs/FrameworkSound"

@@ -883,6 +883,7 @@ public actor MachineLibrary {
         machine.source = ImageSource(image: WindowsInstallation.catalogID, build: setup.build, windows: setup)
         // The first logon installs the app's driver set from the answer disc (ADR-0114).
         machine.windowsDrivers = .setup(of: .current)
+        machine.firmware = try await firmwareRecord(of: firmware)
         let answers = WindowsAnswerFile(
             computerName: machine.name.uppercased(), user: machine.account.user, password: password,
             scale: machine.display?.scale ?? 1, setup: setup, productKey: productKey)
@@ -1497,7 +1498,10 @@ public actor MachineLibrary {
             windows = WindowsImportFirmware(firmware: firmware, boot: boot, clock: clock)
         }
         let network = try await importedNetwork(for: creation.request, survey: recorded)
-        let machine = try newImport(for: creation, template: template, survey: recorded, network: network)
+        var machine = try newImport(for: creation, template: template, survey: recorded, network: network)
+        if let windows {
+            machine.firmware = try await firmwareRecord(of: windows.firmware)
+        }
         try await gate.allowLaunch()
         let bundle = try await storing { try await store.stageImport(machine, windows: windows) }
         let volume = try await libraryVolume(on: creation.request.volume)
@@ -1969,6 +1973,10 @@ public actor MachineLibrary {
         if let snapshot {
             clone.diskSize = snapshot.hardware.diskSize
             clone.partitionGrowth = snapshot.partitionGrowth
+            // The snapshot's firmware.fd, when it holds one, goes into the clone (ADR-0172).
+            if await store.snapshotHoldsFirmware(snapshot.id, of: source.id) {
+                clone.firmware = snapshot.firmware
+            }
             // The guest's drivers are the snapshot's (ADR-0114).
             clone.windowsDrivers = snapshot.windowsDrivers
             clone.windowsDriversUndone = nil
@@ -2348,6 +2356,7 @@ public actor MachineLibrary {
         let volume =
             machine.operatingSystem == .windows
             ? try await storing { try await store.volumeIdentifier(of: machine.id) } : nil
+        let firmwareBack = await store.snapshotHoldsFirmware(snapshot.id, of: machine.id)
         try await storing { try await store.revert(machine.id, to: snapshot.id) }
         guard var current = try await machines().first(where: { $0.id == machine.id }) else {
             throw ServiceError.noSuchMachine(machine.name)
@@ -2360,6 +2369,10 @@ public actor MachineLibrary {
         }
         current.diskSize = snapshot.hardware.diskSize
         current.partitionGrowth = snapshot.partitionGrowth
+        // The firmware.fd the snapshot held came back with its record; one without keeps the machine's (ADR-0172).
+        if firmwareBack {
+            current.firmware = snapshot.firmware
+        }
         // The guest's drivers are the snapshot's; a revert that takes the app's set away keeps it from installing by
         // itself again (ADR-0114).
         let set = WindowsDriverSet.current.id
@@ -2671,6 +2684,59 @@ public actor MachineLibrary {
         current.partitionGrowth = pending.recording(outcome)
         try await storing { [current] in try await store.update(current) }
         return current.partitionGrowth?.retries ?? false
+    }
+
+    // MARK: - Firmware (ADR-0172)
+
+    // What a creation gets: Debian trixie's newest EDK2 with Secure Boot, or the newest the cache holds offline.
+    public func newestFirmware() async throws -> UEFIFirmware {
+        try await fetching { try await images.firmware(.edk2SecureBoot) }
+    }
+
+    // A listing of the image cache alone.
+    public func offeredFirmware() async -> UEFIFirmware? {
+        await images.cachedFirmware(.edk2SecureBoot)
+    }
+
+    public func firmwareFile(_ file: URL) async throws -> FirmwareFile {
+        try await storing { try await store.firmwareFile(file) }
+    }
+
+    public func firmwareRecord(of firmware: UEFIFirmware) async throws -> FirmwareRecord {
+        FirmwareRecord(version: firmware.version, sha256: try await firmwareFile(firmware.code).sha256)
+    }
+
+    public func firmwareCode(of machine: MachineConfiguration) async throws -> FirmwareFile {
+        try await firmwareFile(store.bundle(for: machine.id).firmwareCode)
+    }
+
+    // The machine's nvram.bin and the build's template, read from their headers.
+    public func variableStoreLayouts(of machine: MachineConfiguration, template: URL) async throws
+        -> (machine: FirmwareVariableStore.Layout, template: FirmwareVariableStore.Layout)
+    {
+        try await storing {
+            (
+                try await store.variableStoreLayout(of: store.bundle(for: machine.id).variableStore),
+                try await store.variableStoreLayout(of: template)
+            )
+        }
+    }
+
+    // A stopped machine's firmware.fd becomes the build's code; `recordFirmware` records it in config.json.
+    public func replaceFirmware(of machine: MachineConfiguration, with firmware: UEFIFirmware) async throws {
+        try await storing { try await store.replaceFirmware(of: machine.id, with: firmware.code) }
+    }
+
+    public func recordFirmware(_ record: FirmwareRecord, of machine: MachineConfiguration) async throws
+        -> MachineConfiguration
+    {
+        guard var current = try await machines().first(where: { $0.id == machine.id }) else {
+            throw ServiceError.noSuchMachine(machine.name)
+        }
+        guard current.firmware != record else { return current }
+        current.firmware = record
+        try await storing { [current] in try await store.update(current) }
+        return current
     }
 
     private func mapStorageErrors<Result>(_ operation: () throws -> Result) throws -> Result {

@@ -119,9 +119,18 @@ public enum MCPRecovery {
             return ([Call(tool: "vm_workspace_push", arguments: ["vm": .string(machine)])], ["host_path"])
         case .captureScreen(let machine):
             return ([Call(tool: "screen_capture", arguments: ["vm": .string(machine)])], [])
-        // A disc is the person's, which no tool changes (ADR-0152).
+        case .revert(let machine, let snapshot):
+            return (
+                [
+                    Call(
+                        tool: "vm_revert",
+                        arguments: ["vm": .string(machine), "snapshot": .string(snapshot.id.uuidString)])
+                ],
+                []
+            )
+        // A disc is the person's, which no tool changes (ADR-0152), and so is a machine's firmware (ADR-0172).
         case .setPassword, .renewHostKey, .listImages, .openPage, .openLoginItems, .changeDiscAnyway,
-            .accountSettings:
+            .accountSettings, .updateFirmwareWithoutAgent:
             return ([], [])
         }
     }

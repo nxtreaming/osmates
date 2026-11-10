@@ -215,6 +215,11 @@ extension VirtualMachineToolbox {
             return MCPToolResult(
                 content: [.text(GuestData.text(update.text))],
                 structuredContent: (try? JSONValue(encoding: update)) ?? [:])
+        // The person's job alone, as macOS updates are (ADR-0172).
+        case .firmwareUpdate(let update):
+            return MCPToolResult(
+                content: [.text(GuestData.text(update.text))],
+                structuredContent: (try? JSONValue(encoding: update)) ?? [:])
         }
     }
 

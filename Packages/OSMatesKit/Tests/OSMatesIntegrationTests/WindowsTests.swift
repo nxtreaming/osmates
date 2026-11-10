@@ -1319,6 +1319,7 @@ extension IntegrationTests {
                 "disk-compact": { try await compactsTheDisk($0) },
                 "restart-loop": { try await stopsARestartLoop($0) },
                 "bitlocker": { try await encryptsTheDrive($0) },
+                "firmware-update": { try await updatesTheFirmware($0) },
                 "disk-grow": { try await growsTheDiskAndC($0) },
                 "keyboard-layouts": { try await checksTheKeyboardLayouts($0) },
                 "typing-layouts": { try await typesOnTheGuestsLayouts($0) },

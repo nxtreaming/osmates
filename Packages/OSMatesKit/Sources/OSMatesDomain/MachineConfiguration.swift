@@ -32,6 +32,9 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable, C
     public var generation: MachineGeneration?
     // An engine machine's, written when it is made and never at a start (ADR-0096).
     public var processor: ProcessorModel?
+    // A Windows machine's EDK2 build in firmware.fd, written when it is made and when the person updates it; absent is
+    // unknown (ADR-0172).
+    public var firmware: FirmwareRecord?
     // The key of the agent's client that made it, by a creation or a clone; nil for the person's (ADR-0077 point 4).
     public var creator: String?
     // When osmatesd snapshots the machine by itself (ADR-0079).

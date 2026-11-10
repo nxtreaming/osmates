@@ -86,6 +86,11 @@ public protocol MachineControl: Sendable {
     func noteEgress(_ records: [EgressRecord]) async throws
     // The person's install with approval, or removal, of the credential authority in the guest's trust.
     func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState
+    // osmatesd's firmware update only: BitLocker through the agent, which no client's request reaches (ADR-0172).
+    func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer
+    // Until the agent of the app's build answers, BitLocker's screen or a stop code shows, or `timeout` ends; Windows'
+    // update work on the screen extends it to `FirmwareUpdate.longestBootWait`.
+    func waitForWindowsBoot(timeout: Duration) async throws -> WindowsBootWait
 }
 
 // Who sent input: the window's own input is the person's and never comes this way.

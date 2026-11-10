@@ -573,6 +573,9 @@
     "A name has at most %lld characters." : {
 
     },
+    "A new machine gets EDK2 %@." : {
+
+    },
     "A new machine's disk has at most %@." : {
 
     },
@@ -1829,6 +1832,9 @@
     "Duration" : {
 
     },
+    "EDK2 %@" : {
+
+    },
     "Edit What the Agent May Do" : {
 
     },
@@ -1963,6 +1969,15 @@
 
     },
     "Finishing the Update" : {
+
+    },
+    "Firmware" : {
+
+    },
+    "Firmware Update" : {
+
+    },
+    "Firmware updated" : {
 
     },
     "First Machine" : {
@@ -2235,6 +2250,9 @@
 
     },
     "Identity" : {
+
+    },
+    "If BitLocker protects the drive and you didn’t suspend it in Windows, Windows asks for its 48-digit recovery key at the next start. A snapshot is saved first." : {
 
     },
     "If it connects to this Mac, its connections and its agents’ sessions here end now, with their hold on machines and what you allowed them. Pair again to connect." : {
@@ -3477,6 +3495,9 @@
     "OSMates runs from a disk image. Move it to the Applications folder to connect apps: an app’s settings would name a copy that goes when the image is ejected." : {
 
     },
+    "OSMates saves a snapshot, then starts Windows without a window to suspend BitLocker for one start. It replaces the firmware and starts Windows again to resume BitLocker. This takes about 5 minutes. Until BitLocker resumes, the drive’s key is unprotected on its disk." : {
+
+    },
     "OSMates saves the disk first." : {
 
     },
@@ -4394,6 +4415,9 @@
     "Saved before OSMates installed Windows drivers %@" : {
 
     },
+    "Saved before OSMates updated the firmware to EDK2 %@" : {
+
+    },
     "Saved before Update macOS installed %@" : {
 
     },
@@ -4710,6 +4734,9 @@
 
     },
     "Shut down “%@” to change its network." : {
+
+    },
+    "Shut down “%@” to update its firmware." : {
 
     },
     "Shut it down to compact the disk." : {
@@ -5139,6 +5166,12 @@
       }
     },
     "The display language's region, as this Mac's region has no format in Windows." : {
+
+    },
+    "The firmware is EDK2 %@ already." : {
+
+    },
+    "The firmware is EDK2 %@ now." : {
 
     },
     "The firmware starts only a boot loader signed with Apple’s default keys, such as the shim of Debian, Ubuntu or Fedora, and most distributions then load only signed kernel modules. Turn it off to start an unsigned loader or kernel module." : {
@@ -5748,6 +5781,9 @@
     "Unknown" : {
 
     },
+    "Unknown build" : {
+
+    },
     "Unknown system" : {
 
     },
@@ -5799,6 +5835,15 @@
     "Update" : {
 
     },
+    "Update Firmware…" : {
+
+    },
+    "Update Without Asking Windows" : {
+
+    },
+    "Update Without Asking Windows…" : {
+
+    },
     "Update macOS" : {
 
     },
@@ -5808,6 +5853,15 @@
     "Update macOS…" : {
 
     },
+    "Update the firmware" : {
+
+    },
+    "Update the firmware of “%@” without asking Windows?" : {
+
+    },
+    "Update the firmware of “%@”?" : {
+
+    },
     "Updates" : {
 
     },
@@ -5815,6 +5869,9 @@
 
     },
     "Updates finished without the app" : {
+
+    },
+    "Updating the Firmware…" : {
 
     },
     "Updating to %@" : {
@@ -6032,6 +6089,9 @@
 
     },
     "What the agent may do did not change." : {
+
+    },
+    "What the machine changed since the snapshot is lost." : {
 
     },
     "What the machine reaches for shows here as it happens." : {
@@ -6466,6 +6526,9 @@
     "“%@” is allowed already." : {
 
     },
+    "“%@” is being changed. Wait for it, or cancel it." : {
+
+    },
     "“%@” is on “%@” already." : {
       "localizations" : {
         "en" : {
@@ -6489,6 +6552,9 @@
 
     },
     "“%@” is suspended. Resume it, then shut it down, to change its network." : {
+
+    },
+    "“%@” is suspended. Resume it, then shut it down, to update its firmware." : {
 
     },
     "“%@” is using “%@”. Click, scroll or type in it to take control." : {

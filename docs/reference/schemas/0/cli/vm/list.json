@@ -642,6 +642,21 @@
       ],
       "type": "object"
     },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
     "ForwardTarget": {
       "type": "string"
     },
@@ -1614,6 +1629,9 @@
         },
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
         },
         "firstAgentAnswer": {
           "format": "date-time",

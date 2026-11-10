@@ -167,9 +167,11 @@ final class WindowsRun {
         get throws { try configuration().spec(in: try bundle) }
     }
 
-    // The firmware version Windows should read: what a creation gets now, or what the base was installed with.
+    // The firmware version Windows should read: the build config.json records, which an update writes (ADR-0172), else
+    // what a creation gets now, or what the base was installed with.
     var firmwareVersion: String? {
-        mode == .iso ? inputs?.firmware.version : origin?.inputs.firmware.version
+        if let recorded = try? configuration().firmware?.version { return recorded }
+        return mode == .iso ? inputs?.firmware.version : origin?.inputs.firmware.version
     }
 
     var isFresh: Bool { mode == .iso }

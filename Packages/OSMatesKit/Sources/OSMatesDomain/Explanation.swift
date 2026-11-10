@@ -126,6 +126,10 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     case changeDiscAnyway(machine: String, DiscChange)
     // What this Mac runs and its account, in Settings > Account and `osmates account` (ADR-0164).
     case accountSettings
+    // The firmware update again, without asking Windows to suspend BitLocker first (ADR-0172).
+    case updateFirmwareWithoutAgent(machine: String)
+    // Back to a snapshot, as before a change that went wrong (ADR-0172).
+    case revert(machine: String, snapshot: SnapshotReference)
 
     enum OpenPageCodingKeys: String, CodingKey { case _0 = "link" }
     enum ChangeDiscAnywayCodingKeys: String, CodingKey {
@@ -136,7 +140,7 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
     public enum Kind: String, CaseIterable, Codable, Hashable, Sendable {
         case start, startFromDisk, shutDown, resumeCreation, delete, signIn, setPassword, renewHostKey
         case snapshotWithoutMemory, pushWorkspace, listImages, openPage, openLoginItems, captureScreen
-        case changeDiscAnyway, accountSettings
+        case changeDiscAnyway, accountSettings, updateFirmwareWithoutAgent, revert
     }
 
     public var kind: Kind {
@@ -157,6 +161,8 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .captureScreen: .captureScreen
         case .changeDiscAnyway: .changeDiscAnyway
         case .accountSettings: .accountSettings
+        case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent
+        case .revert: .revert
         }
     }
 
@@ -165,14 +171,15 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .start(let name, _, _), .startFromDisk(let name), .shutDown(let name), .signIn(let name, _),
             .setPassword(let name), .renewHostKey(let name), .snapshotWithoutMemory(let name),
             .pushWorkspace(let name), .resumeCreation(let name, _), .delete(let name), .captureScreen(let name),
-            .changeDiscAnyway(let name, _):
+            .changeDiscAnyway(let name, _), .updateFirmwareWithoutAgent(let name), .revert(let name, _):
             name
         case .listImages, .openPage, .openLoginItems, .accountSettings:
             nil
         }
     }
 
-    // It throws away what cannot come back: saved memory, or a creation or machine. A forced eject throws nothing away.
+    // It throws away what cannot come back: saved memory, or a creation or machine. A forced eject throws nothing away,
+    // and a revert saves the machine first as its policy says.
     public var isDestructive: Bool {
         switch self {
         case .startFromDisk, .delete: true
@@ -203,6 +210,9 @@ public enum RecoveryAction: Codable, Hashable, Sendable {
         case .changeDiscAnyway(let machine, .eject): "eject the disc from \(machine) anyway"
         case .changeDiscAnyway(let machine, .insert): "change the disc in \(machine) anyway"
         case .accountSettings: "see this Mac's edition and account"
+        case .updateFirmwareWithoutAgent(let machine):
+            "update \(machine)'s firmware without asking Windows to suspend BitLocker"
+        case .revert(let machine, let snapshot): "revert \(machine) to \"\(snapshot.name)\""
         }
     }
 

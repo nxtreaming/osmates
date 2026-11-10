@@ -119,6 +119,9 @@ public protocol GuestAgent: Sendable {
     // Puts the Mac's credential authority in the guest's trust, or takes it out; a macOS guest asks an administrator
     // only with `approve` (ADR-0160 point 7).
     func setTrust(_ request: GuestTrustRequest) async throws -> GuestTrustState
+    // The Windows system volume's BitLocker through WMI: its status, a suspension for a number of restarts when the
+    // volume needs one, or the resume that reseals it to this start (ADR-0172).
+    func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer
 }
 
 // A connection to the guest's agent, of whatever build. Only an agent of the app's build serves requests; any other is

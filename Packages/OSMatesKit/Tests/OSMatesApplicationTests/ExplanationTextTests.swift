@@ -131,6 +131,20 @@ import Testing
                 #expect(error.explanation.kind == kind, "\(problem)")
                 continue
             }
+            // ADR-0172: another update ends on its own; a machine OSMates does not update, one that runs and a build it
+            // cannot take are the wrong ones; a step in Windows or of OSMates' own that did not happen failed.
+            if case .firmwareUpdate(_, let problem) = error {
+                let kind: ProblemKind =
+                    switch problem {
+                    case .updating: .temporary
+                    case .notWindowsOnTheEngine, .temporary, .running, .codeSize, .storeLayout: .wrongInput
+                    case .notSaved, .agentSilent, .stopCode, .preBootScreen, .notSuspended, .didNotBoot, .notResumed,
+                        .notFinished:
+                        .failed
+                    }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {

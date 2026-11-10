@@ -1,5 +1,73 @@
 {
   "$defs": {
+    "BitLockerNotNeeded": {
+      "enum": [
+        "notPresent",
+        "notEncrypted",
+        "noTpmProtector"
+      ],
+      "type": "string"
+    },
+    "BitLockerStep": {
+      "oneOf": [
+        {
+          "enum": [
+            "suspendedAndResumed"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "alreadySuspended": {
+              "properties": {
+                "reboots": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "reboots"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "alreadySuspended"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notNeeded": {
+              "properties": {
+                "reason": {
+                  "$ref": "#/$defs/BitLockerNotNeeded"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "notNeeded"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "notAsked"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "notResumed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "CreationInterruption": {
       "oneOf": [
         {
@@ -2511,6 +2579,57 @@
                   "moveEnded"
                 ],
                 "type": "object"
+              },
+              {
+                "properties": {
+                  "firmwareUpdateStarted": {
+                    "properties": {
+                      "job": {
+                        "$ref": "#/$defs/JobID"
+                      }
+                    },
+                    "required": [
+                      "job"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "firmwareUpdateStarted"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "firmwareUpdated": {
+                    "properties": {
+                      "bitLocker": {
+                        "$ref": "#/$defs/BitLockerStep"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "bitLocker",
+                      "to"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "firmwareUpdated"
+                ],
+                "type": "object"
+              },
+              {
+                "enum": [
+                  "firmwareUpdateEnded"
+                ],
+                "type": "string"
               },
               {
                 "properties": {

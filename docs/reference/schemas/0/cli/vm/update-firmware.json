@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "BitLockerNotNeeded": {
+      "enum": [
+        "notPresent",
+        "notEncrypted",
+        "noTpmProtector"
+      ],
+      "type": "string"
+    },
+    "BitLockerStep": {
+      "oneOf": [
+        {
+          "enum": [
+            "suspendedAndResumed"
+          ],
+          "type": "string"
+        },
+        {
+          "properties": {
+            "alreadySuspended": {
+              "properties": {
+                "reboots": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "reboots"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "alreadySuspended"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "notNeeded": {
+              "properties": {
+                "reason": {
+                  "$ref": "#/$defs/BitLockerNotNeeded"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "notNeeded"
+          ],
+          "type": "object"
+        },
+        {
+          "enum": [
+            "notAsked"
+          ],
+          "type": "string"
+        },
+        {
+          "enum": [
+            "notResumed"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
+    "SnapshotReference": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/vm/update-firmware.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bitLocker": {
+      "$ref": "#/$defs/BitLockerStep"
+    },
+    "from": {
+      "$ref": "#/$defs/FirmwareRecord"
+    },
+    "machine": {
+      "type": "string"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/SnapshotReference"
+    },
+    "to": {
+      "$ref": "#/$defs/FirmwareRecord"
+    },
+    "updated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "machine",
+    "to",
+    "updated"
+  ],
+  "type": "object"
+}

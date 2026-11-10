@@ -32,6 +32,9 @@ public enum ServiceErrorSamples {
     static let machine = "mac3"
     static let id = VirtualMachineID()
     static let job = JobID()
+    public static let firmwareSnapshot = SnapshotReference(
+        id: UUID(uuidString: "6F0F1E2D-3C4B-4A59-8877-665544332211") ?? UUID(),
+        name: "Before firmware 2025.02-8+deb13u2")
     static let snapshot = UUID()
     static let frame = FrameID(epoch: DisplayEpoch(rawValue: 0x5e0c_9b21), number: 1287)
     static let silence = GuestSilence(agentSilentFor: .seconds(40), quietFor: .seconds(30), answeredSinceStart: true)
@@ -252,6 +255,37 @@ public enum ServiceErrorSamples {
                         exitCode: 1, lines: ["Error downloading macOS 27.2"], account: "ana",
                         snapshot: "Before macOS 27.2", snapshotID: snapshot)),
             ]
+        case .firmwareUpdate:
+            [
+                .firmwareUpdate(machine: machine, .notWindowsOnTheEngine),
+                .firmwareUpdate(machine: machine, .temporary),
+                .firmwareUpdate(machine: machine, .running), .firmwareUpdate(machine: machine, .updating(job: job)),
+                .firmwareUpdate(machine: machine, .codeSize(bytes: 2_097_152)),
+                .firmwareUpdate(
+                    machine: machine, .storeLayout("its variable store is 245760 bytes at 72, not 262072 at 72")),
+                .firmwareUpdate(machine: machine, .notSaved("The snapshot could not be taken: the volume is full")),
+                .firmwareUpdate(machine: machine, .agentSilent(minutes: 10)),
+                .firmwareUpdate(machine: machine, .agentSilent(minutes: 30)),
+                .firmwareUpdate(
+                    machine: machine, .stopCode(WindowsStopCode(name: "CRITICAL_PROCESS_DIED", code: 0xEF))),
+                .firmwareUpdate(machine: machine, .preBootScreen),
+                .firmwareUpdate(
+                    machine: machine, .notSuspended("Win32_EncryptableVolume.DisableKeyProtectors returned 0x80310030")),
+                .firmwareUpdate(machine: machine, .didNotBoot(snapshot: firmwareSnapshot, bitLockerScreen: true)),
+                .firmwareUpdate(machine: machine, .didNotBoot(snapshot: firmwareSnapshot, bitLockerScreen: false)),
+                .firmwareUpdate(
+                    machine: machine, .notResumed("Win32_EncryptableVolume.EnableKeyProtectors returned 0x80310042")),
+                .firmwareUpdate(
+                    machine: machine,
+                    .notFinished(
+                        snapshot: firmwareSnapshot, updated: true, suspended: true,
+                        reason: "The worker could not be launched: no worker")),
+                .firmwareUpdate(
+                    machine: machine,
+                    .notFinished(
+                        snapshot: firmwareSnapshot, updated: false, suspended: false,
+                        reason: "the clone of firmware.fd failed")),
+            ]
         case .noDiscDrive:
             [
                 .noDiscDrive(machine: machine, drive: 2, required: false),
@@ -445,6 +479,8 @@ public enum RecoveryActionSamples {
         case .captureScreen: .captureScreen(machine: "debian")
         case .changeDiscAnyway: .changeDiscAnyway(machine: "win", .eject(drive: 1, force: true))
         case .accountSettings: .accountSettings
+        case .updateFirmwareWithoutAgent: .updateFirmwareWithoutAgent(machine: "win")
+        case .revert: .revert(machine: "win", snapshot: ServiceErrorSamples.firmwareSnapshot)
         }
     }
 

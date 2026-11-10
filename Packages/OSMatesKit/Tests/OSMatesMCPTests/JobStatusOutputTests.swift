@@ -77,6 +77,12 @@ import Testing
                             label: "macOS 27.2-26B123", title: "macOS 27.2", version: MacOSVersion("27.2"),
                             size: 6_067_473 << 10)
                     ], snapshot: snapshot, account: "ana", outcome: .updated(to: try #require(MacOSVersion("27.2")))))
+        case .firmwareUpdate:
+            .firmwareUpdate(
+                FirmwareUpdateResult(
+                    machine: "win", from: nil,
+                    to: FirmwareRecord(version: "2025.02-8+deb13u2", sha256: String(repeating: "b", count: 64)),
+                    updated: true, snapshot: SnapshotReference(snapshot), bitLocker: .notNeeded(.noTPMProtector)))
         }
     }
 

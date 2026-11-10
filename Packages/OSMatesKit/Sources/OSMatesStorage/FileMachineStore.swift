@@ -264,7 +264,12 @@ public struct FileMachineStore: MachineStore {
                 (files?.variableStore ?? original.variableStore, staging.variableStore),
                 (files?.auxiliaryStorage ?? original.auxiliaryStorage, staging.auxiliaryStorage),
                 (original.hardwareModel, staging.hardwareModel),
-                (original.firmwareCode, staging.firmwareCode),
+                // A snapshot's firmware goes with the disk and the TPM state it measured (ADR-0172).
+                (
+                    files.map { exists($0.firmwareCode) ? $0.firmwareCode : original.firmwareCode }
+                        ?? original.firmwareCode,
+                    staging.firmwareCode
+                ),
             ]
             let dataDisks = Self.dataDiskNumbers.map { number in
                 (files?.dataDisk(number) ?? original.dataDisk(number), staging.dataDisk(number))
@@ -1019,6 +1024,11 @@ public struct FileMachineStore: MachineStore {
             if let screen {
                 try screen.write(to: staged.screen, options: .atomic)
             }
+            // The firmware the TPM measured, for a running machine too: firmware.fd changes only while it is stopped
+            // (ADR-0172).
+            if exists(bundle.firmwareCode), !exists(staged.firmwareCode) {
+                try DiskImageFile.copy(bundle.firmwareCode, to: staged.firmwareCode)
+            }
             try record.encoded().write(to: staged.manifest, options: .atomic)
             try FileManager.default.moveItem(at: staged.url, to: bundle.snapshot(record.id).url)
         } catch {
@@ -1103,6 +1113,10 @@ public struct FileMachineStore: MachineStore {
         if FileManager.default.fileExists(atPath: files.auxiliaryStorage.path) {
             try DiskImageFile.replace(
                 bundle.auxiliaryStorage, withCopyOf: files.auxiliaryStorage, discard: trash.discard)
+        }
+        // A snapshot from before snapshots held the firmware leaves the machine's (ADR-0172).
+        if DiskImageFile.exists(files.firmwareCode) {
+            try DiskImageFile.replace(bundle.firmwareCode, withCopyOf: files.firmwareCode, discard: trash.discard)
         }
         if FileManager.default.fileExists(atPath: files.tpmState.path) {
             try Self.replaceFolder(bundle.tpmState, withCopyOf: files.tpmState)

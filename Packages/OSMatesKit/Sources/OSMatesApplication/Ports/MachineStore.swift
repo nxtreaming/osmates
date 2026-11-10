@@ -129,6 +129,13 @@ public protocol MachineStore: Sendable {
     func deleteSnapshot(_ snapshot: UUID, of id: VirtualMachineID) async throws
     // Discards a suspension first: its memory belongs to the disks the revert replaces.
     func revert(_ id: VirtualMachineID, to snapshot: UUID) async throws
+    // Whether a snapshot holds firmware.fd, which its revert and a clone of it take (ADR-0172).
+    func snapshotHoldsFirmware(_ snapshot: UUID, of id: VirtualMachineID) async -> Bool
+    // A firmware file's size and SHA-256, and a variable store's layout from its headers alone (ADR-0172).
+    func firmwareFile(_ file: URL) async throws -> FirmwareFile
+    func variableStoreLayout(of file: URL) async throws -> FirmwareVariableStore.Layout
+    // A stopped machine's firmware.fd replaced in one step by a clone of `code`, its mode kept; its variables stay.
+    func replaceFirmware(of id: VirtualMachineID, with code: URL) async throws
     // The suspension the machine's bundle holds, nil when none, and its end (ADR-0064).
     func suspension(of id: VirtualMachineID) async throws -> Suspension?
     func discardSuspension(of id: VirtualMachineID) async throws
@@ -223,6 +230,8 @@ public protocol ImageProvider: Sendable {
     // A local file for the restore image, downloaded the first time.
     func restoreImage(_ image: RestoreImage, progress: @escaping ImageProgress) async throws -> URL
     func firmware(_ package: FirmwarePackage) async throws -> UEFIFirmware
+    // The newest build the image cache holds, from a listing of its folder; nil when it has none (ADR-0124).
+    func cachedFirmware(_ package: FirmwarePackage) async -> UEFIFirmware?
     func isCached(_ image: GuestImage) async -> Bool
     func isCached(_ image: RestoreImage) async -> Bool
     // The bytes an earlier download kept for the next one, which it does not fetch again.
@@ -230,6 +239,16 @@ public protocol ImageProvider: Sendable {
     func downloadedPart(of image: RestoreImage) async -> UInt64
     // The size the server gives, without downloading.
     func downloadSize(of url: URL) async -> UInt64?
+}
+
+public struct FirmwareFile: Hashable, Sendable {
+    public var size: UInt64
+    public var sha256: String
+
+    public init(size: UInt64, sha256: String) {
+        self.size = size
+        self.sha256 = sha256.lowercased()
+    }
 }
 
 // A handed disk image the cache lost, with no file to unpack again; the library words it with the creation (ADR-0104).

@@ -132,6 +132,13 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var trustAnswer: GuestTrustState = .trusted
         var trustFailure: ServiceError?
         var trustDelay = Duration.zero
+        // The system volume's BitLocker, as the Windows agent reads it, and each request; a failure for a request's
+        // kind ends it as the agent's error (ADR-0172).
+        var bitLocker = BitLockerStatus.absent
+        var bitLockerRequests: [BitLockerRequest] = []
+        var bitLockerFailures: [BitLockerRequestKind: ServiceError] = [:]
+        var restartsAfterSuspending = false
+        var suspensionFailureAfterRestart: ServiceError?
         var diskGrowthAnswers: [GuestDiskGrowth] = []
         var diskGrowthRefusal: ServiceError?
         var diskGrowths: [UInt64] = []
@@ -1641,6 +1648,83 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.trustAnswer = answer
             state.trustFailure = failure
             state.trustDelay = delay
+        }
+    }
+
+    public enum BitLockerRequestKind: Hashable, Sendable {
+        case status, suspend, resume
+    }
+
+    public var bitLockerVolume: BitLockerStatus {
+        get { state.withLock { $0.bitLocker } }
+        set { state.withLock { $0.bitLocker = newValue } }
+    }
+
+    public var bitLockerRequests: [BitLockerRequest] {
+        state.withLock { $0.bitLockerRequests }
+    }
+
+    public func failBitLocker(_ kind: BitLockerRequestKind, with error: ServiceError?) {
+        state.withLock { $0.bitLockerFailures[kind] = error }
+    }
+
+    // A restart uses one restart of a suspension, as Windows counts them; a count of 0 holds until a resume.
+    public func restartsWindows() {
+        state.withLock { state in
+            guard let count = state.bitLocker.suspendCount, count > 0 else { return }
+            state.bitLocker.suspendCount = count == 1 ? nil : count - 1
+        }
+    }
+
+    // Windows restarts once right after the next suspension, which uses one restart of it; later suspensions then
+    // fail with `failure`.
+    public func restartAfterTheNextSuspension(thenFailingSuspensionsWith failure: ServiceError? = nil) {
+        state.withLock { state in
+            state.restartsAfterSuspending = true
+            state.suspensionFailureAfterRestart = failure
+        }
+    }
+
+    // What the agent decides, on the volume this fake holds.
+    public func bitLocker(_ request: BitLockerRequest) async throws -> BitLockerAnswer {
+        let method =
+            switch request {
+            case .status: "bitlocker/status"
+            case .suspend: "bitlocker/suspend"
+            case .resume: "bitlocker/resume"
+            }
+        try await answer(method)
+        return try state.withLock { state in
+            state.bitLockerRequests.append(request)
+            let kind: BitLockerRequestKind =
+                switch request {
+                case .status: .status
+                case .suspend: .suspend
+                case .resume: .resume
+                }
+            if let failure = state.bitLockerFailures[kind] { throw failure }
+            let volume = state.bitLocker
+            switch request {
+            case .status:
+                return .status(volume)
+            case .resume:
+                if volume.present {
+                    state.bitLocker.suspendCount = nil
+                }
+                return .status(state.bitLocker)
+            case .suspend(let reboots):
+                guard volume.present else { return .notNeeded(.notPresent) }
+                if volume.conversion == 0 { return .notNeeded(.notEncrypted) }
+                if volume.tpmProtector != true { return .notNeeded(.noTPMProtector) }
+                if let count = volume.suspendCount { return .alreadySuspended(reboots: count) }
+                state.bitLocker.suspendCount = reboots
+                if state.restartsAfterSuspending {
+                    state.restartsAfterSuspending = false
+                    state.bitLocker.suspendCount = reboots == 1 ? nil : reboots - 1
+                    state.bitLockerFailures[.suspend] = state.suspensionFailureAfterRestart
+                }
+                return .suspended(reboots: reboots)
+            }
         }
     }
 

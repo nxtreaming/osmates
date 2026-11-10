@@ -2,8 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// CPUs, memory, an engine machine's processor name and a Linux machine's Rosetta and Secure Boot, which change only
-// while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167).
+// CPUs, memory, an engine machine's processor name, a Windows machine's firmware and a Linux machine's Rosetta and
+// Secure Boot, which change only while the machine is shut down (ADR-0079, ADR-0096, ADR-0134, ADR-0167, ADR-0172).
 struct HardwarePane: View {
     let model: MachineSettingsModel
 
@@ -60,6 +60,9 @@ struct HardwarePane: View {
             if model.processorName != nil {
                 ProcessorNameSection(model: model)
             }
+            if model.firmware.isOffered {
+                FirmwareSection(model: model)
+            }
             if model.hasRosetta {
                 Section {
                     Toggle(
@@ -112,6 +115,132 @@ struct HardwarePane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// The build the machine's firmware is, and its update between a BitLocker suspend and resume, which asks first; a
+// failure's actions run here (ADR-0172).
+private struct FirmwareSection: View {
+    enum Question: Hashable {
+        case update, withoutAgent
+        case revert(SnapshotReference)
+    }
+
+    let model: MachineSettingsModel
+    @State private var question: Question?
+
+    private var firmware: FirmwareUpdateModel { model.firmware }
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                Text(verbatim: MachineSettingsWords.firmware(firmware.current))
+                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings.firmwareVersion")
+            } label: {
+                Text("Firmware", bundle: .module)
+            }
+            if firmware.isUpdating {
+                LabeledContent {
+                    Button {
+                        Task { await firmware.cancel() }
+                    } label: {
+                        Text("Cancel", bundle: .module)
+                    }
+                    .disabled(firmware.job == nil)
+                } label: {
+                    ProgressView {
+                        if let message = firmware.progress?.message {
+                            Text(verbatim: message.description)
+                        } else {
+                            Text("Updating the Firmware…", bundle: .module)
+                        }
+                    }
+                }
+            } else {
+                Button {
+                    question = .update
+                } label: {
+                    Text("Update Firmware…", bundle: .module)
+                }
+                .disabled(firmware.availability != .canUpdate)
+                .accessibilityIdentifier("settings.updateFirmware")
+            }
+            if let explanation = firmware.explanation {
+                ExplanationView(explanation, perform: perform)
+                    .accessibilityIdentifier("settings.firmwareProblem")
+            }
+            if let result = firmware.result {
+                Text(verbatim: MachineSettingsWords.firmwareResult(result))
+                    .accessibilityIdentifier("settings.firmwareUpdated")
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if let waits = MachineSettingsWords.firmwareWaits(firmware.availability, of: model.name) {
+                    Text(verbatim: waits)
+                        .accessibilityIdentifier("settings.firmwareWaits")
+                }
+                if let offered = firmware.offered {
+                    Text(verbatim: MachineSettingsWords.firmwareOffered(offered))
+                }
+            }
+            .foregroundStyle(.primary)
+        }
+        .alert(
+            Text(verbatim: title(of: question)),
+            isPresented: Binding(get: { question != nil }, set: { if !$0 { question = nil } }),
+            presenting: question
+        ) { asked in
+            switch asked {
+            case .update:
+                Button {
+                    Task { await firmware.start(withoutAgent: false) }
+                } label: {
+                    Text("Update", bundle: .module)
+                }
+                .keyboardShortcut(.defaultAction)
+            case .withoutAgent:
+                Button(role: .destructive) {
+                    Task { await firmware.start(withoutAgent: true) }
+                } label: {
+                    Text("Update Without Asking Windows", bundle: .module)
+                }
+            case .revert(let snapshot):
+                Button(role: .destructive) {
+                    Task { await firmware.revert(to: snapshot) }
+                } label: {
+                    Text("Revert", bundle: .module)
+                }
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text("Cancel", bundle: .module)
+            }
+        } message: { asked in
+            switch asked {
+            case .update: Text(verbatim: MachineSettingsWords.firmwareDetail)
+            case .withoutAgent: Text(verbatim: MachineSettingsWords.withoutAgentDetail)
+            case .revert: Text(verbatim: MachineSettingsWords.revertDetail)
+            }
+        }
+    }
+
+    private func title(of question: Question?) -> String {
+        switch question {
+        case .update, nil: MachineSettingsWords.firmwareQuestion(of: model.name)
+        case .withoutAgent: MachineSettingsWords.withoutAgentQuestion(of: model.name)
+        case .revert(let snapshot): MachineSettingsWords.revertQuestion(of: model.name, to: snapshot.name)
+        }
+    }
+
+    private func perform(_ action: RecoveryAction) {
+        switch action {
+        case .updateFirmwareWithoutAgent: question = .withoutAgent
+        case .revert(_, let snapshot): question = .revert(snapshot)
+        case .start: Task { await firmware.startMachine() }
+        case .shutDown: Task { await model.shutDown() }
+        default: break
+        }
     }
 }
 

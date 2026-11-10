@@ -81,6 +81,12 @@ public enum WindowsScreen {
         return UInt32(digits, radix: 16)
     }
 
+    // BitLocker's screens before Windows starts, for its recovery key, a PIN or a startup key. The name is not
+    // translated, and nothing else Windows shows before its agent answers has it (ADR-0172).
+    public static func showsBitLocker(in lines: [ScreenText]) -> Bool {
+        lines.contains { $0.text.lowercased().contains("bitlocker") }
+    }
+
     // What Windows shows while it installs updates, in its shutdown or at its next start. Windows RE's and BitLocker's
     // recovery screens are not update work.
     static let updatePhrases = [

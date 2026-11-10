@@ -730,7 +730,7 @@ public final class LibraryModel {
         case .changeDiscAnyway(_, let change):
             if let item { await changeDisc(change, of: item) }
         case .shutDown, .signIn, .setPassword, .snapshotWithoutMemory, .pushWorkspace, .listImages, .openLoginItems,
-            .captureScreen, .accountSettings:
+            .captureScreen, .accountSettings, .updateFirmwareWithoutAgent, .revert:
             break
         }
         return nil

@@ -24,6 +24,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
     public var shares: [SharedFolder]
     public var shortcuts: ShortcutProfile?
     public var processor: ProcessorModel?
+    public var firmware: FirmwareRecord?
     public var creator: String?
     public var snapshotPolicy: SnapshotPolicy
     public var requirements: MachineRequirements?
@@ -72,6 +73,7 @@ public struct MachineDetails: Codable, Hashable, Sendable, Identifiable, Configu
         shares = configuration.shares
         shortcuts = configuration.shortcuts
         processor = configuration.processor
+        firmware = configuration.firmware
         creator = configuration.creator
         snapshotPolicy = configuration.snapshotPolicy
         requirements = configuration.requirements

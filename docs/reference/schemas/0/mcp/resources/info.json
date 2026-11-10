@@ -670,6 +670,21 @@
     "Explanation": {
       "$ref": "#/$defs/MCPRecovery.ErrorObject"
     },
+    "FirmwareRecord": {
+      "properties": {
+        "sha256": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "version"
+      ],
+      "type": "object"
+    },
     "FolderAllowance": {
       "properties": {
         "path": {
@@ -2335,6 +2350,28 @@
             "beforeMacOSUpdate"
           ],
           "type": "object"
+        },
+        {
+          "properties": {
+            "beforeFirmwareUpdate": {
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeFirmwareUpdate"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3658,6 +3695,9 @@
         "egress": {
           "$ref": "#/$defs/EgressPolicy"
         },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareRecord"
+        },
         "firstAgentAnswer": {
           "format": "date-time",
           "type": "string"
@@ -3991,6 +4031,12 @@
       ],
       "type": "object"
     },
+    "firmwareOffered": {
+      "type": "string"
+    },
+    "firmwareUpdate": {
+      "$ref": "#/$defs/JobID"
+    },
     "forwards": {
       "items": {
         "$ref": "#/$defs/ForwardStatus"
@@ -4154,6 +4200,9 @@
           },
           "discController": {
             "type": "boolean"
+          },
+          "firmware": {
+            "$ref": "#/$defs/FirmwareRecord"
           },
           "frameworkSound": {
             "$ref": "#/$defs/FrameworkSound"
