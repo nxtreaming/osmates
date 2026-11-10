@@ -451,18 +451,19 @@ daemon independently checks permission and machine leases for every protected op
 ### `OSMatesClients`
 
 Clients contains `ClientRegistrar`, `ClientListing` and `SSHConfigEditor` for integrating OSMates with other local
-tools. It depends on Application and Domain. It edits client configuration and the person's SSH include without putting
-those formats into the daemon's service contract. The app and command line share these adapters. Configuration changes
-must preserve surrounding user content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md),
-[ADR-0056](adr/0056-ssh.md), [ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
+tools. It depends on API, Application and Domain. `SchemaContext.commandLine` names the command line's error object for
+its schemas. It edits client configuration and the person's SSH include without putting those formats into the daemon's
+service contract. The app and command line share these adapters. Configuration changes must preserve surrounding user
+content and use the supported format of each client ([ADR-0036](adr/0036-mcp-surface.md), [ADR-0056](adr/0056-ssh.md),
+[ADR-0121](adr/0121-agent-registration-uses-block-yaml.md)).
 
 ### `OSMatesAPI`
 
 API describes published command and tool outputs through `APIDocument`, `JSONSchema` and `TypeSchema`. It depends on
-Application and Domain. The command line and MCP module link it, but schema generation runs for the API-reference
-command and tests rather than for each request. This module keeps public JSON shapes and failure descriptions tied to
-the types that produce them, separately from private XPC messages
-([ADR-0130](adr/0130-api-versioning-and-published-json-schemas.md)).
+Application and Domain. The command line, Clients and MCP link it; Clients and MCP each name their surface's error
+object as a `SchemaContext`. Schema generation runs for the API-reference command and tests rather than for each
+request. This module keeps public JSON shapes and failure descriptions tied to the types that produce them, separately
+from private XPC messages ([ADR-0130](adr/0130-api-versioning-and-published-json-schemas.md)).
 
 ### `OSMatesPresentation`
 

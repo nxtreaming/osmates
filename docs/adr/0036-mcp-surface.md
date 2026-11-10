@@ -156,4 +156,7 @@ made to translate them makes mistakes.
   `osmatesd`; `queue` of `vm_start` and `vm_run` waits for the edition's places too, and tools/list is the same in
   every edition.
 
+- Points 2 and 5 are amended by [ADR-0169](0169-api-shapes-before-version-one.md) on 2026-11-10: structured content's
+  keys are camelCase (`coordinateSpace`, `exitCode`, `guestData`); arguments keep their snake_case names.
+
 Tests: `ToolSchemaTests`, `everyToolWithAnImageTakesItsSizeAndFormat`, `MCPServerTests`, `MCPApprovalTests`, `refusesArgumentsBeforeAskingThePerson`, `refusesGuestArgumentsBeforeAskingThePerson`, `VirtualMachineToolboxTests`, `refusesScreenArgumentsBeforeTheWork`, `refusesACoordinateSpaceBeforeTheGuestActs`, `VirtualMachineToolboxCreationTests`, `vmCreateRefusesTheRequestBeforeTheJob`, `VirtualMachineToolboxSnapshotTests`, `refusesASnapshotNameBeforeTheJob`, `OSMatesClientsTests`, `VisionTextRecognizerTests`, `IntegrationTests.AgentProtocol`, `IntegrationTests.ClientContract`.

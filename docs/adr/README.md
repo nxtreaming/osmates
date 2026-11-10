@@ -170,3 +170,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0166 | [A Linux machine with 3D acceleration runs Vulkan through Venus on KosmicKrisp, in a render server of its own](0166-vulkan-through-venus-on-kosmickrisp.md) | proposed |
 | 0167 | [A Linux machine starts with Secure Boot when its boot loader is signed with Apple's default keys](0167-secure-boot-for-signed-linux-loaders.md) | proposed |
 | 0168 | [osmatesd notes the files of writable shares that the Mac runs, and says what a machine changed](0168-writable-shares-report-return-paths.md) | proposed |
+| 0169 | [Before 1.0 the API labels every value, names a case without values and writes one shape on both surfaces](0169-api-shapes-before-version-one.md) | proposed |

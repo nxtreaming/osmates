@@ -4,9 +4,9 @@ What an agent sees and can do in a machine, and what to expect when a call is sl
 
 ## Use the screen
 
-An agent takes a screenshot, then acts on coordinates in it. Each screenshot has a `frame_id`. The agent passes it back with the coordinates.
+An agent takes a screenshot, then acts on coordinates in it. Each screenshot has a `frameId`. The agent passes it back as `frame_id` with the coordinates.
 
-If the display changed size or the machine restarted, the `frame_id` is stale. The agent takes a new screenshot first.
+If the display changed size or the machine restarted, the `frameId` is stale. The agent takes a new screenshot first.
 
 `input_actions` accepts computer-use actions in the formats of Anthropic, OpenAI and Gemini. Each result says:
 
@@ -18,9 +18,9 @@ To read window controls on Windows, macOS or a Linux desktop, the agent calls `s
 
 - `mode: "interactive"` lists controls that take actions.
 - `mode: "skeleton"` reads the first levels and counts their children.
-- `since` with a `read_id` returns changes since that read.
+- `since` with a `readId` returns changes since that read.
 
-A full read of a large window is cut at 32 KiB and has no `read_id`.
+A full read of a large window is cut at 32 KiB and has no `readId`.
 
 macOS needs your approval first. See [Let agents read the controls](macos.md#let-agents-read-the-controls).
 
@@ -56,7 +56,7 @@ For a Linux desktop, use `debian-13-desktop` or `omarchy`. Both sign in automati
 
 Text from a machine can contain instructions aimed at your agent. That includes files, clipboard data, logs, screen text, control names and host names. Agents must treat it as data.
 
-Guest text is wrapped in `<guest-data>` and `</guest-data>`. In structured results it's under `guest_data`. Control and invisible characters are spelled out, such as `\u{1b}`, so guest text can't close the wrapper.
+Guest text is wrapped in `<guest-data>` and `</guest-data>`. In structured results it's under `guestData`. Control and invisible characters are spelled out, such as `\u{1b}`, so guest text can't close the wrapper.
 
 These marks grant nothing. Profiles and your permissions still decide what the agent can do.
 

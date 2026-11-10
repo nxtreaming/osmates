@@ -156,7 +156,16 @@ arguments and structured content, and the error codes are one API, versioned by 
   command line goes in `validate()` or an argument's `transform`, so it exits 64 before the command runs. Never print
   an error and exit by hand. An MCP tool fails with `MCPToolResult.failure(_:)` or `MCPRecovery`, so every `isError`
   result carries `error`, and no structured content holds `null`.
-- A duration in an output is `Milliseconds`, never `Duration`.
+- A duration in an output is `Milliseconds`, never `Duration`, named for what it measures without a unit (`elapsed`).
+  A tool's argument names its unit (`wait_seconds`).
+- Output keys are camelCase: a property's Swift name, and in a result built by hand the same style (`frameId`). Tool
+  arguments keep snake_case. `PublishedShapesTests` scans the reference for both, and for the next two rules
+  ([ADR-0169](../adr/0169-api-shapes-before-version-one.md)).
+- Every value of an enum's case has a label: Swift's, or one in the case's `CodingKeys` (SE-0295). An enum under an
+  output that mixes cases with and without values codes itself with `CaseDecoder` and `CaseEncoder`, so a case
+  without values is its name.
+- An output holds `MachineDetails` for a machine, never `MachineConfiguration`; an `Explanation` and `HostText` encode
+  as their surface's form, which `CommandLineJSON` and MCP's encoder set.
 
 ## Rules every change follows
 
