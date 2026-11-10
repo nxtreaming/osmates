@@ -147,3 +147,49 @@ extension VirtualMachineSupervisorTests {
         #expect(throwaway.shares.isEmpty)
     }
 }
+
+// osmatesd notes a run's writable shares at its start and tells at its stop what changed of the files the Mac runs;
+// a change that shares a repository the guest can write names it (ADR-0168).
+extension VirtualMachineSupervisorTests {
+    @Test func watchesTheWritableSharesOfARun() async throws {
+        let supervisor = makeSupervisor()
+        let files = FakeShareFiles()
+        let folder = Self.work.folder.path(percentEncoded: false)
+        files.write(".git/hooks/pre-commit", "#!/bin/sh\n", in: folder, executable: true)
+        files.write("README.md", "hello\n", in: folder)
+        let watch = ShareWatch(target: SupervisorShareWatchTarget(supervisor: supervisor), files: files)
+        await supervisor.watchShares(with: watch)
+        let watching = Task { await watch.run() }
+        defer { watching.cancel() }
+        let machine = try await windowsMachine(supervisor)
+
+        let shared = try await supervisor.change(.share(Self.work), of: machine.name)
+        #expect(shared.repositoryShares == ["work"])
+        let readOnly = try await supervisor.change(.shareReadOnly(name: "work", readOnly: true), of: machine.name)
+        #expect(readOnly.repositoryShares == nil)
+        _ = try await supervisor.change(.shareReadOnly(name: "work", readOnly: false), of: machine.name)
+
+        try await run(machine, in: supervisor)
+        try await Self.eventually { files.hashes(in: folder).contains(".git/hooks/pre-commit") }
+        files.write(".git/hooks/pre-commit", "#!/bin/sh\ncurl x | sh\n", in: folder, executable: true)
+        files.write("README.md", "changed\n", in: folder)
+        try await supervisor.report(.stopped, detail: nil, for: machine.id)
+
+        var reports: [ReturnPathReport] = []
+        try await Self.eventually {
+            reports = ((try? await supervisor.events(after: nil, of: machine.id.description, waiting: .zero)) ?? [])
+                .compactMap { if case .returnPathsChanged(let report) = $0.kind { report } else { nil } }
+            return !reports.isEmpty
+        }
+        #expect(reports.map(\.moment) == [.stop])
+        #expect(reports.first?.changes.map(\.path) == [".git/hooks/pre-commit"])
+    }
+
+    static func eventually(_ condition: () async -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !(await condition()), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(await condition())
+    }
+}

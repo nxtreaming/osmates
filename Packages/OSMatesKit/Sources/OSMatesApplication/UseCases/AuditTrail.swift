@@ -386,24 +386,24 @@ public actor AuditTrail: AuditRecorder {
     private func record(_ note: AuditNote) {
         switch note {
         case .event(let event, let configuration):
-            guard let audited = event.kind.audited else { return }
-            let op = audited.op
-            var detail = audited.detail
-            if let configuration {
-                if let origin = configuration.origin {
-                    detail["origin"] = AuditValue(origin.name + (origin.snapshot.map { "@\($0)" } ?? ""))
-                    detail["originID"] = AuditValue(origin.machine.description)
+            for (op, audited) in event.kind.auditLines {
+                var detail = audited
+                if let configuration {
+                    if let origin = configuration.origin {
+                        detail["origin"] = AuditValue(origin.name + (origin.snapshot.map { "@\($0)" } ?? ""))
+                        detail["originID"] = AuditValue(origin.machine.description)
+                    }
+                    detail["ephemeral"] = AuditValue(configuration.isEphemeral)
+                    if let creator = configuration.creator {
+                        detail["creator"] = AuditValue(creator)
+                    }
                 }
-                detail["ephemeral"] = AuditValue(configuration.isEphemeral)
-                if let creator = configuration.creator {
-                    detail["creator"] = AuditValue(creator)
-                }
+                var pending = Pending(
+                    record: record(
+                        .event, machine: AuditMachine(id: event.machine, name: event.name), op: op, detail: detail))
+                pending.record.time = AuditRecord.time(event.date)
+                submit(pending)
             }
-            var pending = Pending(
-                record: record(
-                    .event, machine: AuditMachine(id: event.machine, name: event.name), op: op, detail: detail))
-            pending.record.time = AuditRecord.time(event.date)
-            submit(pending)
         case .snapshot(let machine, let snapshot):
             submit(
                 Pending(

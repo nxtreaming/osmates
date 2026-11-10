@@ -297,6 +297,12 @@ let watchdogLogger = Logger(subsystem: "com.osmates.OSMates", category: "watchdo
 let watchdog = MachineWatchdog(
     target: SupervisorWatchdogTarget(supervisor: supervisor, library: library), audit: trail,
     store: FileWatchdogRestartStore(), log: { watchdogLogger.notice("\($0, privacy: .public)") })
+// The files of writable shares that run on the Mac, noted at a start and compared at a stop or an agent session's end
+// (ADR-0168).
+let shareWatchLogger = Logger(subsystem: "com.osmates.OSMates", category: "share-watch")
+let shareWatch = ShareWatch(
+    target: SupervisorShareWatchTarget(supervisor: supervisor), files: HostShareFiles(), store: FileShareWatchStore(),
+    log: { shareWatchLogger.error("\($0, privacy: .public)") })
 // osmatesd exits only once its recordings and then the trail are closed: at SIGTERM, a restart for another build and
 // an update's end.
 let closeAndExit: @Sendable () -> Void = {
@@ -358,6 +364,10 @@ if installed.own != .replaced {
         await supervisor.notify(with: macOSUpdates)
         await macOSUpdates.run()
     }
+    Task {
+        await supervisor.watchShares(with: shareWatch)
+        await shareWatch.run()
+    }
     Task { await supervisor.keepEgressLogs(FileEgressLog(), in: egressFolder) }
     Task { await supervisor.serveCredentials(with: credentialBroker) }
 }
@@ -412,7 +422,12 @@ do {
                 protectedFolders: library.protectedFolders)
             return DaemonListener.Services(service: gate, jobs: gate, access: gate, sessions: gate, session: session)
         },
-        whenAgentSessionsEnd: access.whenSessionEnds,
+        whenAgentSessionsEnd: { handler in
+            access.whenSessionEnds { session in
+                await handler(session)
+                await shareWatch.sessionEnded()
+            }
+        },
         networkObject: { networks.serialization(for: $0) },
         build: installed.own.signature,
         host: update,

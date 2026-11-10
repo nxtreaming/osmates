@@ -588,6 +588,33 @@ import Testing
                 == .diffTaken(machine: id, name: "sbx", path: "/d/sbx-2.patch", changes: 3, returnPaths: 0))
     }
 
+    // ADR-0168: each comparison that found a share's return paths changed is told, with the files it found first.
+    @Test func noticesTheReturnPathsAShareChanged() async throws {
+        let id = VirtualMachineID()
+        let (notices, running) = makeNotices()
+        defer { running.cancel() }
+        let changes = (0..<30).map {
+            ReturnPathChange(share: "repo", folder: "/r", path: "p\($0)/Makefile", kind: .added, groups: [.build])
+        }
+        let first = event(.returnPathsChanged(ReturnPathReport(moment: .sessionEnd, changes: changes)), id, "deb")
+        let second = event(
+            .returnPathsChanged(ReturnPathReport(moment: .stop, changes: [changes[0]], more: 2)), id, "deb")
+        notices.note(first)
+        notices.note(second)
+        try await settle(notices)
+
+        #expect(
+            seen.map(\.id) == [
+                .returnPaths(first.sequence, startedAt: Self.start),
+                .returnPaths(second.sequence, startedAt: Self.start),
+            ])
+        #expect(
+            seen.first?.subject
+                == .returnPathsChanged(
+                    machine: id, name: "deb", changes: Array(changes.prefix(Notice.shownReturnPaths)), count: 30))
+        #expect(seen.last?.subject == .returnPathsChanged(machine: id, name: "deb", changes: [changes[0]], count: 3))
+    }
+
     // ADR-0123 point 10: a machine left out at login is told until it runs or is deleted, and not once it runs.
     @Test func noticesAMachineThatDidNotStartAtLoginUntilItRuns() async throws {
         let (dev, ci) = (VirtualMachineID(), VirtualMachineID())

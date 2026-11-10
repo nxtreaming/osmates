@@ -150,6 +150,10 @@ public struct VirtualMachineEvent: Codable, Hashable, Sendable, Identifiable {
         // The watch could not save the machine while Software Update offered it `offered`, nil for an update without a
         // version, and tries again in 30 minutes (ADR-0133).
         case macOSUpdateNotSaved(offered: MacOSVersion?, reason: String)
+        // Return paths of the machine's writable shares that programs in it added, changed or removed, found at its
+        // stop or an agent session's end; a share osmatesd could not read for them (ADR-0168).
+        case returnPathsChanged(ReturnPathReport)
+        case returnPathsUnwatched(share: String, reason: String)
     }
 
     public var sequence: UInt64
@@ -217,8 +221,25 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
         case .guestRequest(let action, let snapshot?, let outcome):
             "a program in the guest asked to \(host: action) \(guest: snapshot): \(host: outcome)"
         case .egressBlocked(let block): block.text
+        case .returnPathsChanged(let report): Self.text(of: report)
         default: HostText(host: description)
         }
+    }
+
+    // The paths are the guest's names.
+    private static func text(of report: ReturnPathReport) -> HostText {
+        let count = report.count
+        var text: HostText =
+            "programs in the guest changed \(host: "\(count) file\(count == 1 ? "" : "s")") of its writable shares that "
+            + "the Mac can run, found at \(host: report.moment == .stop ? "its stop" : "an agent session's end"): "
+        for (index, change) in report.changes.enumerated() {
+            if index > 0 { text += ", " }
+            text += "\(host: change.share)/\(guest: change.path) (\(host: change.kind.rawValue))"
+        }
+        if report.more > 0 {
+            text += " and \(host: String(report.more)) more"
+        }
+        return text
     }
 
     // A failed tool's output is the guest's words.
@@ -246,7 +267,7 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             .partitionGrowthFailed, .clockChanged, .forwardRefused, .sharesMounted, .sharesNotMounted, .shareReplayOff,
             .workspaceKept, .workspaceForgotten, .stopCodeShown, .guestKernelFault, .notStartedAtLogin,
             .watchdogLeftStopped, .watchdogRefused, .windowsDriversInstalled, .windowsDriversNotInstalled,
-            .rosettaNotRegistered, .screenNotKeptOn, .screenKeptOn(account: .some):
+            .rosettaNotRegistered, .screenNotKeptOn, .screenKeptOn(account: .some), .returnPathsChanged:
             text.description
         case .screenKeptOn(account: nil): "the guest's display stays on and its screen unlocked while idle"
         case .guestRequest(let action, let snapshot, let outcome):
@@ -337,6 +358,8 @@ extension VirtualMachineEvent.Kind: CustomStringConvertible, HostTextConvertible
             "macOS went from \(from) to \(to); no snapshot was saved before it"
         case .macOSUpdateNotSaved(let offered, let reason):
             "the snapshot before \(offered.map { "macOS \($0)" } ?? "a macOS update") could not be taken: \(reason)"
+        case .returnPathsUnwatched(let share, let reason):
+            "the files of share \(share) that the Mac can run are not watched: \(reason)"
         }
     }
 }
@@ -368,6 +391,8 @@ public struct MachineInfo: Codable, Hashable, Sendable {
     public var clipboard: ClipboardStatus?
     // What the worker serves while the machine runs; the configuration has them while it is stopped.
     public var shares: [ShareStatus]?
+    // The writable shares whose folder holds a git repository, as osmatesd last read it (ADR-0168).
+    public var repositoryShares: [String]?
     // A library machine's root disk.
     public var disk: DiskUsage?
     // The disks an import brought, disk 2 and on (ADR-0147 point 7).
@@ -598,6 +623,8 @@ extension VirtualMachineEvent.Kind {
                     wayBack.map { ["snapshot": AuditValue($0.id.uuidString)] } ?? [:]
                 ) { _, new in new }
             )
+        case .returnPathsUnwatched(let share, let reason):
+            ("returnPathsUnwatched", ["share": AuditValue(share), "reason": AuditValue(reason)])
         case .credential(let event):
             (
                 "credential",
@@ -615,9 +642,15 @@ extension VirtualMachineEvent.Kind {
             .shareReplayOff, .soundUnavailable, .displayFellBack, .displayRecovered, .windowsDriversNotInstalled,
             .rosettaUnavailable, .rosettaRegistered, .rosettaNotRegistered, .memoryOverBudget, .memoryWithinBudget,
             .discInserted, .discEjected, .discUnavailable, .screenKeptOn, .screenNotKeptOn, .watchdogRestarting,
-            .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved:
+            .watchdogLeftStopped, .watchdogRefused, .macOSUpdateNotSaved, .returnPathsChanged:
             nil
         }
+    }
+
+    // The trail's records of the event: one for each of a report's files (ADR-0168), else the one `audited` gives.
+    public var auditLines: [(op: String, detail: [String: AuditValue])] {
+        if case .returnPathsChanged(let report) = self { return report.auditLines }
+        return audited.map { [$0] } ?? []
     }
 }
 
@@ -656,6 +689,7 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case moveStarted, moveEnded
         case credential
         case macOSChanged, macOSUpdateNotSaved
+        case returnPathsChanged, returnPathsUnwatched
     }
 
     public var encodedCase: EncodedCase {
@@ -747,6 +781,8 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .credential: .credential
         case .macOSChanged: .macOSChanged
         case .macOSUpdateNotSaved: .macOSUpdateNotSaved
+        case .returnPathsChanged: .returnPathsChanged
+        case .returnPathsUnwatched: .returnPathsUnwatched
         }
     }
 }
