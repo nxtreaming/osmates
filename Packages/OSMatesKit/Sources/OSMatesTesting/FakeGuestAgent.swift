@@ -193,8 +193,11 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         var networkLookupDelay: Duration = .zero
         var drops: [(paths: [String], point: DisplayPoint)] = []
         var dropEffect = DropEffect.copy
+        var dropRefusal: ServiceError?
         var dragged: [GuestDraggedFile] = []
         var takes: [DisplayPoint] = []
+        var readies = 0
+        var readyFails = false
         var holdsDrops = false
         var heldDrops = 0
         var accessibility = FakeAccessibility()
@@ -1249,6 +1252,12 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         set { state.withLock { $0.dropEffect = newValue } }
     }
 
+    // What the helper answers a drop with in place of an effect, as for a file it cannot see.
+    public var dropRefusal: ServiceError? {
+        get { state.withLock { $0.dropRefusal } }
+        set { state.withLock { $0.dropRefusal = newValue } }
+    }
+
     public var drops: [(paths: [String], point: DisplayPoint)] {
         state.withLock { $0.drops }
     }
@@ -1273,6 +1282,7 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
         }
         return try state.withLock { state in
             _ = try Self.clipboardUser(of: state.session)
+            if let refusal = state.dropRefusal { throw refusal }
             state.drops.append((paths, point))
             return state.dropEffect
         }
@@ -1295,6 +1305,27 @@ public final class FakeGuestAgent: GuestAgent, GuestAgentUpdater {
             state.takes.append(point)
             defer { state.dragged = [] }
             return state.dragged
+        }
+    }
+
+    // How often the host waited for the helper's window, which fails while `readyFails` is set, as when no window
+    // showed.
+    public var readies: Int {
+        state.withLock { $0.readies }
+    }
+
+    public var readyFails: Bool {
+        get { state.withLock { $0.readyFails } }
+        set { state.withLock { $0.readyFails = newValue } }
+    }
+
+    public func dragWindowReady() async throws {
+        try checkConnected()
+        try state.withLock { state in
+            state.readies += 1
+            if state.readyFails {
+                throw ServiceError.guestRequestFailed("no window of the helper waits for the host's pointer")
+            }
         }
     }
 

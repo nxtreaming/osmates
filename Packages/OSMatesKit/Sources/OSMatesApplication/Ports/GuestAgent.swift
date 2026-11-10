@@ -54,6 +54,9 @@ public protocol GuestAgent: Sendable {
     // The files of the drag the user carried off the window, where the pointer stays at the display's edge, ended
     // there with nothing dropped; none when nothing drags files (ADR-0043).
     func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile]
+    // Once the session helper's window for the drop or the drag in flight waits under its point. A macOS guest's drag
+    // begins only at a press and finds a window only as the pointer moves, both of which the host sends (ADR-0043).
+    func dragWindowReady() async throws
     // The controls of the user's windows; `epoch` is the worker's, so refs of an earlier one are stale (ADR-0058). A
     // desktop without screen positions answers without a display and boxes; its tree takes `display`, the size the
     // worker shows, and fails with ServiceError.elementsWithoutAScreen on a machine without a display (ADR-0146).

@@ -103,6 +103,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let sound: FrameworkSoundHost?
     private let discImages: (any DiscImages)?
     private let makeGPURenderer: GPURendererMaker?
+    // A macOS machine's display takes them.
+    private let fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)?
 
     // - macGuestTools: a folder that macOS guests see at /Volumes/My Shared Files, with the agent's installer and the
     //   agent binary its set-up runs.
@@ -111,6 +113,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - makeVideo: without it, machines record no video.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     // - makeGPURenderer: without it, every Linux display is the framework's.
+    // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
     public init(
         bindNetwork: @escaping NetworkBinder,
         presentDisplay: @escaping DisplayPresenter,
@@ -124,8 +127,10 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         makeVideo: VideoMaker? = nil,
         sound: FrameworkSoundHost? = nil,
         discImages: (any DiscImages)? = nil,
-        makeGPURenderer: GPURendererMaker? = nil
+        makeGPURenderer: GPURendererMaker? = nil,
+        fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) {
+        self.fileDrags = fileDrags
         self.discImages = discImages
         self.makeGPURenderer = makeGPURenderer
         self.makeVideo = makeVideo
@@ -226,7 +231,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                     persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                     { reserve(id) }
                 ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
-                drives: drives, accelerated: accelerated)
+                drives: drives, accelerated: accelerated, fileDrags: spec.system == .macOS ? fileDrags : nil)
         } catch {
             accelerated?.stop()
             drives.removeAll()

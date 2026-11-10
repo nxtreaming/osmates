@@ -14,8 +14,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     private let wheelResolution: @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution
     private let guestCursor: @Sendable () -> DisplayPoint?
     private let macPointer: MacPointer
-    private let dropFiles: HypervisorEngine.DropHandler?
-    nonisolated private let dragOut: HypervisorEngine.DragOut?
+    private let dropFiles: FileDropHandler?
+    nonisolated private let dragOut: FileDragOut?
     private var link: CADisplayLink?
     private var sampler: Timer?
     private var schedule = RedrawSchedule()
@@ -51,7 +51,7 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
         display: MachineDisplay, input: @escaping @Sendable (WindowInput) -> Void,
         wheelResolution: @escaping @Sendable (_ ofMouse: Bool) -> USBInput.WheelResolution = { _ in .whole },
         guestCursor: @escaping @Sendable () -> DisplayPoint? = { nil }, macPointer: MacPointer = .system,
-        dropFiles: HypervisorEngine.DropHandler? = nil, dragOut: HypervisorEngine.DragOut? = nil
+        dropFiles: FileDropHandler? = nil, dragOut: FileDragOut? = nil
     ) {
         self.display = display
         self.input = input
@@ -498,7 +498,8 @@ final class FramebufferView: NSView, NSDraggingSource, NSFilePromiseProviderDele
     // The guest's drag ended at the edge, and the person's goes on over the Mac from the last place it moved to.
     private func takeDrag(at point: DisplayPoint, ask: Int) async {
         guard let dragOut else { return }
-        let files = await dragOut.take(point)
+        // Windows' helper moves the pointer itself.
+        let files = await dragOut.take(point) {}
         guard leaving == .asking, ask == asked else { return }
         guard !files.isEmpty, pressed.contains(.left), let event = lastDrag else {
             leaving = .declined

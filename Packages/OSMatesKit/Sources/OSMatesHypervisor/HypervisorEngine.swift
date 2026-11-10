@@ -11,25 +11,6 @@ public struct HypervisorEngine: VirtualMachineEngine {
         @MainActor (
             any HypervisorDisplayView, VirtualMachineSpec, _ personKeys: @escaping @Sendable (KeyTransition) -> Void
         ) -> Void
-    // Files the person dropped on a Windows machine's display, at a pixel of it (ADR-0043).
-    public typealias DropHandler = @MainActor ([URL], DisplayPoint) -> Void
-
-    // Files the person drags off a Windows machine's display to the Mac (ADR-0043). `take` has the guest hand over the
-    // files of its drag at a pixel of the display's edge, none when nothing drags files there or it failed; `copy`
-    // puts a file of the guest at a path of the Mac once the person drops it.
-    public struct DragOut: Sendable {
-        public var take: @MainActor (DisplayPoint) async -> [DraggedFile]
-        public var copy: @Sendable (GuestDraggedFile, URL) async throws -> Void
-
-        public init(
-            take: @escaping @MainActor (DisplayPoint) async -> [DraggedFile],
-            copy: @escaping @Sendable (GuestDraggedFile, URL) async throws -> Void
-        ) {
-            self.take = take
-            self.copy = copy
-        }
-    }
-
     // A machine's link to its network for the whole run, which carries the Ethernet frames of its virtio-net device
     // (ADR-0042). Frames are plain Ethernet, without a virtio header or a frame check sequence.
     public struct NetworkLink: Sendable {
@@ -217,8 +198,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let bindNetwork: NetworkBinder
     private let connectGuestAgent: GuestAgentConnector
     private let makeFileServer: @Sendable () -> FileServer
-    private let dropFiles: DropHandler
-    private let dragOut: DragOut
+    // A Windows machine's display takes them.
+    private let dropFiles: FileDropHandler
+    private let dragOut: FileDragOut
     private let powerSource: PowerSource
     private let diskImages: any DiskImageCopier
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
@@ -233,8 +215,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
     public init(
         presentDisplay: @escaping DisplayPresenter, bindNetwork: @escaping NetworkBinder,
         connectGuestAgent: @escaping GuestAgentConnector, makeFileServer: @escaping @Sendable () -> FileServer,
-        dropFiles: @escaping DropHandler, dragOut: DragOut, powerSource: PowerSource, diskImages: any DiskImageCopier,
-        consoleLogs: any ConsoleLogs,
+        dropFiles: @escaping FileDropHandler, dragOut: FileDragOut, powerSource: PowerSource,
+        diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
         makeVideo: VideoMaker? = nil, engineRevision: String?
     ) {

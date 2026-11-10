@@ -170,16 +170,26 @@ extension VirtualMachineRunner {
     }
 }
 
+// The guests whose own drag and drop takes files across the window (ADR-0043).
+extension VirtualMachineRunner {
+    private var dragSystem: GuestOperatingSystem? {
+        assignment?.spec.system.flatMap { [.windows, .macOS].contains($0) ? $0 : nil }
+    }
+
+    // How long each step of the host's input waits for the guest to take the one before.
+    static let dragStep = Duration.milliseconds(50)
+}
+
 // Files the person drops on the machine's window (ADR-0043).
 extension VirtualMachineRunner {
-    // At a point of the display, in guest pixels: those in a share go as their path on its drive, the others are
-    // copied into the guest first, and Windows' own drag and drop gives them to the window at the point. It holds the
-    // machine's input turn, as a paste does, while the agent moves the pointer there.
+    // At a point of the display, in guest pixels: those in a share go as their path on its drive or mount point, the
+    // others are copied into the guest first, and the guest's own drag and drop gives them to the window at the point.
+    // It holds the machine's input turn, as a paste does, while the agent's helper or the host moves the pointer there.
     public func drop(
         _ files: [String], at point: DisplayPoint, progress: @escaping @Sendable (Double?) async -> Void
     ) async throws -> DropEffect {
-        guard let host = clipboardHost?.files, assignment?.spec.guestSystem == .windows else {
-            throw ServiceError.guestFeatureUnavailable("only a Windows guest takes files dropped on its window")
+        guard let host = clipboardHost?.files, let system = dragSystem else {
+            throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests take files dropped on the window")
         }
         guard !files.isEmpty else { throw ServiceError.invalidInput("Nothing was dropped.") }
         return try await withInputTurnWhileRunning {
@@ -187,14 +197,17 @@ extension VirtualMachineRunner {
             guard (0..<shown.width).contains(point.x), (0..<shown.height).contains(point.y) else {
                 throw ServiceError.invalidInput("\(point) is outside the display, \(shown.width) x \(shown.height).")
             }
-            let system = assignment?.spec.guestSystem
             return try await withGuestAgent(waiting: timing.pasteWait) { agent in
                 let clipboard = AgentGuestClipboard(agent: agent, system: system)
                 let copy = try await ClipboardFiles(clipboard: clipboard, host: host).copyIntoGuest(
                     files, shares: await sharePaths(with: agent), progress: progress)
                 let dropped: Result<DropEffect, any Error>
                 do {
-                    dropped = .success(try await agent.dropFiles(copy.paths, at: point))
+                    if system == .macOS {
+                        dropped = .success(try await dropInMacOS(copy.paths, at: point, agent: agent))
+                    } else {
+                        dropped = .success(try await agent.dropFiles(copy.paths, at: point))
+                    }
                 } catch {
                     dropped = .failure(error)
                 }
@@ -205,23 +218,72 @@ extension VirtualMachineRunner {
             }
         }
     }
+
+    // macOS begins a drag only at a press: the helper's window under the point holds the files, the host's press there
+    // begins their drag, and the release a step's move later drops them on whatever window is under the pointer. The
+    // answer comes once that drag ended. A press that went down goes up whatever fails.
+    private func dropInMacOS(_ paths: [String], at point: DisplayPoint, agent: any GuestAgent) async throws
+        -> DropEffect
+    {
+        async let effect = agent.dropFiles(paths, at: point)
+        do {
+            try await agent.dragWindowReady()
+        } catch {
+            // The drop's own failure says why no window waits, such as a locked screen or a missing file.
+            _ = try await effect
+            throw error
+        }
+        var pressed = true
+        do {
+            try await send([.move(to: point), .buttonDown(.left, at: point)])
+            try await Task.sleep(for: Self.dragStep)
+            try await send([.move(to: FileDragOut.aside(of: point)), .move(to: point)])
+            try await Task.sleep(for: Self.dragStep)
+            pressed = false
+            try await send([.buttonUp(.left, at: point)])
+        } catch {
+            if pressed {
+                try? await send([.buttonUp(.left, at: point)])
+            }
+            _ = try? await effect
+            throw error
+        }
+        return try await effect
+    }
 }
 
 // Files the person drags off the machine's window to the Mac (ADR-0043).
 extension VirtualMachineRunner {
     // The files of the person's drag in the guest, which the agent ends at a pixel of the display's edge: those in a
     // share as the Mac's own files, the others to copy once the person drops them, within the clipboard's limits.
-    // None when nothing drags files. It holds the machine's input turn while the agent lets the guest's button go.
-    // None while the machine is paused either, since its guest takes no input then (ADR-0046).
-    public func dragOut(at point: DisplayPoint) async throws -> [DraggedFile] {
-        guard let host = clipboardHost?.files, assignment?.spec.guestSystem == .windows else {
-            throw ServiceError.guestFeatureUnavailable("only a Windows guest gives files dragged off its window")
+    // None when nothing drags files. In Windows it holds the machine's input turn while the agent lets the guest's
+    // button go; in macOS the window's view lets it go after the turn ends. A macOS guest's drag finds the helper's
+    // window at that edge only as the pointer moves: `nudge` moves it once the window waits there. None while the
+    // machine is paused either, since its guest takes no input then (ADR-0046).
+    public func dragOut(at point: DisplayPoint, nudge: @escaping FileDragOut.Nudge = {}) async throws
+        -> [DraggedFile]
+    {
+        guard let host = clipboardHost?.files, let system = dragSystem else {
+            throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
         guard pauseReason == nil else { return [] }
         return try await withInputTurn {
             guard pauseReason == nil else { return [] }
             return try await withGuestAgent(waiting: timing.pasteWait) { agent in
-                let taken = try await agent.takeDraggedFiles(at: point)
+                let taken: [GuestDraggedFile]
+                if system == .macOS {
+                    async let files = agent.takeDraggedFiles(at: point)
+                    do {
+                        try await agent.dragWindowReady()
+                    } catch {
+                        _ = try await files
+                        throw error
+                    }
+                    await nudge()
+                    taken = try await files
+                } else {
+                    taken = try await agent.takeDraggedFiles(at: point)
+                }
                 guard !taken.isEmpty else { return [] }
                 let shares = await sharePaths(with: agent)
                 let files = taken.map { file in
@@ -255,13 +317,12 @@ extension VirtualMachineRunner {
     public func copyDragged(
         _ file: GuestDraggedFile, to destination: String, progress: @escaping @Sendable (Double?) async -> Void
     ) async throws {
-        guard let host = clipboardHost?.files, assignment?.spec.guestSystem == .windows else {
-            throw ServiceError.guestFeatureUnavailable("only a Windows guest gives files dragged off its window")
+        guard let host = clipboardHost?.files, let system = dragSystem else {
+            throw ServiceError.guestFeatureUnavailable("only Windows and macOS guests give files dragged out")
         }
         try refuseWhilePaused()
         let folder = URL(filePath: destination).deletingLastPathComponent()
             .appending(path: ".\(ClipboardFiles.folderName()).partial").path
-        let system = assignment?.spec.guestSystem
         defer { try? host.remove(folder) }
         let copy = try await withGuestAgent(waiting: timing.pasteWait) { agent in
             try await ClipboardFiles(clipboard: AgentGuestClipboard(agent: agent, system: system), host: host)
