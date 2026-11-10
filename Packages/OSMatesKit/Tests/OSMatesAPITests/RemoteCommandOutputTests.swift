@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSMatesAPI
 import OSMatesApplication
@@ -107,6 +108,33 @@ import Testing
         try Self.check(renewal, "key/new")
         try Self.check(renewal.status, "key/allow")
         try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(network: false)), "set")
+    }
+
+    // The browser at the tailnet name: its state, a passkey's link and the passkeys listed (ADR-0174).
+    @Test func tailnetBrowsersOutputsMeetTheirSchemas() async throws {
+        let site = try #require(TailnetName("studio.tail1234.ts.net"))
+        let store = FakeRemoteStore(settings: RemoteSettings(tailnet: true))
+        let remote = RemoteSessions(store: store, access: Self.access(), launcher: FakeRemoteHelperLauncher())
+        await remote.helperConnected()
+        try await remote.reportTailnet(.failed(.httpsOff(site)))
+        try Self.check(try await remote.remoteStatus(), "status")
+        try await remote.reportTailnet(.failed(.certificate("“quoted” ✓")))
+        try Self.check(try await remote.remoteStatus(), "status")
+        try await remote.reportTailnet(.serving(site))
+        let status = try await remote.remoteStatus()
+        #expect(status.tailnet.url == "https://studio.tail1234.ts.net:7332/")
+        try Self.check(status, "status")
+        let invite = try await remote.invitePasskey()
+        try Self.check(invite, "passkey/add")
+        let code = String(invite.link.split(separator: "#").last ?? "")
+        _ = try await remote.registerPasskey(
+            PasskeyRegistration(
+                code: code, name: "My “iPhone” ✓", site: site, credential: Data([1, 2, 3]),
+                publicKey: P256.Signing.PrivateKey().publicKey.derRepresentation, signCount: 0))
+        let devices = try await remote.remoteDevices()
+        #expect(devices.passkeys.count == 1)
+        try Self.check(devices, "devices")
+        try Self.check(try await remote.changeRemoteSettings(RemoteSettingsChange(tailnet: false)), "set")
     }
 
     static func access() -> AgentAccess {

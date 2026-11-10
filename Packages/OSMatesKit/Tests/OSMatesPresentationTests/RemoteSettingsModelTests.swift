@@ -23,6 +23,30 @@ import Testing
         #expect(!model.isLocalOn && !model.isHelperMissing)
     }
 
+    // Add a Passkey… waits for the listener to serve, and its link goes with the sheet (ADR-0174).
+    @Test func aPasskeysLinkNeedsTheTailnetBrowserServing() async throws {
+        let passkeys = FakeRemotePasskeyService()
+        let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService(), passkeys: passkeys)
+        await model.reload()
+        #expect(!model.isTailnetOn && !model.canAddPasskey)
+        await model.setTailnet(true)
+        #expect(model.isTailnetOn && model.tailnet == .off && !model.canAddPasskey)
+        let site = try #require(TailnetName("studio.tail1234.ts.net"))
+        await service.report(tailnet: .serving(site))
+        await model.reload()
+        #expect(model.canAddPasskey && model.tailnet.url == "https://studio.tail1234.ts.net:7332/")
+        #expect(await model.invitePasskey())
+        #expect(model.invite?.link.hasPrefix("https://studio.tail1234.ts.net:7332/passkeys/new#") == true)
+        model.forgetInvite()
+        #expect(model.invite == nil)
+
+        await passkeys.refuse(.remoteUnavailable("it isn't serving yet"))
+        #expect(await model.invitePasskey() == false)
+        #expect(model.failure?.action == .invite)
+        await model.setTailnet(false)
+        #expect(!model.isTailnetOn && !model.canAddPasskey)
+    }
+
     @Test func theOpenPaneFollowsOsmatesd() async throws {
         let model = RemoteSettingsModel(service: service, devices: FakeRemoteDeviceService())
         let following = Task { await model.follow(every: .milliseconds(20)) }

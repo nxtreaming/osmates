@@ -1,0 +1,27 @@
+{
+  "$defs": {
+    "TailnetName": {
+      "type": "string"
+    }
+  },
+  "$id": "https://osmates.com/schemas/0/cli/remote/passkey/add.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "expiresAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "link": {
+      "type": "string"
+    },
+    "site": {
+      "$ref": "#/$defs/TailnetName"
+    }
+  },
+  "required": [
+    "expiresAt",
+    "link",
+    "site"
+  ],
+  "type": "object"
+}

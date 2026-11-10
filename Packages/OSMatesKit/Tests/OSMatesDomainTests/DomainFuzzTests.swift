@@ -13,14 +13,15 @@ import Testing
 // (ADR-0117); checksums and user-data a person or an MCP client gives; the cast osmatesd writes of a program's output;
 // the console text diagnostics keep; a desktop creation's console lines (ADR-0136) and the template for agents'
 // (ADR-0162); what a helper reads of another Mac and the app of its helper (ADR-0151); a macOS guest's
-// `softwareupdate --list` (ADR-0133); and a Windows machine's variable store before a firmware update (ADR-0172).
+// `softwareupdate --list` (ADR-0133); a Windows machine's variable store before a firmware update (ADR-0172); a
+// view's messages between two Macs; and a browser's passkey at the tailnet name (ADR-0174).
 enum DomainFuzzTargets {
     static let all: [FuzzTarget] = [
         WorkspaceStreamFuzz.target, SSHHostKeyFuzz.target, GPTFuzz.target, AsciicastTextFuzz.target, UDFFuzz.target,
         WIMListFuzz.target, CrashSummaryFuzz.target, EFIBootCheckFuzz.target, ImageChecksumFuzz.target,
         UserDataFuzz.target, CastWriterFuzz.target, DiagnosticsTextFuzz.target, DesktopSetUpConsoleFuzz.target,
         PairingMessageFuzz.target, DeviceMessageFuzz.target, TemplateSealConsoleFuzz.target,
-        SoftwareUpdateListingFuzz.target, VariableStoreLayoutFuzz.target,
+        SoftwareUpdateListingFuzz.target, VariableStoreLayoutFuzz.target, ViewMessageFuzz.target, WebAuthnFuzz.target,
     ]
     static let names = all.map(\.name)
 

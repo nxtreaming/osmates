@@ -1,4 +1,5 @@
-// osmates-remoted: Local, This Network and osmatesd's dials; exits 0 when nothing is on (ADR-0150, ADR-0151).
+// osmates-remoted: Local, This Network, the browser at the tailnet name and osmatesd's dials; exits 0 when nothing is on
+// (ADR-0150, ADR-0151, ADR-0174).
 
 import Foundation
 import OSMatesApplication
@@ -129,11 +130,28 @@ let network = RemoteHelper.Network(
     key: { request, thisMac in await deviceKey(request, expected: thisMac) },
     sessions: deviceSessions)
 
+// The browser's sessions outlive a listener that reloads Tailscale's renewed certificate.
+let webSessions = WebSessions()
+let pushSigner = KeychainPushSigner(keychain: keychain)
+let tailnet = TailnetService(
+    source: TailscaleCommand(), service: daemon,
+    endpoint: { name in
+        WebEndpoint(
+            site: name, macName: macName, requests: daemon, service: daemon, sessions: webSessions,
+            signer: pushSigner, activity: { activity.clientActed() })
+    },
+    listen: { found, identity, endpoint, machineNetworks in
+        try await TailnetWebListener(
+            security: .tls(identity), addresses: found.addresses, endpoint: endpoint, machineNetworks: machineNetworks)
+    },
+    sessions: webSessions,
+    push: WebPushSender(macName: macName, requests: daemon, service: daemon, signer: pushSigner))
+
 // The listeners and the helper's life meet the MCP endpoints here (ADR-0004 rule 2).
 let helper = RemoteHelper(
     daemon: daemon, endpoint: endpoint,
     listen: { try await RemoteHTTPServer(host: LocalListener.host, port: Int(LocalListener.port), endpoint: endpoint) },
-    network: network)
+    network: network, tailnet: tailnet)
 
 // launchd's SIGTERM at a logout, an unregister or an update: the sessions go to osmatesd for the next helper.
 let termination = TerminationSignal(bound: .seconds(15)) {

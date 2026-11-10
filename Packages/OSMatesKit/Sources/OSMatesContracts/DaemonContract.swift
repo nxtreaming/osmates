@@ -218,8 +218,15 @@ public indirect enum DaemonRequest: Codable, Sendable {
     case deviceConnection(RemoteDeviceID, route: DeviceProtocol.Route, address: String, opened: Bool)
     // What came of the person's ask of the device key, which the helper's state carried.
     case deviceKeyDone(DeviceKeyRequest, DeviceKeyOutcome)
-    // A paired Mac's request as the person within limits: the library, the questions and their answers.
+    // A paired Mac's or a passkey's request as the person within limits: the library, the questions and their answers.
     case asDevice(RemoteDeviceID, DaemonRequest)
+    // The Tailnet listener's: what it serves, a passkey it checked, a sign-in's counter and the browsers that get Web
+    // Push (ADR-0174).
+    case reportTailnet(TailnetState)
+    case registerPasskey(PasskeyRegistration)
+    case passkeySignedIn(RemoteDeviceID, signCount: UInt32)
+    case addPushSubscription(RemoteDeviceID, PushSubscription)
+    case removePushSubscription(RemoteDeviceID, endpoint: String)
 
     // Remote for the person: settings, tokens and the sessions of remote clients (ADR-0150).
     case remoteStatus
@@ -241,6 +248,8 @@ public indirect enum DaemonRequest: Codable, Sendable {
     // This Mac's device key: read once with the keychain's dialog, or a new one that every paired Mac pairs with again.
     case allowDeviceKey
     case renewDeviceKey
+    // A link that adds a passkey at this Mac's tailnet name, once within 10 minutes.
+    case invitePasskey
 
     // The person's credentials, for the app and the command line only; a value goes in with an add or a change and no
     // reply carries one (ADR-0160).
@@ -285,11 +294,12 @@ public indirect enum DaemonRequest: Codable, Sendable {
             [.login]
         case .remoteHello, .remoteHelperState, .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession,
             .reportRemoteNetwork, .askPairing, .pairingAskEnded, .forgetPairedMac, .rememberRemoteMac, .remoteDialed,
-            .deviceConnection, .deviceKeyDone, .asDevice:
+            .deviceConnection, .deviceKeyDone, .asDevice, .reportTailnet, .registerPasskey, .passkeySignedIn,
+            .addPushSubscription, .removePushSubscription:
             [.remote]
         case .remoteStatus, .changeRemoteSettings, .remoteTokens, .createRemoteToken, .revokeRemoteToken,
             .remoteConnections, .remoteDevices, .unpairDevice, .openPairingWindow, .pairingStatus, .typePairingCode,
-            .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey:
+            .closePairingWindow, .connectRemoteMac, .allowDeviceKey, .renewDeviceKey, .invitePasskey:
             [.app, .person]
         // Never an agent's session, a paired Mac or a worker (ADR-0160).
         case .credentials, .addCredential, .changeCredential, .removeCredential, .grantCredential, .revokeCredential,
@@ -406,6 +416,7 @@ public enum DaemonReply: Codable, Sendable {
     // The socket travels as the reply's attachment.
     case remoteMacConnection(RemoteMacConnection)
     case deviceKeyRenewed(DeviceKeyRenewal)
+    case passkeyInvite(PasskeyInvite)
     case credentials([CredentialSummary])
     case credential(CredentialSummary)
     case credentialTrust(GuestTrustState)

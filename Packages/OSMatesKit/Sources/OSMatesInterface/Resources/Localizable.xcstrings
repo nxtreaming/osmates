@@ -595,6 +595,9 @@
     "A paired Mac" : {
 
     },
+    "A phone or computer in your Tailscale tailnet opens this Mac’s tailnet name, signs in with a passkey, sees the machines and answers questions. The tailnet must issue HTTPS certificates." : {
+
+    },
     "A program in the machine" : {
 
     },
@@ -689,10 +692,19 @@
     "Add a Credential" : {
 
     },
+    "Add a Passkey" : {
+
+    },
+    "Add a Passkey…" : {
+
+    },
     "Add a credential" : {
 
     },
     "Add a credential in the library’s Credentials first." : {
+
+    },
+    "Add a passkey" : {
 
     },
     "Add a rule that lets the selected destination through" : {
@@ -2513,6 +2525,9 @@
     "Its Key" : {
 
     },
+    "Its browsers are signed out now and get no more notifications. Add it again to sign in." : {
+
+    },
     "Its clients’ sessions end now, with their hold on machines. A client needs a new token to connect again." : {
 
     },
@@ -2712,6 +2727,9 @@
     "Last sent" : {
 
     },
+    "Last signed in %@" : {
+
+    },
     "Last used %@" : {
 
     },
@@ -2738,6 +2756,9 @@
 
     },
     "Let a Mac that chooses Connect to a Mac… pair with this one" : {
+
+    },
+    "Let browsers in your tailnet sign in" : {
 
     },
     "Let the template start and change again" : {
@@ -2773,6 +2794,9 @@
           }
         }
       }
+    },
+    "Link" : {
+
     },
     "Links %@ to this copy of OSMates. Updates keep the link working." : {
 
@@ -2940,6 +2964,9 @@
 
     },
     "Make a Remote token" : {
+
+    },
+    "Make a link that adds a passkey" : {
 
     },
     "Make a new key for this Mac?" : {
@@ -3347,6 +3374,9 @@
 
     },
     "Notifications are off for OSMates. Turn them on in System Settings > Notifications." : {
+
+    },
+    "Notifications on" : {
 
     },
     "OK" : {
@@ -3778,6 +3808,9 @@
     "Partly until %@" : {
 
     },
+    "Passkey for %@" : {
+
+    },
     "Password" : {
 
     },
@@ -3927,6 +3960,9 @@
 
     },
     "Put a disc image in the machine’s drive" : {
+
+    },
+    "QR code of the link" : {
 
     },
     "Query Parameter" : {
@@ -4150,7 +4186,13 @@
     "Remove the Authority" : {
 
     },
+    "Remove the passkey “%@”?" : {
+
+    },
     "Remove “%@”?" : {
+
+    },
+    "Remove “%@”…" : {
 
     },
     "Removed" : {
@@ -4494,6 +4536,9 @@
     "Saving the machine…" : {
 
     },
+    "Scan the code with the phone’s camera, or open the link on the computer. Then name the passkey and confirm with Face ID, Touch ID or the device’s code." : {
+
+    },
     "Scheduled" : {
 
     },
@@ -4602,6 +4647,9 @@
     "Serve MCP over HTTP on this Mac" : {
 
     },
+    "Serving" : {
+
+    },
     "Session" : {
 
     },
@@ -4696,6 +4744,9 @@
 
     },
     "Show Window" : {
+
+    },
+    "Show a link that adds a passkey on your phone or computer" : {
 
     },
     "Show all machines, select a credential and click Grant… to give it to this one." : {
@@ -5007,6 +5058,15 @@
     "TCP and UDP" : {
 
     },
+    "Tailnet Browser" : {
+
+    },
+    "Tailscale didn’t give a certificate: %@" : {
+
+    },
+    "Tailscale isn’t installed on this Mac" : {
+
+    },
     "Take Control" : {
 
     },
@@ -5259,6 +5319,12 @@
     "The last hour" : {
 
     },
+    "The link for a passkey couldn’t be made." : {
+
+    },
+    "The link works once, until %@. The device must be in your tailnet." : {
+
+    },
     "The login keychain doesn’t read this Mac’s key. A new key works once every paired Mac pairs again." : {
 
     },
@@ -5426,6 +5492,9 @@
     "The system volume didn’t grow: %@." : {
 
     },
+    "The tailnet browser couldn’t change." : {
+
+    },
     "The token couldn’t be made." : {
 
     },
@@ -5521,6 +5590,9 @@
 
     },
     "This Mac is reached only through rules for it" : {
+
+    },
+    "This Mac isn’t connected to a tailnet" : {
 
     },
     "This Mac lacks the layout, so OSMates pastes text there." : {
@@ -5757,13 +5829,25 @@
     "Turn a template back into a machine" : {
 
     },
+    "Turn off a browser’s notifications" : {
+
+    },
     "Turn on Add %@ to the PATH too, unless your shell already looks there." : {
+
+    },
+    "Turn on HTTPS certificates in your tailnet’s DNS settings" : {
 
     },
     "Turn on Record Agent Sessions in a machine’s settings." : {
 
     },
+    "Turn on a browser’s notifications" : {
+
+    },
     "Turn the machine off at once, as a power cut does" : {
+
+    },
+    "Turning this on gets a certificate from Tailscale for this Mac’s tailnet name, which puts the name in public certificate logs." : {
 
     },
     "Turns on SSH, which Open in Terminal and the command line use." : {

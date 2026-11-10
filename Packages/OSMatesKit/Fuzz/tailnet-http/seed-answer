@@ -1,0 +1,6 @@
+POST /v1/web/questions/apr-0123456789ab
+Host: studio.tail1234.ts.net:7332
+Origin: https://studio.tail1234.ts.net:7332
+Content-Type: application/json
+
+{"allow":true,"duration":"24h"}

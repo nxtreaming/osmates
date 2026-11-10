@@ -70,6 +70,9 @@ public final class DaemonListener: Sendable {
         public var open: Opener
         public var helperConnected: @Sendable () async -> Void
         public var helperEnded: @Sendable () async -> Void
+        // The browser at the tailnet name (ADR-0174).
+        public var passkeys: (any RemotePasskeyService)?
+        public var passkeyHelper: (any RemotePasskeyHelperService)?
 
         public init(
             service: any RemoteService, helper: any RemoteHelperService, devices: any RemoteDeviceService,
@@ -77,7 +80,8 @@ public final class DaemonListener: Sendable {
             pairedReference: @escaping @Sendable (RemoteDeviceID) async throws -> DeviceReference,
             connect: @escaping Connector, clientAbove: @escaping @Sendable (Int32) -> AgentClient?,
             open: @escaping Opener, helperConnected: @escaping @Sendable () async -> Void,
-            helperEnded: @escaping @Sendable () async -> Void
+            helperEnded: @escaping @Sendable () async -> Void, passkeys: (any RemotePasskeyService)? = nil,
+            passkeyHelper: (any RemotePasskeyHelperService)? = nil
         ) {
             self.service = service
             self.helper = helper
@@ -89,6 +93,8 @@ public final class DaemonListener: Sendable {
             self.open = open
             self.helperConnected = helperConnected
             self.helperEnded = helperEnded
+            self.passkeys = passkeys
+            self.passkeyHelper = passkeyHelper
         }
     }
 
@@ -911,6 +917,24 @@ struct Router: Sendable {
                 return (.deviceReference(reference), nil)
             case .asDevice:
                 return (.done, nil)
+            case .invitePasskey:
+                return (.passkeyInvite(try await passkeyService().invitePasskey()), nil)
+            case .reportTailnet(let state):
+                try await passkeyHelper().reportTailnet(state)
+                return (.done, nil)
+            case .registerPasskey(let registration):
+                return (.deviceReference(try await passkeyHelper().registerPasskey(registration)), nil)
+            // A sign-in starts the passkey's session in the trail, as a paired Mac's connection does.
+            case .passkeySignedIn(let passkey, let count):
+                let reference = try await passkeyHelper().passkeySignedIn(passkey, signCount: count)
+                await audit?.session(AuditActor(device: reference), opened: true, detail: ["route": AuditValue("web")])
+                return (.deviceReference(reference), nil)
+            case .addPushSubscription(let passkey, let subscription):
+                try await passkeyHelper().addPushSubscription(subscription, for: passkey)
+                return (.done, nil)
+            case .removePushSubscription(let passkey, let endpoint):
+                try await passkeyHelper().removePushSubscription(endpoint, for: passkey)
+                return (.done, nil)
             case .machineAccess:
                 return (.access(try await access.machineAccess()), nil)
             case .acquireControl(let machine, let minutes, let wait):
@@ -1013,6 +1037,20 @@ extension Router {
     private func remoted() throws -> DaemonListener.Remote {
         guard let remote else { throw ServiceError.remoteUnavailable("this osmatesd serves no Remote") }
         return remote
+    }
+
+    private func passkeyService() throws -> any RemotePasskeyService {
+        guard let passkeys = try remoted().passkeys else {
+            throw ServiceError.remoteUnavailable("this osmatesd serves no browser at the tailnet name")
+        }
+        return passkeys
+    }
+
+    private func passkeyHelper() throws -> any RemotePasskeyHelperService {
+        guard let helper = try remoted().passkeyHelper else {
+            throw ServiceError.remoteUnavailable("this osmatesd serves no browser at the tailnet name")
+        }
+        return helper
     }
 
     // A paired Mac's request, carried by the helper: served as the person within decision 16's set, recorded by the

@@ -7,27 +7,33 @@ public struct RemoteSettings: Codable, Hashable, Sendable {
     public var local: Bool
     // This Network: the Device listener on port 7331 of every interface, for the person's paired Macs.
     public var network: Bool
+    // The browser at this Mac's tailnet name, on port 7332 of its tailnet addresses, with passkeys (ADR-0174).
+    public var tailnet: Bool
 
-    public init(local: Bool = false, network: Bool = false) {
+    public init(local: Bool = false, network: Bool = false, tailnet: Bool = false) {
         self.local = local
         self.network = network
+        self.tailnet = tailnet
     }
 
-    public var servesAnything: Bool { local || network }
+    public var servesAnything: Bool { local || network || tailnet }
 }
 
 // nil leaves a switch as osmatesd has it, so a client's stale view never turns back another's change (ADR-0150).
 public struct RemoteSettingsChange: Codable, Hashable, Sendable {
     public var local: Bool?
     public var network: Bool?
+    public var tailnet: Bool?
 
-    public init(local: Bool? = nil, network: Bool? = nil) {
+    public init(local: Bool? = nil, network: Bool? = nil, tailnet: Bool? = nil) {
         self.local = local
         self.network = network
+        self.tailnet = tailnet
     }
 
     public func applied(to settings: RemoteSettings) -> RemoteSettings {
-        RemoteSettings(local: local ?? settings.local, network: network ?? settings.network)
+        RemoteSettings(
+            local: local ?? settings.local, network: network ?? settings.network, tailnet: tailnet ?? settings.tailnet)
     }
 }
 
@@ -386,12 +392,14 @@ public struct RemoteHelperState: Codable, Hashable, Sendable {
     public var keyRequest: DeviceKeyRequest?
     // The device key the paired Macs know, which the helper uses and never makes again in its place.
     public var thisMac: DeviceFingerprint?
+    // While the Tailnet listener is on: the passkeys that sign in and the browsers that get Web Push (ADR-0174).
+    public var passkeys: [TailnetPasskey]
 
     public init(
         sequence: UInt64, settings: RemoteSettings, open: Set<RemoteSessionID> = [],
         detached: [RemoteDetachedSession] = [], paired: [PairedMac] = [], pairingUntil: Date? = nil,
         machineNetworks: [IPRange] = [], dials: [RemoteDial] = [], keyRequest: DeviceKeyRequest? = nil,
-        thisMac: DeviceFingerprint? = nil
+        thisMac: DeviceFingerprint? = nil, passkeys: [TailnetPasskey] = []
     ) {
         self.sequence = sequence
         self.settings = settings
@@ -403,6 +411,7 @@ public struct RemoteHelperState: Codable, Hashable, Sendable {
         self.dials = dials
         self.keyRequest = keyRequest
         self.thisMac = thisMac
+        self.passkeys = passkeys
     }
 
     // The helper keeps running while it serves something or osmatesd waits for a dial or the device key.
@@ -457,11 +466,15 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
     public var deviceKey: DeviceKeyProblem?
     public var pairedMacs: Int
     public var reachedMacs: Int
+    // The Tailnet listener, as osmates-remoted last reported it while it is on: its name and address when it serves.
+    public var tailnet: TailnetState
+    public var passkeys: Int
 
     public init(
         settings: RemoteSettings, url: String = LocalListener.url, tokens: Int, connections: Int, helperRunning: Bool,
         networkListening: Bool = false, networkProblem: String? = nil, fingerprint: DeviceFingerprint? = nil,
-        deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0
+        deviceKey: DeviceKeyProblem? = nil, pairedMacs: Int = 0, reachedMacs: Int = 0, tailnet: TailnetState = .off,
+        passkeys: Int = 0
     ) {
         self.settings = settings
         self.url = url
@@ -474,5 +487,7 @@ public struct RemoteStatus: Codable, Hashable, Sendable {
         self.deviceKey = deviceKey
         self.pairedMacs = pairedMacs
         self.reachedMacs = reachedMacs
+        self.tailnet = tailnet
+        self.passkeys = passkeys
     }
 }

@@ -132,6 +132,17 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
         }
     }
 
+    // The person's name for the machine it is about, which a Web Push message may carry.
+    public var machineName: String? {
+        switch self {
+        case .grant(let question): question.machineName
+        case .copy(let question): question.machineName
+        case .hostFile: nil
+        case .deleteMachine(_, let name, _), .useAgain(_, let name): name
+        case .forward(let question): question.machineName
+        }
+    }
+
     // What the person grants to let the client do it without asking, which answers this question too (point 4 of
     // ADR-0077); nil where only an answer to each request does, or the client cannot be allowed for 24 hours.
     public func allowAhead(by client: AgentClient) -> AllowAhead? {
@@ -229,6 +240,18 @@ public struct ApprovalRequest: Codable, Hashable, Sendable, Identifiable {
 
     public func hasExpired(at now: Date) -> Bool {
         state == .pending && now >= expiresAt
+    }
+
+    // What Allow answers: a grant of `scopes` for `duration`, a copy once or its folder for `duration`, and the rest
+    // for the one operation.
+    public func allowing(
+        scopes: Set<AgentScope>, duration: GrantDuration?, folder: String? = nil
+    ) -> ApprovalAnswer {
+        switch subject {
+        case .grant: .allow(duration: duration ?? .session, scopes: scopes, shown: sequence)
+        case .copy: .allow(duration: folder == nil ? nil : duration ?? .session, folder: folder)
+        case .hostFile, .deleteMachine, .useAgain, .forward: .allow(duration: nil)
+        }
     }
 
     public var ticket: ApprovalTicket {
