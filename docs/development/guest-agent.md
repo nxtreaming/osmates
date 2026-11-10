@@ -12,6 +12,10 @@ Run `make agent` from the repository root to build the agents into `.build/agent
 
 Run the Cargo commands below from `osmates-agent/`. `make test` runs `cargo test --locked` on the Mac.
 
+`osmates-agent/macos/capture` is the Swift package of `osmates-capture`, the program a view of a macOS machine runs
+in the guest ([ADR-0174](../adr/0174-remote-view-and-control.md)). `make agent` builds it into OSMates Agent.app, and
+`make test` runs its tests.
+
 ## Windows tests
 
 The agent's Windows tests need a Windows guest with a user signed in, and LocalSystem outside the agent's job: a

@@ -385,6 +385,15 @@ extension RemoteSessions: RemoteDeviceService, RemoteDeviceHelperService {
                 dial = RemoteDial(
                     address: reached.address, pin: reached.fingerprint, mac: reached.id, name: reached.name,
                     route: .mcp(DeviceMCPHello(client: client, profile: profile, resuming: resuming)))
+            case .view(let machine):
+                guard (1...DeviceProtocol.maximumMachineName).contains(machine.utf8.count) else {
+                    throw ServiceError.invalidInput("A machine's name or id has 1 to 256 bytes.")
+                }
+                let reached = try book.reachedMac(request.mac)
+                mac = reached
+                dial = RemoteDial(
+                    address: reached.address, pin: reached.fingerprint, mac: reached.id, name: reached.name,
+                    route: .view(machine: machine))
             }
         } catch let error as RemoteDeviceProblem {
             throw ServiceError.invalidInput(error.description)

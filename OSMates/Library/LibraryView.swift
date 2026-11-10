@@ -223,6 +223,9 @@ struct LibraryView: View {
                 Task { await model.performPrimaryAction(on: entry) }
             },
             newMachine: newMachine, open: chooseFile,
+            openRemote: { mac, machine in
+                openWindow(id: RemoteMachineWindow.id, value: RemoteMachineWindow.Key(mac: mac, machine: machine.id))
+            },
             isAvailable: model.isAvailable)
     }
 

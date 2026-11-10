@@ -1,3 +1,4 @@
+import Foundation
 import OSMatesApplication
 import OSMatesDomain
 import Synchronization
@@ -315,6 +316,15 @@ public final class FakeWorkerCoordinator: WorkerCoordinator, ForeignWorkerLink {
         admittedFlows.withLock {
             $0.append(CredentialAdmitted(sourcePort: sourcePort, host: host, worker: worker))
         }
+    }
+
+    // The views the worker said ended, in order (ADR-0174).
+    public let endedViews = Mutex<[(UUID, RemoteViewEnd)]>([])
+
+    public func remoteViewEnded(_ view: UUID, _ end: RemoteViewEnd, worker: Int32, for id: VirtualMachineID)
+        async throws
+    {
+        endedViews.withLock { $0.append((view, end)) }
     }
 
     // Where the events it hears go besides, in the order of a takeover's steps (ADR-0085).

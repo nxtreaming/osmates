@@ -53,6 +53,8 @@ enum DeviceMessageFuzz {
             #"{"allow":{"duration":"session","scopes":["observe"]}}"#, #"{"open":{"_0":{"client":"#,
             #""kind":"team""#, #""key":"#, #""profile":"full""#, #""resuming":"#,
             #"{"opened":{"session":"#, #"{"refused":{"_0":"#, #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            #""viewReason":"#, #"{"signIn":{"machine":"#, #""assumingLocked":true"#, #"{"signedIn":{"machine":"#,
+            #""status":"verified""#, #"{"control":{"machine":"#, #""change":"pause""#, #"{"controlled":{"machine":"#,
             "\n", "\r",
         ].map { Array($0.utf8) },
         seeds: [
@@ -73,6 +75,15 @@ enum DeviceMessageFuzz {
             FuzzSeed(
                 "mcp-opened", Array(#"{"opened":{"host":"Studio","session":"0123456789abcdef0123456789abcdef"}}"#.utf8)),
             FuzzSeed("mcp-line", Array(#"{"id":1,"jsonrpc":"2.0","method":"tools/list","params":{}}"#.utf8)),
+            FuzzSeed(
+                "view-refused",
+                Array(
+                    #"{"refused":{"_0":{"code":"remoteViewUnavailable","message":"dev","viewReason":"tooManyViews"}}}"#
+                        .utf8)),
+            FuzzSeed("sign-in", Array(#"{"signIn":{"assumingLocked":true,"machine":"win"}}"#.utf8)),
+            FuzzSeed("signed-in", Array(#"{"signedIn":{"failure":null,"machine":"win","status":"verified"}}"#.utf8)),
+            FuzzSeed("control", Array(#"{"control":{"change":"pause","machine":"win"}}"#.utf8)),
+            FuzzSeed("controlled", Array(#"{"controlled":{"change":"resume","failure":null,"machine":"win"}}"#.utf8)),
         ]
     ) { bytes in
         let data = Data(bytes)
@@ -84,6 +95,12 @@ enum DeviceMessageFuzz {
         if let request = try? DeviceFrames.eventRequest(data) {
             guard (try? DeviceFrames.eventRequest(DeviceFrames.encode(request))) == request else {
                 fatalError("device-message: an answer that does not write back as itself")
+            }
+        }
+        if let control = try? DeviceFrames.viewControl(data) {
+            guard control.isWithinBounds, (try? DeviceFrames.viewControl(DeviceFrames.encode(control))) == control
+            else {
+                fatalError("device-message: a view's opening that does not write back as itself")
             }
         }
         if let control = try? DeviceFrames.mcpControl(data) {

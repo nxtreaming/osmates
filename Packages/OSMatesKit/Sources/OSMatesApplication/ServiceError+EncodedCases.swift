@@ -212,6 +212,8 @@ extension ServiceError {
         switch EncodedCase(rawValue: refusal.code) {
         case .deviceNotAllowed: self = .deviceNotAllowed(refusal.message)
         case .deviceProtocolMismatch: self = .deviceProtocolMismatch(update: refusal.message)
+        case .remoteViewUnavailable where refusal.viewReason != nil:
+            self = .remoteViewUnavailable(machine: refusal.message, reason: refusal.viewReason ?? .notRunning)
         default: self = .remoteUnavailable(refusal.message)
         }
     }

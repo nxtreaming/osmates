@@ -294,3 +294,5 @@ public final class GuestScreenCapture: Sendable {
         }
     }
 }
+
+extension GuestScreenCapture: CaptureChannel {}

@@ -236,6 +236,9 @@
     "Register OSMates’ background service, which runs your machines while this window is closed." : {
 
     },
+    "Remote Machine" : {
+
+    },
     "Setting up the template" : {
 
     },

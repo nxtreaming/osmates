@@ -48,6 +48,8 @@ public final class RemoteMacsModel {
     private struct Following {
         var events: Task<Void, Never>
         var questions: Task<Void, Never>
+        // What a remote machine window asks of the Mac on the same connection.
+        var requests: RemoteMachineRequests
     }
 
     public private(set) var macs: [Mac] = []
@@ -98,6 +100,33 @@ public final class RemoteMacsModel {
         try await model.answer(link.question, with: .deny)
     }
 
+    // Sign In from the password the other Mac keeps, typed there; it takes up to 3 minutes (ADR-0034, ADR-0174).
+    public func signIn(_ machine: VirtualMachineID, on mac: RemoteDeviceID, assumingLocked: Bool) async throws
+        -> Verification.Status
+    {
+        let event = try await ask(
+            .signIn(machine: machine.description, assumingLocked: assumingLocked), of: mac, within: .seconds(180))
+        guard case .signedIn(_, let status, let failure) = event else { throw RemoteMachineRequests.noAnswer }
+        if let status { return status }
+        throw ServiceError.remoteUnavailable(failure ?? "the other Mac didn't sign the machine in")
+    }
+
+    // Take Control or Resume Agent, which the other Mac records by this one (ADR-0085).
+    public func control(_ change: PersonControl, of machine: VirtualMachineID, on mac: RemoteDeviceID) async throws {
+        let event = try await ask(.control(machine: machine.description, change: change), of: mac, within: .seconds(15))
+        guard case .controlled(_, _, let failure) = event else { throw RemoteMachineRequests.noAnswer }
+        if let failure { throw ServiceError.remoteUnavailable(failure) }
+    }
+
+    private func ask(_ request: DeviceEventRequest, of mac: RemoteDeviceID, within wait: Duration) async throws
+        -> DeviceEvent
+    {
+        guard let requests = followers[mac]?.requests else {
+            throw ServiceError.remoteUnavailable("that Mac is no longer paired")
+        }
+        return try await requests.ask(request, within: wait)
+    }
+
     // Once for the app's life, as the person's own questions are followed (ADR-0111).
     @discardableResult
     public func follow() -> Task<Void, Never> {
@@ -119,6 +148,7 @@ public final class RemoteMacsModel {
             if let following = followers.removeValue(forKey: gone) {
                 following.events.cancel()
                 following.questions.cancel()
+                following.requests.detach()
             }
             for question in approvals.removeValue(forKey: gone)?.questions ?? [] {
                 alerts.withdraw(question.id)
@@ -145,26 +175,30 @@ public final class RemoteMacsModel {
                     announce: { [alerts] question in alerts.announce(id, name, question) },
                     withdraw: { [alerts] id in alerts.withdraw(id) }))
             approvals[mac.id] = model
+            let requests = RemoteMachineRequests()
             followers[mac.id] = Following(
-                events: Task { [weak self] in await self?.follow(id, questions: questions) }, questions: model.follow())
+                events: Task { [weak self] in await self?.follow(id, questions: questions, requests: requests) },
+                questions: model.follow(), requests: requests)
         }
     }
 
     // One events connection at a time, again after a wait that grows while the Mac can't be reached.
-    private func follow(_ id: RemoteDeviceID, questions: RemoteQuestions) async {
+    private func follow(_ id: RemoteDeviceID, questions: RemoteQuestions, requests: RemoteMachineRequests) async {
         var wait = timing.retry
         while !Task.isCancelled {
             do {
                 let channel = try await connect(RemoteMacRequest(mac: id.rawValue, route: .events))
                 questions.attach(channel)
+                requests.attach(channel)
                 update(id) { $0.problem = nil }
                 for await line in channel.lines {
                     guard let event = try? DeviceFrames.event(line) else { break }
                     wait = timing.retry
-                    take(event, from: id, questions: questions)
+                    take(event, from: id, questions: questions, requests: requests)
                 }
                 channel.close()
                 questions.detach()
+                requests.detach()
                 update(id) { $0.reachable = false }
             } catch is CancellationError {
                 return
@@ -179,7 +213,9 @@ public final class RemoteMacsModel {
         }
     }
 
-    private func take(_ event: DeviceEvent, from id: RemoteDeviceID, questions: RemoteQuestions) {
+    private func take(
+        _ event: DeviceEvent, from id: RemoteDeviceID, questions: RemoteQuestions, requests: RemoteMachineRequests
+    ) {
         switch event {
         case .opened:
             update(id) { $0.reachable = true }
@@ -196,12 +232,112 @@ public final class RemoteMacsModel {
             questions.caughtUp()
         case .refused(let refusal):
             update(id) { $0.problem = refusal.message }
+        // What a remote machine window asked for.
+        case .signedIn, .controlled:
+            requests.deliver(event)
         }
     }
 
     private func update(_ id: RemoteDeviceID, _ body: (inout Mac) -> Void) {
         guard let index = macs.firstIndex(where: { $0.id == id }) else { return }
         body(&macs[index])
+    }
+}
+
+// A remote machine window's Sign In and control on its Mac's events connection: each waits for the host's answer of the
+// same machine and kind, which a cut connection or the wait's end gives up on.
+final class RemoteMachineRequests: Sendable {
+    private enum Kind: Hashable {
+        case signIn(String)
+        case control(String, PersonControl)
+
+        init?(_ request: DeviceEventRequest) {
+            switch request {
+            case .signIn(let machine, _): self = .signIn(machine)
+            case .control(let machine, let change): self = .control(machine, change)
+            case .answer: return nil
+            }
+        }
+
+        init?(_ event: DeviceEvent) {
+            switch event {
+            case .signedIn(let machine, _, _): self = .signIn(machine)
+            case .controlled(let machine, let change, _): self = .control(machine, change)
+            default: return nil
+            }
+        }
+    }
+
+    private struct Waiter {
+        var id: UUID
+        var kind: Kind
+        var continuation: CheckedContinuation<DeviceEvent?, Never>
+    }
+
+    static let noAnswer = ServiceError.remoteUnavailable("the other Mac didn't answer")
+
+    private let state = Mutex((channel: (any LineChannel)?.none, waiting: [Waiter]()))
+
+    func attach(_ channel: any LineChannel) {
+        state.withLock { $0.channel = channel }
+    }
+
+    // The connection went: nothing it carried will be answered.
+    func detach() {
+        let waiting = state.withLock { state in
+            state.channel = nil
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for waiter in waiting {
+            waiter.continuation.resume(returning: nil)
+        }
+    }
+
+    func deliver(_ event: DeviceEvent) {
+        guard let kind = Kind(event) else { return }
+        let answered = state.withLock { state in
+            let answered = state.waiting.filter { $0.kind == kind }
+            state.waiting.removeAll { $0.kind == kind }
+            return answered
+        }
+        for waiter in answered {
+            waiter.continuation.resume(returning: event)
+        }
+    }
+
+    func ask(_ request: DeviceEventRequest, within wait: Duration) async throws -> DeviceEvent {
+        guard let kind = Kind(request), let channel = state.withLock({ $0.channel }) else {
+            throw ServiceError.remoteUnavailable("the other Mac can't be reached now")
+        }
+        let id = UUID()
+        let timeout = Mutex<Task<Void, Never>?>(nil)
+        defer { timeout.withLock { $0?.cancel() } }
+        let answer = await withCheckedContinuation { continuation in
+            state.withLock { $0.waiting.append(Waiter(id: id, kind: kind, continuation: continuation)) }
+            timeout.withLock {
+                $0 = Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    guard !Task.isCancelled else { return }
+                    self?.giveUp(id)
+                }
+            }
+            Task {
+                if await !channel.send(DeviceFrames.encode(request)) {
+                    self.giveUp(id)
+                }
+            }
+        }
+        guard let answer else { throw Self.noAnswer }
+        return answer
+    }
+
+    private func giveUp(_ id: UUID) {
+        let waiter = state.withLock { state -> Waiter? in
+            guard let index = state.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+            return state.waiting.remove(at: index)
+        }
+        waiter?.continuation.resume(returning: nil)
     }
 }
 

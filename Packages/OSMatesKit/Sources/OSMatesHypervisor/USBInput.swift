@@ -62,6 +62,8 @@ final class USBInput: Sendable {
         let presses: Int
         var waited = Duration.zero
         var pressed = 0
+        // A view's input: each report that presses, moves or scrolls goes only through its gate (ADR-0174).
+        var deadline: InputDeadline?
 
         init(_ actions: [InputAction]) {
             budget = InputAction.keyboardBudget(of: actions)
@@ -88,7 +90,7 @@ final class USBInput: Sendable {
 
     // One request, whose keys keep the pace within its budget. `width` and `height` are the display's current size,
     // which points are in.
-    func perform(_ actions: [InputAction], width: Int, height: Int) async throws {
+    func perform(_ actions: [InputAction], width: Int, height: Int, deadline: InputDeadline? = nil) async throws {
         let interval = inputPathSignposter.beginInterval(
             "synthesize", id: inputPathSignposter.makeSignpostID(), "\(actions.caseNames, privacy: .public)")
         let (before, afterHold) = (tablet.backlog, sinceHold())
@@ -103,6 +105,7 @@ final class USBInput: Sendable {
             Self.logger.debug("\(line(), privacy: .public)")
         }
         let typing = Typing(actions)
+        typing.deadline = deadline
         for action in actions {
             try await sendReports(of: action, width: width, height: height, typing: typing)
             try await wait(for: keyboard, toHoldAtMost: 0)
@@ -149,7 +152,7 @@ final class USBInput: Sendable {
         case .paste:
             throw HypervisorError.unsupported("pasting without the guest agent")
         case .move(let point):
-            try await report(at: point, width: width, height: height)
+            try await report(at: point, width: width, height: height, deadline: typing.deadline)
         case .click(let point, let button, let count, let modifiers):
             try await holding(Self.keys(modifiers), typing) {
                 try await report(at: point, width: width, height: height)
@@ -159,7 +162,8 @@ final class USBInput: Sendable {
                 }
             }
         case .buttonDown(let button, let point):
-            try await self.button(button, isDown: true, at: point, width: width, height: height)
+            try await self.button(
+                button, isDown: true, at: point, width: width, height: height, deadline: typing.deadline)
         case .buttonUp(let button, let point):
             try await self.button(button, isDown: false, at: point, width: width, height: height)
         case .drag(let path, let button, let modifiers):
@@ -179,9 +183,11 @@ final class USBInput: Sendable {
             }
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             try await holding(Self.keys(modifiers), typing) {
-                try await report(at: point, width: width, height: height)
+                try await report(at: point, width: width, height: height, deadline: typing.deadline)
                 for wheel in Self.wheels(deltaX: deltaX, deltaY: deltaY, wheelResolution(ofMouse: false)) {
-                    try await report(at: point, width: width, height: height, wheel: wheel.0, pan: wheel.1)
+                    try await report(
+                        at: point, width: width, height: height, wheel: wheel.0, pan: wheel.1, deadline: typing.deadline
+                    )
                 }
             }
         }
@@ -396,15 +402,24 @@ final class USBInput: Sendable {
         guard typing.waited <= typing.budget else {
             throw InputError.keysTakenTooSlowly(pressed: typing.pressed, of: typing.presses)
         }
-        sendKeyboard { held in
-            if let bit = Self.modifierBit(key) {
-                held.modifiers |= bit
-                // A key's Control takes over the pinch's, which then stays down at the pinch's end.
-                held.pinchPressedControl = held.pinchPressedControl && key != .control
-            } else if !held.keys.contains(Self.usage(key)), held.keys.count < 6 {
-                held.keys.append(Self.usage(key))
+        try Self.admit(typing.deadline) {
+            sendKeyboard { held in
+                if let bit = Self.modifierBit(key) {
+                    held.modifiers |= bit
+                    // A key's Control takes over the pinch's, which then stays down at the pinch's end.
+                    held.pinchPressedControl = held.pinchPressedControl && key != .control
+                } else if !held.keys.contains(Self.usage(key)), held.keys.count < 6 {
+                    held.keys.append(Self.usage(key))
+                }
             }
         }
+    }
+
+    // A view's hand-off runs inside its gate, after the device's turn: the `held` change that builds the report and the
+    // send that queues it (lock order: the gate, `held`, the device's). Closed or expired, nothing goes.
+    private static func admit(_ deadline: InputDeadline?, _ handOff: () throws -> Void) throws {
+        guard let deadline else { return try handOff() }
+        guard try deadline.admit(handOff) == .delivered else { throw InputError.inputExpired }
     }
 
     private func up(_ key: Key, _ typing: Typing) async throws {
@@ -426,28 +441,37 @@ final class USBInput: Sendable {
         keyboard.send(report)
     }
 
-    private func report(at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0) async throws {
+    private func report(
+        at point: DisplayPoint, width: Int, height: Int, wheel: Int8 = 0, pan: Int8 = 0,
+        deadline: InputDeadline? = nil
+    ) async throws {
         try await tabletTurn()
-        let report = held.withLock { held in
-            held.pointer = point
-            return Self.tabletReport(point, width: width, height: height, buttons: held.buttons, wheel: wheel, pan: pan)
+        try Self.admit(deadline) {
+            let report = held.withLock { held in
+                held.pointer = point
+                return Self.tabletReport(
+                    point, width: width, height: height, buttons: held.buttons, wheel: wheel, pan: pan)
+            }
+            tablet.send(report)
         }
-        tablet.send(report)
     }
 
-    private func button(_ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int)
-        async throws
-    {
+    private func button(
+        _ button: MouseButton, isDown: Bool, at point: DisplayPoint, width: Int, height: Int,
+        deadline: InputDeadline? = nil
+    ) async throws {
         try await tabletTurn()
-        let report = held.withLock { held in
-            if isDown { held.buttons |= Self.bit(button) } else { held.buttons &= ~Self.bit(button) }
-            held.pointer = point
-            return Self.tabletReport(point, width: width, height: height, buttons: held.buttons)
+        try Self.admit(deadline) {
+            let report = held.withLock { held in
+                if isDown { held.buttons |= Self.bit(button) } else { held.buttons &= ~Self.bit(button) }
+                held.pointer = point
+                return Self.tabletReport(point, width: width, height: height, buttons: held.buttons)
+            }
+            if isDown {
+                Self.logger.debug("button down \(point.x, privacy: .public),\(point.y, privacy: .public)")
+            }
+            tablet.send(report)
         }
-        if isDown {
-            Self.logger.debug("button down \(point.x, privacy: .public),\(point.y, privacy: .public)")
-        }
-        tablet.send(report)
     }
 
     // The guest polls the keyboard, the tablet and the mouse each on its own, so a report on one could overtake an

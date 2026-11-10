@@ -21,6 +21,10 @@ extension ServiceError {
             Explanation(
                 problem: "\(machine) has no display, so there's nothing to view.",
                 suggestion: "Give it a display in its settings, or reach it over SSH.")
+        case .tooManyViews:
+            Explanation(
+                problem: "\(machine) is viewed from 2 places already, the most it takes.",
+                suggestion: "Close one of those views, then open it again.")
         case .agentNotUp:
             Explanation(
                 problem: "\(machine) shows its screen once its guest agent answers.",

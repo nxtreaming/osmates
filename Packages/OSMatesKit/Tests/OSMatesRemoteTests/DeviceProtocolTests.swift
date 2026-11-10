@@ -329,12 +329,84 @@ import Testing
         #expect(requests.answers.map(\.0) == [id] && requests.answers.map(\.2) == [laptop.id])
         #expect(acted.value == 1)
 
+        // Take Control from the Mac's window is the Mac's request, answered for that machine and change.
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.control(machine: "dev", change: .pause)))
+        #expect(try await event() == .controlled(machine: "dev", change: .pause, failure: nil))
+        #expect(requests.controls.map(\.0) == [.pause] && requests.controls.map(\.2) == [laptop.id])
+
         // Unpaired on the host: its events end.
         trust.update(paired: [], pairingUntil: nil)
         await served.value
         app.close()
         await dialed.value
         #expect(requests.connections.map(\.2) == [true, false])
+    }
+
+    // A Sign In waits up to 3 minutes for the login screen: the Mac's controls and answers go on meanwhile, and a
+    // repeat of it runs no second one, since the Mac takes the one answer for both.
+    @Test func aSignInUnderWayHoldsNoOtherRequestOfTheMac() async throws {
+        trust.update(paired: [laptop], pairingUntil: nil)
+        let requests = FakeRemoteDeviceHelper(paired: [laptop])
+        requests.holdSignIns()
+        let (dialing, served, _) = connect(.events, host: requests)
+        let dialed = Task {
+            await dialing.dial(
+                RemoteDial(address: "studio.local", pin: DeviceFingerprint(spki: hostSPKI), mac: nil, route: .events))
+        }
+        let (app, _) = try await handed()
+        func event() async throws -> DeviceEvent {
+            while true {
+                let event = try DeviceFrames.event(try #require(await app.reader.next()))
+                if case .machines = event { continue }
+                return event
+            }
+        }
+        #expect(try await event() == .opened(host: "Studio"))
+        #expect(try await event() == .caughtUp)
+
+        let signIn = DeviceFrames.encode(DeviceEventRequest.signIn(machine: "win", assumingLocked: false))
+        _ = await app.send(signIn)
+        _ = await app.send(signIn)
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.control(machine: "win", change: .pause)))
+        #expect(try await event() == .controlled(machine: "win", change: .pause, failure: nil))
+        let id = ApprovalID()
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.answer(id, .deny)))
+        #expect(try await event() == .answered(id, failure: nil))
+        try await eventually { requests.signIns.count == 1 }
+
+        requests.releaseSignIns()
+        #expect(try await event() == .signedIn(machine: "win", status: .verified, failure: nil))
+        _ = await app.send(DeviceFrames.encode(DeviceEventRequest.control(machine: "win", change: .resume)))
+        #expect(try await event() == .controlled(machine: "win", change: .resume, failure: nil))
+        #expect(requests.signIns.count == 1 && requests.controls.map(\.0) == [.pause, .resume])
+
+        trust.update(paired: [], pairingUntil: nil)
+        await served.value
+        app.close()
+        await dialed.value
+    }
+
+    // One Sign In and one control a machine at a time, 16 in all; another change of a control under way is refused.
+    @Test func aMacsRequestsUnderWayAreOneAMachineAndKind() {
+        let underWay = EventRequestsUnderWay()
+        #expect(underWay.admit(.signIn("win")) == .runs)
+        #expect(underWay.admit(.signIn("win")) == .answeredWithTheOneUnderWay)
+        #expect(underWay.admit(.control("win", .pause)) == .runs)
+        #expect(underWay.admit(.control("win", .pause)) == .answeredWithTheOneUnderWay)
+        guard case .refused = underWay.admit(.control("win", .resume)) else {
+            Issue.record("two changes of one machine's control at once")
+            return
+        }
+        underWay.end(.control("win", .pause))
+        #expect(underWay.admit(.control("win", .resume)) == .runs)
+
+        for number in 0..<(EventRequestsUnderWay.most - 2) {
+            #expect(underWay.admit(.signIn("dev-\(number)")) == .runs)
+        }
+        guard case .refused = underWay.admit(.signIn("one more")) else {
+            Issue.record("more than \(EventRequestsUnderWay.most) under way")
+            return
+        }
     }
 
     @Test func everyChangeReachesThePairedMacInEventsOfBoundedSize() async throws {

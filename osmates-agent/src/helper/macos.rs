@@ -255,6 +255,10 @@ impl Reader {
         Ok(read)
     }
 
+    fn take_descriptor(&mut self) -> Option<OwnedFd> {
+        self.descriptors.as_mut()?.pop_front()
+    }
+
     fn take_descriptors(&mut self) -> Option<[OwnedFd; MAX_DESCRIPTORS]> {
         let kept = self.descriptors.as_mut()?;
         if kept.len() < MAX_DESCRIPTORS {
@@ -898,6 +902,10 @@ pub trait Host: Send + Sync + 'static {
     fn require_unlocked(&self) -> Result<(), RpcError>;
     // The windows of drag and drop on AppKit's main thread; an error names why there are none.
     fn surface(&self) -> Result<Arc<dyn Surface>, RpcError>;
+    // OSMates Agent's capture program, which a view's capture runs (ADR-0174).
+    fn capture_program(&self) -> Result<PathBuf, RpcError>;
+    // macOS's request for Screen & System Audio Recording.
+    fn ask_to_record(&self);
     fn drag_timing(&self) -> Timing {
         drags::TIMING
     }
@@ -931,6 +939,7 @@ pub struct Session<H: Host> {
     host: Arc<H>,
     started_trusted: bool,
     asked: AtomicBool,
+    asked_to_record: AtomicBool,
     checked: Mutex<Option<Instant>>,
     writer: Mutex<Option<(u64, UnixStream)>>,
     connections: AtomicU64,
@@ -958,6 +967,7 @@ impl<H: Host> Session<H> {
             host: Arc::new(host),
             started_trusted,
             asked: AtomicBool::new(false),
+            asked_to_record: AtomicBool::new(false),
             checked: Mutex::new(None),
             writer: Mutex::new(None),
             connections: AtomicU64::new(0),
@@ -1484,6 +1494,10 @@ impl<H: Host> Session<H> {
                     let descriptors = reader.take_descriptors();
                     self.start(connection, call, descriptors);
                 }
+                "capture" => {
+                    let descriptor = reader.take_descriptor();
+                    self.capture(connection, call, descriptor);
+                }
                 "wait" => self.wait_for_child(connection, call),
                 "reap" => {
                     let outcome = serde_json::from_value::<ChildReap>(call.params)
@@ -1713,6 +1727,16 @@ impl Host for System {
         drags::appkit::surface()
     }
 
+    fn capture_program(&self) -> Result<PathBuf, RpcError> {
+        own_executable()
+            .map(|own| capture::capture_program(&own))
+            .ok_or_else(|| failed("cannot find the helper's own executable".into()))
+    }
+
+    fn ask_to_record(&self) {
+        capture::ask_to_record();
+    }
+
     fn accessibility(&self) -> Worker {
         use std::hash::{BuildHasher, Hasher, RandomState};
         let seed = RandomState::new().build_hasher().finish();
@@ -1788,11 +1812,13 @@ pub fn serve_session() -> u8 {
     application.run()
 }
 
+mod capture;
 mod desktop;
 pub mod drags;
 #[cfg(test)]
 mod tests;
 
+pub use capture::{CaptureStart, NOT_ALLOWED, start_capture};
 use desktop::{Child, ChildReap, ChildWait, Children, DesktopStart, spawn_desktop};
 pub use desktop::{Desktop, start_desktop};
 use drags::{Drags, Surface, Timing};

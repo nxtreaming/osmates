@@ -54,19 +54,25 @@ enum RemoteFuzzTargets {
         }
     }
 
-    // A signed-in seed reaches osmatesd as its passkey, so the target's checks of a session run.
+    // A signed-in seed reaches osmatesd as its passkey, and a view's upgrade is taken, so the target's checks of a
+    // session run.
     @Test(.timeLimit(.minutes(1))) func tailnetSeedsReachWhatTheyAimAt() async throws {
         func seed(_ label: String) throws -> [UInt8] {
             try #require(TailnetHTTPFuzz.seeds.first { $0.label == label }).bytes
         }
         let questions = try #require(await TailnetHTTPFuzz.run(try seed("questions")))
-        #expect(questions.reads == [TailnetHTTPFuzz.passkey])
+        #expect(questions.helper.reads == [TailnetHTTPFuzz.passkey])
         let answered = try #require(await TailnetHTTPFuzz.run(try seed("answer")))
-        #expect(answered.answers.map(\.0) == [TailnetHTTPFuzz.question])
+        #expect(answered.helper.answers.map(\.0) == [TailnetHTTPFuzz.question])
         let subscribed = try #require(await TailnetHTTPFuzz.run(try seed("subscribe")))
-        #expect(subscribed.subscriptions.count == 1)
+        #expect(subscribed.helper.subscriptions.count == 1)
         let forged = try #require(await TailnetHTTPFuzz.run(try seed("machines-forged-cookie")))
-        #expect(forged.reads.isEmpty)
+        #expect(forged.helper.reads.isEmpty)
+        let view = try #require(await TailnetHTTPFuzz.run(try seed("view")))
+        #expect(view.admitted == TailnetHTTPFuzz.passkey)
+        for label in ["view-cross-site", "view-no-session"] {
+            #expect(try #require(await TailnetHTTPFuzz.run(try seed(label))).admitted == nil, "\(label)")
+        }
     }
 
     @Test func everyCorpusHasATarget() throws {

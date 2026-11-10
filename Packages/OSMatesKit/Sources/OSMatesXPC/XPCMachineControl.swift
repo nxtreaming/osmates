@@ -225,6 +225,31 @@ struct XPCMachineControl: MachineControl {
         }
     }
 
+    // The worker's end of the view's socket pair travels as the reply's attachment (ADR-0174).
+    func openView(_ view: UUID, viewer: String) async throws -> FileHandle {
+        let response: (reply: WorkerReply, attachment: XPCObject?)
+        do {
+            response = try await session.request(
+                WorkerRequest.openView(view, viewer: viewer), replyType: WorkerReply.self, build: build)
+        } catch {
+            throw ServiceError.controlFailed(String(describing: error))
+        }
+        switch response.reply {
+        case .view:
+            do {
+                return try MessageEnvelope.socket(from: response.attachment?.object)
+            } catch {
+                throw ServiceError.controlFailed(String(describing: error))
+            }
+        case .failure(let error):
+            throw error
+        case .rejected(let reason):
+            throw ServiceError.controlFailed(reason)
+        default:
+            throw ServiceError.controlFailed("The worker sent an unexpected reply to a view's request.")
+        }
+    }
+
     private func send<Value>(_ request: WorkerRequest, _ extract: (WorkerReply) -> Value?) async throws -> Value {
         let interval = inputPathSignposter.beginInterval(
             "worker", id: inputPathSignposter.makeSignpostID(), "\(request.caseName, privacy: .public)")

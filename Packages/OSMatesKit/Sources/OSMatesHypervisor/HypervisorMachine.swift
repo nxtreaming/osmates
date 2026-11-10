@@ -72,6 +72,9 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
     // The sound of the audio device on port 9, for the whole run (ADR-0099).
     private let sound: MachineSound
     private let makeVideo: HypervisorEngine.VideoMaker?
+    private let makeViewSource: HypervisorEngine.ViewSourceMaker?
+    // Made at the first view, for the run (ADR-0174).
+    private let views = Mutex<(any ViewSource)?>(nil)
     private var genericEvents: GenericEventDevice?
     private var supply: PowerSupply?
     private var interruptController: InterruptController?
@@ -95,11 +98,12 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         diskImages: any DiskImageCopier, network: Network? = nil, fileServer: HypervisorEngine.FileServer? = nil,
         connectGuestAgent: HypervisorEngine.GuestAgentConnector? = nil,
         serialPortID: USBDeviceID, sound: HypervisorEngine.SoundHost? = nil,
-        makeVideo: HypervisorEngine.VideoMaker? = nil, consoleLogs: any ConsoleLogs, engineRevision: String?,
-        discs: [OpenedDisc?] = []
+        makeVideo: HypervisorEngine.VideoMaker? = nil, makeViewSource: HypervisorEngine.ViewSourceMaker? = nil,
+        consoleLogs: any ConsoleLogs, engineRevision: String?, discs: [OpenedDisc?] = []
     ) throws {
         self.spec = spec
         self.makeVideo = makeVideo
+        self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
         self.boot = boot
         self.powerSource = powerSource
@@ -857,6 +861,43 @@ public final class HypervisorMachine: RunningMachine, MachineContext, @unchecked
         }
         let size = shown.map { (width: $0.width, height: $0.height) } ?? specSize
         try await input.perform(actions, width: size.width, height: size.height)
+    }
+
+    // In the read whose size scales the points, as the window's; each press, move and scroll's report inside the gate.
+    public func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws
+    {
+        let shown = display.map { state(of: $0.current(fallback: specSize)) }
+        if let shown {
+            try InputAction.check(actions, against: frame, shown: shown)
+        }
+        let size = shown.map { (width: $0.width, height: $0.height) } ?? specSize
+        try await input.perform(actions, width: size.width, height: size.height, deadline: deadline)
+    }
+
+    // The framebuffer the window and screenshots show, on its frame ids: the engine draws it with the Mac locked or
+    // asleep, so nothing in the guest takes part (ADR-0174 point 3).
+    public func viewSource() async throws -> any ViewSource {
+        guard let display, spec.display != nil else {
+            throw HypervisorError.unsupported("a view of a machine without a display")
+        }
+        guard let makeViewSource else { throw HypervisorError.unsupported("a view without the worker's encoder") }
+        let fallback = specSize
+        return views.withLock { views in
+            if let views { return views }
+            let made = makeViewSource(
+                { [weak display] last in
+                    guard let display else { return nil }
+                    let frame = display.frame
+                    guard frame != last, let image = display.image() else { return nil }
+                    return (image, frame)
+                },
+                { [weak self, weak display] in
+                    guard let self, let display else { return nil }
+                    return self.state(of: display.current(fallback: fallback))
+                })
+            views = made
+            return made
+        }
     }
 
     // At the display's size, which the zoom's point is in.

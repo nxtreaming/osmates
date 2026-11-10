@@ -26,7 +26,7 @@ extension DaemonRequest {
             .typePairingCode, .closePairingWindow, .connectRemoteMac, .rememberRemoteMac, .forgetPairedMac,
             .allowDeviceKey, .renewDeviceKey, .addCredential, .changeCredential, .removeCredential, .grantCredential,
             .revokeCredential, .trustCredentialAuthority, .invitePasskey, .registerPasskey, .addPushSubscription,
-            .removePushSubscription:
+            .removePushSubscription, .openRemoteView:
             .change
         case .info, .screenshot, .thumbnail, .listSnapshots, .snapshotScreen, .resourceLimits, .log:
             .read
@@ -50,7 +50,7 @@ extension DaemonRequest {
             .endRemoteSession, .checkRemoteToken, .openRemoteAgentSession, .remoteStatus, .remoteTokens,
             .remoteConnections, .remoteDevices, .pairingStatus, .reportRemoteNetwork, .askPairing, .pairingAskEnded,
             .remoteDialed, .deviceConnection, .deviceKeyDone, .credentials, .edition, .reportTailnet,
-            .passkeySignedIn:
+            .passkeySignedIn, .remoteViewEnded:
             .none
         // The router records a paired Mac's request as its own, by the Mac (ADR-0151 point 7).
         case .asDevice:
@@ -98,7 +98,8 @@ extension DaemonRequest {
             .waitForDisplay(let id, _, _), .perform(_, let id, _), .showWindow(let id), .guest(_, let id),
             .waitForGuestAgent(let id, _), .thumbnail(let id), .checkIn(let id, _), .report(_, let id),
             .reportProgress(_, let id), .reportStep(_, _, let id), .reportSetUp(_, _, let id), .record(_, let id),
-            .guestAsks(_, _, let id), .credentialRoutes(_, _, let id), .admitCredentialFlow(_, _, _, let id):
+            .guestAsks(_, _, let id), .credentialRoutes(_, _, let id), .admitCredentialFlow(_, _, _, let id),
+            .remoteViewEnded(_, _, _, let id):
             AuditMachine(id: id)
         case .rejoin(let assignment, _, _): AuditMachine(id: assignment.spec.id, name: assignment.spec.name)
         case .suspendMachine(let name), .info(let name, _), .changeSetting(_, let name), .remountShares(let name),
@@ -110,7 +111,7 @@ extension DaemonRequest {
             .editSnapshot(let name, _, _), .snapshotScreen(let name, _), .resourceLimits(let name),
             .log(_, let name, _), .acquireControl(let name, _, _), .releaseControl(let name),
             .personControl(_, let name), .undoAgentSession(let name, _), .makeTemplate(let name),
-            .removeTemplate(let name):
+            .removeTemplate(let name), .openRemoteView(let name):
             AuditMachine(name: name)
         case .events(_, let name, _): name.map { AuditMachine(name: $0) }
         case .cloneMachine(let request): AuditMachine(name: request.name)
@@ -252,7 +253,8 @@ extension DaemonRequest {
             .openRemoteAgentSession, .remoteStatus, .remoteTokens, .remoteConnections, .reportRemoteNetwork,
             .askPairing, .pairingAskEnded, .remoteDialed, .deviceConnection, .asDevice, .remoteDevices,
             .openPairingWindow, .pairingStatus, .typePairingCode, .closePairingWindow, .deviceKeyDone,
-            .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey:
+            .allowDeviceKey, .renewDeviceKey, .credentials, .edition, .reportTailnet, .passkeySignedIn, .invitePasskey,
+            .openRemoteView, .remoteViewEnded:
             [:]
         }
     }
@@ -262,6 +264,7 @@ extension DaemonRequest {
         case .pair: "pair"
         case .events: "events"
         case .mcp: "mcp"
+        case .view(let machine): "view \(machine)"
         }
     }
 
@@ -328,6 +331,7 @@ extension DaemonReply {
         case .deviceReference(let device): (.ok, Self.detail(of: device))
         case .remoteMac(let mac):
             (.ok, Self.detail(of: DeviceReference(id: mac.id, name: mac.name, fingerprint: mac.fingerprint)))
+        case .remoteView(let opened): (.ok, ["view": AuditValue(opened.view.uuidString)])
         case .remoteMacConnection(let connection):
             (.ok, connection.session.map { ["session": AuditValue("remote:\($0)")] } ?? [:])
         // Every Mac a new key unpaired, as an unpairing names each.

@@ -50,7 +50,9 @@ public final class DeviceDialer: Sendable {
                 maxFrameSize: DeviceProtocol.maximumLine, automaticErrorHandling: true
             ) { channel, _ in
                 do {
-                    upgraded.succeed(try DeviceSocket.install(on: channel, masks: true))
+                    // The host's opening is the view's one text frame.
+                    let framing: DeviceFraming = dial.route.route == .view ? .binary(textFirst: 1) : .text
+                    upgraded.succeed(try DeviceSocket.install(on: channel, masks: true, framing: framing))
                 } catch {
                     upgraded.fail(error)
                 }
@@ -74,7 +76,7 @@ public final class DeviceDialer: Sendable {
         headers.add(name: "Host", value: Self.hostField(address))
         headers.add(name: DeviceProtocol.versionField, value: String(DeviceProtocol.version))
         headers.add(name: "Content-Length", value: "0")
-        let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: dial.route.route.rawValue, headers: headers)
+        let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: dial.route.target, headers: headers)
         channel.write(HTTPClientRequestPart.head(head), promise: nil)
         try? await channel.writeAndFlush(HTTPClientRequestPart.end(nil)).get()
         let timeout = channel.eventLoop.scheduleTask(in: RemoteHTTPServer.timeAmount(limit)) {

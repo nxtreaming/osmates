@@ -69,6 +69,14 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // The display's newest picture when its frame is not `after`.
     public typealias VideoFrames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
 
+    // The worker's picture for a machine's views: the guest's own capture over a connection `connect` opens to the
+    // agent's port, placed in the display `display` reads (ADR-0174 point 3).
+    public typealias ViewSourceMaker =
+        @Sendable (
+            _ connect: @escaping @Sendable () async throws -> FileHandle,
+            _ display: @escaping @Sendable () async -> DisplayState?
+        ) -> any ViewSource
+
     // Made by the worker's composition root from the libraries its bundle embeds; runs on the GPU's thread.
     public typealias GPURendererMaker = @Sendable () throws -> any GPURenderer
 
@@ -101,6 +109,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
     private let rootDiskImage: @Sendable (VirtualMachineID) -> URL?
     private let makeVideo: VideoMaker?
+    private let makeViewSource: ViewSourceMaker?
     private let sound: FrameworkSoundHost?
     private let discImages: (any DiscImages)?
     private let makeGPURenderer: GPURendererMaker?
@@ -114,6 +123,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     // - rootDiskImage: an ASIF image a measurement attaches in place of a machine's root disk; nil attaches the
     //   bundle's (ADR-0124).
     // - makeVideo: without it, machines record no video.
+    // - makeViewSource: without it, no paired Mac views a machine.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     // - makeGPURenderer: without it, every Linux display is the framework's.
     // - fileDrags: without them, no display takes files dropped on it or dragged off it (ADR-0043).
@@ -129,6 +139,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
         rootDiskImage: @escaping @Sendable (VirtualMachineID) -> URL? = { _ in nil },
         makeVideo: VideoMaker? = nil,
+        makeViewSource: ViewSourceMaker? = nil,
         sound: FrameworkSoundHost? = nil,
         discImages: (any DiscImages)? = nil,
         makeGPURenderer: GPURendererMaker? = nil,
@@ -138,6 +149,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.discImages = discImages
         self.makeGPURenderer = makeGPURenderer
         self.makeVideo = makeVideo
+        self.makeViewSource = makeViewSource
         self.sound = sound
         self.checkShareFolder = checkShareFolder
         self.bindNetwork = bindNetwork
@@ -236,7 +248,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                 room: (
                     persistentFiles + [spec.machineIdentifierFile?.deletingLastPathComponent()].compactMap(\.self),
                     { reserve(id) }
-                ), makeVideo: makeVideo, sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
+                ), makeVideo: makeVideo, makeViewSource: makeViewSource,
+                sound: runSound.map { (state: $0, access: sound?.microphoneAccess) },
                 drives: drives, accelerated: accelerated, fileDrags: spec.system == .macOS ? fileDrags : nil)
         } catch {
             accelerated?.stop()

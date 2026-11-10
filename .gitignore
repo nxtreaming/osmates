@@ -16,5 +16,6 @@ xcuserdata/
 
 # Rust build output (osmates-agent), and what cargo-fuzz leaves beside its crate
 /osmates-agent/target/
+/osmates-agent/macos/capture/.build/
 /osmates-agent/fuzz/target/
 /osmates-agent/fuzz/artifacts/

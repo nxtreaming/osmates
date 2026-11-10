@@ -229,26 +229,158 @@ enum WebScript {
             return x >= shown.x && x < shown.x + shown.width && y >= shown.y && y < shown.y + shown.height;
           }
 
-          // At most 32 inputs wait for the worker's answer; moves past 8 are dropped, the newest taking their place.
-          function inputQueue(send) {
-            let sequence = 0, done = 0, after = 0;
+          // A US layout's keys for each character: 0 without Shift, 1 with it; the rest count as another layout's.
+          const US = (() => {
+            const map = new Map();
+            for (const c of "abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;'`,./ \n\t") map.set(c, 0);
+            for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()_+{}|:\"~<>?") map.set(c, 1);
+            return map;
+          })();
+
+          function characters(value) {
+            const text = String(value);
+            if (typeof Intl === "object" && Intl.Segmenter) {
+              return Array.from(new Intl.Segmenter("en", { granularity: "grapheme" }).segment(text), (part) => part.segment);
+            }
+            return Array.from(text);
+          }
+
+          // The host's estimate of the key changes text takes, which its allowance counts.
+          function keyChanges(text) {
+            let changes = 0, held = null;
+            for (const character of characters(text)) {
+              const shift = US.get(character);
+              if (shift === undefined) { changes += 6; held = null; continue; }
+              if (held !== shift) { changes += 2 * shift; held = shift; }
+              changes += 2;
+            }
+            return changes;
+          }
+
+          // Text in the pieces the host cuts it into: at most 32 characters and 95 key changes each. Null for text with
+          // a control character other than a newline or a tab.
+          function pieces(text) {
+            if (/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/.test(String(text))) return null;
+            const out = [];
+            let piece = [];
+            for (const character of characters(text)) {
+              const longer = piece.concat([character]);
+              if (longer.length > 32 || keyChanges(longer.join("")) > 95) {
+                if (piece.length) out.push(piece.join(""));
+                piece = [character];
+              } else {
+                piece = longer;
+              }
+            }
+            if (piece.length) out.push(piece.join(""));
+            return out;
+          }
+
+          // The longest an input's delivery takes, in milliseconds, as ViewInputAllowance counts it.
+          function allowance(input) {
+            if (input.kind === "move") return 50;
+            if (input.kind === "text") return 50 + 10 * keyChanges(input.text) + 2000;
+            return 60;
+          }
+
+          // The host's ViewerInput: at most 3,000 ms and 8 KiB of allowance out and as much unsent, a move replacing an
+          // unsent move, and nothing older than 10 seconds without its answer. Times are the page's milliseconds.
+          function viewerInput() {
+            const WINDOW = 3000, BYTES = 8 * 1024, AGE = 10000;
+            let mark = null, next = 1, sent = [], unsent = [];
+            const sum = (list, key) => list.reduce((total, item) => total + item[key], 0);
+            const isMove = (item) => item && item.input.kind === "move";
+            const size = (input) => encodeInput({ sequence: 1, after: 0, input }).length;
+            function stalled(now) {
+              const oldest = Math.min(...sent.map((item) => item.madeAt), ...unsent.map((item) => item.madeAt));
+              return now - oldest > AGE;
+            }
             return {
-              mark(milliseconds) { after = milliseconds; },
-              answered(through) { done = Math.max(done, through); },
-              waiting() { return sequence - done; },
-              push(input) {
-                const waiting = sequence - done;
-                if (input.kind === "move" && waiting >= 8) return false;
-                if (waiting >= 32) return null;
-                sequence += 1;
-                send(encodeInput({ sequence, after, input }));
+              ready() { return mark !== null; },
+              outstanding() { return sent.length; },
+              waiting() { return unsent.length; },
+              // An older mark than the last is the worker's fault, and closes the view.
+              read(milliseconds) {
+                if (mark !== null && milliseconds < mark) return false;
+                mark = milliseconds;
                 return true;
+              },
+              make(input, now) {
+                if (mark === null) return "notReady";
+                const made = { input, after: mark, madeAt: now, bytes: size(input), allowance: allowance(input) };
+                if (input.kind === "move" && isMove(unsent[unsent.length - 1])) {
+                  unsent[unsent.length - 1] = made;
+                  return stalled(now) ? "stalled" : "accepted";
+                }
+                if (sum(unsent, "allowance") + made.allowance > WINDOW || sum(unsent, "bytes") + made.bytes > BYTES) return "stalled";
+                unsent.push(made);
+                return stalled(now) ? "stalled" : "accepted";
+              },
+              sendable() {
+                const items = [];
+                while (unsent.length) {
+                  const first = unsent[0];
+                  if (sent.length && (sum(sent, "allowance") + first.allowance > WINDOW || sum(sent, "bytes") + first.bytes > BYTES)) break;
+                  unsent.shift();
+                  items.push({ sequence: next, after: first.after, input: first.input });
+                  sent.push({ sequence: next, madeAt: first.madeAt, bytes: first.bytes, allowance: first.allowance });
+                  next += 1;
+                }
+                return items;
+              },
+              // The worker's cumulative answer; one past what was sent closes the view.
+              done(through) {
+                if (through >= next) return false;
+                sent = sent.filter((item) => item.sequence > through);
+                return true;
+              },
+              stalled,
+              drop() { sent = []; unsent = []; },
+            };
+          }
+
+          // A view's frames in the order they came. Each is acknowledged once shown or dropped, oldest first, so an
+          // acknowledgment always names the oldest frame not yet acknowledged; at most 2 are with the decoder.
+          function frameAcks(send) {
+            const frames = [];
+            function settle() {
+              while (frames.length && frames[0].state !== "decoding") {
+                const frame = frames.shift();
+                send(encodeAck(frame.sequence, frame.state === "dropped"));
+              }
+            }
+            return {
+              // True when the frame goes to the decoder; otherwise it is dropped in its turn.
+              arrive(sequence, decodable) {
+                const takes = decodable && frames.filter((frame) => frame.state === "decoding").length < 2;
+                frames.push({ sequence, state: takes ? "decoding" : "dropped" });
+                settle();
+                return takes;
+              },
+              shown() {
+                const frame = frames.find((item) => item.state === "decoding");
+                if (frame) frame.state = "shown";
+                settle();
+              },
+              // The decoder went, and what it held with it.
+              flush() {
+                for (const frame of frames) if (frame.state === "decoding") frame.state = "dropped";
+                settle();
               },
             };
           }
 
-          return { encode64, decode64, utf8, text, KEYS, BUTTONS, encodeInput, encodeAck, alive, keyFrame, decode, codec,
-            placement, video, displayPoint, inside, inputQueue };
+          // The view's first frame, as text: opened, or the words of why not.
+          function opening(text) {
+            let value = null;
+            try { value = JSON.parse(text); } catch (error) { value = null; }
+            if (value && value.opened === true) return { opened: true };
+            const error = value && typeof value.error === "string" ? value.error.slice(0, 2048) : "This Mac didn't open the view.";
+            return { opened: false, error };
+          }
+
+          return { encode64, decode64, utf8, text, KEYS, BUTTONS, ENDS, encodeInput, encodeAck, alive, keyFrame, decode,
+            codec, placement, video, displayPoint, inside, keyChanges, pieces, allowance, viewerInput, frameAcks, opening };
         })();
         globalThis.OSM = OSM;
 
@@ -368,7 +500,8 @@ enum WebScript {
             const list = el("ul");
             for (const machine of machines) {
               const detail = (STATES[machine.state] || machine.state) + (machine.driver ? ", " + machine.driver + (machine.paused ? " (paused)" : " drives") : "");
-              const view = me.view && machine.state === "running" ? el("a", { href: "/view/" + machine.id, text: "View" }) : null;
+              const viewable = machine.state === "running" || machine.state === "paused";
+              const view = me.view && viewable ? el("a", { href: "/view/" + machine.id, text: "View" }) : null;
               list.append(el("li", {}, el("div", {}, el("div", { text: machine.name }), el("div", { class: "detail", text: detail })), view));
             }
             show(questions.length ? el("h2", { text: "Questions" }) : null, questions.length ? asks : null,
@@ -424,22 +557,56 @@ enum WebScript {
               el("div", { class: "actions" }, ...buttons, el("button", { type: "button", text: "Don't Allow", onclick: answer(false) })), status);
           }
 
+          // One view of a machine: the opening frame, then frames decoded as they come and input within the host's
+          // window. The box's text goes a piece at a time, each once the input before it is done; Return in the empty
+          // box presses Return in the machine.
           function viewer(machine) {
             if (!me.view || !("VideoDecoder" in window)) return show(el("p", { text: "This browser can't show the machine." }), el("a", { href: "/", text: "Back" }));
             main.className = "viewer";
             const canvas = el("canvas");
-            const note = el("div", { class: "note" });
+            const note = el("div", { class: "note", text: "Opening the view..." });
             const stage = el("div", { class: "stage", tabindex: "0" }, canvas, note);
-            const typed = el("input", { type: "text", placeholder: "Type here to send text", "aria-label": "Text to send" });
+            const typed = el("input", { type: "text", maxlength: "256", placeholder: "Type here, then press Return to send", "aria-label": "Text to send" });
             const toolbar = el("div", { class: "toolbar" }, el("a", { href: "/", text: "Done" }), typed);
             main.replaceChildren(toolbar, stage);
             const context = canvas.getContext("2d");
             const socket = new WebSocket("wss://" + location.host + "/v1/web/view?machine=" + encodeURIComponent(machine));
             socket.binaryType = "arraybuffer";
-            const queue = OSM.inputQueue((bytes) => socket.readyState === 1 && socket.send(bytes));
-            let decoder = null, last = null, waiting = [];
-            function configure(stream) {
-              if (decoder) decoder.close();
+            const started = performance.now();
+            const now = () => performance.now() - started;
+            const input = OSM.viewerInput();
+            const typing = [];
+            let opened = false, ended = false, decoder = null, stream = null, needsKey = true, askedKey = false;
+            let last = null, ticks = 0;
+            const send = (bytes) => { if (socket.readyState === 1) socket.send(bytes); };
+            const acks = OSM.frameAcks(send);
+            function end(reason) {
+              if (ended) return;
+              ended = true;
+              note.textContent = reason;
+              input.drop();
+              typing.length = 0;
+              if (decoder && decoder.state !== "closed") decoder.close();
+              socket.close();
+            }
+            function flush() { for (const item of input.sendable()) send(OSM.encodeInput(item)); }
+            function make(item) {
+              if (ended || !opened) return;
+              const outcome = input.make(item, now());
+              if (outcome === "stalled") return end(OSM.ENDS[4]);
+              if (outcome === "accepted") flush();
+            }
+            function pump() {
+              while (!ended && typing.length && input.ready() && input.waiting() === 0 && input.outstanding() === 0) {
+                make(typing.shift());
+              }
+            }
+            // A new decoder for the stream, which waits for a key frame; the frames the old one held are dropped.
+            function configure() {
+              acks.flush();
+              if (decoder && decoder.state !== "closed") decoder.close();
+              needsKey = true;
+              askedKey = false;
               decoder = new VideoDecoder({
                 output: (frame) => {
                   canvas.width = canvas.clientWidth * devicePixelRatio;
@@ -449,39 +616,84 @@ enum WebScript {
                   context.fillRect(0, 0, canvas.width, canvas.height);
                   context.drawImage(frame, shown.x, shown.y, shown.width, shown.height);
                   frame.close();
-                  const sequence = waiting.shift();
-                  if (sequence !== undefined) socket.send(OSM.encodeAck(sequence, false));
+                  acks.shown();
                 },
                 error: () => {
-                  for (const sequence of waiting.splice(0)) socket.send(OSM.encodeAck(sequence, true));
-                  socket.send(OSM.keyFrame());
+                  if (ended) return;
+                  configure();
+                  send(OSM.keyFrame());
                 },
               });
               decoder.configure({ codec: OSM.codec(stream.avcC), description: stream.avcC, optimizeForLatency: true });
             }
             socket.onmessage = (event) => {
+              if (ended) return;
+              if (typeof event.data === "string") {
+                const answer = OSM.opening(event.data);
+                if (opened || !answer.opened) return end(opened ? OSM.ENDS[5] : answer.error);
+                opened = true;
+                note.textContent = "";
+                return;
+              }
               let message;
-              try { message = OSM.decode(event.data); } catch (error) { socket.close(1002); return; }
+              try { message = OSM.decode(event.data); } catch (error) { return end(OSM.ENDS[5]); }
+              if (!opened) return end(OSM.ENDS[5]);
               switch (message.type) {
-                case "stream": configure(message); break;
-                case "frame":
-                  last = message;
-                  note.textContent = "";
-                  if (!decoder || decoder.state !== "configured" || waiting.length >= 2) { socket.send(OSM.encodeAck(message.sequence, true)); break; }
-                  waiting.push(message.sequence);
-                  decoder.decode(new EncodedVideoChunk({ type: message.key ? "key" : "delta", timestamp: message.sequence * 33333, data: message.data }));
+                case "stream":
+                  stream = message;
+                  configure();
                   break;
-                case "mark": queue.mark(message.milliseconds); break;
-                case "inputDone": queue.answered(message.through); break;
+                case "frame": {
+                  last = message;
+                  const configured = decoder !== null && decoder.state === "configured";
+                  if (!acks.arrive(message.sequence, configured && (message.key || !needsKey))) {
+                    if (configured && needsKey && !askedKey) { askedKey = true; send(OSM.keyFrame()); }
+                    break;
+                  }
+                  try {
+                    decoder.decode(new EncodedVideoChunk({ type: message.key ? "key" : "delta", timestamp: message.sequence * 33333, data: message.data }));
+                    needsKey = false;
+                  } catch (error) {
+                    configure();
+                    send(OSM.keyFrame());
+                  }
+                  break;
+                }
+                case "mark":
+                  if (!input.read(message.milliseconds)) return end(OSM.ENDS[5]);
+                  flush();
+                  pump();
+                  break;
+                case "inputDone":
+                  if (!input.done(message.through)) return end(OSM.ENDS[5]);
+                  flush();
+                  pump();
+                  break;
                 case "held": note.textContent = message.reason; break;
                 case "resumed": note.textContent = ""; break;
                 case "lease": note.textContent = message.lease && !message.lease.paused ? message.lease.name + " drives this machine. Click to take control." : ""; break;
-                case "ended": note.textContent = message.reason; socket.close(); break;
+                case "ended": end(message.reason); break;
                 default: break;
               }
             };
-            const keepAlive = setInterval(() => socket.readyState === 1 && socket.send(OSM.alive()), 5000);
-            socket.onclose = () => { clearInterval(keepAlive); if (!note.textContent) note.textContent = "The view closed."; };
+            const timer = setInterval(() => {
+              if (ended) return;
+              if (input.stalled(now())) return end(OSM.ENDS[4]);
+              ticks += 1;
+              if (ticks % 5 === 0) send(OSM.alive());
+            }, 1000);
+            socket.onclose = () => {
+              clearInterval(timer);
+              if (ended) return;
+              ended = true;
+              if (opened) { note.textContent = OSM.ENDS[1]; return; }
+              // No opening came: the upgrade was refused, and a session that ended asks to sign in again.
+              api("/v1/web/me").then((answer) => {
+                me = answer;
+                if (!answer.signedIn) return signIn();
+                note.textContent = "This Mac didn't open the view.";
+              }, (error) => { note.textContent = error.message; });
+            };
             function at(event, clamp) {
               if (!last) return null;
               const box = canvas.getBoundingClientRect();
@@ -497,22 +709,22 @@ enum WebScript {
               if (!point) return;
               stage.focus();
               stage.setPointerCapture(event.pointerId);
-              queue.push({ kind: "buttonDown", button: OSM.BUTTONS[event.button] || 0, point });
+              make({ kind: "buttonDown", button: OSM.BUTTONS[event.button] || 0, point });
               event.preventDefault();
             });
             stage.addEventListener("pointerup", (event) => {
               const point = at(event, true);
-              if (point) queue.push({ kind: "buttonUp", button: OSM.BUTTONS[event.button] || 0, point });
+              if (point) make({ kind: "buttonUp", button: OSM.BUTTONS[event.button] || 0, point });
             });
             stage.addEventListener("pointermove", (event) => {
               const point = at(event, true);
-              if (point) queue.push({ kind: "move", point });
+              if (point) make({ kind: "move", point });
             });
             stage.addEventListener("wheel", (event) => {
               const point = at(event, false);
               if (!point) return;
               const scale = event.deltaMode === 1 ? 1 : 1 / 40;
-              queue.push({ kind: "scroll", point, dx: Math.max(-50, Math.min(50, -event.deltaX * scale)), dy: Math.max(-50, Math.min(50, -event.deltaY * scale)) });
+              make({ kind: "scroll", point, dx: Math.max(-50, Math.min(50, -event.deltaX * scale)), dy: Math.max(-50, Math.min(50, -event.deltaY * scale)) });
               event.preventDefault();
             }, { passive: false });
             stage.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -520,14 +732,22 @@ enum WebScript {
               stage.addEventListener(type, (event) => {
                 const key = OSM.KEYS[event.code];
                 if (!key || (event.repeat && kind === "keyDown")) return;
-                queue.push({ kind, key });
+                make({ kind, key });
                 event.preventDefault();
               });
             }
             typed.addEventListener("keydown", (event) => {
-              if (event.key !== "Enter" || !typed.value) return;
-              for (let i = 0; i < typed.value.length; i += 32) queue.push({ kind: "text", text: typed.value.slice(i, i + 32) });
-              typed.value = "";
+              if (event.key !== "Enter" || event.isComposing) return;
+              event.preventDefault();
+              if (!typed.value) {
+                typing.push({ kind: "keyDown", key: "return" }, { kind: "keyUp", key: "return" });
+              } else {
+                const cut = OSM.pieces(typed.value);
+                if (!cut) { note.textContent = "That text has a character the machine can't type."; return; }
+                typing.push(...cut.map((piece) => ({ kind: "text", text: piece })));
+                typed.value = "";
+              }
+              pump();
             });
           }
 

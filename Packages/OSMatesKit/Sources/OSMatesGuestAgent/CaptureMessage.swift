@@ -4,78 +4,6 @@ import OSMatesDomain
 // What a guest's screen source and the worker say on the capture connection, once `capture/open` switched it: a type
 // byte, a 4-byte big-endian length and the fields. The guest is untrusted, so the worker's reader bounds every field
 // and `CaptureStream` the order, and anything else closes the connection (ADR-0174, ADR-0103 `capture-frames`).
-public enum CapturePixelFormat: UInt32, Hashable, Sendable, CaseIterable {
-    // 4 bytes a pixel, blue first; the alpha byte is ignored.
-    case bgra = 0x4247_5241
-    // Video-range 4:2:0, the Y rows then the interleaved CbCr rows: 1.5 bytes a pixel, even sides.
-    case yuv420v = 0x3432_3076
-
-    public var name: String {
-        switch self {
-        case .bgra: "BGRA"
-        case .yuv420v: "420v"
-        }
-    }
-
-    public func bytes(width: Int, height: Int) -> Int {
-        switch self {
-        case .bgra: width * height * 4
-        case .yuv420v: width * height * 3 / 2
-        }
-    }
-}
-
-public enum CaptureSource: UInt8, Hashable, Sendable, CaseIterable {
-    case x11 = 1
-    case wayland, macos, console
-}
-
-public struct CaptureFormat: Hashable, Sendable {
-    // The pixels it sends.
-    public var size: ViewPixels
-    // The guest's mode before any fit, which places the image in the display.
-    public var mode: ViewPixels
-    public var pixelFormat: CapturePixelFormat
-    public var source: CaptureSource
-
-    public init(size: ViewPixels, mode: ViewPixels, pixelFormat: CapturePixelFormat, source: CaptureSource) {
-        self.size = size
-        self.mode = mode
-        self.pixelFormat = pixelFormat
-        self.source = source
-    }
-}
-
-public struct CaptureRect: Hashable, Sendable {
-    public var x: Int
-    public var y: Int
-    public var width: Int
-    public var height: Int
-    // Rows packed, as the format lays them out.
-    public var pixels: Data
-
-    public init(x: Int, y: Int, width: Int, height: Int, pixels: Data) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-        self.pixels = pixels
-    }
-}
-
-public struct CaptureFrameEnd: Hashable, Sendable {
-    public var sequence: UInt64
-    public var isFull: Bool
-    // The newest `full` the source had read before it read the image; 0 before any.
-    public var token: UInt64
-
-    public init(sequence: UInt64, isFull: Bool, token: UInt64) {
-        self.sequence = sequence
-        self.isFull = isFull
-        self.token = token
-    }
-}
-
 public enum CaptureMessage: Hashable, Sendable {
     // Guest to worker.
     case format(CaptureFormat)
@@ -96,9 +24,8 @@ public enum CaptureMessage: Hashable, Sendable {
     public static let maximumPayload = 8 + (4 << 20)
     // A frame's rects, counted after a full frame's bands.
     public static let maximumRects = 1024
-    // 64 MiB in 'BGRA'; a larger mode is the guest's `displayTooLarge`.
-    public static let maximumPixels = 16_777_216
-    public static let maximumCredits = 2
+    public static let maximumPixels = CaptureLimits.maximumPixels
+    public static let maximumCredits = CaptureLimits.maximumCredits
 
     var type: UInt8 {
         switch self {
@@ -212,14 +139,6 @@ public struct CaptureMessageReader: Sendable {
         guard let message = CaptureMessage.decode(type: type, payload: payload) else { throw .malformed }
         return message
     }
-}
-
-// What a capture message means in its stream, and every rule it keeps on the worker's side.
-public enum CaptureEvent: Hashable, Sendable {
-    case format(CaptureFormat)
-    case rect(CaptureRect)
-    case frame(CaptureFrameEnd)
-    case held(RemoteViewReason)
 }
 
 public enum CaptureViolation: Error, Hashable, Sendable, CustomStringConvertible {

@@ -308,6 +308,11 @@ public final class FakeMachine: RunningMachine {
         var stopsAsADiscGoesIn = false
         var preparationFailure: ServiceError?
         var preparedDiscs: [FakePreparedDisc] = []
+        // A view's input as it reached the machine through its gate, and what the gate refused (ADR-0174).
+        var viewInput: [InputAction] = []
+        var viewInputRefused: [InputAction] = []
+        var viewFrames: [FrameID?] = []
+        var viewSourceRefusal: (any Error)?
     }
 
     // Calls that wait while it is on, until it is released.
@@ -1126,6 +1131,54 @@ public final class FakeMachine: RunningMachine {
         }
         await pass(\.inputHold)
         state.withLock { $0.frame.number += 1 }
+    }
+
+    // As the engines: each press, move, scroll and character inside the gate, releases outside it.
+    public func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws
+    {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        state.withLock { $0.viewFrames.append(frame) }
+        try InputAction.check(actions, against: frame, shown: try currentDisplay())
+        await pass(\.inputHold)
+        for action in actions {
+            let shown = try shownSize()
+            let deliver = {
+                self.state.withLock { state in
+                    state.viewInput.append(action)
+                    state.performed.append(action)
+                    if let point = action.points.last {
+                        state.pointer = (point, shown.width, shown.height)
+                    }
+                }
+            }
+            switch action {
+            case .keyUp, .buttonUp:
+                deliver()
+            default:
+                guard try deadline.admit(deliver) == .delivered else {
+                    state.withLock { $0.viewInputRefused.append(action) }
+                    throw InputError.inputExpired
+                }
+            }
+            await Task.yield()
+        }
+        state.withLock { $0.frame.number += 1 }
+    }
+
+    public let views = FakeViewSource()
+
+    public func viewSource() async throws -> any ViewSource {
+        guard spec.display != nil else { throw FakeMachineError.noDisplay }
+        if let refusal = state.withLock({ $0.viewSourceRefusal }) { throw refusal }
+        return views
+    }
+
+    public var viewInput: [InputAction] { state.withLock { $0.viewInput } }
+    public var viewInputRefused: [InputAction] { state.withLock { $0.viewInputRefused } }
+    public var viewFrames: [FrameID?] { state.withLock { $0.viewFrames } }
+
+    public func refuseViewSource(with error: (any Error)?) {
+        state.withLock { $0.viewSourceRefusal = error }
     }
 
     // As the engine: the relative mouse's motion leaves the tablet's point unknown.

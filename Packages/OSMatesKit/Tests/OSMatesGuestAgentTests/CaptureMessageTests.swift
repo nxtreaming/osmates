@@ -129,6 +129,39 @@ import Testing
         #expect(stream.give(1) == false)
     }
 
+    // What a macOS guest's osmates-capture sends for a 128 x 64 display, as its own tests write it: a format, a full
+    // frame, a change, the full frame of token 1, a held display, then its format and full frame.
+    @Test func readsWhatTheMacOSCaptureSends() throws {
+        let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        var reader = CaptureMessageReader()
+        reader.append(
+            try Data(contentsOf: repository.appending(path: "osmates-agent/macos/capture/Fixtures/frames.bin")))
+        var stream = CaptureStream(formats: [.bgra, .yuv420v], maximumPixels: 5_184_000)
+        _ = stream.give(2)
+        var events: [CaptureEvent] = []
+        while let message = try reader.next() {
+            let event = try stream.take(message)
+            if case .frame(let end) = event, end.sequence >= 2 {
+                if end.sequence == 2 { _ = stream.askFull() }
+                _ = stream.give(1)
+            }
+            if case .rect = event { continue }
+            events.append(event)
+        }
+        #expect(reader.waitingBytes == 0)
+        let pixels = ViewPixels(width: 128, height: 64)
+        let format = CaptureEvent.format(
+            CaptureFormat(size: pixels, mode: pixels, pixelFormat: .yuv420v, source: .macos))
+        #expect(
+            events == [
+                format, .frame(CaptureFrameEnd(sequence: 1, isFull: true, token: 0)),
+                .frame(CaptureFrameEnd(sequence: 2, isFull: false, token: 0)),
+                .frame(CaptureFrameEnd(sequence: 3, isFull: true, token: 1)), .held(.displayAsleep), format,
+                .frame(CaptureFrameEnd(sequence: 4, isFull: true, token: 1)),
+            ])
+    }
+
     @Test func theCorpusSeedsAreTheTargetsAndReplayCleanly() throws {
         for seed in CaptureFramesFuzz.seeds {
             seed.bytes.withUnsafeBytes { CaptureFramesFuzz.target.run($0) }

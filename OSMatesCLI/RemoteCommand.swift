@@ -23,11 +23,21 @@ struct RemoteCommand: AsyncParsableCommand {
             passkey you add, sees its machines, answers its questions and gets them as notifications. All are off \
             until you turn them on.
             """,
-        subcommands: [
+        subcommands: subcommands,
+        defaultSubcommand: Status.self)
+
+    // A Debug build also plays a paired Mac's view for guest checks (RemoteViewDriver).
+    #if DEBUG
+        static let subcommands: [any ParsableCommand.Type] = [
+            Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
+            Key.self, PasskeyCommand.self, RemoteViewDriver.self,
+        ]
+    #else
+        static let subcommands: [any ParsableCommand.Type] = [
             Status.self, Change.self, Tokens.self, Token.self, Connections.self, Devices.self, Pair.self, Unpair.self,
             Key.self, PasskeyCommand.self,
-        ],
-        defaultSubcommand: Status.self)
+        ]
+    #endif
 
     struct Status: AsyncParsableCommand, JSONCommand {
         static let configuration = CommandConfiguration(

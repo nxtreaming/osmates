@@ -1,7 +1,8 @@
 // `capture/open` (ADR-0174): the worker's second connection to port 1023 becomes a capture connection for the rest of
-// its life. The root agent picks the source from who is at seat0's screen: the X server through a helper that runs as
-// the signed-in user with the connection as its standard input and output, the text console's framebuffer itself, or
-// `held` with the reason while nothing may be captured. A change of seat0's session or user, or the source's end,
+// its life. On Linux the root agent picks the source from who is at seat0's screen: the X server through a helper that
+// runs as the signed-in user with the connection as its standard input and output, the text console's framebuffer
+// itself, or `held` with the reason while nothing may be captured. On macOS the console user's session helper runs
+// OSMates Agent's `osmates-capture` on the connection. A change of the screen's session or user, or the source's end,
 // closes the connection, and the worker opens a new one.
 
 #[cfg(target_os = "linux")]
@@ -130,23 +131,47 @@ impl Link {
     pub fn hold(&mut self, reason: Held, still: impl Fn() -> bool) -> io::Result<()> {
         self.send(&held_message(reason))?;
         // A held source spends no credit, so the worker never has more than 2 out.
-        let mut pacer = Pacer::new(Duration::ZERO);
+        self.read_held(&mut Pacer::new(Duration::ZERO), None, still)
+            .map(|_| ())
+    }
+
+    // The worker's messages into `pacer` until `until`, which answers true, or until the connection ends or `still`
+    // says the screen changed, which answer false.
+    pub fn read_held(
+        &mut self,
+        pacer: &mut Pacer,
+        until: Option<std::time::Instant>,
+        still: impl Fn() -> bool,
+    ) -> io::Result<bool> {
         loop {
-            if self.readable(Some(HOLD_CHECK))? {
+            let left =
+                until.map(|until| until.saturating_duration_since(std::time::Instant::now()));
+            if left.is_some_and(|left| left.is_zero()) {
+                return Ok(true);
+            }
+            if self.readable(Some(left.map_or(HOLD_CHECK, |left| left.min(HOLD_CHECK))))? {
                 match self.read()? {
                     Some(message) if pacer.take(message) => {}
                     Some(_) => {
                         return Err(io::Error::other("the worker gave more credits than it may"));
                     }
-                    None => return Ok(()),
+                    None => return Ok(false),
                 }
             }
             if !still() {
-                return Ok(());
+                return Ok(false);
             }
         }
     }
 
+    // Ends the connection for every process that holds it, as a capture whose session went away must.
+    #[cfg(target_os = "macos")]
+    pub fn shut(&self) {
+        // SAFETY: the descriptor is the connection's, open while the link lives.
+        unsafe { libc::shutdown(self.raw_fd(), libc::SHUT_RDWR) };
+    }
+
+    #[cfg(any(target_os = "linux", test))]
     pub fn hold_until_closed(&mut self, reason: Held) -> io::Result<()> {
         self.hold(reason, || true)
     }
@@ -182,6 +207,8 @@ pub fn poll(descriptors: &[RawFd], timeout: Option<Duration>) -> io::Result<Vec<
         .collect())
 }
 
+#[cfg(target_os = "macos")]
+pub use macos::run;
 #[cfg(target_os = "linux")]
 pub use platform::run;
 
@@ -293,6 +320,147 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::fs::File;
+    use std::io;
+    use std::os::fd::RawFd;
+    use std::sync::Arc;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use osmates_agent::capture_wire::{Held, Pacer, held_message};
+
+    use super::{HOLD_CHECK, Link, Open};
+    use crate::helper::macos::{CaptureStart, Desktop, NOT_ALLOWED, start_capture};
+    use crate::protocol::RpcError;
+
+    // A capture without the permission starts again this often, since only a new process reads a new grant.
+    const RECHECK: Duration = Duration::from_secs(2);
+    // How long a capture whose session went away has to end once its connection is shut.
+    const END_WAIT: Duration = Duration::from_secs(5);
+
+    pub(super) type Console = (String, u32);
+
+    // The user at the screen and that user's captures, which the tests fake.
+    pub(super) trait Screen {
+        fn console(&self) -> Option<Console>;
+        fn start(
+            &self,
+            console: &Console,
+            connection: RawFd,
+            start: &CaptureStart,
+        ) -> Result<Arc<dyn Started>, RpcError>;
+    }
+
+    pub(super) trait Started: Send + Sync {
+        // Its exit code once it ends; None after a signal, or an end its helper didn't see.
+        fn wait(&self) -> Option<i32>;
+        fn reap(&self);
+    }
+
+    struct System;
+
+    impl Screen for System {
+        fn console(&self) -> Option<Console> {
+            crate::session::console_user()
+        }
+
+        fn start(
+            &self,
+            console: &Console,
+            connection: RawFd,
+            start: &CaptureStart,
+        ) -> Result<Arc<dyn Started>, RpcError> {
+            Ok(Arc::new(start_capture(console, connection, start)?))
+        }
+    }
+
+    impl Started for Desktop {
+        fn wait(&self) -> Option<i32> {
+            Desktop::wait(self).code
+        }
+
+        fn reap(&self) {
+            Desktop::reap(self);
+        }
+    }
+
+    pub fn run(file: File, open: &Open) {
+        let mut link = Link::new(file);
+        if let Err(error) = serve(&mut link, open, &System, RECHECK) {
+            eprintln!("A capture connection ended: {error}");
+        }
+    }
+
+    // With nobody at the screen the view holds as the login window's, never a capture of it. Else the console
+    // user's helper runs a capture on the connection; while that finds Screen & System Audio Recording not allowed,
+    // the agent holds the view and starts one again every `recheck`, with the credits and the newest full request it
+    // read meanwhile.
+    pub(super) fn serve(
+        link: &mut Link,
+        open: &Open,
+        screen: &impl Screen,
+        recheck: Duration,
+    ) -> io::Result<()> {
+        let Some(console) = screen.console() else {
+            return link.hold(Held::LoginWindow, || screen.console().is_none());
+        };
+        let same = || screen.console().as_ref() == Some(&console);
+        let mut pacer = Pacer::new(Duration::ZERO);
+        let mut held = false;
+        loop {
+            let start = CaptureStart {
+                interval_ms: open.interval.as_millis() as u64,
+                max_pixels: open.max_pixels,
+                credits: pacer.credits(),
+                newest_full: pacer.newest_full(),
+            };
+            let capture = match screen.start(&console, link.raw_fd(), &start) {
+                Ok(capture) => capture,
+                Err(error) => {
+                    eprintln!("Cannot start the screen's capture: {}", error.message);
+                    return Ok(());
+                }
+            };
+            if follow(link, capture, &same) != Some(NOT_ALLOWED) {
+                return Ok(());
+            }
+            if !held {
+                link.send(&held_message(Held::ScreenRecordingNotAllowed))?;
+                held = true;
+            }
+            if !link.read_held(&mut pacer, Some(Instant::now() + recheck), same)? {
+                return Ok(());
+            }
+        }
+    }
+
+    // The capture's exit code once it ends; a change of the screen's user shuts the connection first, which ends it.
+    fn follow(link: &Link, capture: Arc<dyn Started>, same: &impl Fn() -> bool) -> Option<i32> {
+        let (ended, end) = mpsc::channel();
+        let waiting = Arc::clone(&capture);
+        thread::spawn(move || {
+            let _ = ended.send(waiting.wait());
+        });
+        let code = loop {
+            match end.recv_timeout(HOLD_CHECK) {
+                Ok(code) => break code,
+                Err(RecvTimeoutError::Disconnected) => break None,
+                Err(RecvTimeoutError::Timeout) if same() => {}
+                Err(RecvTimeoutError::Timeout) => {
+                    link.shut();
+                    let _ = end.recv_timeout(END_WAIT);
+                    break None;
+                }
+            }
+        };
+        capture.reap();
+        code
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,5 +512,186 @@ mod tests {
         let looks = std::sync::atomic::AtomicUsize::new(0);
         let still = || looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 1;
         assert!(Link::new(file).hold(Held::LoginScreen, still).is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use std::io::Read;
+        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::os::unix::net::UnixStream;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::time::Instant;
+
+        use super::super::macos::{Console, Screen, Started, serve};
+        use super::*;
+        use crate::helper::macos::{CaptureStart, NOT_ALLOWED};
+
+        // A capture that ends at once with `code`, or for None one that reads the connection until it closes.
+        struct FakeCapture {
+            code: Option<i32>,
+            connection: File,
+            reaped: Arc<AtomicBool>,
+        }
+
+        impl Started for FakeCapture {
+            fn wait(&self) -> Option<i32> {
+                if self.code.is_some() {
+                    return self.code;
+                }
+                let mut byte = [0u8; 1];
+                while matches!((&self.connection).read(&mut byte), Ok(1)) {}
+                Some(0)
+            }
+
+            fn reap(&self) {
+                self.reaped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        // Ends at once without the permission until a start carries `granted_at`, then reads until the end.
+        struct FakeScreen {
+            console: Mutex<Option<Console>>,
+            starts: Mutex<Vec<CaptureStart>>,
+            granted_at: (u8, u64),
+            reaped: Arc<AtomicBool>,
+        }
+
+        impl FakeScreen {
+            fn new(console: Option<Console>, granted_at: (u8, u64)) -> FakeScreen {
+                FakeScreen {
+                    console: Mutex::new(console),
+                    starts: Mutex::default(),
+                    granted_at,
+                    reaped: Arc::default(),
+                }
+            }
+        }
+
+        impl Screen for FakeScreen {
+            fn console(&self) -> Option<Console> {
+                self.console.lock().unwrap().clone()
+            }
+
+            fn start(
+                &self,
+                _: &Console,
+                connection: RawFd,
+                start: &CaptureStart,
+            ) -> Result<Arc<dyn Started>, RpcError> {
+                self.starts.lock().unwrap().push(start.clone());
+                let granted = (start.credits, start.newest_full) == self.granted_at;
+                // SAFETY: a copy of the open connection, which the fake owns.
+                let connection = File::from(unsafe { OwnedFd::from_raw_fd(libc::dup(connection)) });
+                Ok(Arc::new(FakeCapture {
+                    code: (!granted).then_some(NOT_ALLOWED),
+                    connection,
+                    reaped: Arc::clone(&self.reaped),
+                }))
+            }
+        }
+
+        fn open() -> Open {
+            Open::checked(params(33, &["BGRA", "420v"], 5_184_000)).unwrap()
+        }
+
+        fn link() -> (Link, UnixStream) {
+            let (agent, host) = UnixStream::pair().unwrap();
+            (Link::new(File::from(OwnedFd::from(agent))), host)
+        }
+
+        fn messages(host: &mut UnixStream) -> Vec<u8> {
+            let mut said = Vec::new();
+            host.read_to_end(&mut said).unwrap();
+            said
+        }
+
+        #[test]
+        fn a_capture_not_allowed_holds_the_view_and_starts_again_with_what_the_agent_read() {
+            let screen = Arc::new(FakeScreen::new(Some(("dat".into(), 501)), (2, 5)));
+            let (mut link, mut host) = link();
+            let started = Arc::clone(&screen);
+            let worker = std::thread::spawn(move || {
+                let mut said = [0u8; 6];
+                host.read_exact(&mut said).unwrap();
+                host.write_all(&[0x41, 0, 0, 0, 1, 2]).unwrap();
+                host.write_all(&[0x42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 5])
+                    .unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < deadline
+                    && started
+                        .starts
+                        .lock()
+                        .unwrap()
+                        .last()
+                        .map(|start| (start.credits, start.newest_full))
+                        != Some((2, 5))
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                host.shutdown(std::net::Shutdown::Write).unwrap();
+                (said, messages(&mut host))
+            });
+            serve(&mut link, &open(), &*screen, Duration::from_millis(50)).unwrap();
+            drop(link);
+            let (said, rest) = worker.join().unwrap();
+            assert_eq!(
+                said,
+                [4, 0, 0, 0, 1, 3],
+                "held as screenRecordingNotAllowed"
+            );
+            assert!(rest.is_empty(), "held once");
+            let starts = screen.starts.lock().unwrap();
+            let first = &starts[0];
+            assert_eq!(
+                (
+                    first.interval_ms,
+                    first.max_pixels,
+                    first.credits,
+                    first.newest_full
+                ),
+                (33, 5_184_000, 0, 0)
+            );
+            let last = starts.last().unwrap();
+            assert_eq!((last.credits, last.newest_full), (2, 5));
+            assert!(screen.reaped.load(Ordering::SeqCst));
+        }
+
+        #[test]
+        fn nobody_at_the_screen_holds_the_view_as_the_login_windows() {
+            let screen = Arc::new(FakeScreen::new(None, (0, 0)));
+            let (mut link, mut host) = link();
+            let signing_in = Arc::clone(&screen);
+            let worker = std::thread::spawn(move || {
+                let mut said = [0u8; 6];
+                host.read_exact(&mut said).unwrap();
+                *signing_in.console.lock().unwrap() = Some(("dat".into(), 501));
+                said
+            });
+            serve(&mut link, &open(), &*screen, Duration::from_millis(50)).unwrap();
+            assert_eq!(worker.join().unwrap(), [4, 0, 0, 0, 1, 5]);
+            assert!(screen.starts.lock().unwrap().is_empty());
+        }
+
+        #[test]
+        fn another_user_at_the_screen_shuts_the_connection() {
+            let screen = Arc::new(FakeScreen::new(Some(("dat".into(), 501)), (0, 0)));
+            let (mut link, mut host) = link();
+            let switching = Arc::clone(&screen);
+            std::thread::spawn(move || {
+                while switching.starts.lock().unwrap().is_empty() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                *switching.console.lock().unwrap() = Some(("other".into(), 502));
+            });
+            let started = Instant::now();
+            serve(&mut link, &open(), &*screen, Duration::from_millis(50)).unwrap();
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(screen.reaped.load(Ordering::SeqCst));
+            assert!(
+                messages(&mut host).is_empty(),
+                "the shut connection ends for the worker"
+            );
+        }
     }
 }

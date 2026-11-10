@@ -35,6 +35,16 @@ date: 2026-11-10
    ADR-0084 point 10's rule. The helper relays each message as one binary WebSocket message after it parsed it, keeps
    at most 64 KiB of the device's bytes unwritten to the worker, and reads the worker only while its channel is
    writable. The viewing Mac's helper hands its socket to the app through `osmatesd` as pairing hands its others.
+   - As built: the host's helper answers the upgrade with one text frame, `DeviceViewControl`, `opened` with its name
+     or `refused` with a ServiceError's code, a view's refusal carrying its reason, then binary view messages both
+     ways. `osmatesd` takes the machine by name or id from the query alone, counts its views from before it asks the
+     worker, so two opens at once never make a third, and refuses a third as `tooManyViews`. The open is the device's
+     call in the trail, and the view's start and end are its session records with the route `/v1/view`, the view's id
+     and the machine; a stop ends every view of the machine in the trail once, and a view the worker hadn't opened
+     yet leaves neither. An unpairing stops reading the Mac's views at once and sends `ended(notAllowed)` before it
+     closes them. The viewing Mac asks `connectRemoteMac`
+     for the route `view(machine:)`; its helper parses each message both ways, writes it again to the app's socket and
+     reads the next only once the last went, so a reader that stops makes the other side wait.
 
 2. **View messages.** A type byte, a 4-byte big-endian length and fixed fields (`ViewMessage`, fuzzed as
    `view-message`). Toward the viewer: `stream` (the session's parameter sets and encoded size), `frame` (the view's
@@ -48,6 +58,11 @@ date: 2026-11-10
    machines give only the guest's own capture: a view never opens, shows or captures the machine's window, and there
    is no host-side source for views, not even while the agent is down. A Virtualization.framework machine without a
    display refuses the view as `noDisplay`. Windows needs no capture of its own.
+   - As built: both sources serve Application's `ViewSource` port and live in `OSMatesVideo`, one canvas a machine:
+     `EngineViewSource` draws the engine's image into the canvas on each new frame id, since the engine's frames are
+     images and not pixel buffers, and `GuestScreenSource` reads the guest's capture connection through the
+     `CaptureChannel` port that `GuestScreenCapture` serves. The worker's composition root gives each engine its maker,
+     so no engine imports `OSMatesVideo` and `OSMatesVideo` imports no other adapter.
 
 4. **The capture connection.** While a view of a Virtualization.framework machine is open, the worker opens a second
    connection to the agent's port 1023, says `hello` on protocol 2 and sends `capture/open` with `interval_ms` (16 to
@@ -64,7 +79,8 @@ date: 2026-11-10
    - The guest sends a frame only against a credit, at most one per interval, and only when something changed;
      `format` and `held` need none. The worker holds at most 2 credits out and gives one only when a view has an encode
      reservation free, so the viewer's acknowledgments pace the guest. A credit with `full` pending sends a full frame
-     from the source's newest image, changed or not.
+     from the source's newest image, changed or not. As built, a credit whose frame the worker has yet to take counts
+     against the reservations too, so a frame on its way is never paid for twice.
    - `CaptureStream` bounds each message: at most 4 MiB and 13 bytes, each side of the size sent and of the mode 64
      to 8192, at most 16,777,216 pixels, the size sent the mode or the mode fitted into `max_pixels` with even sides,
      4:2:0 rects with even edges, exact byte counts, the first frame after a `format` full and its bands covering the
@@ -112,7 +128,9 @@ date: 2026-11-10
    mode's aspect, centred, with real edges (`ViewGeometry.placement`), and fills it at the display's aspect. During a
    resize span the worker applies `format` and drops frames; at every span's end it sends `full(token)`, keeps one
    credit out for it whatever the reservations, encodes nothing before the frame carrying that token, and reconnects
-   if it doesn't come within 3 seconds.
+   if it doesn't come within 3 seconds. As built, the spans come from the display's state, which the source reads
+   every 50 ms while a view is open: a span is the display between two sizes, and a new epoch seen between two reads
+   ends one too. A frame's rects go into the canvas together at its end, in one step on the canvas's queue.
 
 9. **Encoding and pacing.** Per view a hardware H.264 low-latency `VTCompressionSession` of at most 5,184,000 pixels,
    fed through `VTPixelTransferSession` from a pool of at most 4 buffers. A key frame at the start, on request, at a
@@ -158,19 +176,38 @@ date: 2026-11-10
       its epoch drops only that view's hold and lifts the button when no other caller holds it.
     - A paired device may also Sign In a macOS or Windows machine, typed from the password the Mac keeps and recorded
       by the device ([ADR-0034](0034-signing-in.md)).
+    - As built: the worker's runner keeps each view's `ViewInputQueue` and hands one item at a time to the machine. A
+      point of another epoch, or one made during a resize, goes nowhere and is done, and a point outside its epoch's
+      display closes the view as `malformed`. A press, a key down, a button down, a scroll or text, is the person's use
+      of the machine, which takes it from a driving agent as the window's does. Only `text` is asked of the guest's
+      layout and mapped. Each item reaches the machine through `RunningMachine.performViewInput` with its
+      `InputDeadline`: on Virtualization.framework through `InputSynthesizer`, the framework view's own methods agents'
+      input already uses, each key down inside `InputState`'s turn and the gate and each pointer step but an up inside
+      the gate; on the engine through `USBInput`'s device turns, the held change and the report's send inside the gate.
+      `PersonInput` stays the window's: it carries the person's own key events, which a view has none of. A view's holds
+      are booked in the runner's `heldByCallers` under `InputCaller.view`. The view's end closes its gate at once, tells
+      `osmatesd`, then lets go of what only it held where it last put the pointer, in the next input turn. Each view gets
+      the lease at its start and at each change. A paired Mac's Sign In goes on `/v1/events` as `signIn` and comes back
+      as `signedIn`.
 
 ## Consequences
 
 - Once every part is in, the person sees and drives a machine from another Mac as in its own window, with this Mac
   locked or asleep.
 - Built so far: the view's and the capture connection's messages and bounds, the Linux agent's X11 and console
-  sources, the worker's capture client, encoder, stream and pacing, and the view's input queue, gate and caller.
-- Not built yet, so no view runs: osmatesd's open-view request, `/v1/view`, the worker's capture connection and the
-  engine's frames for a view, the remote window, `osmates-capture`, the views' input entries and Sign In from a
-  device. Until they are in, Take Control and Resume Agent from a paired Mac don't exist.
-- A macOS machine needs Screen & System Audio Recording allowed once in the guest, and a GNOME or KDE machine its
-  sharing dialog answered once; a view says so and what to do.
-- Frames go from the guest to this Mac's worker, and from the worker to the paired Mac only, as H.264 inside TLS.
+  sources, the worker's capture client, encoder, stream and pacing, the view's input queue, gate and caller, osmatesd's
+  open-view request with its count and trail, `/v1/view` and its relay on both Macs, the worker's view with its socket,
+  marks and input through the gate on both engines, the guest's capture connection and the engine's frames as sources,
+  the viewing Mac's hand-off of the view to the app, Sign In from a device, the browser's view at the tailnet
+  name, the remote window with Take Control, Resume Agent and Sign In, and `osmates-capture` in macOS guests.
+- A Debug build's `osmates remote view-driver <Mac> <machine>` plays a view without the remote window, for guest checks;
+  Release builds don't have it.
+- Not built yet: the agent's pointer in views; "Viewed from" in the machine window's accessory and the host's menu bar
+  mark; the ScreenCast portal's capture for GNOME and KDE on Wayland, `osmates-agent-pipewire`.
+- A macOS machine needs Screen & System Audio Recording allowed once in the guest; a view says so and what to do. A
+  GNOME or KDE machine on Wayland holds its view as `waylandUnsupported` until the portal's capture is built.
+- Frames go from the guest to this Mac's worker, and from the worker to the paired Mac or the signed-in browser only,
+  as H.264 inside TLS.
 - The guest's cursor shape isn't shown on Virtualization.framework views; the remote window draws its own arrow.
 - A Linux machine's capture costs guest CPU only while a view is open and the screen changes.
 - Agents' screenshots and waits keep reading the host's display ([ADR-0071](0071-guest-programs-outlive-a-silent-agent.md));
@@ -245,5 +282,106 @@ date: 2026-11-10
     `tailnet` switch; ADR-0130, `osmates remote set tailnet`, `osmates remote passkey add --json`, `passkeys` in
     `remote devices` and `tailnet` and `passkeys` in `remote status`; ADR-0098 points 2 and 3, a passkey as `device`;
     ADR-0103 point 7, the fuzz targets `webauthn` and `tailnet-http`.
+- 2026-11-11, the view wired on the host and the viewing Mac, as each point's "As built" says: decision 1's opening
+  frame and count, decision 3's sources behind `ViewSource` in `OSMatesVideo`, decision 4's committed credits, decision
+  8's spans read from the display's state, and decision 12's input through `performViewInput` and `InputSynthesizer`
+  rather than a view entry of `PersonInput`. A machine's third view is refused as `tooManyViews`.
+  - Changes: ADR-0151 points 1, 2, 5 and 7, the `/v1/view` route with its opening frame, the `view` dial and Sign In
+    in a paired Mac's set; ADR-0084 point 10, a view's socket from the worker; ADR-0034, Sign In from a paired Mac;
+    ADR-0098 points 2 and 3, a view's start and end by the device; ADR-0108 point 7, a view's points by epoch;
+    ADR-0103 point 7, `device-message` reads the view's opening and Sign In; ADR-0130, `tooManyViews`.
+- 2026-11-11, the browser's view at the tailnet name, which the tailnet amendment's point 6 left for later:
+  1. **The route.** `wss://<name>:7332/v1/web/view?machine=<id>` on the Tailnet listener. The upgrade is taken only
+     for the name, this origin in `Origin`, a live session's cookie and one `machine` of 1 to 256 bytes. Any other is
+     answered as the request it is (401, 403, 400, or 426 for a GET without the upgrade), and nothing reaches
+     `osmatesd` before the socket is up. Then `osmatesd` opens the view as the session's passkey through
+     `asDevice(openRemoteView)`, so it counts among the machine's 2 views and the trail records it by the passkey.
+     The helper sends one text frame, `{"opened":true}` or `{"error":...}` worded as the API's answers, then relays
+     decision 2's binary messages through `/v1/view`'s `ViewRelay`: each message parsed, at most 64 KiB of the
+     browser's bytes unwritten to the worker, the worker read only below the view's 9 MiB water mark. A message from the
+     browser is at most 64 KiB, fragments and all; a text frame after the opening closes the view.
+  2. **Sessions.** An open view keeps its session in use, so 30 minutes without a request don't end it. The session's
+     end, at Sign Out, with its passkey, after its 12 hours or with the listener, sends `ended(notAllowed)` and closes
+     the view. The listener a renewed certificate replaces closes its views too; the page opens a view again.
+  3. **The page.** The machine list offers View for a running or paused machine while the helper serves views. The
+     page keeps decision 12's viewer bounds as `ViewerInput` has them and ends the view as `inputStalled` past them.
+     Typed text goes in `RemoteInput.pieces`, one piece once the input before it is done. A click or a key is the
+     view's input, so it takes the machine from a driving agent as the remote window's does.
+  - Changes: the tailnet amendment's points 3, 4 and 6; ADR-0103 point 7, `tailnet-http` reads a view's upgrade.
+- 2026-11-11, the remote window on the viewing Mac, as decisions 11 and 12 have it:
+  1. **The window.** Open on a running or paused machine under Remote Macs, Return or a double-click opens it, a
+     window a machine, never at launch. The scene is SwiftUI; the video is an `AVSampleBufferDisplayLayer` in an
+     AppKit view, which SwiftUI has no view for. Opening says it connects. A held view shows the last frame dimmed
+     under the reason's words, with Sign In for `loginWindow` and `locked`; an ended or refused view says why and
+     offers Open Again.
+  2. **Decoding.** `ViewReceiver` hands each frame to the `FrameDecoding` port in order, one at a time, under the
+     `stream` in force when it came. It acknowledges a frame only once the decoder admitted it, refuses a third
+     unacknowledged one, and after a flush acknowledges what it took as dropped, asks for a key frame and drops frames
+     until one. `RendererFrames` serves the port with the layer's renderer as a render synchronizer's receiver at
+     rate 1, a sample buffer a frame from its `stream`'s avcC, stamped with the synchronizer's time. One decoder
+     serves a window's views in turn.
+  3. **Input.** `RemoteMachineModel` keeps `ViewerInput`'s bounds, stamps each item with the newest mark, makes points
+     on the newest admitted frame through `ViewGeometry` and the layer's rect, and sends a trackpad's scroll events of
+     each 50 ms as one item. The window captures as the machine window does: a click into the video captures the
+     keyboard, Control-Option releases it, keys go by place through `KeyRouter` and `CaptureState`, and the
+     capture's end lets go of what the guest holds of the person's. A key no `Key` names isn't sent. Windows and Linux
+     machines get Mac Style, since the paired Mac doesn't send the machine's own choice. Input past the viewer's
+     bounds ends the view as `inputStalled` and releases the keyboard.
+  4. **Take Control, Resume Agent and Sign In.** The toolbar's Take Control and Resume Agent follow the lease the
+     worker sends; Sign In shows for macOS and Windows machines. Each goes on the Mac's `/v1/events` connection,
+     `control` answered by `controlled` and `signIn` by `signedIn`, and waits for its machine's answer. The host's
+     helper runs each beside the connection's other requests, one at a time for a machine and kind and 16 at most,
+     and asks `osmatesd` with `asDevice(personControl)` or `asDevice(signIn)`, which records it by the Mac. A
+     `control` that ends the agent's session is refused on the wire and in `osmatesd`.
+  - Not built: the agent's pointer in the window, End Agent Session, Undo Agent Session, Start, Shut Down and Send
+    Keys from it.
+  - Changes: ADR-0151 point 7, `personControl` in a paired Mac's set and `control` on `/v1/events`; ADR-0085, Take
+    Control and Resume Agent from a paired Mac's window; ADR-0103 point 7, `device-message` reads `control` and
+    `controlled`.
+- 2026-11-11, `osmates-capture` in macOS guests, as decision 6 has it:
+  1. **The program.** A Swift executable beside `osmates-agent` in OSMates Agent.app's `Contents/MacOS`, from the
+     package `osmates-agent/macos/capture`. `package-mac-agent.sh` builds it with SwiftPM in release without debug
+     information, and signs it before the bundle, with the bundle's identity and the hardened runtime. The bundle's
+     signature seals it, so the agent's build, the SHA-256 of its signed executable, changes with it, and a guest's
+     agent takes a new capture as any update ([ADR-0040](0040-guest-agent-updates-itself.md)); nothing of it is
+     embedded in the agent.
+  2. **Who starts it.** The root agent takes `capture/open` as on Linux. With nobody at the console it holds as
+     `loginWindow` until someone signs in. Else it sends the connection's descriptor with `capture` to the console
+     user's helper, which starts the program with the connection as its standard input and output, standard error
+     to `/dev/null` and nothing else, in the helper's session and process group, so OSMates Agent is its responsible
+     code. The root agent follows and reaps it through the helper as a desktop program, and another user at the
+     console shuts the connection, which ends it.
+  3. **Permission.** The program reads `CGPreflightScreenCaptureAccess` first. Without the grant it exits 77, having
+     read and written nothing, and the helper calls `CGRequestScreenCaptureAccess` once in its life, never at login,
+     so macOS's own request shows in the guest. The root agent then holds the view as `screenRecordingNotAllowed` on
+     the same connection and starts the program again every 2 seconds, since only a new process reads a new grant,
+     passing the credits and the newest full request it read meanwhile. So the person's grant shows in the view
+     without a new connection. A grant taken back while capturing stops the stream with `SCStreamErrorUserDeclined`,
+     which holds as `screenRecordingNotAllowed` and ends the program.
+  4. **The stream.** The guest's one display without excluded windows, '420v' with the ITU-R 709 matrix and sRGB, a
+     queue of 3, no cursor, at most one frame an `interval_ms`. Its size is the mode's pixels when they are within
+     `max_pixels` with even sides, else the mode scaled into `max_pixels` with even sides smaller than the mode's;
+     `format` names the mode beside it. Complete adds its dirty rects to the 32-pixel grid and is kept until a newer
+     one; Started marks every cell; Idle adds nothing; Blank holds as `displayAsleep` and Suspended as
+     `captureSuspended`, both as `locked` while a `loginwindow` window at the shielding level covers the display
+     ([ADR-0081](0081-macos-accessibility-tree.md) point 8's rule); Stopped, or the stream's stop, holds as
+     `captureFailed` and ends the program, and the worker's next connection starts a new one. The first Complete or
+     Started sample after any held reason sends `format` at the same size and a full frame.
+  5. **Resizes.** `CGDisplayRegisterReconfigurationCallback` on the main run loop. A reconfiguration's start stops
+     the frames and drops what was pending; its end fits the new mode and calls `updateConfiguration`, then sends
+     `format` at once and a full frame; a failed update stops the stream and starts it at the new size, and a failed
+     start holds as `captureFailed` and ends the program. A mode no fit admits holds as `unsupportedFormat` until the
+     next reconfiguration. A sample of another size, or whose content rect doesn't cover it, is retired, and starts a
+     resize when the display's mode changed with no reconfiguration said.
+  6. **Dirty rects.** The header gives them in pixels without saying whether the display's or the surface's, which
+     differ only while the stream is fitted. A fitted stream marks each rect both as given and scaled into the
+     stream, so neither reading misses a change; the guest check decides which one stays.
+  - The program reads only the worker's `want` and `full`, the host's bytes, so it takes no fuzz target; the worker
+    reads what it sends through `CaptureMessage` and `CaptureStream`, which `CaptureMessageTests` checks against the
+    program's own output for a small display (`osmates-agent/macos/capture/Fixtures/frames.bin`).
+  - Not built: a capture of the login window from a pre-login instance, and `screenRecordingToConfirm` for macOS's
+    periodic re-confirmation, whose frames while its alert shows are unmeasured.
+  - Changes: ADR-0032, the macOS agent answers `capture/open`; [ADR-0081](0081-macos-accessibility-tree.md) points 3,
+    4 and 7, the bundle's second executable and the helper's `capture`.
 
-Tests: `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`.
+Tests: `RemoteViewsTests`, `RemoteViewHostingTests`, `ViewRelayTests`, `ViewSourcesTests`, `ViewSocketTests`, `USBInputGateTests`, `RemoteDeviceAuditTests.aPairedMacsViewAndSignInAreRecordedByTheMac`, `RemoteDeviceAuditTests.aPasskeysViewIsRecordedByThePasskey`, `IntegrationTests.RemoteView`, `RemoteViewTests`, `CallersHeldInputTests`, `CaptureMessageTests`, `GuestScreenCaptureTests`, `ViewInputGateTests`, `ViewRateTests`, `ViewLedgerTests`, `LowLatencyEncoderTests`, `ViewStreamTests`, `ExplanationTextTests`, `view-message`, `capture-frames`, `capture_wire::tests`, `capture::tests`, `capture::console::tests`, `RemoteWebTests`, `WebAuthnTests`, `RemotePasskeysTests`, `TailnetWebTests`, `WebScriptTests`, `RemoteFuzzTests`, `webauthn`, `tailnet-http`, `ViewReceiverTests`, `RendererFramesTests`, `InputSynthesizerTests.aClosedGateSendsNoPressMoveOrScrollAndAReleaseStillGoes`, `InputSynthesizerTests.anItemPastItsDeadlineLeavesNothingDown`, `DeviceProtocolTests.aSignInUnderWayHoldsNoOtherRequestOfTheMac`, `RemoteViewTests.aPairedMacEndsNoAgentSession`, `RemoteMachineModelTests`, `RemoteMacsModelTests.aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents`, `DeviceProtocolTests.aPairedMacSeesMachinesAndQuestionsAndItsAnswersGoBackByTheMac`, `RemoteViewTests.aViewsOpeningAndASignInAreDeviceFramesWithinBounds`, `CaptureRectsTests`, `CaptureResizeTests`, `WireTests`, `FixtureTests`, `CaptureMessageTests.readsWhatTheMacOSCaptureSends`, `capture::tests::macos`, `helper::macos::tests::the_capture_descriptor_goes_only_to_the_console_users_helper`, `helper::macos::tests::the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login`, `server::tests::a_capture_opens_only_on_a_vsock_connection`.

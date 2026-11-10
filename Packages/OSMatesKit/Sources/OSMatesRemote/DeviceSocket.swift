@@ -15,6 +15,13 @@ public protocol DeviceChannel: Sendable {
     func leave() async
     // Once `frames` ended: the other end closed it as done, rather than the connection being cut or refused.
     var endedNormally: Bool { get }
+    // A view's message, as one binary frame, which goes without waiting for the frames before it (ADR-0174).
+    func send(binary frame: Data) async
+    // Returns once what waits to be written is under the connection's high water mark.
+    func waitUntilWritable() async
+    // A text frame, after which the close an unpairing makes sends `last` first, as a view's opening and its
+    // `ended(notAllowed)` (ADR-0174).
+    func send(_ frame: Data, thenOnUnpairing last: Data) async
 }
 
 extension DeviceChannel {
@@ -75,19 +82,32 @@ private final class FrameIterator: @unchecked Sendable {
     }
 }
 
+// How a route's frames go: text only, or on `/v1/view` binary after at most `textFirst` text frames (ADR-0174).
+enum DeviceFraming: Sendable, Equatable {
+    case text
+    case binary(textFirst: Int)
+}
+
 // Reads only while the frames waiting for the route are under `limit` bytes.
 final class DeviceSocket: DeviceChannel, Sendable {
+    // A view's writes wait past 9 MiB, two frames at the cap and the small messages (ADR-0174 point 1).
+    static let viewWaterMarks = ChannelOptions.Types.WriteBufferWaterMark(low: 1 << 20, high: 9 << 20)
+
     let frames: AsyncStream<Data>
     private let continuation: AsyncStream<Data>.Continuation
     private let channel: any Channel
     // A client masks what it sends (RFC 6455 5.3).
     private let masks: Bool
     let backlog: Backlog
-    private let state = Mutex<(sentClose: Bool, closeCode: UInt16?)>((false, nil))
+    private let state = Mutex<(sentClose: Bool, closeCode: UInt16?, unpairing: Data?, unpaired: Bool)>(
+        (false, nil, nil, false))
+    private let framing: Mutex<DeviceFraming>
+    private let writable = Mutex<(isWritable: Bool, waiting: [CheckedContinuation<Void, Never>])>((true, []))
 
-    init(channel: any Channel, masks: Bool, limit: Int) {
+    init(channel: any Channel, masks: Bool, limit: Int, framing: DeviceFraming = .text) {
         self.channel = channel
         self.masks = masks
+        self.framing = Mutex(framing)
         let backlog = Backlog(limit: limit)
         self.backlog = backlog
         let (queued, continuation) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
@@ -106,9 +126,77 @@ final class DeviceSocket: DeviceChannel, Sendable {
 
     func send(_ frame: Data) async {
         guard !state.withLock({ $0.sentClose }) else { return }
+        try? await channel.writeAndFlush(text(frame)).get()
+    }
+
+    // One step with the close: an unpairing either closes before the frame goes, or sends `last` after it.
+    func send(_ frame: Data, thenOnUnpairing last: Data) async {
+        let written = state.withLock { state -> EventLoopFuture<Void>? in
+            guard !state.sentClose else { return nil }
+            state.unpairing = last
+            return channel.writeAndFlush(text(frame))
+        }
+        try? await written?.get()
+    }
+
+    private func text(_ frame: Data) -> WebSocketFrame {
+        WebSocketFrame(
+            fin: true, opcode: .text, maskKey: masks ? .random() : nil, data: channel.allocator.buffer(bytes: frame))
+    }
+
+    func send(binary frame: Data) async {
+        guard !state.withLock({ $0.sentClose }) else { return }
+        write(binary: frame)
+    }
+
+    private func write(binary frame: Data, promise: EventLoopPromise<Void>? = nil) {
         let buffer = channel.allocator.buffer(bytes: frame)
-        let message = WebSocketFrame(fin: true, opcode: .text, maskKey: masks ? .random() : nil, data: buffer)
-        try? await channel.writeAndFlush(message).get()
+        let message = WebSocketFrame(fin: true, opcode: .binary, maskKey: masks ? .random() : nil, data: buffer)
+        channel.writeAndFlush(message, promise: promise)
+    }
+
+    // The listener's end of a Mac no longer paired: nothing more it sends reaches the route, and nothing the route
+    // sends after now goes. The route's last frame goes first; a cancel drops what the stack hasn't taken, so the close
+    // waits for it, at most a second.
+    func closeUnpaired() {
+        let last = state.withLock { state -> Data? in
+            defer {
+                state.sentClose = true
+                state.unpaired = true
+            }
+            return state.sentClose ? nil : state.unpairing
+        }
+        let channel = channel
+        guard let last else { return channel.close(promise: nil) }
+        let written = channel.eventLoop.makePromise(of: Void.self)
+        write(binary: last, promise: written)
+        written.futureResult.whenComplete { _ in channel.close(promise: nil) }
+        channel.eventLoop.scheduleTask(in: .seconds(1)) { channel.close(promise: nil) }
+    }
+
+    func waitUntilWritable() async {
+        await withCheckedContinuation { continuation in
+            let ready = writable.withLock { state -> Bool in
+                guard !state.isWritable, channel.isActive else { return true }
+                state.waiting.append(continuation)
+                return false
+            }
+            if ready {
+                continuation.resume()
+            }
+        }
+    }
+
+    fileprivate func writabilityChanged(_ isWritable: Bool) {
+        let waiting = writable.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.isWritable = isWritable
+            guard isWritable else { return [] }
+            defer { state.waiting = [] }
+            return state.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
     }
 
     func close(_ refusal: DeviceRefusal?, waiting: Duration) async {
@@ -149,8 +237,23 @@ final class DeviceSocket: DeviceChannel, Sendable {
     }
 
     fileprivate func received(_ frame: WebSocketFrame) {
+        guard !state.withLock({ $0.unpaired }) else { return }
         switch frame.opcode {
         case .text:
+            let takes = framing.withLock { framing -> Bool in
+                switch framing {
+                case .text: return true
+                case .binary(let textFirst):
+                    guard textFirst > 0 else { return false }
+                    framing = .binary(textFirst: textFirst - 1)
+                    return true
+                }
+            }
+            guard takes else {
+                continuation.finish()
+                channel.close(promise: nil)
+                return
+            }
             var data = frame.unmaskedData
             let bytes = Data(data.readBytes(length: data.readableBytes) ?? [])
             backlog.added(bytes.count)
@@ -172,9 +275,17 @@ final class DeviceSocket: DeviceChannel, Sendable {
                 channel.close(promise: nil)
             }
         case .binary:
-            // The device protocol is text only.
-            continuation.finish()
-            channel.close(promise: nil)
+            // Only a view's messages are binary, after its opening.
+            guard case .binary = framing.withLock({ $0 }) else {
+                continuation.finish()
+                channel.close(promise: nil)
+                return
+            }
+            framing.withLock { $0 = .binary(textFirst: 0) }
+            var data = frame.unmaskedData
+            let bytes = Data(data.readBytes(length: data.readableBytes) ?? [])
+            backlog.added(bytes.count)
+            continuation.yield(bytes)
         default:
             break
         }
@@ -182,6 +293,7 @@ final class DeviceSocket: DeviceChannel, Sendable {
 
     fileprivate func ended() {
         continuation.finish()
+        writabilityChanged(true)
     }
 }
 
@@ -209,6 +321,11 @@ final class DeviceSocketHandler: ChannelInboundHandler {
     func channelInactive(context: ChannelHandlerContext) {
         socket.ended()
         context.fireChannelInactive()
+    }
+
+    func channelWritabilityChanged(context: ChannelHandlerContext) {
+        socket.writabilityChanged(context.channel.isWritable)
+        context.fireChannelWritabilityChanged()
     }
 
     func errorCaught(context: ChannelHandlerContext, error: any Error) {
@@ -256,16 +373,20 @@ final class WebSocketFrameCheck: ChannelInboundHandler, RemovableChannelHandler 
 }
 
 extension DeviceSocket {
+    // A message is at most `limit` bytes however it was fragmented, and reading waits past as many unread.
     static func install(
-        on channel: any Channel, masks: Bool, backlog limit: Int = DeviceProtocol.maximumLine
+        on channel: any Channel, masks: Bool, backlog limit: Int = DeviceProtocol.maximumLine,
+        framing: DeviceFraming = .text
     ) throws -> DeviceSocket {
-        let socket = DeviceSocket(channel: channel, masks: masks, limit: limit)
+        let socket = DeviceSocket(channel: channel, masks: masks, limit: limit, framing: framing)
+        if case .binary = framing {
+            try channel.syncOptions?.setOption(ChannelOptions.writeBufferWaterMark, value: viewWaterMarks)
+        }
         let pipeline = channel.pipeline.syncOperations
         try pipeline.addHandler(WebSocketFrameCheck(readsMasked: !masks))
         try pipeline.addHandler(
             NIOWebSocketFrameAggregator(
-                minNonFinalFragmentSize: 0, maxAccumulatedFrameCount: 1 << 12,
-                maxAccumulatedFrameSize: DeviceProtocol.maximumLine))
+                minNonFinalFragmentSize: 0, maxAccumulatedFrameCount: 1 << 12, maxAccumulatedFrameSize: limit))
         try pipeline.addHandler(DeviceSocketHandler(socket: socket))
         try channel.syncOptions?.setOption(ChannelOptions.autoRead, value: false)
         channel.read()

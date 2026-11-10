@@ -28,7 +28,7 @@ Two at a time. That's Apple's limit. OSMates Free also stops at two machines of 
 
 ## Can I use my machines from another device?
 
-Yes. Turn on Screen Sharing or Remote Login on your Mac, then connect from the other device. See [Use your machines from another device](remote.md#use-your-machines-from-another-device).
+Yes. A paired Mac opens your machines in its own windows. See [Open a host's machine](remote.md#open-a-hosts-machine). A browser in your tailnet views and drives them too. See [View and drive a machine](remote.md#view-and-drive-a-machine). From other devices, use Screen Sharing or Remote Login. See [Use your machines from another device](remote.md#use-your-machines-from-another-device).
 
 ## What does OSMates collect?
 

@@ -13,6 +13,10 @@ import Testing
         id: RemoteDeviceID("mac-0123456789ab")!, name: "Laptop",
         fingerprint: DeviceFingerprint(spki: Data("laptop".utf8)),
         pairedAt: Date(timeIntervalSince1970: 0))
+    static let phone = Passkey(
+        id: RemoteDeviceID("key-0123456789ab")!, name: "iPhone", site: TailnetName("studio.tail1234.ts.net")!,
+        credential: Data(repeating: 7, count: 16), publicKey: Data("phone".utf8),
+        addedAt: Date(timeIntervalSince1970: 0))
     let processes = FakeProcessMonitor()
     let files = FakeHostFileSystem()
     let recorder = FakeAuditRecorder()
@@ -20,6 +24,7 @@ import Testing
     let supervisor: VirtualMachineSupervisor
     let queue: JobQueue
     let remote: RemoteSessions
+    let views = FakeRemoteViewHosting()
 
     init() {
         let library = MachineLibrary.fake(store: FakeMachineStore())
@@ -34,7 +39,8 @@ import Testing
         queue = JobQueue(service: supervisor, output: FakeJobOutputStore(), host: files)
         remote = RemoteSessions(
             store: FakeRemoteStore(
-                settings: RemoteSettings(network: true), devices: RemoteDeviceBook(paired: [Self.laptop])),
+                settings: RemoteSettings(network: true, tailnet: true),
+                devices: RemoteDeviceBook(paired: [Self.laptop], passkeys: [Self.phone])),
             access: access, launcher: FakeRemoteHelperLauncher(),
             sessionEnded: { await supervisor.agentSessionEnded($0) })
     }
@@ -64,7 +70,8 @@ import Testing
                         info, { await remote.attachmentEnded(attachment) }
                     )
                 },
-                helperConnected: { await remote.helperConnected() }, helperEnded: { await remote.helperEnded() }))
+                helperConnected: { await remote.helperConnected() }, helperEnded: { await remote.helperEnded() },
+                views: views))
         access.whenSessionEnds { await router.agentSessionEnded($0) }
         return router
     }
@@ -158,6 +165,7 @@ import Testing
             DaemonRequest.deleteMachine(named: "dev"),
             .grant(GrantRequest(client: "c", target: .newMachines, scopes: [.observe], duration: .day)),
             .unpairDevice("Laptop"), .asDevice(Self.laptop.id, .library(includingSpace: false)),
+            .personControl(.end, machine: "dev"),
         ] {
             guard
                 case .failure(.deviceNotAllowed) = await send(
@@ -180,6 +188,83 @@ import Testing
             Issue.record("the app spoke as a paired Mac")
             return
         }
+    }
+
+    // A view and a Sign In are the paired Mac's own in the trail; the view's socket rides as the reply's attachment, and
+    // only the helper asks for a view, as the Mac it names (ADR-0174).
+    @Test func aPairedMacsViewAndSignInAreRecordedByTheMac() async throws {
+        let router = router()
+        let helper = Peer(role: .remote, sessions: supervisor)
+        let (opened, attachment) = await router.respond(
+            to: .success((.asDevice(Self.laptop.id, .openRemoteView(machine: "dev")), nil)), from: helper,
+            isFirst: helper.receive())
+        guard case .remoteView(let view) = opened else {
+            Issue.record("\(opened)")
+            return
+        }
+        #expect(attachment != nil, "the worker's socket")
+        #expect(views.opened.map(\.0) == ["dev"] && views.opened.map(\.1) == [Self.laptop.reference])
+        let call = try #require(recorder.calls.last)
+        #expect(call.call.op == "openRemoteView" && call.by == AuditActor(device: Self.laptop.reference))
+        #expect(call.call.machine == AuditMachine(name: "dev"))
+        #expect(
+            recorder.entries.contains { entry in
+                if case .result(_, _, let detail) = entry {
+                    detail["view"] == AuditValue(view.view.uuidString)
+                } else {
+                    false
+                }
+            })
+
+        views.refuse(with: .remoteViewUnavailable(machine: "dev", reason: .tooManyViews))
+        let refused = await send(
+            .asDevice(Self.laptop.id, .openRemoteView(machine: "dev")), from: helper, router: router)
+        guard case .failure(.remoteViewUnavailable("dev", .tooManyViews)) = refused else {
+            Issue.record("\(refused)")
+            return
+        }
+
+        _ = await send(
+            .asDevice(Self.laptop.id, .signIn(machine: "dev", assumingLocked: false)), from: helper, router: router)
+        let signIn = try #require(recorder.calls.last)
+        #expect(signIn.call.op == "signIn" && signIn.by == AuditActor(device: Self.laptop.reference))
+        #expect(!signIn.call.keepsErrorText)
+
+        _ = await send(.asDevice(Self.laptop.id, .personControl(.pause, machine: "dev")), from: helper, router: router)
+        let control = try #require(recorder.calls.last)
+        #expect(control.call.op == "personControl" && control.by == AuditActor(device: Self.laptop.reference))
+        #expect(control.call.machine == AuditMachine(name: "dev"))
+
+        for (request, peer) in [
+            (DaemonRequest.openRemoteView(machine: "dev"), Peer(role: .app, sessions: supervisor)),
+            (.openRemoteView(machine: "dev"), Peer(role: .remote, sessions: supervisor)),
+            (
+                .remoteViewEnded(UUID(), .closed, worker: 7, machine: VirtualMachineID()),
+                Peer(role: .app, sessions: supervisor)
+            ),
+        ] {
+            guard case .failure = await send(request, from: peer, router: router) else {
+                Issue.record("\(request.caseName) from \(peer.role)")
+                continue
+            }
+        }
+    }
+
+    // A browser's view is the same request as the passkey's, recorded by it.
+    @Test func aPasskeysViewIsRecordedByThePasskey() async throws {
+        let router = router()
+        let helper = Peer(role: .remote, sessions: supervisor)
+        let (opened, attachment) = await router.respond(
+            to: .success((.asDevice(Self.phone.id, .openRemoteView(machine: "dev")), nil)), from: helper,
+            isFirst: helper.receive())
+        guard case .remoteView = opened else {
+            Issue.record("\(opened)")
+            return
+        }
+        #expect(attachment != nil, "the worker's socket")
+        #expect(views.opened.map(\.1) == [Self.phone.reference])
+        let call = try #require(recorder.calls.last)
+        #expect(call.call.op == "openRemoteView" && call.by == AuditActor(device: Self.phone.reference))
     }
 
     @Test func noTokenNonceCodeCookieOrChallengeInTheTrail() async throws {

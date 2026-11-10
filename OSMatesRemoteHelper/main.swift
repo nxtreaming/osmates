@@ -102,7 +102,7 @@ let network = RemoteHelper.Network(
         let identity = try await deviceIdentity(KeychainIdentities.label, expected: state.thisMac)
         let host = DeviceHost(
             name: macName, spki: identity.spki, service: daemon, requests: daemon, sessions: deviceSessions,
-            trust: trust, activity: { activity.clientActed() })
+            trust: trust, activity: { activity.clientActed() }, views: daemon, viewChannel: { ViewSocket($0) })
         return try await DeviceListener(security: .tls(identity), host: host, advertises: true, state: state)
     },
     dial: { dial, thisMac, answering in
@@ -124,7 +124,7 @@ let network = RemoteHelper.Network(
         let dialer = DeviceDialer(security: .tls(identity))
         await DeviceDialing(
             name: outgoingName, spki: identity.spki, service: daemon, connect: dialer.connect,
-            lines: { LineSocket($0, limit: $1) }
+            lines: { LineSocket($0, limit: $1) }, viewChannel: { ViewSocket($0) }
         ).dial(dial, answering: answering)
     },
     key: { request, thisMac in await deviceKey(request, expected: thisMac) },
@@ -138,7 +138,7 @@ let tailnet = TailnetService(
     endpoint: { name in
         WebEndpoint(
             site: name, macName: macName, requests: daemon, service: daemon, sessions: webSessions,
-            signer: pushSigner, activity: { activity.clientActed() })
+            signer: pushSigner, views: daemon, viewChannel: { ViewSocket($0) }, activity: { activity.clientActed() })
     },
     listen: { found, identity, endpoint, machineNetworks in
         try await TailnetWebListener(

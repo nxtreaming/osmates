@@ -60,6 +60,8 @@ struct OSMatesApp: App {
     @State private var betaConnection: BetaModel?
     @State private var account: AccountModel
     private let daemon: DaemonServices
+    // A paired Mac's view comes through this Mac's osmates-remoted (ADR-0174).
+    private let remoteConnector: any RemoteMacConnector
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
     private let notices: NoticeModel
@@ -72,6 +74,7 @@ struct OSMatesApp: App {
         let service = XPCVirtualMachineService(connection: connection)
         daemon = DaemonServices(
             service: service, jobs: service, recordings: service, access: service, audit: service, credentials: service)
+        remoteConnector = service
         diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications
@@ -462,6 +465,19 @@ struct OSMatesApp: App {
             }
         }
         .defaultSize(width: 760, height: 520)
+        .handlesExternalEvents(matching: [])
+        .commandsRemoved()
+
+        // A paired Mac's machine, a window each, opened from Remote Macs and never at launch (ADR-0174).
+        WindowGroup("Remote Machine", id: RemoteMachineWindow.id, for: RemoteMachineWindow.Key.self) { $key in
+            if let key {
+                RemoteMachineWindow(key: key, connector: remoteConnector)
+                    .environment(remoteMacs)
+            }
+        }
+        .defaultSize(width: 1280, height: 840)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
         .handlesExternalEvents(matching: [])
         .commandsRemoved()
 

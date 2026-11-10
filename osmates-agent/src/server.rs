@@ -67,7 +67,7 @@ const METHODS: &[&str] = &[
     "bitlocker/resume",
     "update/write",
     "update/apply",
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     "capture/open",
 ];
 
@@ -141,9 +141,11 @@ fn serve_connection(
     connection: u64,
     mut reader: impl Read,
     writer: impl Write + Send + 'static,
-    #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))] mut capture: Option<
-        CaptureEnd,
-    >,
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        allow(unused_mut, unused_variables)
+    )]
+    mut capture: Option<CaptureEnd>,
 ) {
     let writer = Arc::new(Mutex::new(writer));
     let in_flight = Arc::new(AtomicUsize::new(0));
@@ -251,7 +253,7 @@ fn serve_connection(
             continue;
         }
         // Inline: once it answers, the connection carries capture messages for the rest of its life.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if request.method == "capture/open" {
             let outcome = serde_json::from_value(request.params)
                 .map_err(RpcError::from)
@@ -555,7 +557,9 @@ mod tests {
         ] {
             assert!(METHODS.contains(&method), "{method}");
         }
-        assert_eq!(METHODS.len(), 48);
+        let captures = cfg!(any(target_os = "linux", target_os = "macos"));
+        assert_eq!(METHODS.contains(&"capture/open"), captures);
+        assert_eq!(METHODS.len(), if captures { 49 } else { 48 });
         for method in METHODS {
             let response = host.call(method, json!({ "process": "0123456789abcdef" }));
             assert_ne!(
@@ -626,6 +630,8 @@ mod tests {
             ("bitlocker/status", json!({})),
             ("bitlocker/suspend", json!({ "reboots": "one" })),
             ("bitlocker/resume", json!({})),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            ("capture/open", json!({ "interval_ms": "fast" })),
         ];
         assert_eq!(calls.len(), METHODS.len() - 2);
         for (method, mut params) in calls {
@@ -1005,6 +1011,20 @@ mod tests {
                 "{method}"
             );
         }
+    }
+
+    // The macOS agent captures as the Linux one does (ADR-0174); only a vsock connection may carry it.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_capture_opens_only_on_a_vsock_connection() {
+        let mut host = Host::connect();
+        host.call("hello", json!({ "version": 2 }));
+        let open =
+            json!({ "interval_ms": 33, "formats": ["BGRA", "420v"], "max_pixels": 5_184_000 });
+        let response = host.call("capture/open", open);
+        assert_eq!(response["error"]["code"], RpcError::UNAVAILABLE);
+        let response = host.call("capture/open", json!({ "interval_ms": 33 }));
+        assert_eq!(response["error"]["code"], RpcError::INVALID_PARAMS);
     }
 
     #[test]

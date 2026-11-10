@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.hidsystem
+import OSMatesApplication
 import OSMatesDomain
 import Virtualization
 import os
@@ -31,6 +32,8 @@ struct InputSynthesizer {
     let state: InputState
     let keyboard: FrameworkKeyboard
     let pointer: FrameworkPointer
+    // A view's input: each press, move, scroll and character goes only through its gate (ADR-0174 point 12).
+    var deadline: InputDeadline? = nil
 
     // Every key and button is checked first, so that one the machine lacks leaves none of the others down.
     func perform(_ actions: [InputAction]) async throws {
@@ -77,7 +80,7 @@ struct InputSynthesizer {
             throw VirtualizationError.inputFailed("pasting goes through the guest agent")
         case .move(let point):
             try await handOver(to: .pointer)
-            move(to: point, in: window)
+            try admit { move(to: point, in: window) }
         case .click(let point, let button, let count, let modifiers):
             try await holding(Self.keys(modifiers), in: window) {
                 move(to: point, in: window)
@@ -88,9 +91,11 @@ struct InputSynthesizer {
             }
         case .buttonDown(let button, let point):
             try await handOver(to: .pointer)
-            move(to: point, in: window)
-            state.buttons.append(button)
-            send(mouse: Self.downType(button), button: button, at: point, in: window)
+            try admit {
+                move(to: point, in: window)
+                state.buttons.append(button)
+                send(mouse: Self.downType(button), button: button, at: point, in: window)
+            }
         case .buttonUp(let button, let point):
             try await handOver(to: .pointer)
             move(to: point, in: window)
@@ -127,11 +132,11 @@ struct InputSynthesizer {
         case .scroll(let point, let deltaX, let deltaY, let modifiers):
             let wheels = pointer.wheels(deltaX: deltaX, deltaY: deltaY)
             try await holding(Self.keys(modifiers), in: window) {
-                move(to: point, in: window)
+                try admit { move(to: point, in: window) }
                 for (index, wheel) in wheels.enumerated() {
                     // Apart, as a drag's moves are, so that the guest gets each wheel in a report of its own.
                     if index > 0 { try await Task.sleep(for: Self.dragStepInterval) }
-                    try send(wheel: wheel, at: point, in: window)
+                    try admit { try send(wheel: wheel, at: point, in: window) }
                 }
             }
         }
@@ -250,19 +255,29 @@ struct InputSynthesizer {
     private func down(_ key: Key, in window: NSWindow) async throws {
         let code = try keyCode(key)
         try await state.changeKeyboard {
-            if key == .capsLock {
-                // Each change of the Caps Lock flag is a press of the key.
-                state.flags.formSymmetricDifference(.capsLock)
-                send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
-            } else if key.modifier != nil {
-                state.flags.formUnion(Self.flags(key))
-                send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
-            } else {
-                state.keys.insert(key)
-                send(
-                    key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
-            }
+            try admit { keyGoesDown(key, code: code, in: window) }
         }
+    }
+
+    private func keyGoesDown(_ key: Key, code: Int, in window: NSWindow) {
+        if key == .capsLock {
+            // Each change of the Caps Lock flag is a press of the key.
+            state.flags.formSymmetricDifference(.capsLock)
+            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
+        } else if key.modifier != nil {
+            state.flags.formUnion(Self.flags(key))
+            send(key: .flagsChanged, code: code, flags: state.combinedFlags, in: window)
+        } else {
+            state.keys.insert(key)
+            send(key: .keyDown, code: code, characters: Self.characters(key), flags: state.combinedFlags, in: window)
+        }
+    }
+
+    // The hand-off of a view's input runs inside its gate, which refuses it once the view ended or its 10 seconds
+    // passed; the rest of the input never reaches the gate.
+    private func admit(_ handOff: () throws -> Void) throws {
+        guard let deadline else { return try handOff() }
+        guard try deadline.admit(handOff) == .delivered else { throw InputError.inputExpired }
     }
 
     private func up(_ key: Key, in window: NSWindow) async throws {

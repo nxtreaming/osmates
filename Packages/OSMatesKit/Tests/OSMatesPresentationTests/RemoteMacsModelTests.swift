@@ -53,6 +53,43 @@ import Testing
         try await eventually { model.macs.first?.reachable == false }
     }
 
+    // A remote machine window's Sign In and Take Control go on the Mac's events and wait for that machine's answer.
+    @Test func aRemoteWindowsSignInAndControlWaitForTheirAnswerOnTheMacsEvents() async throws {
+        let (model, _) = model()
+        await model.reload()
+        try await eventually { model.macs.first != nil }
+        channel.deliver(DeviceFrames.encode(DeviceEvent.opened(host: "Studio")))
+        try await eventually { model.macs.first?.reachable == true }
+        let machine = VirtualMachineID()
+        let signingIn = Task { try await model.signIn(machine, on: Self.studio.id, assumingLocked: true) }
+        let request = DeviceFrames.encode(DeviceEventRequest.signIn(machine: machine.description, assumingLocked: true))
+        try await eventually { channel.sent.contains(request) }
+        channel.deliver(
+            DeviceFrames.encode(DeviceEvent.signedIn(machine: "other", status: .verified, failure: nil)))
+        channel.deliver(
+            DeviceFrames.encode(DeviceEvent.signedIn(machine: machine.description, status: .failed, failure: nil)))
+        #expect(try await signingIn.value == .failed, "the answer of its own machine")
+
+        let pausing = Task { try await model.control(.pause, of: machine, on: Self.studio.id) }
+        try await eventually {
+            channel.sent.contains(
+                DeviceFrames.encode(DeviceEventRequest.control(machine: machine.description, change: .pause)))
+        }
+        channel.deliver(
+            DeviceFrames.encode(
+                DeviceEvent.controlled(machine: machine.description, change: .pause, failure: "No agent drives it.")))
+        await #expect(throws: ServiceError.remoteUnavailable("No agent drives it.")) { try await pausing.value }
+
+        // A cut connection gives up on what waits.
+        let resuming = Task { try await model.control(.resume, of: machine, on: Self.studio.id) }
+        try await eventually {
+            channel.sent.contains(
+                DeviceFrames.encode(DeviceEventRequest.control(machine: machine.description, change: .resume)))
+        }
+        channel.end()
+        await #expect(throws: ServiceError.self) { try await resuming.value }
+    }
+
     @Test func aPairedMacsQuestionIsAnsweredThroughItsHelper() async throws {
         let announced = Locked<[String]>([])
         let (model, _) = model(

@@ -109,6 +109,11 @@ public struct HypervisorEngine: VirtualMachineEngine {
         throws -> any VideoRecording
     // The display's newest picture when its frame is not `after`.
     public typealias VideoFrames = @Sendable (_ after: FrameID?) async -> (image: CGImage, frame: FrameID)?
+    // The worker's picture for a machine's views: the framebuffer's images on their frame ids, placed in the display
+    // `display` reads (ADR-0174 point 3).
+    public typealias ViewSourceMaker =
+        @Sendable (_ frames: @escaping VideoFrames, _ display: @escaping @Sendable () async -> DisplayState?)
+        -> any ViewSource
 
     // The Mac's sound devices, which another adapter drives (ADR-0099). Samples are 16-bit at 48 kHz: stereo out,
     // mono in. A stream starts on a queue of the machine's sound, never on a vCPU or with the USB controller's lock.
@@ -206,6 +211,7 @@ public struct HypervisorEngine: VirtualMachineEngine {
     private let serialPortID: @Sendable (VirtualMachineID) -> USBDeviceID?
     private let sound: SoundHost?
     private let makeVideo: VideoMaker?
+    private let makeViewSource: ViewSourceMaker?
     private let consoleLogs: any ConsoleLogs
     // The app's OSMatesEngineRevision, which saved states record (ADR-0093 point 12).
     private let engineRevision: String?
@@ -218,8 +224,9 @@ public struct HypervisorEngine: VirtualMachineEngine {
         dropFiles: @escaping FileDropHandler, dragOut: FileDragOut, powerSource: PowerSource,
         diskImages: any DiskImageCopier, consoleLogs: any ConsoleLogs,
         serialPortID: @escaping @Sendable (VirtualMachineID) -> USBDeviceID? = { _ in nil }, sound: SoundHost? = nil,
-        makeVideo: VideoMaker? = nil, engineRevision: String?
+        makeVideo: VideoMaker? = nil, makeViewSource: ViewSourceMaker? = nil, engineRevision: String?
     ) {
+        self.makeViewSource = makeViewSource
         self.engineRevision = engineRevision
         self.sound = sound
         self.makeVideo = makeVideo
@@ -253,7 +260,8 @@ public struct HypervisorEngine: VirtualMachineEngine {
             spec: spec, boot: boot, powerSource: powerSource, diskImages: diskImages, network: network,
             fileServer: makeFileServer(), connectGuestAgent: connectGuestAgent,
             serialPortID: serialPortID(spec.id) ?? DeviceIdentifiers.serialPort, sound: sound, makeVideo: makeVideo,
-            consoleLogs: consoleLogs, engineRevision: engineRevision, discs: discs.discs)
+            makeViewSource: makeViewSource, consoleLogs: consoleLogs, engineRevision: engineRevision, discs: discs.discs
+        )
         if let display = machine.display, spec.display != nil {
             let isWindows = spec.guestSystem == .windows
             let (dropFiles, dragOut) = (isWindows ? dropFiles : nil, isWindows ? dragOut : nil)

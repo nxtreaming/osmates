@@ -1,0 +1,190 @@
+import Foundation
+import OSMatesApplication
+import OSMatesDomain
+import OSMatesMCP
+import OSMatesPlatform
+import OSMatesTesting
+import Synchronization
+import Testing
+
+@testable import OSMatesRemote
+
+// `/v1/view` on the Device listener, and the viewing Mac's dial that hands the view to the app: every message parsed
+// before it goes on, the device's bytes bounded on their way to the worker (ADR-0174 point 1).
+@Suite(.timeLimit(.minutes(1))) struct ViewRelayTests {
+    let hostSPKI = DeviceProtocolTests.spki()
+    let clientSPKI = DeviceProtocolTests.spki()
+    let laptop: PairedMac
+    let host: FakeRemoteDeviceHelper
+    let views = FakeRemoteViewOpener()
+    let trust = DeviceTrust()
+    let dialer: DeviceDialer
+
+    init() {
+        laptop = PairedMac(
+            id: RemoteDeviceID("mac-0123456789ab")!, name: "Laptop", fingerprint: DeviceFingerprint(spki: clientSPKI),
+            pairedAt: .now)
+        host = FakeRemoteDeviceHelper(paired: [laptop])
+        dialer = DeviceDialer(security: .plain(host: hostSPKI))
+    }
+
+    func listen(paired: [PairedMac]? = nil) async throws -> DeviceListener {
+        let side = DeviceHost(
+            name: "Studio", spki: hostSPKI, service: host, requests: host,
+            sessions: DeviceMCPSessions(
+                opener: FakeRemoteSessionOpener(profile: .full),
+                makeServer: MCPEndpoint.sessionServer(version: "1.0", recognizer: FakeTextRecognizer())),
+            trust: trust, views: views, viewChannel: { ViewSocket($0) })
+        let clientSPKI = clientSPKI
+        return try await DeviceListener(
+            port: 0, security: .plain(peer: { _ in clientSPKI }), host: side, advertises: false,
+            state: RemoteHelperState(sequence: 1, settings: RemoteSettings(network: true), paired: paired ?? [laptop]),
+            admits: { _ in true })
+    }
+
+    func dial(_ listener: DeviceListener, machine: String = "dev") async throws -> (StreamReader, DeviceConnection) {
+        let connection = try await dialer.connect(
+            RemoteDial(address: "127.0.0.1:\(listener.port)", pin: nil, mac: nil, route: .view(machine: machine)))
+        return (StreamReader(connection.channel), connection)
+    }
+
+    func eventually(_ condition: () async throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !(try await condition()), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await condition())
+    }
+
+    static let frame = ViewMessage.frame(
+        ViewFrame(
+            sequence: 1, epoch: DisplayEpoch(rawValue: 7), display: ViewPixels(width: 1280, height: 800),
+            mode: ViewPixels(width: 1280, height: 800), isKeyFrame: true, data: Data([0, 0, 0, 1, 0x65])))
+
+    @Test func aPairedMacsViewOpensAndCarriesMessagesBothWays() async throws {
+        let listener = try await listen()
+        let (reader, connection) = try await dial(listener)
+
+        #expect(try DeviceFrames.viewControl(try #require(await reader.next())) == .opened(host: "Studio"))
+        #expect(views.opened.map(\.0) == ["dev"] && views.opened.map(\.1) == [laptop.id])
+        let worker = ViewSocket(try #require(views.workers.first))
+        var fromDevice = worker.messages.makeAsyncIterator()
+        await connection.channel.send(binary: ViewMessage.ack(sequence: 1, dropped: false).encoded)
+        #expect(
+            try ViewMessage.decode(try #require(await fromDevice.next()), from: .toWorker)
+                == .ack(sequence: 1, dropped: false))
+        #expect(await worker.writeAll(Self.frame.encoded))
+        #expect(try ViewMessage.decode(try #require(await reader.next()), from: .toViewer) == Self.frame)
+        try await eventually { host.connections.contains { $0.1 == .view && $0.2 } }
+
+        await connection.channel.close(nil)
+        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        await listener.close()
+    }
+
+    @Test func aMessageTheViewDoesNotTakeEndsItAsMalformed() async throws {
+        let listener = try await listen()
+        let (reader, connection) = try await dial(listener)
+        _ = await reader.next()
+        let worker = ViewSocket(try #require(views.workers.first))
+
+        // A frame goes toward the viewer only.
+        await connection.channel.send(binary: Self.frame.encoded)
+
+        #expect(try ViewMessage.decode(try #require(await reader.next()), from: .toViewer) == .ended(.malformed))
+        var messages = worker.messages.makeAsyncIterator()
+        #expect(await messages.next() == nil, "the worker's socket closes, and the worker ends the view")
+        await listener.close()
+    }
+
+    // The listener closes an unpaired Mac's connections; an open view says first that the Mac may no longer view.
+    @Test func anUnpairingEndsAnOpenViewAsNoLongerAllowed() async throws {
+        let listener = try await listen()
+        let (reader, _) = try await dial(listener)
+        #expect(try DeviceFrames.viewControl(try #require(await reader.next())) == .opened(host: "Studio"))
+        let worker = ViewSocket(try #require(views.workers.first))
+
+        listener.update(RemoteHelperState(sequence: 2, settings: RemoteSettings(network: true), paired: []))
+
+        #expect(try ViewMessage.decode(try #require(await reader.next()), from: .toViewer) == .ended(.notAllowed))
+        #expect(await reader.next() == nil)
+        var messages = worker.messages.makeAsyncIterator()
+        #expect(await messages.next() == nil, "the worker's socket closes, and the worker ends the view")
+        await listener.close()
+    }
+
+    @Test func aRefusedViewSaysWhyAsAViewsReason() async throws {
+        let listener = try await listen()
+        views.refuse(with: .remoteViewUnavailable(machine: "dev", reason: .tooManyViews))
+        let (reader, _) = try await dial(listener)
+
+        guard case .refused(let refusal)? = try? DeviceFrames.viewControl(try #require(await reader.next())) else {
+            Issue.record("no refusal")
+            return
+        }
+        #expect(ServiceError(refusal) == .remoteViewUnavailable(machine: "dev", reason: .tooManyViews))
+        await listener.close()
+    }
+
+    @Test func anUnpairedMacOrAViewWithoutAMachineIsRefused() async throws {
+        let listener = try await listen(paired: [])
+        let (reader, _) = try await dial(listener)
+        guard case .refused(let refusal)? = try? DeviceFrames.viewControl(try #require(await reader.next())) else {
+            Issue.record("no refusal")
+            return
+        }
+        #expect(refusal.code == ServiceError.EncodedCase.deviceNotAllowed.rawValue)
+        #expect(views.opened.isEmpty)
+        await listener.close()
+
+        #expect(DeviceProtocol.viewMachine(of: "/v1/view") == nil)
+        #expect(DeviceProtocol.viewMachine(of: "/v1/view?machine=dev&machine=other") == nil)
+        #expect(DeviceProtocol.viewMachine(of: DeviceProtocol.viewTarget(machine: "my machine")) == "my machine")
+    }
+
+    // A worker that takes nothing never holds more than 64 KiB of the device's: the view closes past it.
+    @Test func theDevicesBytesPastTheBoundCloseTheView() async throws {
+        let listener = try await listen()
+        let (reader, connection) = try await dial(listener)
+        _ = await reader.next()
+        let worker = try #require(views.workers.first)
+        var size: Int32 = 4096
+        setsockopt(worker.fileDescriptor, SOL_SOCKET, SO_RCVBUF, &size, socklen_t(MemoryLayout<Int32>.size))
+
+        let item = ViewMessage.input(
+            ViewInputItem(sequence: 1, after: 0, input: .text(String(repeating: "a", count: 16))))
+        for _ in 0..<(4 * ViewRelay.deviceBacklog / item.encoded.count) {
+            await connection.channel.send(binary: item.encoded)
+        }
+
+        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        await listener.close()
+    }
+
+    @Test func theViewingMacsHelperHandsTheAppOnlyWhatItParsed() async throws {
+        let listener = try await listen()
+        let dialing = DeviceDialing(
+            name: "Laptop", spki: clientSPKI, service: host, connect: dialer.connect,
+            lines: { LineSocket($0, limit: $1) }, viewChannel: { ViewSocket($0) })
+        let dial = RemoteDial(
+            address: "127.0.0.1:\(listener.port)", pin: nil, mac: nil, route: .view(machine: "dev"))
+        let running = Task { await dialing.dial(dial) }
+        try await eventually { host.dialed.count == 1 }
+        let handed = try #require(host.dialed.first)
+        #expect(handed.outcome == .connected(session: nil))
+        let app = ViewSocket(try #require(handed.socket))
+        let worker = ViewSocket(try #require(views.workers.first))
+
+        #expect(await worker.writeAll(Self.frame.encoded))
+        var toApp = app.messages.makeAsyncIterator()
+        #expect(try ViewMessage.decode(try #require(await toApp.next()), from: .toViewer) == Self.frame)
+        #expect(await app.writeAll(ViewMessage.keyFrame.encoded))
+        var toWorker = worker.messages.makeAsyncIterator()
+        #expect(try ViewMessage.decode(try #require(await toWorker.next()), from: .toWorker) == .keyFrame)
+
+        app.close()
+        await running.value
+        try await eventually { host.connections.contains { $0.1 == .view && !$0.2 } }
+        await listener.close()
+    }
+}

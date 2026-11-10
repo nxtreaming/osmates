@@ -39,6 +39,8 @@ public protocol WorkerCoordinator: Sendable {
     // flow to `host`.
     func admitCredentialFlow(sourcePort: UInt16, host: CredentialHost, worker: Int32, for id: VirtualMachineID)
         async throws
+    // A view osmatesd opened ended in the machine's current worker `worker`, and why (ADR-0174).
+    func remoteViewEnded(_ view: UUID, _ end: RemoteViewEnd, worker: Int32, for id: VirtualMachineID) async throws
 }
 
 public struct WorkerReport: Codable, Hashable, Sendable {

@@ -2,7 +2,7 @@ mod accessibility;
 #[cfg(any(windows, target_os = "macos", test))]
 mod archive;
 mod bitlocker;
-#[cfg(any(target_os = "linux", all(test, unix)))]
+#[cfg(unix)]
 mod capture;
 #[cfg(target_os = "macos")]
 mod cf;
@@ -67,9 +67,10 @@ use osmates_agent::{gitignore, protocol};
 // screen to a view; `capture console <interval>` sends the text console's on standard input and output, as the root
 // agent does inline for the host (ADR-0174). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
-// accessibility tree and the clipboard, and that helper runs `session trusted` to learn whether a new process of its
-// code is trusted (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard
-// in a new process (ADR-0125); the host runs `archive` on the desktop for the clipboard's files (ADR-0045).
+// accessibility tree, the clipboard and a view's capture (ADR-0174), and that helper runs `session trusted` to learn
+// whether a new process of its code is trusted (ADR-0081), and `session locale [--set]` to read and set the account's
+// languages, region and keyboard in a new process (ADR-0125); the host runs `archive` on the desktop for the
+// clipboard's files (ADR-0045).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]

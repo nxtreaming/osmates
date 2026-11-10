@@ -58,6 +58,9 @@ final class VirtualizationMachine: NSObject, RunningMachine {
     let personInput: PersonInput?
     private let displayStream: DisplayStream?
     private let makeVideo: VirtualizationEngine.VideoMaker?
+    private let makeViewSource: VirtualizationEngine.ViewSourceMaker?
+    // Made at the first view, for the run (ADR-0174).
+    private var views: (any ViewSource)?
     private let input = InputState()
     private let keyboard: FrameworkKeyboard
     private let pointer: FrameworkPointer
@@ -107,6 +110,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         console: (pipe: FileHandle, log: URL, logs: any ConsoleLogs, typist: ConsoleTypist?)? = nil,
         room: (files: [URL], base: @Sendable () -> UInt64)? = nil,
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
+        makeViewSource: VirtualizationEngine.ViewSourceMaker? = nil,
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
         drives: FrameworkDrives,
         accelerated: AcceleratedGPU? = nil,
@@ -116,6 +120,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         self.accelerated = accelerated
         self.checkShareFolder = checkShareFolder
         self.makeVideo = makeVideo
+        self.makeViewSource = makeViewSource
         self.sound = sound?.state
         microphoneAccess = sound?.access
         let (events, eventContinuation) = AsyncStream.makeStream(of: MachineEvent.self)
@@ -862,6 +867,34 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         ).perform(actions)
     }
 
+    // As agents' input, through the framework's view, with each press, move, scroll and character inside the gate.
+    func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws {
+        guard let machineView, let display, let displayStream else { throw VirtualizationError.displayUnavailable }
+        try InputAction.check(actions, against: frame, shown: state(of: displayStream.frames.shown(), undrawn: nil))
+        try await InputSynthesizer(
+            view: machineView, display: display, state: input, keyboard: keyboard, pointer: pointer,
+            deadline: deadline
+        ).perform(actions)
+    }
+
+    // The guest's own capture: a view never opens, shows or captures the machine's window (ADR-0174 point 3).
+    func viewSource() async throws -> any ViewSource {
+        if let views { return views }
+        guard display != nil, let displayStream else { throw VirtualizationError.displayUnavailable }
+        guard let makeViewSource else { throw VirtualizationError.captureFailed("this process makes no views") }
+        let made = makeViewSource(
+            { [weak self] in
+                guard let self else { throw VirtualizationError.guestAgentUnreachable("the machine ended") }
+                return try await self.connectCapture()
+            },
+            { @MainActor [weak self, weak displayStream] in
+                guard let self, let displayStream else { return nil }
+                return self.state(of: displayStream.frames.shown(), undrawn: nil)
+            })
+        views = made
+        return made
+    }
+
     func perform(_ pointer: WindowPointer) async throws {
         throw VirtualizationError.inputFailed("the window's mouse and pinch go to engine machines only")
     }
@@ -1170,13 +1203,29 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         try await connectAgent(on: \.setUpPort)
     }
 
+    // A second connection to the agent's port, which `capture/open` turns into the capture's (ADR-0174 point 4).
+    func connectCapture() async throws -> FileHandle {
+        guard let guestAgent else { throw VirtualizationError.guestAgentUnreachable("the machine has no agent") }
+        return try await connectSocket(toPort: guestAgent.port)
+    }
+
     private func connectAgent(on port: KeyPath<VirtualizationEngine.GuestAgentEndpoint, UInt32>) async throws
         -> GuestAgentConnection
     {
-        guard let guestAgent, let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
+        guard let guestAgent else {
             throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
         }
-        let port = guestAgent[keyPath: port]
+        let connection = try await connectSocket(toPort: guestAgent[keyPath: port])
+        let pausedTime = pausedTime
+        return try await guestAgent.connect(connection) {
+            pausedTime.held
+        }
+    }
+
+    private func connectSocket(toPort port: UInt32) async throws -> FileHandle {
+        guard let device = virtualMachine.socketDevices.first as? VZVirtioSocketDevice else {
+            throw VirtualizationError.guestAgentUnreachable("the machine has no socket device")
+        }
         let descriptor: Int32
         do {
             descriptor = try await withCheckedThrowingContinuation { continuation in
@@ -1195,10 +1244,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         guard descriptor >= 0 else {
             throw VirtualizationError.guestAgentUnreachable(String(cString: strerror(errno)))
         }
-        let pausedTime = pausedTime
-        return try await guestAgent.connect(FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)) {
-            pausedTime.held
-        }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
     func reconnectNetwork(to sharedNetwork: NetworkLease?) async throws {

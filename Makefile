@@ -21,7 +21,7 @@ VIRGL_INPUTS  := scripts/build/virgl-requirements.txt \
 	$(wildcard ThirdParty/$(id)/patches/*.patch))
 SWIFT_SOURCES := OSMates OSMatesWorker OSMatesDaemon OSMatesCLI OSMatesRemoteHelper OSMatesSBOMTool OSMatesUITests \
 	$(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests Packages/OSMatesEdition/Package.swift \
-	Packages/OSMatesEdition/Sources
+	Packages/OSMatesEdition/Sources osmates-agent/macos/capture
 AGENT         := osmates-agent
 AGENT_VARIANT := .build/agent-variant
 UPDATE_VARIANT := .build/xcode-update-variant

@@ -1163,6 +1163,41 @@ public final class FakeMachineControl: MachineControl {
         }
     }
 
+    // The views osmatesd asked for, by id and device name; a refusal the next ones meet; a hold the next ones wait in.
+    public let openedViews = Mutex<[(UUID, String)]>([])
+    public let viewRefusal = Mutex<ServiceError?>(nil)
+    public let viewHold = Mutex<(isOn: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+    public func openView(_ view: UUID, viewer: String) async throws -> FileHandle {
+        let held = viewHold.withLock { $0.isOn }
+        if held {
+            await withCheckedContinuation { continuation in viewHold.withLock { $0.waiting.append(continuation) } }
+        }
+        if let refusal = viewRefusal.withLock({ $0 }) { throw refusal }
+        openedViews.withLock { $0.append((view, viewer)) }
+        var descriptors: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0 else {
+            throw ServiceError.controlFailed("socketpair failed")
+        }
+        close(descriptors[1])
+        return FileHandle(fileDescriptor: descriptors[0], closeOnDealloc: true)
+    }
+
+    public func holdViews() {
+        viewHold.withLock { $0.isOn = true }
+    }
+
+    public func releaseViews() {
+        let waiting = viewHold.withLock { hold in
+            hold.isOn = false
+            defer { hold.waiting = [] }
+            return hold.waiting
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
     // One end of a socket pair, as the worker hands it out.
     public func openGuestStream(port: UInt16) async throws -> FileHandle {
         if let refusal = tunnels.withLock({ $0.refusal }) { throw refusal }

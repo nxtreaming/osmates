@@ -77,6 +77,8 @@ public protocol MachineControl: Sendable {
     func forwards() async throws -> [ForwardStatus]
     // The Mac's end of a stream to the guest's localhost:port through its agent, once the agent connected it.
     func openGuestStream(port: UInt16) async throws -> FileHandle
+    // osmatesd's view for a device named `viewer`: the worker's end of the view's socket (ADR-0174).
+    func openView(_ view: UUID, viewer: String) async throws -> FileHandle
     // osmatesd's answer to a program's request, which the agent hands to the program; false once it had gone or no
     // agent answers (ADR-0131).
     func answerGuest(_ id: GuestHostCallID, _ answer: GuestHostAnswer) async throws -> Bool

@@ -112,6 +112,12 @@ public protocol RunningMachine: Sendable {
     // pointer actions run only in its epoch while the display is not resizing, as the read whose size scales the points
     // shows (ADR-0108).
     func perform(_ actions: [InputAction], shown frame: FrameID?) async throws
+    // A view's input, the person's, mapped and in the caller's input turn: each press, move, scroll and character
+    // reaches the machine only through `deadline.admit`, so none lands after its view ended or past its 10 seconds;
+    // releases go unchecked. Throws `InputError.inputExpired` at the step the gate refused (ADR-0174 point 12).
+    func performViewInput(_ actions: [InputAction], shown frame: FrameID?, deadline: InputDeadline) async throws
+    // The machine's picture for views, made once a run; throws without a display (ADR-0174 point 3).
+    func viewSource() async throws -> any ViewSource
     // The window's relative mouse and pinch, which only the engine's window makes.
     func perform(_ pointer: WindowPointer) async throws
     // Every key, modifier and button the machine's keyboard and pointer hold goes up in the guest, without waiting

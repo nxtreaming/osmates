@@ -101,6 +101,23 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let makeVideo: VirtualizationEngine.VideoMaker = { file, width, height, limits, frames in
             try DisplayVideo(file: file, width: width, height: height, limits: limits, frames: frames)
         }
+        // A paired Mac's views: the guest's own capture on Virtualization.framework, the framebuffer on the engine
+        // (ADR-0174 point 3).
+        let makeGuestViews: VirtualizationEngine.ViewSourceMaker = { connect, display in
+            GuestScreenSource(
+                open: {
+                    do {
+                        return try await GuestScreenCapture.open(
+                            over: try await connect(),
+                            settings: GuestScreenCapture.Settings(maximumPixels: ViewStream.maximumPixels))
+                    } catch GuestScreenCapture.Failure.agentTooOld {
+                        throw CaptureOpenFailure.agentTooOld
+                    }
+                }, display: display)
+        }
+        let makeEngineViews: HypervisorEngine.ViewSourceMaker = { frames, display in
+            EngineViewSource(frames: frames, display: display)
+        }
         // ANGLE's libraries, which the worker's bundle embeds, load only for a machine with the accelerated GPU, and
         // the render server starts only for it.
         let frameworks =
@@ -128,7 +145,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, rootDiskImage: rootDiskImage,
-            makeVideo: makeVideo,
+            makeVideo: makeVideo, makeViewSource: makeGuestViews,
             sound: SoundHosts.framework(), discImages: discImages,
             makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
             fileDrags: (drop: dropFiles, dragOut: dragOut)
@@ -161,7 +178,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
                 diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
-                engineRevision: build.engine),
+                makeViewSource: makeEngineViews, engineRevision: build.engine),
         ])
         let guestAgents = Result { try GuestAgentPackages.load(from: resources) }.mapError { error in
             ServiceError.guestAgentUnavailable("The app's guest agents cannot be read: \(error)")
@@ -195,6 +212,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             screenReader: VisionTextRecognizer(), capacity: FileMachineStore.volume(holding:),
             suspensions: FileSuspensionStore(), hostBuild: SystemHostFacts.system.description,
             build: build, listening: LoopbackListeners(), socketPairs: SocketPairs.make,
+            viewChannels: SocketPairs.views,
             showWindow: { [weak self] in await self?.personAskedForTheWindow() },
             shareEvents: ShareEventReplay.Host(watcher: FSEventsFolderWatcher(), files: files),
             idleSleep: ActivityIdleSleepPrevention(), internetPath: PathMonitorInternetPath(),

@@ -73,6 +73,8 @@ public final class DaemonListener: Sendable {
         // The browser at the tailnet name (ADR-0174).
         public var passkeys: (any RemotePasskeyService)?
         public var passkeyHelper: (any RemotePasskeyHelperService)?
+        // A device's views of this Mac's machines (ADR-0174).
+        public var views: (any RemoteViewHosting)?
 
         public init(
             service: any RemoteService, helper: any RemoteHelperService, devices: any RemoteDeviceService,
@@ -81,7 +83,7 @@ public final class DaemonListener: Sendable {
             connect: @escaping Connector, clientAbove: @escaping @Sendable (Int32) -> AgentClient?,
             open: @escaping Opener, helperConnected: @escaping @Sendable () async -> Void,
             helperEnded: @escaping @Sendable () async -> Void, passkeys: (any RemotePasskeyService)? = nil,
-            passkeyHelper: (any RemotePasskeyHelperService)? = nil
+            passkeyHelper: (any RemotePasskeyHelperService)? = nil, views: (any RemoteViewHosting)? = nil
         ) {
             self.service = service
             self.helper = helper
@@ -95,6 +97,7 @@ public final class DaemonListener: Sendable {
             self.helperEnded = helperEnded
             self.passkeys = passkeys
             self.passkeyHelper = passkeyHelper
+            self.views = views
         }
     }
 
@@ -825,6 +828,12 @@ struct Router: Sendable {
             case .admitCredentialFlow(let sourcePort, let host, let worker, let id):
                 try await coordinator.admitCredentialFlow(sourcePort: sourcePort, host: host, worker: worker, for: id)
                 return (.done, nil)
+            case .remoteViewEnded(let view, let end, let worker, let id):
+                try await coordinator.remoteViewEnded(view, end, worker: worker, for: id)
+                return (.done, nil)
+            // Only through `asDevice`, which serves it as the device it names.
+            case .openRemoteView:
+                throw Self.refusal(of: request, by: caller)
             case .openAgentSession, .openRemoteAgentSession:
                 return (.done, nil)
             case .remoteHello(let hello):
@@ -1039,6 +1048,13 @@ extension Router {
         return remote
     }
 
+    private func viewHosting() throws -> any RemoteViewHosting {
+        guard let views = try remoted().views else {
+            throw ServiceError.remoteUnavailable("this osmatesd serves no views to paired Macs")
+        }
+        return views
+    }
+
     private func passkeyService() throws -> any RemotePasskeyService {
         guard let passkeys = try remoted().passkeys else {
             throw ServiceError.remoteUnavailable("this osmatesd serves no browser at the tailnet name")
@@ -1064,13 +1080,40 @@ extension Router {
             guard inner.allowedCallers.contains(.device) else {
                 throw ServiceError.deviceNotAllowed("a paired Mac may not ask for \(inner.caseName)")
             }
+            // Take Control and Resume Agent alone; ending an agent's session is this Mac's person's (ADR-0174).
+            if case .personControl(.end, _) = inner {
+                throw ServiceError.deviceNotAllowed("a paired Mac may not end an agent session")
+            }
             let actor = AuditActor(device: reference)
             var ticket: AuditTicket?
             if let call = inner.auditCall(by: .device), let audit {
                 ticket = try await audit.begin(call, by: actor, tool: nil)
             }
             let reply: DaemonReply
+            var attachment: xpc_object_t?
             switch inner {
+            // XPC sends a duplicate; osmatesd's copy closes with the handle once the reply is made (ADR-0084 point 10).
+            case .openRemoteView(let machine):
+                do {
+                    let (opened, socket) = try await viewHosting().openRemoteView(of: machine, for: reference)
+                    attachment = try MessageEnvelope.attachment(for: socket)
+                    reply = .remoteView(opened)
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            // Typed from the password this Mac keeps (ADR-0034); a device never sends one.
+            case .signIn(let machine, let assumingLocked):
+                do {
+                    reply = .verification(try await person.service.signIn(machine, assumingLocked: assumingLocked))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
+            case .personControl(let change, let machine):
+                do {
+                    reply = .lease(try await person.service.control(change, of: machine))
+                } catch let error as ServiceError {
+                    reply = .failure(error)
+                }
             case .library(let includingSpace):
                 reply = .library(try await person.service.library(includingSpace: includingSpace))
             case .approvals(let sequence, let wait):
@@ -1089,7 +1132,7 @@ extension Router {
                 let (outcome, detail) = reply.auditOutcome(keepingText: inner.keepsErrorText)
                 await audit?.end(ticket, outcome, detail: detail)
             }
-            return (reply, nil)
+            return (reply, attachment)
         } catch let error as ServiceError {
             return (.failure(error), nil)
         } catch {

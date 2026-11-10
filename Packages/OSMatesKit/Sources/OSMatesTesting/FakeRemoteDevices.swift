@@ -73,6 +73,10 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
         var pairingAnswer: PairingAnswer = .refused(.closed)
         var answering: CheckedContinuation<PairingAnswer, Never>?
         var keysDone: [(DeviceKeyRequest, DeviceKeyOutcome)] = []
+        var signIns: [(String, Bool, RemoteDeviceID)] = []
+        var controls: [(PersonControl, String, RemoteDeviceID)] = []
+        // Sign Ins that wait for `releaseSignIns()`, nil while each answers at once.
+        var heldSignIns: [CheckedContinuation<Void, Never>]?
     }
 
     private let state = Mutex(State())
@@ -92,6 +96,10 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
     public var dialed: [Dialed] { state.withLock { $0.dialed } }
     public var connections: [(RemoteDeviceID, DeviceProtocol.Route, Bool)] { state.withLock { $0.connections } }
     public var answers: [(ApprovalID, ApprovalAnswer, RemoteDeviceID)] { state.withLock { $0.answers } }
+    // Each Sign In a device asked for: the machine, whether it assumed a lock, and the device.
+    public var signIns: [(String, Bool, RemoteDeviceID)] { state.withLock { $0.signIns } }
+    // Each Take Control or Resume Agent a device asked for.
+    public var controls: [(PersonControl, String, RemoteDeviceID)] { state.withLock { $0.controls } }
     // The sequence each read of the questions came after.
     public var cursors: [UInt64?] { state.withLock { $0.cursors } }
 
@@ -183,6 +191,40 @@ public final class FakeRemoteDeviceHelper: RemoteDeviceHelperService, RemoteDevi
 
     public func answer(_ question: ApprovalID, with answer: ApprovalAnswer, as device: RemoteDeviceID) async throws {
         state.withLock { $0.answers.append((question, answer, device)) }
+    }
+
+    public func signIn(_ machine: String, assumingLocked: Bool, as device: RemoteDeviceID) async throws
+        -> Verification
+    {
+        await withCheckedContinuation { continuation in
+            let waits = state.withLock { state -> Bool in
+                state.signIns.append((machine, assumingLocked, device))
+                guard state.heldSignIns != nil else { return false }
+                state.heldSignIns?.append(continuation)
+                return true
+            }
+            if !waits { continuation.resume() }
+        }
+        return Verification(.verified, "the login screen went away")
+    }
+
+    // From now on a Sign In answers only at `releaseSignIns()`, as one that waits for the login screen.
+    public func holdSignIns() {
+        state.withLock { $0.heldSignIns = $0.heldSignIns ?? [] }
+    }
+
+    public func releaseSignIns() {
+        let waiting = state.withLock { state in
+            defer { state.heldSignIns = nil }
+            return state.heldSignIns ?? []
+        }
+        for continuation in waiting {
+            continuation.resume()
+        }
+    }
+
+    public func control(_ change: PersonControl, of machine: String, as device: RemoteDeviceID) async throws {
+        state.withLock { $0.controls.append((change, machine, device)) }
     }
 }
 
