@@ -50,7 +50,9 @@
                 state.withLock { $0.current ? UpdatePlan(phase: .serving, room: 0, items: []) : $0.plan }
             }
 
-            func drain(_ choices: [String: UpdateChoice], application: String) async throws -> UpdatePlan {
+            func drain(_ choices: [String: UpdateChoice], application: String, unattended: Bool) async throws
+                -> UpdatePlan
+            {
                 let written = choices.mapValues(\.rawValue)
                 try JSONEncoder().encode(written).write(to: URL(filePath: file.path + ".drain.json"))
                 return state.withLock { state in

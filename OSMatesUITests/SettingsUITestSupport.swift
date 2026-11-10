@@ -1,7 +1,7 @@
 import XCTest
 
 enum SettingsUITestSupport {
-    static let panes = ["General", "Agents", "Command Line", "Remote", "Updates", "Privacy"]
+    static let panes = ["General", "Account", "Agents", "Command Line", "Remote", "Updates", "Privacy"]
 
     // ⌘, then the pane's toolbar button; the window is the one that holds the toolbar.
     @MainActor

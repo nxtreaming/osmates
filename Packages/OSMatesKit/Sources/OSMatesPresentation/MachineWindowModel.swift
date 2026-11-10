@@ -20,10 +20,10 @@ public final class MachineWindowModel {
 
     public private(set) var report: MachineReport
     public private(set) var traits: MachineTraits
-    // A Start from this window that waits for the machine to run in a new worker, and its wait for a macOS machine to
-    // stop while it has one (ADR-0104).
+    // A Start from this window that waits for the machine to run in a new worker, and its wait for a machine to stop
+    // while it has one (ADR-0104, ADR-0164).
     public private(set) var isStarting = false
-    public private(set) var macOSWait: MacOSWait?
+    public private(set) var startWait: StartWait?
     // The workers whose failed start this window reported.
     @ObservationIgnored private var failedStarts: Set<Int32> = []
 
@@ -426,8 +426,11 @@ public final class MachineWindowModel {
         _ = try await change(.disc(disc))
     }
 
-    // What the window does of a failure's actions; the others are words (ADR-0104).
-    public static let windowActions: Set<RecoveryAction.Kind> = [.start, .startFromDisk, .changeDiscAnyway]
+    // What the window does of a failure's actions; the others are words (ADR-0104). A page opens in the browser, and
+    // Account Settings… opens Settings > Account in the app (ADR-0164 point 18).
+    public static let windowActions: Set<RecoveryAction.Kind> = [
+        .start, .startFromDisk, .changeDiscAnyway, .openPage, .accountSettings,
+    ]
 
     public func recoverable(title: String, _ error: any Error) -> RecoverableFailure {
         RecoverableFailure(title: title, error: error, performing: Self.windowActions)
@@ -461,7 +464,7 @@ public final class MachineWindowModel {
         isStarting = true
         defer {
             isStarting = false
-            macOSWait = nil
+            startWait = nil
         }
         let since = try await latestEvent()
         if fromDisk {
@@ -472,7 +475,7 @@ public final class MachineWindowModel {
             let status = try await service.startMachine(
                 named: spec.id.description,
                 options: StartOptions(withoutNetwork: withoutNetwork, queue: queue, basicDisplay: basicDisplay))
-            macOSWait = status.macOSWait
+            startWait = status.startWait
         case .library(isEphemeral: true):
             throw ServiceError.noSuchMachine(spec.name)
         case .specFile:
@@ -495,7 +498,7 @@ public final class MachineWindowModel {
 
     // Cancel Start: a stop takes the waiting start out of the line, and the start ends without a worker.
     public func cancelStart() async throws {
-        guard macOSWait != nil else { return }
+        guard startWait != nil else { return }
         try await service.stop(spec.id)
     }
 
@@ -563,11 +566,11 @@ public final class MachineWindowModel {
     private func runsElsewhere(after sequence: UInt64?, within limit: Duration?) async throws -> Int32 {
         var deadline = limit.map { ContinuousClock.now + $0 }
         var sequence = sequence
-        var waited = macOSWait != nil
+        var waited = startWait != nil
         while true {
             let status = try await service.virtualMachines().first { $0.id == spec.id }
-            macOSWait = status?.macOSWait
-            if status?.macOSWait != nil {
+            startWait = status?.startWait
+            if status?.startWait != nil {
                 waited = true
                 deadline = limit.map { ContinuousClock.now + $0 }
             } else if waited, let status, status.state.isFinal,
@@ -597,7 +600,7 @@ public final class MachineWindowModel {
                 throw ServiceError.launchFailed("The machine did not start within \(limit ?? .zero).")
             }
             // Its place in line changes without an event.
-            let eventWait = macOSWait == nil ? timing.eventWait : min(timing.eventWait, .seconds(2))
+            let eventWait = startWait == nil ? timing.eventWait : min(timing.eventWait, .seconds(2))
             let wait = deadline.map { min(eventWait, max(.zero, $0 - .now)) } ?? eventWait
             let events = try await service.events(after: sequence, of: spec.id.description, waiting: wait)
             sequence = events.last?.sequence ?? sequence

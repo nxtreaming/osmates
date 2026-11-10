@@ -85,8 +85,8 @@ import Testing
         let start = Task {
             try await model.perform(.start(machine: "mac3", withoutNetwork: false, queue: true), forThePerson: true)
         }
-        try await until { model.macOSWait != nil }
-        #expect(model.macOSWait?.running == ["mac1", "mac2"])
+        try await until { model.startWait != nil }
+        #expect(model.startWait?.running == ["mac1", "mac2"])
         #expect(launches(of: mac3) == 1, "no launch while it waits")
 
         try await supervisor.report(.stopped, detail: nil, for: mac1.id)
@@ -95,26 +95,26 @@ import Testing
         try await supervisor.report(.running, detail: nil, for: mac3.id)
 
         #expect(try await start.value == 42)
-        #expect(model.macOSWait == nil && !model.isStarting)
+        #expect(model.startWait == nil && !model.isStarting)
     }
 
     // The record of the stopped run keeps this window's worker, which ends the wait all the same.
     @Test func cancelStartEndsTheWaitWithoutALaunch() async throws {
         let (model, mac3, _) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await until { model.macOSWait != nil }
+        try await until { model.startWait != nil }
 
         try await model.cancelStart()
 
         await #expect(throws: CancellationError.self) { try await start.value }
         #expect(launches(of: mac3) == 1)
-        #expect(!model.isStarting && model.macOSWait == nil)
+        #expect(!model.isStarting && model.startWait == nil)
     }
 
     @Test func aTurnThatFailsSaysWhyInTheWindow() async throws {
         let (model, mac3, mac1) = try await stoppedWindow()
         let start = Task { try await model.start(forThePerson: true, queue: true) }
-        try await until { model.macOSWait != nil }
+        try await until { model.startWait != nil }
         await store.setVolume(LibraryVolume(name: "Macintosh HD", available: 1 << 30, free: 1 << 30))
 
         try await supervisor.report(.stopped, detail: nil, for: mac1.id)

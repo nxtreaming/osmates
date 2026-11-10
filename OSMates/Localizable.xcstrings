@@ -209,6 +209,9 @@
     "OSMates Is Not Running" : {
 
     },
+    "OSMates couldn’t read this Mac’s edition, which decides the updates it gets. Settings > Account says why." : {
+
+    },
     "OSMates stopped while it read %@. Resume, and choose the file again." : {
 
     },
@@ -297,6 +300,9 @@
 
     },
     "Waiting for a macOS machine to stop" : {
+
+    },
+    "Waiting for a machine to stop" : {
 
     },
     "Welcome to OSMates" : {

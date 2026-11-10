@@ -17,6 +17,7 @@ struct SettingsView: View {
                     ServiceRegistrationButtons()
                 }
             }
+            tab(.account) { AccountSettingsView(licenseAgreement: HelpCommands.termsOfService) }
             tab(.agents) { AgentsSettingsView() }
             tab(.commandLine) { CommandLineSettingsView() }
             tab(.remote) { RemoteSettingsView() }

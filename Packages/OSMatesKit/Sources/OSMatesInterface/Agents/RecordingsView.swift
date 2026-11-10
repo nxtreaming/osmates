@@ -91,6 +91,7 @@ public struct RecordingsView: View {
 
 struct RecordingsList: View {
     @Environment(RecordingsModel.self) private var model
+    @Environment(AccountModel.self) private var account: AccountModel?
     @State private var selection: RecordingID?
 
     var body: some View {
@@ -160,6 +161,7 @@ struct RecordingsList: View {
                 } label: {
                     Text("Export…", bundle: .module)
                 }
+                .disabled(account?.requirement(for: .recordingExport, isOn: false) != nil)
                 Button {
                     if let folder = model.recording(id)?.folder {
                         NSWorkspace.shared.activateFileViewerSelecting([folder])

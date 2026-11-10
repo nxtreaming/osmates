@@ -22,7 +22,7 @@ import Testing
         var pause: PauseReason?
         var canSuspend = false
         var temporary = false
-        var wait: MacOSWait?
+        var wait: StartWait?
         var control: ControlSummary?
         var compaction: JobID?
 
@@ -31,7 +31,7 @@ import Testing
             let display = hasDisplay ? MenuBarContentTests.display : nil
             let status = VirtualMachineStatus(
                 id: id, name: name, state: state, workerProcessIdentifier: state.isFinal ? nil : worker,
-                detail: pause?.description, pauseReason: pause, display: display, control: control, macOSWait: wait,
+                detail: pause?.description, pauseReason: pause, display: display, control: control, startWait: wait,
                 canSuspend: canSuspend)
             let configuration =
                 inLibrary
@@ -69,7 +69,7 @@ import Testing
             [
                 Machine(name: "running", state: .running), Machine(name: "paused", state: .paused, pause: .person),
                 Machine(name: "starting", state: .starting),
-                Machine(name: "waiting", state: .starting, wait: MacOSWait(running: ["a", "b"], place: 1)),
+                Machine(name: "waiting", state: .starting, wait: StartWait(running: ["a", "b"], place: 1)),
                 Machine(name: "stopping", state: .stopping), Machine(name: "temp", state: .running, temporary: true),
                 Machine(name: "spec", state: .running, inLibrary: false), Machine(name: "stopped", state: .stopped),
                 Machine(name: "failed", state: .failed), Machine(name: "suspended", state: .suspended),
@@ -165,7 +165,7 @@ import Testing
 
     @Test func cancelsAWaitingStart() throws {
         let waiting = try row(
-            Machine(name: "mac", state: .starting, wait: MacOSWait(running: ["mac1", "mac2"], place: 1)))
+            Machine(name: "mac", state: .starting, wait: StartWait(running: ["mac1", "mac2"], place: 1)))
         #expect(waiting.actions == [.cancelStart])
         #expect(waiting.status.phase == .waitingToStart)
         #expect(try row(Machine(name: "mac", state: .starting)).actions.isEmpty)

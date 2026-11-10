@@ -17,13 +17,13 @@ public struct MachineStatePage: View {
         public var action: MachineAction?
         // A Start from the page waits for the machine to run in a new worker.
         public var isStarting: Bool
-        // Why a macOS machine's start waits, with Cancel Start (ADR-0104).
+        // Why a start waits for a place, with Cancel Start (ADR-0104, ADR-0164).
         public var wait: String?
 
         // Nil for a machine that starts, runs or shuts down: the display shows then.
         public init?(
             _ report: MachineReport, traits: MachineTraits, machine: String, isStarting: Bool = false,
-            wait: MacOSWait? = nil
+            wait: StartWait? = nil
         ) {
             let condition = MachineCondition(report, traits: traits)
             let phase = MachineStatus(condition).phase

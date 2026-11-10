@@ -22,6 +22,12 @@ public final class SoftwareUpdater {
     public private(set) var automaticallyChecksForUpdates = false
     public private(set) var automaticallyDownloadsUpdates = false
     public private(set) var includesBetaVersions: Bool
+    // What osmatesd last said of this Mac's year of updates (ADR-0164 point 10).
+    public private(set) var coverage: UpdateCoverage
+    // The newest release the last check left out for the year.
+    public private(set) var uncovered: UncoveredRelease?
+    // Reads the edition again, which comes back through `cover(_:)`; the account model sets it.
+    @ObservationIgnored public var readsEdition: (@MainActor () async -> Void)?
 
     @ObservationIgnored private let sparkle: (any SparkleUpdater)?
     @ObservationIgnored private let channel: String?
@@ -29,15 +35,22 @@ public final class SoftwareUpdater {
     @ObservationIgnored private let suite: String?
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    @ObservationIgnored private var deferredCheck = false
+    @ObservationIgnored private var anyway = false
+    @ObservationIgnored private var leftOut: UncoveredRelease?
+    @ObservationIgnored private var reading: Task<Void, Never>?
 
-    // `channel` is the build's OSMatesReleaseChannel.
-    public init(sparkle: (any SparkleUpdater)?, channel: String?, suite: String? = nil) {
+    // `channel` is the build's OSMatesReleaseChannel, `version` its CFBundleShortVersionString: a beta has no year of
+    // updates, as osmatesd decides (ADR-0164 point 5).
+    public init(sparkle: (any SparkleUpdater)?, channel: String?, version: String? = nil, suite: String? = nil) {
         self.sparkle = sparkle
         self.channel = channel
         self.suite = suite
         isAvailable = sparkle != nil
         isBeta = channel == UpdateChannels.beta
         includesBetaVersions = UserDefaults(suiteName: suite)?.bool(forKey: Self.includesBetaVersionsKey) ?? false
+        let beta = version.map { ReleaseStage(version: $0, channel: channel) == .beta } ?? isBeta
+        coverage = beta ? .every : .unread
     }
 
     // Not in init: a `--register-daemon` run schedules no check. The header goes on first, so the first check has it.
@@ -70,8 +83,72 @@ public final class SoftwareUpdater {
             runningChannel: channel)
     }
 
+    // A check the person asks for before osmatesd told the edition reads it first, so Sparkle never picks a release
+    // past Pro's year for them; one the read can't tell is refused with why (ADR-0164 point 19).
     public func checkForUpdates() {
-        sparkle?.checkForUpdates()
+        guard let sparkle else { return }
+        guard coverage == .unread else {
+            sparkle.checkForUpdates()
+            return
+        }
+        Task {
+            await readEdition()
+            sparkle.checkForUpdates()
+        }
+    }
+
+    // The edition as osmatesd decided it; one that can't tell its year keeps the last coverage. A check deferred for
+    // want of it runs now, and a new year checks again for what it covers.
+    public func cover(_ entitlement: Entitlement) {
+        guard let coverage = UpdateCoverage(entitlement), coverage != self.coverage else { return }
+        let changedYear = self.coverage != .unread
+        self.coverage = coverage
+        if changedYear {
+            uncovered = nil
+        }
+        if deferredCheck || changedYear {
+            deferredCheck = false
+            resetUpdateCycle()
+        }
+    }
+
+    // Sparkle's delegate, before each check: none runs until osmatesd told the edition, so an update never quietly
+    // turns a Pro Mac into Free. A check of its own reads the edition again and runs once it is read; one the person
+    // asked for read it just before, so Sparkle shows them why it can't run.
+    public func mayCheck(inBackground: Bool) -> Bool {
+        guard coverage != .unread else {
+            if inBackground {
+                deferredCheck = true
+                Task { await readEdition() }
+            }
+            return false
+        }
+        leftOut = nil
+        return true
+    }
+
+    // Sparkle's delegate, with its candidates newer than the running build, once or more a check.
+    public func offer<Item>(
+        _ newer: [Item], released: (Item) -> Date?, version: (Item) -> String, isNewer: (Item, Item) -> Bool
+    ) -> UpdateCoverage.Offer<Item> {
+        let (offer, left) = coverage.offer(newer, released: released, isNewer: isNewer, anyway: anyway)
+        if let left {
+            leftOut = UncoveredRelease(version: version(left), released: released(left))
+        }
+        return offer
+    }
+
+    // Sparkle's delegate, once a check ends, found or not.
+    public func checkEnded() {
+        anyway = false
+        uncovered = leftOut
+    }
+
+    // Install Anyway: one check the person sees that offers the newest release, which then runs as Free.
+    public func installAnyway() {
+        guard let sparkle else { return }
+        anyway = true
+        sparkle.checkForUpdates()
     }
 
     public func setAutomaticallyChecksForUpdates(_ on: Bool) {
@@ -103,6 +180,21 @@ public final class SoftwareUpdater {
         lastUpdateCheckDate = sparkle.lastUpdateCheckDate
         automaticallyChecksForUpdates = sparkle.automaticallyChecksForUpdates
         automaticallyDownloadsUpdates = sparkle.automaticallyDownloadsUpdates
+    }
+
+    // One read at a time, which every caller waits for.
+    private func readEdition() async {
+        if let reading {
+            await reading.value
+            return
+        }
+        let read = Task {
+            guard let readsEdition else { return }
+            await readsEdition()
+        }
+        reading = read
+        await read.value
+        reading = nil
     }
 
     // Sparkle refuses a reset before its start, which reads the header and the channels anyway.

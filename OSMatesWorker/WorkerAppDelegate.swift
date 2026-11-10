@@ -404,6 +404,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
             attended: attentionAsked)
         controller.openLink = { link in Self.open(link) }
+        controller.openAccountSettings = { AppLinkOpener.open(AccountModel.settingsLink, in: Self.app) }
         if let window = controller.window, let runner {
             let pointer = AgentPointerOverlay(parent: window)
             controller.agentPointer = pointer

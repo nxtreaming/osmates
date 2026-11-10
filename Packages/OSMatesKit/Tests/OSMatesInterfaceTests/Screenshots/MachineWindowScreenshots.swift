@@ -73,7 +73,7 @@ struct MachineWindowScreenshots {
         var capture: CaptureState.Cue?
         var pointer = false
         // A macOS machine's start in line (ADR-0104).
-        var wait: MacOSWait?
+        var wait: StartWait?
     }
 
     static let states: [State] = [
@@ -101,7 +101,7 @@ struct MachineWindowScreenshots {
         states.filter { MachineStatePage.Content($0.report, traits: macOS.traits, machine: macOS.machine) != nil } + [
             State(
                 name: "waiting-to-start", report: MachineReport(state: .stopped),
-                wait: MacOSWait(running: ["sequoia", "tahoe"], place: 1))
+                wait: StartWait(running: ["sequoia", "tahoe"], place: 1))
         ]
     }
 

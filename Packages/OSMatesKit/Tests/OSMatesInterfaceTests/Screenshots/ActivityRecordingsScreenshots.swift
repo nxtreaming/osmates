@@ -438,7 +438,7 @@ final class AgentsFixtures {
         }
         let audit = AuditReader(store: auditStore, heads: FakeAuditHeads(), snapshot: { await trail.snapshot() })
         let model = RecordingsModel(
-            service: RecordingReader(store: store), audit: audit, write: { _, _ in [] })
+            service: RecordingReader(store: store), audit: audit, edition: BetaEdition(), write: { _, _ in [] })
         await model.load()
         let quickLook = URL(filePath: "/tmp/com.osmates.OSMates/Recording Screens", directoryHint: .isDirectory)
         let id = recorded

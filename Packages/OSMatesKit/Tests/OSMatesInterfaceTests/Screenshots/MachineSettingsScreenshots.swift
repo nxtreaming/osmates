@@ -102,6 +102,18 @@ struct MachineSettingsScreenshots {
         try await panes(try await debian(), [.hardware, .storage, .power])
     }
 
+    // A Free Mac's Power pane: each toggle off and disabled, with the footer that says it needs Pro (ADR-0164).
+    @Test func powerInFree() async throws {
+        let account = AccountModel(source: FakeEditionSource(.free(.account)))
+        await account.refresh()
+        let view = window(try await model(try await debian(), pane: .power)).environment(account)
+        for (size, small) in [(Self.ideal, false), (Self.smallest, true)] {
+            try expectDrawn(
+                await screenshots.shoot(
+                    view, surface: "machine-settings-power", state: "free", size: size, small: small))
+        }
+    }
+
     // Hardware has the engine's Processor Name.
     @Test func windowsPanes() async throws {
         try await panes(try await windows(), [.hardware, .display, .sound])

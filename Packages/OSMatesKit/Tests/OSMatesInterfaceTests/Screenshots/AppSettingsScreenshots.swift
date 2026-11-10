@@ -67,6 +67,48 @@ struct AppSettingsScreenshots {
         try await shoot(refused.view(), "settings-updates", "beta-failure")
     }
 
+    // What the Mac runs and why, with its coverage, and what Pro adds (ADR-0164 point 18).
+    @Test func account() async throws {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let states: [(String, Entitlement)] = [
+            ("free-from-source", .free(.builtFromSource)), ("beta", .beta), ("free", .free(.account)),
+            ("pro", .pro(validThrough: end.addingTimeInterval(-300 * 86_400), updatesThrough: end)),
+            ("ended", .free(.account, lapse: .ended(on: end))),
+            ("release-after-updates", .free(.account, lapse: .releaseAfterUpdates(updatesThrough: end))),
+        ]
+        for (state, entitlement) in states {
+            let account = AccountModel(source: FakeEditionSource(entitlement))
+            await account.refresh()
+            try await shoot(Self.account(account), "settings-account", state)
+        }
+        let failing = FakeEditionSource()
+        failing.fail(with: ServiceError.serviceUnreachable("The connection to OSMates' background service was lost."))
+        let unavailable = AccountModel(source: failing)
+        await unavailable.refresh()
+        try await shoot(Self.account(unavailable), "settings-account", "unavailable")
+    }
+
+    static func account(_ model: AccountModel) -> some View {
+        AccountSettingsView(licenseAgreement: URL(string: "https://osmates.com/terms") ?? URL(filePath: "/"))
+            .environment(model)
+    }
+
+    // A Pro Mac whose year of updates ended before the newest release: Sparkle offers it only through Install Anyway.
+    @Test func updatesPastTheYear() async throws {
+        let end = Date(timeIntervalSince1970: 1_800_000_000)
+        let updates = SettingsFixtures.Updates(channel: nil)
+        var pro = Entitlement.pro(updatesThrough: end)
+        pro.renewalPrice = RenewalPrice(amount: 49, currency: "USD")
+        let account = AccountModel(source: FakeEditionSource(pro), updater: updates.updater)
+        await account.refresh()
+        _ = updates.updater.mayCheck(inBackground: true)
+        _ = updates.updater.offer(
+            [end.addingTimeInterval(40 * 86_400)], released: { $0 }, version: { _ in "1.3.0" }, isNewer: { $0 > $1 })
+        updates.updater.checkEnded()
+        try #require(updates.updater.uncovered != nil)
+        try await shoot(updates.view().environment(account), "settings-updates", "past-the-year")
+    }
+
     @Test func privacy() async throws {
         let off = try SettingsFixtures.Privacy()
         await off.model.reload()

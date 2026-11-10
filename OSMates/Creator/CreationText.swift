@@ -74,6 +74,7 @@ enum CreationText {
         case .unpacking: return String(localized: "Unpacking the image")
         case .copying: return String(localized: "Copying the installation file, \(amount)")
         case .waitingForMacOS: return String(localized: "Waiting for a macOS machine to stop")
+        case .waitingForMachine: return String(localized: "Waiting for a machine to stop")
         case .installing:
             return system == .windows ? String(localized: "Installing Windows") : String(localized: "Installing macOS")
         case .installingDesktop:

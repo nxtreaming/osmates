@@ -71,7 +71,7 @@ struct OverviewStatus: View {
                 }
                 .accessibilityIdentifier("overview.failure")
             }
-            if let wait = entry.macOSWait {
+            if let wait = entry.startWait {
                 Label {
                     Text(verbatim: wait.description)
                 } icon: {

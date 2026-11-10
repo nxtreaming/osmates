@@ -55,7 +55,7 @@ extension MachineStatus.Phase {
         case .verifying: String(localized: "Verifying", bundle: .module)
         case .unpacking: String(localized: "Unpacking", bundle: .module)
         case .copying: String(localized: "Copying", bundle: .module)
-        case .waitingForMacOS: String(localized: "Waiting", bundle: .module)
+        case .waitingForMacOS, .waitingForMachine: String(localized: "Waiting", bundle: .module)
         case .installing:
             switch system {
             case .windows: String(localized: "Installing Windows", bundle: .module)

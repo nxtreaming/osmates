@@ -5,8 +5,8 @@ import OSMatesDomain
 public struct LibraryEntry: Identifiable, Hashable, Sendable {
     public enum State: Hashable, Sendable {
         case starting, running, stopping, stopped
-        // A macOS machine's start that waits for one of the two that run to stop (ADR-0104).
-        case waitingToStart(MacOSWait)
+        // A start that waits for a machine that runs to stop (ADR-0104, ADR-0164).
+        case waitingToStart(StartWait)
         // Why the machine waits, such as a full host volume (ADR-0046).
         case paused(String?)
         case failed(String?)
@@ -157,7 +157,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
 
     // What the library does of a failure's actions; the others are words (ADR-0104).
     public static let libraryActions: Set<RecoveryAction.Kind> = [
-        .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage, .changeDiscAnyway,
+        .start, .startFromDisk, .resumeCreation, .delete, .renewHostKey, .openPage, .changeDiscAnyway, .accountSettings,
     ]
 
     public var failureActions: [RecoveryAction] {
@@ -165,7 +165,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         return (failure?.actions ?? []).filter { Self.libraryActions.contains($0.kind) }
     }
 
-    public var macOSWait: MacOSWait? {
+    public var startWait: StartWait? {
         if case .waitingToStart(let wait) = state { wait } else { nil }
     }
 
@@ -275,7 +275,7 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         let template = configuration?.source.flatMap { source in templates.first { $0.id == source.image } }
         let state: State =
             switch status.state {
-            case .starting: status.macOSWait.map(State.waitingToStart) ?? .starting
+            case .starting: status.startWait.map(State.waitingToStart) ?? .starting
             case .running: .running
             case .paused: .paused(status.detail)
             case .stopping: .stopping

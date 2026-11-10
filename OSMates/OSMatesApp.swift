@@ -57,6 +57,7 @@ struct OSMatesApp: App {
     @State private var nearbyMacs = NearbyMacsModel(nearby: BonjourNearbyMacs())
     @State private var remoteMacs: RemoteMacsModel
     @State private var betaConnection: BetaModel?
+    @State private var account: AccountModel
     private let daemon: DaemonServices
     private let diagnostics: DiagnosticsFactory
     private let notifications: AppNotifications
@@ -86,11 +87,21 @@ struct OSMatesApp: App {
         navigation.restore(from: .standard)
         _navigation = State(initialValue: navigation)
         notifications.notices.library = library
+        // Read at launch and again once osmatesd is registered, so Sparkle's own checks know the year of updates; a
+        // check that finds none reads it again (ADR-0164 point 19).
+        let account = AccountModel(source: Self.editionSource(service), updater: Self.updater)
+        _account = State(initialValue: account)
+        if !Self.runsCommand {
+            Task { await account.refresh() }
+        }
         let registration = ServiceRegistration(
             control: Self.launchAgent, loginJob: Self.loginAgent, remoteHelper: Self.remoteHelper,
             isOnReadOnlyVolume: Self.launchAgent.isOnReadOnlyVolume,
             build: Self.installed.own.build?.signature, openLoginItems: { Self.launchAgent.openLoginItemsSettings() },
-            whenRegistered: { await library.load() })
+            whenRegistered: {
+                await library.load()
+                await account.refresh()
+            })
         _registration = State(initialValue: registration)
         _welcome = State(
             initialValue: WelcomeModel(
@@ -123,7 +134,7 @@ struct OSMatesApp: App {
         _activity = State(initialValue: activity)
         _recordings = State(
             initialValue: RecordingsModel(
-                service: service, audit: service,
+                service: service, audit: service, edition: service,
                 write: { export, folder in
                     try await RecordingExportWriter(files: HostFiles()).write(
                         export, to: folder.path(percentEncoded: false))
@@ -188,6 +199,16 @@ struct OSMatesApp: App {
         #if DEBUG
             if UserDefaults.standard.bool(forKey: TestEmptyLibrary.key) {
                 return TestEmptyLibrary(service: service)
+            }
+        #endif
+        return service
+    }
+
+    // osmatesd decides; a Debug app may read TestAppEdition's file instead, for the UI tests of Settings > Account.
+    private static func editionSource(_ service: XPCVirtualMachineService) -> any EditionSource {
+        #if DEBUG
+            if let test = TestAppEdition.named() {
+                return test
             }
         #endif
         return service
@@ -379,6 +400,7 @@ struct OSMatesApp: App {
                     .environment(permissions)
                     .environment(activity)
                     .environment(recordings)
+                    .environment(account)
                     // An open Machine Settings window prefers its own link (ADR-0079 point 5).
                     .handlesExternalEvents(
                         preferring: [Self.openedFiles], allowing: [AppLink.scheme, Self.openedFiles])
@@ -430,6 +452,7 @@ struct OSMatesApp: App {
                     .environment(navigation)
                     .environment(requests)
                     .environment(registration)
+                    .environment(account)
                     .environment(\.daemon, daemon)
             }
         }
@@ -458,6 +481,7 @@ struct OSMatesApp: App {
                 .environment(nearbyMacs)
                 .environment(agentApps)
                 .environment(betaConnection)
+                .environment(account)
         }
     }
 }

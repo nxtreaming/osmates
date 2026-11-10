@@ -21,6 +21,7 @@ import Testing
     let store = FakeRecordingStore()
     let auditStore = FakeAuditStore()
     let written = Written()
+    let edition = FakeEditionSource(.beta)
 
     func seed(
         _ machine: RecordedMachine, client: String, at seconds: TimeInterval, minutes: Double = 1, calls: Int = 0
@@ -45,6 +46,7 @@ import Testing
             audit: AuditReader(
                 store: auditStore, heads: FakeAuditHeads(),
                 snapshot: { AuditSnapshot(file: nil, length: 0, head: nil, time: .now) }),
+            edition: edition,
             write: { export, folder in
                 written.exports.withLock { $0.append((export.id, folder)) }
                 return ["images/abc.png differs from the index."]
@@ -122,5 +124,21 @@ import Testing
         #expect(exported.problems.contains("The trail has no record of the recording's close."))
         await model.export(RecordingID(), to: folder)
         #expect(model.failure != nil)
+    }
+
+    // Exporting is Pro's; the list and its recordings stay readable (ADR-0164).
+    @Test func anExportWithoutTheEditionWritesNothing() async throws {
+        let id = try seed(Self.dev, client: "claude-code", at: 1_000)
+        let lapsed = Entitlement.free(.account, lapse: .unreadable)
+        edition.set(lapsed)
+        let model = await model()
+
+        await model.export(id, to: URL(filePath: "/tmp/export-\(UUID().uuidString)"))
+
+        #expect(written.exports.withLock { $0.isEmpty })
+        #expect(model.exported == nil)
+        #expect(model.failure?.error as? ServiceError == .editionRequired(.recordingExport, lapsed))
+        await model.load()
+        #expect(model.recordings.map(\.id) == [id])
     }
 }

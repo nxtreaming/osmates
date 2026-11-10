@@ -28,7 +28,7 @@ struct LibraryMachineOverview: View {
 
     private var handlers: OverviewHandlers {
         OverviewHandlers(
-            recover: { LibraryActions.perform($0, in: model, openURL: openURL) },
+            recover: { LibraryActions.perform($0, in: model, openURL: openURL, openSettings: openSettings) },
             cancelCompaction: { entry in Task { await model.cancelCompaction(entry) } },
             cancelMove: { entry in Task { await model.cancelMove(entry) } },
             cancelExport: { entry in Task { await model.cancelExport(entry) } },
@@ -47,8 +47,7 @@ struct LibraryMachineOverview: View {
 @MainActor
 enum SSHByName {
     static func show(with openSettings: OpenSettingsAction) {
-        UserDefaults.standard.set(SettingsPane.commandLine.rawValue, forKey: SettingsPane.storageKey)
-        openSettings()
+        SettingsPane.show(.commandLine, with: openSettings)
     }
 }
 

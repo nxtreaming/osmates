@@ -9,10 +9,14 @@ extension SoftwareUpdater {
         let key = bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
         let feed = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String ?? ""
         let channel = bundle.object(forInfoDictionaryKey: "OSMatesReleaseChannel") as? String
-        guard !key.isEmpty, !feed.isEmpty else { return SoftwareUpdater(sparkle: nil, channel: channel) }
-        let delegate = UpdaterDelegate()
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        guard !key.isEmpty, !feed.isEmpty else {
+            return SoftwareUpdater(sparkle: nil, channel: channel, version: version)
+        }
+        let delegate = UpdaterDelegate(
+            running: bundle.object(forInfoDictionaryKey: kCFBundleVersionKey as String) as? String ?? "")
         let updater = SoftwareUpdater(
-            sparkle: StandardSparkleUpdater(bundle: bundle, delegate: delegate), channel: channel)
+            sparkle: StandardSparkleUpdater(bundle: bundle, delegate: delegate), channel: channel, version: version)
         delegate.updater = updater
         return updater
     }
@@ -73,9 +77,17 @@ private final class StandardSparkleUpdater: SparkleUpdater {
     }
 }
 
-// Sparkle's delegate: the channels SoftwareUpdater allows, and no question whether to check (ADR-0106).
+// Sparkle's delegate: the channels SoftwareUpdater allows, no question whether to check (ADR-0106), and only the
+// releases Pro's year of updates covers (ADR-0164 point 19).
 private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
     weak var updater: SoftwareUpdater?
+    // The running build's CFBundleVersion, which Sparkle compares the items' versions with.
+    private let running: String
+    private let versions = SUStandardVersionComparator()
+
+    init(running: String) {
+        self.running = running
+    }
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         self.updater?.allowedChannels ?? []
@@ -83,5 +95,41 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
 
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
         false
+    }
+
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        guard self.updater?.mayCheck(inBackground: updateCheck == .updatesInBackground) ?? true else {
+            // Sparkle logs this for a background check, which runs once the edition is read, and shows it for one the
+            // person asked for.
+            throw NSError(
+                domain: "com.osmates.OSMates.updates", code: 1,
+                userInfo: [
+                    NSLocalizedDescriptionKey: String(
+                        localized:
+                            "OSMates couldn’t read this Mac’s edition, which decides the updates it gets. Settings > Account says why."
+                    )
+                ])
+        }
+    }
+
+    // Sparkle has filtered the items by channel, system and skipped version; an item no newer than the running build
+    // is never picked.
+    func bestValidUpdate(in appcast: SUAppcast, for updater: SPUUpdater) -> SUAppcastItem? {
+        guard let model = self.updater else { return nil }
+        let newer = appcast.items.filter {
+            versions.compareVersion(running, toVersion: $0.versionString) == .orderedAscending
+        }
+        let offer = model.offer(
+            newer, released: \.date, version: \.displayVersionString,
+            isNewer: { versions.compareVersion($1.versionString, toVersion: $0.versionString) == .orderedAscending })
+        return switch offer {
+        case .sparklesPick: nil
+        case .item(let item): item
+        case .nothing: SUAppcastItem.empty()
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        self.updater?.checkEnded()
     }
 }
