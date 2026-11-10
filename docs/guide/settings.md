@@ -19,7 +19,7 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | Take snapshots on a schedule | **Snapshots** | See [Save and restore a machine](snapshots.md#schedule-automatic-snapshots) |
 | Record agent sessions, grant an agent access | **Agents** | See [Review what an agent did](agent-history.md) |
 
-Defaults depend on the system. See [Requirements](requirements.md#what-each-machine-gets). Values must fit your Mac. Windows machines also have **Processor Name**. See [Check the virtual hardware](windows-use.md#virtual-hardware). Linux machines also have a Rosetta option. See [Use a Linux machine](linux-use.md#run-x86_64-programs-with-rosetta).
+Defaults depend on the system. See [Requirements](requirements.md#what-each-machine-gets). Values must fit your Mac. Windows machines also have **Processor Name**. See [Check the virtual hardware](windows-use.md#virtual-hardware). Linux machines also have [Rosetta](linux-use.md#run-x86_64-programs-with-rosetta) and [Secure Boot](linux-use.md#use-secure-boot).
 
 In Terminal:
 

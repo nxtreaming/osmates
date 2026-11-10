@@ -1,6 +1,6 @@
 # Use a Linux machine
 
-Run programs, add a display, turn on 3D acceleration and Rosetta, and find a machine's files.
+Run programs, add a display, turn on 3D acceleration, Rosetta and Secure Boot, and find a machine's files.
 
 ## Run programs
 
@@ -135,6 +135,40 @@ A suspended machine keeps the Rosetta state it had. If it needs Rosetta and this
 osmates vm stop dev --discard
 osmates vm start dev
 ```
+
+## Use Secure Boot
+
+Debian 13, Ubuntu 26.04 and Fedora 44 machines start with Secure Boot on, and so does a machine from any image whose boot loader is signed with Apple's default keys. The firmware then starts only signed boot loaders, and most distributions load only signed kernel modules, so modules you build yourself, such as DKMS modules, don't load.
+
+To check it, run `mokutil --sb-state` in the machine.
+
+To turn it off or on:
+
+1. Shut the machine down.
+2. Open **Machine Settings… > Hardware** and turn **Secure Boot** off or on.
+3. Start the machine.
+
+In Terminal:
+
+```sh
+osmates vm set dev --no-secure-boot
+```
+
+To create a machine with it off, choose **Off** for **Secure Boot** in New Machine, or add `--no-secure-boot` to `osmates vm create`.
+
+### Load a module you signed
+
+1. In the machine, run `sudo mokutil --import key.der`. It asks for a one-time password.
+2. Restart the guest. The machine stops.
+3. Start it and open its window. MokManager asks you to enroll the key, with the password.
+4. Choose **Reboot** in MokManager. The machine stops again.
+5. Start it. Modules signed with your key now load.
+
+Limits:
+
+- A machine from an image whose boot loader isn't signed starts with Secure Boot off. Asking for Secure Boot with that image is refused with the reason.
+- If the window shows a firmware or shim message instead of Linux, the boot loader or kernel isn't signed with a trusted key. Turn Secure Boot off.
+- A machine without a display can't answer MokManager. Turn Secure Boot off instead.
 
 ## Read a kernel panic
 
