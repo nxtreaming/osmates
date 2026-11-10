@@ -441,6 +441,14 @@ fn walk(paths: &[PathBuf]) -> Files {
     }
 }
 
+// A dragged item as the clipboard's files are measured: whether it is a folder, then it and what it holds, and the
+// bytes of its files, past which the walk stops.
+pub fn measure(path: &Path) -> (bool, u64, u64) {
+    let folder = fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir());
+    let files = walk(&[path.to_path_buf()]);
+    (folder, files.count, files.bytes)
+}
+
 // The user's temporary folder, as the session's programs have it in TMPDIR.
 pub fn user_temporary_folder() -> Option<String> {
     let mut buffer = vec![0u8; libc::PATH_MAX as usize];

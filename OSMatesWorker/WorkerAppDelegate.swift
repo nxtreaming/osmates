@@ -101,6 +101,11 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Bundle.main.privateFrameworksURL
             ?? Bundle.main.bundleURL.appending(path: "Contents/Frameworks", directoryHint: .isDirectory)
         let renderServer = RenderServer.inBundle(Bundle.main.bundleURL)
+        // Windows' and macOS's windows take files dropped on them and drags carried off them alike (ADR-0043).
+        let dropFiles: FileDropHandler = { [weak self] files, point in self?.drop(files, at: point) }
+        let dragOut = FileDragOut(
+            take: { [weak self] point, nudge in await self?.takeDrag(at: point, nudge: nudge) ?? [] },
+            copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) })
         let virtualization = VirtualizationEngine(
             bindNetwork: { attachment, lease, system, path in
                 try await networks.bind(attachment, lease: lease, system: system, path: path)
@@ -118,7 +123,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo,
             sound: SoundHosts.framework(), discImages: discImages,
-            makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) }
+            makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
+            fileDrags: (drop: dropFiles, dragOut: dragOut)
         )
         raiseOpenFileLimit()
         let power = HostPowerSource()
@@ -144,10 +150,7 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try await GuestAgentClient.connect(over: connection, frozenTime: frozenTime)
                 },
                 makeFileServer: Self.makeFileServer,
-                dropFiles: { [weak self] files, point in self?.drop(files, at: point) },
-                dragOut: HypervisorEngine.DragOut(
-                    take: { [weak self] point in await self?.takeDrag(at: point) ?? [] },
-                    copy: { [weak self] file, url in try await self?.copyDragged(file, to: url) }),
+                dropFiles: dropFiles, dragOut: dragOut,
                 powerSource: HypervisorEngine.PowerSource(battery: power.battery, onChange: power.onChange),
                 diskImages: diskImages, consoleLogs: consoleLogs, serialPortID: testSerialPortID,
                 sound: SoundHosts.make(machine: id, logger: logger), makeVideo: makeVideo,
@@ -361,10 +364,10 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fraction.map { "\(text): \(Int($0 * 100))%" } ?? text
     }
 
-    private func takeDrag(at point: DisplayPoint) async -> [DraggedFile] {
+    private func takeDrag(at point: DisplayPoint, nudge: @escaping FileDragOut.Nudge) async -> [DraggedFile] {
         guard let runner else { return [] }
         do {
-            return try await runner.dragOut(at: point)
+            return try await runner.dragOut(at: point, nudge: nudge)
         } catch {
             windowController?.alert(
                 String(localized: "The files could not be dragged out of the guest."), Explanation(error).description)

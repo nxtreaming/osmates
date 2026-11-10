@@ -109,7 +109,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         makeVideo: VirtualizationEngine.VideoMaker? = nil,
         sound: (state: FrameworkSoundState, access: (@Sendable () -> MicrophoneAccess)?)? = nil,
         drives: FrameworkDrives,
-        accelerated: AcceleratedGPU? = nil
+        accelerated: AcceleratedGPU? = nil,
+        fileDrags: (drop: FileDropHandler, dragOut: FileDragOut)? = nil
     ) throws {
         self.drives = drives
         self.accelerated = accelerated
@@ -160,7 +161,8 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         }
         self.display = display
         if let display {
-            let machineView = VZVirtualMachineView()
+            let machineView: VZVirtualMachineView =
+                fileDrags.map { FileDragMachineView(dropFiles: $0.drop, dragOut: $0.dragOut) } ?? VZVirtualMachineView()
             machineView.virtualMachine = virtualMachine
             // The display changes size only when asked, so that screenshot pixels stay guest pixels; its window asks.
             machineView.automaticallyReconfiguresDisplay = false

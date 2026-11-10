@@ -641,10 +641,11 @@ version matches. The host checks message sizes and reply shapes before accepting
 
 Privilege inside a guest does not grant access to its interactive desktop. Windows uses session helpers for desktop
 programs, the clipboard and accessibility, macOS uses a signed per-user app with accessibility permission that also
-holds the pasteboard and starts desktop programs, and Linux uses helpers for the active graphical session. Helpers
-communicate with the privileged guest service over restricted local sockets or pipes; macOS's daemon passes a desktop
-program's pipes to its helper over that socket. Preserve both boundaries when adding an operation: host to guest
-service, then guest service to user session ([ADR-0041](adr/0041-programs-on-the-users-desktop.md),
+holds the pasteboard, starts desktop programs and shows the windows of drag and drop, and Linux uses helpers for the
+active graphical session. Helpers communicate with the privileged guest service over restricted local sockets or pipes;
+macOS's daemon passes a desktop program's pipes to its helper over that socket. Preserve both boundaries when adding an
+operation: host to guest service, then guest service to user session
+([ADR-0041](adr/0041-programs-on-the-users-desktop.md), [ADR-0043](adr/0043-shared-folders.md),
 [ADR-0045](adr/0045-clipboard.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
 [ADR-0081](adr/0081-macos-accessibility-tree.md),
 [ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)).

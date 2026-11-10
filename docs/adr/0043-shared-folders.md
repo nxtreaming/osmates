@@ -305,6 +305,42 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   helper posts at the drop's point, and a destination window at the edge a drag leaves by, each a class the helper
   makes through the Objective-C runtime, then guest checks of each. Until then the person copies and pastes files or
   uses a share, which the guide's limits page says.
+- Points 10 and 12 are amended later on 2026-11-10 for macOS machines, which the amendment above left to Windows: a
+  macOS machine's window takes files dropped on it and drags carried off it, through the runner's and the worker's paths
+  that Windows uses (`FileDropHandler` and `FileDragOut`, which both engines take from the worker). The session helper
+  of [ADR-0081](0081-macos-accessibility-tree.md) is an NSApplication of the accessory policy, with no Dock icon, whose
+  run loop holds the main thread; its connection runs beside it, and work reaches the run loop through a source in the
+  common modes, which a drag's tracking runs too. macOS begins a drag only at a press, and a drag finds a window only as
+  the pointer moves. The helper cannot make either without the person's Device Control grant, so the host sends both
+  through the machine's pointing device, once `drag/ready` answers that the helper's window waits. The guide's limits
+  page names Linux instead, whose window takes neither.
+  - Drop: `drop/files` takes absolute POSIX paths of at most 1024 bytes, which the helper refuses unless the user sees
+    them. It shows a borderless, nearly clear, non-activating panel at the screen saver level, 32 points square under
+    the point, holding the files. The runner presses the left button there, moves 4 pixels aside and back 50 ms
+    later, and lets go 50 ms after that, in its input turn. The press begins an `NSDraggingSession` of the files'
+    URLs, the panel's view its source, offering copy and link; the panel orders out as the drag begins, so the drop
+    lands in whatever app is under the pointer. The answer is the drag's operation once it ends: none without a
+    press within 3 seconds, and an error when the drag has not ended 8 seconds after it began. A press that went
+    down goes up whatever fails.
+  - Drag: `drag/files` shows such a panel along the edge the drag left by, its length and 16 points deep, registered
+    for file URLs. The machine's view keeps the guest's pointer at the display's edge for the person's drags off it,
+    and moves it 4 pixels aside and back once `drag/ready` answers. The panel reads the file URLs of the drag that
+    enters it and takes nothing; the helper answers with them at once, measured as the clipboard's files are, and
+    keeps the panel until the drag ends there or 8 seconds pass. With files, the view lets the guest's button go
+    there, so the guest's drag ends on the panel with nothing dropped, and begins the Mac's drag as Windows' does.
+    Nothing with file URLs entering within 2 seconds is no files: the panel goes at once and the drag goes on
+    beneath.
+  - `-32008` to each of the three calls with nobody signed in at the screen and while it is locked, by AX's rule
+    (ADR-0081 point 8). When `drag/ready` fails, the host reports the drop's or the take's own error if that failed
+    too, since it says why no window showed. The host takes POSIX paths from a macOS agent, of distinct names
+    ignoring case, and quarantines what the drag copies, as
+    [ADR-0129](0129-quarantining-files-transferred-from-guests.md) has it.
+  - The helper's classes, a view that begins the drop's drag and is its `NSDraggingSource`, and a view that is the
+    take's `NSDraggingDestination`, are made at run time with `objc_allocateClassPair`, `class_addMethod`,
+    `class_addProtocol` and `objc_registerClassPair`: `objc2`'s packages still have no license file
+    ([ADR-0045](0045-clipboard.md) point 12, [ADR-0087](0087-open-source-notices-and-sbom.md) point 4).
+  - The person's pointer reaches a macOS guest at once, as Virtualization.framework's view takes it: moved during the
+    host's tenth of a second of input, it moves the drag.
 - The consequence on WinFsp's notices and source is [ADR-0087](0087-open-source-notices-and-sbom.md)'s: Help > Acknowledgments shows the notice
   and the link, and each release puts GitHub's archive of the tag `v2.1` beside its disk image.
 - Point 6 is amended by [ADR-0098](0098-persistent-audit-trail-with-hash-chains.md): OSMates' own folders, `~/Library/Application Support/OSMates` and `~/Library/Caches/OSMates`, are protected
@@ -327,4 +363,4 @@ leaves, and `NSFilePromiseProvider` hands the receiver a file that is written on
   writable share's folder for the files the Mac runs, so macOS asks once for OSMates too, and names the writable
   shares that hold a git repository.
 
-Tests: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`, `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`, `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxShareTests`, `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`, `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`, `a_drag_round_trips_and_its_reply_is_checked`, `every_method_refuses_unknown_fields`, `drops_files_on_the_window_at_the_point`, `drops_files_in_an_explorer_window`, `drops_nothing_on_a_window_that_takes_no_files`, `takes_the_files_of_a_drag_at_the_pointer`, `IntegrationTests.HypervisorEngine`, `servesSharesThroughVirtioFS`, `osmates-agent tests`, `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`, `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`, `MachineSettingsModelTests`, `readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`, `anotherFolderUnderTheSameNameIsAnotherRow`.
+Tests: `FUSEServerTests`, `VirtioFileSystemTests`, `FramebufferDropTests`, `PCISlotsTests`, `SharedFolderTests`, `MachineSettingChangeTests`, `WindowsAnswerFileTests`, `WindowsDriverTests`, `FileMachineStoreTests`, `HostFilesTests`, `GuestAgentClientTests`, `VirtualMachineRunnerTests`, `VirtualMachineRunnerDisplayTests`, `VirtualMachineSupervisorTests`, `JobQueueTests`, `ClipboardFilesTests`, `ClipboardSyncTests`, `MessageEnvelopeTests`, `VirtualMachineToolboxShareTests`, `takes_absolute_windows_paths_on_the_display`, `refuses_what_is_not_a_drop`, `names_the_effect_as_the_host_reads_it`, `a_drop_round_trips_and_its_reply_is_checked`, `takes_a_point_on_the_display`, `a_drag_round_trips_and_its_reply_is_checked`, `every_method_refuses_unknown_fields`, `drops_files_on_the_window_at_the_point`, `drops_files_in_an_explorer_window`, `drops_nothing_on_a_window_that_takes_no_files`, `takes_the_files_of_a_drag_at_the_pointer`, `IntegrationTests.HypervisorEngine`, `servesSharesThroughVirtioFS`, `osmates-agent tests`, `MachineSettingChangeTests.flipsOnlyTheReadOnlyFlagOfTheNamedShare`, `VirtualMachineSupervisorTests.flipsReadOnlyAndKeepsTheFolder`, `VirtualMachineRunnerTests.flipsReadOnlyWhileItRuns`, `MachineSettingsModelTests`, `readOnlySendsOnlyTheFlag`, `aRunningMachineTakesReadOnlyLive`, `anotherFolderUnderTheSameNameIsAnotherRow`, `takes_absolute_macos_paths_on_the_display`, `ready_takes_nothing`, `macos_refuses_a_windows_path_before_its_helper`, `helper::macos::drags::tests`, `a_drop_crosses_to_the_helpers_window_and_back`, `a_take_answers_its_files_before_its_window_goes`, `a_locked_screen_takes_no_drop_or_drag`, `drag_calls_refuse_unknown_fields`, `makes_a_class_at_run_time`, `dropsInAMacOSGuestAtTheHostsPress`, `aMacOSDropWithoutItsWindowPressesNothing`, `aMacOSDropTellsWhyItsHelperRefusedIt`, `aLockedMacOSGuestSaysSoForADragOut`, `dragsOutOfAMacOSGuestOnceItsWindowWaits`, `copiesAFileDraggedOutOfAMacOSGuest`, `takesAMacOSGuestsDraggedFiles`, `refusesMacOSDraggedFilesThatAreNoPaths`, `waitsForTheHelpersWindow`, `FileDragMachineViewTests`.

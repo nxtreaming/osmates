@@ -10,12 +10,15 @@ public final class GuestAgentClient: GuestAgent {
     public static let protocolVersion = 2
 
     private let channel: GuestAgentChannel
+    // The system the agent named in its hello, whose paths it gives.
+    private let system: GuestOperatingSystem
     // The agent keeps one stage a connection, so one stage and its set go at a time.
     private let clipboardTurns = Turns()
     private let stages = Mutex<UInt64>(0)
 
-    private init(channel: GuestAgentChannel) {
+    private init(channel: GuestAgentChannel, system: GuestOperatingSystem) {
         self.channel = channel
+        self.system = system
     }
 
     // Any agent that answers hello connects; only one that identifies itself and serves this protocol gets a client.
@@ -27,7 +30,9 @@ public final class GuestAgentClient: GuestAgent {
             over: connection, replyTimeout: replyTimeout, frozenTime: frozenTime, clock: clock)
         do {
             let (identity, servesVersion) = try await channel.hello(version: protocolVersion)
-            let agent = identity != nil && servesVersion ? GuestAgentClient(channel: channel) : nil
+            let agent = identity.flatMap { identity in
+                servesVersion ? GuestAgentClient(channel: channel, system: identity.system) : nil
+            }
             return GuestAgentConnection(identity: identity, agent: agent, updater: channel)
         } catch {
             channel.close(because: .guestAgentUnavailable("The agent did not greet the host."))
@@ -687,15 +692,16 @@ public final class GuestAgentClient: GuestAgent {
         return state
     }
 
-    // The helper ends a drag nothing answers after 5 seconds, within its 10.
+    // Within this time the agent gives up on Windows' helper after 10 seconds and on macOS' after 16.
     public func dropFiles(_ paths: [String], at point: DisplayPoint) async throws -> DropEffect {
         let dropped: Dropped = try await channel.call(
             "drop/files", DropParams(paths: paths, x: point.x, y: point.y), timeout: .seconds(20))
         return dropped.effect
     }
 
-    // The guest is untrusted: absolute paths of files and folders, not drives, of distinct names, as many as a drop
-    // takes. The helper waits a second for the drag and a few for it to end, within its 10.
+    // The guest is untrusted: absolute paths of files and folders, not drives or the root, of distinct names ignoring
+    // case, as many as a drop takes, in the agent's own system's form. The helper waits a second or two for the drag
+    // and a few for it to end, within its 10 in Windows and its 16 in macOS.
     public func takeDraggedFiles(at point: DisplayPoint) async throws -> [GuestDraggedFile] {
         let taken: Taken = try await channel.call(
             "drag/files", TakeParams(x: point.x, y: point.y), timeout: .seconds(20))
@@ -705,13 +711,22 @@ public final class GuestAgentClient: GuestAgent {
         var names = Set<String>()
         for file in taken.files {
             let name = GuestFile.lastComponent(of: file.path)
-            guard GuestFile.isWindowsPath(file.path), !file.path.contains("\0"), !["", ".", ".."].contains(name),
-                !name.contains(":"), names.insert(name.lowercased()).inserted, file.count >= 1
+            let isPath =
+                system == .macOS
+                ? file.path.hasPrefix("/")
+                : GuestFile.isWindowsPath(file.path) && !name.contains(":")
+            guard isPath, !file.path.contains("\0"), !["", ".", ".."].contains(name),
+                names.insert(name.lowercased()).inserted, file.count >= 1
             else { throw channel.violation("The agent took a dragged file \(GuestText.quoted(file.path)).") }
         }
         return taken.files.map {
             GuestDraggedFile(path: $0.path, isFolder: $0.folder, count: $0.count, bytes: $0.bytes)
         }
+    }
+
+    // The helper shows its window within 2 seconds of the call it serves.
+    public func dragWindowReady() async throws {
+        let _: Empty = try await channel.call("drag/ready", Empty(), timeout: .seconds(10))
     }
 
     // MARK: - Accessibility (ADR-0058, ADR-0081, ADR-0146)

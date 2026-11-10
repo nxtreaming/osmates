@@ -1,6 +1,8 @@
 // macOS's session helper and its channel (ADR-0081). The LaunchDaemon listens on a Unix socket in a folder only root
 // writes. The LaunchAgent com.osmates.agent.session runs the same executable with `session` in each Aqua session,
 // where AX answers it, and connects back with hello. The wire is the resident helper's of Windows (helper_wire.rs).
+// The helper is an NSApplication whose run loop holds the main thread, for the windows of drag and drop (ADR-0043);
+// its connection runs beside it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
@@ -28,6 +30,7 @@ use crate::accessibility::{ActParams, TreeParams};
 use crate::cf::{self, Cf};
 use crate::clipboard::macos::{Pasteboard, Service};
 use crate::clipboard::{ReadParams, SetParams, WatchParams};
+use crate::dragdrop::{Params as DropParams, ReadyParams, TakeParams};
 use crate::local_folder::Folder;
 use crate::process::Exit;
 use crate::process::StartParams;
@@ -893,6 +896,11 @@ pub trait Host: Send + Sync + 'static {
     fn staging_folder(&self) -> io::Result<PathBuf>;
     // -32008 locked while the lock screen covers the display, by AX's rule (ADR-0081 point 8).
     fn require_unlocked(&self) -> Result<(), RpcError>;
+    // The windows of drag and drop on AppKit's main thread; an error names why there are none.
+    fn surface(&self) -> Result<Arc<dyn Surface>, RpcError>;
+    fn drag_timing(&self) -> Timing {
+        drags::TIMING
+    }
 }
 
 pub type Worker = Box<dyn FnMut(Job, Instant) -> Result<Value, RpcError>>;
@@ -936,6 +944,7 @@ pub struct Session<H: Host> {
     keep: Duration,
     pasteboard: Mutex<Option<mpsc::Sender<Clip>>>,
     children: Arc<Children>,
+    drags: OnceLock<Result<Arc<Drags>, RpcError>>,
 }
 
 impl<H: Host> Session<H> {
@@ -962,7 +971,68 @@ impl<H: Host> Session<H> {
             keep,
             pasteboard: Mutex::new(None),
             children: Arc::new(Children::default()),
+            drags: OnceLock::new(),
         })
+    }
+
+    fn drags(&self) -> Result<Arc<Drags>, RpcError> {
+        self.drags
+            .get_or_init(|| {
+                let surface = self.host.surface()?;
+                Ok(Arc::new(Drags::new(surface, self.host.drag_timing())))
+            })
+            .clone()
+    }
+
+    // Off the connection's thread: a drop waits for the host's press and the drag's end, and a take's window stays
+    // after its answer until the drag ends on it.
+    fn drag_and_drop(self: &Arc<Self>, connection: u64, call: Call) {
+        let session = Arc::clone(self);
+        thread::spawn(move || {
+            let drags = match session.drags() {
+                Ok(drags) => drags,
+                Err(error) => return session.answer(connection, call.id, Err(error)),
+            };
+            match call.method.as_str() {
+                "drop" => {
+                    let outcome = serde_json::from_value::<DropParams>(call.params)
+                        .map_err(RpcError::from)
+                        .and_then(|params| {
+                            session.host.require_unlocked()?;
+                            drags.drop_files(params)
+                        })
+                        .map(|dropped| json!(dropped));
+                    session.answer(connection, call.id, outcome);
+                }
+                "drag" => {
+                    let outcome = serde_json::from_value::<TakeParams>(call.params)
+                        .map_err(RpcError::from)
+                        .and_then(|params| {
+                            session.host.require_unlocked()?;
+                            drags.take(params)
+                        });
+                    match outcome {
+                        Ok((taken, linger)) => {
+                            session.answer(connection, call.id, Ok(json!(taken)));
+                            if let Some(linger) = linger {
+                                drags.finish(linger);
+                            }
+                        }
+                        Err(error) => session.answer(connection, call.id, Err(error)),
+                    }
+                }
+                _ => {
+                    let outcome = serde_json::from_value::<ReadyParams>(call.params)
+                        .map_err(RpcError::from)
+                        .and_then(|_| {
+                            session.host.require_unlocked()?;
+                            drags.ready()
+                        })
+                        .map(|()| json!({}));
+                    session.answer(connection, call.id, outcome);
+                }
+            }
+        });
     }
 
     fn answer(&self, connection: u64, id: u64, outcome: Result<Value, RpcError>) {
@@ -1436,6 +1506,7 @@ impl<H: Host> Session<H> {
                     Err(error) => self.answer(connection, call.id, Err(error)),
                 },
                 "tree" | "act" => self.accessibility(connection, call),
+                "drop" | "drag" | "ready" => self.drag_and_drop(connection, call),
                 // Off the connection's thread: the child takes up to CHILD_LIMIT.
                 "locale" | "setLocale" => {
                     let session = Arc::clone(self);
@@ -1638,6 +1709,10 @@ impl Host for System {
         Ok(())
     }
 
+    fn surface(&self) -> Result<Arc<dyn Surface>, RpcError> {
+        drags::appkit::surface()
+    }
+
     fn accessibility(&self) -> Worker {
         use std::hash::{BuildHasher, Hasher, RandomState};
         let seed = RandomState::new().build_hasher().finish();
@@ -1684,19 +1759,40 @@ pub fn serve_session() -> u8 {
     }
     let build = crate::identity::Identity::current().build;
     let socket = Path::new(FOLDER).join(SOCKET);
-    keep_connected(
-        || file_identity(&executable) != identity,
-        || session.connect(&socket, 0, &build),
-        thread::sleep,
-        |reader| {
-            let _ = session.serve(reader);
-        },
-    )
+    let connected = move || {
+        keep_connected(
+            || file_identity(&executable) != identity,
+            || session.connect(&socket, 0, &build),
+            thread::sleep,
+            |reader| {
+                let _ = session.serve(reader);
+            },
+        )
+    };
+    // AppKit's run loop takes the main thread, and the connection goes on beside it; without AppKit the helper serves
+    // all but drag and drop.
+    let application = match drags::appkit::application() {
+        Ok(application) => application,
+        Err(error) => {
+            eprintln!("The session helper runs without AppKit's run loop: {error}");
+            return connected();
+        }
+    };
+    let started = thread::Builder::new()
+        .name("connection".into())
+        .spawn(move || std::process::exit(i32::from(connected())));
+    if let Err(error) = started {
+        eprintln!("Cannot start the session helper's connection: {error}");
+        return 1;
+    }
+    application.run()
 }
 
 mod desktop;
+pub mod drags;
 #[cfg(test)]
 mod tests;
 
 use desktop::{Child, ChildReap, ChildWait, Children, DesktopStart, spawn_desktop};
 pub use desktop::{Desktop, start_desktop};
+use drags::{Drags, Surface, Timing};

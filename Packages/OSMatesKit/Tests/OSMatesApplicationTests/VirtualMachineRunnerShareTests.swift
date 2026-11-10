@@ -12,14 +12,17 @@ extension VirtualMachineRunnerTests {
     static let protected = [URL(filePath: "/fake/Machines"), URL(filePath: "/fake/Images")]
 
     func shareMachine(
-        shares: [SharedFolder] = [], files: FakeHostFileSystem = FakeHostFileSystem()
+        shares: [SharedFolder] = [], files: FakeHostFileSystem = FakeHostFileSystem(),
+        system: GuestOperatingSystem = .windows
     ) async throws -> (VirtualMachineRunner, FakeMachine, Task<Void, Never>, FakeWorkerCoordinator) {
         var spec = spec
-        spec.boot = .firmware(
-            FirmwareBoot(
-                code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin"),
-                processor: .standard))
-        spec.guestSystem = .windows
+        if system == .windows {
+            spec.boot = .firmware(
+                FirmwareBoot(
+                    code: URL(filePath: "/firmware/code.fd"), variables: URL(filePath: "/machine/nvram.bin"),
+                    processor: .standard))
+        }
+        spec.guestSystem = system
         spec.display = DisplaySpec(width: 800, height: 600)
         spec.shares = shares
         let assignment = MachineAssignment(spec: spec, protectedFolders: Self.protected)
@@ -32,8 +35,11 @@ extension VirtualMachineRunnerTests {
             clipboardHost: ClipboardHost(
                 pasteboard: FakeHostPasteboard(), files: files, folder: "/tmp/OSMates Clipboard/\(spec.id)"))
         engine.prepareGuest = { guest in
-            guest.identity = FakeGuestAgent.identity(system: .windows)
-            guest.sharesRoot = "Z:\\"
+            guest.identity = FakeGuestAgent.identity(system: system)
+            guest.sharesRoot = system == .windows ? "Z:\\" : SharePaths.macOSRoot
+            if system == .macOS {
+                guest.clipboardStagingFolder = Self.macOSStaging
+            }
         }
         let made = engine.machines.count
         let run = Task { await runner.run(assignment) }
@@ -276,4 +282,134 @@ extension VirtualMachineRunnerTests {
         machine.finish(with: .stopped)
         await run.value
     }
+
+    static let macOSStaging = "/private/var/folders/x1/T/OSMates Clipboard"
+
+    // macOS begins a drag only at a press: once the helper's window waits under the point, the host presses there,
+    // moves a step aside and back, and lets go, all in its input turn; a share's file goes by its mount point's path.
+    @Test(.timeLimit(.minutes(1))) func dropsInAMacOSGuestAtTheHostsPress() async throws {
+        let files = FakeHostFileSystem()
+        files[file: "/Users/dat/report.pdf"] = Data("pdf".utf8)
+        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.guest.dropEffect = .copy
+        let point = DisplayPoint(x: 500, y: 300)
+        let performed = machine.performed.count
+
+        let effect = try await runner.drop(["/Users/dat/report.pdf", "/Users/dat/work/a.txt"], at: point) { _ in }
+
+        #expect(effect == .copy)
+        #expect(machine.guest.readies == 1)
+        let paths = try #require(machine.guest.drops.first?.paths)
+        #expect(paths.count == 2)
+        #expect(paths[0].hasPrefix(Self.macOSStaging + "/") && paths[0].hasSuffix("/report.pdf"))
+        #expect(paths[1] == "/Volumes/osmates/work/a.txt")
+        let aside = DisplayPoint(x: 496, y: 300)
+        #expect(
+            Array(machine.performed.dropFirst(performed).prefix(5)) == [
+                .move(to: point), .buttonDown(.left, at: point), .move(to: aside), .move(to: point),
+                .buttonUp(.left, at: point),
+            ])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // No window waits: nothing presses the guest's button, and the drop fails.
+    @Test(.timeLimit(.minutes(1))) func aMacOSDropWithoutItsWindowPressesNothing() async throws {
+        let files = FakeHostFileSystem()
+        files[file: "/Users/dat/report.pdf"] = Data("pdf".utf8)
+        let (runner, machine, run, _) = try await shareMachine(files: files, system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.guest.readyFails = true
+
+        await #expect(throws: ServiceError.self) {
+            _ = try await runner.drop(["/Users/dat/report.pdf"], at: DisplayPoint(x: 10, y: 10)) { _ in }
+        }
+        #expect(!machine.performed.contains { if case .buttonDown = $0 { true } else { false } })
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // The helper refuses the drop itself before any window shows: its reason reaches the person, not the wait's.
+    @Test(.timeLimit(.minutes(1))) func aMacOSDropTellsWhyItsHelperRefusedIt() async throws {
+        let files = FakeHostFileSystem()
+        files[file: "/Users/dat/work/a.txt"] = Data("a".utf8)
+        let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        let gone = ServiceError.guestRequestFailed("\"/Volumes/osmates/work/a.txt\" does not exist in the guest")
+        machine.guest.dropRefusal = gone
+        machine.guest.readyFails = true
+
+        await #expect(throws: gone) {
+            _ = try await runner.drop(["/Users/dat/work/a.txt"], at: DisplayPoint(x: 10, y: 10)) { _ in }
+        }
+        #expect(!machine.performed.contains { if case .buttonDown = $0 { true } else { false } })
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A locked screen answers the take with -32008 at once, while no window shows for the wait.
+    @Test(.timeLimit(.minutes(1))) func aLockedMacOSGuestSaysSoForADragOut() async throws {
+        let (runner, machine, run, _) = try await shareMachine(system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        machine.guest.session = GuestSessionState(isGraphical: true, user: "dat", isLocked: true)
+        machine.guest.readyFails = true
+        let nudges = Nudges()
+
+        await #expect(throws: ServiceError.guestScreenLocked(machine: nil, user: "dat")) {
+            _ = try await runner.dragOut(at: DisplayPoint(x: 799, y: 300)) { nudges.count += 1 }
+        }
+        #expect(await nudges.count == 0)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // The guest's drag finds the helper's window at the edge once the pointer moves: the window's view moves it when
+    // the window waits, and the files come as Windows' do.
+    @Test(.timeLimit(.minutes(1))) func dragsOutOfAMacOSGuestOnceItsWindowWaits() async throws {
+        let files = FakeHostFileSystem()
+        files[file: "/Users/dat/work/b.txt"] = Data("txt".utf8)
+        let (runner, machine, run, _) = try await shareMachine(shares: [Self.work], files: files, system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        let report = GuestDraggedFile(path: "/Users/dat/Desktop/report.pdf", isFolder: false, count: 1, bytes: 3)
+        machine.guest.dragged = [
+            GuestDraggedFile(path: "/Volumes/osmates/work/b.txt", isFolder: false, count: 1, bytes: 3), report,
+        ]
+        let nudges = Nudges()
+
+        let dragged = try await runner.dragOut(at: DisplayPoint(x: 799, y: 300)) { nudges.count += 1 }
+
+        #expect(await nudges.count == 1)
+        #expect(machine.guest.readies == 1)
+        #expect(machine.guest.takes == [DisplayPoint(x: 799, y: 300)])
+        #expect(
+            dragged == [
+                DraggedFile(name: "b.txt", isFolder: false, source: .mac(path: "/Users/dat/work/b.txt")),
+                DraggedFile(name: "report.pdf", isFolder: false, source: .guest(report)),
+            ])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    @Test(.timeLimit(.minutes(1))) func copiesAFileDraggedOutOfAMacOSGuest() async throws {
+        let files = FakeHostFileSystem()
+        let (runner, machine, run, _) = try await shareMachine(files: files, system: .macOS)
+        try await eventually { await runner.agentStatus().guest != nil }
+        let report = GuestDraggedFile(path: "/Users/dat/Desktop/report.pdf", isFolder: false, count: 1, bytes: 7)
+
+        try await runner.copyDragged(report, to: "/Users/dat/Downloads/report.pdf") { _ in }
+
+        let command = try #require(machine.guest.commands.last)
+        #expect(command.arguments == ["osmates-agent", "archive", "create", "-C", "/Users/dat/Desktop", "report.pdf"])
+        #expect(command.runsOnDesktop)
+        #expect(files.moved.first?.to == "/Users/dat/Downloads/report.pdf")
+        #expect(files.fromGuest.map(\.unpacking) == [.items(["report.pdf"])])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+}
+
+@MainActor final class Nudges {
+    var count = 0
 }
