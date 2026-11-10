@@ -1,6 +1,6 @@
 # Connect clients and other Macs
 
-Connect an HTTP client to OSMates on this Mac, pair your Macs to use each other's machines, or answer questions from a phone's browser. All are off until you turn them on.
+Connect an HTTP client to OSMates on this Mac, pair your Macs to use each other's machines, or use your machines from a phone's browser. All are off until you turn them on.
 
 ## Serve MCP over HTTP
 
@@ -117,11 +117,44 @@ Enter the code at the host's prompt. `osmates remote devices` lists paired Macs 
 
 ## Use a paired Mac
 
-Select the host under **Remote Macs** in the library sidebar. You see its machines, their states and any agents controlling them. The list is read-only, so open and drive machines on the host itself.
+Select the host under **Remote Macs** in the library sidebar. You see its machines, their states and any agents controlling them.
 
 When an agent on the host asks you a question, it appears on every paired Mac that has OSMates open. Answer on whichever Mac you're using, including for a host without a screen.
 
 To drive the host's machines from an agent, see [Drive another Mac's machines](agents.md#drive-another-macs-machines).
+
+### Open a host's machine
+
+1. Select the host under **Remote Macs**.
+2. Select a running machine and click **Open**, or double-click it.
+3. Click in the window to type in the machine.
+4. Press Control-Option to release the keyboard.
+
+Keys reach the machine by their place on the keyboard. Windows and Linux machines get **Mac Style** shortcuts, as in [Choose what Command does in the guest](window.md#choose-what-command-does-in-the-guest).
+
+A Linux or macOS machine's view comes from inside the machine. It shows even when the machine's window on the host is closed.
+
+### Let a macOS machine send its screen
+
+A macOS machine's view needs one permission in the machine. Clones of the machine keep it.
+
+1. On the host, open the machine's window.
+2. In the machine, open **System Settings > Privacy & Security > Screen & System Audio Recording**.
+3. Turn on **OSMates Agent**.
+
+The view starts by itself once you allow it. macOS asks about the permission again from time to time. Answer in the machine's window on the host.
+
+### Take control or sign in
+
+A click, scroll or key in the window takes the machine from an agent that drives it. Click **Take Control** in the toolbar to do it without touching the machine. Click **Resume Agent** to give it back.
+
+For a macOS or Windows machine, click **Sign In** in the toolbar. The host types the password it keeps for the machine. The host records it as your Mac's.
+
+### When the view pauses
+
+When the machine can't send its screen, the window dims and says why and what to do. The view goes on by itself once the screen comes back.
+
+If the window says the view ended, click **Open Again**. Input that can't reach the machine within 10 seconds ends the view, so it never lands late.
 
 ## Keep a host reachable
 
@@ -150,9 +183,9 @@ osmates remote unpair studio
 
 On the host, this ends the Mac's connections and agent sessions and revokes its agents' permissions. On the other Mac, the host leaves **Remote Macs**. Pair again to reconnect.
 
-## Answer questions from a browser in your tailnet
+## Open this Mac from a browser in your tailnet
 
-Open this Mac from a phone or another computer in your Tailscale tailnet. Sign in with a passkey, see your machines, answer agents' questions and get them as notifications.
+Open this Mac from a phone or another computer in your Tailscale tailnet. Sign in with a passkey, view and drive your machines, answer agents' questions and get them as notifications.
 
 ### Before you start
 
@@ -194,6 +227,20 @@ In Terminal, `osmates remote passkey add` prints the link.
 
 You see your machines and any questions waiting. Tap **Answer** to allow or refuse. A session ends after 12 hours, or 30 minutes without use.
 
+### View and drive a machine
+
+1. Sign in on the device.
+2. Tap **View** beside a running machine.
+3. Tap or click in the view to use the machine.
+4. Enter text in the box above the view and press Return to type it in the machine.
+5. Press Return in the empty box to press Return in the machine.
+
+On a computer, you can also click the view and type on the keyboard.
+
+A tap or a key takes the machine from an agent that drives it. To give control back, choose **Resume Agent** on this Mac, as in [Take control from an agent](agent-control.md).
+
+A machine can be viewed from 2 places at a time. Paired Macs and browsers count together. An open view keeps you signed in. It closes when you sign out, remove the passkey or reach the session's 12 hours.
+
 ### Get notifications
 
 1. On an iPhone or iPad, open the address in Safari and add it to the Home Screen. Open it from there.
@@ -229,8 +276,9 @@ Your Mac must be awake and logged in. After a restart with FileVault on, it wait
 ## Limits
 
 - MCP over HTTP can't open files on your Mac. Create machines from installation files, or import them, in the app or with `osmates mcp`.
-- A paired host's machine can't be viewed or driven in a window on your Mac.
-- A browser can't view or drive a machine yet.
+- A macOS machine at its login window sends no picture. Click **Sign In** to log in.
+- A GNOME or KDE desktop can't be viewed from another Mac. Sign in to Xfce, or open the machine on the host.
+- The window doesn't show the agent's pointer.
 - Access from other networks or cloud agents without your own VPN isn't available yet.
 
 ## If it doesn't work

@@ -141,10 +141,11 @@ contract.
 The app owns the library, creator, settings, agent approvals, notifications and updates. It connects presentation models
 to daemon services over XPC and registers the LaunchAgents. It runs no machine. Its menu bar extra can keep it present
 without an open window. The app also collects optional crash and usage reports; other shipped processes do not send
-those reports. Machine windows belong to workers, so their lifetime is independent of the library window
+those reports. Machine windows belong to workers, so their lifetime is independent of the library window. The app
+also shows a paired Mac's machine in a remote window, which plays its view through `OSMatesVideo`
 ([ADR-0047](adr/0047-library-window-and-machine-creator.md), [ADR-0111](adr/0111-running-machines-in-menu-bar.md),
 [ADR-0126](adr/0126-optional-crash-reports-and-usage-statistics.md),
-[ADR-0155](adr/0155-library-window-and-shared-engine.md)).
+[ADR-0155](adr/0155-library-window-and-shared-engine.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `osmatesd`
 
@@ -424,7 +425,13 @@ separate from the encoder that writes the video file ([ADR-0101](adr/0101-record
 [ADR-0108](adr/0108-input-coordinates-reference-display-frames.md)). For a view of a machine from a paired Mac,
 `ViewStream` encodes the machine's canvas with `LowLatencyEncoder`, H.264 on the hardware encoder; `ViewLedger`, pure,
 counts each view's frames in flight across its encoder sessions, and `ViewRate`, pure, sets its bit rate and size from
-queueing on the worker's clock ([ADR-0174](adr/0174-remote-view-and-control.md)).
+queueing on the worker's clock. `GuestScreenSource` and `EngineViewSource` serve Application's `ViewSource` port: one
+canvas a machine (`ViewCanvasBuffer`), filled from the guest's capture connection through the `CaptureChannel` port that
+`GuestScreenCapture` serves, or from the engine's framebuffer images. The worker's composition root gives each engine its
+maker, so neither engine nor this module imports the other's adapter. On the viewing Mac, `RendererFrames` serves
+Application's `FrameDecoding` port with a display layer's renderer as a render synchronizer's receiver, and
+`ViewReceiver` hands it the view's frames in order and acknowledges each once it was admitted; the app links this
+module for the remote window ([ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `OSMatesGuestAgent`
 
@@ -476,7 +483,8 @@ from private XPC messages ([ADR-0130](adr/0130-api-versioning-and-published-json
 ### `OSMatesPresentation`
 
 Presentation contains observable main-actor models such as `LibraryModel`, `MachineCreatorModel` and
-`MachineWindowModel`. It depends on Application, Domain and SBOM. Models follow service events, expose view state and
+`MachineWindowModel`, and `RemoteMachineModel`, a paired Mac's machine in the remote window. It depends on
+Application, Domain and SBOM. Models follow service events, expose view state and
 coordinate user actions through ports. They do not construct concrete XPC or engine adapters. Shared action rules live
 here so library controls, machine windows and menus agree on what a machine can do
 ([ADR-0047](adr/0047-library-window-and-machine-creator.md), [ADR-0048](adr/0048-the-machine-window.md),
@@ -501,7 +509,9 @@ command-line entry point connects the pieces ([ADR-0056](adr/0056-ssh.md),
 ### `OSMatesRemote`
 
 Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer`, `KeychainIdentities`, `TailnetWebListener`,
-`WebEndpoint`, `TailscaleCommand` and `WebPushSender`. It depends on Application and Domain plus the declared SwiftNIO,
+`WebEndpoint`, `TailscaleCommand`, `WebPushSender` and `ViewRelay`, which carries a view's binary messages between the
+Device listener's `/v1/view` or the Tailnet listener's `/v1/web/view` and the worker's socket osmatesd hands over, each
+parsed before it goes on. It depends on Application and Domain plus the declared SwiftNIO,
 certificate, ASN.1 and cryptography products. Only the remote helper links this module. It supplies HTTP, WebSocket,
 pairing, authenticated device connections and the tailnet browser's pages through application ports, leaving MCP tool
 dispatch and daemon authorization in their existing layers
