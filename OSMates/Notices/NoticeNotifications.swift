@@ -9,13 +9,20 @@ import os
 // the machine the notice is about whatever its name is now (ADR-0110 points 10 and 11).
 @MainActor
 final class NoticeNotifications {
-    // A fixed set, registered at the app's start with the others: the center replaces its categories whole.
+    // A fixed set, registered at the app's start with the others: the center replaces its categories whole. A share's
+    // changed files have Show in Finder, as a diff has (ADR-0168).
     static let categories = Set(
         Notice.actionSets.map { actions in
             UNNotificationCategory(
                 identifier: Notice.category(of: actions), actions: actions.map { action($0) }, intentIdentifiers: [],
                 options: [.hiddenPreviewsShowTitle])
-        })
+        }
+    ).union([
+        UNNotificationCategory(
+            identifier: Notice.returnPathsCategory,
+            actions: [UNNotificationAction(identifier: "show-in-finder", title: String(localized: "Show in Finder"))],
+            intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])
+    ])
 
     private static func action(_ action: NoticeAction) -> UNNotificationAction {
         let (title, symbol) =
@@ -117,6 +124,11 @@ final class NoticeNotifications {
     func respond(to notice: Notice, action: String) async {
         if case .diffTaken(_, _, let path, _, _) = notice.subject {
             diffs.respond(info: ["path": path])
+            return
+        }
+        // The action and a click both select the files, a removed one's folder.
+        if case .returnPathsChanged(_, _, let changes, _) = notice.subject {
+            NSWorkspace.shared.activateFileViewerSelecting(changes.map { URL(filePath: $0.shownInFinder) })
             return
         }
         guard action != UNNotificationDefaultActionIdentifier else {

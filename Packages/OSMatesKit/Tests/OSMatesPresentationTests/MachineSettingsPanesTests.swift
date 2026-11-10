@@ -143,6 +143,26 @@ extension MachineSettingsModelTests {
         #expect(model.shareSelection == nil && model.selectedShare == nil, "removed elsewhere")
     }
 
+    // A writable share whose folder holds a repository says so under its row; a read-only one does not (ADR-0168).
+    @Test func warnsOfAWritableShareThatHoldsARepository() async throws {
+        let files = FakeShareFiles()
+        files.write(".git/HEAD", "ref: refs/heads/main\n", in: "/Users/alex/src")
+        files.write("notes.txt", "x", in: "/Users/alex/notes")
+        let watch = ShareWatch(target: SupervisorShareWatchTarget(supervisor: supervisor), files: files)
+        await supervisor.watchShares(with: watch)
+        let machine = try await machine()
+        let model = try await model(machine)
+
+        await model.addShare(folder: URL(filePath: "/Users/alex/src"))
+        await model.addShare(folder: URL(filePath: "/Users/alex/notes"))
+        try await until { model.shares.count == 2 && !model.shares.contains(where: \.isApplying) }
+        #expect(model.shares.map(\.holdsRepository) == [true, false])
+
+        await model.setReadOnly(true, of: "src")
+        try await until { model.shares.first?.share.readOnly == true && model.shares.first?.isApplying == false }
+        #expect(model.shares.map(\.holdsRepository) == [false, false])
+    }
+
     // Another folder under a removed share's name is another row, which the selection does not take.
     @Test func anotherFolderUnderTheSameNameIsAnotherRow() async throws {
         var machine = try await machine()

@@ -365,6 +365,14 @@ extension VirtualMachineCommand {
             if !share.isEmpty || !unshare.isEmpty {
                 lines.append(VirtualMachineToolbox.describeShares(info).description)
             }
+            // A share a program in the machine can write, holding a repository whose hooks the Mac runs (ADR-0168).
+            let holding = Set((info.repositoryShares ?? []).map { $0.lowercased() })
+            for added in share where !readOnly && holding.contains(added.name.lowercased()) {
+                lines.append(
+                    Self.repositoryCaution(
+                        machine: info.configuration?.name ?? info.status.name,
+                        folder: added.folder.path(percentEncoded: false)))
+            }
             if let forwards {
                 lines.append(VirtualMachineToolbox.describeForwards(forwards).description)
             }
@@ -404,6 +412,12 @@ extension VirtualMachineCommand {
                 lines.append(VirtualMachineToolbox.describe(acceleratedGraphics: on))
             }
             print(lines.isEmpty ? "Changed \(machine)." : lines.joined(separator: "\n"))
+        }
+
+        static func repositoryCaution(machine: String, folder: String) -> String {
+            "Programs in \(machine) can change files in \(folder) that this Mac runs later, such as git hooks and "
+                + "editor tasks. Share a repository with --read-only, or copy it in with `osmates workspace push` "
+                + "instead."
         }
 
         // The rule and the machine's state are checked before anything changes, as osmatesd checks them again.

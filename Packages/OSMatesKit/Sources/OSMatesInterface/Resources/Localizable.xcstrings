@@ -1080,6 +1080,12 @@
         }
       }
     },
+    "Changed a shared file this Mac runs" : {
+
+    },
+    "Changed more shared files this Mac runs" : {
+
+    },
     "Changes apply at once." : {
 
     },
@@ -3584,6 +3590,9 @@
     "Programs in the machine" : {
 
     },
+    "Programs in this machine can change files this Mac runs later, such as git hooks and editor tasks. Turn on Read Only, or copy the repository in as a workspace instead." : {
+
+    },
     "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the machine serves there. Only this Mac reaches these ports." : {
 
     },
@@ -4246,6 +4255,9 @@
 
     },
     "Shared Network" : {
+
+    },
+    "Shared folder not checked" : {
 
     },
     "Shared folders are for machines in the library." : {
