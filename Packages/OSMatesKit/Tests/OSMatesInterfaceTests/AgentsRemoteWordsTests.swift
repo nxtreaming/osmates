@@ -47,6 +47,22 @@ import Testing
                 == "Connected Cursor. Then restart Cursor.")
     }
 
+    // Each row's one button says which app, token or Mac it acts on, as VoiceOver's list of buttons shows it.
+    @Test func aRowsButtonNamesWhatItActsOn() {
+        let cursor = AgentApp(
+            id: "cursor", name: "Cursor", installed: .yes, files: [Self.file(".cursor/mcp.json", .notConnected)],
+            nextStep: .restart)
+        #expect(AgentAppWords.connect(cursor) == "Connect “Cursor”…")
+        let connected = AgentApp(
+            id: "cursor", name: "Cursor", installed: .yes, files: [Self.file(".cursor/mcp.json", .connected(.full))],
+            nextStep: .restart)
+        #expect(AgentAppWords.connect(connected) == "Change “Cursor”…")
+        let token = RemoteToken(
+            name: "ci", profile: .readOnly, createdAt: Date(timeIntervalSince1970: 1_793_700_000), lastUsedAt: nil)
+        #expect(RemoteWords.revoke(token) == "Revoke “ci”…")
+        #expect(RemoteWords.unpair(Self.mini.name) == "Unpair “Mac mini”…")
+    }
+
     @Test func aTokenSaysOneFactALine() {
         let now = Date(timeIntervalSince1970: 1_793_700_000)
         let token = RemoteToken(name: "ci", profile: .readOnly, createdAt: now, lastUsedAt: nil)
