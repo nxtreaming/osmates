@@ -167,6 +167,9 @@ extension VirtualMachineToolbox {
             if let locale = machine.source?.macOSLocale {
                 lines.append(HostText(host: locale.summary))
             }
+            if let locale = machine.source?.linuxLocale {
+                lines.append(HostText(host: locale.summary))
+            }
             if let disk = info.disk {
                 lines.append("Its disk takes \(host: gibibytes(disk.allocated)) of \(disk.size >> 30) GiB on the Mac.")
             }
@@ -296,7 +299,7 @@ extension VirtualMachineToolbox {
             lines.append(HostText(host: hint))
         }
         if let agent = info.agent {
-            lines += describe(agent)
+            lines += describe(agent, system: info.configuration?.operatingSystem)
         }
         if let activity = info.activity {
             lines.append(HostText(host: describe(activity)))
@@ -524,7 +527,7 @@ extension VirtualMachineToolbox {
     }
 
     // The agent's identity, its answer, its problem and the screen, whose words are the guest's.
-    private static func describe(_ agent: GuestAgentStatus) -> [HostText] {
+    private static func describe(_ agent: GuestAgentStatus, system: GuestOperatingSystem?) -> [HostText] {
         var lines: [HostText] = []
         if let guest = agent.guest {
             let named: HostText = agent.identity.map { "Guest agent \($0)" } ?? "Guest agent"
@@ -567,7 +570,23 @@ extension VirtualMachineToolbox {
             }
         }
         if let locale = agent.locale {
-            lines += describe(locale, onThisMac: agent.layoutOnThisMac)
+            lines += system == .linux ? describeLinux(locale) : describe(locale, onThisMac: agent.layoutOnThisMac)
+        }
+        return lines
+    }
+
+    // A Linux guest's zone, LANG and layouts as systemd's timedated and localed give them; every value is the guest's
+    // (ADR-0165).
+    static func describeLinux(_ locale: GuestLocaleState) -> [HostText] {
+        var lines: [HostText] = ["Time zone: \(guest: locale.timeZone)."]
+        if let language = locale.locale {
+            lines.append("Locale: \(guest: language).")
+        }
+        if let layout = locale.layout {
+            lines.append(
+                layout == LinuxKeyboards.us
+                    ? "Keyboard: \(guest: layout)."
+                    : "Keyboard: \(guest: layout); OSMates types only on us, so it pastes text there.")
         }
         return lines
     }

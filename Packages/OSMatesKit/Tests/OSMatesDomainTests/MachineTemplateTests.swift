@@ -54,6 +54,25 @@ struct MachineTemplateTests {
         #expect(MachineTemplate.linuxImport.display == DisplaySpec(width: 1280, height: 800))
     }
 
+    // Among Linux templates only the desktops whose kernel loads virtio_snd have sound: Debian 13's server, Ubuntu
+    // 26.04's and the agents' template have the driver but no use for it, Fedora 44's image leaves kernel-modules out,
+    // and a disk image's or an import's kernel is unknown (ADR-0144 point 10).
+    @Test func onlyTheLinuxDesktopsHaveSound() {
+        let catalog = MachineTemplate.catalog()
+        #expect(Set(catalog.filter { $0.system == .linux && $0.sound }.map(\.id)) == ["debian-13-desktop", "omarchy"])
+        for template in catalog where template.system != .linux {
+            #expect(template.sound, "\(template.id)")
+        }
+    }
+
+    // Fedora Cloud installs glibc-langpack-en alone; cloud-init generates any of glibc's locales on Debian and Ubuntu,
+    // and a disk image's are unknown (ADR-0165).
+    @Test func onlyFedoraLimitsItsLocales() {
+        let limited = MachineTemplate.catalog().filter { $0.localeLanguages != nil }
+        #expect(limited.map(\.id) == ["fedora-44"])
+        #expect(limited.first?.localeLanguages == ["en"])
+    }
+
     // Debian's cloud image with Xfce; the catalog's images and the welcome's first machine stay (ADR-0136).
     @Test func theDesktopTemplateDownloadsDebiansImage() throws {
         let desktop = try #require(MachineTemplate.named("debian-13-desktop"))

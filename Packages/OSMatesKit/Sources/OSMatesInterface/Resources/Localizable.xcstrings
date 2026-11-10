@@ -1164,7 +1164,13 @@
     "Choose at most %lld languages." : {
 
     },
+    "Choose at most %lld layouts, or one that types ASCII, as US joins them." : {
+
+    },
     "Choose at most %lld layouts, or one that types Latin letters, as ABC joins them." : {
+
+    },
+    "Choose one language." : {
 
     },
     "Choose one of Apple's keyboard layouts, which a new machine has." : {
@@ -2453,6 +2459,15 @@
     "Linux grows its root file system to fill the disk at its next start." : {
 
     },
+    "Linux has no locale for this Mac's language in its region, so it takes the language's own." : {
+
+    },
+    "Linux has no locale for this language." : {
+
+    },
+    "Linux has this language in %@." : {
+
+    },
     "Linux programs built for Intel processors run through Rosetta. Programs that load libraries need their x86_64 libraries in the machine." : {
 
     },
@@ -2505,6 +2520,9 @@
 
     },
     "Loading the Tree" : {
+
+    },
+    "Locale" : {
 
     },
     "Logs from" : {
@@ -3114,6 +3132,9 @@
     "OSMates sees this machine’s traffic only while its network access is limited." : {
 
     },
+    "OSMates sets no such layout on Linux." : {
+
+    },
     "OSMates stopped before it closed the recording." : {
 
     },
@@ -3124,6 +3145,9 @@
 
     },
     "OSMates stopped." : {
+
+    },
+    "OSMates types only on the US layout, so it pastes text there." : {
 
     },
     "OSMates was updated. Choose what happens to what still runs." : {
@@ -4328,6 +4352,9 @@
     "Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant." : {
 
     },
+    "Starts at this Mac's settings. User data that sets locale, timezone or keyboard wins over these." : {
+
+    },
     "Starts when it’s ready, while OSMates is open." : {
 
     },
@@ -4512,6 +4539,9 @@
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
+    "The Image's Language" : {
+
+    },
     "The Mac couldn’t be unpaired." : {
 
     },
@@ -4629,6 +4659,12 @@
 
     },
     "The gzip file cannot be read: %@." : {
+
+    },
+    "The image has no locale for this Mac's language, so it keeps its own." : {
+
+    },
+    "The image's" : {
 
     },
     "The image's disk is %@, so the machine's disk takes that size." : {
@@ -4837,10 +4873,16 @@
     "Then start a new %@ session." : {
 
     },
+    "There is no such region." : {
+
+    },
+    "There is no such time zone." : {
+
+    },
     "These settings are for Windows machines." : {
 
     },
-    "These settings are for macOS and Windows machines." : {
+    "These settings are for machines OSMates sets up from an image." : {
 
     },
     "This Copy Only" : {
@@ -4902,6 +4944,12 @@
 
     },
     "This Mac's Keyboards (%@)" : {
+
+    },
+    "This Mac's Language" : {
+
+    },
+    "This Mac's Language (%@)" : {
 
     },
     "This Mac's Languages" : {
@@ -4968,6 +5016,9 @@
 
     },
     "This frees about %@. You can’t undo this action." : {
+
+    },
+    "This image has %@ locales only." : {
 
     },
     "This leaves the Mac %@ while the machine runs; it may become slow." : {

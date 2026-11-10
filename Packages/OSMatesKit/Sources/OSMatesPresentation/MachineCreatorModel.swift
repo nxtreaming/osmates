@@ -174,6 +174,12 @@ public final class MachineCreatorModel {
     public var macRegion: String? { didSet { refresh() } }
     public var macTimeZone: String? { didSet { refresh() } }
     public var macKeyboard: String? { didSet { refresh() } }
+    // A Linux machine's language, region, time zone and keyboard layout for its cloud-init; nil is This Mac's, which
+    // sends nothing (ADR-0165).
+    public var linuxLanguage: String? { didSet { refresh() } }
+    public var linuxRegion: String? { didSet { refresh() } }
+    public var linuxTimeZone: String? { didSet { refresh() } }
+    public var linuxKeyboard: String? { didSet { refresh() } }
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
@@ -379,6 +385,10 @@ public final class MachineCreatorModel {
         imageURL = ""
         checksum = ""
         checksumOffer = nil
+        linuxLanguage = nil
+        linuxRegion = nil
+        linuxTimeZone = nil
+        linuxKeyboard = nil
         imageInfo = nil
         imageProblem = nil
         if !template.takesUserData {
@@ -506,6 +516,12 @@ public final class MachineCreatorModel {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
                 timeZone: macTimeZone)
+            request.locale = locale.isEmpty ? nil : locale
+        }
+        if template.system == .linux, template.takesLocale {
+            let locale = LocaleChoices(
+                languages: linuxLanguage.map { [$0] }, region: linuxRegion, keyboards: linuxKeyboard.map { [$0] },
+                timeZone: linuxTimeZone)
             request.locale = locale.isEmpty ? nil : locale
         }
         if template.system == .windows, let defaults = windowsDefaults {
@@ -762,6 +778,25 @@ public final class MachineCreatorModel {
         installedLayouts.sorted { ($0.name ?? $0.id).localizedStandardCompare($1.name ?? $1.id) == .orderedAscending }
     }
 
+    // MARK: - Linux (ADR-0165)
+
+    // What the Mac gives a Linux machine, which the form's This Mac's items name.
+    public var linuxDefaults: LinuxLocale? {
+        hostLocale.flatMap {
+            try? LinuxLocale.resolve(nil, host: $0, forAgent: false, languages: formTemplate?.localeLanguages)
+        }
+    }
+
+    // The languages glibc has a UTF-8 locale of, or the image's where it holds only some, by code; the view names and
+    // orders them.
+    public var linuxLanguageChoices: [String] {
+        formTemplate?.localeLanguages ?? Array(Set(LinuxLocales.supported.map { String($0.prefix { $0 != "_" }) }))
+    }
+
+    public var linuxKeyboardChoices: [(layout: String, name: String)] {
+        LinuxKeyboards.all
+    }
+
     public func problems(for field: MachineRequestProblem.Field) -> [MachineRequestProblem] {
         problems.filter { $0.field == field }
     }
@@ -820,6 +855,17 @@ public final class MachineCreatorModel {
         }
         if let userDataProblem, template.takesUserData {
             found.append(userDataProblem)
+        }
+        // A region given with this Mac's language needs a locale of glibc's in it, which only the Mac's language tells.
+        if template.system == .linux, template.takesLocale, let hostLocale {
+            let fields: Set<MachineRequestProblem.Field> = [.language, .region, .keyboard, .timeZone]
+            found.removeAll { fields.contains($0.field) }
+            do {
+                _ = try LinuxLocale.resolve(
+                    request.locale, host: hostLocale, forAgent: false, languages: template.localeLanguages)
+            } catch {
+                found += error.problems
+            }
         }
         // An IPSW's version is known once its creation has copied it, so its password stays optional here (ADR-0080).
         if choice?.takesFile == true, template.system == .macOS {

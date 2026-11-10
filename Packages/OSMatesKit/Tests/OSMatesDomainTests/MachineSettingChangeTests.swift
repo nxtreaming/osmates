@@ -414,6 +414,18 @@ import Testing
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
     }
 
+    // A Linux desktop has settings from its creation, so both change as on macOS (ADR-0144 point 10).
+    @Test func aLinuxDesktopTakesThem() throws {
+        var machine = Self.machine(.linux)
+        machine.sound = .standard
+        let spec = Self.spec(of: machine)
+        for change in [MachineSettingChange.mute(true), .microphone(true)] {
+            try change.validate(for: spec)
+            change.apply(to: &machine)
+        }
+        #expect(machine.sound == SoundSettings(muted: true, microphone: true))
+    }
+
     // ADR-0152: a disc changes while the machine runs, in a drive the machine has and the person may change.
     @Test func aDiscIsLiveAndChangesDriveOne() throws {
         var machine = Self.machine(.windows)

@@ -64,6 +64,7 @@ Use `--iso` for Windows, `--ipsw` for macOS or `--image` for a Linux disk image.
 
 - [Create Windows](windows.md#choose-the-edition-language-region-keyboards-and-time-zone) covers `--edition`, `--product-key-stdin`, `--language`, `--region`, `--keyboard` and `--time-zone`.
 - [Set macOS language and region](macos.md#choose-language-region-time-zone-and-keyboard) covers the last four options for macOS.
+- [Set Linux language and region](linux.md#choose-language-region-time-zone-and-keyboard) covers them for Linux.
 - [Use a Linux disk image](linux.md#make-one-from-any-disk-image) covers files, URLs and `--user-data`.
 
 ## Start a machine
@@ -176,7 +177,7 @@ Scrolling whole notches turns the wheel one detent each. On Windows, fractional 
 
 ### Type on the guest's keyboard
 
-`vm type` types at keyboard speed. Windows and macOS use the guest's keyboard layout. On macOS, `vm key` sends a letter with Command or Control to that layout's matching key.
+`vm type` types at keyboard speed. Windows and macOS use the guest's keyboard layout. Linux types only on the US layout. On macOS, `vm key` sends a letter with Command or Control to that layout's matching key.
 
 Use `--method paste` to paste through the guest's clipboard. The default, `auto`, pastes text the layout can't type. See [Windows keyboard layouts](windows.md#type-on-the-guests-keyboard-layout) and [macOS keyboard layouts](macos.md#choose-language-region-time-zone-and-keyboard).
 
@@ -221,7 +222,7 @@ osmates vm egress dev --mode allowlist --allow example.com
 ```
 
 - `--record` takes `off`, `on` or `video`. See [Record what agents do](agents.md#record-what-agents-do).
-- `--mute` and `--microphone`, with their `--no-` forms, control sound. See [Windows sound](windows.md#hear-and-record-sound) or [macOS sound](macos.md#hear-and-record-sound) for when changes apply.
+- `--mute` and `--microphone`, with their `--no-` forms, control sound. See [Windows sound](windows.md#hear-and-record-sound), [macOS sound](macos.md#hear-and-record-sound) or [Linux sound](linux.md#hear-and-record-sound) for when changes apply.
 - `--keep-awake`: see [Keep a machine running while you're away](app.md#keep-a-machine-running-while-youre-away).
 - `--start-at-login`: see [Start a machine when you log in](app.md#start-a-machine-when-you-log-in).
 - `--watchdog`: see [Restart a machine that stops responding](app.md#restart-a-machine-that-stops-responding).

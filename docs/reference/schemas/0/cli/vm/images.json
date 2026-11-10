@@ -142,8 +142,17 @@
         "installer": {
           "$ref": "#/$defs/LinuxInstaller"
         },
+        "localeLanguages": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "minimums": {
           "$ref": "#/$defs/MachineResources"
+        },
+        "sound": {
+          "type": "boolean"
         },
         "source": {
           "$ref": "#/$defs/MachineSource"
@@ -169,6 +178,7 @@
         "image",
         "installedSize",
         "minimums",
+        "sound",
         "source",
         "system",
         "title",

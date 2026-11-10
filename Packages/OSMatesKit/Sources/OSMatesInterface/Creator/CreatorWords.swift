@@ -238,8 +238,30 @@ public enum CreatorWords {
                 bundle: .module)
         case .oneDisplayLanguage:
             String(localized: "Windows installs one display language.", bundle: .module)
+        case .oneLinuxLanguage:
+            String(localized: "Choose one language.", bundle: .module)
+        case .unknownLinuxLocale(_, let regions) where regions.isEmpty:
+            String(localized: "Linux has no locale for this language.", bundle: .module)
+        case .unknownLinuxLocale(_, let regions):
+            String(
+                localized: "Linux has this language in \(regions.map(regionName).formatted(.list(type: .or))).",
+                bundle: .module)
+        case .linuxLanguageNotInImage(_, let languages):
+            String(
+                localized: "This image has \(languages.map(language).formatted(.list(type: .and))) locales only.",
+                bundle: .module)
+        case .unknownLinuxRegion:
+            String(localized: "There is no such region.", bundle: .module)
+        case .unknownLinuxTimeZone:
+            String(localized: "There is no such time zone.", bundle: .module)
+        case .unknownLinuxKeyboard:
+            String(localized: "OSMates sets no such layout on Linux.", bundle: .module)
+        case .linuxKeyboardsNeedUS(let maximum):
+            String(
+                localized: "Choose at most \(maximum) layouts, or one that types ASCII, as US joins them.",
+                bundle: .module)
         case .localeNotForSystem:
-            String(localized: "These settings are for macOS and Windows machines.", bundle: .module)
+            String(localized: "These settings are for machines OSMates sets up from an image.", bundle: .module)
         case .localeNeedsSetUp:
             String(localized: "An IPSW older than macOS 27 asks for these in Setup Assistant.", bundle: .module)
         case .memoryLeavesTheMacLittle(let left):
@@ -339,6 +361,30 @@ public enum CreatorWords {
         return String(
             localized: "This Mac's Layouts (\(layouts.map { $0.name ?? $0.id }.formatted(.list(type: .and))))",
             bundle: .module)
+    }
+
+    static func thisMacsLinuxLocale(_ defaults: LinuxLocale?) -> String {
+        guard let defaults else { return String(localized: "This Mac's Language", bundle: .module) }
+        guard let locale = defaults.locale else { return String(localized: "The Image's Language", bundle: .module) }
+        return String(localized: "This Mac's Language (\(locale))", bundle: .module)
+    }
+
+    static func thisMacsLinuxLayouts(_ layouts: [String]) -> String {
+        guard !layouts.isEmpty else { return String(localized: "This Mac's Layouts", bundle: .module) }
+        let names = layouts.map { LinuxKeyboards.name(of: $0) ?? $0 }
+        return String(localized: "This Mac's Layouts (\(names.formatted(.list(type: .and))))", bundle: .module)
+    }
+
+    static func linuxLocaleReason(_ defaults: LinuxLocale?) -> String? {
+        switch defaults {
+        case let defaults? where defaults.locale == nil:
+            String(localized: "The image has no locale for this Mac's language, so it keeps its own.", bundle: .module)
+        case let defaults? where defaults.localeSource == .macLanguage:
+            String(
+                localized: "Linux has no locale for this Mac's language in its region, so it takes the language's own.",
+                bundle: .module)
+        default: nil
+        }
     }
 
     public static func keyboards(_ keyboards: [WindowsKeyboard]) -> String {

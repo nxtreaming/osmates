@@ -146,6 +146,23 @@ import Testing
         #expect(machine.spec(in: bundle).guestKeyboards == ["com.apple.keylayout.ABC"])
     }
 
+    // A library image's cloud-init sets the layouts; a disk image may lack cloud-init, so they count once its agent
+    // has answered (ADR-0165).
+    @Test func aLinuxMachineNamesTheLayoutsItsCloudInitWasGiven() {
+        let given = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us"])
+        var machine = configuration()
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: machine.id)
+        machine.source?.linuxLocale = given
+        #expect(machine.spec(in: bundle).guestKeyboards == ["de", "us"])
+        #expect(machine.spec(in: bundle).guestKeyboardsUnconfirmed == nil)
+
+        machine.source = ImageSource(image: MachineTemplate.linuxImage.id, format: .qcow2, linuxLocale: given)
+        #expect(machine.spec(in: bundle).guestKeyboards == ["de", "us"])
+        #expect(machine.spec(in: bundle).guestKeyboardsUnconfirmed == true)
+        machine.firstAgentAnswer = Date(timeIntervalSince1970: 1_791_400_100)
+        #expect(machine.spec(in: bundle).guestKeyboardsUnconfirmed == nil)
+    }
+
     @Test func runsWindowsOnItsOwnFirmwareWithATPM() throws {
         var machine = configuration(system: .windows)
         machine.network = nil
@@ -615,5 +632,16 @@ extension MachineConfigurationTests {
         let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: linux.id)
         #expect(!linux.takesSound)
         #expect(linux.spec(in: bundle).sound == nil)
+    }
+
+    // A Linux desktop's creation gives it settings, which carry the device into every spec (ADR-0144 point 10).
+    @Test func aLinuxDesktopWithSettingsHasSound() throws {
+        var desktop = configuration()
+        desktop.sound = .standard
+        let bundle = MachineBundle(library: URL(filePath: "/Library/Machines"), id: desktop.id)
+        #expect(desktop.takesSound)
+        #expect(desktop.spec(in: bundle).sound == .standard && desktop.spec(in: bundle).takesSound)
+        #expect(desktop.spec(in: bundle).frameworkSound == nil, "osmatesd chooses it at the launch")
+        try desktop.validate()
     }
 }

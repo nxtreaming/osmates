@@ -217,6 +217,54 @@ import Testing
         #expect(ours.contains("/var/lib/cloud/scripts/per-boot/osmates-agent"))
     }
 
+    // ADR-0165: cloud-init's locale, timezone and keyboard modules, each value one quoted scalar.
+    @Test func setsTheLocaleZoneAndKeyboard() {
+        var seed = seed
+        seed.locale = LinuxLocale(
+            locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us(dvorak)"])
+        #expect(
+            seed.userData.hasPrefix(
+                """
+                #cloud-config
+                locale: "de_DE.UTF-8"
+                timezone: "Europe/Berlin"
+                keyboard:
+                  layout: "de,us"
+                  variant: ",dvorak"
+                  options: "grp:alt_shift_toggle"
+                users:
+                  - name: "dat"
+
+                """))
+        seed.locale?.locale = nil
+        seed.locale?.keyboards = ["us"]
+        #expect(
+            seed.userData.hasPrefix("#cloud-config\ntimezone: \"Europe/Berlin\"\nkeyboard:\n  layout: \"us\"\nusers:\n")
+        )
+    }
+
+    // The locale comes before the person's part, whose default dict(replace) replaces each key it sets, the keyboard
+    // whole; OSMates' account and agent still come last.
+    @Test func thePersonsUserDataWinsOverTheLocale() throws {
+        var seed = seed
+        seed.locale = LinuxLocale(locale: "fr_FR.UTF-8", timeZone: "Europe/Paris", keyboards: ["fr"])
+        seed.personsUserData = try GuestUserData(Data("#cloud-config\nkeyboard:\n  layout: de\n".utf8))
+        let boundary = "==osmates-6f9619ff-8b86-d011-b42d-00c04fc964ff=="
+        let parts = seed.userData.components(separatedBy: "--\(boundary)")
+        #expect(parts.count == 5)
+        #expect(parts[1].hasPrefix("\nContent-Type: text/cloud-config; charset=\"utf-8\"\n"))
+        #expect(
+            try decoded(parts[1])
+                == "#cloud-config\nlocale: \"fr_FR.UTF-8\"\ntimezone: \"Europe/Paris\"\nkeyboard:\n  layout: \"fr\"\n")
+        #expect(try decoded(parts[2]) == "#cloud-config\nkeyboard:\n  layout: de\n")
+        let ours = try decoded(parts[3])
+        #expect(ours.hasPrefix("#cloud-config\nmerge_how:\n") && !ours.contains("locale:"))
+        #expect(parts[4] == "--\n")
+        // Without a locale the document is as before.
+        seed.locale = nil
+        #expect(seed.userData.components(separatedBy: "--\(boundary)").count == 4)
+    }
+
     @Test func nestsAMIMEDocumentAsItIs() throws {
         let mime =
             "MIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=\"X\"\n\n--X\nContent-Type: text/x-shellscript\n\n#!/bin/sh\n--X--\n"

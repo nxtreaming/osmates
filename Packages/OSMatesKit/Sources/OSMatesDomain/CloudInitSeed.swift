@@ -17,6 +17,8 @@ public struct CloudInitSeed: Hashable, Sendable {
     // A template's set-up boot, the creation's only: sealed once cloud-init has set the guest up, then turned off
     // (ADR-0162).
     public var sealsTemplate: Bool
+    // Set by cloud-init's locale, timezone and keyboard modules once per instance; nil leaves the image's (ADR-0165).
+    public var locale: LinuxLocale?
 
     public init(
         instanceID: String,
@@ -28,8 +30,10 @@ public struct CloudInitSeed: Hashable, Sendable {
         nameservers: [IPv4Address] = [],
         personsUserData: GuestUserData? = nil,
         desktop: LinuxDesktop? = nil,
-        sealsTemplate: Bool = false
+        sealsTemplate: Bool = false,
+        locale: LinuxLocale? = nil
     ) {
+        self.locale = locale
         self.desktop = desktop
         self.sealsTemplate = sealsTemplate
         self.instanceID = instanceID
@@ -54,33 +58,52 @@ public struct CloudInitSeed: Hashable, Sendable {
     }
 
     // cloud-init merges each cloud-config part into the parts before it by its own merge_how, so OSMates' part comes
-    // last and joins lists without replacing what the person set.
+    // last and joins lists without replacing what the person set. The locale goes in a part before the person's, whose
+    // default dict(replace) then replaces each of its keys the person sets, the keyboard map whole (ADR-0165).
     var userData: String {
-        guard let personsUserData else { return "#cloud-config\n" + YAML.render(osmatesConfig(merging: false)) }
+        guard let personsUserData else {
+            return "#cloud-config\n" + YAML.render(.map(localeConfig + osmatesConfig(merging: false)))
+        }
         var boundary = "==osmates-\(instanceID)=="
         var counter = 0
         while personsUserData.contains(boundary) {
             counter += 1
             boundary = "==osmates-\(instanceID)-\(counter)=="
         }
-        let ours = Data(("#cloud-config\n" + YAML.render(osmatesConfig(merging: true))).utf8)
+        let locale = localeConfig.isEmpty ? "" : "--\(boundary)\n" + Self.part(.map(localeConfig))
         return """
             MIME-Version: 1.0
             Content-Type: multipart/mixed; boundary="\(boundary)"
 
-            --\(boundary)
+            \(locale)--\(boundary)
             \(personsUserData.part())--\(boundary)
-            Content-Type: text/cloud-config; charset="utf-8"
-            MIME-Version: 1.0
-            Content-Transfer-Encoding: base64
-
-            \(ours.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]))
-            --\(boundary)--
+            \(Self.part(.map(osmatesConfig(merging: true))))--\(boundary)--
 
             """
     }
 
-    private func osmatesConfig(merging: Bool) -> YAML {
+    private static func part(_ config: YAML) -> String {
+        let content = Data(("#cloud-config\n" + YAML.render(config)).utf8)
+        return """
+            Content-Type: text/cloud-config; charset="utf-8"
+            MIME-Version: 1.0
+            Content-Transfer-Encoding: base64
+
+            \(content.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]))
+
+            """
+    }
+
+    // Values the host checked: glibc's locale, a zone the Mac knows and layouts from OSMates' table.
+    private var localeConfig: [(String, YAML)] {
+        guard let locale else { return [] }
+        return (locale.locale.map { [("locale", YAML.string($0))] } ?? []) + [
+            ("timezone", .string(locale.timeZone)),
+            ("keyboard", .map(LinuxKeyboards.cloudConfig(locale.keyboards).map { ($0.0, YAML.string($0.1)) })),
+        ]
+    }
+
+    private func osmatesConfig(merging: Bool) -> [(String, YAML)] {
         var account: [(String, YAML)] = [
             ("name", .string(user)),
             ("shell", .string("/bin/bash")),
@@ -114,21 +137,20 @@ public struct CloudInitSeed: Hashable, Sendable {
                     ])
                 )
             ] : []
-        return YAML.map(
-            merge + [
-                ("users", .list([.map(account)])),
-                (
-                    "write_files",
-                    .list(
-                        files.map { file in
-                            .map([
-                                ("path", .string(file.path)),
-                                ("permissions", .string(file.permissions)),
-                                ("content", .string(file.content)),
-                            ])
-                        })
-                ),
-            ] + (sealsTemplate ? Self.sealing : []))
+        return merge + [
+            ("users", .list([.map(account)])),
+            (
+                "write_files",
+                .list(
+                    files.map { file in
+                        .map([
+                            ("path", .string(file.path)),
+                            ("permissions", .string(file.permissions)),
+                            ("content", .string(file.content)),
+                        ])
+                    })
+            ),
+        ] + (sealsTemplate ? Self.sealing : [])
     }
 
     // runcmd runs in cloud-final after the per-boot scripts, the agent's installer among them, and power_state turns

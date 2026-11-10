@@ -93,4 +93,35 @@ extension MachineLibraryTests {
 
         #expect(linux.sound == nil && clone.sound == nil)
     }
+
+    // The Debian desktop and Omarchy load virtio_snd, so they play from their creation; its boots carry the device
+    // with silent streams (ADR-0144 point 10).
+    @Test func aPersonsLinuxDesktopPlaysWithTheMicrophoneOff() async throws {
+        let (_, desktop, setUp) = try await stageDesktop()
+        #expect(desktop.sound == .standard && desktop.takesSound)
+        #expect(setUp.sound == .standard && setUp.takesSound, "osmatesd keeps the set-up's streams silent")
+
+        let (_, omarchy, install) = try await stageOmarchy()
+        #expect(omarchy.sound == .standard && install.takesSound)
+    }
+
+    @Test func anAgentsLinuxDesktopIsMutedAndItsClonesKeepTheDevice() async throws {
+        var request = request("agent-desk", image: "debian-13-desktop")
+        request.display = DisplaySpec(width: 1280, height: 800)
+        request.creator = "claude"
+        let creation = try await library.beginCreation(request, file: nil)
+        let (_, agents, _) = try await library.stageLinuxSetUp(creation) { _ in }
+        #expect(agents.sound == .quiet)
+
+        let (_, desktop, _) = try await stageDesktop()
+        try await store.commitStaged(desktop.id)
+        try await library.record(.microphone(true), for: desktop)
+        let source = try await library.machine(named: "desk")
+        let persons = try await library.clone(
+            source, files: nil, snapshot: nil, as: "desk-copy", isEphemeral: false, owner: nil)
+        let agentsClone = try await library.clone(
+            source, files: nil, snapshot: nil, as: "desk-agent", isEphemeral: false, owner: nil, creator: "claude")
+
+        #expect(persons.sound == .standard && agentsClone.sound == .quiet)
+    }
 }

@@ -35,20 +35,32 @@ import Testing
         #expect(MachineSettingChange.microphone(false).description == "microphone off")
     }
 
-    // Linux sound is not supported yet (ADR-0144 point 10).
-    @Test func refusesSoundOnLinuxOnVirtualization() {
+    // A Linux machine on Virtualization.framework without settings has no device and refuses both (ADR-0144 point 10).
+    @Test func aLinuxMachineWithoutSettingsRefusesSound() {
         let spec = Self.spec(of: Self.machine(.linux))
-        #expect(spec.sound == nil)
+        #expect(spec.sound == nil && !spec.takesSound)
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.mute(true).validate(for: spec) }
         #expect(throws: SoundError.notOnThisMachine) { try MachineSettingChange.microphone(true).validate(for: spec) }
-        var withSound = spec
-        withSound.sound = .standard
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try withSound.validate() }
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) {
-            try Self.machine(.linux, sound: .quiet).validate()
-        }
         #expect(
-            SoundError.notOnThisMachine.description == "Linux machines on Virtualization.framework have no sound yet.")
+            SoundError.notOnThisMachine.description
+                == "This Linux machine has no sound device: only Debian 13 Desktop and Omarchy machines, and their "
+                + "clones, have one.")
+    }
+
+    // A Linux desktop's settings give it the device, and both apply from its next start as on macOS.
+    @Test func aLinuxDesktopTakesSoundWithItsSettings() throws {
+        let machine = Self.machine(.linux, sound: .standard)
+        try machine.validate()
+        #expect(machine.takesSound)
+        var spec = Self.spec(of: machine)
+        #expect(spec.sound == .standard && spec.takesSound)
+        try spec.validate()
+        for change in [MachineSettingChange.mute(true), .microphone(true)] {
+            #expect(change.timing == .live)
+            try change.validate(for: spec)
+            change.apply(to: &spec)
+        }
+        #expect(spec.sound == SoundSettings(muted: true, microphone: true))
     }
 
     // A macOS machine on Virtualization.framework takes both, which apply from its next start (ADR-0144).
@@ -67,12 +79,18 @@ import Testing
         #expect(spec.sound == .quiet)
     }
 
-    // One rule for config.json, the spec and the machine's window (ADR-0144 point 10).
+    // One rule for config.json, the spec and the machine's window: Linux on Virtualization.framework goes without unless
+    // its creation gave it settings (ADR-0144 point 10).
     @Test func onlyLinuxOnVirtualizationGoesWithoutSound() {
         for system in GuestOperatingSystem.allCases {
             #expect(VirtualMachineEngineKind.hypervisor.takesSound(system))
             #expect(VirtualMachineEngineKind.virtualization.takesSound(system) == (system == .macOS))
-            #expect(Self.spec(of: Self.machine(system)).takesSound == Self.machine(system).takesSound)
+            for sound in [nil, SoundSettings.quiet] {
+                let machine = Self.machine(system, sound: sound)
+                #expect(
+                    machine.takesSound == (system != .linux || sound != nil), "\(system) \(String(describing: sound))")
+                #expect(Self.spec(of: machine).takesSound == machine.takesSound)
+            }
         }
         #expect(!VirtualMachineEngineKind.virtualization.takesSound(nil))
     }

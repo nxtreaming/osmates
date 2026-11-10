@@ -138,11 +138,10 @@ extension IntegrationTests.CloudImages {
         let off = x86FixtureFailure(in: name, environment: environment)
         #expect(off?.contains("Exec format error") == true, "\(off ?? "it ran without Rosetta")")
         let interfaces = try environment.guestOutput(name, "ls", "/sys/class/net")
-        // ADR-0144 point 10: Linux has no sound device.
+        // ADR-0144 point 10: a Linux server has no sound device.
         let muted = environment.failure(["vm", "set", name, "--mute"])
         #expect(
-            muted?.contains("Linux machines on Virtualization.framework have no sound yet.") == true,
-            "\(muted ?? "it took mute")")
+            muted?.contains("This Linux machine has no sound device") == true, "\(muted ?? "it took mute")")
         #expect(try environment.info(of: name).sound == nil)
 
         // (2) It adds a device, so a running machine refuses it.

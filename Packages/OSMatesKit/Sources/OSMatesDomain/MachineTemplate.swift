@@ -51,13 +51,19 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
     // The creation boots it once, empties what each machine made from it must have of its own, and makes it a
     // template (ADR-0162).
     public var becomesTemplate: Bool
+    // Its machines have a sound device: every one on the engine or of macOS, and a Linux desktop's whose kernel loads
+    // virtio_snd at boot and whose sound server takes the card (ADR-0144 point 10).
+    public var sound: Bool
+    // The languages whose locales the image holds when cloud-init cannot generate others, such as Fedora Cloud's
+    // English; nil where it generates any of glibc's (ADR-0165).
+    public var localeLanguages: [String]?
 
     public init(
         id: String, title: String, system: GuestOperatingSystem, engine: VirtualMachineEngineKind,
         source: MachineSource, defaults: MachineResources, minimums: MachineResources, display: DisplaySpec?,
         downloadSize: UInt64, unpackedSize: UInt64, installedSize: UInt64, image: String? = nil,
         desktop: LinuxDesktop? = nil, installer: LinuxInstaller? = nil, acceleratedGraphics: Bool = false,
-        becomesTemplate: Bool = false
+        becomesTemplate: Bool = false, sound: Bool? = nil, localeLanguages: [String]? = nil
     ) {
         self.id = id
         self.image = image ?? id
@@ -65,6 +71,8 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         self.installer = installer
         self.acceleratedGraphics = acceleratedGraphics
         self.becomesTemplate = becomesTemplate
+        self.sound = sound ?? engine.takesSound(system)
+        self.localeLanguages = localeLanguages
         self.title = title
         self.system = system
         self.engine = engine
@@ -98,6 +106,12 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
         system == .linux && source != .otherApp && installer == nil && !becomesTemplate
     }
 
+    // Where OSMates sets the language, region, time zone and keyboard up: Windows' answer file, macOS's set-up, and the
+    // cloud-init of a Linux machine that takes user-data (ADR-0115, ADR-0125, ADR-0165).
+    public var takesLocale: Bool {
+        source != .otherApp && (system != .linux || takesUserData)
+    }
+
     public var isDesktop: Bool {
         desktop != nil || installer != nil
     }
@@ -126,8 +140,13 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
             minimums: MachineResources(
                 cpuCount: MachineRequirements.linux.cpuCount, memorySize: MachineRequirements.linux.memorySize,
                 diskSize: max(figures.minimumDisk, MachineConfiguration.minimumDiskSize)),
-            display: nil, downloadSize: figures.download, unpackedSize: figures.unpacked, installedSize: 1 << 30)
+            display: nil, downloadSize: figures.download, unpackedSize: figures.unpacked, installedSize: 1 << 30,
+            localeLanguages: cloudImageLocales[image.id])
     }
+
+    // Fedora Cloud Base installs glibc-langpack-en alone, and cloud-init installs no other; Debian and Ubuntu generate
+    // any locale of glibc's.
+    private static let cloudImageLocales: [String: [String]] = ["fedora-44": ["en"]]
 
     // The download is the server's Content-Length (Debian) or this project's cache; then the unpacked image's allocated
     // size, and the image's own size, which a root disk cannot be smaller than.
@@ -151,7 +170,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 2 << 30, diskSize: 16 << 30),
                 display: DisplaySpec(width: 1280, height: 800), downloadSize: base.downloadSize,
                 unpackedSize: base.unpackedSize, installedSize: 3 << 30, image: debian.id, desktop: .xfce,
-                acceleratedGraphics: true)
+                acceleratedGraphics: true, sound: true)
         ]
     }
 
@@ -185,7 +204,7 @@ public struct MachineTemplate: Codable, Hashable, Sendable, Identifiable {
                     cpuCount: MachineRequirements.linux.cpuCount, memorySize: 4 << 30, diskSize: 32 << 30),
                 display: DisplaySpec(width: 2880, height: 1800, scale: 2), downloadSize: omarchyISOSize,
                 unpackedSize: omarchyISOSize, installedSize: 6 << 30, image: omarchy.id, installer: .omarchy,
-                acceleratedGraphics: true)
+                acceleratedGraphics: true, sound: true)
         ]
     }
 

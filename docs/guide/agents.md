@@ -273,7 +273,7 @@ osmates vm control dev --resume
 
 While an agent drives, its pointer appears in the machine window with its name and your accent color. It reaches a target before clicking. The agent's screenshots don't include this pointer.
 
-If a macOS machine's microphone prevents agent control, follow [Hear and record sound](macos.md#hear-and-record-sound) to turn it off and restart.
+If a macOS machine's or Linux desktop's microphone prevents agent control, follow [Hear and record sound](macos.md#hear-and-record-sound) to turn it off and restart.
 
 ### Undo an agent's changes
 
@@ -442,11 +442,11 @@ Use `screen_elements` to read window controls on Windows, macOS or a Linux deskt
 
 A full read of a large window can be cut at 32 KiB and omit `read_id`.
 
-Text uses the guest's keyboard layout. On macOS, letters or digits with Command or Control use the matching layout key, so Command-V pastes on Dvorak or French. `type_text` pastes text the layout can't type, including under a macOS input method. A call types for at most 30 seconds.
+Text uses the guest's keyboard layout. On macOS, letters or digits with Command or Control use the matching layout key, so Command-V pastes on Dvorak or French. `type_text` pastes text the layout can't type, including under a macOS input method. On Linux it types only on the US layout and pastes otherwise. A call types for at most 30 seconds.
 
 Whole scroll notches turn the wheel one detent each. On Windows, a fraction of a notch or of 100 pixels scrolls by that amount when the program supports it.
 
-`vm_info` can read a macOS machine's time zone, signed-in account languages, region and keyboard with only `observe` permission. macOS machines created by agents use the U.S. keyboard.
+`vm_info` can read a macOS machine's time zone, signed-in account languages, region and keyboard with only `observe` permission, and a Linux machine's time zone, locale and keyboard. Machines created by agents use the U.S. keyboard.
 
 Use `vm_sign_in` for the password stored in your Keychain. The password never appears in a tool result.
 

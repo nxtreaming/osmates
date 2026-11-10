@@ -79,12 +79,43 @@ extension MachineSettingsModelTests {
 
         #expect(!model.hasSound && model.sound == nil && !model.soundAppliesAtNextStart)
     }
+
+    // A Linux desktop has the pane from its creation's settings, as a macOS machine does (ADR-0144 point 10).
+    @Test func aLinuxDesktopHasTheSoundPane() async throws {
+        var desktop = try await machine("desk")
+        desktop.sound = .standard
+        try await store.update(desktop)
+        let model = try await model(desktop, pane: .sound)
+
+        #expect(model.hasSound && model.pane == .sound && model.soundAppliesAtNextStart)
+        await model.setMicrophone(true)
+        #expect(model.error(of: .microphone) == nil)
+        #expect(try await store.machines().first { $0.name == "desk" }?.sound?.microphone == true)
+    }
 }
 
 extension MachineWindowModelTests {
     @Test func hasSoundOnTheEngineOnly() {
         #expect(MachineTraits(engine: .hypervisor, system: .windows).hasSound)
         #expect(!MachineTraits(engine: .virtualization, system: .linux).hasSound)
+    }
+
+    // A Linux machine on Virtualization.framework has the Sound item when its spec has the device (ADR-0144 point 10).
+    @Test func aLinuxDesktopHasSoundFromItsSpec() {
+        func traits(_ sound: SoundSettings?) -> MachineTraits {
+            let spec = VirtualMachineSpec(
+                name: "desk", cpuCount: 2, memorySize: 2 << 30,
+                boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/vm/nvram.bin"))), guestSystem: .linux, sound: sound)
+            let runner = VirtualMachineRunner(
+                id: spec.id, worker: 7, coordinator: FakeWorkerCoordinator(assignment: MachineAssignment(spec: spec)),
+                engine: engine, hostNetwork: FakeHostNetwork(), guestAgents: .success(FakeGuestAgent.packages))
+            return MachineWindowModel(spec: spec, runner: runner, service: supervisor, worker: 7).traits
+        }
+
+        #expect(!traits(nil).hasSound)
+        #expect(traits(.standard).hasSound && traits(.standard).changesSound)
+        #expect(
+            !MachineTraits(engine: .virtualization, system: .linux, origin: .installation, takesSound: true).hasSound)
     }
 
     // A creation's install and set-up boots are silent and have no settings yet.

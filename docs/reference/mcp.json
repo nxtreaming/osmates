@@ -1903,6 +1903,9 @@
               "installedOn": {
                 "type": "string"
               },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
+              },
               "location": {
                 "type": "string"
               },
@@ -2106,6 +2109,51 @@
                 "type": "object"
               }
             ]
+          },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
           },
           "MACAddress": {
             "type": "string"
@@ -6845,6 +6893,9 @@
               "installedOn": {
                 "type": "string"
               },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
+              },
               "location": {
                 "type": "string"
               },
@@ -7039,6 +7090,51 @@
                 "type": "object"
               }
             ]
+          },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
           },
           "MACAddress": {
             "type": "string"
@@ -8000,11 +8096,11 @@
             "type": "string"
           },
           "keyboard": {
-            "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
+            "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. linux: at most 4 layouts such as fr or us(dvorak). windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
             "type": "string"
           },
           "language": {
-            "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
+            "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. linux: one, such as de; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
             "type": "string"
           },
           "memory_gib": {
@@ -8026,7 +8122,7 @@
             "type": "string"
           },
           "region": {
-            "description": "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
+            "description": "macos and linux: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
             "type": "string"
           },
           "remote_login": {
@@ -8439,6 +8535,9 @@
               "installedOn": {
                 "type": "string"
               },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
+              },
               "location": {
                 "type": "string"
               },
@@ -8633,6 +8732,51 @@
                 "type": "object"
               }
             ]
+          },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
           },
           "MACAddress": {
             "type": "string"
@@ -13693,6 +13837,9 @@
               "installedOn": {
                 "type": "string"
               },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
+              },
               "location": {
                 "type": "string"
               },
@@ -14032,6 +14179,51 @@
               "sectors"
             ],
             "type": "object"
+          },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
           },
           "MACAddress": {
             "type": "string"
@@ -15089,7 +15281,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's devices, and for macOS, running or suspended, thisRun, which holds until it stops; while it runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.",
+      "description": "Describes a machine: its state, system, resources, origin, display and frame, its guest agent with the guest's system and addresses and, in macOS, whether OSMates Agent may use accessibility features, who is signed in at its screen and any prompt there, its clipboard, the folders of the Mac it shares with the drive the guest sees them under, the ports of this Mac it forwards to the guest, its snapshots, the space its disk takes on the Mac, whether its guest has yet to grow its system volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's devices, and for the others, running or suspended, thisRun, which holds until it stops; while it runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU and power its process takes on the Mac.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -16346,6 +16538,9 @@
               "installedOn": {
                 "type": "string"
               },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
+              },
               "location": {
                 "type": "string"
               },
@@ -16600,6 +16795,51 @@
                 "type": "object"
               }
             ]
+          },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
           },
           "MACAddress": {
             "type": "string"
@@ -20914,6 +21154,51 @@
             ],
             "type": "string"
           },
+          "LinuxLocale": {
+            "properties": {
+              "keyboardSource": {
+                "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+              },
+              "keyboards": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "localeSource": {
+                "$ref": "#/$defs/LinuxLocale.LocaleSource"
+              },
+              "timeZone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "keyboardSource",
+              "keyboards",
+              "localeSource",
+              "timeZone"
+            ],
+            "type": "object"
+          },
+          "LinuxLocale.KeyboardSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "agent"
+            ],
+            "type": "string"
+          },
+          "LinuxLocale.LocaleSource": {
+            "enum": [
+              "chosen",
+              "mac",
+              "macLanguage"
+            ],
+            "type": "string"
+          },
           "LocaleChoices": {
             "properties": {
               "keyboards": {
@@ -21066,6 +21351,9 @@
               },
               "installationFile": {
                 "$ref": "#/$defs/InstallationFileRecord"
+              },
+              "linuxLocale": {
+                "$ref": "#/$defs/LinuxLocale"
               },
               "macOSLocale": {
                 "$ref": "#/$defs/MacOSLocale"

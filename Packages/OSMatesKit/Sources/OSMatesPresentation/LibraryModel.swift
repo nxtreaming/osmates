@@ -554,7 +554,7 @@ public final class LibraryModel {
     }
 
     // osmatesd keeps the last 2,000 events of all machines, so a load may not see a microphone's: each running
-    // machine whose microphone is on is asked once, in a task of its own, and each running macOS machine on
+    // machine whose microphone is on is asked once, in a task of its own, and each running machine with sound on
     // Virtualization.framework, whose run may record with the setting off (ADR-0144). Its events say the rest.
     private func askMicrophones() {
         for item in items where item.isUnderway && Self.mayRecord(item.configuration) {

@@ -99,9 +99,9 @@ extension VirtualMachineToolbox {
                 volume to fill a grown disk, and whether its disk image is in so many pieces on the Mac that \
                 snapshots and clones hold it longer. Sound gives the mute, the microphone's state and macOS's \
                 answer, while it runs for Windows each stream's frames, peak and latency, without naming the Mac's \
-                devices, and for macOS, running or suspended, thisRun, which holds until it stops; while it runs and \
-                is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and the CPU \
-                and power its process takes on the Mac.
+                devices, and for the others, running or suspended, thisRun, which holds until it stops; while it \
+                runs and is not paused, activity gives how busy the guest kept its CPUs over the last 5 seconds, and \
+                the CPU and power its process takes on the Mac.
                 """,
             inputSchema: object(["vm": vm], required: ["vm"]), annotations: annotations(readOnly: true)),
         MCPTool(
@@ -185,14 +185,15 @@ extension VirtualMachineToolbox {
                         "windows: the user's product key, only when they give one; required for home."),
                     "language": string(
                         "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. "
-                            + "windows: a display language the ISO holds, such as de-DE; default the ISO's."),
+                            + "linux: one, such as de; default the Mac's. windows: a display language the ISO holds, "
+                            + "such as de-DE; default the ISO's."),
                     "region": string(
-                        "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as "
-                            + "en-DE. Default the Mac's."),
+                        "macos and linux: a region such as GB, or a locale such as en_GB. windows: region formats, "
+                            + "such as en-DE. Default the Mac's."),
                     "keyboard": string(
                         "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or "
-                            + "com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or "
-                            + "languages (fr)."),
+                            + "com.apple.keylayout.French. linux: at most 4 layouts such as fr or us(dvorak). windows: "
+                            + "keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."),
                     "time_zone": string(
                         "An IANA time zone, such as Europe/Berlin, or for windows a Windows one; default the Mac's."),
                     "resume": boolean("Run the interrupted creation of this name again; default false."),

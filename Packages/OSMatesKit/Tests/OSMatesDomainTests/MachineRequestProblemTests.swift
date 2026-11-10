@@ -32,13 +32,26 @@ struct MachineRequestProblemTests {
             template: template, host: host, restoreImage: image, keyboardLayouts: MacKeyMapSamples.layouts)
     }
 
-    @Test func everySystemButMacOSAndWindowsTakesNoLocaleYet() {
-        var linux = MachineRequest(template: MachineTemplate.named("debian-13")!, name: "dev")
-        linux.locale = LocaleChoices(timeZone: "Europe/Berlin")
+    // A Linux machine takes it where cloud-init sets it up; Omarchy's installer and the template for agents do not
+    // (ADR-0165).
+    @Test func linuxTakesALocaleWhereCloudInitSetsItUp() throws {
+        let debian = try #require(MachineTemplate.named("debian-13"))
+        var linux = MachineRequest(template: debian, name: "dev")
+        linux.locale = LocaleChoices(languages: ["de"], keyboards: ["de"], timeZone: "Europe/Berlin")
+        #expect(problems(linux, template: debian).isEmpty)
+        linux.locale = LocaleChoices(keyboards: ["Klingon"], timeZone: "Mars/Base")
         #expect(
-            problems(linux, template: MachineTemplate.named("debian-13")!) == [
-                MachineRequestProblem(.language, .localeNotForSystem)
+            problems(linux, template: debian) == [
+                MachineRequestProblem(.timeZone, .unknownLinuxTimeZone("Mars/Base")),
+                MachineRequestProblem(.keyboard, .unknownLinuxKeyboard("Klingon")),
             ])
+        let omarchy = try #require(MachineTemplate.named("omarchy"))
+        #expect(debian.takesLocale && !omarchy.takesLocale)
+        #expect(!MachineTemplate.catalog().contains { $0.becomesTemplate && $0.takesLocale })
+        var installer = MachineRequest(template: omarchy, name: "arch")
+        installer.locale = LocaleChoices(timeZone: "Europe/Berlin")
+        #expect(
+            problems(installer, template: omarchy).contains(MachineRequestProblem(.language, .localeNotForSystem)))
         var request = mac()
         request.locale = london
         #expect(problems(request).isEmpty)
@@ -114,6 +127,10 @@ struct MachineRequestProblemTests {
             .unknownMacKeyboard("com.apple.inputmethod.Kotoeri", .inputMethod),
             .unknownMacKeyboard("org.example.layout", .otherVendor), .unknownMacKeyboard("", .notInstalled),
             .keyboardsNeedLatin(maximum: 7), .localeNotForSystem, .localeNeedsSetUp,
+            .oneLinuxLanguage, .unknownLinuxLocale("en_VN", regions: ["GB", "US"]),
+            .unknownLinuxLocale("la", regions: []),
+            .unknownLinuxRegion("XX"), .unknownLinuxTimeZone("Mars/Base"), .unknownLinuxKeyboard("colemak"),
+            .unknownLinuxKeyboard(""), .linuxKeyboardsNeedUS(maximum: 3),
         ]
         let descriptions = reasons.map { MachineRequestProblem(.language, $0).description }
         #expect(Set(descriptions).count == reasons.count)

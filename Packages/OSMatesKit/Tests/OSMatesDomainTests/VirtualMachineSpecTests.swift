@@ -359,18 +359,23 @@ import Testing
         try spec.validate()
     }
 
-    @Test func aLinuxMachineOnVirtualizationRefusesSound() {
+    // A Linux guest of Virtualization.framework has the device only with settings, which its kernel needs virtio_snd
+    // for (ADR-0144 point 10).
+    @Test func aLinuxMachineOnVirtualizationTakesSoundOnlyWithSettings() throws {
         var kernel = spec()
-        kernel.sound = .quiet
         #expect(!kernel.takesSound)
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try kernel.validate() }
+        kernel.sound = .quiet
+        #expect(kernel.takesSound)
+        try kernel.validate()
         var uefi = VirtualMachineSpec(
             name: "debian", cpuCount: 2, memorySize: 1 << 30,
             boot: .uefi(UEFIBoot(variableStore: URL(filePath: "/tmp/nvram"))),
             disks: [DiskSpec(image: URL(filePath: "/tmp/disk.img"))], guestSystem: .linux, sound: .quiet)
-        #expect(throws: VirtualMachineSpecError.invalidSound(.notOnThisMachine)) { try uefi.validate() }
+        #expect(uefi.takesSound)
+        try uefi.validate()
         uefi.sound = nil
-        #expect(throws: Never.self) { try uefi.validate() }
+        #expect(!uefi.takesSound)
+        try uefi.validate()
     }
 
     @Test(arguments: [GuestOperatingSystem.windows, .linux, nil])

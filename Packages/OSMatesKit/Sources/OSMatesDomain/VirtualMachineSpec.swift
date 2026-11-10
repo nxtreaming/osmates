@@ -47,15 +47,19 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     // The disc an imported Windows or Linux machine carries while `guestTools` is on, last of its disks: an optical
     // disc on the engine, a read-only disk on Virtualization.framework (ADR-0117, ADR-0147).
     public var guestToolsDisc: URL?
-    // An engine or a macOS machine's; a spec file may leave it out, which is muted with the microphone off (ADR-0099,
+    // An engine or a macOS machine's, which a spec file may leave out for muted with the microphone off. A Linux guest on
+    // Virtualization.framework has the sound device only with it, since its kernel needs virtio_snd (ADR-0099,
     // ADR-0144).
     public var sound: SoundSettings?
     // A spec file may leave it out, which lets the Mac sleep (ADR-0109).
     public var keepsMacAwake: Bool?
-    // The KLID of the keyboard Windows was installed with first (ADR-0115), or the Apple layouts a macOS set-up chose
-    // (ADR-0125); nil for a machine OSMates did not set up, which the worker types on US for when the guest cannot
-    // tell its layout.
+    // The KLID of the keyboard Windows was installed with first (ADR-0115), the Apple layouts a macOS set-up chose
+    // (ADR-0125), or the xkeyboard-config layouts a Linux machine's cloud-init was given (ADR-0165); nil for a machine
+    // OSMates did not set up, which the worker types on US for when the guest cannot tell its layout.
     public var guestKeyboards: [String]?
+    // A Linux machine from a disk image whose agent never answered: the image may lack cloud-init, so the worker
+    // takes guestKeyboards as the guest's only once its agent answers (ADR-0165).
+    public var guestKeyboardsUnconfirmed: Bool?
     // A Windows machine on the engine without its virtio GPU, on Windows' basic display; a spec file may leave it out,
     // which has the GPU (ADR-0114).
     public var basicDisplay: Bool?
@@ -226,9 +230,6 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
                 throw VirtualMachineSpecError.invalidForwards(error)
             }
         }
-        if sound != nil, !takesSound {
-            throw VirtualMachineSpecError.invalidSound(.notOnThisMachine)
-        }
         if rosetta == true, !takesRosetta {
             throw VirtualMachineSpecError.invalidRosetta(.notOnThisMachine)
         }
@@ -322,7 +323,7 @@ public struct VirtualMachineSpec: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var takesSound: Bool {
-        boot.engine.takesSound(system)
+        boot.engine.takesSound(system) || sound != nil
     }
 
     public static let minimumMemorySize: UInt64 = 128 * 1024 * 1024
@@ -580,7 +581,6 @@ public enum VirtualMachineSpecError: Error, Equatable, Sendable {
     case noSuspensionPlace
     case noProcessor
     case invalidProcessor(ProcessorModelError)
-    case invalidSound(SoundError)
     case basicDisplayNotHere
     case basicDisplayWithoutDisplay
     case driversNotHere
@@ -630,8 +630,6 @@ extension VirtualMachineSpecError: CustomStringConvertible {
             "A machine on OSMates' engine names its processor, with its maker, name, speed and MIDR_EL1, in its "
                 + "configuration or in its spec file's firmware boot (ADR-0096)."
         case .invalidProcessor(let error):
-            error.description
-        case .invalidSound(let error):
             error.description
         case .basicDisplayNotHere:
             "Only a Windows machine on OSMates' engine starts on its basic display, without its virtio GPU."

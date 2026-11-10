@@ -418,7 +418,10 @@ import Testing
     // A macOS guest's input source and a layout that is no ID are its words in a typing refusal (ADR-0125).
     @Test func typingRefusalsMarkTheGuestsLayout() async throws {
         try await startMachine()
-        for refusal in [TypingRefusal.inputMethod(HostileGuest.hostile), .layoutNotOnThisMac(HostileGuest.printable)] {
+        for refusal in [
+            TypingRefusal.inputMethod(HostileGuest.hostile), .layoutNotOnThisMac(HostileGuest.printable),
+            .linuxLayout(HostileGuest.printable),
+        ] {
             control.refuseTyping(refusal)
             let typed = try await harness.callTool(
                 "type_text", ["vm": "alpine", "text": "hello", "method": "keys"])

@@ -1,11 +1,19 @@
 import Foundation
 import OSMatesDomain
 
-// How the worker types on the guest's layout: Windows' map from its agent (ADR-0115), or the Mac's copy of a macOS
-// guest's layout with what refuses before any key (ADR-0125).
+// How the worker types on the guest's layout: Windows' map from its agent (ADR-0115), the Mac's copy of a macOS
+// guest's layout with what refuses before any key (ADR-0125), or a Linux guest's US layout, whose others refuse text
+// and move only the paste key (ADR-0165).
 enum GuestTyping: Sendable {
     case windows(GuestKeyboardLayout)
     case macOS(MacTyping)
+    case linux(LinuxTyping)
+}
+
+struct LinuxTyping: Hashable, Sendable {
+    // Why text is refused: a layout other than US alone, which OSMates has no key map of.
+    var text: TypingRefusal?
+    var pasteKey: Key = .v
 }
 
 struct MacTyping: Hashable, Sendable {
@@ -32,9 +40,33 @@ extension VirtualMachineRunner {
                 InputAction.needsGuestLayout(actions, holding: heldModifiers(of: caller), pasting: true)
             else { return nil }
             return .macOS(await macTyping(for: await askGuest(by: caller) { try await $0.locale() }))
-        case .linux?, nil:
+        case .linux?:
+            guard InputAction.needsGuestLayout(actions, holding: heldModifiers(of: caller), pasting: true) else {
+                return nil
+            }
+            return .linux(linuxTyping(for: await askGuest(by: caller) { try await $0.locale() }))
+        case nil:
             return nil
         }
+    }
+
+    // The system's layouts as systemd-localed gives them, else those its cloud-init was given once it is known to
+    // have run; a machine OSMates did not set up, or a disk image's whose agent never answered, types on US when its
+    // agent does not say, as before (ADR-0165).
+    func linuxTyping(for state: GuestLocaleState?) -> LinuxTyping {
+        if let layout = state?.layout {
+            return LinuxTyping(
+                text: layout == LinuxKeyboards.us ? nil : .linuxLayout(GuestText.escaped(layout)),
+                pasteKey: LinuxKeyboards.pasteKey(for: layout))
+        }
+        guard let spec = assignment?.spec, let installed = spec.guestKeyboards, installed != [LinuxKeyboards.us],
+            spec.guestKeyboardsUnconfirmed != true || agentAnsweredInRun
+        else {
+            return LinuxTyping()
+        }
+        let layouts = installed.joined(separator: ",")
+        return LinuxTyping(
+            text: .unknownLayout(installed: .linux(layouts)), pasteKey: LinuxKeyboards.pasteKey(for: layouts))
     }
 
     private func askGuest<Answer: Sendable>(
@@ -161,6 +193,10 @@ extension VirtualMachineRunner {
                     throw ServiceError.notTypeable(error)
                 }
             }
+        case .linux(let linux)?:
+            if let refusal = linux.text {
+                throw ServiceError.notTypeable(refusal)
+            }
         case nil:
             // Without a map, only a Windows guest installed with US, or one OSMates did not install, takes US
             // keystrokes.
@@ -190,7 +226,7 @@ extension VirtualMachineRunner {
                 throw ServiceError.notTypeable(refusal)
             }
             return mac.map.map { $0.shortcutKey(for: key, command: holding.contains(.command)) ?? key }
-        case nil:
+        case .linux?, nil:
             return nil
         }
     }
@@ -199,11 +235,18 @@ extension VirtualMachineRunner {
         Set(heldByCallers.keys(heldBy: caller).compactMap(\.modifier))
     }
 
-    // In the caller's input turn. A macOS guest pastes with the key that gives v under Command on its layout: what the
-    // request asked, else what the guest says now within the layout's wait, as for the window's Edit > Paste.
+    // In the caller's input turn. A macOS guest pastes with the key that gives v under Command on its layout, a Linux
+    // guest with Control and the key that gives v on its first layout: what the request asked, else what the guest says
+    // now within the layout's wait, as for the window's Edit > Paste.
     func pressPasteShortcut(on typing: GuestTyping? = nil) async throws {
         guard case .macOS = assignment?.spec.boot else {
-            return try await send([.press(Keystroke(.v, modifiers: [.control]))])
+            var key = Key.v
+            if case .linux(let linux)? = typing {
+                key = linux.pasteKey
+            } else if assignment?.spec.guestSystem == .linux {
+                key = linuxTyping(for: await askGuest(by: .window) { try await $0.locale() }).pasteKey
+            }
+            return try await send([.press(Keystroke(key, modifiers: [.control]))])
         }
         var key = Key.v
         var mac: MacTyping?
@@ -245,6 +288,7 @@ extension GuestTyping {
         switch self {
         case .windows(let layout): .windows(layout.layout)
         case .macOS(let mac): mac.map.map { .macOS($0.layout) }
+        case .linux: nil
         }
     }
 }

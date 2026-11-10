@@ -1,7 +1,10 @@
 // A macOS guest's time zone and system language, set as root with systemsetup(8) and languagesetup(1), and the account's
 // languages, region and keyboard, set and read in a new process of its session (ADR-0125). Every value is checked
-// against the guest before anything changes; what the guest lacks is left and named.
+// against the guest before anything changes; what the guest lacks is left and named. A Linux guest's are read only
+// (ADR-0165).
 
+#[cfg(any(target_os = "linux", test))]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
@@ -118,10 +121,15 @@ pub fn write(params: SetParams) -> Result<Answer, RpcError> {
     set(&macos::System, params)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn read() -> Result<linux::Reading, RpcError> {
+    linux::read()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn read() -> Result<Answer, RpcError> {
     Err(RpcError::unavailable(
-        "the agent reads the locale in macOS guests only",
+        "the agent reads the locale in macOS and Linux guests only",
     ))
 }
 
