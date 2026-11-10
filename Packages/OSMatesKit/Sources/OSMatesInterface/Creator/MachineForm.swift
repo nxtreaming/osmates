@@ -11,16 +11,17 @@ struct MachineForm: View {
     @State private var choosesFile = false
     @State private var choosesKey = false
     @State private var choosesUserData = false
+    @FocusState private var focusesName: Bool
 
     var body: some View {
         Form {
             if let template = creator.chosenTemplate {
-                NameSection(creator: creator)
+                NameSection(creator: creator, isFocused: $focusesName)
                 TemplateSection(template: template)
             } else if creator.isImport {
                 importSections
             } else {
-                NameSection(creator: creator)
+                NameSection(creator: creator, isFocused: $focusesName)
                 if let kind = creator.formFileKind {
                     InstallationFileSection(creator: creator, host: host, kind: kind, choosesFile: $choosesFile)
                 }
@@ -47,6 +48,12 @@ struct MachineForm: View {
         }
         .formStyle(.grouped)
         .disabled(creator.isCreating)
+        // Asked here once, since a grouped Form runs a row's onAppear again as it scrolls back in.
+        .onAppear {
+            if creator.chosenTemplate != nil || !creator.isImport || creator.importSurvey != nil {
+                focusesName = true
+            }
+        }
         .fileImporter(isPresented: $choosesFile, allowedContentTypes: fileTypes) { result in
             guard case .success(let url) = result, let kind = creator.formFileKind else { return }
             let opened = host.opened(url, [kind])
@@ -73,7 +80,7 @@ struct MachineForm: View {
     // The name comes with the machine osmatesd reads (ADR-0117).
     @ViewBuilder private var importSections: some View {
         if let survey = creator.importSurvey {
-            NameSection(creator: creator)
+            NameSection(creator: creator, isFocused: $focusesName)
             ImportSourceSection(creator: creator, host: host)
             ImportAccountSection(creator: creator, system: survey.system)
             ResourcesSection(creator: creator, survey: survey)
@@ -97,12 +104,14 @@ struct MachineForm: View {
 
 private struct NameSection: View {
     @Bindable var creator: MachineCreatorModel
+    let isFocused: FocusState<Bool>.Binding
 
     var body: some View {
         Section {
             TextField(text: $creator.name, prompt: Text("Lowercase letters, digits and hyphens", bundle: .module)) {
                 Text("Name", bundle: .module)
             }
+            .focused(isFocused)
             .accessibilityIdentifier("creator.name")
             ProblemLabels(creator.problems(for: .name))
         } header: {

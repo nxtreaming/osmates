@@ -119,6 +119,7 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
                             .controlSize(.small)
                         Text("Starting the background service…", bundle: .module)
                     }
+                    .accessibilityElement(children: .combine)
                 } else {
                     Text("Register the background service to create a machine.", bundle: .module)
                 }
@@ -172,6 +173,7 @@ public struct WelcomeView<ServiceActions: View, BetaConnection: View>: View {
                     .controlSize(.small)
                 Text("Checking the room the machine needs…", bundle: .module)
             }
+            .accessibilityElement(children: .combine)
         } else if let refusal = welcome.refusal {
             ExplanationView(refusal)
                 .accessibilityIdentifier("welcome.refusal")

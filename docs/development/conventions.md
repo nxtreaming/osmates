@@ -96,8 +96,15 @@ The app and the worker use system parts the way Apple's own apps do. `make lint`
 - `.keyboardShortcut(.defaultAction)` only on a safe affirmative button (Continue, Create, Connect, Save Diagnostics,
   Finish Update, Revert when the state is saved first); never on Allow, Delete, Force Stop, Revoke, Disconnect or Undo
   Agent Session.
-- Escape cancels every sheet; an approval's Escape is Don't Allow.
+- Escape cancels every sheet; an approval's Escape is Don't Allow. A sheet whose last button is Done or Close takes
+  Escape with `.onExitCommand`.
+- An alert's lone OK has the cancel role and `.keyboardShortcut(.defaultAction)`, so Return and Escape both close it.
+  An `NSAlert`'s Cancel gets `keyEquivalent = "\u{1b}"` in code.
+- A sheet puts the focus on its list or its first field, also on a field that shows after a step. A long `Form` asks for
+  it once from the `Form`, not from a row's `onAppear`, which runs again as the row scrolls back in.
 - A row that combines its children gives a label and a value; an icon-only button has a label; decoration is hidden.
+- A spinner says what it waits for, with its own label or combined with the text beside it.
+- A button every row repeats names its row's item for VoiceOver: "Revoke “ci”…".
 - Nothing is told by color alone.
 
 ### Checks

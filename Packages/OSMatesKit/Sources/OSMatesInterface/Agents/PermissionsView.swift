@@ -182,7 +182,7 @@ public struct PermissionsView: View {
                             if row.hasGrants {
                                 GrantRow(row: row, names: names)
                             } else {
-                                SourceRow(row: row, names: names) { edit(row) }
+                                SourceRow(row: row, agent: group.known.client, names: names) { edit(row) }
                             }
                         }
                         .tag(PermissionsModel.Selection.grant(client: row.client, target: row.target))
@@ -354,6 +354,9 @@ private struct QuestionRow: View {
             }
             Spacer()
             Button(String(localized: "Answer…", bundle: .module), action: answer)
+                .accessibilityLabel(
+                    Text(verbatim: AgentWords.answer(question.question.subject, client: question.question.client))
+                )
                 .accessibilityIdentifier("agents.permissions.answer")
         }
         .accessibilityElement(children: .contain)
@@ -401,6 +404,7 @@ private struct GrantRow: View {
 // Where a machine the agent made gets its access, with no grant left there.
 private struct SourceRow: View {
     let row: PermissionsModel.TargetRow
+    let agent: AgentClient
     let names: [VirtualMachineID: String]
     let allow: () -> Void
 
@@ -413,6 +417,7 @@ private struct SourceRow: View {
             }
             Spacer()
             Button(String(localized: "Allow…", bundle: .module), action: allow)
+                .accessibilityLabel(Text(verbatim: AgentWords.allow(agent, on: row.target, names: names)))
                 .accessibilityIdentifier("agents.permissions.allowSource")
         }
         .accessibilityElement(children: .contain)

@@ -117,6 +117,7 @@ struct AgentsPane: View {
             } label: {
                 Text("OK", bundle: .module)
             }
+            .keyboardShortcut(.defaultAction)
         } message: { failure in
             Text(verbatim: Explanation(failure.error).description)
         }

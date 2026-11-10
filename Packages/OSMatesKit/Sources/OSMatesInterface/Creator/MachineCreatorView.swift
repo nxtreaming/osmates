@@ -59,10 +59,11 @@ public struct MachineCreatorView: View {
             Text("The machine could not be created", bundle: .module),
             isPresented: Binding(get: { creator.failure != nil }, set: { if !$0 { creator.failure = nil } })
         ) {
-            Button {
+            Button(role: .cancel) {
             } label: {
                 Text("OK", bundle: .module)
             }
+            .keyboardShortcut(.defaultAction)
         } message: {
             Text(verbatim: creator.failure.map { Explanation($0).description } ?? "")
         }

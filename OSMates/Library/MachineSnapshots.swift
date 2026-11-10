@@ -36,6 +36,7 @@ struct MachineSnapshots: View {
                 DaemonUnavailableView(problem: problem)
             } else {
                 ProgressView()
+                    .accessibilityLabel(Text("Loading Snapshots"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

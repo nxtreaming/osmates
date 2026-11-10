@@ -36,6 +36,7 @@ struct MachineCreatorSheet: View {
                 .interactiveDismissDisabled(creator.isCreating)
             } else {
                 ProgressView()
+                    .accessibilityLabel(Text("Loading Systems"))
                     .frame(
                         minWidth: MachineCreatorView.minimumSize.width, idealWidth: MachineCreatorView.idealSize.width,
                         minHeight: MachineCreatorView.minimumSize.height,

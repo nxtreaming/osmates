@@ -13,6 +13,7 @@ public struct UpdateMacOSSheet: View {
     @State private var model: UpdateMacOSModel
     private let account: String?
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var passwordFocused: Bool
 
     public init(model: UpdateMacOSModel, account: String?) {
         _model = State(initialValue: model)
@@ -43,6 +44,8 @@ public struct UpdateMacOSSheet: View {
         }
         .frame(minWidth: Self.minimumWidth, idealWidth: Self.idealWidth)
         .presentationSizing(.fitted)
+        // Cancel answers Escape before the install; Close after it.
+        .onExitCommand(perform: model.offersUpdate ? nil : { dismiss() })
         .task { await model.list() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("library.updateMacOSSheet")
@@ -64,6 +67,8 @@ public struct UpdateMacOSSheet: View {
                 }
             }
             .textContentType(.password)
+            .focused($passwordFocused)
+            .onAppear { passwordFocused = true }
             .accessibilityIdentifier("updateMacOS.password")
             Text(
                 "OSMates keeps the password in your Keychain and gives it to Software Update in the machine.",
@@ -122,11 +127,11 @@ public struct UpdateMacOSSheet: View {
             Text(verbatim: text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var buttons: some View {
-        switch model.phase {
-        case .listing, .listed, .needsPassword:
+        if model.offersUpdate {
             Button(String(localized: "Cancel", bundle: .module), role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button(String(localized: "Update", bundle: .module)) {
@@ -135,7 +140,7 @@ public struct UpdateMacOSSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(!model.canInstall)
             .accessibilityIdentifier("updateMacOS.update.button")
-        case .installing, .finished, .failed:
+        } else {
             Button(String(localized: "Close", bundle: .module)) { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }

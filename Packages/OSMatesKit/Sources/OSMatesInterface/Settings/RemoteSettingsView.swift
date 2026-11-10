@@ -275,6 +275,7 @@ public struct RemoteSettingsView: View {
                     } label: {
                         Text("Revoke…", bundle: .module)
                     }
+                    .accessibilityLabel(Text(verbatim: RemoteWords.revoke(token)))
                     .accessibilityIdentifier("settings.remote.revoke.\(token.id)")
                 } label: {
                     Text(verbatim: token.name)
@@ -329,6 +330,7 @@ private struct PairedRow: View {
             Button(action: unpair) {
                 Text("Unpair…", bundle: .module)
             }
+            .accessibilityLabel(Text(verbatim: RemoteWords.unpair(name)))
         } label: {
             Text(verbatim: name)
             Text(verbatim: detail)

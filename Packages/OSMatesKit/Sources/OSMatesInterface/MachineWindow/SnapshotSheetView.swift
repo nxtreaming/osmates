@@ -34,6 +34,7 @@ public struct SnapshotSheetView: View {
                 if model.isTaking {
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityLabel(Text("Taking Snapshot", bundle: .module))
                 }
                 Spacer()
                 Button(action: cancel) {

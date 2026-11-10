@@ -76,6 +76,18 @@ import Testing
         #expect(AgentWords.revokeEverything(for: Self.claude) == "Revoke Everything for “claude-code”…")
     }
 
+    // The button each question and each target without a grant repeats, as VoiceOver's list of buttons shows it.
+    @Test func aRowsButtonNamesItsAgentAndWhatItActsOn() {
+        let grant = ApprovalSubject.grant(
+            GrantQuestion(target: .machine(Self.dev), machineName: "dev", needed: [.observe], offered: [.observe]))
+        #expect(AgentWords.answer(grant, client: Self.claude) == "Answer “claude-code”: Use “dev”…")
+        #expect(
+            AgentWords.allow(Self.claude, on: .machine(Self.dev), names: Self.names) == "Allow “claude-code” on “dev”…")
+        #expect(
+            AgentWords.allow(Self.claude, on: .newMachines, names: Self.names) == "Allow “claude-code” on New Machines…"
+        )
+    }
+
     @Test func noStringHasADashOrAMiddleDot() {
         let words =
             [

@@ -88,6 +88,7 @@ private struct AppRow: View {
                 Text(app.isConnected ? "Change…" : "Connect…", bundle: .module)
             }
             .disabled(!model.canConnect)
+            .accessibilityLabel(Text(verbatim: AgentAppWords.connect(app)))
             .accessibilityIdentifier("agents.apps.\(app.id).connect")
         } label: {
             Text(verbatim: app.name)

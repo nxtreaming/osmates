@@ -118,6 +118,7 @@ public struct MachineStatePage: View {
                 if content.isStarting {
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityLabel(Text("Starting", bundle: .module))
                 }
             }
         }

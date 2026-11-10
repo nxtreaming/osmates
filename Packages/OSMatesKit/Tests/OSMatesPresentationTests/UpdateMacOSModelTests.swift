@@ -75,6 +75,7 @@ import Testing
     @Test func listsWhatSoftwareUpdateOffersAndChangesNothing() async throws {
         let machine = try await mac()
         let model = model()
+        #expect(model.offersUpdate, "Cancel and Update while it lists")
 
         await model.list()
 
@@ -85,6 +86,7 @@ import Testing
         #expect(result.version == MacOSVersion("27.0.1"))
         #expect(result.update?.label == "macOS 27.2-26B123" && result.update?.size == 6_067_473 * 1024)
         #expect(model.canInstall)
+        #expect(model.offersUpdate)
         #expect(installs().isEmpty)
         #expect(try await library.snapshots(of: machine).isEmpty)
     }
@@ -102,17 +104,28 @@ import Testing
             return
         }
         #expect(!model.canInstall, "no password typed yet")
+        #expect(model.offersUpdate)
         #expect(installs().isEmpty)
         #expect(try await library.snapshots(of: machine).isEmpty, "nothing saved without the password")
 
         model.password = Self.password
-        await model.install()
+        let installing = Task { await model.install() }
+        while case .needsPassword = model.phase {
+            await Task.yield()
+        }
+        guard case .installing = model.phase else {
+            Issue.record("\(model.phase)")
+            return
+        }
+        #expect(!model.offersUpdate, "Close alone once the install began")
+        await installing.value
 
         guard case .finished(let result) = model.phase else {
             Issue.record("\(model.phase)")
             return
         }
         #expect(model.password.isEmpty)
+        #expect(!model.offersUpdate, "Close alone once it installed")
         #expect(try await library.password(of: machine) == Self.password)
         #expect(result.snapshot?.name == "Before macOS 27.2")
         #expect(result.outcome == .notRestarted)
@@ -132,5 +145,6 @@ import Testing
         }
         #expect(explanation.code == ServiceError.EncodedCase.machineNotRunning.rawValue)
         #expect(!model.canInstall)
+        #expect(!model.offersUpdate)
     }
 }
