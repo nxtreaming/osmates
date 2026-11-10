@@ -520,10 +520,10 @@ final class Hook: Sendable {
         #expect(
             await sync.status.channel == .failed("The guest agent could not carry out the request: the helper ended"))
 
-        guest.clipboardRefusal = .guestFeatureUnavailable("the agent cannot read the clipboard in macOS guests")
+        guest.clipboardRefusal = .guestFeatureUnavailable("the agent cannot read the clipboard in these guests")
         await sync.windowBecameKey()
         try await eventually {
-            await sync.status.channel == .unavailable("the agent cannot read the clipboard in macOS guests")
+            await sync.status.channel == .unavailable("the agent cannot read the clipboard in these guests")
         }
     }
 

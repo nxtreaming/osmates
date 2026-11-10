@@ -2,7 +2,7 @@ import Foundation
 import OSMatesDomain
 
 // The guest's end of the tar stream is the agent's own `archive`, on the desktop, so the guest's files are read and
-// written with the user's rights. Windows' tar takes names only in the ANSI code page (ADR-0045).
+// written with the user's rights, in Windows and macOS. Windows' tar takes names only in the ANSI code page (ADR-0045).
 public struct ClipboardFiles: Sendable {
     static let archive = ["osmates-agent", "archive"]
 
@@ -39,11 +39,12 @@ public struct ClipboardFiles: Sendable {
     public func put(
         _ paths: [String], shares: SharePaths? = nil, origin: ClipboardOrigin, concealed: Bool, progress: Progress
     ) async throws -> (copy: ClipboardFileCopy, sequence: UInt64) {
-        let placement = try place(paths, shares: shares)
+        let staging = try await clipboard.state().folder
+        let placement = try place(paths, shares: shares, staging: staging)
         if !placement.copied.isEmpty {
             _ = try await clipboard.set(ClipboardContent(), origin: origin, concealed: false)
         }
-        let copy = try await copy(placement, progress: progress)
+        let copy = try await copy(placement, staging: staging, progress: progress)
         let sequence = try await clipboard.set(
             ClipboardContent(files: copy.paths), origin: origin, concealed: concealed)
         return (copy, sequence)
@@ -54,7 +55,8 @@ public struct ClipboardFiles: Sendable {
     public func copyIntoGuest(_ paths: [String], shares: SharePaths?, progress: Progress) async throws
         -> ClipboardFileCopy
     {
-        try await copy(try place(paths, shares: shares), progress: progress)
+        let staging = try await clipboard.state().folder
+        return try await copy(try place(paths, shares: shares, staging: staging), staging: staging, progress: progress)
     }
 
     // The guest's path of each file, or nil for one to copy, checked against the limits before anything changes.
@@ -66,7 +68,7 @@ public struct ClipboardFiles: Sendable {
     }
 
     // A file in a share goes as its path when folders lead to it there: the guest cannot follow a link.
-    private func place(_ paths: [String], shares: SharePaths?) throws -> Placement {
+    private func place(_ paths: [String], shares: SharePaths?, staging: String) throws -> Placement {
         guard paths.count <= ClipboardLimits.maximumFiles else {
             throw ServiceError.clipboardLeftOut(ClipboardError.tooManyFiles(paths.count).description)
         }
@@ -81,14 +83,14 @@ public struct ClipboardFiles: Sendable {
         let copied = zip(paths, guestPaths).filter { $0.1 == nil }.map(\.0)
         guard !copied.isEmpty else { return Placement(guestPaths: guestPaths, copied: [], names: [], bytes: 0) }
         let (_, bytes) = try measure(copied)
-        return Placement(guestPaths: guestPaths, copied: copied, names: try Self.windowsNames(of: copied), bytes: bytes)
+        return Placement(
+            guestPaths: guestPaths, copied: copied, names: try Self.names(of: copied, in: staging), bytes: bytes)
     }
 
-    private func copy(_ placement: Placement, progress: Progress) async throws -> ClipboardFileCopy {
+    private func copy(_ placement: Placement, staging: String, progress: Progress) async throws -> ClipboardFileCopy {
         guard !placement.copied.isEmpty else {
             return ClipboardFileCopy(paths: placement.guestPaths.compactMap(\.self), bytes: 0)
         }
-        let staging = try await clipboard.state().folder
         await progress(0)
         let name = Self.folderName()
         let archive = try host.archive(items: placement.copied, under: name)
@@ -109,6 +111,26 @@ public struct ClipboardFiles: Sendable {
         var copies = placement.names.map { GuestFile.appending($0, to: target) }.makeIterator()
         let paths = placement.guestPaths.compactMap { $0 ?? copies.next() }
         return ClipboardFileCopy(paths: paths, bytes: sent)
+    }
+
+    // The staging folder's form tells the guest's system: a Windows path, or a macOS one.
+    static func names(of paths: [String], in staging: String) throws -> [String] {
+        GuestFile.isWindowsPath(staging) ? try windowsNames(of: paths) : try macOSNames(of: paths)
+    }
+
+    // As the agent's archive keeps them in macOS, whose volumes do not tell case apart unless made to.
+    static func macOSNames(of paths: [String]) throws -> [String] {
+        let names = paths.map { URL(filePath: $0).lastPathComponent }
+        if let name = names.first(where: { $0.unicodeScalars.contains { $0.properties.generalCategory == .control } }) {
+            throw ServiceError.clipboardLeftOut(
+                "\(name.debugDescription) holds a control character, which the guest does not take; rename it on "
+                    + "the Mac first.")
+        }
+        guard Set(names.map { $0.lowercased() }).count == names.count else {
+            throw ServiceError.clipboardLeftOut(
+                "Two of the files have one name in macOS, which does not tell case apart; rename one on the Mac first.")
+        }
+        return names
     }
 
     // As the guest's tar names them, and Windows takes two names that differ only in case for one.
@@ -199,7 +221,8 @@ public struct ClipboardFiles: Sendable {
         var names = Set<String>()
         for path in paths {
             let name = GuestFile.lastComponent(of: path)
-            guard GuestFile.isWindowsPath(path), !path.contains("\0"), !["", ".", "..", "-C"].contains(name),
+            guard GuestFile.isWindowsPath(path) || path.hasPrefix("/"), !path.contains("\0"),
+                !["", ".", "..", "-C"].contains(name),
                 names.insert(name.lowercased()).inserted
             else { throw ServiceError.guestRequestFailed("The guest listed a file \(path.debugDescription).") }
             let folder = GuestFile.parent(of: path)

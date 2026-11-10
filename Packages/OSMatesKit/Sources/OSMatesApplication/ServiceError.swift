@@ -272,6 +272,8 @@ public enum ServiceError: Error, Codable, Hashable, Sendable {
     case notATemplate(String)
     // A request that names no machine where none of the templates for agents has been made (ADR-0162).
     case noAgentTemplate
+    // Why Update macOS… installed nothing, or why softwareupdate failed after the snapshot (ADR-0133).
+    case macOSUpdate(machine: String, MacOSUpdateProblem)
 }
 
 public struct PermissionDenial: Codable, Hashable, Sendable {
@@ -536,6 +538,29 @@ extension ServiceError: CustomStringConvertible {
             Explanation(
                 problem: "\(machine) belongs to a program on this Mac, and stops when that program exits.",
                 suggestion: "Make a template from a machine no program owns.", kind: .wrongInput)
+        }
+    }
+
+    // The guest's words in it stay guest pieces (ADR-0133).
+    private static func explain(_ problem: MacOSUpdateProblem, of machine: String) -> Explanation {
+        switch problem {
+        case .notMacOS, .temporary, .noSuchUpdate, .upgrade, .notASystemUpdate, .noAccount:
+            Explanation(problem: problem.text(machine: machine), kind: .wrongInput)
+        case .noAgent:
+            Explanation(
+                problem: problem.text(machine: machine), suggestion: "Wait for the machine to finish starting.",
+                kind: .temporary)
+        case .updating:
+            Explanation(
+                problem: problem.text(machine: machine), suggestion: "Wait for that update to end.", kind: .temporary)
+        case .versionUnknown, .listingFailed:
+            Explanation(
+                problem: problem.text(machine: machine), suggestion: "Try again in a few minutes.", kind: .temporary)
+        case .notSaved:
+            Explanation(
+                problem: problem.text(machine: machine), suggestion: "Try again once the machine can be saved.")
+        case .installFailed:
+            Explanation(problem: problem.text(machine: machine))
         }
     }
 
@@ -808,6 +833,8 @@ extension ServiceError: CustomStringConvertible {
             Self.templateRefused(name, reason)
         case .notATemplate(let name):
             Explanation(problem: "\(name) is not a template.", kind: .wrongInput)
+        case .macOSUpdate(let machine, let problem):
+            Self.explain(problem, of: machine)
         case .noAgentTemplate:
             Explanation(
                 problem: "There is no template for agents yet, which a machine is cloned from when no source is named.",

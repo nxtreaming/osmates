@@ -176,6 +176,44 @@ See Apple's [Using iCloud with macOS virtual machines](https://developer.apple.c
 
 ## Update macOS inside a machine
 
-Take a snapshot before updating. Some updates leave a machine at a black screen; see [known issues](known-issues.md#recover-a-macos-machine-after-an-update).
+OSMates saves the machine before it installs a macOS update. Some updates leave a machine at a black screen, so you need a way back. See [known issues](known-issues.md#recover-a-macos-machine-after-an-update).
+
+1. Start the machine.
+2. Select it in the library and choose Machine > Update macOS…. You can also Control-click it.
+3. Check the update OSMates shows, then click Update.
+4. If OSMates asks, enter the password of the machine's account.
+
+OSMates first saves the machine as a snapshot named `Before macOS <version>`. If it can't, nothing is installed and the sheet says why. macOS then installs the update and restarts the machine. This can take 30 minutes or more. You can close the sheet; the update goes on.
+
+From Terminal, give OSMates the password once, then update:
+
+```sh
+osmates vm password <machine>
+osmates vm update-macos <machine>
+```
+
+When the machine is back, the command names the new version and the snapshot to revert to. To see what Software Update offers without changing anything, add `--list`.
+
+### Updates you start in the machine
+
+While Software Update offers an update that restarts the machine, OSMates saves the running machine. It saves every 6 hours on the update's first day, then once a day. These snapshots are also named `Before macOS <version>`, and Keep in Machine Settings… > Snapshots counts them.
+
+If a save fails, for example when the disk is full, you get a notification. OSMates tries again in 30 minutes.
+
+An update you install within minutes of its offer can come before the first snapshot. Update with Update macOS… to be sure.
+
+### Go back after an update
+
+Revert to the `Before macOS <version>` snapshot. See [Save and restore a machine](snapshots.md#take-and-revert-snapshots).
+
+`osmates vm info <machine>` names the snapshot that goes back to the older version. Keep doesn't delete it until macOS changes again.
+
+After the revert, Software Update can install the same update again. To stay on the older version, turn off automatic updates in the machine's System Settings.
+
+### Upgrade to a new major version
+
+Update macOS… installs updates of the machine's own major version only. Install an upgrade from System Settings in the machine. OSMates saves the machine while the upgrade is offered.
+
+To get a newer macOS without updating inside a machine, create a new machine from that version's restore image. OSMates doesn't install a restore image over an existing machine.
 
 See [Apple's limits](not-yet.md#check-apples-limits) for other restrictions on macOS machines.

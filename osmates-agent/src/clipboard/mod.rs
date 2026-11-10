@@ -1,4 +1,4 @@
-// The user's clipboard (ADR-0045): the session helper serves it in Windows, pbcopy takes text in macOS.
+// The user's clipboard (ADR-0045): the session helper serves it in Windows and macOS, the session's tools in Linux.
 
 #[cfg(windows)]
 pub use osmates_agent::clipboard_formats as formats;
@@ -8,14 +8,16 @@ pub use osmates_agent::clipboard_limits::{
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
-mod macos;
+pub mod macos;
 #[cfg(windows)]
 pub mod windows;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::time::Duration;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,10 +25,17 @@ use serde_json::Value;
 use crate::protocol::RpcError;
 
 pub const MAX_FILES: usize = 1000;
-#[cfg_attr(not(windows), expect(dead_code))]
+#[cfg_attr(target_os = "linux", expect(dead_code))]
 pub const MAX_FILE_BYTES: u64 = 1 << 30;
 pub const MAX_CHUNK: usize = 512 * 1024;
 pub const MAX_WAIT_MS: u64 = 10_000;
+// What the macOS helper takes to describe or read the pasteboard, past a watch's own wait.
+#[cfg(target_os = "macos")]
+const EXCHANGE: Duration = Duration::from_secs(15);
+// A set's wait from when the daemon hands it to the helper, within the host's 60 seconds; a set that outlasts it
+// still lands, and no paste shortcut follows it.
+#[cfg(target_os = "macos")]
+const SET_WAIT: Duration = Duration::from_secs(50);
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -130,10 +139,10 @@ const SYSTEM: System = System::MacOS;
 #[cfg(windows)]
 const SYSTEM: System = System::Windows;
 
-// Linux transfers plain text; macOS only accepts text.
-pub fn refusal(system: System, method: &str, set: Option<&SetParams>) -> Option<RpcError> {
+// Linux transfers plain text.
+pub fn refusal(system: System, _method: &str, set: Option<&SetParams>) -> Option<RpcError> {
     match system {
-        System::Windows => None,
+        System::Windows | System::MacOS => None,
         System::Linux => {
             if set
                 .is_some_and(|set| set.image.is_some() || set.png.is_some() || set.files.is_some())
@@ -145,21 +154,6 @@ pub fn refusal(system: System, method: &str, set: Option<&SetParams>) -> Option<
                 None
             }
         }
-        System::MacOS => match method {
-            "clipboard/watch" | "clipboard/read" => Some(RpcError::unavailable(
-                "the agent cannot read the clipboard in macOS guests",
-            )),
-            "clipboard/set"
-                if set.is_some_and(|set| {
-                    set.image.is_some() || set.png.is_some() || set.files.is_some()
-                }) =>
-            {
-                Some(RpcError::unavailable(
-                    "the agent puts only text on the clipboard in macOS guests",
-                ))
-            }
-            _ => None,
-        },
     }
 }
 
@@ -194,7 +188,19 @@ pub fn watch(params: WatchParams) -> Result<Value, RpcError> {
         linux::watch(params)
     }
     #[cfg(target_os = "macos")]
-    unreachable!("macOS cannot watch the clipboard")
+    {
+        let helper = crate::helper::Resident::current(EXCHANGE)?;
+        let wait = Duration::from_millis(params.wait_ms) + EXCHANGE;
+        let (mut state, _) = helper.call("watch", serde_json::to_value(&params)?, &[], wait)?;
+        let Some(fields) = state.as_object_mut() else {
+            return Err(RpcError::new(
+                RpcError::INTERNAL_ERROR,
+                "the session helper sent no state",
+            ));
+        };
+        fields.insert("user".into(), Value::from(helper.user()));
+        Ok(state)
+    }
 }
 
 pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
@@ -214,7 +220,10 @@ pub fn read(params: ReadParams) -> Result<(Value, Vec<u8>), RpcError> {
         linux::read(params)
     }
     #[cfg(target_os = "macos")]
-    unreachable!("macOS cannot read the clipboard")
+    {
+        let helper = crate::helper::Resident::current(EXCHANGE)?;
+        helper.call("read", serde_json::to_value(&params)?, &[], EXCHANGE)
+    }
 }
 
 pub fn write(connection: u64, params: WriteParams, data: &[u8]) -> Result<(), RpcError> {
@@ -237,15 +246,25 @@ pub fn set(connection: u64, params: SetParams) -> Result<Value, RpcError> {
             named_lock(helper.call("set", serde_json::to_value(&params)?, data, Duration::ZERO))?;
         Ok(result)
     }
+    // A paste starts no process in the guest: the helper holds the pasteboard (ADR-0045 point 12).
     #[cfg(target_os = "macos")]
     {
-        let text = match (params.text, &stage) {
-            (Some(range), Some(stage)) => stage.bytes(range).to_vec(),
-            _ => Vec::new(),
-        };
-        macos::copy(text)?;
-        // macOS has no clipboard sequence the agent can read.
-        Ok(serde_json::json!({ "sequence": 0 }))
+        let data = stage.as_ref().map_or(&[][..], |stage| &stage.data[..]);
+        let helper = crate::helper::Resident::current(SET_WAIT)?;
+        let started = Instant::now();
+        let outcome = helper.call("set", serde_json::to_value(&params)?, data, SET_WAIT);
+        let took = started.elapsed();
+        if took >= Duration::from_secs(1) {
+            eprintln!(
+                "A clipboard set for {} took {} ms: {}",
+                helper.user(),
+                took.as_millis(),
+                outcome
+                    .as_ref()
+                    .map_or_else(|error| error.message.as_str(), |_| "set")
+            );
+        }
+        outcome.map(|(result, _)| result)
     }
     #[cfg(target_os = "linux")]
     {
@@ -282,6 +301,14 @@ fn named_lock<T>(outcome: Result<T, RpcError>) -> Result<T, RpcError> {
 }
 
 pub fn check_set(params: &SetParams, stage: Option<&Stage>) -> Result<(), RpcError> {
+    check_set_on(SYSTEM, params, stage)
+}
+
+pub fn check_set_on(
+    system: System,
+    params: &SetParams,
+    stage: Option<&Stage>,
+) -> Result<(), RpcError> {
     if params.origin == Origin::Guest {
         return Err(RpcError::invalid_params(
             "the host's content is of origin host or mac",
@@ -356,13 +383,21 @@ pub fn check_set(params: &SetParams, stage: Option<&Stage>) -> Result<(), RpcErr
                 "at most {MAX_FILES} files"
             )));
         }
-        files.iter().try_for_each(|path| check_path(path))?;
+        files.iter().try_for_each(|path| check_path(system, path))?;
     }
     Ok(())
 }
 
-// C:\ or C:/, or \\server\share, without a control character.
-fn check_path(path: &str) -> Result<(), RpcError> {
+// In macOS an absolute path; in Windows C:\ or C:/, or \\server\share; neither with a control character.
+fn check_path(system: System, path: &str) -> Result<(), RpcError> {
+    if system == System::MacOS {
+        if !path.starts_with('/') || path.chars().any(char::is_control) {
+            return Err(RpcError::invalid_params(format!(
+                "{path:?} is not an absolute macOS path"
+            )));
+        }
+        return Ok(());
+    }
     let bytes = path.as_bytes();
     let drive = bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
@@ -637,29 +672,30 @@ mod tests {
         let image = |length: u64, width: u32| serde_json::json!({ "offset": 0, "length": length, "width": width, "height": 2 });
         let pixels =
             set(serde_json::json!({ "stage": 1, "image": image(16, 2), "origin": "host" }));
-        check_set(&pixels, Some(&stage)).unwrap();
+        check_set_on(System::Windows, &pixels, Some(&stage)).unwrap();
         let mismatch =
             set(serde_json::json!({ "stage": 1, "image": image(16, 3), "origin": "host" }));
-        assert!(check_set(&mismatch, Some(&stage)).is_err());
+        assert!(check_set_on(System::Windows, &mismatch, Some(&stage)).is_err());
         let wide =
             set(serde_json::json!({ "stage": 1, "image": image(16, 16385), "origin": "host" }));
-        assert!(check_set(&wide, Some(&stage)).is_err());
+        assert!(check_set_on(System::Windows, &wide, Some(&stage)).is_err());
         let both = set(serde_json::json!({
             "stage": 1, "image": image(16, 2), "png": { "offset": 16, "length": 16 }, "origin": "mac"
         }));
-        check_set(&both, Some(&stage)).unwrap();
+        check_set_on(System::Windows, &both, Some(&stage)).unwrap();
         let alone = set(
             serde_json::json!({ "stage": 1, "png": { "offset": 16, "length": 16 }, "origin": "mac" }),
         );
-        assert!(check_set(&alone, Some(&stage)).is_err());
+        assert!(check_set_on(System::Windows, &alone, Some(&stage)).is_err());
         let not_png = set(serde_json::json!({
             "stage": 1, "image": image(16, 2), "png": { "offset": 0, "length": 16 }, "origin": "mac"
         }));
-        assert!(check_set(&not_png, Some(&stage)).is_err());
+        assert!(check_set_on(System::Windows, &not_png, Some(&stage)).is_err());
 
         let files =
             |paths: Vec<String>| set(serde_json::json!({ "files": paths, "origin": "mac" }));
-        check_set(
+        check_set_on(
+            System::Windows,
             &files(vec![
                 "C:\\Users\\dat\\a.txt".into(),
                 "\\\\server\\share\\b".into(),
@@ -669,17 +705,31 @@ mod tests {
         .unwrap();
         for path in ["a.txt", "\\a.txt", "C:a.txt", "C:\\a\nb", "C:\\a\u{7}"] {
             assert!(
-                check_set(&files(vec![path.into()]), None).is_err(),
+                check_set_on(System::Windows, &files(vec![path.into()]), None).is_err(),
                 "{path:?}"
             );
         }
-        assert!(check_set(&files(vec!["C:\\a".into(); MAX_FILES + 1]), None).is_err());
-        assert!(check_set(&files(vec!["C:\\a".into(); MAX_FILES]), None).is_ok());
+        assert!(
+            check_set_on(
+                System::Windows,
+                &files(vec!["C:\\a".into(); MAX_FILES + 1]),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            check_set_on(
+                System::Windows,
+                &files(vec!["C:\\a".into(); MAX_FILES]),
+                None
+            )
+            .is_ok()
+        );
         let invalid_text = staged(&[0xFF, 0xFE]);
         let text = set(
             serde_json::json!({ "stage": 1, "text": { "offset": 0, "length": 2 }, "origin": "host" }),
         );
-        assert!(check_set(&text, Some(&invalid_text)).is_err());
+        assert!(check_set_on(System::Windows, &text, Some(&invalid_text)).is_err());
     }
 
     #[test]
@@ -715,28 +765,39 @@ mod tests {
     }
 
     #[test]
-    fn macos_sets_text_only() {
-        let text = set(serde_json::json!({
-            "stage": 1, "text": { "offset": 0, "length": 1 }, "origin": "host"
-        }));
-        assert!(refusal(System::MacOS, "clipboard/write", None).is_none());
-        assert!(refusal(System::MacOS, "clipboard/set", Some(&text)).is_none());
-        for method in ["clipboard/watch", "clipboard/read"] {
-            assert_eq!(
-                refusal(System::MacOS, method, None).unwrap().code,
-                RpcError::UNAVAILABLE
+    fn macos_shares_text_images_and_files() {
+        for json in [
+            serde_json::json!({ "stage": 1, "text": { "offset": 0, "length": 1 }, "origin": "host" }),
+            serde_json::json!({ "image": { "offset": 0, "length": 4, "width": 1, "height": 1 }, "origin": "mac" }),
+            serde_json::json!({ "files": ["/Users/dat/a"], "origin": "mac" }),
+        ] {
+            let params = set(json);
+            for method in [
+                "clipboard/watch",
+                "clipboard/read",
+                "clipboard/write",
+                "clipboard/set",
+            ] {
+                assert!(refusal(System::MacOS, method, Some(&params)).is_none());
+            }
+        }
+        let files = |paths: &[&str]| set(serde_json::json!({ "files": paths, "origin": "mac" }));
+        check_set_on(
+            System::MacOS,
+            &files(&[
+                "/private/var/folders/x/T/OSMates Clipboard/a1/Ghi chú.txt",
+                "/Volumes/My Shared Files/b",
+            ]),
+            None,
+        )
+        .unwrap();
+        for path in ["a.txt", "C:\\a.txt", "/tmp/a\nb", "~/a"] {
+            assert!(
+                check_set_on(System::MacOS, &files(&[path]), None).is_err(),
+                "{path:?}"
             );
         }
-        for json in [
-            serde_json::json!({ "image": { "offset": 0, "length": 4, "width": 1, "height": 1 }, "origin": "mac" }),
-            serde_json::json!({ "files": ["C:\\a"], "origin": "mac" }),
-        ] {
-            let error = refusal(System::MacOS, "clipboard/set", Some(&set(json))).unwrap();
-            assert_eq!(error.code, RpcError::UNAVAILABLE);
-        }
-        for method in ["clipboard/watch", "clipboard/set"] {
-            assert!(refusal(System::Windows, method, Some(&text)).is_none());
-        }
+        assert!(check_set_on(System::Windows, &files(&["/Users/dat/a"]), None).is_err());
     }
 
     #[test]

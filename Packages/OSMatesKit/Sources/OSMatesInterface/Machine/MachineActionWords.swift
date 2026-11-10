@@ -23,6 +23,7 @@ extension MachineAction {
         case .undoAgentSession: String(localized: "Undo Agent Session…", bundle: .module)
         case .takeSnapshot: String(localized: "Take Snapshot…", bundle: .module)
         case .showSnapshots: String(localized: "Show Snapshots", bundle: .module)
+        case .updateMacOS: String(localized: "Update macOS…", bundle: .module)
         case .openSettings: String(localized: "Machine Settings…", bundle: .module)
         case .insertDisc: String(localized: "Insert Disc…", bundle: .module)
         case .ejectDisc: String(localized: "Eject", bundle: .module)
@@ -65,6 +66,9 @@ extension MachineAction {
             String(localized: "Return the machine to where it was before the agent’s session", bundle: .module)
         case .takeSnapshot: String(localized: "Save the machine as it is now", bundle: .module)
         case .showSnapshots: String(localized: "Show the machine’s snapshots", bundle: .module)
+        case .updateMacOS:
+            String(
+                localized: "Save the machine, then install the macOS update Software Update offers it", bundle: .module)
         case .openSettings: String(localized: "Change the machine’s settings", bundle: .module)
         case .insertDisc: String(localized: "Put a disc image in the machine’s drive", bundle: .module)
         case .ejectDisc: String(localized: "Take the disc out of the machine’s drive", bundle: .module)

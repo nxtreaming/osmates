@@ -15,6 +15,7 @@ public struct NoticeMachine: Hashable, Sendable {
     public var name: String
     public var state: VirtualMachineState
     public var pauseReason: PauseReason?
+    // A creation's installation, or macOS installing an update OSMates started (ADR-0133).
     public var isInstalling: Bool
     // The agent's client that made it; nil for the person's (ADR-0077 point 4).
     public var creator: String?

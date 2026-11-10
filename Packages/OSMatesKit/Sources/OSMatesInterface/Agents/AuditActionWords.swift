@@ -139,6 +139,7 @@ public enum AuditActionWords {
         case "workspace-diff": String(localized: "Take the workspace’s changes", bundle: .module)
         case "export-disk": String(localized: "Export the disk", bundle: .module)
         case "move": String(localized: "Move to another volume", bundle: .module)
+        case "update-macos": String(localized: "Update macOS", bundle: .module)
         default: nil
         }
     }
@@ -206,6 +207,7 @@ public enum AuditActionWords {
         case "recordingClosed": String(localized: "Recording ended", bundle: .module)
         case "recordingRemoved": String(localized: "Recording removed", bundle: .module)
         case "snapshotsPruned": String(localized: "Old snapshots deleted", bundle: .module)
+        case "macOSChanged": String(localized: "macOS version changed", bundle: .module)
         default: nil
         }
     }

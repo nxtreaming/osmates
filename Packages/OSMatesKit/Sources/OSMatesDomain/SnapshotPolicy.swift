@@ -1,7 +1,8 @@
 import Foundation
 
 // When osmatesd takes a machine's snapshots by itself, beside an agent session's (ADR-0077 point 10), an update's
-// (ADR-0094) and a driver set's (ADR-0114), and how many of each origin it keeps, agents' included (ADR-0079).
+// (ADR-0094), a driver set's (ADR-0114) and a macOS update's (ADR-0133), and how many of each origin it keeps, agents'
+// included (ADR-0079).
 public struct SnapshotPolicy: Codable, Hashable, Sendable {
     public var beforeReverting: Bool
     public var schedule: SnapshotSchedule
@@ -31,17 +32,23 @@ public struct SnapshotPolicy: Codable, Hashable, Sendable {
     // the newest of an origin. Agent sessions' snapshots follow their own rule (ADR-0077 point 10). The snapshots
     // agents ask for are one kind, whichever client took them (ADR-0079). Programs in the guest's snapshots and the
     // saves before their reverts are kinds of their own, so they never push out the person's or a session's
-    // (ADR-0131). `osmates code`'s sessions are a kind too, whose newest `--undo` returns to (ADR-0163).
-    public func prunable(_ snapshots: [SnapshotRecord]) -> [SnapshotRecord] {
-        SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0) }
+    // (ADR-0131). `osmates code`'s sessions are a kind too, whose newest `--undo` returns to (ADR-0163). `sparing` counts
+    // as kept, as a macOS machine's way back to its version before is (ADR-0133).
+    public func prunable(_ snapshots: [SnapshotRecord], sparing: Set<UUID> = []) -> [SnapshotRecord] {
+        SnapshotOrigin.Kind.allCases.flatMap { prunable(snapshots, of: $0, sparing: sparing) }
     }
 
-    public func prunable(_ snapshots: [SnapshotRecord], of kind: SnapshotOrigin.Kind) -> [SnapshotRecord] {
+    public func prunable(_ snapshots: [SnapshotRecord], of kind: SnapshotOrigin.Kind, sparing: Set<UUID> = [])
+        -> [SnapshotRecord]
+    {
         guard
-            [.agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert, .codeSession]
-                .contains(kind)
+            [
+                .agent, .beforeRevert, .schedule, .beforeUpdate, .beforeDrivers, .guest, .beforeGuestRevert,
+                .codeSession, .beforeMacOSUpdate,
+            ].contains(kind)
         else { return [] }
-        let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept }.sorted { $0.createdAt < $1.createdAt }
+        let counted = snapshots.filter { $0.origin.kind == kind && !$0.isKept && !sparing.contains($0.id) }
+            .sorted { $0.createdAt < $1.createdAt }
         guard counted.count > keep else { return [] }
         return Array(counted.dropLast(max(keep, 1)))
     }

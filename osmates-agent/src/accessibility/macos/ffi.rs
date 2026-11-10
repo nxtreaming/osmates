@@ -1,10 +1,10 @@
-// AX and CoreGraphics, loaded with dlopen in the session helper only: ApplicationServices is no daemon-safe framework
-// (TN2083), so the executable the LaunchDaemon runs does not link it.
+// AX and CoreGraphics, loaded with dlopen in the session helper only.
 
 use std::ffi::{CStr, c_void};
 use std::sync::OnceLock;
 
 use crate::cf::Raw;
+use crate::library::Library;
 use crate::protocol::RpcError;
 
 const APPLICATION_SERVICES: &CStr =
@@ -73,44 +73,6 @@ pub struct Frameworks {
 unsafe impl Send for Frameworks {}
 // SAFETY: as above.
 unsafe impl Sync for Frameworks {}
-
-struct Library(*mut c_void, &'static CStr);
-
-impl Library {
-    fn open(path: &'static CStr) -> Result<Library, String> {
-        // SAFETY: a NUL-terminated path; the library is never closed.
-        let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
-        if handle.is_null() {
-            return Err(format!("cannot load {}", path.to_string_lossy()));
-        }
-        Ok(Library(handle, path))
-    }
-
-    fn symbol(&self, name: &CStr) -> Result<*mut c_void, String> {
-        // SAFETY: the handle is open and the name NUL-terminated.
-        let symbol = unsafe { libc::dlsym(self.0, name.as_ptr()) };
-        if symbol.is_null() {
-            let framework = self.1.to_string_lossy();
-            let framework = framework.rsplit('/').next().unwrap_or_default();
-            return Err(format!("{framework} has no {}", name.to_string_lossy()));
-        }
-        Ok(symbol)
-    }
-
-    // SAFETY: `T` is the function pointer type of the symbol's C declaration.
-    unsafe fn function<T: Copy>(&self, name: &CStr) -> Result<T, String> {
-        let symbol = self.symbol(name)?;
-        // SAFETY: a function's address, as the caller's type says.
-        Ok(unsafe { std::mem::transmute_copy::<*mut c_void, T>(&symbol) })
-    }
-
-    // The value of a constant such as `extern CFStringRef kAXTrustedCheckOptionPrompt`.
-    fn constant(&self, name: &CStr) -> Result<Raw, String> {
-        let symbol = self.symbol(name)?;
-        // SAFETY: the symbol is the address of a CFStringRef variable.
-        Ok(unsafe { *(symbol as *const Raw) })
-    }
-}
 
 fn load() -> Result<Frameworks, String> {
     let ax = Library::open(APPLICATION_SERVICES)?;

@@ -2,14 +2,16 @@
 // writes. The LaunchAgent com.osmates.agent.session runs the same executable with `session` in each Aqua session,
 // where AX answers it, and connects back with hello. The wire is the resident helper's of Windows (helper_wire.rs).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::fs;
-use std::io::{self, Read};
-use std::os::fd::AsRawFd;
+use std::io::{self, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread;
@@ -18,13 +20,17 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::wire::{Answer, Call, Calls, Inbox, call_frames};
+use super::wire::{self, Answer, Call, Calls, Inbox, call_frames};
 use super::{failed, write_frame};
 use crate::accessibility::queue::Queue;
 use crate::accessibility::walk::{Job, KEEP};
 use crate::accessibility::{ActParams, TreeParams};
 use crate::cf::{self, Cf};
+use crate::clipboard::macos::{Pasteboard, Service};
+use crate::clipboard::{ReadParams, SetParams, WatchParams};
 use crate::local_folder::Folder;
+use crate::process::Exit;
+use crate::process::StartParams;
 use crate::protocol::RpcError;
 use crate::users::Account;
 
@@ -50,6 +56,18 @@ const TRUST_CHECKS: TrustChecks = TrustChecks {
 };
 const HELLO_ID: u64 = 1;
 const RESTART_ID: u64 = 0;
+// The pasteboard thread loads AppKit before the helper says hello, for at most this long.
+const LOAD_WAIT: Duration = Duration::from_secs(5);
+// A program that clears the pasteboard and then writes it changes the count once; a watch hears of the change once
+// the count has been still this long, as the writer has written by then.
+const SETTLE: Duration = Duration::from_millis(300);
+const POLL: Duration = Duration::from_millis(100);
+const MAX_PARKED: usize = 64;
+// A desktop start, and each wait for its end, which the helper holds up to MAX_CHILD_WAIT.
+const START_WAIT: Duration = Duration::from_secs(10);
+const MAX_CHILD_WAIT: Duration = Duration::from_secs(10);
+const CHILD_EXCHANGE: Duration = Duration::from_secs(15);
+const MAX_DESCRIPTORS: usize = 3;
 
 pub type Outcome = Result<(Value, Vec<u8>), RpcError>;
 
@@ -71,9 +89,74 @@ fn write_call(
     params: Value,
     data: &[u8],
 ) -> io::Result<()> {
-    call_frames(id, method, params, data)
-        .iter()
-        .try_for_each(|(json, chunk)| write_frame(stream, json, chunk))
+    write_call_with(stream, id, method, params, data, &[])
+}
+
+// The descriptors go with the call's first byte, which the helper's reader takes them with.
+fn write_call_with(
+    stream: &mut UnixStream,
+    id: u64,
+    method: &str,
+    params: Value,
+    data: &[u8],
+    descriptors: &[RawFd],
+) -> io::Result<()> {
+    let frames = call_frames(id, method, params, data);
+    let mut frames = frames.iter();
+    if let Some((json, chunk)) = frames.next() {
+        send_with(stream, &wire::frame(json, chunk), descriptors)?;
+    }
+    frames.try_for_each(|(json, chunk)| write_frame(stream, json, chunk))
+}
+
+// Room for a start's three descriptors and more, which a reader closes.
+const CONTROL_WORDS: usize = 16;
+
+fn send_with(stream: &mut UnixStream, bytes: &[u8], descriptors: &[RawFd]) -> io::Result<()> {
+    if descriptors.is_empty() || bytes.is_empty() {
+        return stream.write_all(bytes);
+    }
+    let length = size_of_val(descriptors) as u32;
+    let mut control = [0u64; CONTROL_WORDS];
+    // SAFETY: CMSG_SPACE only computes.
+    let space = unsafe { libc::CMSG_SPACE(length) } as usize;
+    if space > size_of_val(&control) {
+        return Err(io::Error::other("too many descriptors for one message"));
+    }
+    let mut part = libc::iovec {
+        iov_base: bytes.as_ptr().cast_mut().cast(),
+        iov_len: bytes.len(),
+    };
+    // SAFETY: zeroed is a valid msghdr, filled in below.
+    let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+    message.msg_iov = &mut part;
+    message.msg_iovlen = 1;
+    message.msg_control = control.as_mut_ptr().cast();
+    message.msg_controllen = space as libc::socklen_t;
+    // SAFETY: the control buffer holds `space` bytes, as the header and the descriptors need.
+    unsafe {
+        let header = libc::CMSG_FIRSTHDR(&message);
+        (*header).cmsg_level = libc::SOL_SOCKET;
+        (*header).cmsg_type = libc::SCM_RIGHTS;
+        (*header).cmsg_len = libc::CMSG_LEN(length);
+        std::ptr::copy_nonoverlapping(
+            descriptors.as_ptr(),
+            libc::CMSG_DATA(header).cast::<RawFd>(),
+            descriptors.len(),
+        );
+    }
+    let sent = loop {
+        // SAFETY: the message and its buffers are valid for the call.
+        let sent = unsafe { libc::sendmsg(stream.as_raw_fd(), &message, 0) };
+        if sent >= 0 {
+            break sent as usize;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    };
+    stream.write_all(&bytes[sent..])
 }
 
 fn write_answer(
@@ -85,10 +168,11 @@ fn write_answer(
     write_frame(stream, &json, &[])
 }
 
-// Frames from a socket.
+// Frames from a socket, and on the helper's side the descriptors that came with them, in order.
 struct Reader {
     stream: UnixStream,
     inbox: Inbox,
+    descriptors: Option<VecDeque<OwnedFd>>,
 }
 
 impl Reader {
@@ -96,6 +180,14 @@ impl Reader {
         Reader {
             stream,
             inbox: Inbox::default(),
+            descriptors: None,
+        }
+    }
+
+    fn with_descriptors(stream: UnixStream) -> Reader {
+        Reader {
+            descriptors: Some(VecDeque::new()),
+            ..Reader::new(stream)
         }
     }
 
@@ -105,12 +197,68 @@ impl Reader {
             if let Some(frame) = self.inbox.next().map_err(io::Error::other)? {
                 return Ok(frame);
             }
-            let read = self.stream.read(&mut buffer)?;
+            let read = self.receive(&mut buffer)?;
             if read == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
             self.inbox.push(&buffer[..read]);
         }
+    }
+
+    // A reader that takes none closes what came.
+    fn receive(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let mut part = libc::iovec {
+            iov_base: buffer.as_mut_ptr().cast(),
+            iov_len: buffer.len(),
+        };
+        let mut control = [0u64; CONTROL_WORDS];
+        // SAFETY: zeroed is a valid msghdr, filled in below.
+        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
+        message.msg_iov = &mut part;
+        message.msg_iovlen = 1;
+        message.msg_control = control.as_mut_ptr().cast();
+        message.msg_controllen = size_of_val(&control) as libc::socklen_t;
+        let read = loop {
+            // SAFETY: the message and its buffers are valid for the call.
+            let read = unsafe { libc::recvmsg(self.stream.as_raw_fd(), &mut message, 0) };
+            if read >= 0 {
+                break read as usize;
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        };
+        // SAFETY: recvmsg filled in the control buffer's headers, whose data are descriptors this process now owns.
+        unsafe {
+            let mut header = libc::CMSG_FIRSTHDR(&message);
+            while !header.is_null() {
+                if (*header).cmsg_level == libc::SOL_SOCKET
+                    && (*header).cmsg_type == libc::SCM_RIGHTS
+                {
+                    let bytes = (*header).cmsg_len as usize - libc::CMSG_LEN(0) as usize;
+                    let data = libc::CMSG_DATA(header).cast::<RawFd>();
+                    for index in 0..bytes / size_of::<RawFd>() {
+                        let descriptor = OwnedFd::from_raw_fd(data.add(index).read_unaligned());
+                        libc::fcntl(descriptor.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
+                        if let Some(kept) = self.descriptors.as_mut() {
+                            kept.push_back(descriptor);
+                        }
+                    }
+                }
+                header = libc::CMSG_NXTHDR(&message, header);
+            }
+        }
+        Ok(read)
+    }
+
+    fn take_descriptors(&mut self) -> Option<[OwnedFd; MAX_DESCRIPTORS]> {
+        let kept = self.descriptors.as_mut()?;
+        if kept.len() < MAX_DESCRIPTORS {
+            return None;
+        }
+        let taken: Vec<OwnedFd> = kept.drain(..MAX_DESCRIPTORS).collect();
+        taken.try_into().ok()
     }
 }
 
@@ -321,6 +469,8 @@ struct Waiting {
     sender: mpsc::Sender<Outcome>,
     deadline: Instant,
     generation: u64,
+    // A call with descriptors, as a desktop start, is not sent again: the helper that restarted may have run it.
+    replays: bool,
 }
 
 #[derive(Default)]
@@ -388,6 +538,18 @@ impl Registry {
             .map(|(id, _)| *id)
             .collect();
         for id in restarted {
+            if state
+                .waiting
+                .get(&id)
+                .is_some_and(|waiting| !waiting.replays)
+            {
+                if let Some(waiting) = state.waiting.remove(&id) {
+                    let _ = waiting.sender.send(Err(failed(format!(
+                        "the session helper of {user} restarted before it answered"
+                    ))));
+                }
+                continue;
+            }
             if let Some(waiting) = state.waiting.get_mut(&id) {
                 waiting.generation = connection.generation;
                 let mut writer = connection
@@ -494,6 +656,20 @@ impl Registry {
         data: &[u8],
         wait: Duration,
     ) -> Outcome {
+        self.call_with(uid, user, method, params, data, &[], wait)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_with(
+        &self,
+        uid: u32,
+        user: &str,
+        method: &str,
+        params: Value,
+        data: &[u8],
+        descriptors: &[RawFd],
+        wait: Duration,
+    ) -> Outcome {
         let connection = self.connected(uid).ok_or_else(|| not_running(user))?;
         let (sender, answer) = mpsc::channel();
         let deadline = Instant::now() + wait;
@@ -511,6 +687,7 @@ impl Registry {
                     sender,
                     deadline,
                     generation: connection.generation,
+                    replays: descriptors.is_empty(),
                 },
             );
             id
@@ -520,7 +697,7 @@ impl Registry {
                 .writer
                 .lock()
                 .expect("the writer lock is never poisoned");
-            write_call(&mut writer, id, method, params, data)
+            write_call_with(&mut writer, id, method, params, data, descriptors)
         };
         if let Err(error) = sent {
             self.state().waiting.remove(&id);
@@ -710,6 +887,12 @@ pub trait Host: Send + Sync + 'static {
     // `session locale`, a new process that reads the account's languages, region and keyboard, after setting them
     // when given values (ADR-0125).
     fn locale(&self, set: Option<Value>) -> Result<Value, RpcError>;
+    // The pasteboard thread's pasteboard, made on that thread; an error names what did not load.
+    fn pasteboard(&self) -> Result<Box<dyn Pasteboard>, RpcError>;
+    // Where the files the host copies in are unpacked.
+    fn staging_folder(&self) -> io::Result<PathBuf>;
+    // -32008 locked while the lock screen covers the display, by AX's rule (ADR-0081 point 8).
+    fn require_unlocked(&self) -> Result<(), RpcError>;
 }
 
 pub type Worker = Box<dyn FnMut(Job, Instant) -> Result<Value, RpcError>>;
@@ -719,6 +902,20 @@ pub type Worker = Box<dyn FnMut(Job, Instant) -> Result<Value, RpcError>>;
 struct Owed {
     connection: u64,
     id: u64,
+}
+
+// A clipboard call for the pasteboard thread, which serves them one at a time in the order they came.
+enum Clip {
+    Watch(Owed, WatchParams),
+    Read(Owed, ReadParams),
+    Set(Owed, SetParams, Vec<u8>),
+}
+
+// A watch that waits for a generation other than `after`.
+struct Parked {
+    owed: Owed,
+    after: u64,
+    until: Instant,
 }
 
 // The helper's side of one login session: the connection of the moment, macOS's trust and the AX thread.
@@ -737,6 +934,8 @@ pub struct Session<H: Host> {
     last_request: Mutex<Option<Instant>>,
     checks: TrustChecks,
     keep: Duration,
+    pasteboard: Mutex<Option<mpsc::Sender<Clip>>>,
+    children: Arc<Children>,
 }
 
 impl<H: Host> Session<H> {
@@ -761,10 +960,17 @@ impl<H: Host> Session<H> {
             last_request: Mutex::new(None),
             checks,
             keep,
+            pasteboard: Mutex::new(None),
+            children: Arc::new(Children::default()),
         })
     }
 
     fn answer(&self, connection: u64, id: u64, outcome: Result<Value, RpcError>) {
+        self.answer_with(connection, id, outcome.map(|result| (result, Vec::new())));
+    }
+
+    // The bytes go after the answer's JSON in its frame.
+    fn answer_with(&self, connection: u64, id: u64, outcome: Outcome) {
         let mut writer = self
             .writer
             .lock()
@@ -772,8 +978,217 @@ impl<H: Host> Session<H> {
         if let Some((current, writer)) = writer.as_mut()
             && *current == connection
         {
-            let _ = write_answer(writer, id, &outcome);
+            let (result, data) = match outcome {
+                Ok((result, data)) => (Ok(result), data),
+                Err(error) => (Err(error), Vec::new()),
+            };
+            let json =
+                serde_json::to_vec(&Answer::new(id, &result)).expect("an answer always serialises");
+            let _ = write_frame(writer, &json, &data);
         }
+    }
+
+    // Started once: in the helper's process before hello, in the tests at the first clipboard call. The receiver
+    // hears once the pasteboard loaded or failed to.
+    fn start_pasteboard(self: &Arc<Self>) -> Option<mpsc::Receiver<()>> {
+        let mut pasteboard = self
+            .pasteboard
+            .lock()
+            .expect("the pasteboard lock is never poisoned");
+        if pasteboard.is_some() {
+            return None;
+        }
+        let (requests, receiver) = mpsc::channel();
+        let (report, reported) = mpsc::channel();
+        let session = Arc::clone(self);
+        let started = thread::Builder::new()
+            .name("pasteboard".into())
+            .spawn(move || session.serve_pasteboard(&receiver, &report));
+        if started.is_ok() {
+            *pasteboard = Some(requests);
+        }
+        Some(reported)
+    }
+
+    fn clipboard(self: &Arc<Self>, connection: u64, call: Call, data: Vec<u8>) {
+        let owed = Owed {
+            connection,
+            id: call.id,
+        };
+        let request = match call.method.as_str() {
+            "watch" => serde_json::from_value(call.params).map(|params| Clip::Watch(owed, params)),
+            "read" => serde_json::from_value(call.params).map(|params| Clip::Read(owed, params)),
+            _ => serde_json::from_value(call.params).map(|params| Clip::Set(owed, params, data)),
+        };
+        let request = match request {
+            Ok(request) => request,
+            Err(error) => return self.answer(connection, call.id, Err(error.into())),
+        };
+        self.start_pasteboard();
+        let sent = self
+            .pasteboard
+            .lock()
+            .expect("the pasteboard lock is never poisoned")
+            .as_ref()
+            .is_some_and(|requests| requests.send(request).is_ok());
+        if !sent {
+            self.answer(
+                connection,
+                call.id,
+                Err(failed("cannot start the pasteboard's thread".to_string())),
+            );
+        }
+    }
+
+    // One thread keeps the pasteboard, whose calls are not thread safe, and polls its count while a watch waits.
+    fn serve_pasteboard(&self, requests: &mpsc::Receiver<Clip>, report: &mpsc::Sender<()>) {
+        // SAFETY: no memory requirements.
+        unsafe {
+            libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0)
+        };
+        let loaded = self.host.pasteboard().and_then(|pasteboard| {
+            let folder = self.host.staging_folder().map_err(|error| {
+                RpcError::system("cannot make the clipboard's staging folder", &error)
+            })?;
+            Ok(Service::new(pasteboard, folder))
+        });
+        let _ = report.send(());
+        let mut service = match loaded {
+            Ok(service) => service,
+            Err(error) => {
+                for request in requests {
+                    let (Clip::Watch(owed, _) | Clip::Read(owed, _) | Clip::Set(owed, _, _)) =
+                        request;
+                    self.answer(owed.connection, owed.id, Err(error.clone()));
+                }
+                return;
+            }
+        };
+        let mut parked: Vec<Parked> = Vec::new();
+        let mut settled = Instant::now();
+        loop {
+            let request = if parked.is_empty() {
+                match requests.recv() {
+                    Ok(request) => Some(request),
+                    Err(_) => return,
+                }
+            } else {
+                let now = Instant::now();
+                let until = parked
+                    .iter()
+                    .map(|parked| {
+                        if now < parked.until {
+                            parked.until
+                        } else {
+                            parked.until + SETTLE
+                        }
+                    })
+                    .chain((settled > now).then_some(settled))
+                    .min()
+                    .unwrap_or(now);
+                match requests.recv_timeout(until.saturating_duration_since(now).min(POLL)) {
+                    Ok(request) => Some(request),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            };
+            if service.notice() {
+                settled = Instant::now() + SETTLE;
+            }
+            match request {
+                Some(Clip::Watch(owed, params)) => {
+                    let settling = Instant::now() < settled;
+                    if (params.after == Some(service.generation()) || settling)
+                        && params.wait_ms > 0
+                        && parked.len() < MAX_PARKED
+                    {
+                        parked.push(Parked {
+                            owed,
+                            after: service.generation(),
+                            until: Instant::now() + Duration::from_millis(params.wait_ms),
+                        });
+                    } else {
+                        let state = service.describe();
+                        self.answer(owed.connection, owed.id, state);
+                    }
+                }
+                Some(Clip::Read(owed, params)) => {
+                    let outcome = service.read(&params);
+                    self.answer_with(owed.connection, owed.id, outcome);
+                }
+                Some(Clip::Set(owed, params, data)) => {
+                    let outcome = self
+                        .host
+                        .require_unlocked()
+                        .and_then(|()| service.set(&params, &data));
+                    self.answer(owed.connection, owed.id, outcome);
+                }
+                None => {}
+            }
+            let now = Instant::now();
+            let still = now >= settled;
+            let generation = service.generation();
+            // At its time a watch still waits up to SETTLE for the pasteboard to be still, as its answer reads it.
+            let due = |parked: &Parked| {
+                (still && parked.after != generation)
+                    || (now >= parked.until && (still || now >= parked.until + SETTLE))
+            };
+            if parked.iter().any(due) {
+                let state = service.describe();
+                let (answered, waiting): (Vec<Parked>, Vec<Parked>) =
+                    parked.into_iter().partition(due);
+                parked = waiting;
+                for watch in answered {
+                    self.answer(watch.owed.connection, watch.owed.id, state.clone());
+                }
+            }
+        }
+    }
+
+    // The three descriptors came with the call.
+    fn start(&self, connection: u64, call: Call, descriptors: Option<[OwnedFd; MAX_DESCRIPTORS]>) {
+        let outcome = serde_json::from_value::<DesktopStart>(call.params)
+            .map_err(RpcError::from)
+            .and_then(|start| {
+                let descriptors = descriptors.ok_or_else(|| {
+                    RpcError::invalid_params("a start comes with the program's three descriptors")
+                })?;
+                spawn_desktop(&start, descriptors)
+            })
+            .map(|process| {
+                let pid = process.id();
+                self.children.lock().insert(
+                    pid,
+                    Child {
+                        process,
+                        exit: None,
+                        released: false,
+                    },
+                );
+                let children = Arc::clone(&self.children);
+                thread::spawn(move || {
+                    let exit = crate::process::unix::wait_without_reaping(pid).unwrap_or_default();
+                    children.ended(pid, exit);
+                });
+                json!({ "pid": pid })
+            });
+        self.answer(connection, call.id, outcome);
+    }
+
+    // Off the connection's thread, as a wait lasts up to MAX_CHILD_WAIT.
+    fn wait_for_child(self: &Arc<Self>, connection: u64, call: Call) {
+        let session = Arc::clone(self);
+        thread::spawn(move || {
+            let outcome = serde_json::from_value::<ChildWait>(call.params)
+                .map_err(RpcError::from)
+                .and_then(|wait| {
+                    session.children.wait(
+                        wait.pid,
+                        Duration::from_millis(wait.wait_ms).min(MAX_CHILD_WAIT),
+                    )
+                });
+            session.answer(connection, call.id, outcome);
+        });
     }
 
     fn answer_job(&self, job: u64, outcome: Result<Value, RpcError>) {
@@ -990,10 +1405,25 @@ impl<H: Host> Session<H> {
         let mut calls = Calls::default();
         let served = (|| loop {
             let (json, data) = reader.next()?;
-            let Some((call, _)) = calls.take(&json, data).map_err(io::Error::other)? else {
+            let Some((call, bytes)) = calls.take(&json, data).map_err(io::Error::other)? else {
                 continue;
             };
             match call.method.as_str() {
+                "watch" | "read" | "set" => self.clipboard(connection, call, bytes),
+                "start" => {
+                    let descriptors = reader.take_descriptors();
+                    self.start(connection, call, descriptors);
+                }
+                "wait" => self.wait_for_child(connection, call),
+                "reap" => {
+                    let outcome = serde_json::from_value::<ChildReap>(call.params)
+                        .map_err(RpcError::from)
+                        .map(|reap| {
+                            self.children.release(reap.pid);
+                            json!({})
+                        });
+                    self.answer(connection, call.id, outcome);
+                }
                 "state" => match self.host.trusted() {
                     Ok(trusted) => {
                         self.answer(connection, call.id, Ok(json!({ "allowed": trusted })));
@@ -1029,6 +1459,8 @@ impl<H: Host> Session<H> {
             .writer
             .lock()
             .expect("the writer lock is never poisoned") = None;
+        // The daemon that started them follows them no more.
+        self.children.release_all();
         served
     }
 
@@ -1049,7 +1481,7 @@ impl<H: Host> Session<H> {
         .expect("hello always serialises");
         write_call(&mut stream, HELLO_ID, "hello", hello, &[])
             .map_err(|error| error.to_string())?;
-        let mut reader = Reader::new(stream);
+        let mut reader = Reader::with_descriptors(stream);
         let (json, _) = reader.next().map_err(|error| error.to_string())?;
         match message(&json)? {
             Message::Answer(answer) if answer.id == HELLO_ID => {
@@ -1191,6 +1623,21 @@ impl Host for System {
             .map_err(|error| failed(format!("the locale's child printed {error}")))
     }
 
+    fn pasteboard(&self) -> Result<Box<dyn Pasteboard>, RpcError> {
+        Ok(Box::new(crate::clipboard::macos::appkit::AppKit::load()?))
+    }
+
+    fn staging_folder(&self) -> io::Result<PathBuf> {
+        crate::clipboard::macos::staging_folder()
+    }
+
+    fn require_unlocked(&self) -> Result<(), RpcError> {
+        if crate::accessibility::macos::locked()? {
+            return Err(RpcError::screen_locked(&self.user));
+        }
+        Ok(())
+    }
+
     fn accessibility(&self) -> Worker {
         use std::hash::{BuildHasher, Hasher, RandomState};
         let seed = RandomState::new().build_hasher().finish();
@@ -1231,6 +1678,10 @@ pub fn serve_session() -> u8 {
         uid,
         user: user_name(uid),
     });
+    // A set after any start of the helper finds AppKit loaded.
+    if let Some(reported) = session.start_pasteboard() {
+        let _ = reported.recv_timeout(LOAD_WAIT);
+    }
     let build = crate::identity::Identity::current().build;
     let socket = Path::new(FOLDER).join(SOCKET);
     keep_connected(
@@ -1243,5 +1694,9 @@ pub fn serve_session() -> u8 {
     )
 }
 
+mod desktop;
 #[cfg(test)]
 mod tests;
+
+use desktop::{Child, ChildReap, ChildWait, Children, DesktopStart, spawn_desktop};
+pub use desktop::{Desktop, start_desktop};

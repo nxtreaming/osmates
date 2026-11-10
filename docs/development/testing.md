@@ -205,6 +205,10 @@ as its machine's memory allowance at each read, and deletes all three at its end
 ([ADR-0110](../adr/0110-daemon-decides-app-delivers-notifications.md),
 [ADR-0149](../adr/0149-worker-memory-budget-and-notifications.md)).
 
+A Debug `osmatesd` reads `TestSoftwareUpdateListing` from `com.osmates.OSMates.Daemon`'s defaults: the path of a
+file whose text it takes as every macOS guest's `softwareupdate --list`, for a guest Software Update offers nothing.
+Delete it when the check ends ([ADR-0133](../adr/0133-macos-snapshots-before-os-updates.md)).
+
 `CloudImages.runsAnX86ProgramThroughRosetta` needs a Debug build too: it writes `TestRosettaAvailability` to
 `com.osmates.OSMates.Daemon`'s defaults, which a Debug `osmatesd` reads in place of the Mac's answer for Rosetta for
 Linux at each start, and deletes it at its end. Its x86_64 program is bytes the test writes; nothing x86_64 is

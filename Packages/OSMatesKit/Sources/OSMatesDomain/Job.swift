@@ -59,6 +59,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
     case exportDisk(DiskExportRequest)
     // A stopped library machine's bundle to the library on another volume (ADR-0159).
     case moveMachine(MachineMoveRequest)
+    // Lists what Software Update offers a running macOS machine and, with `install`, saves the machine and installs
+    // the update `label` names or the one of its own major; never an upgrade (ADR-0133).
+    case updateMacOS(machine: String, label: String?, install: Bool)
 
     public var kind: JobKind {
         switch self {
@@ -80,6 +83,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .workspaceDiff: .workspaceDiff
         case .exportDisk: .exportDisk
         case .moveMachine: .moveMachine
+        case .updateMacOS: .updateMacOS
         }
     }
 
@@ -125,6 +129,9 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .exportDisk(let request):
             "Export disk \(request.disk) of \(request.machine) as \(request.format.spoken)"
         case .moveMachine(let request): "Move \(request.machine) to \(request.volume)"
+        case .updateMacOS(let machine, _, false): "List the macOS updates of \(machine)"
+        case .updateMacOS(let machine, let label?, true): "Save \(machine), then install \(label)"
+        case .updateMacOS(let machine, nil, true): "Save \(machine), then update its macOS"
         }
     }
 
@@ -143,6 +150,7 @@ public enum JobRequest: Codable, Hashable, Sendable {
         case .workspacePush(let machine, _, _), .workspaceDiff(let machine, _): machine
         case .exportDisk(let request): request.machine
         case .moveMachine(let request): request.machine
+        case .updateMacOS(let machine, _, _): machine
         }
     }
 }
@@ -172,6 +180,7 @@ public enum JobKind: String, Codable, Hashable, Sendable, CaseIterable {
     case workspaceDiff = "workspace-diff"
     case exportDisk = "export-disk"
     case moveMachine = "move"
+    case updateMacOS = "update-macos"
 }
 
 public enum MachineReadiness: String, Codable, Hashable, Sendable, CaseIterable {
@@ -227,6 +236,7 @@ public enum JobResult: Codable, Hashable, Sendable {
     case workspaceDiff(WorkspaceDiffResult)
     case exported(DiskExportResult)
     case moved(MachineMoveResult)
+    case macOSUpdate(MacOSUpdateResult)
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -453,7 +463,7 @@ extension StartOptions {
 extension JobResult: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case machine, deleted, started, suspended, snapshot, reverted, process, run, transfer, clipboard, compaction
-        case diskGrowth, workspace, workspaceDiff, exported, moved
+        case diskGrowth, workspace, workspaceDiff, exported, moved, macOSUpdate
     }
 
     public var encodedCase: EncodedCase {
@@ -474,6 +484,7 @@ extension JobResult: EncodedCases {
         case .workspaceDiff: .workspaceDiff
         case .exported: .exported
         case .moved: .moved
+        case .macOSUpdate: .macOSUpdate
         }
     }
 }

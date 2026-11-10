@@ -96,8 +96,15 @@ struct SnapshotCommand: AsyncParsableCommand {
         var snapshot: String
 
         func run() async throws {
-            let result = try await makeService().revert(machine, to: snapshot)
+            let service = makeService()
+            let target = try? await service.snapshots(of: machine, includingReclaimableBytes: false).map(\.record)
+                .find(snapshot)
+            let result = try await service.revert(machine, to: snapshot)
             print("Reverted \(result.status.name) to \"\(snapshot)\"; it is \(result.status.state.rawValue).")
+            // A save before a macOS update: Software Update still offers it (ADR-0133).
+            if let afterRevert = target?.origin.macOSUpdate?.afterRevert {
+                print(afterRevert)
+            }
             if let saved = result.savedBefore {
                 print("The machine as it was is snapshot \"\(saved.name)\" (\(saved.id)).")
                 if let reason = result.notSavedBecause {

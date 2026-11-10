@@ -486,7 +486,7 @@ import Testing
         #expect(!MachineCommands(condition).canChangeDisc)
     }
 
-    @Test func refusalsSayWhy() {
+    @Test func refusalsSayWhy() throws {
         func refusal(_ machine: MachineScenario, _ action: MachineAction) -> MachineActionRefusal? {
             MachineActions(machine.windowCondition).refusal(of: action)
         }
@@ -506,6 +506,13 @@ import Testing
         #expect(refusal(M(state: .running, agent: .driving), .resumeAgent) == .agentDriving)
         #expect(refusal(M(state: .running), .takeControl) == .noAgent)
         #expect(refusal(M(state: .stopped), .startWithBasicDisplay) == .notWindowsOnTheEngine)
+        #expect(refusal(M(state: .running, system: .macOS), .updateMacOS) == nil)
+        #expect(refusal(M(state: .running), .updateMacOS) == .notMacOS)
+        #expect(refusal(M(state: .stopped, system: .macOS), .updateMacOS) == .phase(.stopped))
+        #expect(
+            refusal(M(state: .running, origin: Self.temporary, system: .macOS), .updateMacOS) == .origin(.temporary))
+        let headless = try #require(M(state: .running, system: .macOS, hasWorker: false).libraryCondition)
+        #expect(MachineActions(headless).refusal(of: .updateMacOS) == .noWorker)
         #expect(refusal(M(state: .stopped, system: .windows, hasDisplay: false), .startWithBasicDisplay) == .noDisplay)
         let compacting = M(state: .stopped, isCompacting: true).libraryCondition.map(MachineActions.init)
         #expect(compacting?.refusal(of: .start) == .compacting && compacting?.refusal(of: .delete) == .compacting)

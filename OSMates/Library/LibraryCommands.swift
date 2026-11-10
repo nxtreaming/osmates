@@ -96,6 +96,7 @@ struct LibraryPerformer {
         case .compactDisk: Task { await Confirmation.compact(entry, in: model) }
         case .exportDisk: ExportDiskPanel.run(for: entry, in: model)
         case .moveToVolume: requests.requestMoveSheet(of: entry.id)
+        case .updateMacOS: requests.requestUpdateMacOSSheet(of: entry.id)
         case .showInFinder:
             if let bundle = entry.bundle {
                 NSWorkspace.shared.activateFileViewerSelecting([bundle])

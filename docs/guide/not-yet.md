@@ -9,7 +9,8 @@ Check these limits before you plan a task around OSMates. For problems with feat
 - Linux machines get 3D on your Mac's GPU only with [3D acceleration](linux.md#use-3d-acceleration) on: OpenGL ES 3.0 and desktop OpenGL 2.1, without Vulkan.
 - A Linux machine with 3D acceleration on can't be suspended or keep its memory in a snapshot.
 - Windows draws 3D in software, without GPU acceleration. See [Does Windows get 3D?](faq.md#does-windows-get-3d).
-- Linux shares only plain text with your Mac's clipboard, not images or files. macOS machines don't share their clipboard.
+- Linux shares only plain text with your Mac's clipboard, not images or files.
+- You can't drag files onto or out of a macOS machine's window yet. Copy and paste them, or use a [shared folder](files.md#share-a-folder-of-your-mac).
 - Xfce keeps its own scale. With [Retina](linux.md#draw-sharp-on-a-retina-screen) off, it looks twice the size and soft in a Retina window; with Retina on, it looks small.
 - On the standard display, without 3D acceleration, GNOME doesn't pick a Retina scale by itself.
 

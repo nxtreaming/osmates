@@ -571,7 +571,11 @@ cloning reduces copy cost, while listing storage must avoid opening or locking a
 Virtualization.framework. Sparse image writers explicitly punch unwritten gaps because APFS can otherwise allocate zeros
 for small gaps ([ADR-0053](adr/0053-disk-image-cloning-and-compaction.md),
 [ADR-0064](adr/0064-hypervisor-memory-and-suspend.md), [ADR-0079](adr/0079-snapshots-and-machine-settings.md),
-[ADR-0124](adr/0124-machine-listing-storage-accounting-and-backups.md)).
+[ADR-0124](adr/0124-machine-listing-storage-accounting-and-backups.md)). `MacOSUpdates` saves a running macOS
+machine while Software Update in it offers an update that restarts it, and its Update macOS… job saves the machine
+before it has softwareupdate install, never after a failed save; both read the guest only through the agent. The
+machine's record keeps the save that goes back to the version before, which retention spares
+([ADR-0133](adr/0133-macos-snapshots-before-os-updates.md)).
 
 Worker locks prevent another process from changing a running bundle. After a daemon restart, same-build workers rejoin
 with their assignment and current state. A shared network may need replacement, so guest addresses can change. Jobs and
@@ -624,10 +628,12 @@ version matches. The host checks message sizes and reply shapes before accepting
 [ADR-0032](adr/0032-agent-protocol-2.md), [ADR-0040](adr/0040-guest-agent-updates-itself.md)).
 
 Privilege inside a guest does not grant access to its interactive desktop. Windows uses session helpers for desktop
-programs and accessibility, macOS uses a signed per-user app with accessibility permission, and Linux uses helpers for
-the active graphical session. Helpers communicate with the privileged guest service over restricted local sockets or
-pipes. Preserve both boundaries when adding an operation: host to guest service, then guest service to user session
-([ADR-0041](adr/0041-programs-on-the-users-desktop.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
+programs, the clipboard and accessibility, macOS uses a signed per-user app with accessibility permission that also
+holds the pasteboard and starts desktop programs, and Linux uses helpers for the active graphical session. Helpers
+communicate with the privileged guest service over restricted local sockets or pipes; macOS's daemon passes a desktop
+program's pipes to its helper over that socket. Preserve both boundaries when adding an operation: host to guest
+service, then guest service to user session ([ADR-0041](adr/0041-programs-on-the-users-desktop.md),
+[ADR-0045](adr/0045-clipboard.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
 [ADR-0081](adr/0081-macos-accessibility-tree.md),
 [ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)).
 

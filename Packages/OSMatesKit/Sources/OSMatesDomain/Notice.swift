@@ -16,6 +16,10 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     public static func watchdog(_ machine: VirtualMachineID) -> NoticeID {
         NoticeID(rawValue: "watchdog-\(machine)")
     }
+    // Once for each version Software Update offers the machine (ADR-0133).
+    public static func macOSSave(_ machine: VirtualMachineID, offered: MacOSVersion?) -> NoticeID {
+        NoticeID(rawValue: "macos-save-\(machine)-\(offered?.description ?? "update")")
+    }
     public static let room = NoticeID(rawValue: "room")
     // Event sequences start again with each osmatesd, and a diff's notification outlives it.
     public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
@@ -23,13 +27,16 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     }
 
     public var isHang: Bool { rawValue.hasPrefix("hang-") }
+    public var isMacOSSave: Bool { rawValue.hasPrefix("macos-save-") }
 
     public var description: String { rawValue }
 
     // A diff's stays; the others go with what they say.
     public var isWithdrawable: Bool {
         self == .room
-            || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-"].contains { rawValue.hasPrefix($0) }
+            || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-", "macos-save-"].contains {
+                rawValue.hasPrefix($0)
+            }
     }
 }
 
@@ -58,6 +65,8 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case overMemoryBudget(machine: VirtualMachineID, name: String, memory: MachineMemory)
     // A machine its watchdog left stopped, the fourth time in an hour or after a start that failed (ADR-0158).
     case stoppedByWatchdog(machine: VirtualMachineID, name: String, explanation: Explanation)
+    // A running macOS machine OSMates could not save while Software Update offered it an update (ADR-0133).
+    case macOSUpdateNotSaved(machine: VirtualMachineID, name: String, offered: MacOSVersion?, reason: String)
 }
 
 public struct Notice: Codable, Hashable, Sendable, Identifiable {
@@ -99,7 +108,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
     public static let diffCategory = "workspace-diff"
     // Registered as a set when the app starts: the center replaces its categories whole.
     public static let actionSets: [[NoticeAction]] = [
-        [], [.start], [.resume], [.resumeFile], [.page], [.resume, .page], [.resumeFile, .page],
+        [], [.start], [.resume], [.resumeFile], [.page], [.resume, .page], [.resumeFile, .page], [.snapshots],
     ]
     public static let categories = actionSets.map(category(of:))
 
@@ -111,7 +120,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         switch subject {
         case .ready(let machine, _, _), .creationStopped(let machine, _, _), .notResponding(let machine, _, _, _),
             .diffTaken(let machine, _, _, _, _), .notStartedAtLogin(let machine, _, _),
-            .overMemoryBudget(let machine, _, _), .stoppedByWatchdog(let machine, _, _):
+            .overMemoryBudget(let machine, _, _), .stoppedByWatchdog(let machine, _, _),
+            .macOSUpdateNotSaved(let machine, _, _, _):
             machine
         case .roomRunningLow, .pausedForRoom:
             nil
@@ -147,6 +157,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .notStartedAtLogin(_, let name, _): "\(name) didn’t start at login"
         case .overMemoryBudget(_, let name, _): "\(name) uses too much memory"
         case .stoppedByWatchdog(_, let name, _): "\(name) stopped responding"
+        case .macOSUpdateNotSaved(_, let name, let offered, _):
+            "\(name) wasn’t saved before \(offered.map { "macOS \($0)" } ?? "a macOS update")"
         }
     }
 
@@ -172,6 +184,9 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .notStartedAtLogin(_, _, let explanation): explanation.description
         case .overMemoryBudget(_, _, let memory): memory.noticeBody
         case .stoppedByWatchdog(_, _, let explanation): explanation.description
+        case .macOSUpdateNotSaved(_, _, _, let reason):
+            (reason.hasSuffix(".") ? reason : reason + ".")
+                + " OSMates tries again in 30 minutes. Until then, installing the update has no way back."
         }
     }
 
@@ -219,6 +234,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
 
     public var category: String {
         if case .diffTaken = subject { return Self.diffCategory }
+        if case .macOSUpdateNotSaved = subject { return Self.category(of: [.snapshots]) }
         return Self.category(of: actions.compactMap { NoticeAction($0) })
     }
 }
@@ -230,6 +246,8 @@ public enum NoticeAction: String, CaseIterable, Sendable {
     case resume
     case resumeFile = "resume-file"
     case page
+    // The machine's Snapshots view, which no recovery action names.
+    case snapshots
 
     public init?(_ action: RecoveryAction) {
         switch action {

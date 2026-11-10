@@ -41,7 +41,7 @@ import Testing
             .diffTaken(machine: Self.machine, name: "sbx", path: "/d/sbx.patch", changes: 3, returnPaths: 1),
             id: .diff(9, startedAt: .now))
         #expect(diff.thread == "machine-\(Self.machine)" && diff.category == "workspace-diff")
-        #expect(Set(Notice.categories).count == 7)
+        #expect(Set(Notice.categories).count == 8)
         let left = Watchdog.leftStopped(name: "server")
         let watchdog = notice(
             .stoppedByWatchdog(machine: Self.machine, name: "server", explanation: left), id: .watchdog(Self.machine))

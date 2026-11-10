@@ -1,10 +1,12 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicUsize;
 
+use super::desktop::start_through;
 use super::*;
 use crate::accessibility::walk::Accessibility;
 use crate::accessibility::walk::tests::{FakeSource, button, rect};
+use crate::clipboard::macos::tests::{Board, FakePasteboard, guest};
 use crate::helper::wire::header;
 use crate::local_folder::prepare;
 
@@ -50,6 +52,11 @@ struct Fake {
     locales: Mutex<Vec<Option<Value>>>,
     locale_takes: Mutex<Duration>,
     locale_started: AtomicBool,
+    board: Arc<Mutex<Board>>,
+    // What pasteboard() answers when AppKit does not load.
+    no_appkit: Mutex<Option<RpcError>>,
+    locked: AtomicBool,
+    staging: Mutex<Option<PathBuf>>,
 }
 
 impl Host for Arc<Fake> {
@@ -89,6 +96,29 @@ impl Host for Arc<Fake> {
         thread::sleep(takes);
         self.locales.lock().unwrap().push(set.clone());
         Ok(json!({ "layout": "com.apple.keylayout.Dvorak", "set": set }))
+    }
+
+    fn pasteboard(&self) -> Result<Box<dyn Pasteboard>, RpcError> {
+        match self.no_appkit.lock().unwrap().clone() {
+            Some(error) => Err(error),
+            None => Ok(Box::new(FakePasteboard(Arc::clone(&self.board)))),
+        }
+    }
+
+    fn staging_folder(&self) -> io::Result<PathBuf> {
+        let mut staging = self.staging.lock().unwrap();
+        let folder = staging
+            .get_or_insert_with(|| folder(&format!("staging-{:p}", Arc::as_ptr(&self.board))))
+            .clone();
+        fs::create_dir_all(&folder)?;
+        Ok(folder)
+    }
+
+    fn require_unlocked(&self) -> Result<(), RpcError> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(RpcError::screen_locked("dat"));
+        }
+        Ok(())
     }
 
     fn accessibility(&self) -> Worker {
@@ -140,7 +170,7 @@ fn ours(uid: u32) -> Facts {
 fn hello(stream: &mut UnixStream, allowed: bool) -> Reader {
     let hello = json!({ "build": "ab12cd34".repeat(8), "allowed": allowed });
     write_call(stream, HELLO_ID, "hello", hello, &[]).unwrap();
-    let mut reader = Reader::new(stream.try_clone().unwrap());
+    let mut reader = Reader::with_descriptors(stream.try_clone().unwrap());
     let (json, _) = reader.next().unwrap();
     match message(&json).unwrap() {
         Message::Answer(answer) => {
@@ -857,4 +887,275 @@ fn set_locale_runs_the_child() {
 fn a_child_past_its_limit_fails() {
     let late = crate::locale::macos::run("/bin/sleep", &["5"], None, Duration::from_millis(100));
     assert_eq!(late.unwrap_err().code, RpcError::SYSTEM_ERROR);
+}
+
+fn call_with_data(registry: &Registry, method: &str, params: Value, data: &[u8]) -> Outcome {
+    registry.call(501, "dat", method, params, data, Duration::from_secs(5))
+}
+
+#[test]
+fn a_set_is_on_the_pasteboard_before_it_is_answered() {
+    let host = fake(true);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let text = "Xin chào Việt Nam";
+    let (answer, _) = call_with_data(
+        &registry,
+        "set",
+        json!({ "stage": 1, "text": { "offset": 0, "length": text.len() }, "origin": "host" }),
+        text.as_bytes(),
+    )
+    .unwrap();
+    let puts = host.board.lock().unwrap().puts.clone();
+    assert_eq!(puts.len(), 1);
+    assert_eq!(puts[0].text.as_deref(), Some(text.as_bytes()));
+    let (state, _) = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap();
+    assert_eq!(state["sequence"], answer["sequence"]);
+    assert_eq!(state["origin"], json!("host"));
+    assert_eq!(
+        host.board.lock().unwrap().reads,
+        0,
+        "the helper never reads back its set"
+    );
+}
+
+#[test]
+fn a_set_on_a_locked_screen_is_refused_and_writes_nothing() {
+    let host = fake(true);
+    host.locked.store(true, Ordering::SeqCst);
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let error = call_with_data(&registry, "set", json!({ "origin": "host" }), &[]).unwrap_err();
+    assert_eq!(error.code, RpcError::NOT_SIGNED_IN);
+    assert_eq!(error.data, Some(json!({ "user": "dat", "locked": true })));
+    assert!(host.board.lock().unwrap().puts.is_empty());
+}
+
+#[test]
+fn a_watch_hears_of_another_programs_copy_once_it_is_still() {
+    let host = fake(true);
+    host.board.lock().unwrap().copy(guest(Some("before")));
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let (state, _) = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap();
+    let sequence = state["sequence"].as_u64().unwrap();
+    let watching = {
+        let registry = Arc::clone(&registry);
+        thread::spawn(move || {
+            let started = Instant::now();
+            let state = call(
+                &registry,
+                501,
+                "watch",
+                json!({ "after": sequence, "waitMs": 5000 }),
+            );
+            (state, started.elapsed())
+        })
+    };
+    thread::sleep(Duration::from_millis(200));
+    host.board.lock().unwrap().copy(guest(Some("after")));
+    let (state, took) = watching.join().unwrap();
+    let (state, _) = state.unwrap();
+    assert_eq!(state["sequence"].as_u64(), Some(sequence + 1));
+    assert_eq!(state["text"]["bytes"], json!(5));
+    assert!(took >= Duration::from_millis(200) + SETTLE, "{took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+
+    // At its time a watch answers what is there.
+    let started = Instant::now();
+    let (state, _) = call(
+        &registry,
+        501,
+        "watch",
+        json!({ "after": sequence + 1, "waitMs": 300 }),
+    )
+    .unwrap();
+    assert_eq!(state["sequence"].as_u64(), Some(sequence + 1));
+    assert!(started.elapsed() >= Duration::from_millis(300));
+}
+
+#[test]
+fn a_read_answers_a_chunk_with_its_bytes() {
+    let host = fake(true);
+    host.board.lock().unwrap().copy(guest(Some("Ghi chú")));
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let (state, _) = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap();
+    let (answer, bytes) = call(
+        &registry,
+        501,
+        "read",
+        json!({ "sequence": state["sequence"], "part": "text", "offset": 4, "length": 100 }),
+    )
+    .unwrap();
+    assert_eq!(answer["total"], json!("Ghi chú".len()));
+    assert_eq!(bytes, &"Ghi chú".as_bytes()[4..]);
+}
+
+#[test]
+fn a_pasteboard_that_does_not_load_answers_why_and_ax_goes_on() {
+    let host = fake(true);
+    *host.no_appkit.lock().unwrap() = Some(RpcError::new(
+        RpcError::SYSTEM_ERROR,
+        "AppKit has no NSPasteboard",
+    ));
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, Arc::clone(&host));
+    let error = call(&registry, 501, "watch", json!({ "waitMs": 0 })).unwrap_err();
+    assert_eq!(error.message, "AppKit has no NSPasteboard");
+    let (state, _) = call(&registry, 501, "state", json!({})).unwrap();
+    assert_eq!(state["allowed"], json!(true));
+    call(&registry, 501, "tree", tree_params()).unwrap();
+}
+
+#[test]
+fn hello_waits_for_the_pasteboard_to_load() {
+    let session = Session::timed(fake(true), CHECKS, KEEP);
+    let reported = session.start_pasteboard().unwrap();
+    reported.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(
+        session.start_pasteboard().is_none(),
+        "one pasteboard thread"
+    );
+}
+
+fn desktop_params(argv: &[&str], stdin: bool) -> StartParams {
+    serde_json::from_value(json!({
+        "id": crate::process::test_id(),
+        "argv": argv,
+        "stdin": stdin,
+        "desktop": true,
+        "env": { "OSMATES_TEST": "desktop" },
+    }))
+    .unwrap()
+}
+
+fn resident_501() -> Resident {
+    Resident {
+        uid: 501,
+        user: "dat".into(),
+    }
+}
+
+#[test]
+fn a_desktop_program_runs_on_the_pipes_the_daemon_sent() {
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, fake(true));
+    let started = start_through(
+        &registry,
+        &resident_501(),
+        &desktop_params(
+            &[
+                "/bin/sh",
+                "-c",
+                "read line; echo \"$line $OSMATES_TEST $USER\"; echo to-stderr >&2; exit 3",
+            ],
+            true,
+        ),
+    )
+    .unwrap();
+    let mut stdin = started.stdin.unwrap();
+    stdin.write_all(b"hello\n").unwrap();
+    drop(stdin);
+    let mut output = String::new();
+    { started.stdout }.read_to_string(&mut output).unwrap();
+    let mut errors = String::new();
+    { started.stderr }.read_to_string(&mut errors).unwrap();
+    let user = Account::current().unwrap().name;
+    assert_eq!(output, format!("hello desktop {user}\n"));
+    assert_eq!(errors, "to-stderr\n");
+    let exit = started.desktop.wait_through(&registry);
+    assert_eq!(
+        exit,
+        Exit {
+            code: Some(3),
+            signal: None
+        }
+    );
+}
+
+#[test]
+fn a_desktop_program_killed_by_a_signal_says_so() {
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, fake(true));
+    let started = start_through(
+        &registry,
+        &resident_501(),
+        &desktop_params(&["/bin/sleep", "30"], false),
+    )
+    .unwrap();
+    assert!(started.stdin.is_none());
+    // The daemon signals the program's group as root does.
+    // SAFETY: no memory requirements; the group is the program's own.
+    assert_eq!(
+        unsafe { libc::kill(-(started.pid as libc::pid_t), libc::SIGTERM) },
+        0
+    );
+    let exit = started.desktop.wait_through(&registry);
+    assert_eq!(
+        exit,
+        Exit {
+            code: None,
+            signal: Some(libc::SIGTERM)
+        }
+    );
+}
+
+#[test]
+fn a_start_needs_its_descriptors_and_a_program() {
+    let registry = Arc::new(Registry::default());
+    served(&registry, 501, fake(true));
+    let start = json!({ "argv": ["/usr/bin/true"], "env": {}, "cwd": null });
+    let error = call(&registry, 501, "start", start).unwrap_err();
+    assert_eq!(error.code, RpcError::INVALID_PARAMS);
+    let error = start_through(
+        &registry,
+        &resident_501(),
+        &desktop_params(&["/no/such/program"], false),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.code, RpcError::SYSTEM_ERROR);
+    let error = call(&registry, 501, "wait", json!({ "pid": 1, "waitMs": 0 })).unwrap_err();
+    assert_eq!(error.code, RpcError::INVALID_PARAMS);
+}
+
+#[test]
+fn a_start_is_not_sent_again_to_the_next_helper() {
+    let registry = Arc::new(Registry::default());
+    let mut first = connected(&registry, ours(501));
+    let mut reader = hello(&mut first, true);
+    wait_until(|| registry.connected(501).is_some());
+    let pending = {
+        let registry = Arc::clone(&registry);
+        thread::spawn(move || {
+            start_through(
+                &registry,
+                &resident_501(),
+                &desktop_params(&["/usr/bin/true"], false),
+            )
+            .map(|started| started.pid)
+        })
+    };
+    let (json, data) = reader.next().unwrap();
+    let (asked, _) = Calls::default().take(&json, data).unwrap().unwrap();
+    assert_eq!(asked.method, "start");
+    assert!(
+        reader.take_descriptors().is_some(),
+        "the descriptors came with the call"
+    );
+    write_call(&mut first, RESTART_ID, "restart", json!({}), &[]).unwrap();
+    drop(reader);
+    first.shutdown(std::net::Shutdown::Both).unwrap();
+    wait_until(|| registry.connected(501).is_none());
+    let mut next = connected(&registry, ours(501));
+    hello(&mut next, true);
+    let error = pending.join().unwrap().unwrap_err();
+    assert_eq!(
+        error.message,
+        format!(
+            "the session helper of {} restarted before it answered",
+            user_name(501)
+        )
+    );
 }

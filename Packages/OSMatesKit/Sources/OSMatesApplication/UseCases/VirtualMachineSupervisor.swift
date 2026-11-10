@@ -263,6 +263,8 @@ public actor VirtualMachineSupervisor {
     private var recording: (any SessionRecording)?
     // Set after both exist, as the recorder is: they read machines through the supervisor (ADR-0110, ADR-0158).
     private var sinks: [any MachineEventSink] = []
+    // Machines whose macOS Update macOS… installs, which the watchdog leaves alone through the restart (ADR-0133).
+    private var updatingMacOS: Set<VirtualMachineID> = []
     let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -1525,6 +1527,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         return RosettaStatus(
             on: on, availability: running.rosettaAtStart ?? rosettaAvailability(),
             inThisRun: running.spec.rosetta == true, guest: running.rosettaGuest)
+    }
+
+    func isUpdatingMacOS(_ id: VirtualMachineID) -> Bool {
+        updatingMacOS.contains(id)
+    }
+
+    func markUpdatingMacOS(_ id: VirtualMachineID, _ updating: Bool) {
+        if updating {
+            updatingMacOS.insert(id)
+        } else {
+            updatingMacOS.remove(id)
+        }
+    }
+
+    // A silent agent is the install's restart, which a stop would cut short (ADR-0133).
+    private func refuseWhileUpdatingMacOS(_ machine: MachineConfiguration) throws {
+        if updatingMacOS.contains(machine.id) { throw ServiceError.macOSUpdate(machine: machine.name, .updating) }
+    }
+
+    // In the machine's settings turn, as a setting change writes config.json (ADR-0133).
+    func recordMacOS(_ record: MacOSRecord, of id: VirtualMachineID) async throws {
+        let turn = Turn(machine: id, kind: .settings)
+        await waitForTurn(turn)
+        defer { endTurn(turn) }
+        try await library.recordMacOS(record, of: id)
     }
 
     // config.json is read and written whole, as a setting change does in its turn.
@@ -7292,6 +7319,7 @@ extension VirtualMachineSupervisor {
     ) async throws -> VirtualMachineStatus? {
         try refuseWhileBusy(machine.id, name: machine.name)
         try refuseDuringWorkspaceWork(machine)
+        try refuseWhileUpdatingMacOS(machine)
         guard isActive(machine.id), records[machine.id]?.status.state == .running else {
             throw ServiceError.machineNotRunning(machine.name)
         }
@@ -7303,6 +7331,7 @@ extension VirtualMachineSupervisor {
     public func stopForWatchdog(_ machine: MachineConfiguration) async throws {
         try refuseWhileBusy(machine.id, name: machine.name)
         try await editions.require(.watchdog, .keep)
+        try refuseWhileUpdatingMacOS(machine)
         guard isActive(machine.id), records[machine.id]?.status.state == .running else {
             throw ServiceError.machineNotRunning(machine.name)
         }

@@ -1,5 +1,5 @@
 mod accessibility;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod archive;
 #[cfg(target_os = "macos")]
 mod cf;
@@ -19,11 +19,15 @@ mod info;
 #[cfg(any(windows, test))]
 mod install;
 mod keyboard;
+#[cfg(target_os = "macos")]
+mod library;
 #[cfg(unix)]
 mod local_folder;
 mod locale;
 mod logon;
 mod network;
+#[cfg(target_os = "macos")]
+mod objc;
 mod power;
 #[cfg(windows)]
 mod privilege;
@@ -58,9 +62,9 @@ use osmates_agent::{gitignore, protocol};
 // registers Rosetta once for the boot unit (ADR-0134), and the agent runs `session x11|wayland` as the user at the
 // screen to read the accessibility tree over AT-SPI (ADR-0146). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
-// accessibility tree, and that helper runs `session trusted` to learn whether a new process of its code is trusted
-// (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard in a new
-// process (ADR-0125).
+// accessibility tree and the clipboard, and that helper runs `session trusted` to learn whether a new process of its
+// code is trusted (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard
+// in a new process (ADR-0125); the host runs `archive` on the desktop for the clipboard's files (ADR-0045).
 #[cfg(unix)]
 fn main() -> ExitCode {
     #[cfg(feature = "build-variant")]
@@ -82,6 +86,14 @@ fn main() -> ExitCode {
         Some(Mode::Host(rest)) => host::command::run(rest),
         #[cfg(target_os = "macos")]
         Some(Mode::Locale { set }) => ExitCode::from(helper::report_locale(set)),
+        #[cfg(target_os = "macos")]
+        Some(Mode::Archive(rest)) => match archive::run(rest) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        },
         Some(Mode::Workspace(rest)) => match workspace::run(rest) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -117,6 +129,8 @@ enum Mode<'a> {
     Locale {
         set: bool,
     },
+    #[cfg(target_os = "macos")]
+    Archive(&'a [&'a str]),
     Workspace(&'a [&'a str]),
 }
 
@@ -141,13 +155,15 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         ["session", "locale"] => Some(Mode::Locale { set: false }),
         #[cfg(target_os = "macos")]
         ["session", "locale", "--set"] => Some(Mode::Locale { set: true }),
+        #[cfg(target_os = "macos")]
+        ["archive", rest @ ..] => Some(Mode::Archive(rest)),
         ["workspace", rest @ ..] => Some(Mode::Workspace(rest)),
         _ => None,
     }
 }
 
 #[cfg(target_os = "macos")]
-const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | archive ... | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
 const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 

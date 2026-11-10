@@ -74,13 +74,15 @@ To copy the other way, drag a file from Windows out of the window and drop it on
 2. Pick Off, Mac to Machine, Machine to Mac or Both Ways.
 3. Paste with ⌘V to send your Mac's clipboard into the machine. For copies back, keep the machine's window in front when its clipboard changes.
 
-Windows takes text, images and files. Linux takes plain text only; Last Copy lists an image or files it left out. Linux needs `wl-clipboard` or `xclip` in the guest. See [Give it a display](linux.md#give-it-a-display). Without them, Status says the clipboard isn't available and ⌘V goes to the guest. macOS machines don't share their clipboard yet.
+Windows and macOS take text, images and files. Linux takes plain text only; Last Copy lists an image or files it left out. Linux needs `wl-clipboard` or `xclip` in the guest. See [Give it a display](linux.md#give-it-a-display). Without them, Status says the clipboard isn't available and ⌘V goes to the guest.
+
+If a macOS guest asks whether OSMates Agent can paste from other apps, allow it. Until you do, copies in the guest don't reach your Mac.
 
 The menu works while the machine runs or is paused. Use Machine Settings… > Sharing to change the setting at any time.
 
 Status explains what the clipboard is doing. Last Copy shows what it carried, the direction and time, and anything left out with a reason.
 
-New Windows and Linux machines share the clipboard both ways. Clones keep the source setting. Machines an agent creates or clones have clipboard sharing off.
+New machines share the clipboard both ways. Clones keep the source setting. Machines an agent creates or clones have clipboard sharing off.
 
 From Terminal, `--clipboard` on `vm create`, `vm clone` or `vm set` takes `off`, `to-guest`, `to-mac` or `both`:
 
@@ -100,7 +102,7 @@ This applies to:
 
 - `vm copy`, `vm_pull`, `osmates run --copy-out` and `vm_run`'s `copy_out`;
 - `vm clipboard read --files`;
-- files dragged or pasted from a Windows machine's window.
+- files pasted from a Windows or macOS machine's window, and files dragged from a Windows one.
 
 Files written into a shared folder aren't quarantined. Neither are changes applied from a workspace patch with `git apply`.
 

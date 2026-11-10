@@ -38,7 +38,7 @@ extension ServiceError: EncodedCases {
         case machineOffline, volumeRefused, machineBeingMoved
         case noSuchCredential, credentialExists, invalidCredential, credentialNotGranted, credentialKeychainFailed
         case credentialNeedsAllowlist, credentialHostNotAllowed, credentialsStillGranted, credentialTrustUnavailable
-        case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate
+        case machineIsTemplate, templateRefused, notATemplate, noAgentTemplate, macOSUpdate
     }
 
     public var encodedCase: EncodedCase {
@@ -196,6 +196,7 @@ extension ServiceError: EncodedCases {
         case .templateRefused: .templateRefused
         case .notATemplate: .notATemplate
         case .noAgentTemplate: .noAgentTemplate
+        case .macOSUpdate: .macOSUpdate
         }
     }
 }

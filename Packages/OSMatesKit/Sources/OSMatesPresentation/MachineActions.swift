@@ -10,6 +10,8 @@ public enum MachineAction: String, Hashable, Sendable, CaseIterable {
     case showWindow, openTerminal, openVSCode
     case takeControl, resumeAgent, endAgentSession, undoAgentSession
     case takeSnapshot, showSnapshots, openSettings
+    // A running library macOS machine saved, then updated by Software Update (ADR-0133).
+    case updateMacOS
     case insertDisc, ejectDisc, compactDisk
     // A shut-down machine's disk into a file of the person's, from the app's Machine menu (ADR-0147 point 8).
     case exportDisk
@@ -45,6 +47,7 @@ public enum MachineActionRefusal: Hashable, Sendable {
     case disc(DiscNotNow)
     case noDiscDrive
     case noDisc
+    case notMacOS
 }
 
 // The one rule for each action, from the machine's condition (ADR-0047, ADR-0048, ADR-0111).
@@ -201,6 +204,9 @@ public struct MachineActions: Hashable, Sendable {
         case .takeSnapshot: snapshotRefusal
         case .showSnapshots: origin(in: [.library, .temporary, .template])
         case .openSettings: origin(in: [.library, .temporary])
+        case .updateMacOS:
+            first(
+                origin(in: [.library]), condition.system == .macOS ? nil : .notMacOS, phase(is: .running), worker)
         case .insertDisc: first(drive, unchanging, discBlock.map(MachineActionRefusal.disc))
         case .ejectDisc:
             first(drive, unchanging, discBlock.map(MachineActionRefusal.disc), condition.hasDisc ? nil : .noDisc)
@@ -421,7 +427,8 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                     .startOrResume, .action(.pause), .action(.suspend), .action(.shutDown), .action(.restart),
                     .action(.forceStop), .action(.cancelStart)),
                 hidden(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
-                hidden(.control, .action(.endAgentSession)), hidden(.action(.takeSnapshot), .action(.openSettings)),
+                hidden(.control, .action(.endAgentSession)),
+                hidden(.action(.takeSnapshot), .action(.updateMacOS), .action(.openSettings)),
                 hidden(.action(.showInFinder), .action(.moveToVolume)),
                 hidden(.action(.newFromTemplate), .template),
                 hidden(.action(.stopCreating), .action(.resumeCreation)), hidden(.action(.delete)),
@@ -434,8 +441,8 @@ public enum ActionPlacement: String, Hashable, Sendable, CaseIterable {
                 shown(.action(.showWindow), .action(.openTerminal), .action(.openVSCode)),
                 shown(.control, .action(.endAgentSession), .action(.undoAgentSession)),
                 shown(
-                    .action(.takeSnapshot), .action(.insertDisc), .action(.ejectDisc), .action(.compactDisk),
-                    .action(.exportDisk)),
+                    .action(.takeSnapshot), .action(.updateMacOS), .action(.insertDisc), .action(.ejectDisc),
+                    .action(.compactDisk), .action(.exportDisk)),
                 shown(.template, .action(.newFromTemplate)),
                 shown(.action(.openSettings), .action(.showActivity), .action(.showRecordings)),
                 shown(.action(.showInFinder), .action(.moveToVolume)),

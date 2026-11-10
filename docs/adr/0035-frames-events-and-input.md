@@ -39,7 +39,7 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
    - The worker runs one caller's actions at a time, so a click of one never lands between another's shift down
      and shift up. A modifier a caller already presses stays held after a keystroke or a click that names it.
 5. **Paste.** `clipboard/set` of the agent puts text on the clipboard of the user at the screen: a helper in that
-   user's session in Windows, `pbcopy` in the user's session in macOS. The worker then presses the paste shortcut.
+   user's session in Windows and macOS. The worker then presses the paste shortcut.
    Linux guests have no clipboard for it yet and answer that it is not available.
 6. **Watching the guest.** The worker asks the agent every 2 seconds what the screen shows and turns changes into
    events: the agent connecting, the agent silent for 10 seconds, a guest whose agent is silent and whose screen
@@ -68,6 +68,8 @@ ADR-0011 gave machines a display, screenshots and input; this builds on it.
 ## Amendments
 
 - Point 5 is amended by [ADR-0045](0045-clipboard.md): pasting uses the bounded clipboard methods for text, images and files.
+- Point 5 is amended on 2026-11-10 by [ADR-0045](0045-clipboard.md) point 12: a macOS paste goes through the session
+  helper, which holds the pasteboard, and starts no `pbcopy`.
 - Point 7 is amended by [ADR-0047](0047-library-window-and-machine-creator.md): events say when a machine is created or deleted and when a creation
   starts or is interrupted.
 - Point 4 is amended by [ADR-0048](0048-the-machine-window.md) (the person's keys from the machine's window are one more caller).

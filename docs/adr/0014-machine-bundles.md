@@ -102,5 +102,7 @@ Machines on Virtualization.framework need the same few things from their files:
 - Points 1 and 2 are amended by [ADR-0159](0159-machine-libraries-on-any-volume.md) on 2026-11-09: a library is on the startup volume in Application Support or
   in the `OSMates Machines` folder of any other APFS volume, a bundle counts only under its identifier's name in the
   library that holds it, and the app exports point 2's `com.osmates.machine`.
+- Point 4 is amended by [ADR-0133](0133-macos-snapshots-before-os-updates.md) (2026-11-10): `config.json` has
+  `macOS`, a macOS machine's version as its agent last reported it and what Software Update last offered it.
 
 Tests: `IntegrationTests.CloudImages`, `OSMatesStorageTests`.

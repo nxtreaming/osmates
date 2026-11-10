@@ -226,6 +226,9 @@ extension VirtualMachineToolbox {
             if machine.operatingSystem == .windows {
                 lines.append(HostText(host: describeDrivers(of: machine)))
             }
+            if let macOS = machine.macOS {
+                lines.append(HostText(host: describe(macOS, snapshots: info.snapshots)))
+            }
             if let preset = machine.preset {
                 lines.append(HostText(host: describe(preset, of: machine)))
             }
@@ -402,6 +405,36 @@ extension VirtualMachineToolbox {
     }
 
     // `vm info` and `vm_info` say it only when it is on; `vm set` says either (ADR-0158).
+    // Versions are checked numbers and the names OSMates' own, never the guest's words (ADR-0133).
+    public static func describe(_ macOS: MacOSRecord, snapshots: [SnapshotRecord]) -> String {
+        var line = "macOS \(macOS.version)"
+        if let offer = macOS.offer {
+            let offered = [
+                offer.update.map { "macOS \($0)" } ?? (offer.upgrade == nil ? "an update that restarts it" : nil),
+                offer.upgrade.map { "macOS \($0) as an upgrade" },
+            ].compactMap(\.self)
+            line += "; Software Update offers " + offered.joined(separator: " and ")
+        } else if macOS.listedAt != nil {
+            line += "; Software Update offers no update that restarts it"
+        }
+        if let listed = macOS.listedAt {
+            line += " (checked \(listed.formatted(.iso8601)))"
+        }
+        line += "."
+        let saved = snapshots.filter { $0.origin.macOSUpdate?.from == macOS.version }.max {
+            $0.createdAt < $1.createdAt
+        }
+        if let saved {
+            line += " Saved as \"\(saved.name)\" (\(saved.id.uuidString)) at \(saved.createdAt.formatted(.iso8601))."
+        }
+        if let wayBack = macOS.wayBack, let back = snapshots.first(where: { $0.id == wayBack.id }),
+            let before = back.origin.macOSUpdate?.from
+        {
+            line += " To go back to macOS \(before), revert to \"\(back.name)\" (\(back.id.uuidString))."
+        }
+        return line
+    }
+
     public static func describe(watchdog: Bool) -> String {
         watchdog
             ? "Restarts when its guest agent doesn't answer for 3 minutes while it runs and the Mac is awake, at most "
@@ -1494,6 +1527,7 @@ extension VirtualMachineToolbox {
         case .guest: "asked for by a program in the machine"
         case .beforeGuestRevert: "before a program in the machine reverted it"
         case .codeSession(let agent, _): "as osmates code opened \(agent.title)"
+        case .beforeMacOSUpdate(let mark): mark.reason
         }
     }
 }

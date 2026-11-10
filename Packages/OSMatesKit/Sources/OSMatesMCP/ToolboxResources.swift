@@ -206,10 +206,10 @@ extension VirtualMachineToolbox {
         - `vm_exec` with `background` starts a server or a build and returns at once.
         - `vm_forward` makes a guest's server, even one bound to its localhost, reachable at `localhost:<port>` on the \
         Mac, for ports from 1024.
-        - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows and Linux; with `background` it \
-        opens an app there that `job_cancel` ends; a Linux program that hands its window to one already open, as a \
-        second Firefox, exits at once. A program waits for any child that keeps its output, as one cmd's `start` \
-        opens; PowerShell's `Start-Process` does not keep it.
+        - `vm_exec` with `desktop` runs on the signed-in user's desktop in Windows, macOS and Linux; with \
+        `background` it opens an app there that `job_cancel` ends; a Linux program that hands its window to one \
+        already open, as a second Firefox, exits at once. A program waits for any child that keeps its output, as \
+        one cmd's `start` opens; PowerShell's `Start-Process` does not keep it.
 
         ## Driving a desktop
         - Read the controls first. In Windows, macOS and a Linux desktop, `screen_elements` lists the window with the \
@@ -263,9 +263,9 @@ extension VirtualMachineToolbox {
         - `vm_sign_in` types the account's password at a login or lock screen; you never see the password.
 
         ## The guest's clipboard
-        - `vm_read_clipboard` reads the clipboard of the user at a Windows or Linux guest's screen: text, an image \
-        or the paths of files, and on Linux text only. `vm_write_clipboard` puts text or a PNG there for a program in \
-        the guest to paste, and on Linux text only.
+        - `vm_read_clipboard` reads the clipboard of the user at a Windows, macOS or Linux guest's screen: text, an \
+        image or the paths of files, and on Linux text only. `vm_write_clipboard` puts text or a PNG there for a \
+        program in the guest to paste, and on Linux text only.
         - Neither touches the Mac's pasteboard. Whether a machine's clipboard is shared with the Mac is the person's \
         setting, and what the person pasted from the Mac is withheld from you.
 

@@ -86,6 +86,7 @@ struct OSMatesApp: App {
         let navigation = LibraryNavigation(library: library)
         navigation.restore(from: .standard)
         _navigation = State(initialValue: navigation)
+        notifications.notices.navigation = navigation
         notifications.notices.library = library
         // Read at launch and again once osmatesd is registered, so Sparkle's own checks know the year of updates; a
         // check that finds none reads it again (ADR-0164 point 19).

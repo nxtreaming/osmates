@@ -119,6 +119,18 @@ import Testing
                 #expect(error.explanation.kind == (never ? .wrongInput : .failed), "\(reason)")
                 continue
             }
+            // ADR-0133: an agent that starts, a listing and another update can end on their own; a machine or an update
+            // OSMates does not install for is the wrong one.
+            if case .macOSUpdate(_, let problem) = error {
+                let kind: ProblemKind =
+                    switch problem {
+                    case .noAgent, .versionUnknown, .listingFailed, .updating: .temporary
+                    case .notMacOS, .temporary, .noSuchUpdate, .upgrade, .notASystemUpdate, .noAccount: .wrongInput
+                    case .notSaved, .installFailed: .failed
+                    }
+                #expect(error.explanation.kind == kind, "\(problem)")
+                continue
+            }
             if case .importRefused(let problem) = error {
                 let kind: ProblemKind =
                     switch problem {

@@ -308,6 +308,13 @@ machine's details, `vm info`, `vm_info` and the error's text, with no notice in 
 - [ADR-0081](0081-macos-accessibility-tree.md): Point 9 was amended after checks on macOS 27.2 (26B123): System Settings' sidebar rows have no
   name of their own and carry their pane's name in a button, so an unnamed row whose children end without a
   text takes the name of its first named button or link.
+- Points 7 and 17 are amended on 2026-11-10: the helper also serves `watch`, `read` and `set` of the clipboard on a
+  pasteboard thread that loads AppKit, ImageIO and CoreGraphics with `dlopen` before hello
+  ([ADR-0045](0045-clipboard.md) point 12), and `start`, `wait` and `reap` of desktop programs
+  ([ADR-0041](0041-programs-on-the-users-desktop.md) point 2). A call that carries descriptors, as `start` does, is
+  not sent again to the next helper after a restart; it fails. A set on a locked screen answers `-32008` by point 8's
+  rule. The LaunchAgent's `ProcessType` is `Interactive`, the limits of an app, since it answers the person's paste
+  and starts programs on the desktop, which launchd's default limits for a job would throttle.
 - Point 13 is amended by [ADR-0146](0146-linux-accessibility-through-user-session-helper.md): Linux reads AT-SPI through the same walk; the walk, refs, the methods'
   params and AT-SPI's rules and source are the agent library's `tree`, and AT-SPI's source names a GTK 3
   row cell by its own rule rather than point 9's.

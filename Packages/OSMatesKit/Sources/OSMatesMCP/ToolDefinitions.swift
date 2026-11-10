@@ -572,10 +572,10 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_read_clipboard", title: "Read a virtual machine's clipboard",
             description: """
-                Reads the clipboard of the user signed in at a running Windows or Linux machine's screen: text, the \
-                first 32 KiB of it with its full length; an image, scaled as screen_capture scales one; or the paths \
-                of files. A Linux machine's holds text only. It never reads the Mac's pasteboard, and withholds what \
-                was pasted from the Mac and what a program marked as concealed.
+                Reads the clipboard of the user signed in at a running Windows, macOS or Linux machine's screen: \
+                text, the first 32 KiB of it with its full length; an image, scaled as screen_capture scales one; or \
+                the paths of files. A Linux machine's holds text only. It never reads the Mac's pasteboard, and \
+                withholds what was pasted from the Mac and what a program marked as concealed.
                 """,
             inputSchema: object(
                 [
@@ -587,9 +587,10 @@ extension VirtualMachineToolbox {
         MCPTool(
             name: "vm_write_clipboard", title: "Write a virtual machine's clipboard",
             description: """
-                Puts text, a PNG image or both on the clipboard of the user signed in at a running Windows or Linux \
-                machine's screen, for a program there to paste; a Linux machine's takes text only. It never touches \
-                the Mac's pasteboard; whether the guest's clipboard is shared with the Mac is the person's setting.
+                Puts text, a PNG image or both on the clipboard of the user signed in at a running Windows, macOS or \
+                Linux machine's screen, for a program there to paste; a Linux machine's takes text only. It never \
+                touches the Mac's pasteboard; whether the guest's clipboard is shared with the Mac is the person's \
+                setting.
                 """,
             inputSchema: object(
                 [

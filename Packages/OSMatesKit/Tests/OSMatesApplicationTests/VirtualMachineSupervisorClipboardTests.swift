@@ -98,21 +98,17 @@ extension VirtualMachineSupervisorTests {
         #expect(info.clipboard?.sharing == .toGuest)
     }
 
-    @Test func refusesSharingOnMacOS() async throws {
+    // A configuration made without a setting is off; the person turns it on, on its worker first.
+    @Test func macOSSharesTheClipboard() async throws {
         let supervisor = makeSupervisor()
         let machine = try await macOSMachine()
         #expect(machine.clipboard == .off)
         try await run(machine, in: supervisor)
 
-        await #expect {
-            _ = try await supervisor.change(.clipboard(.both), of: "mac")
-        } throws: { error in
-            if case .clipboardNotOnThisGuest(let reason) = error as? ServiceError {
-                reason == "macOS guests share no clipboard with the Mac yet."
-            } else {
-                false
-            }
-        }
-        #expect(control.appliedChanges.isEmpty)
+        let info = try await supervisor.change(.clipboard(.both), of: "mac")
+
+        #expect(control.appliedChanges == [.clipboard(.both)])
+        #expect(try await library.machine(named: "mac").clipboard == .both)
+        #expect(info.clipboard?.sharing == .both)
     }
 }

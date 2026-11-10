@@ -96,6 +96,30 @@
       ],
       "type": "object"
     },
+    "MacOSUpdateMark": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "requested": {
+          "type": "boolean"
+        },
+        "to": {
+          "$ref": "#/$defs/MacOSVersion"
+        },
+        "upgrade": {
+          "$ref": "#/$defs/MacOSVersion"
+        }
+      },
+      "required": [
+        "from",
+        "requested"
+      ],
+      "type": "object"
+    },
+    "MacOSVersion": {
+      "type": "string"
+    },
     "MachineHardware": {
       "properties": {
         "cpuCount": {
@@ -403,6 +427,25 @@
           },
           "required": [
             "codeSession"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "beforeMacOSUpdate": {
+              "properties": {
+                "_0": {
+                  "$ref": "#/$defs/MacOSUpdateMark"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "beforeMacOSUpdate"
           ],
           "type": "object"
         }

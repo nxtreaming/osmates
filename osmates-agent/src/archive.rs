@@ -1,8 +1,8 @@
 // `archive extract [--links-as-files] [--owner <account>] <folder>` and `archive create (-C <folder> <name>...)...`,
-// the guest's end of the clipboard's files in Windows (ADR-0045) and of a workspace's copy (ADR-0082). Windows' tar
-// names entries in the ANSI code page, so it cannot unpack or name a file whose name holds an emoji or a letter of
-// most scripts. This writes and reads ustar with the pax records bsdtar uses for such names, and takes names in
-// Windows' wide form.
+// the guest's end of the clipboard's files in Windows and macOS (ADR-0045) and of a workspace's copy in Windows
+// (ADR-0082). Windows' tar names entries in the ANSI code page, so it cannot unpack or name a file whose name holds an
+// emoji or a letter of most scripts. This writes and reads ustar with the pax records bsdtar uses for such names, and
+// takes names in Windows' wide form; in macOS it keeps them as they are, and unpacks no extended attribute.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -13,7 +13,7 @@ const BLOCK: usize = 512;
 const MAX_PAX: u64 = 1 << 20;
 const MAX_OCTAL_SIZE: u64 = 0o77_777_777_777;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn run(arguments: &[&str]) -> io::Result<()> {
     match arguments {
         ["extract", rest @ ..] => {
@@ -67,17 +67,23 @@ fn groups(arguments: &[&str]) -> io::Result<Vec<(PathBuf, Vec<String>)>> {
 struct Extraction {
     links_as_files: bool,
     owner: Option<GiveOwner>,
+    // A macOS guest's names as the Mac gives them, where Windows' have : * ? " < > | as _ and are composed.
+    keeps_names: bool,
 }
 
 type GiveOwner = Box<dyn Fn(&Path) -> io::Result<()>>;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn extraction<'a>(arguments: &[&'a str]) -> io::Result<(Extraction, &'a str)> {
-    let mut options = Extraction::default();
+    let mut options = Extraction {
+        keeps_names: cfg!(target_os = "macos"),
+        ..Extraction::default()
+    };
     let mut arguments = arguments.iter();
     while let Some(&argument) = arguments.next() {
         match argument {
             "--links-as-files" => options.links_as_files = true,
+            #[cfg(windows)]
             "--owner" => {
                 let account = arguments
                     .next()
@@ -152,7 +158,7 @@ fn extract_with(input: &mut impl Read, folder: &Path, options: &Extraction) -> i
             Some(name) => name,
             None => ustar_name(&header)?,
         };
-        let inside = relative(&name)?;
+        let inside = relative(&name, options.keeps_names)?;
         let target = folder.join(&inside);
         let link = long_link.take();
         match header[156] {
@@ -452,8 +458,8 @@ mod owner {
     }
 }
 
-// A path in the folder and never out of it, with each name as Windows takes it.
-fn relative(name: &str) -> io::Result<PathBuf> {
+// A path in the folder and never out of it, with each name as Windows takes it unless kept.
+fn relative(name: &str, keeps_names: bool) -> io::Result<PathBuf> {
     let refused = || invalid(format!("{name:?} cannot be a name in the folder"));
     if name.starts_with('/') {
         return Err(refused());
@@ -463,7 +469,9 @@ fn relative(name: &str) -> io::Result<PathBuf> {
         match component {
             "" | "." => {}
             ".." => return Err(refused()),
-            component => path.push(guest_name(component).ok_or_else(refused)?),
+            component if !keeps_names => path.push(guest_name(component).ok_or_else(refused)?),
+            component if component.chars().any(char::is_control) => return Err(refused()),
+            component => path.push(component),
         }
     }
     if path.as_os_str().is_empty() {
@@ -752,6 +760,21 @@ mod tests {
     }
 
     #[test]
+    fn macos_keeps_names_as_they_are() {
+        let target = scratch("macos-names");
+        let mac = Extraction {
+            keeps_names: true,
+            ..Extraction::default()
+        };
+        let bytes = archive(&[("a/b:c?.txt", b'0', b"x"), ("d\\e.txt", b'0', b"y")]);
+        extract_with(&mut bytes.as_slice(), &target, &mac).unwrap();
+        assert_eq!(fs::read(target.join("a").join("b:c?.txt")).unwrap(), b"x");
+        assert_eq!(fs::read(target.join("d\\e.txt")).unwrap(), b"y");
+        let control = archive(&[("a\u{7}", b'0', b"z")]);
+        assert!(extract_with(&mut control.as_slice(), &scratch("macos-control"), &mac).is_err());
+    }
+
+    #[test]
     fn refuses_entries_that_leave_the_folder_or_are_not_files() {
         for (name, kind) in [
             ("../out.txt", b'0'),
@@ -794,6 +817,7 @@ mod tests {
                 recorded.borrow_mut().push(path.to_path_buf());
                 Ok(())
             })),
+            ..Extraction::default()
         };
         extract_with(&mut bytes.as_slice(), &target, &options).unwrap();
         assert_eq!(

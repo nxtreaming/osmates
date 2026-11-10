@@ -412,6 +412,8 @@ public enum AuditDetail {
         case .exportDisk(let request):
             ["disk": AuditValue(request.disk), "format": AuditValue(request.format.rawValue)]
         case .moveMachine(let request): ["volume": AuditValue(request.volume)]
+        case .updateMacOS(_, let label, let install):
+            ["install": AuditValue(install)].merging(label.map { ["label": AuditValue($0)] } ?? [:]) { _, new in new }
         }
     }
 
@@ -420,7 +422,7 @@ public enum AuditDetail {
         switch kind {
         case .execute, .run, .createMachine, .resumeCreation, .clipboard: false
         case .cloneMachine, .deleteMachine, .startMachine, .suspend, .snapshot, .revert, .transfer, .compactDisk,
-            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine:
+            .growDisk, .workspacePush, .workspaceDiff, .exportDisk, .moveMachine, .updateMacOS:
             true
         }
     }
@@ -468,7 +470,26 @@ public enum AuditDetail {
         case .workspaceDiff(let diff): ["patch": AuditValue(diff.patchPath), "patchBytes": AuditValue(diff.patchBytes)]
         case .exported(let export): ["written": AuditValue(export.written)]
         case .moved(let move): ["to": AuditValue(move.to), "copied": AuditValue(move.copiedBytes)]
+        // The snapshot that goes back, and the versions before and after (ADR-0133).
+        case .macOSUpdate(let update): macOSUpdate(update)
         }
+    }
+
+    private static func macOSUpdate(_ update: MacOSUpdateResult) -> Detail {
+        var detail: Detail = ["from": AuditValue(update.version.description)]
+        if let snapshot = update.snapshot {
+            detail["snapshot"] = AuditValue(snapshot.id.uuidString)
+        }
+        if let offered = update.update?.version {
+            detail["offered"] = AuditValue(offered.description)
+        }
+        if let outcome = update.outcome {
+            detail["outcome"] = AuditValue(outcome.encodedCase.rawValue)
+        }
+        if case .updated(let to)? = update.outcome {
+            detail["to"] = AuditValue(to.description)
+        }
+        return detail
     }
 
     private static func process(_ state: GuestProcessState) -> Detail {
