@@ -128,6 +128,9 @@ public enum WindowsSuitePlan {
         Step("shares-reads", needs: [.agent]),
         // A Mac edit reaches a watcher in Windows within a second, and keeps its time (ADR-0082).
         Step("share-events", needs: [.agent]),
+        // A writable share's hook, .git/config and editor tasks the guest changed are told at the stop, a regular file
+        // and a read-only share are not (ADR-0168). It stops the machine.
+        Step("share-watch", needs: [.agent]),
         Step("click", needs: [.desktop]),
         // The tablet's wheel in parts of a notch, through WH_MOUSE_LL (ADR-0113).
         Step("wheel", needs: [.desktop]),

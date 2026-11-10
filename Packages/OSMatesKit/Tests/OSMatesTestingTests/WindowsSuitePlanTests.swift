@@ -129,7 +129,7 @@ struct WindowsSuitePlanTests {
                 "secure-boot", "display", "graphics", "display-fallback", "basic-display", "sound", "disc", "pause",
                 "activity", "host-sleep", "desktop-programs", "desktop-run", "paste",
                 "audit", "recording", "clipboard", "elements", "guest-data", "shares", "shares-reads", "share-events",
-                "click", "wheel",
+                "share-watch", "click", "wheel",
                 "keyboard-wake", "typing", "throughput", "disk", "trim", "disk-fragment", "disk-snapshot",
                 "disk-clone", "disk-clone-boot", "disk-clone-delete",
                 "disk-desktop-run", "disk-snapshot-delete", "disk-compact", "restart-loop", "bitlocker", "disk-grow",
@@ -144,7 +144,7 @@ struct WindowsSuitePlanTests {
         // The recording drives Notepad after the trail's step (ADR-0101).
         #expect(try step("recording").needs == [.desktop])
         #expect(try step("stops").needs == [.desktop])
-        #expect(try step("diagnostics").needs == [.agent] && steps.count == 78)
+        #expect(try step("diagnostics").needs == [.agent] && steps.count == 79)
         // The wheel's parts of a notch after the click (ADR-0113).
         #expect(try step("wheel").needs == [.desktop])
         #expect(steps.map(\.id).firstIndex(of: "wheel") == steps.map(\.id).firstIndex(of: "click").map { $0 + 1 })
@@ -177,6 +177,7 @@ struct WindowsSuitePlanTests {
         #expect(try step("shares-reads") == Plan.Step("shares-reads", needs: [.agent]))
         // Workspace changes must reach the guest through file events and explicit sync (ADR-0082).
         #expect(try step("share-events") == Plan.Step("share-events", needs: [.agent]))
+        #expect(try step("share-watch") == Plan.Step("share-watch", needs: [.agent]))
         #expect(try step("workspace") == Plan.Step("workspace", needs: [.desktop]))
         #expect(try step("moved-bundle").needs == [.bitLocker])
         // The driver pass after the device IDs, and the display's three after `display`, the
