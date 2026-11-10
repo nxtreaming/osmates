@@ -400,7 +400,7 @@ import Testing
             "screen_wait", ["vm": "alpine", "until": "stable", "screenshot": false, "timeout_seconds": 1])
 
         #expect(result["structuredContent"]?["satisfied"] == true)
-        #expect(result["structuredContent"]?["frame_id"] == "5e0c9b21-1")
+        #expect(result["structuredContent"]?["frameId"] == "5e0c9b21-1")
         #expect(text(result).contains("frame_id 5e0c9b21-1"))
     }
 
@@ -411,7 +411,7 @@ import Testing
             "screen_text", ["vm": "alpine", "coordinate_space": "screenshot", "screenshot_width": 512])
 
         #expect(text(result).contains("Save  [50, 100, 90, 110]"))
-        #expect(result["structuredContent"]?["lines"]?["guest_data"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
+        #expect(result["structuredContent"]?["lines"]?["guestData"]?.arrayValue?.first?["box"] == [50, 100, 90, 110])
     }
 
     @Test func refusesScreenArgumentsBeforeTheWork() async throws {
@@ -513,10 +513,10 @@ import Testing
             "vm_exec", ["vm": "alpine", "argv": ["false", "x"], "user": "dat", "timeout_seconds": 5])
 
         #expect(result["isError"] == nil)
-        #expect(result["structuredContent"]?["exit_code"] == 2)
-        #expect(result["structuredContent"]?["stdout"]?["guest_data"] == "false x")
+        #expect(result["structuredContent"]?["exitCode"] == 2)
+        #expect(result["structuredContent"]?["stdout"]?["guestData"] == "false x")
         #expect(result["structuredContent"]?["stdout"]?["shown"] == 7)
-        #expect(result["structuredContent"]?["stderr"]?["guest_data"] == "dat")
+        #expect(result["structuredContent"]?["stderr"]?["guestData"] == "dat")
         #expect(
             text(result).contains("\n<guest-data source=\"stdout\" bytes=\"7\" shown=\"7\">\nfalse x\n</guest-data>"))
         #expect(result["structuredContent"]?["verification"]?["status"] == "verified")
@@ -576,9 +576,9 @@ import Testing
         let output = try await harness.callTool("job_output", ["job": .string(job), "offset": 5])
 
         #expect(text(started).contains(job))
-        #expect(status["structuredContent"]?["stdout"]?["guest_data"] == "echo hi")
-        #expect(output["structuredContent"]?["data"]?["guest_data"] == "hi")
-        #expect(output["structuredContent"]?["next_offset"] == 7)
+        #expect(status["structuredContent"]?["stdout"]?["guestData"] == "echo hi")
+        #expect(output["structuredContent"]?["data"]?["guestData"] == "hi")
+        #expect(output["structuredContent"]?["nextOffset"] == 7)
         #expect(output["structuredContent"]?["end"] == true)
     }
 
@@ -640,14 +640,14 @@ import Testing
         let text = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/etc/motd"])
         let binary = try await harness.callTool("vm_read_file", ["vm": "alpine", "path": "/bin/x", "max_bytes": 3])
 
-        #expect(text["structuredContent"]?["content"]?["guest_data"] == "hello")
+        #expect(text["structuredContent"]?["content"]?["guestData"] == "hello")
         #expect(text["structuredContent"]?["complete"] == true)
         #expect(binary["structuredContent"]?["content"]?["encoding"] == "base64")
         #expect(
-            binary["structuredContent"]?["content"]?["guest_data"]
+            binary["structuredContent"]?["content"]?["guestData"]
                 == .string(Data([0xFF, 0xFE, 0x00]).base64EncodedString()))
         #expect(binary["structuredContent"]?["complete"] == false)
-        #expect(binary["structuredContent"]?["next_offset"] == 3)
+        #expect(binary["structuredContent"]?["nextOffset"] == 3)
     }
 
     @Test func refusesAModeThatIsNotOctal() async throws {
@@ -698,8 +698,8 @@ import Testing
             text(info).contains(
                 "Guest agent <guest-data>0.2.0</guest-data> (aaaaaaaa) answers: <guest-data>Fake Linux</guest-data>, "
                     + "host name <guest-data>fake</guest-data>, addresses 192.168.64.2."), "\(text(info))")
-        #expect(info["structuredContent"]?["agent"]?["guest"]?["hostname"]?["guest_data"] == "fake")
-        #expect(info["structuredContent"]?["agent"]?["identity"]?["version"]?["guest_data"] == "0.2.0")
+        #expect(info["structuredContent"]?["agent"]?["guest"]?["hostname"]?["guestData"] == "fake")
+        #expect(info["structuredContent"]?["agent"]?["identity"]?["version"]?["guestData"] == "0.2.0")
         #expect(text(info).contains("Display 1024 x 768"))
         #expect(text(events).contains("#2") && text(events).contains("running"))
         #expect(text(events).contains("after 2"))

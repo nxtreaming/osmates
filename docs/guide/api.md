@@ -18,6 +18,20 @@ Three options print something other than the usual result:
 | `vm import --check --json` | What the import would bring in |
 | `diagnostics --list --json` | The parts the archive would contain |
 
+## Read the JSON shapes
+
+Commands and MCP tools write the same shapes:
+
+- Keys are camelCase, such as `diskSize` and `frameId`. MCP tool arguments keep their own names, such as `frame_id`.
+- A choice is a string, such as `"running"`.
+- A choice that carries values is an object with one key, its name, such as `{"volumeFull": {"path": "/Volumes/Work"}}`.
+- Durations, such as `elapsed`, are whole milliseconds.
+- A message is one string. The guest's words in it are escaped by commands and marked with `<guest-data>` by MCP tools.
+- A failure inside a result, such as a job's `failure`, has the fields of the error object that command or tool prints when it fails.
+- `configuration` in `vm info` holds the machine's settings, without the records OSMates keeps for itself.
+
+Guest strings stay inside their JSON values. Control and invisible characters use `\u` escapes, including U+2028 and U+2029. A reader such as Python's `str.splitlines` still sees one line per value.
+
 ## Read the exit status
 
 | Status | Meaning |

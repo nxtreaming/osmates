@@ -63,7 +63,7 @@ extension IntegrationTests {
         // What an MCP result and a command's --json share: the same keys, and the same values of the fields that say
         // what happened rather than when.
         static let stable = [
-            "vm", "coordinate_space", "method", "satisfied", "outcome", "performed", "width", "height",
+            "vm", "coordinateSpace", "method", "satisfied", "outcome", "performed", "width", "height",
         ]
 
         func expectSame(
@@ -115,7 +115,7 @@ extension IntegrationTests {
             let shot = try agent("screenshot", name, "--max-long-edge", "640", "--json")
             #expect(shot.worked && Self.images(shot).count == 1, "\(shot.errors)")
             expectImagesSaved(shot)
-            let frame = try #require(Self.output(shot)["frame_id"] as? String)
+            let frame = try #require(Self.output(shot)["frameId"] as? String)
             #expect(Self.output(shot)["width"] as? Int == 640)
             let rows: [([String], String, [String: Any])] = [
                 (
@@ -350,7 +350,7 @@ extension IntegrationTests {
             expectSame(
                 listed, try session.call("screen_elements", ["vm": name, "scope": "screen", "max_depth": 6]), "elements"
             )
-            let elements = (Self.output(listed)["elements"] as? [String: Any])?["guest_data"] as? [[String: Any]] ?? []
+            let elements = (Self.output(listed)["elements"] as? [String: Any])?["guestData"] as? [[String: Any]] ?? []
             let focusable = try #require(
                 elements.first { ($0["actions"] as? [String])?.contains("focus") == true }?["ref"] as? String,
                 "\(listed.output.prefix(400))")
@@ -359,11 +359,11 @@ extension IntegrationTests {
             try giveBack(name)
             // The next command of the session compares with the read this one got (ADR-0142).
             let interactive = try agent("elements", name, "--mode", "interactive", "--json")
-            let read = try #require(Self.output(interactive)["read_id"] as? String, "\(interactive.output.prefix(400))")
+            let read = try #require(Self.output(interactive)["readId"] as? String, "\(interactive.output.prefix(400))")
             let since = try agent("elements", name, "--since", read, "--json")
             #expect(since.worked, "\(since.errors)")
             for key in ["elements", "removed"] {
-                let listed = (Self.output(since)[key] as? [String: Any])?["guest_data"] as? [Any]
+                let listed = (Self.output(since)[key] as? [String: Any])?["guestData"] as? [Any]
                 #expect(listed?.isEmpty == true, "\(key): \(since.output.prefix(400))")
             }
             try giveBack(name)

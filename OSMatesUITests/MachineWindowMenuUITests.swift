@@ -110,8 +110,7 @@ final class EngineMenuUITests: EngineWindowUITestCase {
     // AX does not expose the toolbar Sound symbol's description, so it needs visual inspection (ADR-0099).
     func testSoundMenuMutesTheMachine() throws {
         func muted() -> Bool? {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
                 try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
             }?.sound?.settings.muted
@@ -157,8 +156,7 @@ final class EngineDiscMenuUITests: MachineWindowUITestCase {
     }
 
     func disc() -> URL? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let info = (try? UITestSupport.osmates("vm", "info", spec.id.description, "--json")).flatMap {
             try? decoder.decode(MachineInfo.self, from: Data($0.utf8))
         }

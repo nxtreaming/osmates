@@ -50,12 +50,12 @@
           "properties": {
             "windows": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/WindowsBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -69,12 +69,12 @@
           "properties": {
             "linux": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/LinuxBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -88,12 +88,12 @@
           "properties": {
             "macOS": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/MacBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -162,26 +162,21 @@
           "type": "object"
         },
         {
-          "properties": {
-            "firmwareVariables": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "firmwareVariables"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "snapshots": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -195,12 +190,12 @@
           "properties": {
             "savedStates": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -214,7 +209,7 @@
           "properties": {
             "otherDisks": {
               "properties": {
-                "_0": {
+                "names": {
                   "items": {
                     "type": "string"
                   },
@@ -222,7 +217,7 @@
                 }
               },
               "required": [
-                "_0"
+                "names"
               ],
               "type": "object"
             }
@@ -233,26 +228,16 @@
           "type": "object"
         },
         {
-          "properties": {
-            "guestTools": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "guestTools"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "appSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "appSettings"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },

@@ -638,3 +638,41 @@ extension ClipboardChannel: EncodedCases {
         }
     }
 }
+
+extension ClipboardChannel {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .off: self = .off
+        case .connecting: self = .connecting
+        case .ready: self = .ready(user: try coded.value("user"))
+        case .waitingForSignIn: self = .waitingForSignIn
+        case .locked: self = .locked(user: try coded.value("user"))
+        case .unavailable: self = .unavailable(try coded.value("reason"))
+        case .copying: self = .copying(try coded.value("direction"), fraction: try coded.optional("fraction"))
+        case .failed: self = .failed(try coded.value("reason"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .off, .connecting, .waitingForSignIn: try CaseEncoder.name(encodedCase, to: encoder)
+        case .ready(let user):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(user, "user")
+        case .locked(let user):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(user, "user")
+        case .unavailable(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .copying(let direction, let fraction):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(direction, "direction")
+            try values.encodeIfPresent(fraction, "fraction")
+        case .failed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        }
+    }
+}

@@ -219,7 +219,7 @@ public struct JobProgress: Codable, Hashable, Sendable {
 }
 
 public enum JobResult: Codable, Hashable, Sendable {
-    case machine(MachineConfiguration)
+    case machine(MachineDetails)
     case deleted(creation: Bool)
     case started(VirtualMachineStatus, guest: GuestInfo?, readiness: GuestReadiness?)
     // The status carries the suspension.
@@ -237,6 +237,27 @@ public enum JobResult: Codable, Hashable, Sendable {
     case exported(DiskExportResult)
     case moved(MachineMoveResult)
     case macOSUpdate(MacOSUpdateResult)
+
+    // Each value under a label, never Swift's positional `_0` (ADR-0169).
+    enum MachineCodingKeys: String, CodingKey { case _0 = "configuration" }
+    enum StartedCodingKeys: String, CodingKey {
+        case _0 = "status"
+        case guest, readiness
+    }
+    enum SuspendedCodingKeys: String, CodingKey { case _0 = "status" }
+    enum SnapshotCodingKeys: String, CodingKey { case _0 = "record" }
+    enum RevertedCodingKeys: String, CodingKey { case _0 = "result" }
+    enum ProcessCodingKeys: String, CodingKey { case _0 = "state" }
+    enum RunCodingKeys: String, CodingKey { case _0 = "result" }
+    enum TransferCodingKeys: String, CodingKey { case _0 = "result" }
+    enum ClipboardCodingKeys: String, CodingKey { case _0 = "copy" }
+    enum CompactionCodingKeys: String, CodingKey { case _0 = "result" }
+    enum DiskGrowthCodingKeys: String, CodingKey { case _0 = "result" }
+    enum WorkspaceCodingKeys: String, CodingKey { case _0 = "record" }
+    enum WorkspaceDiffCodingKeys: String, CodingKey { case _0 = "result" }
+    enum ExportedCodingKeys: String, CodingKey { case _0 = "result" }
+    enum MovedCodingKeys: String, CodingKey { case _0 = "result" }
+    enum MacOSUpdateCodingKeys: String, CodingKey { case _0 = "result" }
 }
 
 // A revert, with the snapshot taken of the machine before it, or why there is none or why it holds the disks only
@@ -299,6 +320,16 @@ public struct ServiceFailure: Error, Codable, Hashable, Sendable, CustomStringCo
     public var text: HostText { explanation.text }
 
     public var description: String { explanation.description }
+
+    // The explanation itself, so the API's JSON gives a job's failure as its error object.
+    public init(from decoder: any Decoder) throws {
+        explanation = try decoder.singleValueContainer().decode(Explanation.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(explanation)
+    }
 }
 
 // Clones a machine for one command: copies files in, runs it, copies files out, and deletes the clone whatever

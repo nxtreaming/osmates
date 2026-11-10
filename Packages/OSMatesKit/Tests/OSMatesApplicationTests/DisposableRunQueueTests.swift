@@ -48,7 +48,7 @@ import Testing
             .run(RunRequest(source: "base", process: GuestProcessRequest(["true"]), queue: queue)))
     }
 
-    func clone() async throws -> MachineConfiguration? {
+    func clone() async throws -> MachineDetails? {
         try await supervisor.library().machines.compactMap(\.configuration).first { $0.name.hasPrefix("base-run-") }
     }
 
@@ -124,7 +124,7 @@ import Testing
 
         _ = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["true"]))))
 
-        var clone: MachineConfiguration?
+        var clone: MachineDetails?
         try await eventually {
             clone = try await self.clone()
             return clone != nil

@@ -49,7 +49,7 @@ import Testing
         let json = try JSONSerialization.jsonObject(with: encoder.encode(info))
         // Fields of other states than one info holds at once.
         let elsewhere: Set<GuestPath> = [
-            "clipboard.channel.locked.user", "clipboard.channel.unavailable._0", "clipboard.channel.failed._0",
+            "clipboard.channel.locked.user", "clipboard.channel.unavailable.reason", "clipboard.channel.failed.reason",
         ]
         for path in GuestFields.machineInfo where !elsewhere.contains(path) {
             let values = Self.strings(at: path, in: json)

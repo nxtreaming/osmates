@@ -194,11 +194,11 @@ struct LeanElementReads {
         let structured = listing["structuredContent"] as? [String: Any]
         let text = MCPSession.text(of: listing)
         Attachment.record(Data(text.utf8), named: "\(label)-mcp-interactive.txt")
-        if let id = structured?["read_id"] as? String {
+        if let id = structured?["readId"] as? String {
             let since = try environment.elements(of: machine, since: id)
             #expect(since.read.changes?.entries.isEmpty == true && since.read.changes?.removed.isEmpty == true)
         } else {
-            Issue.record("\(label): the interactive read through MCP has no read_id: \(text.prefix(300))")
+            Issue.record("\(label): the interactive read through MCP has no readId: \(text.prefix(300))")
         }
         let served = text.split(separator: "\n").drop { !$0.hasPrefix("<guest-data") }.dropFirst()
             .prefix { $0 != "</guest-data>" }.map { Self.withoutRefs(String($0)) }

@@ -241,6 +241,8 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
 public enum CreationState: Codable, Hashable, Sendable {
     case inProgress(step: CreationStep, job: JobID?)
     case interrupted(CreationInterruption)
+
+    enum InterruptedCodingKeys: String, CodingKey { case _0 = "interruption" }
 }
 
 // A creation as clients see it.
@@ -271,6 +273,30 @@ extension CreationInterruption: EncodedCases {
         case .installerStopped: .installerStopped
         case .setUpStopped: .setUpStopped
         case .failed: .failed
+        }
+    }
+}
+
+extension CreationInterruption {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .installationFileNeeded: self = .installationFileNeeded(try coded.value("file"))
+        case .installerStopped: self = .installerStopped
+        case .setUpStopped: self = .setUpStopped
+        case .failed: self = .failed(try coded.value("error"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .installerStopped, .setUpStopped: try CaseEncoder.name(encodedCase, to: encoder)
+        case .installationFileNeeded(let file):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(file, "file")
+        case .failed(let error):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(error, "error")
         }
     }
 }
@@ -317,6 +343,64 @@ extension CreationStep: EncodedCases {
         case .convertingDisk: .convertingDisk
         case .finishing: .finishing
         case .stopping: .stopping
+        }
+    }
+}
+
+extension CreationStep {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .preparing: self = .preparing
+        case .downloading:
+            self = .downloading(received: try coded.value("received"), total: try coded.optional("total"))
+        case .verifying: self = .verifying
+        case .unpacking: self = .unpacking
+        case .copyingInstallationFile:
+            self = .copyingInstallationFile(copied: try coded.value("copied"), total: try coded.value("total"))
+        case .waitingForMacOS: self = .waitingForMacOS
+        case .waitingForMachine: self = .waitingForMachine
+        case .installingMacOS: self = .installingMacOS(fraction: try coded.value("fraction"))
+        case .installingWindows: self = .installingWindows
+        case .installingDesktop: self = .installingDesktop(fraction: try coded.optional("fraction"))
+        case .installingLinux: self = .installingLinux(installer: try coded.value("installer"))
+        case .settingUpTemplate: self = .settingUpTemplate
+        case .startingMacOS: self = .startingMacOS
+        case .installingGuestAgent: self = .installingGuestAgent
+        case .readingMachine: self = .readingMachine
+        case .convertingDisk:
+            self = .convertingDisk(written: try coded.value("written"), total: try coded.value("total"))
+        case .finishing: self = .finishing
+        case .stopping: self = .stopping
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .preparing, .verifying, .unpacking, .waitingForMacOS, .waitingForMachine, .installingWindows,
+            .settingUpTemplate, .startingMacOS, .installingGuestAgent, .readingMachine, .finishing, .stopping:
+            try CaseEncoder.name(encodedCase, to: encoder)
+        case .downloading(let received, let total):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(received, "received")
+            try values.encodeIfPresent(total, "total")
+        case .copyingInstallationFile(let copied, let total):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(copied, "copied")
+            try values.encode(total, "total")
+        case .installingMacOS(let fraction):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(fraction, "fraction")
+        case .installingDesktop(let fraction):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(fraction, "fraction")
+        case .installingLinux(let installer):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(installer, "installer")
+        case .convertingDisk(let written, let total):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(written, "written")
+            try values.encode(total, "total")
         }
     }
 }

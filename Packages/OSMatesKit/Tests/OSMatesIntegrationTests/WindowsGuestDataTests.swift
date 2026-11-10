@@ -110,10 +110,6 @@ private struct ReadFileResponse: Decodable {
 
     struct Content: Decodable {
         var guestData: String
-
-        enum CodingKeys: String, CodingKey {
-            case guestData = "guest_data"
-        }
     }
 
     var result: Result

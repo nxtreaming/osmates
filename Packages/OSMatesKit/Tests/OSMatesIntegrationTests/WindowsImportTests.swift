@@ -199,7 +199,7 @@ extension IntegrationTests {
             let failure = environment.failure(["vm", "start", imported, "--no-window", "--wait", "agent"])
             #expect(failure?.contains("Install OSMates") == true, "\(failure ?? "it answered")")
             #expect(try environment.info(of: imported).agentNeverAnswered)
-            #expect(try environment.info(of: imported).configuration?.agentAnsweredInLastRun != true)
+            #expect(try environment.stored(imported).agentAnsweredInLastRun != true)
 
             try environment.run(environment.cli, "vm", "sign-in", imported)
             try environment.run(environment.cli, "snapshot", "create", imported, "--name", "before-agent", "--memory")
@@ -237,7 +237,7 @@ extension IntegrationTests {
                     try environment.virtualMachines().first { $0.name == imported }?.state == .running
                 }, "the memory snapshot from before the agent did not resume with its disc")
             try await environment.stopsAndWaits(imported)
-            #expect(try environment.info(of: imported).configuration?.agentAnsweredInLastRun == false)
+            #expect(try environment.stored(imported).agentAnsweredInLastRun == false)
             try await run.startsAlone(imported)
             let running = try environment.virtualMachines().first { $0.name == imported }
             #expect(running?.state == .running, "a cold start after a run without the agent brings the disc back")

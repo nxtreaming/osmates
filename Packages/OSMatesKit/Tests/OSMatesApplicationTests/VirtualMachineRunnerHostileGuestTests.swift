@@ -11,7 +11,7 @@ extension VirtualMachineRunnerTests {
     static func encoded(_ value: some Encodable) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.userInfo[GuestMarkup.encodingKey] = true
+        encoder.userInfo[HostText.formKey] = HostText.Form.marked
         return try encoder.encode(value)
     }
 

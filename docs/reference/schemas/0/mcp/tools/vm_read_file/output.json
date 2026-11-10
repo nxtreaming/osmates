@@ -17,7 +17,7 @@
           ],
           "type": "string"
         },
-        "guest_data": {
+        "guestData": {
           "type": "string"
         },
         "shown": {
@@ -27,12 +27,12 @@
       },
       "required": [
         "bytes",
-        "guest_data",
+        "guestData",
         "shown"
       ],
       "type": "object"
     },
-    "next_offset": {
+    "nextOffset": {
       "minimum": 0,
       "type": "integer"
     },
@@ -47,7 +47,7 @@
   "required": [
     "complete",
     "content",
-    "next_offset",
+    "nextOffset",
     "offset",
     "path"
   ],

@@ -124,7 +124,7 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.virtualMachines().contains { $0.name == "win" })
         await #expect(throws: refusal) { _ = try await supervisor.startMachine(named: "win") }
         await #expect(throws: refusal) {
-            _ = try await supervisor.cloneMachine(CloneRequest(source: "win", name: "win-copy"))
+            _ = try await supervisor.clone(CloneRequest(source: "win", name: "win-copy"))
         }
         // The refused start gave it a VM generation (ADR-0064); the changes below write nothing.
         let stored = try await configuration(of: machine)

@@ -12,8 +12,7 @@ extension IntegrationTests {
         static let downloads = URL.downloadsDirectory
 
         func listing(_ environment: IntegrationEnvironment) throws -> LibraryListing {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             return try decoder.decode(
                 LibraryListing.self, from: Data(environment.run(environment.cli, "vm", "list", "--json").utf8))
         }
@@ -324,10 +323,9 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let name = "it-thumb-\(UUID().uuidString.prefix(6).lowercased())"
             defer { environment.remove(name) }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--memory", "2G", "--disk", "8G", "--display",

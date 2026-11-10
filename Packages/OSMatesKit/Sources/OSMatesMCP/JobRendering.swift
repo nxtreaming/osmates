@@ -45,7 +45,7 @@ extension VirtualMachineToolbox {
         var content: [MCPToolResult.Content] = []
         var fields: [String: JSONValue] = [
             "clone": .string(run.clone), "machine": .string(run.machine.description),
-            "copied_out": try JSONValue(encoding: run.copiedOut),
+            "copiedOut": try JSONValue(encoding: run.copiedOut),
         ]
         if let readiness = run.readiness {
             if let warning = readiness.warning {
@@ -296,8 +296,8 @@ extension VirtualMachineToolbox {
         -> JSONValue
     {
         [
-            "patch_path": .string(diff.patchPath), "patch_bytes": .number(Double(diff.patchBytes)),
-            "report_path": .string(diff.reportPath), "report": report, "patch": GuestData.payload(patch),
+            "patchPath": .string(diff.patchPath), "patchBytes": .number(Double(diff.patchBytes)),
+            "reportPath": .string(diff.reportPath), "report": report, "patch": GuestData.payload(patch),
         ]
     }
 
@@ -374,10 +374,10 @@ extension VirtualMachineToolbox {
         }
         var structured: [String: JSONValue] = [
             "job": .string(status.id.description), "stdout": GuestData.payload(output),
-            "stderr": GuestData.payload(errors), "timed_out": .bool(exit.timedOut),
+            "stderr": GuestData.payload(errors), "timedOut": .bool(exit.timedOut),
             "verification": ["status": "verified", "evidence": "The guest agent reported how it ended."],
         ]
-        structured["exit_code"] = exit.exitCode.map { .number(Double($0)) }
+        structured["exitCode"] = exit.exitCode.map { .number(Double($0)) }
         structured["signal"] = exit.signal.map { .number(Double($0)) }
         return MCPToolResult(content: [.text(text)], structuredContent: .object(structured))
     }

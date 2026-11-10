@@ -348,3 +348,23 @@ extension ForwardStatus.State: EncodedCases {
         }
     }
 }
+
+extension ForwardStatus.State {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .listening: self = .listening
+        case .unavailable: self = .unavailable(try coded.value("reason"))
+        case .stopped: self = .stopped
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .listening, .stopped: try CaseEncoder.name(encodedCase, to: encoder)
+        case .unavailable(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        }
+    }
+}

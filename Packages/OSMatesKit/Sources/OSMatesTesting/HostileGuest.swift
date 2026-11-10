@@ -117,7 +117,7 @@ public enum HostileGuest {
             addresses: [GuestAddress(interface: hostile, address: "192.168.64.2")], sharesRoot: hostile)
         let readiness = GuestReadiness(
             network: .connected,
-            clock: .drifted(offsetMilliseconds: 4000, reason: "it could not be set", setError: hostile))
+            clock: .drifted(offset: .milliseconds(4000), reason: "it could not be set", setError: hostile))
         var named = identity()
         named.architecture = canary
         // A macOS guest's locale/get, every string the guest's (ADR-0125).

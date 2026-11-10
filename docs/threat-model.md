@@ -545,7 +545,7 @@ the size limits, and the tools' descriptions.
 
 OSMates quotes guest strings through `HostText`, with each interpolation marked `host:` or `guest:`.
 Status details and verification evidence point to guest text instead of quoting it.
-`GuestMarkup` and `GuestData` mark MCP text with `<guest-data>` and JSON with `guest_data`, within 32 KiB per result.
+`GuestMarkup` and `GuestData` mark MCP text with `<guest-data>` and JSON with `guestData`, within 32 KiB per result.
 The CLI and app escape guest strings. `GuestFields` lists the fields a guest fills;
 the hostile guest in `OSMatesTesting` checks for missing entries.
 

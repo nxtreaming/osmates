@@ -37,7 +37,7 @@ struct Node: Codable {
     var children: [Node]
 }
 
-enum Outcome: Codable, EncodedCases {
+enum Outcome: Codable, Hashable, EncodedCases {
     case done
     case moved(to: String, by: Int?)
     case failed(String)
@@ -53,6 +53,49 @@ enum Outcome: Codable, EncodedCases {
         case .failed: .failed
         }
     }
+
+    init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .done: self = .done
+        case .moved: self = .moved(to: try coded.value("to"), by: try coded.optional("by"))
+        case .failed: self = .failed(try coded.value("reason"))
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .done: try CaseEncoder.name(encodedCase, to: encoder)
+        case .moved(let to, let by):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(to, "to")
+            try values.encodeIfPresent(by, "by")
+        case .failed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        }
+    }
+}
+
+// Swift's synthesized form: `{}` for a case without values, `_0` for a value without a label.
+enum Synthesized: Codable, EncodedCases {
+    case done
+    case failed(String)
+
+    enum EncodedCase: String, CaseIterable, Hashable, Sendable {
+        case done, failed
+    }
+
+    var encodedCase: EncodedCase {
+        switch self {
+        case .done: .done
+        case .failed: .failed
+        }
+    }
+}
+
+struct Failed: Codable {
+    var failure: Explanation
 }
 
 enum Unlisted: String, Codable {
@@ -212,23 +255,45 @@ final class Chain: Codable {
         #expect(schema.definitions?["JobID"] == .string)
     }
 
+    // A case without values is its name; a case with values is its name as the one key, its values under labels.
     @Test func anEnumWithValuesIsOneOfItsCases() throws {
         let schema = try Self.document(Outcome.self)
         let branches = try #require(schema.oneOf)
         #expect(branches.count == 3)
-        #expect(branches[0] == .object(["done": .object()], required: ["done"]))
+        #expect(branches[0] == .enumeration(["done"]))
         #expect(
             branches[1]
                 == .object(
                     ["moved": .object(["to": .string, "by": .integer], required: ["to"])], required: ["moved"]))
-        #expect(branches[2] == .object(["failed": .object(["_0": .string], required: ["_0"])], required: ["failed"]))
+        #expect(
+            branches[2] == .object(["failed": .object(["reason": .string], required: ["reason"])], required: ["failed"])
+        )
+        for value in [Outcome.done, .moved(to: "b", by: nil), .moved(to: "b", by: 2), .failed("x")] {
+            let json = try JSONEncoder().encode(value)
+            #expect(try JSONDecoder().decode(Outcome.self, from: json) == value)
+            let list = try PropertyListEncoder().encode([value])
+            #expect(try PropertyListDecoder().decode([Outcome].self, from: list) == [value])
+        }
+        #expect(String(decoding: try JSONEncoder().encode(Outcome.done), as: UTF8.self) == #""done""#)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Outcome.self, from: Data(#""failed""#.utf8)) }
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Outcome.self, from: Data(#""left""#.utf8)) }
     }
 
-    @Test func hostTextIsPiecesOnTheCommandLineAndAStringForAgents() throws {
-        let pieces = try Self.document(Words.self, .commandLine)
-        let marked = try Self.document(Words.self, .agents)
-        #expect(pieces.definitions?["HostText"]?.type == .array)
-        #expect(marked.definitions?["HostText"] == .string)
+    @Test func swiftsOwnFormShowsItsEmptyObjectAndPositionalKey() throws {
+        let branches = try #require(try Self.document(Synthesized.self).oneOf)
+        #expect(branches[0] == .object(["done": .object()], required: ["done"]))
+        #expect(branches[1] == .object(["failed": .object(["_0": .string], required: ["_0"])], required: ["failed"]))
+    }
+
+    @Test func hostTextIsOneString() throws {
+        #expect(try Self.document(Words.self).definitions?["HostText"] == .string)
+    }
+
+    @Test func anExplanationIsItsSurfacesErrorObject() throws {
+        let schema = try Self.document(Failed.self)
+        #expect(schema.properties?["failure"] == .ref("Explanation"))
+        #expect(schema.definitions?["Explanation"] == .ref("CommandLineError.Body"))
+        #expect(schema.definitions?["CommandLineError.Body"]?.required == ["actions", "kind", "message"])
     }
 
     @Test func refusalsNameTheTypeAndThePath() throws {

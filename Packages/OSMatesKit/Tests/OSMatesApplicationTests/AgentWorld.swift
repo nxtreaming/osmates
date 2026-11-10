@@ -103,13 +103,13 @@ struct AgentWorld {
                 display: DisplaySpec(width: 1280, height: 800)))
     }
 
-    func run(_ machine: MachineConfiguration, worker: Int32 = 7) async throws {
+    func run(_ machine: some ConfiguredMachine, worker: Int32 = 7) async throws {
         _ = try await supervisor.startMachine(named: machine.name)
         _ = try await supervisor.checkIn(machine.id, worker: worker, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
     }
 
-    func facts(_ machine: MachineConfiguration) async throws -> MachineFacts {
+    func facts(_ machine: some ConfiguredMachine) async throws -> MachineFacts {
         try await supervisor.facts(of: machine.name)
     }
 

@@ -215,7 +215,7 @@ extension VirtualMachineSupervisorTests {
             return machine
         case .ephemeral:
             _ = try await supervisor.createSnapshot(of: machine.name, named: "base", includingMemory: false)
-            return try await supervisor.cloneMachine(
+            return try await supervisor.clone(
                 CloneRequest(source: machine.name, snapshot: "base", name: "scratch", isEphemeral: true))
         }
     }
@@ -444,7 +444,7 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         _ = try await createMachine(in: supervisor)
         _ = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "dev", snapshot: "clean", name: "scratch", isEphemeral: true))
         #expect(clone.snapshotPolicy == .none)
         _ = try await supervisor.createSnapshot(of: "scratch", named: "a", includingMemory: false)
@@ -717,7 +717,7 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: ServiceError.self) { _ = try await supervisor.startMachine(named: "dev") }
         await #expect(throws: ServiceError.self) {
-            _ = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            _ = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         #expect(launcher.launched.isEmpty)
     }
@@ -856,7 +856,7 @@ extension VirtualMachineSupervisorTests {
         policy.schedule = .daily
         _ = try await supervisor.change(.snapshotPolicy(SnapshotPolicyEdit(policy)), of: "dev")
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
 
         #expect(clone.snapshotPolicy == policy)
     }

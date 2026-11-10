@@ -39,10 +39,10 @@ extension VirtualMachineSupervisorTests {
         await store.setVolume(Self.short)
 
         await #expect(throws: Self.refusal(.clone)) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: Self.refusal(.clone), "a throwaway run's clone too") {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "run-1", isEphemeral: true))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "run-1", isEphemeral: true))
         }
         #expect(try await supervisor.virtualMachines().map(\.name) == ["dev"])
     }

@@ -49,11 +49,11 @@
     "screenshots": {
       "items": {
         "properties": {
-          "display_height": {
+          "displayHeight": {
             "minimum": 0,
             "type": "integer"
           },
-          "display_width": {
+          "displayWidth": {
             "minimum": 0,
             "type": "integer"
           },
@@ -64,7 +64,7 @@
             ],
             "type": "string"
           },
-          "frame_id": {
+          "frameId": {
             "type": "string"
           },
           "height": {
@@ -88,8 +88,8 @@
           }
         },
         "required": [
-          "display_height",
-          "display_width",
+          "displayHeight",
+          "displayWidth",
           "format",
           "height",
           "scale",

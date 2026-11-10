@@ -2,7 +2,7 @@
   "$id": "https://osmates.com/schemas/0/mcp/tools/screen_text/output.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "coordinate_space": {
+    "coordinateSpace": {
       "enum": [
         "display",
         "screenshot",
@@ -10,12 +10,12 @@
       ],
       "type": "string"
     },
-    "frame_id": {
+    "frameId": {
       "type": "string"
     },
     "lines": {
       "properties": {
-        "guest_data": {
+        "guestData": {
           "items": {
             "properties": {
               "box": {
@@ -44,7 +44,7 @@
         }
       },
       "required": [
-        "guest_data"
+        "guestData"
       ],
       "type": "object"
     },
@@ -56,7 +56,7 @@
     }
   },
   "required": [
-    "coordinate_space",
+    "coordinateSpace",
     "lines"
   ],
   "type": "object"

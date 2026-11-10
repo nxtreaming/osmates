@@ -43,12 +43,10 @@ import Testing
             placeholder, .bool(true), .number(2.5), .array([.string("a"), .number(1)]),
             .object(["n": .object(["list": .array([.bool(false)])])]),
         ]
-        for context in [SchemaContext.commandLine, .agents] {
-            let validator = try SchemaValidator(try TypeSchema.document(for: JSONValue.self, context: context))
-            for sample in samples {
-                let violations = try validator.violations(of: JSONEncoder().encode(sample), mode: .strict)
-                #expect(violations.isEmpty, "\(sample) in \(context): \(violations)")
-            }
+        let validator = try SchemaValidator(try TypeSchema.document(for: JSONValue.self, context: .mcp))
+        for sample in samples {
+            let violations = try validator.violations(of: JSONEncoder().encode(sample), mode: .strict)
+            #expect(violations.isEmpty, "\(sample): \(violations)")
         }
     }
 

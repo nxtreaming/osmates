@@ -6,6 +6,9 @@ public enum ImageChecksum: Codable, Hashable, Sendable {
     case digest(FileDigest)
     case list(URL)
 
+    enum DigestCodingKeys: String, CodingKey { case _0 = "digest" }
+    enum ListCodingKeys: String, CodingKey { case _0 = "url" }
+
     // `sha256:<hex>`, `sha512:<hex>`, a bare 64- or 128-digit hex digest, or an https URL. MD5 and SHA-1 are refused.
     public init(parsing text: String) throws(MachineRequestProblem.Reason) {
         let text = text.trimmingCharacters(in: .whitespaces)

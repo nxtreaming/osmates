@@ -33,7 +33,7 @@ import Testing
             shares: state.shares, forwards: state.forwards, rosetta: HostileGuest.rosetta, egress: HostileGuest.egress)
         let encoded = try Self.json(info)
         let otherChannels: Set<GuestPath> = [
-            "clipboard.channel.locked.user", "clipboard.channel.unavailable._0", "clipboard.channel.failed._0",
+            "clipboard.channel.locked.user", "clipboard.channel.unavailable.reason", "clipboard.channel.failed.reason",
         ]
         for path in GuestFields.machineInfo where !otherChannels.contains(path) {
             #expect(!Self.strings(at: path, in: encoded).isEmpty, "\(path)")
@@ -80,7 +80,7 @@ import Testing
             .agentUpdateFailed(reason: words), .signedIn(user: words),
             .partitionGrown(volume: words, size: 1, free: 1), .partitionGrowthWaits(reason: words),
             .partitionGrowthFailed(reason: words, retries: true),
-            .clockChanged(.drifted(offsetMilliseconds: 1, reason: "it could not be set", setError: words)),
+            .clockChanged(.drifted(offset: .milliseconds(1), reason: "it could not be set", setError: words)),
             .forwardRefused(forward: "8080", reason: words), .sharesMounted(root: words, remounted: false),
             .sharesNotMounted(reason: words), .shareReplayOff(reason: words), .workspaceKept(reason: words),
             .workspaceForgotten(reason: words), .stopCodeShown(WindowsStopCode(name: words, code: 0x19)),

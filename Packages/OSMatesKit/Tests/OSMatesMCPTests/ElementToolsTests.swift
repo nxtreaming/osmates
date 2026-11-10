@@ -34,7 +34,7 @@ extension VirtualMachineToolboxTests {
         let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
 
         let text = self.text(result)
-        let id = try #require(result["structuredContent"]?["read_id"]?.stringValue)
+        let id = try #require(result["structuredContent"]?["readId"]?.stringValue)
         #expect(
             text.contains(
                 "Elements of alpine at frame_id 5e0c9b21-1, boxes [x0, y0, x1, y1] in display coordinates, mode full, "
@@ -51,7 +51,7 @@ extension VirtualMachineToolboxTests {
         let structured = try #require(result["structuredContent"])
         #expect(structured["listed"] == 3 && structured["walked"] == 9)
         #expect(structured["truncated"] == nil, "a tree that was not cut leaves it out (ADR-0130)")
-        let field = try #require(structured["elements"]?["guest_data"]?.arrayValue?[1])
+        let field = try #require(structured["elements"]?["guestData"]?.arrayValue?[1])
         #expect(field["box"] == [300, 40, 816, 72] && field["depth"] == 1 && field["id"] == "CommandSearchTextBox")
         #expect(field["actions"] == ["set_value", "focus"])
         let asked = try #require(control.guest.treeRequests.last?.request)
@@ -64,7 +64,7 @@ extension VirtualMachineToolboxTests {
 
         let result = try await harness.callTool("screen_elements", ["vm": "alpine"])
 
-        #expect(result["structuredContent"]?["frame_id"] == .string(control.frame.description))
+        #expect(result["structuredContent"]?["frameId"] == .string(control.frame.description))
         #expect(text(result).contains("at frame_id \(control.frame),"))
     }
 
@@ -93,7 +93,7 @@ extension VirtualMachineToolboxTests {
         let result = try await harness.callTool("screen_elements", .object(arguments))
 
         let box = try #require(
-            result["structuredContent"]?["elements"]?["guest_data"]?.arrayValue?[1]["box"]?.arrayValue)
+            result["structuredContent"]?["elements"]?["guestData"]?.arrayValue?[1]["box"]?.arrayValue)
         let expected: [Int] =
             space == "screenshot" ? [150, 20, 408, 36] : [292, 52, 796, 93]
         #expect(box.compactMap(\.intValue) == expected, "\(box)")
@@ -106,9 +106,9 @@ extension VirtualMachineToolboxTests {
         let acted = try await harness.callTool("element_action", .object(arguments))
 
         let actedBox = try #require(
-            acted["structuredContent"]?["element"]?["guest_data"]?.arrayValue?.first?["box"]?.arrayValue)
+            acted["structuredContent"]?["element"]?["guestData"]?.arrayValue?.first?["box"]?.arrayValue)
         #expect(actedBox.compactMap(\.intValue) == expected, "\(actedBox)")
-        #expect(acted["structuredContent"]?["coordinate_space"] == .string(space))
+        #expect(acted["structuredContent"]?["coordinateSpace"] == .string(space))
         let corners = expected.map(String.init).joined(separator: ", ")
         #expect(
             text(acted).contains("in \(space) coordinates") && text(acted).contains("[\(corners)]"), "\(text(acted))")
@@ -205,7 +205,7 @@ extension VirtualMachineToolboxTests {
         #expect(
             text.contains("\n    generic \"alpha\" ref lxtre3 [7, 100, 173, 124] actions invoke, select"), "\(text)")
         let structured = try #require(result["structuredContent"])
-        let alpha = try #require(structured["elements"]?["guest_data"]?.arrayValue?[2])
+        let alpha = try #require(structured["elements"]?["guestData"]?.arrayValue?[2])
         #expect(alpha["box"] == [7, 100, 173, 124] && alpha["native"] == "table cell")
     }
 
@@ -220,7 +220,7 @@ extension VirtualMachineToolboxTests {
         let text = self.text(result)
         #expect(text.contains("\n    generic \"alpha\" ref lxtre3 actions invoke, select"), "\(text)")
         let structured = try #require(result["structuredContent"])
-        let listed = try #require(structured["elements"]?["guest_data"]?.arrayValue)
+        let listed = try #require(structured["elements"]?["guestData"]?.arrayValue)
         #expect(listed.count == 3)
         #expect(listed.allSatisfy { $0["box"] == nil })
     }
@@ -374,11 +374,11 @@ extension VirtualMachineToolboxTests {
     }
 
     func readID(_ result: JSONValue) throws -> String {
-        try #require(result["structuredContent"]?["read_id"]?.stringValue, "\(text(result))")
+        try #require(result["structuredContent"]?["readId"]?.stringValue, "\(text(result))")
     }
 
     func listed(_ result: JSONValue, _ key: String = "elements") -> [JSONValue] {
-        result["structuredContent"]?[key]?["guest_data"]?.arrayValue ?? []
+        result["structuredContent"]?[key]?["guestData"]?.arrayValue ?? []
     }
 
     static let regions = AccessibilityTree(
@@ -470,7 +470,7 @@ extension VirtualMachineToolboxTests {
             text.contains("mode full, read \(newID), since \(id): 1 added, 1 changed, 1 removed, 1 unchanged; scope "),
             "\(text)")
         #expect(text.contains("; more changed than not, so a read without since may be smaller:\n"), "\(text)")
-        #expect(structured["since_truncated"] == nil)
+        #expect(structured["sinceTruncated"] == nil)
         #expect(
             text.contains(
                 "\n~   textbox \"Search box, Find a setting\" value \"bluetooth\" ref kqzxw2 [300, 40, 816, 72] "
@@ -530,7 +530,7 @@ extension VirtualMachineToolboxTests {
 
         let result = try await read(["since": .string(id)])
 
-        #expect(result["structuredContent"]?["since_truncated"] == "time")
+        #expect(result["structuredContent"]?["sinceTruncated"] == "time")
         #expect(result["structuredContent"]?["truncated"] == nil)
         #expect(
             text(result).contains(
@@ -571,9 +571,9 @@ extension VirtualMachineToolboxTests {
         let result = try await read([:])
 
         #expect(result["structuredContent"]?["truncated"] == "budget")
-        #expect(result["structuredContent"]?["read_id"] == nil && result["structuredContent"]?["mode"] == "full")
+        #expect(result["structuredContent"]?["readId"] == nil && result["structuredContent"]?["mode"] == "full")
         let header = String(self.text(result).prefix { $0 != "\n" })
-        #expect(header.contains("and no read_id, as the result was cut"), "\(header)")
+        #expect(header.contains("and no readId, as the result was cut"), "\(header)")
         #expect(header.contains("or read with mode interactive or skeleton"), "\(header)")
         #expect(header.contains("display coordinates, mode full, scope focused: "), "\(header)")
     }
@@ -593,7 +593,7 @@ extension VirtualMachineToolboxTests {
         control.guest.accessibilityTree = grown
 
         let cut = try await read(["since": .string(id)])
-        #expect(cut["structuredContent"]?["truncated"] == "budget" && cut["structuredContent"]?["read_id"] == nil)
+        #expect(cut["structuredContent"]?["truncated"] == "budget" && cut["structuredContent"]?["readId"] == nil)
         let shown = listed(cut).count
 
         let again = try await read(["since": .string(id)])

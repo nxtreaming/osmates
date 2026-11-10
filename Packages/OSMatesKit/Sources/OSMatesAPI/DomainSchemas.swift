@@ -3,17 +3,19 @@ import OSMatesDomain
 
 // The Domain types under the outputs whose Codable is written by hand (ADR-0130 point 4).
 
+// One string on both surfaces, the guest's words escaped or marked (ADR-0169).
 extension HostText: SchemaDescribed {
-    public static func schema(in types: TypeSchema) -> JSONSchema {
-        switch types.context {
-        case .commandLine:
-            .array(.oneOf(["host", "guest"].map { .object([$0: .string], required: [$0]) }))
-        case .agents:
-            .string
-        }
+    public static func schema(in types: TypeSchema) -> JSONSchema { .string }
+    public static var schemaPlaceholder: HostText { HostText() }
+}
+
+// Its surface's error object (ADR-0169).
+extension Explanation: SchemaDescribed {
+    public static func schema(in types: TypeSchema) throws -> JSONSchema {
+        try types.schema(for: types.context.errorObject)
     }
 
-    public static var schemaPlaceholder: HostText { HostText() }
+    public static var schemaPlaceholder: Explanation { Explanation(problem: "") }
 }
 
 // "27.0.1": 1 to 4 numbers of at most 3 digits (ADR-0133).
@@ -85,22 +87,22 @@ extension EgressRecord: SchemaDescribed {
             record(
                 .dns,
                 [
-                    "name": .string, "query_type": .string, "decision": decision, "reason": reason,
+                    "name": .string, "queryType": .string, "decision": decision, "reason": reason,
                     "answers": .array(.string), "ttl": .integer, "rule": .string,
-                ], required: ["name", "query_type", "decision", "reason"]),
+                ], required: ["name", "queryType", "decision", "reason"]),
             record(
                 .connection,
                 [
                     "transport": .string, "source": .string, "address": .string, "port": .unsigned, "name": .string,
-                    "name_source": .enumeration(NameSource.allCases.map(\.rawValue)), "decision": decision,
+                    "nameSource": .enumeration(NameSource.allCases.map(\.rawValue)), "decision": decision,
                     "reason": reason, "rule": .string, "count": .integer,
                 ], required: ["transport", "source", "address", "decision", "reason"]),
             record(
                 .end,
                 [
-                    "transport": .string, "address": .string, "port": .unsigned, "bytes_out": .unsigned,
-                    "bytes_in": .unsigned, "duration_ms": .integer,
-                ], required: ["transport", "address", "bytes_out", "bytes_in", "duration_ms"]),
+                    "transport": .string, "address": .string, "port": .unsigned, "bytesOut": .unsigned,
+                    "bytesIn": .unsigned, "duration": try types.schema(for: Milliseconds.self),
+                ], required: ["transport", "address", "bytesOut", "bytesIn", "duration"]),
             record(
                 .policy,
                 [
@@ -113,12 +115,12 @@ extension EgressRecord: SchemaDescribed {
                 [
                     "transport": .string, "name": .string, "port": .unsigned, "method": .string, "target": .string,
                     "status": .integer, "credentials": .array(.string), "decision": decision, "reason": reason,
-                    "bytes_out": .unsigned, "bytes_in": .unsigned, "redactions": .integer,
+                    "bytesOut": .unsigned, "bytesIn": .unsigned, "redactions": .integer,
                     "misplaced": .array(.string),
                 ],
                 required: [
                     "transport", "name", "port", "method", "target", "status", "credentials", "decision", "reason",
-                    "bytes_out", "bytes_in", "redactions",
+                    "bytesOut", "bytesIn", "redactions",
                 ]),
         ])
     }

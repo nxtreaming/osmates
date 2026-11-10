@@ -178,8 +178,8 @@ extension VirtualMachineSupervisorTests {
         _ = try await createMachine(in: supervisor)
         _ = try await supervisor.changeForwards(of: "dev", adding: [Self.web], removing: [])
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev-copy"))
-        let run = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "dev-copy"))
+        let run = try await supervisor.clone(
             CloneRequest(source: "dev", name: "dev-run", isEphemeral: true, clipboard: .off, shares: []))
 
         #expect(clone.forwards == nil && run.forwards == nil)

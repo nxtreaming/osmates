@@ -12,7 +12,7 @@ extension IntegrationTests {
         static let runs = 20
         static let together = 3
 
-        func agentTemplate(in environment: IntegrationEnvironment) throws -> MachineConfiguration? {
+        func agentTemplate(in environment: IntegrationEnvironment) throws -> MachineDetails? {
             AgentTemplate.newest(in: try environment.listing().machines.compactMap(\.configuration))
         }
 
@@ -115,8 +115,7 @@ extension IntegrationTests {
                         $0.name.hasPrefix(prefix) && $0.state == .running
                     })
                 else { continue }
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = PublishedJSON.decoder()
                 let info = try? decoder.decode(
                     MachineInfo.self,
                     from: Data(environment.run(environment.cli, "vm", "info", clone.name, "--json").utf8))

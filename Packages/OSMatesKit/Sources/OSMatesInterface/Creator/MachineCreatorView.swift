@@ -10,7 +10,7 @@ public struct MachineCreatorView: View {
     let created: (JobStatus) -> Void
     let cancel: () -> Void
     // A template's clone, made at once without a job (ADR-0161).
-    let madeFromTemplate: (MachineConfiguration) -> Void
+    let madeFromTemplate: (MachineDetails) -> Void
     @State private var selection: MachineCreatorModel.Choice.ID?
 
     public static let minimumSize = CGSize(width: 520, height: 460)
@@ -18,7 +18,7 @@ public struct MachineCreatorView: View {
 
     public init(
         creator: MachineCreatorModel, host: CreatorHost, waitingFile: String?, created: @escaping (JobStatus) -> Void,
-        cancel: @escaping () -> Void, madeFromTemplate: @escaping (MachineConfiguration) -> Void = { _ in }
+        cancel: @escaping () -> Void, madeFromTemplate: @escaping (MachineDetails) -> Void = { _ in }
     ) {
         self.creator = creator
         self.host = host

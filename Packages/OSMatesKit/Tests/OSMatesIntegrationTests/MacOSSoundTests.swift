@@ -31,7 +31,7 @@ extension IntegrationTests.MacOS {
         """
     static let quietPlay = "afplay -v 0.05 /System/Library/Sounds/Submarine.aiff"
 
-    func checksSound(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
+    func checksSound(of machine: MachineDetails, in environment: IntegrationEnvironment) async throws {
         let name = machine.name
         let started = Date.now
         func sound() throws -> SoundStatus { try #require(try environment.info(of: name).sound, "sound in vm info") }

@@ -153,7 +153,7 @@ extension VirtualMachineToolboxTests {
             ["vm": "alpine", "since_frame": .string(frame.description), "screenshot": false, "timeout_seconds": 5])
 
         #expect(result["structuredContent"]?["satisfied"] == true)
-        #expect(result["structuredContent"]?["frame_id"] == .string(control.frame.description))
+        #expect(result["structuredContent"]?["frameId"] == .string(control.frame.description))
     }
 
     @Test func anIntegerSinceFrameNamesTheFormat() async throws {
@@ -169,6 +169,6 @@ extension VirtualMachineToolboxTests {
 
         let read = try await harness.callTool("screen_text", ["vm": "alpine"])
 
-        #expect(read["structuredContent"]?["frame_id"] == .string(control.frame.description))
+        #expect(read["structuredContent"]?["frameId"] == .string(control.frame.description))
     }
 }

@@ -282,8 +282,8 @@ import Testing
         let source = try await world.createMachine()
         try await lastRan(source, on: b)
         _ = try await world.supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
-        let ofState = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
-        let ofSnapshot = try await world.supervisor.cloneMachine(
+        let ofState = try await world.supervisor.clone(CloneRequest(source: "dev", name: "copy"))
+        let ofSnapshot = try await world.supervisor.clone(
             CloneRequest(source: "dev", snapshot: "clean", name: "fresh"))
 
         try await start("copy")

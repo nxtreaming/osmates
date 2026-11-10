@@ -33,13 +33,13 @@
           "properties": {
             "at": {
               "properties": {
-                "_0": {
+                "date": {
                   "format": "date-time",
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "date"
               ],
               "type": "object"
             }
@@ -50,26 +50,16 @@
           "type": "object"
         },
         {
-          "properties": {
-            "machineStop": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "machineStop"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "never": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "never"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -271,81 +261,6 @@
       ],
       "type": "object"
     },
-    "GuestNotice": {
-      "properties": {
-        "restart": {
-          "$ref": "#/$defs/GuestNotice.Restart"
-        },
-        "revert": {
-          "$ref": "#/$defs/GuestNotice.Revert"
-        },
-        "sequence": {
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "sequence"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Restart": {
-      "properties": {
-        "at": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Revert": {
-      "properties": {
-        "at": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "booted": {
-          "type": "boolean"
-        },
-        "by": {
-          "$ref": "#/$defs/GuestNotice.Revert.Who"
-        },
-        "includesMemory": {
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "snapshot": {
-          "format": "uuid",
-          "type": "string"
-        },
-        "takenAt": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at",
-        "booted",
-        "includesMemory"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Revert.Who": {
-      "enum": [
-        "person",
-        "agent",
-        "guest"
-      ],
-      "type": "string"
-    },
     "GuestOperatingSystem": {
       "enum": [
         "linux",
@@ -486,12 +401,12 @@
           "properties": {
             "windows": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/WindowsBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -505,12 +420,12 @@
           "properties": {
             "linux": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/LinuxBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -524,12 +439,12 @@
           "properties": {
             "macOS": {
               "properties": {
-                "_0": {
+                "boot": {
                   "$ref": "#/$defs/MacBoot"
                 }
               },
               "required": [
-                "_0"
+                "boot"
               ],
               "type": "object"
             }
@@ -598,26 +513,21 @@
           "type": "object"
         },
         {
-          "properties": {
-            "firmwareVariables": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "firmwareVariables"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "snapshots": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -631,12 +541,12 @@
           "properties": {
             "savedStates": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -650,7 +560,7 @@
           "properties": {
             "otherDisks": {
               "properties": {
-                "_0": {
+                "names": {
                   "items": {
                     "type": "string"
                   },
@@ -658,7 +568,7 @@
                 }
               },
               "required": [
-                "_0"
+                "names"
               ],
               "type": "object"
             }
@@ -669,26 +579,16 @@
           "type": "object"
         },
         {
-          "properties": {
-            "guestTools": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "guestTools"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "appSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "appSettings"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -902,21 +802,6 @@
     },
     "MacOSVersion": {
       "type": "string"
-    },
-    "MachineGeneration": {
-      "properties": {
-        "value": {
-          "format": "uuid",
-          "type": "string"
-        },
-        "volume": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "value"
-      ],
-      "type": "object"
     },
     "MachineOrigin": {
       "properties": {
@@ -1512,9 +1397,6 @@
         "account": {
           "$ref": "#/$defs/GuestAccount"
         },
-        "agentAnsweredInLastRun": {
-          "type": "boolean"
-        },
         "clipboard": {
           "$ref": "#/$defs/ClipboardSharing"
         },
@@ -1566,15 +1448,6 @@
             "$ref": "#/$defs/PortForward"
           },
           "type": "array"
-        },
-        "generation": {
-          "$ref": "#/$defs/MachineGeneration"
-        },
-        "guestHostName": {
-          "type": "string"
-        },
-        "guestNotice": {
-          "$ref": "#/$defs/GuestNotice"
         },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
@@ -1630,12 +1503,12 @@
             },
             "problem": {
               "properties": {
-                "guest_data": {
+                "guestData": {
                   "type": "string"
                 }
               },
               "required": [
-                "guest_data"
+                "guestData"
               ],
               "type": "object"
             },
@@ -1693,9 +1566,6 @@
           "format": "date-time",
           "type": "string"
         },
-        "version": {
-          "type": "integer"
-        },
         "watchdog": {
           "type": "boolean"
         },
@@ -1750,12 +1620,12 @@
             },
             "outstanding": {
               "properties": {
-                "guest_data": {
+                "guestData": {
                   "type": "string"
                 }
               },
               "required": [
-                "guest_data"
+                "guestData"
               ],
               "type": "object"
             },
@@ -1799,8 +1669,7 @@
         "name",
         "operatingSystem",
         "shares",
-        "snapshotPolicy",
-        "version"
+        "snapshotPolicy"
       ],
       "title": "machine",
       "type": "object"

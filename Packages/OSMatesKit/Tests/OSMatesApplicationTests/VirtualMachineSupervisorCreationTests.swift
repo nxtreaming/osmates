@@ -157,7 +157,7 @@ extension VirtualMachineSupervisorTests {
         await supervisor.resume()
 
         await #expect(throws: ServiceError.creationExists("win", interrupted: false)) {
-            try await supervisor.cloneMachine(CloneRequest(source: "source", name: "win"))
+            try await supervisor.clone(CloneRequest(source: "source", name: "win"))
         }
         var windows = Self.windowsRequest
         windows.password = "secret"
@@ -167,7 +167,7 @@ extension VirtualMachineSupervisorTests {
         await store.record(
             MachineCreation(request: linuxRequest("left"), failure: Explanation(problem: "The network went away.")))
         await #expect(throws: ServiceError.creationExists("left", interrupted: true)) {
-            try await supervisor.cloneMachine(CloneRequest(source: "source", name: "left"))
+            try await supervisor.clone(CloneRequest(source: "source", name: "left"))
         }
     }
 
@@ -212,7 +212,7 @@ extension VirtualMachineSupervisorTests {
         let listing = try await supervisor.library()
 
         #expect(listing.machines.map(\.status.name) == ["dev", "from-a-file"])
-        #expect(listing.machines.first?.configuration == machine)
+        #expect(listing.machines.first?.configuration == MachineDetails(machine))
         #expect(listing.machines.last?.configuration == nil)
         #expect(listing.creations.map(\.name) == ["win"])
         try await until {
@@ -245,7 +245,7 @@ extension VirtualMachineSupervisorTests {
     @Test func recordsCreatedDeletedAndCreationEvents() async throws {
         let supervisor = makeSupervisor()
         let machine = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         try await supervisor.deleteMachine(named: "copy")
 
         // The clone's disk is counted in the background, before or after its delete.

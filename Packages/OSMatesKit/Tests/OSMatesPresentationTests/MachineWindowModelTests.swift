@@ -1,9 +1,10 @@
 import Foundation
-import OSMatesApplication
 import OSMatesDomain
 import OSMatesPresentation
 import OSMatesTesting
 import Testing
+
+@testable import OSMatesApplication
 
 // A machine window's model: the runner's reports and the worker's own requests, and osmatesd's on the worker's
 // connection (ADR-0048).
@@ -169,7 +170,7 @@ import Testing
     @Test func sessionUndoNamesTheSnapshotAndWhatIsSavedFirst() async throws {
         let (model, machine, run) = try await running()
         #expect(try await model.sessionUndo()?.snapshot == nil)
-        let configuration = try #require(try await supervisor.info(of: "dev").configuration)
+        let configuration = try await supervisor.library.machine(named: "dev")
         let mark = AgentSessionMark(
             clientKey: "k", clientName: "claude-code",
             session: .process(MachineOwner(processIdentifier: 4242, startedAt: .now)), startedAt: .now)
@@ -189,7 +190,7 @@ import Testing
     {
         let (model, machine, run) = try await running()
         try await stop(model, machine, run)
-        let configuration = try #require(try await supervisor.info(of: "dev").configuration)
+        let configuration = try await supervisor.library.machine(named: "dev")
         func taken(by client: String) async throws -> SnapshotRecord {
             let mark = AgentSessionMark(
                 clientKey: client, clientName: client,

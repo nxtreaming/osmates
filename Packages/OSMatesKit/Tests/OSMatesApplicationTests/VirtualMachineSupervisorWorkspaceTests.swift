@@ -128,7 +128,7 @@ import Testing
     @Test func anOwnersEndTakesTheDiff() async throws {
         _ = try await supervisor.createMachine(
             MachineRequest(name: "dev", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        let machine = try await supervisor.cloneMachine(
+        let machine = try await supervisor.clone(
             CloneRequest(source: "dev", name: "sbx", isEphemeral: true, ownerProcess: 4242))
         try await run(machine)
         host[file: "/Users/dat/app/a.txt"] = Data("a\n".utf8)
@@ -431,7 +431,7 @@ import Testing
 
     @Test func aCloneNeverTakesTheWorkspace() async throws {
         _ = try await sandbox()
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "sbx", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "sbx", name: "copy"))
         #expect(clone.workspace == nil)
     }
 }

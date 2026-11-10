@@ -1,17 +1,10 @@
 import Foundation
 
-// How text the guest made reaches agents: between <guest-data> tags in text, as {"guest_data": ...} in JSON, and
+// How text the guest made reaches agents: between <guest-data> tags in text, as {"guestData": ...} in JSON, and
 // within a result's budget (ADR-0102).
 public enum GuestMarkup {
     public static let tag = "guest-data"
-    public static let key = "guest_data"
-    // Set in an encoder's userInfo, HostText encodes as one string with inline marks.
-    public static let encodingKey: CodingUserInfoKey = {
-        guard let key = CodingUserInfoKey(rawValue: "com.osmates.guestMarkup") else {
-            preconditionFailure("CodingUserInfoKey takes any string")
-        }
-        return key
-    }()
+    public static let key = "guestData"
     public static let inlineLimit = GuestText.maximumLength
     public static let resultBudget = 32 << 10
     public static let errorLimit = 4000
@@ -65,7 +58,7 @@ public enum GuestMarkup {
         return "<\(tag)>" + (fits ? shown : ellipsis) + "</\(tag)>"
     }
 
-    // The escaped and cut text an inline mark shows, which a value's {"guest_data": ...} holds too.
+    // The escaped and cut text an inline mark shows, which a value's {"guestData": ...} holds too.
     public static func value(_ text: String) -> String {
         GuestText.inlineEscaped(defused(text))
     }

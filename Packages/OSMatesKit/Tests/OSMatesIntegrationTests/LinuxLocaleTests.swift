@@ -51,7 +51,9 @@ extension IntegrationTests {
             #expect(info.agent?.locale?.locale == locale.lang)
             #expect(info.agent?.locale?.layout == "de")
             #expect(info.agent?.locale?.timeZone == "Europe/Berlin")
-            #expect(info.configuration?.spec(in: MachineBundle(url: URL(filePath: "/"))).guestKeyboards == ["de"])
+            #expect(info.configuration?.source?.linuxLocale?.keyboards == ["de"])
+            #expect(
+                try environment.stored(name).spec(in: MachineBundle(url: URL(filePath: "/"))).guestKeyboards == ["de"])
 
             // keys types nothing on de; auto pastes, or names why it cannot where no desktop holds a clipboard.
             let keys = environment.failure(["vm", "type", name, "--method", "keys", "yz"])

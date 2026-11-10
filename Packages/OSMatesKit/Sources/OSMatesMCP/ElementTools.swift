@@ -75,16 +75,16 @@ extension VirtualMachineToolbox {
         if isCut {
             header +=
                 "; \(listing.shown) shown, as \(GuestMarkup.resultBudget >> 10) KiB of the guest's text fill a "
-                + "result, and no read_id, as the result was cut: read the rest with a region's scope element and the "
+                + "result, and no readId, as the result was cut: read the rest with a region's scope element and the "
                 + "ref of a container, or read with mode interactive or skeleton"
         }
         var fields: [String: JSONValue] = [
-            "frame_id": .string(frame.description), "coordinate_space": .string(space.name),
+            "frameId": .string(frame.description), "coordinateSpace": .string(space.name),
             "mode": .string(read.mode.rawValue),
             "elements": GuestData.listing(entries.prefix(listing.shown).map(\.item)),
         ]
         if !isCut {
-            fields["read_id"] = .string(read.id)
+            fields["readId"] = .string(read.id)
         }
         // What was not cut has no `truncated`: no structured content holds null (ADR-0130).
         let truncation: AccessibilityTruncation?
@@ -93,7 +93,7 @@ extension VirtualMachineToolbox {
             fields["since"] = .string(changes.since)
             fields["removed"] = GuestData.listing(removed.prefix(max(0, listing.shown - entries.count)).map(\.item))
             fields["unchanged"] = .number(Double(changes.unchanged))
-            fields["since_truncated"] = changes.sinceTruncation.map { .string($0.rawValue) }
+            fields["sinceTruncated"] = changes.sinceTruncation.map { .string($0.rawValue) }
             truncation = changes.truncation
         } else if let tree = read.tree {
             fields.merge(Self.counts(tree.scope, tree.walked, tree.listed, tree.elapsed)) { _, new in new }
@@ -115,7 +115,7 @@ extension VirtualMachineToolbox {
     {
         [
             "scope": .string(scope.rawValue), "walked": .number(Double(walked)), "listed": .number(Double(listed)),
-            "elapsed_ms": .number(Double(elapsed.count)),
+            "elapsed": .number(Double(elapsed.count)),
         ]
     }
 
@@ -151,7 +151,7 @@ extension VirtualMachineToolbox {
         var fields: [String: JSONValue] = [
             "pattern": .string(result.pattern.rawValue), "answered": .bool(result.isAnswered),
             "effect": .string(result.effect.rawValue), "verification": try JSONValue(encoding: verification),
-            "coordinate_space": .string(space.name),
+            "coordinateSpace": .string(space.name),
         ]
         if let element = result.element {
             fields["element"] = GuestData.listing([outline.structured(element)])
@@ -173,15 +173,6 @@ extension ElementActionKind {
     init?(toolName: String) {
         guard let kind = Self.allCases.first(where: { $0.toolName == toolName }) else { return nil }
         self = kind
-    }
-}
-
-extension AccessibilityField {
-    var toolName: String {
-        switch self {
-        case .valueCut: "value_cut"
-        default: rawValue
-        }
     }
 }
 
@@ -346,7 +337,7 @@ public struct AccessibilityOutline: Sendable {
         var fields = properties(of: change.element)
         fields["change"] = .string(change.change.rawValue)
         if change.change == .changed {
-            fields["fields"] = .array(change.fields.map { .string($0.toolName) })
+            fields["fields"] = .array(change.fields.map { .string($0.rawValue) })
             fields["before"] = before(change.fields, change.before ?? AccessibilityFieldValues())
         }
         return .object(fields)
@@ -372,7 +363,7 @@ public struct AccessibilityOutline: Sendable {
         fields["id"] = element.identifier.map { shown($0) }
         fields["value"] = element.value.map { shown($0) }
         let valueCut = element.isValueCut || (element.value.map { $0.count > Self.textLimit } ?? false)
-        fields["value_cut"] = valueCut ? .bool(true) : nil
+        fields["valueCut"] = valueCut ? .bool(true) : nil
         fields["box"] = element.box.map { .array(box($0).map { .number(Double($0)) }) }
         fields["app"] = element.app.map { shown($0) }
         fields["cut"] = element.isCut ? .bool(true) : nil
@@ -398,7 +389,7 @@ public struct AccessibilityOutline: Sendable {
                 case .cut: values.cut.map(JSONValue.bool)
                 case .children: values.children.map { .number(Double($0)) }
                 }
-            fields[field.toolName] = value
+            fields[field.rawValue] = value
         }
         return .object(fields)
     }

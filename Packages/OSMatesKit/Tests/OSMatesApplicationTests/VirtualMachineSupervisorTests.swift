@@ -1051,12 +1051,12 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let source = try await libraryMachine(supervisor)
 
-        let stopped = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let stopped = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         #expect(stopped.origin?.machine == source.id)
         #expect(await store.clones.last?.files == nil)
 
         try await run(source, in: supervisor)
-        let running = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "live"))
+        let running = try await supervisor.clone(CloneRequest(source: "dev", name: "live"))
         #expect(running.origin?.machine == source.id)
         #expect(control.snapshots.count == 1, "the running machine's disks are cloned while it is paused")
         #expect(await store.clones.last?.files != nil)
@@ -1070,7 +1070,7 @@ extension VirtualMachineSupervisorTests {
         try await supervisor.stop(source.id)
 
         await #expect(throws: ServiceError.machineStopping(source.id)) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         #expect(ServiceError.machineStopping(source.id).description.contains("is stopping"))
         #expect(control.snapshots.isEmpty)
@@ -1087,10 +1087,10 @@ extension VirtualMachineSupervisorTests {
             throws: ServiceError.invalidSpecification(
                 MachineConfigurationError.invalidName("fx21-cA1").description)
         ) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "fx21-cA1"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "fx21-cA1"))
         }
         await #expect(throws: ServiceError.machineExists("dev")) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "dev"))
         }
 
         #expect(control.snapshots.isEmpty)
@@ -1102,7 +1102,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await libraryMachine(supervisor)
         let snapshot = try await supervisor.createSnapshot(of: "dev", named: "clean", includingMemory: false)
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", snapshot: "clean", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", snapshot: "clean", name: "copy"))
 
         #expect(clone.origin?.snapshot == "clean")
         #expect(await store.clones.last?.files?.url.lastPathComponent == snapshot.id.uuidString)
@@ -1111,7 +1111,7 @@ extension VirtualMachineSupervisorTests {
     @Test func deletesAnEphemeralCloneOnceItStops() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
@@ -1126,7 +1126,7 @@ extension VirtualMachineSupervisorTests {
     @Test func deletesAThrowawayCloneOnceItsWorkerEnds() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
@@ -1143,7 +1143,7 @@ extension VirtualMachineSupervisorTests {
     @Test func deletesAThrowawayCloneWhoseWorkerDoesNotEnd() async throws {
         let supervisor = makeSupervisor(workerExit: .milliseconds(200))
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
 
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
@@ -1201,7 +1201,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: refusal) { try await supervisor.start(library.spec(for: machine)) }
         await #expect(throws: refusal) { try await supervisor.compactDisk(named: "dev", job: JobID()) { _ in } }
         await #expect(throws: refusal) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: refusal) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
@@ -1223,7 +1223,7 @@ extension VirtualMachineSupervisorTests {
     @Test func refusesToStartAThrowawayCloneWhileItWaitsForItsWorker() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "scratch", isEphemeral: true))
         try await run(clone, in: supervisor, worker: 8)
         try await supervisor.report(.stopped, detail: nil, for: clone.id)
         try await Task.sleep(for: .milliseconds(300))
@@ -1258,7 +1258,7 @@ extension VirtualMachineSupervisorTests {
     @Test func stopsAnOwnedCloneWhenItsOwnerExits() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "dev", name: "owned", isEphemeral: true, ownerProcess: 4242))
         try await run(clone, in: supervisor, worker: 8)
         #expect(clone.owner?.processIdentifier == 4242)
@@ -1274,7 +1274,7 @@ extension VirtualMachineSupervisorTests {
     @Test func stopsAnOwnedCloneWhoseOwnerExitedWhileItStarted() async throws {
         let supervisor = makeSupervisor()
         _ = try await libraryMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "owned", ownerProcess: 4242))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "owned", ownerProcess: 4242))
         _ = try await supervisor.startMachine(named: "owned")
 
         processes.exit(4242)
@@ -1293,7 +1293,7 @@ extension VirtualMachineSupervisorTests {
         _ = try await libraryMachine(supervisor)
 
         await #expect(throws: ServiceError.self) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "orphan", ownerProcess: 1))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "orphan", ownerProcess: 1))
         }
     }
 
@@ -1624,7 +1624,9 @@ extension VirtualMachineSupervisorTests {
         let supervisor = makeSupervisor()
         let machine = try await libraryMachine(supervisor)
         let stopped = try await supervisor.info(of: "dev")
-        #expect(stopped.status.state == .stopped && stopped.configuration == machine && stopped.agent == nil)
+        #expect(
+            stopped.status.state == .stopped && stopped.configuration == MachineDetails(machine) && stopped.agent == nil
+        )
 
         try await run(machine, in: supervisor)
         let running = try await supervisor.info(of: "dev")
@@ -1944,7 +1946,7 @@ extension VirtualMachineSupervisorTests {
         await #expect(throws: paused) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
         }
-        await #expect(throws: paused) { try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy")) }
+        await #expect(throws: paused) { try await supervisor.clone(CloneRequest(source: "dev", name: "copy")) }
         #expect(control.guest.commands.isEmpty && control.snapshots.isEmpty)
         #expect(try await supervisor.snapshots(of: "dev", includingReclaimableBytes: false).isEmpty)
         #expect(await store.clones.isEmpty)

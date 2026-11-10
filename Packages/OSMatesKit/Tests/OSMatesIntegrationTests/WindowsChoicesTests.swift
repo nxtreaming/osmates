@@ -139,7 +139,7 @@ extension IntegrationTests.Windows {
         #expect(try !environment.run(environment.cli, "vm", "list").contains("\(name)-h"))
 
         let created = try run.decoder.decode(
-            MachineConfiguration.self,
+            MachineDetails.self,
             from: Data(
                 IntegrationEnvironment.run(
                     environment.cli,

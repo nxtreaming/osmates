@@ -19,14 +19,28 @@ public enum CommandLineRecovery {
     }
 
     public static func error(for failure: CommandLineFailure) -> CommandLineError {
-        let explanation = failure.explanation
         let steps = failure.steps.map {
             CommandLineError.Action(purpose: $0.purpose, destructive: false, command: $0.command)
         }
-        return CommandLineError(
-            error: CommandLineError.Body(
-                code: explanation.code, kind: explanation.kind, message: explanation.text.description,
-                actions: explanation.actions.map(action(for:)) + steps))
+        var body = body(for: failure.explanation)
+        body.actions += steps
+        return CommandLineError(error: body)
+    }
+
+    public static func body(for explanation: Explanation) -> CommandLineError.Body {
+        CommandLineError.Body(
+            code: explanation.code, kind: explanation.kind, message: explanation.text.description,
+            actions: explanation.actions.map(action(for:)))
+    }
+
+    // How the command line's JSON writes an explanation wherever an output holds one: its error object (ADR-0169).
+    public struct Form: ExplanationForm {
+        public init() {}
+
+        public func encode(_ explanation: Explanation, to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(CommandLineRecovery.body(for: explanation))
+        }
     }
 
     // A page is its URL and Login Items is where the purpose says; anything else is a command.

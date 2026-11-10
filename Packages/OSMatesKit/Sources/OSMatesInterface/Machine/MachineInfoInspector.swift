@@ -150,14 +150,14 @@ struct WindowsEditionRows: View {
 // What the guest reads now while it runs, through the documented readers (ADR-0125), else what its set-up set: macOS's
 // with what the guest did not take, Windows' as osmatesd resolved it (ADR-0115). Layouts by this Mac's names.
 struct LocaleSection: View {
-    let configuration: MachineConfiguration?
+    let configuration: MachineDetails?
     var macOS: MacOSLocale?
     var windows: WindowsSetup?
     let guest: GuestAgentStatus?
     let layoutNames: [String: String]
 
     init(
-        configuration: MachineConfiguration?, macOS: MacOSLocale? = nil, windows: WindowsSetup? = nil,
+        configuration: MachineDetails?, macOS: MacOSLocale? = nil, windows: WindowsSetup? = nil,
         guest: GuestAgentStatus?, layoutNames: [String: String]
     ) {
         self.configuration = configuration

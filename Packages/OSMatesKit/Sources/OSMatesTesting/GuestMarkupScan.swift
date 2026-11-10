@@ -47,7 +47,7 @@ public enum GuestMarkupScan {
         return problems
     }
 
-    // A value the runner made, encoded with `GuestMarkup.encodingKey`: the canary only inside an inline mark or at
+    // A value the runner made, encoded with HostText marked: the canary only inside an inline mark or at
     // one of `guestPaths`.
     public static func problems(inEncoded data: Data, guestPaths: [GuestPath], canary: String = HostileGuest.canary)
         -> [String]

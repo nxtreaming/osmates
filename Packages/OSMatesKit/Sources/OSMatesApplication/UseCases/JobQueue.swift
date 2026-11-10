@@ -144,12 +144,12 @@ public actor JobQueue {
             await progress(JobProgress(.preparing))
             let watcher = Task { await followCreation(of: id, progress: progress) }
             defer { watcher.cancel() }
-            return .machine(try await service.createMachine(machine, media: media, job: id))
+            return .machine(MachineDetails(try await service.createMachine(machine, media: media, job: id)))
         case .resumeCreation(let name):
             await progress(JobProgress(.preparing))
             let watcher = Task { await followCreation(of: id, progress: progress) }
             defer { watcher.cancel() }
-            return .machine(try await service.resumeCreation(named: name, media: media, job: id))
+            return .machine(MachineDetails(try await service.resumeCreation(named: name, media: media, job: id)))
         case .cloneMachine(var clone):
             // A clone that names no machine takes the template for agents, made first when there is none (ADR-0162).
             let source: String

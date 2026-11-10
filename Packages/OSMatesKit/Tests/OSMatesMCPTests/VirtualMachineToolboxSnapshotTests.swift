@@ -45,8 +45,8 @@ import Testing
 
         #expect(line.hasPrefix("\(snapshot.id) <guest-data>t1</guest-data> (disk, "), "\(line)")
         #expect(line.contains("asked for by a program in the machine"), "\(line)")
-        #expect(record?["name"]?["guest_data"] == "t1")
-        #expect(record?["origin"]?["guest"]?["account"]?["guest_data"] == "root")
+        #expect(record?["name"]?["guestData"] == "t1")
+        #expect(record?["origin"]?["guest"]?["account"]?["guestData"] == "root")
         let info = text(try await harness.callTool("vm_info", ["vm": "dev"]))
         #expect(info.contains(VirtualMachineToolbox.describe(guestRequests: false)), "\(info)")
     }

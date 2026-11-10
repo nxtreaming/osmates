@@ -55,11 +55,3 @@ extension KnownNetwork: CustomStringConvertible {
         return "\(spec.name) (\(spec.mode.label)\(machines)\(running ? "; running" : ""))"
     }
 }
-
-extension MachineConfiguration {
-    // A network osmatesd keeps by name; nil on NAT or a network of the worker's own.
-    public var daemonNetwork: NetworkSpec? {
-        guard case .vmnet(let network, .daemon, _) = network else { return nil }
-        return network
-    }
-}

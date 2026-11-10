@@ -342,7 +342,7 @@ extension AgentGate: VirtualMachineService {
 
     // An agent's clone is its own, with no shares, the clipboard off (ADR-0077 point 4) and its source's recording
     // unless a preset sets it (ADR-0101 point 2).
-    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
         var request = try agents(request)
         let name: String
         if let named = request.source {
@@ -358,11 +358,11 @@ extension AgentGate: VirtualMachineService {
     }
 
     // Making a template takes a machine from the person who started it (ADR-0161).
-    public func makeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func makeTemplate(of machine: String) async throws -> MachineDetails {
         throw Self.personOnly("Making a template")
     }
 
-    public func removeTemplate(of machine: String) async throws -> MachineConfiguration {
+    public func removeTemplate(of machine: String) async throws -> MachineDetails {
         throw Self.personOnly("Turning a template back into a machine")
     }
 

@@ -52,11 +52,14 @@ public struct APIReference: Sendable {
         }
     }
 
-    // A checkout's docs/reference and Configs/Shared.xcconfig, or a baseline unpacked from a release's tag.
-    public init(root: URL) throws {
+    // A checkout's docs/reference and Configs/Shared.xcconfig, or a baseline unpacked from a release's tag; `version`
+    // reads the reference as that release's instead.
+    public init(root: URL, version: SemanticVersion? = nil) throws {
         let reference = root.appending(path: "docs/reference")
         let xcconfig = try String(contentsOf: root.appending(path: "Configs/Shared.xcconfig"), encoding: .utf8)
-        guard let version = SemanticVersion(xcconfig: xcconfig) else { throw Failure.unreadable("MARKETING_VERSION") }
+        guard let version = version ?? SemanticVersion(xcconfig: xcconfig) else {
+            throw Failure.unreadable("MARKETING_VERSION")
+        }
         let file = reference.appending(path: "api.json")
         let api =
             FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
@@ -212,8 +215,8 @@ public struct APIReference: Sendable {
         }
     }
 
-    // Paths: `.name` a property, `[]` items, `{}` map values, `<case>` a oneOf branch, `|title` an anyOf branch, or
-    // `|n` for one without a title.
+    // Paths: `.name` a property, `[]` items, `{}` map values, `<case>` a oneOf branch by its one key or, for a case
+    // without values, its one value, `|title` an anyOf branch, or `|n` for one without a title.
     public mutating func collect(schema: [String: Any], key: String, direction: Direction) {
         let definitions = schema["$defs"] as? [String: Any] ?? [:]
         walk(
@@ -278,7 +281,9 @@ public struct APIReference: Sendable {
         }
         for (index, branch) in (node["oneOf"] as? [[String: Any]] ?? []).enumerated() {
             let names = (branch["properties"] as? [String: Any]).map { Array($0.keys) } ?? []
-            let name = names.count == 1 ? names[0] : String(index)
+            let values = branch["enum"] as? [Any] ?? []
+            let name =
+                names.count == 1 ? names[0] : values.count == 1 ? Self.text(values[0]) : String(index)
             walk(
                 branch, at: "\(path)<\(name)>", required: true, isVariant: true, definitions: definitions, seen: seen,
                 direction: direction)

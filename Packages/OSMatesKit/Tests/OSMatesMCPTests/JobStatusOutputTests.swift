@@ -35,12 +35,12 @@ import Testing
     func sample(_ kind: JobResult.EncodedCase, in folder: URL) throws -> JobResult {
         let exited = GuestProcessState(isRunning: false, exitCode: 0)
         return switch kind {
-        case .machine: .machine(HostileGuest.configuration(name: "dev"))
+        case .machine: .machine(MachineDetails(HostileGuest.configuration(name: "dev")))
         case .deleted: .deleted(creation: true)
         case .started:
             .started(
                 status, guest: FakeGuestAgent.info,
-                readiness: GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 3)))
+                readiness: GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(3))))
         case .suspended: .suspended(status)
         case .snapshot: .snapshot(snapshot)
         case .reverted: .reverted(RevertResult(status: status, savedBefore: snapshot))

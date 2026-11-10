@@ -127,10 +127,10 @@ public struct APIDocument: Codable, Hashable, Sendable {
         }
 
         // `vm logs --source egress` reads it, by the machine's identifier too once it is deleted (ADR-0086).
-        public static func egressLog() throws -> File {
+        public static func egressLog(in context: SchemaContext) throws -> File {
             File(
                 name: "egress-log", path: "~/Library/Application Support/OSMates/Egress/<machine id>.jsonl",
-                form: .lines, schema: try TypeSchema.document(for: EgressRecord.self, context: .commandLine))
+                form: .lines, schema: try TypeSchema.document(for: EgressRecord.self, context: context))
         }
     }
 

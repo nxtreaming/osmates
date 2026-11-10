@@ -22,37 +22,22 @@
           "type": "object"
         },
         {
-          "properties": {
-            "noAgent": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "noAgent"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "noDesktop": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "noDesktop"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "machineStopped": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "machineStopped"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -77,15 +62,10 @@
     "DisplayResizeResult.Outcome": {
       "oneOf": [
         {
-          "properties": {
-            "shown": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "shown"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {

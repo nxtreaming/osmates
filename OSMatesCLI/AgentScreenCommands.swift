@@ -56,7 +56,7 @@ struct AgentImage: ParsableArguments {
 struct AgentInput: ParsableArguments {
     @Option(
         name: .customLong("frame-id"),
-        help: "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.")
+        help: "The frameId of the screenshot the coordinates come from; refused once the display shows another size.")
     var frameID: String?
 
     @OptionGroup var coordinates: AgentCoordinates
@@ -119,7 +119,7 @@ struct AgentWait: AgentToolCommand {
     @Option(help: "changed (the default) or stable.")
     var until: String?
 
-    @Option(help: "A frame_id from an earlier result, to wait for a change since.")
+    @Option(help: "A frameId from an earlier result, to wait for a change since.")
     var sinceFrame: String?
 
     @Option(help: "With --until stable: milliseconds without a new frame; 500 by default.")
@@ -203,7 +203,7 @@ struct AgentElements: AgentToolCommand {
 
     @Option(
         help: """
-            A read_id this session got: list only what was added, removed or changed since that read, read again \
+            A readId this session got: list only what was added, removed or changed since that read, read again \
             with its scope, mode and limits.
             """)
     var since: String?

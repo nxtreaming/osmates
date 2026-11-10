@@ -26,7 +26,7 @@ extension IntegrationTests.Windows {
     // of the window whose app is Notepad.exe, up to the next window (WindowsAccessibilityTests reads it the same way).
     static func notepadDocument(in listing: [String: Any]) -> [String: Any]? {
         let elements =
-            ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+            ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guestData"]
             as? [[String: Any]] ?? []
         let isWindow = { (element: [String: Any]) in element["depth"] as? Int == 0 }
         guard
@@ -267,7 +267,7 @@ extension IntegrationTests.Windows {
         func focus(_ session: MCPSession) throws {
             let listing = try session.call("screen_elements", ["vm": name])
             let elements =
-                ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guest_data"]
+                ((listing["structuredContent"] as? [String: Any])?["elements"] as? [String: Any])?["guestData"]
                 as? [[String: Any]] ?? []
             let ref = try #require(
                 elements.first { $0["role"] as? String == "document" }?["ref"] as? String, "Notepad's document")

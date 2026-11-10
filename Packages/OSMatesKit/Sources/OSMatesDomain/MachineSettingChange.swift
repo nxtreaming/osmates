@@ -134,7 +134,7 @@ public enum MachineSettingChange: Codable, Hashable, Sendable {
         }
     }
 
-    public func apply(to configuration: inout MachineConfiguration) {
+    public func apply(to configuration: inout some ConfigurableMachine) {
         switch self {
         case .clipboard(let sharing): configuration.clipboard = sharing
         case .share, .unshare, .shareReadOnly: configuration.shares = applied(to: configuration.shares)
@@ -371,3 +371,31 @@ public enum NetworkChoice: Codable, Hashable, Sendable, CustomStringConvertible 
         network.map { "\($0.mode.label):\($0.name)" } ?? "nat"
     }
 }
+
+// What a setting change changes, in osmatesd's configuration and in the details a client shows before osmatesd answers.
+public protocol ConfigurableMachine: ConfiguredMachine {
+    var clipboard: ClipboardSharing { get set }
+    var shares: [SharedFolder] { get set }
+    var shortcuts: ShortcutProfile? { get set }
+    var cpuCount: Int { get set }
+    var memorySize: UInt64 { get set }
+    var network: NetworkAttachment? { get set }
+    var display: DisplaySpec? { get set }
+    var processor: ProcessorModel? { get set }
+    var snapshotPolicy: SnapshotPolicy { get set }
+    var forwards: [PortForward]? { get set }
+    var recording: RecordingSetting? { get set }
+    var sound: SoundSettings? { get set }
+    var keepsMacAwake: Bool? { get set }
+    var startsAtLogin: Bool? { get set }
+    var watchdog: Bool? { get set }
+    var rosetta: Bool? { get set }
+    var secureBoot: Bool? { get set }
+    var acceleratedGraphics: Bool? { get set }
+    var egress: EgressPolicy? { get set }
+    var disc: URL? { get set }
+    var credentials: [CredentialGrant]? { get set }
+}
+
+extension MachineConfiguration: ConfigurableMachine {}
+extension MachineDetails: ConfigurableMachine {}

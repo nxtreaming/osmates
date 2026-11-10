@@ -92,15 +92,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "unreadable": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "unreadable"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },

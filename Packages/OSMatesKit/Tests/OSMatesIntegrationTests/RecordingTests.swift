@@ -406,8 +406,7 @@ extension IntegrationEnvironment {
         path: "OSMates/Recordings", directoryHint: .isDirectory)
 
     func recordings(of machine: String) throws -> [RecordingSummary] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             [RecordingSummary].self, from: Data(run(cli, "recordings", "list", machine, "--json").utf8))
     }
@@ -424,8 +423,7 @@ extension IntegrationEnvironment {
     }
 
     func machineID(of machine: String) throws -> String {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let info = try decoder.decode(MachineInfo.self, from: Data(run(cli, "vm", "info", machine, "--json").utf8))
         return info.status.id.description
     }

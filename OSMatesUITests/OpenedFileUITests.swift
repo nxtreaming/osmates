@@ -86,8 +86,7 @@ final class OpenedFileUITests: UITestCase {
 
     // The jobs that resumed the creation, which osmatesd keeps for an hour after they end.
     private func resumes(of machine: String) throws -> [JobStatus] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         let jobs = try decoder.decode(
             [JobStatus].self, from: Data(UITestSupport.osmates("job", "list", "--json").utf8))
         return jobs.filter { $0.kind == .resumeCreation && $0.machine == machine }

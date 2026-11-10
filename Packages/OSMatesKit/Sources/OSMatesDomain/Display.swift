@@ -582,6 +582,27 @@ extension DisplayResizePending: EncodedCases {
     }
 }
 
+extension DisplayResizePending {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .noDriver: self = .noDriver(reason: try coded.value("reason"))
+        case .noAgent: self = .noAgent
+        case .noDesktop: self = .noDesktop
+        case .machineStopped: self = .machineStopped
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .noAgent, .noDesktop, .machineStopped: try CaseEncoder.name(encodedCase, to: encoder)
+        case .noDriver(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        }
+    }
+}
+
 extension DisplayResizeResult.Outcome: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case shown, pending, failed
@@ -592,6 +613,29 @@ extension DisplayResizeResult.Outcome: EncodedCases {
         case .shown: .shown
         case .pending: .pending
         case .failed: .failed
+        }
+    }
+}
+
+extension DisplayResizeResult.Outcome {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .shown: self = .shown
+        case .pending: self = .pending(reason: try coded.value("reason"))
+        case .failed: self = .failed(reason: try coded.value("reason"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .shown: try CaseEncoder.name(encodedCase, to: encoder)
+        case .pending(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .failed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
         }
     }
 }

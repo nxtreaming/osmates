@@ -178,7 +178,8 @@ private struct Unexpected: Error {}
         #expect(
             text.contains(
                 #"To start dev once without its network, call vm_start with {"name":"dev","network":false}."#))
-        let error = try #require(result.structuredContent?["failure"])
+        #expect(result.structuredContent?["failure"] == nil)
+        let error = try #require(result.structuredContent?["status"]?["failure"])
         #expect(error["code"] == "networkUnavailable" && error["kind"] == "failed")
         let action = try #require(error["actions"]?.arrayValue?.first)
         #expect(action["calls"]?.arrayValue?.first?["tool"] == "vm_start")

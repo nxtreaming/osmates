@@ -16,7 +16,7 @@ import Testing
     @Test func aNullFails() {
         withKnownIssue {
             ToolResultCheck.check(
-                MCPToolResult(content: [.text("Exited.")], structuredContent: ["signal": .null, "timed_out": false]),
+                MCPToolResult(content: [.text("Exited.")], structuredContent: ["signal": .null, "timedOut": false]),
                 tool: nil)
         }
     }

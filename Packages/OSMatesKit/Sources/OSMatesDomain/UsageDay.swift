@@ -93,7 +93,7 @@ public struct UsageDay: Codable, Hashable, Sendable {
             self.image = image
         }
 
-        init(_ configuration: MachineConfiguration?) {
+        init(_ configuration: MachineDetails?) {
             guard let configuration else {
                 self.init(system: .unknown, image: nil)
                 return

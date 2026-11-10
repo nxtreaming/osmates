@@ -84,10 +84,8 @@ extension JSONValue: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, Expre
 }
 
 extension JSONValue {
-    /// Converts an `Encodable` value, such as a domain type, into JSON.
+    // A value as MCP's JSON writes it (ADR-0169).
     init(encoding value: some Encodable) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        self = try JSONDecoder().decode(JSONValue.self, from: encoder.encode(value))
+        self = try JSONDecoder().decode(JSONValue.self, from: GuestData.encoder().encode(value))
     }
 }

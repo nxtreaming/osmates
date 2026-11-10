@@ -49,7 +49,7 @@ import Testing
         #expect(AgentTemplate.newest(in: [older, newer, machine, otherTemplate, imported])?.name == "my-agents")
         #expect(AgentTemplate.newest(in: [older, machine])?.name == "agent-linux")
         #expect(AgentTemplate.newest(in: [machine, otherTemplate, imported]) == nil)
-        #expect(AgentTemplate.newest(in: []) == nil)
+        #expect(AgentTemplate.newest(in: [MachineConfiguration]()) == nil)
     }
 
     @Test func aTemplateMadeFromAMachineOfItIsNotIt() {

@@ -48,7 +48,7 @@ import Testing
         await refused {
             _ = try await world.supervisor.inspectDiskImage(try FakeHandedFiles.make(Data(), named: "disk.img"))
         }
-        await refused { _ = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy")) }
+        await refused { _ = try await world.supervisor.clone(CloneRequest(source: "dev", name: "copy")) }
 
         #expect(world.launcher.launched.isEmpty)
         #expect(try await world.supervisor.virtualMachines().map(\.name).sorted() == ["dev", "held"])

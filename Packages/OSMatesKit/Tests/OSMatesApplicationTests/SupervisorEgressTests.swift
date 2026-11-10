@@ -57,9 +57,9 @@ import Testing
     @Test func clonesKeepTheSourcePolicy() async throws {
         let supervisor = makeSupervisor()
         _ = try await machine(supervisor, egress: Self.allowlist)
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         #expect(clone.egress == Self.allowlist)
-        let narrower = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "shut", egress: .blocked))
+        let narrower = try await supervisor.clone(CloneRequest(source: "dev", name: "shut", egress: .blocked))
         #expect(narrower.egress == .blocked)
     }
 

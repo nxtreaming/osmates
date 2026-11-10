@@ -47,11 +47,11 @@ extension VirtualMachineToolbox {
             + "\(scaleText)."
         var fields: [String: JSONValue] = [
             "width": .number(Double(encoded.width)), "height": .number(Double(encoded.height)),
-            "display_width": .number(Double(shot.width)), "display_height": .number(Double(shot.height)),
+            "displayWidth": .number(Double(shot.width)), "displayHeight": .number(Double(shot.height)),
             "scale": .number((scale * 10_000).rounded() / 10_000), "format": .string(options.format.rawValue),
         ]
         if let frame = shot.frame {
-            fields["frame_id"] = .string(frame.description)
+            fields["frameId"] = .string(frame.description)
         }
         if let region {
             text +=
@@ -106,7 +106,7 @@ extension VirtualMachineToolbox {
             return MCPToolResult(
                 content: [.text(outcome)],
                 structuredContent: [
-                    "frame_id": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
+                    "frameId": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
                 ])
         }
         let shot = try await screenshotResult(
@@ -114,7 +114,7 @@ extension VirtualMachineToolbox {
         return MCPToolResult(
             content: [.text(outcome)] + shot.content,
             structuredContent: [
-                "frame_id": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
+                "frameId": .string(wait.state.frame.description), "satisfied": .bool(wait.isSatisfied),
                 "screenshot": shot.structuredContent ?? [:],
             ])
     }
@@ -155,10 +155,10 @@ extension VirtualMachineToolbox {
         let isCut = block.shown < listing.count
         // What is not known, or not so, is left out: no structured content holds null (ADR-0130).
         var fields: [String: JSONValue] = [
-            "coordinate_space": .string(space.name), "lines": GuestData.listing(Array(items.prefix(block.shown))),
+            "coordinateSpace": .string(space.name), "lines": GuestData.listing(Array(items.prefix(block.shown))),
         ]
         if let frame = shot.frame {
-            fields["frame_id"] = .string(frame.description)
+            fields["frameId"] = .string(frame.description)
         }
         if isCut {
             fields["truncated"] = "budget"

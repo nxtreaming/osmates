@@ -1,4 +1,9 @@
 {
+  "$defs": {
+    "Milliseconds": {
+      "type": "integer"
+    }
+  },
   "$id": "https://osmates.com/schemas/0/files/egress-log.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "oneOf": [
@@ -24,7 +29,7 @@
         "name": {
           "type": "string"
         },
-        "query_type": {
+        "queryType": {
           "type": "string"
         },
         "reason": {
@@ -79,7 +84,7 @@
         "decision",
         "machine",
         "name",
-        "query_type",
+        "queryType",
         "reason",
         "seq",
         "time",
@@ -109,7 +114,7 @@
         "name": {
           "type": "string"
         },
-        "name_source": {
+        "nameSource": {
           "enum": [
             "dns",
             "server_name",
@@ -190,16 +195,16 @@
         "address": {
           "type": "string"
         },
-        "bytes_in": {
+        "bytesIn": {
           "minimum": 0,
           "type": "integer"
         },
-        "bytes_out": {
+        "bytesOut": {
           "minimum": 0,
           "type": "integer"
         },
-        "duration_ms": {
-          "type": "integer"
+        "duration": {
+          "$ref": "#/$defs/Milliseconds"
         },
         "machine": {
           "format": "uuid",
@@ -229,9 +234,9 @@
       },
       "required": [
         "address",
-        "bytes_in",
-        "bytes_out",
-        "duration_ms",
+        "bytesIn",
+        "bytesOut",
+        "duration",
         "machine",
         "seq",
         "time",
@@ -328,11 +333,11 @@
     },
     {
       "properties": {
-        "bytes_in": {
+        "bytesIn": {
           "minimum": 0,
           "type": "integer"
         },
-        "bytes_out": {
+        "bytesOut": {
           "minimum": 0,
           "type": "integer"
         },
@@ -424,8 +429,8 @@
         }
       },
       "required": [
-        "bytes_in",
-        "bytes_out",
+        "bytesIn",
+        "bytesOut",
         "credentials",
         "decision",
         "machine",

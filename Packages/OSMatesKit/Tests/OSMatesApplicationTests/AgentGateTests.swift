@@ -576,7 +576,7 @@ import Testing
         }
         #expect(try await world.supervisor.library().templates.isEmpty)
 
-        _ = try await world.supervisor.makeTemplate(of: "dev")
+        _ = try await world.supervisor.template(of: "dev")
         let clone = try await gate.cloneMachine(CloneRequest(source: "dev", name: "web"))
         #expect(clone.origin?.templateSince != nil && !clone.isTemplate)
     }

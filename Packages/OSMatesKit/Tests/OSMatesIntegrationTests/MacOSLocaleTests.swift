@@ -21,10 +21,9 @@ extension IntegrationTests {
             let ipsw = try #require(MacOSBase.Settings.current.ipsw)
             let name = "it-macos-locale-\(UUID().uuidString.prefix(6).lowercased())"
             defer { environment.remove(name) }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     IntegrationEnvironment.run(
                         environment.cli,

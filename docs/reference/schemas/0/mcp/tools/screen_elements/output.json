@@ -84,12 +84,15 @@
         "blocked"
       ],
       "type": "string"
+    },
+    "Milliseconds": {
+      "type": "integer"
     }
   },
   "$id": "https://osmates.com/schemas/0/mcp/tools/screen_elements/output.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
-    "coordinate_space": {
+    "coordinateSpace": {
       "enum": [
         "display",
         "screenshot",
@@ -97,13 +100,12 @@
       ],
       "type": "string"
     },
-    "elapsed_ms": {
-      "minimum": 0,
-      "type": "integer"
+    "elapsed": {
+      "$ref": "#/$defs/Milliseconds"
     },
     "elements": {
       "properties": {
-        "guest_data": {
+        "guestData": {
           "items": {
             "properties": {
               "actions": {
@@ -170,7 +172,7 @@
                   "value": {
                     "type": "string"
                   },
-                  "value_cut": {
+                  "valueCut": {
                     "type": "boolean"
                   }
                 },
@@ -202,7 +204,7 @@
                 "items": {
                   "enum": [
                     "value",
-                    "value_cut",
+                    "valueCut",
                     "box",
                     "states",
                     "actions",
@@ -238,7 +240,7 @@
               "value": {
                 "type": "string"
               },
-              "value_cut": {
+              "valueCut": {
                 "type": "boolean"
               }
             },
@@ -257,11 +259,11 @@
         }
       },
       "required": [
-        "guest_data"
+        "guestData"
       ],
       "type": "object"
     },
-    "frame_id": {
+    "frameId": {
       "type": "string"
     },
     "listed": {
@@ -271,12 +273,12 @@
     "mode": {
       "$ref": "#/$defs/AccessibilityReadMode"
     },
-    "read_id": {
+    "readId": {
       "type": "string"
     },
     "removed": {
       "properties": {
-        "guest_data": {
+        "guestData": {
           "items": {
             "properties": {
               "actions": {
@@ -345,7 +347,7 @@
               "value": {
                 "type": "string"
               },
-              "value_cut": {
+              "valueCut": {
                 "type": "boolean"
               }
             },
@@ -365,7 +367,7 @@
         }
       },
       "required": [
-        "guest_data"
+        "guestData"
       ],
       "type": "object"
     },
@@ -375,7 +377,7 @@
     "since": {
       "type": "string"
     },
-    "since_truncated": {
+    "sinceTruncated": {
       "enum": [
         "depth",
         "elements",
@@ -404,10 +406,10 @@
     }
   },
   "required": [
-    "coordinate_space",
-    "elapsed_ms",
+    "coordinateSpace",
+    "elapsed",
     "elements",
-    "frame_id",
+    "frameId",
     "listed",
     "mode",
     "scope",

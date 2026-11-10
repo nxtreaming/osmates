@@ -84,6 +84,10 @@ public enum ApprovalSubject: Codable, Hashable, Sendable {
     // Each request of an agent that adds forwards of the Mac's ports (ADR-0084).
     case forward(ForwardQuestion)
 
+    enum GrantCodingKeys: String, CodingKey { case _0 = "question" }
+    enum CopyCodingKeys: String, CodingKey { case _0 = "question" }
+    enum ForwardCodingKeys: String, CodingKey { case _0 = "question" }
+
     public var target: PermissionTarget {
         switch self {
         case .grant(let question): question.target

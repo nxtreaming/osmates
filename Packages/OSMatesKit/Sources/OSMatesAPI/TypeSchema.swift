@@ -1,9 +1,13 @@
 import Foundation
 import OSMatesDomain
 
-// HostText is pieces on the command line and in `JSONValue(encoding:)` results, one marked string for agents.
-public enum SchemaContext: Hashable, Sendable {
-    case commandLine, agents
+// What differs between the surfaces' JSON: the error object each writes an explanation as (ADR-0169).
+public struct SchemaContext {
+    public var errorObject: any Decodable.Type
+
+    public init(errorObject: any Decodable.Type) {
+        self.errorObject = errorObject
+    }
 }
 
 // Reads a type's schema by decoding it once with a probe decoder (ADR-0130 point 4).
@@ -158,11 +162,17 @@ public final class TypeSchema {
         return (schema, value)
     }
 
-    // Each listed case as the only key, decoded by the type's own init(from:).
+    // A case without values is its name; each other case is its name as the only key, decoded by the type's own
+    // init(from:).
     private func walk(_ type: any (EncodedCases & Decodable).Type, at path: [String]) throws -> (JSONSchema, Any) {
         var branches: [JSONSchema] = []
         var first: Any?
         for name in Self.caseNames(of: type) {
+            if let value = Self.named(type, name) {
+                branches.append(.enumeration([name]))
+                first = first ?? value
+                continue
+            }
             let (schema, value) = try probe(type, presenting: [name], at: path + ["<\(name)>"])
             guard let decoded = value as? any EncodedCases, Self.caseName(of: decoded) == name,
                 schema.properties?.keys.sorted() == [name]
@@ -176,6 +186,14 @@ public final class TypeSchema {
             throw failure(type, path, "it lists no case")
         }
         return (.oneOf(branches), first)
+    }
+
+    // The case a string decodes as, when its name alone is the case.
+    private static func named(_ type: any (EncodedCases & Decodable).Type, _ name: String) -> (any EncodedCases)? {
+        guard let data = try? JSONEncoder().encode(name),
+            let value = (try? JSONDecoder().decode(type, from: data)) as? any EncodedCases, caseName(of: value) == name
+        else { return nil }
+        return value
     }
 
     private static func caseNames<Cases: EncodedCases>(of _: Cases.Type) -> [String] {

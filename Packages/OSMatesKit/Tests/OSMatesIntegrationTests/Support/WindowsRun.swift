@@ -122,7 +122,7 @@ final class WindowsRun {
     private(set) var base: WindowsBase?
     private(set) var origin: WindowsBaseManifest?
     // As the run first saw it, for its id.
-    private(set) var machine: MachineConfiguration?
+    private(set) var machine: MachineDetails?
     private(set) var madeHere = false
     private(set) var eventsBefore: UInt64 = 0
     private(set) var step: Plan.Step?
@@ -135,8 +135,7 @@ final class WindowsRun {
     private var hardware: String?
     private(set) var notes: [String] = []
     let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return decoder
     }()
 
@@ -179,7 +178,7 @@ final class WindowsRun {
         notes.append(text)
     }
 
-    func made(_ configuration: MachineConfiguration) throws {
+    func made(_ configuration: MachineDetails) throws {
         machine = configuration
         madeHere = true
         madeStamp = try WindowsLibrary.stamp(of: try bundle.rootDisk)
@@ -276,7 +275,7 @@ final class WindowsRun {
         let output = try environment.run(
             environment.cli, "vm", "clone", base.name, name, "--clipboard", "off", "--json")
         cloneSeconds = (ContinuousClock.now - started).seconds
-        try made(decoder.decode(MachineConfiguration.self, from: Data(output.utf8)))
+        try made(decoder.decode(MachineDetails.self, from: Data(output.utf8)))
         self.base = base
         origin = manifest
     }

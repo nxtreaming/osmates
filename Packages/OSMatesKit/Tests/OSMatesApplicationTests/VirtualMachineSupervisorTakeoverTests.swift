@@ -57,7 +57,7 @@ extension VirtualMachineSupervisorLeaseTests {
 
     func runClone() async throws -> (MachineConfiguration, LeaseHolder) {
         _ = try await world.machine()
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "dev", name: "dev-run", isEphemeral: true))
         try await world.run(clone, worker: 8)
         let holder = holder()
@@ -111,7 +111,7 @@ extension VirtualMachineSupervisorLeaseTests {
     // A restarted osmatesd learns from the worker that it kept the clone, and resuming the agent still deletes it.
     @Test func aRejoiningWorkerSaysItsCloneIsKept() async throws {
         _ = try await world.machine()
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "dev-run", isEphemeral: true))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "dev-run", isEphemeral: true))
         var lease = MachineLease(machine: clone.id, holder: holder(), acquiredAt: .now)
         lease.pausedSince = .now
         let spec = try await world.library.startSpec(for: clone)

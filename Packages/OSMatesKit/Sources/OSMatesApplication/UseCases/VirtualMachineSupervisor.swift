@@ -3703,12 +3703,12 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // Only an agent's session is bound to; its gate turns that into the session's process (ADR-0143).
-    public func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration {
+    public func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails {
         guard !request.boundToSession else {
             throw ServiceError.invalidInput(
                 "Only an agent's session binds a clone to itself; name the owner's process.")
         }
-        return try await cloneMachine(request, ownedByRun: false)
+        return MachineDetails(try await cloneMachine(request, ownedByRun: false))
     }
 
     // A throwaway run's clone is owned by this osmatesd, whose end is the run's end; nothing watches it here, as the
@@ -5019,7 +5019,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // Only a shut-down library machine that stays, in its settings turn, so that no start, change or growth goes
     // between the checks and the mark; a revert or a compaction that began meanwhile looks again once it holds the
     // machine. A template made again stays as it is.
-    public func makeTemplate(of name: String) async throws -> MachineConfiguration {
+    public func makeTemplate(of name: String) async throws -> MachineDetails {
+        MachineDetails(try await madeTemplate(of: name))
+    }
+
+    private func madeTemplate(of name: String) async throws -> MachineConfiguration {
         if let creation = try await library.creation(named: name) {
             throw ServiceError.creationExists(creation.name, interrupted: !isWorkedOn(creation.id))
         }
@@ -5051,7 +5055,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     }
 
     // The machines made from it keep their disks, which APFS keeps apart from the template's from their first write.
-    public func removeTemplate(of name: String) async throws -> MachineConfiguration {
+    public func removeTemplate(of name: String) async throws -> MachineDetails {
+        MachineDetails(try await machine(fromTemplate: name))
+    }
+
+    private func machine(fromTemplate name: String) async throws -> MachineConfiguration {
         let found = try await library.machine(named: name)
         let turn = Turn(machine: found.id, kind: .settings)
         await waitForTurn(turn)

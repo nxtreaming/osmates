@@ -344,7 +344,7 @@ import Testing
 
     // What differs between two runs of one call: when it ran, how long it took and an element read's random id.
     static let differingKeys: Set<String> = [
-        "elapsed_ms", "time", "date", "updatedAt", "createdAt", "startedAt", "checkedAt", "read_id",
+        "elapsed", "time", "date", "updatedAt", "createdAt", "startedAt", "checkedAt", "readId",
     ]
 
     static func stable(_ value: JSONValue) -> JSONValue {
@@ -488,7 +488,7 @@ extension GatedHarness {
         let output = await run.run("screen_capture", arguments: ["vm": "alpine"], json: true)
 
         #expect(output.outcome == .failed(.failed))
-        #expect(output.standardOutput?.contains(#""frame_id":"5e0c9b21-1""#) == true)
+        #expect(output.standardOutput?.contains(#""frameId":"5e0c9b21-1""#) == true)
         #expect(output.standardError.first?.contains("could not be saved") == true)
         let last = try #require(output.standardError.last)
         #expect(last.contains(#""message":"The image could not be saved: "#))

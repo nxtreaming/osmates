@@ -73,26 +73,16 @@
     "ClipboardChannel": {
       "oneOf": [
         {
-          "properties": {
-            "off": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "off"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "connecting": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "connecting"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -114,15 +104,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "waitingForSignIn": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "waitingForSignIn"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -147,12 +132,12 @@
           "properties": {
             "unavailable": {
               "properties": {
-                "_0": {
+                "reason": {
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "reason"
               ],
               "type": "object"
             }
@@ -166,7 +151,7 @@
           "properties": {
             "copying": {
               "properties": {
-                "_0": {
+                "direction": {
                   "$ref": "#/$defs/ClipboardDirection"
                 },
                 "fraction": {
@@ -174,7 +159,7 @@
                 }
               },
               "required": [
-                "_0"
+                "direction"
               ],
               "type": "object"
             }
@@ -188,12 +173,12 @@
           "properties": {
             "failed": {
               "properties": {
-                "_0": {
+                "reason": {
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "reason"
               ],
               "type": "object"
             }
@@ -304,6 +289,52 @@
       ],
       "type": "string"
     },
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
     "ControlSummary": {
       "properties": {
         "holder": {
@@ -329,13 +360,13 @@
           "properties": {
             "at": {
               "properties": {
-                "_0": {
+                "date": {
                   "format": "date-time",
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "date"
               ],
               "type": "object"
             }
@@ -346,26 +377,16 @@
           "type": "object"
         },
         {
-          "properties": {
-            "machineStop": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "machineStop"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "never": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "never"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -507,15 +528,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "basic": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "basic"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -654,61 +670,6 @@
         "size"
       ],
       "type": "object"
-    },
-    "DiscChange": {
-      "oneOf": [
-        {
-          "properties": {
-            "insert": {
-              "properties": {
-                "_0": {
-                  "format": "uri",
-                  "type": "string"
-                },
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "_0",
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "insert"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "eject": {
-              "properties": {
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "eject"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "DiscDrive": {
       "properties": {
@@ -1009,32 +970,7 @@
       "type": "string"
     },
     "Explanation": {
-      "properties": {
-        "actions": {
-          "items": {
-            "$ref": "#/$defs/RecoveryAction"
-          },
-          "type": "array"
-        },
-        "code": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ProblemKind"
-        },
-        "problem": {
-          "$ref": "#/$defs/HostText"
-        },
-        "suggestion": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "actions",
-        "kind",
-        "problem"
-      ],
-      "type": "object"
+      "$ref": "#/$defs/CommandLineError.Body"
     },
     "FolderAllowance": {
       "properties": {
@@ -1077,26 +1013,21 @@
     "ForwardStatus.State": {
       "oneOf": [
         {
-          "properties": {
-            "listening": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "listening"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "unavailable": {
               "properties": {
-                "_0": {
+                "reason": {
                   "type": "string"
                 }
               },
               "required": [
-                "_0"
+                "reason"
               ],
               "type": "object"
             }
@@ -1107,15 +1038,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "stopped": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "stopped"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -1321,12 +1247,12 @@
           "properties": {
             "synced": {
               "properties": {
-                "offsetMilliseconds": {
-                  "type": "integer"
+                "offset": {
+                  "$ref": "#/$defs/Milliseconds"
                 }
               },
               "required": [
-                "offsetMilliseconds"
+                "offset"
               ],
               "type": "object"
             }
@@ -1340,8 +1266,8 @@
           "properties": {
             "drifted": {
               "properties": {
-                "offsetMilliseconds": {
-                  "type": "integer"
+                "offset": {
+                  "$ref": "#/$defs/Milliseconds"
                 },
                 "reason": {
                   "type": "string"
@@ -1494,26 +1420,16 @@
     "GuestNetwork": {
       "oneOf": [
         {
-          "properties": {
-            "connected": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "connected"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "noAddress": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "noAddress"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -1592,15 +1508,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "off": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "off"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -1641,15 +1552,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "detached": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "detached"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -1671,81 +1577,6 @@
           "type": "object"
         }
       ]
-    },
-    "GuestNotice": {
-      "properties": {
-        "restart": {
-          "$ref": "#/$defs/GuestNotice.Restart"
-        },
-        "revert": {
-          "$ref": "#/$defs/GuestNotice.Revert"
-        },
-        "sequence": {
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "sequence"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Restart": {
-      "properties": {
-        "at": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Revert": {
-      "properties": {
-        "at": {
-          "format": "date-time",
-          "type": "string"
-        },
-        "booted": {
-          "type": "boolean"
-        },
-        "by": {
-          "$ref": "#/$defs/GuestNotice.Revert.Who"
-        },
-        "includesMemory": {
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "snapshot": {
-          "format": "uuid",
-          "type": "string"
-        },
-        "takenAt": {
-          "format": "date-time",
-          "type": "string"
-        }
-      },
-      "required": [
-        "at",
-        "booted",
-        "includesMemory"
-      ],
-      "type": "object"
-    },
-    "GuestNotice.Revert.Who": {
-      "enum": [
-        "person",
-        "agent",
-        "guest"
-      ],
-      "type": "string"
     },
     "GuestOperatingSystem": {
       "enum": [
@@ -1812,37 +1643,22 @@
     "GuestTrustState": {
       "oneOf": [
         {
-          "properties": {
-            "trusted": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "trusted"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "awaitingApproval": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "awaitingApproval"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "removed": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "removed"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -1866,33 +1682,7 @@
       ]
     },
     "HostText": {
-      "items": {
-        "oneOf": [
-          {
-            "properties": {
-              "host": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "host"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "guest": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "guest"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "type": "array"
+      "type": "string"
     },
     "IPv4Address": {
       "format": "ipv4",
@@ -2000,15 +1790,6 @@
       ],
       "type": "string"
     },
-    "InstallationFileKind": {
-      "enum": [
-        "iso",
-        "ipsw",
-        "diskImage",
-        "machine"
-      ],
-      "type": "string"
-    },
     "JobID": {
       "type": "string"
     },
@@ -2057,26 +1838,21 @@
           "type": "object"
         },
         {
-          "properties": {
-            "firmwareVariables": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "firmwareVariables"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "snapshots": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -2090,12 +1866,12 @@
           "properties": {
             "savedStates": {
               "properties": {
-                "_0": {
+                "count": {
                   "type": "integer"
                 }
               },
               "required": [
-                "_0"
+                "count"
               ],
               "type": "object"
             }
@@ -2109,7 +1885,7 @@
           "properties": {
             "otherDisks": {
               "properties": {
-                "_0": {
+                "names": {
                   "items": {
                     "type": "string"
                   },
@@ -2117,7 +1893,7 @@
                 }
               },
               "required": [
-                "_0"
+                "names"
               ],
               "type": "object"
             }
@@ -2128,26 +1904,16 @@
           "type": "object"
         },
         {
-          "properties": {
-            "guestTools": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "guestTools"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
-          "properties": {
-            "appSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "appSettings"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -2395,16 +2161,13 @@
       ],
       "type": "object"
     },
-    "MachineConfiguration": {
+    "MachineDetails": {
       "properties": {
         "acceleratedGraphics": {
           "type": "boolean"
         },
         "account": {
           "$ref": "#/$defs/GuestAccount"
-        },
-        "agentAnsweredInLastRun": {
-          "type": "boolean"
         },
         "clipboard": {
           "$ref": "#/$defs/ClipboardSharing"
@@ -2457,15 +2220,6 @@
             "$ref": "#/$defs/PortForward"
           },
           "type": "array"
-        },
-        "generation": {
-          "$ref": "#/$defs/MachineGeneration"
-        },
-        "guestHostName": {
-          "type": "string"
-        },
-        "guestNotice": {
-          "$ref": "#/$defs/GuestNotice"
         },
         "id": {
           "$ref": "#/$defs/VirtualMachineID"
@@ -2553,9 +2307,6 @@
           "format": "date-time",
           "type": "string"
         },
-        "version": {
-          "type": "integer"
-        },
         "watchdog": {
           "type": "boolean"
         },
@@ -2581,23 +2332,7 @@
         "name",
         "operatingSystem",
         "shares",
-        "snapshotPolicy",
-        "version"
-      ],
-      "type": "object"
-    },
-    "MachineGeneration": {
-      "properties": {
-        "value": {
-          "format": "uuid",
-          "type": "string"
-        },
-        "volume": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "value"
+        "snapshotPolicy"
       ],
       "type": "object"
     },
@@ -2908,13 +2643,6 @@
       ],
       "type": "string"
     },
-    "OSMatesLink": {
-      "enum": [
-        "windowsArm64Download",
-        "plans"
-      ],
-      "type": "string"
-    },
     "PartitionGrowth": {
       "properties": {
         "diskSize": {
@@ -2941,15 +2669,10 @@
     "PauseReason": {
       "oneOf": [
         {
-          "properties": {
-            "person": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "person"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -3018,15 +2741,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "hostAsleep": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "hostAsleep"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -3095,309 +2813,6 @@
         "video"
       ],
       "type": "string"
-    },
-    "RecoveryAction": {
-      "oneOf": [
-        {
-          "properties": {
-            "start": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                },
-                "queue": {
-                  "type": "boolean"
-                },
-                "withoutNetwork": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "machine",
-                "queue",
-                "withoutNetwork"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "start"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "startFromDisk": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "startFromDisk"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "shutDown": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "shutDown"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "resumeCreation": {
-              "properties": {
-                "file": {
-                  "$ref": "#/$defs/InstallationFileKind"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "resumeCreation"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "delete": {
-              "properties": {
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "delete"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "signIn": {
-              "properties": {
-                "locked": {
-                  "type": "boolean"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "locked",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "signIn"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "setPassword": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "setPassword"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "renewHostKey": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "renewHostKey"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "snapshotWithoutMemory": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "snapshotWithoutMemory"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "pushWorkspace": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "pushWorkspace"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "listImages": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "listImages"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openPage": {
-              "properties": {
-                "_0": {
-                  "$ref": "#/$defs/OSMatesLink"
-                }
-              },
-              "required": [
-                "_0"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "openPage"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openLoginItems": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "openLoginItems"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "captureScreen": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "captureScreen"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "changeDiscAnyway": {
-              "properties": {
-                "_1": {
-                  "$ref": "#/$defs/DiscChange"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "_1",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "changeDiscAnyway"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "accountSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "accountSettings"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "RosettaAvailability": {
       "enum": [
@@ -3564,26 +2979,21 @@
     "SnapshotOrigin": {
       "oneOf": [
         {
-          "properties": {
-            "manual": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "manual"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
             "agentSession": {
               "properties": {
-                "_0": {
+                "session": {
                   "$ref": "#/$defs/AgentSessionMark"
                 }
               },
               "required": [
-                "_0"
+                "session"
               ],
               "type": "object"
             }
@@ -3638,12 +3048,12 @@
           "properties": {
             "schedule": {
               "properties": {
-                "_0": {
+                "schedule": {
                   "$ref": "#/$defs/SnapshotSchedule"
                 }
               },
               "required": [
-                "_0"
+                "schedule"
               ],
               "type": "object"
             }
@@ -3766,12 +3176,12 @@
           "properties": {
             "beforeMacOSUpdate": {
               "properties": {
-                "_0": {
+                "update": {
                   "$ref": "#/$defs/MacOSUpdateMark"
                 }
               },
               "required": [
-                "_0"
+                "update"
               ],
               "type": "object"
             }
@@ -4506,7 +3916,7 @@
       "$ref": "#/$defs/JobID"
     },
     "configuration": {
-      "$ref": "#/$defs/MachineConfiguration"
+      "$ref": "#/$defs/MachineDetails"
     },
     "control": {
       "$ref": "#/$defs/MachineLease"

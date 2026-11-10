@@ -22,7 +22,7 @@
   "properties": {
     "files": {
       "properties": {
-        "guest_data": {
+        "guestData": {
           "items": {
             "type": "string"
           },
@@ -30,7 +30,7 @@
         }
       },
       "required": [
-        "guest_data"
+        "guestData"
       ],
       "type": "object"
     },
@@ -47,11 +47,11 @@
           "minimum": 0,
           "type": "integer"
         },
-        "shown_height": {
+        "shownHeight": {
           "minimum": 0,
           "type": "integer"
         },
-        "shown_width": {
+        "shownWidth": {
           "minimum": 0,
           "type": "integer"
         },
@@ -63,8 +63,8 @@
       "required": [
         "format",
         "height",
-        "shown_height",
-        "shown_width",
+        "shownHeight",
+        "shownWidth",
         "width"
       ],
       "type": "object"
@@ -94,7 +94,7 @@
           ],
           "type": "string"
         },
-        "guest_data": {
+        "guestData": {
           "type": "string"
         },
         "shown": {
@@ -104,7 +104,7 @@
       },
       "required": [
         "bytes",
-        "guest_data",
+        "guestData",
         "shown"
       ],
       "type": "object"

@@ -352,7 +352,7 @@ public final class MachineCreatorModel {
     }
 
     // Made at once from the template, as `vm clone` makes it; nil after a failure, which `failure` holds.
-    public func createFromTemplate() async -> MachineConfiguration? {
+    public func createFromTemplate() async -> MachineDetails? {
         guard canCreate, let chosenTemplate else { return nil }
         isCreating = true
         do {

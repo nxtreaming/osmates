@@ -8,7 +8,7 @@ public enum AgentTemplate {
     // How a request that names no machine names its source.
     public static let spoken = "the template for agents"
 
-    public static func newest(in machines: [MachineConfiguration]) -> MachineConfiguration? {
+    public static func newest<Machine: ConfiguredMachine>(in machines: [Machine]) -> Machine? {
         machines.filter { $0.templateSince != nil && $0.origin == nil && $0.source?.image == image }
             .max { ($0.templateSince ?? .distantPast, $0.name) < ($1.templateSince ?? .distantPast, $1.name) }
     }

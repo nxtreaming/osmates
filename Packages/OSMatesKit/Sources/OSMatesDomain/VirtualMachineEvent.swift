@@ -383,7 +383,7 @@ public struct SnapshotReference: Codable, Hashable, Sendable {
 public struct MachineInfo: Codable, Hashable, Sendable {
     public var status: VirtualMachineStatus
     // Nil for a machine started from a spec file rather than the library.
-    public var configuration: MachineConfiguration?
+    public var configuration: MachineDetails?
     public var display: DisplayState?
     public var agent: GuestAgentStatus?
     public var snapshots: [SnapshotRecord]
@@ -450,7 +450,7 @@ public struct MachineInfo: Codable, Hashable, Sendable {
         self.move = move
         self.dataDisks = dataDisks
         self.status = status
-        self.configuration = configuration
+        self.configuration = configuration.map(MachineDetails.init)
         self.display = display
         self.agent = agent
         self.snapshots = snapshots
@@ -783,6 +783,382 @@ extension VirtualMachineEvent.Kind: EncodedCases {
         case .macOSUpdateNotSaved: .macOSUpdateNotSaved
         case .returnPathsChanged: .returnPathsChanged
         case .returnPathsUnwatched: .returnPathsUnwatched
+        }
+    }
+}
+
+extension VirtualMachineEvent.Kind {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .state: self = .state(try coded.value("state"), detail: try coded.optional("detail"))
+        case .agentConnected: self = .agentConnected(agent: try coded.value("agent"))
+        case .agentUpdating: self = .agentUpdating(from: try coded.value("from"), to: try coded.value("to"))
+        case .agentUpdateFailed: self = .agentUpdateFailed(reason: try coded.value("reason"))
+        case .agentLost: self = .agentLost
+        case .guestUnresponsive: self = .guestUnresponsive
+        case .loginScreen: self = .loginScreen
+        case .signedIn: self = .signedIn(user: try coded.value("user"))
+        case .locked: self = .locked
+        case .unlocked: self = .unlocked
+        case .dialogShown: self = .dialogShown(try coded.value("dialog"))
+        case .dialogClosed: self = .dialogClosed(try coded.value("dialog"))
+        case .displayChanged: self = .displayChanged(try coded.value("display"))
+        case .shareUnavailable:
+            self = .shareUnavailable(name: try coded.value("name"), reason: try coded.value("reason"))
+        case .created: self = .created
+        case .deleted: self = .deleted
+        case .creationStarted: self = .creationStarted
+        case .creationInterrupted: self = .creationInterrupted(try coded.value("interruption"))
+        case .compactionStarted: self = .compactionStarted(job: try coded.value("job"))
+        case .compactionEnded: self = .compactionEnded
+        case .diskGrowthStarted: self = .diskGrowthStarted(job: try coded.value("job"))
+        case .diskGrowthEnded: self = .diskGrowthEnded
+        case .moveStarted: self = .moveStarted(job: try coded.value("job"))
+        case .moveEnded: self = .moveEnded(to: try coded.optional("to"))
+        case .diskGrown: self = .diskGrown(size: try coded.value("size"))
+        case .partitionGrown:
+            self = .partitionGrown(
+                volume: try coded.value("volume"), size: try coded.value("size"), free: try coded.value("free"))
+        case .partitionGrowthWaits: self = .partitionGrowthWaits(reason: try coded.value("reason"))
+        case .partitionGrowthFailed:
+            self = .partitionGrowthFailed(reason: try coded.value("reason"), retries: try coded.value("retries"))
+        case .diskCounted: self = .diskCounted(extents: try coded.value("extents"))
+        case .restarted: self = .restarted(inARow: try coded.optional("inARow"))
+        case .resumedFromMemory: self = .resumedFromMemory(try coded.value("memory"))
+        case .suspensionDiscarded: self = .suspensionDiscarded
+        case .stopCodeShown: self = .stopCodeShown(try coded.value("stopCode"))
+        case .snapshotsChanged: self = .snapshotsChanged
+        case .settingsChanged: self = .settingsChanged
+        case .automaticSnapshotFailed: self = .automaticSnapshotFailed(reason: try coded.value("reason"))
+        case .automaticSnapshotWithoutMemory: self = .automaticSnapshotWithoutMemory(reason: try coded.value("reason"))
+        case .retentionFailed: self = .retentionFailed(reason: try coded.value("reason"))
+        case .controlStarted: self = .controlStarted(holder: try coded.value("holder"))
+        case .controlPaused: self = .controlPaused(holder: try coded.value("holder"))
+        case .controlResumed: self = .controlResumed(holder: try coded.value("holder"))
+        case .controlEnded: self = .controlEnded(holder: try coded.value("holder"), reason: try coded.value("reason"))
+        case .personTookControl: self = .personTookControl
+        case .keptCloneUnseen: self = .keptCloneUnseen
+        case .networkChanged: self = .networkChanged(try coded.value("network"))
+        case .clockChanged: self = .clockChanged(try coded.value("clock"))
+        case .forwardUnavailable:
+            self = .forwardUnavailable(forward: try coded.value("forward"), reason: try coded.value("reason"))
+        case .forwardRefused:
+            self = .forwardRefused(forward: try coded.value("forward"), reason: try coded.value("reason"))
+        case .sharesMounted:
+            self = .sharesMounted(root: try coded.value("root"), remounted: try coded.value("remounted"))
+        case .sharesNotMounted: self = .sharesNotMounted(reason: try coded.value("reason"))
+        case .shareReplayCollapsed: self = .shareReplayCollapsed(paths: try coded.value("paths"))
+        case .shareReplayOff: self = .shareReplayOff(reason: try coded.value("reason"))
+        case .workspacePushed:
+            self = .workspacePushed(folder: try coded.value("folder"), guestPath: try coded.value("guestPath"))
+        case .workspaceDiffTaken:
+            self = .workspaceDiffTaken(
+                path: try coded.value("path"), changes: try coded.value("changes"),
+                returnPaths: try coded.value("returnPaths"), atStop: try coded.value("atStop"))
+        case .workspaceKept: self = .workspaceKept(reason: try coded.value("reason"))
+        case .workspaceForgotten: self = .workspaceForgotten(reason: try coded.value("reason"))
+        case .guestKernelFault: self = .guestKernelFault(try coded.value("fault"))
+        case .microphone: self = .microphone(try coded.value("state"))
+        case .soundUnavailable: self = .soundUnavailable(reason: try coded.value("reason"))
+        case .suspendable: self = .suspendable(try coded.value("canSuspend"))
+        case .notStartedAtLogin: self = .notStartedAtLogin(try coded.value("error"))
+        case .displayFellBack: self = .displayFellBack(reason: try coded.value("reason"))
+        case .displayRecovered: self = .displayRecovered
+        case .windowsDriversInstalling:
+            self = .windowsDriversInstalling(set: try coded.value("set"), snapshot: try coded.value("snapshot"))
+        case .windowsDriversInstalled: self = .windowsDriversInstalled(try coded.value("report"))
+        case .windowsDriversNotInstalled:
+            self = .windowsDriversNotInstalled(reason: try coded.value("reason"), retries: try coded.value("retries"))
+        case .rosettaUnavailable: self = .rosettaUnavailable(try coded.value("availability"))
+        case .rosettaRegistered: self = .rosettaRegistered(byGuest: try coded.value("byGuest"))
+        case .rosettaNotRegistered: self = .rosettaNotRegistered(reason: try coded.value("reason"))
+        case .guestRequest:
+            self = .guestRequest(
+                action: try coded.value("action"), snapshot: try coded.optional("snapshot"),
+                outcome: try coded.value("outcome"))
+        case .guestRequestsRefused: self = .guestRequestsRefused(count: try coded.value("count"))
+        case .guestRequestsLimited: self = .guestRequestsLimited(count: try coded.value("count"))
+        case .memoryOverBudget: self = .memoryOverBudget(try coded.value("memory"))
+        case .memoryWithinBudget: self = .memoryWithinBudget(try coded.value("memory"))
+        case .egressBlocked: self = .egressBlocked(try coded.value("block"))
+        case .egressChanged: self = .egressChanged(try coded.value("change"))
+        case .discInserted: self = .discInserted(drive: try coded.value("drive"), name: try coded.value("name"))
+        case .discEjected:
+            self = .discEjected(
+                drive: try coded.value("drive"), name: try coded.value("name"), by: try coded.value("by"))
+        case .discUnavailable:
+            self = .discUnavailable(
+                drive: try coded.value("drive"), name: try coded.value("name"), reason: try coded.value("reason"))
+        case .screenKeptOn: self = .screenKeptOn(account: try coded.optional("account"))
+        case .screenNotKeptOn: self = .screenNotKeptOn(reason: try coded.value("reason"))
+        case .watchdogRestarting: self = .watchdogRestarting(count: try coded.value("count"))
+        case .watchdogRefused: self = .watchdogRefused(try coded.value("error"))
+        case .watchdogLeftStopped: self = .watchdogLeftStopped(try coded.value("error"))
+        case .credential: self = .credential(try coded.value("event"))
+        case .macOSChanged:
+            self = .macOSChanged(
+                from: try coded.value("from"), to: try coded.value("to"), wayBack: try coded.optional("wayBack"))
+        case .macOSUpdateNotSaved:
+            self = .macOSUpdateNotSaved(offered: try coded.optional("offered"), reason: try coded.value("reason"))
+        case .returnPathsChanged: self = .returnPathsChanged(try coded.value("report"))
+        case .returnPathsUnwatched:
+            self = .returnPathsUnwatched(share: try coded.value("share"), reason: try coded.value("reason"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .agentLost, .guestUnresponsive, .loginScreen, .locked, .unlocked, .created, .deleted, .creationStarted,
+            .compactionEnded, .diskGrowthEnded, .suspensionDiscarded, .snapshotsChanged, .settingsChanged,
+            .personTookControl, .keptCloneUnseen, .displayRecovered:
+            try CaseEncoder.name(encodedCase, to: encoder)
+        case .state(let state, let detail):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(state, "state")
+            try values.encodeIfPresent(detail, "detail")
+        case .agentConnected(let agent):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(agent, "agent")
+        case .agentUpdating(let from, let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(from, "from")
+            try values.encode(to, "to")
+        case .agentUpdateFailed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .signedIn(let user):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(user, "user")
+        case .dialogShown(let dialog):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(dialog, "dialog")
+        case .dialogClosed(let dialog):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(dialog, "dialog")
+        case .displayChanged(let display):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(display, "display")
+        case .shareUnavailable(let name, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(name, "name")
+            try values.encode(reason, "reason")
+        case .creationInterrupted(let interruption):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(interruption, "interruption")
+        case .compactionStarted(let job):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(job, "job")
+        case .diskGrowthStarted(let job):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(job, "job")
+        case .moveStarted(let job):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(job, "job")
+        case .moveEnded(let to):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(to, "to")
+        case .diskGrown(let size):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(size, "size")
+        case .partitionGrown(let volume, let size, let free):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(volume, "volume")
+            try values.encode(size, "size")
+            try values.encode(free, "free")
+        case .partitionGrowthWaits(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .partitionGrowthFailed(let reason, let retries):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+            try values.encode(retries, "retries")
+        case .diskCounted(let extents):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(extents, "extents")
+        case .restarted(let inARow):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(inARow, "inARow")
+        case .resumedFromMemory(let memory):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(memory, "memory")
+        case .stopCodeShown(let stopCode):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(stopCode, "stopCode")
+        case .automaticSnapshotFailed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .automaticSnapshotWithoutMemory(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .retentionFailed(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .controlStarted(let holder):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(holder, "holder")
+        case .controlPaused(let holder):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(holder, "holder")
+        case .controlResumed(let holder):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(holder, "holder")
+        case .controlEnded(let holder, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(holder, "holder")
+            try values.encode(reason, "reason")
+        case .networkChanged(let network):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(network, "network")
+        case .clockChanged(let clock):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(clock, "clock")
+        case .forwardUnavailable(let forward, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(forward, "forward")
+            try values.encode(reason, "reason")
+        case .forwardRefused(let forward, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(forward, "forward")
+            try values.encode(reason, "reason")
+        case .sharesMounted(let root, let remounted):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(root, "root")
+            try values.encode(remounted, "remounted")
+        case .sharesNotMounted(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .shareReplayCollapsed(let paths):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(paths, "paths")
+        case .shareReplayOff(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .workspacePushed(let folder, let guestPath):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(folder, "folder")
+            try values.encode(guestPath, "guestPath")
+        case .workspaceDiffTaken(let path, let changes, let returnPaths, let atStop):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(path, "path")
+            try values.encode(changes, "changes")
+            try values.encode(returnPaths, "returnPaths")
+            try values.encode(atStop, "atStop")
+        case .workspaceKept(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .workspaceForgotten(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .guestKernelFault(let fault):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(fault, "fault")
+        case .microphone(let state):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(state, "state")
+        case .soundUnavailable(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .suspendable(let canSuspend):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(canSuspend, "canSuspend")
+        case .notStartedAtLogin(let error):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(error, "error")
+        case .displayFellBack(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .windowsDriversInstalling(let set, let snapshot):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(set, "set")
+            try values.encode(snapshot, "snapshot")
+        case .windowsDriversInstalled(let report):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(report, "report")
+        case .windowsDriversNotInstalled(let reason, let retries):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+            try values.encode(retries, "retries")
+        case .rosettaUnavailable(let availability):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(availability, "availability")
+        case .rosettaRegistered(let byGuest):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(byGuest, "byGuest")
+        case .rosettaNotRegistered(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .guestRequest(let action, let snapshot, let outcome):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(action, "action")
+            try values.encodeIfPresent(snapshot, "snapshot")
+            try values.encode(outcome, "outcome")
+        case .guestRequestsRefused(let count):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(count, "count")
+        case .guestRequestsLimited(let count):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(count, "count")
+        case .memoryOverBudget(let memory):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(memory, "memory")
+        case .memoryWithinBudget(let memory):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(memory, "memory")
+        case .egressBlocked(let block):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(block, "block")
+        case .egressChanged(let change):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(change, "change")
+        case .discInserted(let drive, let name):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(drive, "drive")
+            try values.encode(name, "name")
+        case .discEjected(let drive, let name, let by):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(drive, "drive")
+            try values.encode(name, "name")
+            try values.encode(by, "by")
+        case .discUnavailable(let drive, let name, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(drive, "drive")
+            try values.encode(name, "name")
+            try values.encode(reason, "reason")
+        case .screenKeptOn(let account):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(account, "account")
+        case .screenNotKeptOn(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .watchdogRestarting(let count):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(count, "count")
+        case .watchdogRefused(let error):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(error, "error")
+        case .watchdogLeftStopped(let error):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(error, "error")
+        case .credential(let event):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(event, "event")
+        case .macOSChanged(let from, let to, let wayBack):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(from, "from")
+            try values.encode(to, "to")
+            try values.encodeIfPresent(wayBack, "wayBack")
+        case .macOSUpdateNotSaved(let offered, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encodeIfPresent(offered, "offered")
+            try values.encode(reason, "reason")
+        case .returnPathsChanged(let report):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(report, "report")
+        case .returnPathsUnwatched(let share, let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(share, "share")
+            try values.encode(reason, "reason")
         }
     }
 }

@@ -235,7 +235,7 @@
       "type": "string"
     },
     "frame_id": {
-      "description": "The frame_id of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer action is refused once the display has shown another size, or the machine started again, since that frame.",
+      "description": "The frameId of the screenshot the coordinates come from, such as 5e0c9b21-1287. A pointer action is refused once the display has shown another size, or the machine started again, since that frame.",
       "type": "string"
     },
     "max_long_edge": {

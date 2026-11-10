@@ -41,8 +41,7 @@ enum SnapshotsUITestSupport {
     }
 
     static func snapshots(of machine: String) throws -> [SnapshotDetails] {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(
             [SnapshotDetails].self, from: Data(UITestSupport.osmates("snapshot", "list", machine, "--json").utf8))
     }

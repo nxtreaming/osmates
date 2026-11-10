@@ -233,8 +233,7 @@ extension IntegrationTests {
 
             #expect(text(try call("vm_snapshot", ["vm": name, "name": "clean"])).contains("Took snapshot"))
             // An agent's snapshot carries its client, which the policy's Keep counts (ADR-0079).
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let clean = try decoder.decode(
                 [SnapshotDetails].self,
                 from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)

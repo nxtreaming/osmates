@@ -61,7 +61,7 @@ extension VirtualMachineSupervisorTests {
     @Test func mutesAnAgentsClone() async throws {
         let supervisor = makeSupervisor()
         _ = try await windowsMachine(supervisor)
-        let clone = try await supervisor.cloneMachine(
+        let clone = try await supervisor.clone(
             CloneRequest(source: "win", name: "win-sandbox", preset: .agentSandbox))
         #expect(clone.sound == .quiet)
     }

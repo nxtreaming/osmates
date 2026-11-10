@@ -114,7 +114,7 @@
     "answered": {
       "type": "boolean"
     },
-    "coordinate_space": {
+    "coordinateSpace": {
       "enum": [
         "display",
         "screenshot",
@@ -127,7 +127,7 @@
     },
     "element": {
       "properties": {
-        "guest_data": {
+        "guestData": {
           "items": {
             "properties": {
               "actions": {
@@ -188,7 +188,7 @@
               "value": {
                 "type": "string"
               },
-              "value_cut": {
+              "valueCut": {
                 "type": "boolean"
               }
             },
@@ -207,7 +207,7 @@
         }
       },
       "required": [
-        "guest_data"
+        "guestData"
       ],
       "type": "object"
     },
@@ -220,7 +220,7 @@
   },
   "required": [
     "answered",
-    "coordinate_space",
+    "coordinateSpace",
     "effect",
     "pattern",
     "verification"

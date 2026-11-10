@@ -16,10 +16,9 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let name = "it-\(image.prefix { $0 != "-" })-\(UUID().uuidString.prefix(8).lowercased())"
             let key = try environment.makeSSHKey(named: name)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--image", image, "--memory", "2G", "--disk", "8G",
@@ -28,7 +27,7 @@ extension IntegrationTests {
                     )
                     .utf8))
             let bundle = MachineBundle(library: Self.library, id: machine.id)
-            let spec = machine.spec(in: bundle)
+            let spec = try machine.spec(in: bundle)
             defer { environment.remove(name) }
 
             #expect(machine.name == name && machine.source?.image == image)
@@ -132,9 +131,9 @@ extension IntegrationTests {
 
         // ADR-0073: a reserve raised past the Mac's free space pauses the machine as a volume that nearly filled
         // would; it says so everywhere, refuses what a held guest cannot do, and shuts down cleanly when stopped.
-        func checkPauseForRoom(of machine: MachineConfiguration, in environment: IntegrationEnvironment) async throws {
+        func checkPauseForRoom(of machine: MachineDetails, in environment: IntegrationEnvironment) async throws {
             let name = machine.name
-            let spec = machine.spec(in: MachineBundle(library: Self.library, id: machine.id))
+            let spec = try machine.spec(in: MachineBundle(library: Self.library, id: machine.id))
             let defaults = URL(filePath: "/usr/bin/defaults")
             let (domain, key) = ("com.osmates.OSMates.Worker", "TestVolumeReserve")
             func state() throws -> VirtualMachineState? { try environment.status(of: spec)?.state }
@@ -201,7 +200,7 @@ extension IntegrationTests {
         // ADR-0056: `osmates ssh`, ssh through the Include, the pinned host key, which a wrong one fails, and the
         // machine's key authorized once.
         func checkSSH(
-            to machine: MachineConfiguration, as user: String, from image: String,
+            to machine: MachineDetails, as user: String, from image: String,
             in environment: IntegrationEnvironment
         ) throws {
             let name = machine.name
@@ -244,10 +243,9 @@ extension IntegrationTests {
         // disk carries; the pin is of the new keys (ADR-0056).
         func checkSSHToAClone(of name: String, in environment: IntegrationEnvironment) throws {
             let clone = "\(name)-clone"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let copy = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(environment.run(environment.cli, "vm", "clone", name, clone, "--json").utf8))
             defer { environment.remove(clone) }
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")
@@ -269,10 +267,9 @@ extension IntegrationTests {
             let environment = try #require(environment)
             let name = "it-nokey-\(UUID().uuidString.prefix(8).lowercased())"
             let clone = "\(name)-clone"
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let machine = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(
                     environment.run(
                         environment.cli, "vm", "create", name, "--image", "debian-13", "--memory", "2G", "--disk", "8G",
@@ -314,7 +311,7 @@ extension IntegrationTests {
                     .contains(renewed.split(separator: " ").prefix(2).joined(separator: " ")))
 
             let copy = try decoder.decode(
-                MachineConfiguration.self,
+                MachineDetails.self,
                 from: Data(environment.run(environment.cli, "vm", "clone", name, clone, "--json").utf8))
             try await environment.stopsAndWaits(name)
             try environment.run(environment.cli, "vm", "start", clone, "--wait", "agent")

@@ -12,7 +12,7 @@ extension AgentGateTests {
         var machine = try await world.machine("agent-linux")
         machine.source = ImageSource(image: AgentTemplate.image)
         try await world.store.update(machine)
-        return try await world.supervisor.makeTemplate(of: "agent-linux")
+        return try await world.supervisor.template(of: "agent-linux")
     }
 
     @Test func namesTheTemplateForAgentsOrRefuses() async throws {

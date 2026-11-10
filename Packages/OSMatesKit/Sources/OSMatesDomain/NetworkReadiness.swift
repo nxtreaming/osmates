@@ -250,8 +250,8 @@ public enum GuestNetwork: Codable, Hashable, Sendable, CustomStringConvertible {
 // when the set failed stays apart (ADR-0102).
 public enum GuestClock: Codable, Hashable, Sendable, CustomStringConvertible, HostTextConvertible {
     // Guest time minus the Mac's, within the tolerance and what the round trip leaves uncertain.
-    case synced(offsetMilliseconds: Int)
-    case drifted(offsetMilliseconds: Int?, reason: String, setError: String? = nil)
+    case synced(offset: Milliseconds)
+    case drifted(offset: Milliseconds?, reason: String, setError: String? = nil)
     case unchecked(reason: String)
 
     public static let tolerance = Duration.seconds(1)
@@ -274,9 +274,9 @@ public enum GuestClock: Codable, Hashable, Sendable, CustomStringConvertible, Ho
         text.description
     }
 
-    private static func spoken(_ milliseconds: Int) -> String {
-        abs(milliseconds) < 1000
-            ? "\(abs(milliseconds)) ms" : String(format: "%.1f s", Double(abs(milliseconds)) / 1000)
+    private static func spoken(_ offset: Milliseconds) -> String {
+        let milliseconds = abs(offset.count)
+        return milliseconds < 1000 ? "\(milliseconds) ms" : String(format: "%.1f s", Double(milliseconds) / 1000)
     }
 }
 
@@ -401,6 +401,52 @@ extension GuestNetwork: EncodedCases {
         case .restricted: .restricted
         case .detached: .detached
         case .hostOnly: .hostOnly
+        }
+    }
+}
+
+extension GuestNetwork {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .connected: self = .connected
+        case .noAddress: self = .noAddress
+        case .noDNS: self = .noDNS(reason: try coded.value("reason"))
+        case .isolated: self = .isolated(reason: try coded.value("reason"))
+        case .tunnelUnchecked: self = .tunnelUnchecked(interface: try coded.value("interface"))
+        case .lost: self = .lost(reason: try coded.value("reason"))
+        case .off: self = .off
+        case .unchecked: self = .unchecked(reason: try coded.value("reason"))
+        case .restricted: self = .restricted(mode: try coded.value("mode"))
+        case .detached: self = .detached
+        case .hostOnly: self = .hostOnly(network: try coded.value("network"))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .connected, .noAddress, .off, .detached: try CaseEncoder.name(encodedCase, to: encoder)
+        case .noDNS(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .isolated(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .tunnelUnchecked(let interface):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(interface, "interface")
+        case .lost(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .unchecked(let reason):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(reason, "reason")
+        case .restricted(let mode):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(mode, "mode")
+        case .hostOnly(let network):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(network, "network")
         }
     }
 }

@@ -178,7 +178,7 @@ enum GuestDataFuzz {
             }
             require(
                 json == ["message": .string(marked), "name": GuestData.value(name)],
-                "a quote's JSON is not one string with inline marks beside a guest_data field")
+                "a quote's JSON is not one string with inline marks beside a guestData field")
             var jsonBudget = GuestMarkup.Budget(share)
             let bounded = GuestData.bounded(json, budget: &jsonBudget)
             var jsonRoom = share
@@ -218,7 +218,7 @@ enum GuestDataFuzz {
                 json == [
                     "hostname": values[0], "operatingSystem": values[1], "kernel": values[2],
                     "addresses": [["interface": values[3], "address": "192.168.64.2"]], "sharesRoot": values[4],
-                ], "a guest's field is not {\"guest_data\": its value}")
+                ], "a guest's field is not {\"guestData\": its value}")
             let share = budget.remaining
             var jsonBudget = GuestMarkup.Budget(share)
             let bounded = GuestData.bounded(json, budget: &jsonBudget)

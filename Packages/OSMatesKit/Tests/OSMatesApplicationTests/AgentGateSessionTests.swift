@@ -80,7 +80,7 @@ extension AgentGateTests {
                 .cloneMachine(CloneRequest(source: "dev", name: "copy", ownerProcess: 1)), media: nil)
         }
         await #expect(throws: ServiceError.self, "the person's own clone is not bound to a session") {
-            _ = try await world.supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy", boundToSession: true))
+            _ = try await world.supervisor.clone(CloneRequest(source: "dev", name: "copy", boundToSession: true))
         }
     }
 }

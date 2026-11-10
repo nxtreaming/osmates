@@ -353,7 +353,7 @@ import Testing
     @Test func aCloneHasNoGuestNotice() async throws {
         let machine = try await world.machine()
         _ = try await world.library.changeGuestNotice(of: machine.id) { $0.restarted(at: .now) }
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         #expect(clone.guestNotice == nil)
         #expect(try await notice(machine)?.sequence == 1)
     }

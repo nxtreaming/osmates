@@ -3,7 +3,7 @@ import Foundation
 public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
     public var status: VirtualMachineStatus
     // Nil for a machine started from a spec file rather than the library.
-    public var configuration: MachineConfiguration?
+    public var configuration: MachineDetails?
     // The job that compacts the machine's disk, which nothing else of the machine waits for (ADR-0053).
     public var compaction: JobID?
     // The names OSMates' ssh_config serves for a library machine (ADR-0056).
@@ -23,7 +23,7 @@ public struct ListedMachine: Codable, Hashable, Sendable, Identifiable {
         bundle: String? = nil, move: JobID? = nil
     ) {
         self.status = status
-        self.configuration = configuration
+        self.configuration = configuration.map(MachineDetails.init)
         self.compaction = compaction
         self.ssh = ssh
         self.space = space

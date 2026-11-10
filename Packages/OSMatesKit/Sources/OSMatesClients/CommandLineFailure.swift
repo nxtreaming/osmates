@@ -1,4 +1,5 @@
 import Foundation
+import OSMatesAPI
 import OSMatesApplication
 import OSMatesDomain
 
@@ -89,4 +90,8 @@ public struct CommandLineError: Codable, Hashable, Sendable {
     public init(error: Body) {
         self.error = error
     }
+}
+
+extension SchemaContext {
+    public static var commandLine: SchemaContext { SchemaContext(errorObject: CommandLineError.Body.self) }
 }

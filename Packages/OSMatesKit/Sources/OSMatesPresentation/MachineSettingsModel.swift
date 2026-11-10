@@ -237,7 +237,7 @@ public final class MachineSettingsModel {
     }
 
     // osmatesd's, with the changes it took or has yet to take since in the order they were made.
-    public var configuration: MachineConfiguration? {
+    public var configuration: MachineDetails? {
         guard var configuration = info?.configuration else { return nil }
         for mutation in taken + pending {
             switch mutation.request {

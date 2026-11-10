@@ -263,6 +263,10 @@ public enum ImportedBoot: Codable, Hashable, Sendable {
     case linux(LinuxBoot)
     case macOS(MacBoot)
 
+    enum WindowsCodingKeys: String, CodingKey { case _0 = "boot" }
+    enum LinuxCodingKeys: String, CodingKey { case _0 = "boot" }
+    enum MacOSCodingKeys: String, CodingKey { case _0 = "boot" }
+
     public var system: GuestOperatingSystem {
         switch self {
         case .windows: .windows
@@ -894,6 +898,26 @@ extension ImportIdentity: EncodedCases {
     }
 }
 
+extension ImportIdentity {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .keep: self = .keep
+        case .systemUUID: self = .systemUUID(try coded.value("uuid"))
+        case .new: self = .new
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .keep, .new: try CaseEncoder.name(encodedCase, to: encoder)
+        case .systemUUID(let uuid):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(uuid, "uuid")
+        }
+    }
+}
+
 extension LeftBehind: EncodedCases {
     public enum EncodedCase: String, CaseIterable, Hashable, Sendable {
         case tpm, firmwareVariables, snapshots, savedStates, otherDisks, guestTools, appSettings
@@ -908,6 +932,39 @@ extension LeftBehind: EncodedCases {
         case .otherDisks: .otherDisks
         case .guestTools: .guestTools
         case .appSettings: .appSettings
+        }
+    }
+}
+
+extension LeftBehind {
+    public init(from decoder: any Decoder) throws {
+        let coded = try CaseDecoder<EncodedCase>(decoder)
+        switch coded.name {
+        case .tpm: self = .tpm(known: try coded.value("known"))
+        case .firmwareVariables: self = .firmwareVariables
+        case .snapshots: self = .snapshots(try coded.value("count"))
+        case .savedStates: self = .savedStates(try coded.value("count"))
+        case .otherDisks: self = .otherDisks(try coded.value("names"))
+        case .guestTools: self = .guestTools
+        case .appSettings: self = .appSettings
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .firmwareVariables, .guestTools, .appSettings: try CaseEncoder.name(encodedCase, to: encoder)
+        case .tpm(let known):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(known, "known")
+        case .snapshots(let count):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(count, "count")
+        case .savedStates(let count):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(count, "count")
+        case .otherDisks(let names):
+            var values = CaseEncoder.values(encodedCase, to: encoder)
+            try values.encode(names, "names")
         }
     }
 }

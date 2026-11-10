@@ -33,7 +33,7 @@ struct TemplateCommand: AsyncParsableCommand {
         @Argument(help: "The machine's name or identifier.")
         var machine: String
 
-        @OptionGroup var output: OutputOptions<MachineConfiguration>
+        @OptionGroup var output: OutputOptions<MachineDetails>
 
         func run() async throws {
             let template = try await makeService().makeTemplate(of: machine)
@@ -81,7 +81,7 @@ struct TemplateCommand: AsyncParsableCommand {
         @Argument(help: "The template's name or identifier.")
         var template: String
 
-        @OptionGroup var output: OutputOptions<MachineConfiguration>
+        @OptionGroup var output: OutputOptions<MachineDetails>
 
         func run() async throws {
             let machine = try await makeService().removeTemplate(of: template)

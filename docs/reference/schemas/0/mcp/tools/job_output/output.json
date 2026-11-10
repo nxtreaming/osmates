@@ -14,7 +14,7 @@
           ],
           "type": "string"
         },
-        "guest_data": {
+        "guestData": {
           "type": "string"
         },
         "shown": {
@@ -24,7 +24,7 @@
       },
       "required": [
         "bytes",
-        "guest_data",
+        "guestData",
         "shown"
       ],
       "type": "object"
@@ -35,7 +35,7 @@
     "job": {
       "type": "string"
     },
-    "next_offset": {
+    "nextOffset": {
       "minimum": 0,
       "type": "integer"
     },
@@ -55,7 +55,7 @@
     "data",
     "end",
     "job",
-    "next_offset",
+    "nextOffset",
     "offset",
     "stream"
   ],

@@ -79,11 +79,11 @@ public protocol VirtualMachineService: Sendable {
         template: String, diskSize: UInt64, file: InstallationFileInfo?, imageURL: URL?, image: DiskImageInfo?,
         volume: String?
     ) async throws -> StorageEstimate
-    func cloneMachine(_ request: CloneRequest) async throws -> MachineConfiguration
+    func cloneMachine(_ request: CloneRequest) async throws -> MachineDetails
     // A shut-down library machine becomes a template, which never starts or changes and which new machines are clones
     // of, and a template a machine again (ADR-0161).
-    func makeTemplate(of machine: String) async throws -> MachineConfiguration
-    func removeTemplate(of machine: String) async throws -> MachineConfiguration
+    func makeTemplate(of machine: String) async throws -> MachineDetails
+    func removeTemplate(of machine: String) async throws -> MachineDetails
     func startMachine(named name: String, options: StartOptions) async throws -> VirtualMachineStatus
     // Stop, then start with the run's window and network choice: the person's, which applies a policy that waits for
     // it; an agent stops and starts the machine instead (ADR-0086 decision 5).

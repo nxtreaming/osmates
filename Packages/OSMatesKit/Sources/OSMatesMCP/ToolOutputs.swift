@@ -10,14 +10,12 @@ public enum ToolOutputs {
         case unknownTool(String)
         case noDefinition(String)
         case unmarked(GuestPath, String)
-        case clash(String)
 
         public var description: String {
             switch self {
             case .unknownTool(let name): "\(name) has no entry in ToolOutputs."
             case .noDefinition(let name): "\(name) names no definition."
             case .unmarked(let path, let reason): "the guest path \(path) \(reason)."
-            case .clash(let name): "two schemas are named \(name)."
             }
         }
     }
@@ -34,7 +32,7 @@ public enum ToolOutputs {
                     "templates": .array(try parts.agents(TemplateMachine.self)),
                 ], required: ["machines", "creations", "templates"])
         case "vm_info":
-            root = try parts.info(failure: true)
+            root = try parts.info()
         case "vm_forward":
             root = .object(["forwards": .array(try parts.plain(ForwardStatus.self))], required: ["forwards"])
         case "vm_egress":
@@ -47,7 +45,7 @@ public enum ToolOutputs {
             survey.title = "check"
             root = Self.objects([Self.runningJob, try parts.result(.machine), survey])
         case "vm_clone":
-            root = try parts.agents(MachineConfiguration.self, marking: GuestFields.configuration)
+            root = try parts.agents(MachineDetails.self, marking: GuestFields.configuration)
         case "vm_delete":
             root = try parts.handle(.deleted)
         case "vm_start":
@@ -75,9 +73,9 @@ public enum ToolOutputs {
         case "vm_read_file":
             root = .object(
                 [
-                    "path": .string, "offset": .unsigned, "next_offset": .unsigned, "complete": .boolean,
+                    "path": .string, "offset": .unsigned, "nextOffset": .unsigned, "complete": .boolean,
                     "content": Self.payload,
-                ], required: ["path", "offset", "next_offset", "complete", "content"])
+                ], required: ["path", "offset", "nextOffset", "complete", "content"])
         case "vm_write_file":
             root = .object(
                 ["path": .string, "bytes": .unsigned, "verification": try parts.plain(Verification.self)],
@@ -85,9 +83,9 @@ public enum ToolOutputs {
         case "vm_read_clipboard":
             let image = JSONSchema.object(
                 [
-                    "width": .unsigned, "height": .unsigned, "shown_width": .unsigned, "shown_height": .unsigned,
+                    "width": .unsigned, "height": .unsigned, "shownWidth": .unsigned, "shownHeight": .unsigned,
                     "format": Self.imageFormat,
-                ], required: ["width", "height", "shown_width", "shown_height", "format"])
+                ], required: ["width", "height", "shownWidth", "shownHeight", "format"])
             root = .object(
                 [
                     "sequence": .unsigned, "origin": try parts.plain(ClipboardOrigin.self),
@@ -116,8 +114,8 @@ public enum ToolOutputs {
             root = Self.screenshot
         case "screen_wait":
             root = .object(
-                ["frame_id": .string, "satisfied": .boolean, "screenshot": Self.screenshot],
-                required: ["frame_id", "satisfied"])
+                ["frameId": .string, "satisfied": .boolean, "screenshot": Self.screenshot],
+                required: ["frameId", "satisfied"])
         case "input_actions":
             root = .object(
                 [
@@ -130,9 +128,9 @@ public enum ToolOutputs {
                 ["text": .string, "confidence": .number, "box": Self.box], required: ["text", "confidence", "box"])
             root = .object(
                 [
-                    "coordinate_space": Self.coordinateSpace, "lines": Self.guestData(.array(line)),
-                    "frame_id": .string, "truncated": .enumeration(["budget"]),
-                ], required: ["coordinate_space", "lines"])
+                    "coordinateSpace": Self.coordinateSpace, "lines": Self.guestData(.array(line)),
+                    "frameId": .string, "truncated": .enumeration(["budget"]),
+                ], required: ["coordinateSpace", "lines"])
         case "type_text":
             root = .object(
                 ["method": .enumeration(["keys", "paste"]), "verification": try parts.plain(Verification.self)],
@@ -141,19 +139,20 @@ public enum ToolOutputs {
             let truncations = JSONSchema.enumeration(AccessibilityTruncation.allCases.map(\.rawValue))
             root = .object(
                 [
-                    "frame_id": .string, "coordinate_space": Self.coordinateSpace,
+                    "frameId": .string, "coordinateSpace": Self.coordinateSpace,
                     "scope": try parts.plain(AccessibilityScope.self), "walked": .unsigned, "listed": .unsigned,
-                    "elapsed_ms": .unsigned, "elements": Self.guestData(.array(try parts.readElement())),
+                    "elapsed": try parts.plain(Milliseconds.self),
+                    "elements": Self.guestData(.array(try parts.readElement())),
                     "truncated": .enumeration(["budget"] + AccessibilityTruncation.allCases.map(\.rawValue)),
-                    "read_id": .string, "mode": try parts.plain(AccessibilityReadMode.self), "since": .string,
+                    "readId": .string, "mode": try parts.plain(AccessibilityReadMode.self), "since": .string,
                     "removed": Self.guestData(
                         .array(
                             try parts.element().adding("children", .unsigned, required: false)
                                 .adding("inside", .unsigned, required: true))),
-                    "unchanged": .unsigned, "since_truncated": truncations,
+                    "unchanged": .unsigned, "sinceTruncated": truncations,
                 ],
                 required: [
-                    "frame_id", "coordinate_space", "scope", "walked", "listed", "elapsed_ms", "elements", "mode",
+                    "frameId", "coordinateSpace", "scope", "walked", "listed", "elapsed", "elements", "mode",
                 ]
             )
         case "element_action":
@@ -161,17 +160,17 @@ public enum ToolOutputs {
                 [
                     "pattern": try parts.plain(ElementPattern.self), "answered": .boolean,
                     "effect": try parts.plain(ElementActionEffect.self),
-                    "verification": try parts.plain(Verification.self), "coordinate_space": Self.coordinateSpace,
+                    "verification": try parts.plain(Verification.self), "coordinateSpace": Self.coordinateSpace,
                     "element": Self.guestData(.array(try parts.element())),
-                ], required: ["pattern", "answered", "effect", "verification", "coordinate_space"])
+                ], required: ["pattern", "answered", "effect", "verification", "coordinateSpace"])
         case "job_status":
             return Self.union([Self.runningJob] + (try Parts.everyJobResult()))
         case "job_output":
             root = .object(
                 [
                     "job": .string, "stream": .enumeration(["stdout", "stderr"]), "offset": .unsigned,
-                    "next_offset": .unsigned, "end": .boolean, "data": Self.payload,
-                ], required: ["job", "stream", "offset", "next_offset", "end", "data"])
+                    "nextOffset": .unsigned, "end": .boolean, "data": Self.payload,
+                ], required: ["job", "stream", "offset", "nextOffset", "end", "data"])
         case "job_cancel":
             root = .object(["job": .string, "state": try parts.plain(JobState.self)], required: ["job", "state"])
         case "control_acquire":
@@ -181,7 +180,7 @@ public enum ToolOutputs {
         case "vm_stop":
             root = .object(
                 [
-                    "outcome": .enumeration(["shutdown", "poweredOff", "memoryDiscarded"]), "workspace_diff": .string,
+                    "outcome": .enumeration(["shutdown", "poweredOff", "memoryDiscarded"]), "workspaceDiff": .string,
                     "detail": .string,
                 ], required: ["outcome"])
         default:
@@ -205,8 +204,7 @@ public enum ToolOutputs {
         let info = Parts()
         let events = Parts()
         return [
-            APIDocument.Resource(
-                uriTemplate: "osmates://{vm}/info", schema: try info.document(try info.info(failure: false))),
+            APIDocument.Resource(uriTemplate: "osmates://{vm}/info", schema: try info.document(try info.info())),
             APIDocument.Resource(
                 uriTemplate: "osmates://{vm}/events", schema: try events.document(.array(try events.event()))),
         ]
@@ -221,7 +219,7 @@ public enum ToolOutputs {
 
     // MARK: - Shapes the results build by hand
 
-    // `{"guest_data": ...}`: what the guest made, apart from OSMates' words (ADR-0102).
+    // `{"guestData": ...}`: what the guest made, apart from OSMates' words (ADR-0102).
     public static func guestData(_ value: JSONSchema) -> JSONSchema {
         .object([GuestMarkup.key: value], required: [GuestMarkup.key])
     }
@@ -240,9 +238,9 @@ public enum ToolOutputs {
     static var screenshot: JSONSchema {
         .object(
             [
-                "frame_id": .string, "width": .unsigned, "height": .unsigned, "display_width": .unsigned,
-                "display_height": .unsigned, "scale": .number, "format": imageFormat, "region": box,
-            ], required: ["width", "height", "display_width", "display_height", "scale", "format"])
+                "frameId": .string, "width": .unsigned, "height": .unsigned, "displayWidth": .unsigned,
+                "displayHeight": .unsigned, "scale": .number, "format": imageFormat, "region": box,
+            ], required: ["width", "height", "displayWidth", "displayHeight", "scale", "format"])
     }
 
     static var box: JSONSchema {
@@ -289,9 +287,9 @@ public enum ToolOutputs {
             ])
         return .object(
             [
-                "patch_path": .string, "patch_bytes": .unsigned, "report_path": .string, "report": report,
+                "patchPath": .string, "patchBytes": .unsigned, "reportPath": .string, "report": report,
                 "patch": payload,
-            ], required: ["patch_path", "patch_bytes", "report_path", "report", "patch"])
+            ], required: ["patchPath", "patchBytes", "reportPath", "report", "patch"])
     }
 
     // MARK: - A guest's fields in a schema
@@ -356,37 +354,24 @@ public enum ToolOutputs {
 
     // MARK: - Parts
 
-    // The types of one result, in the agents' form (GuestData.json) or as `JSONValue(encoding:)` writes them.
+    // The types of one result, as MCP's JSON writes them; `agents` with the guest's fields marked (GuestData.json).
     struct Parts {
-        let agentTypes = TypeSchema(context: .agents)
-        let plainTypes = TypeSchema(context: .commandLine)
+        let types = TypeSchema(context: .mcp)
 
         func agents(_ type: any Decodable.Type, marking paths: [GuestPath] = [], sometimes: [GuestPath] = [])
             throws -> JSONSchema
         {
-            let schema = try agentTypes.schema(for: type)
+            let schema = try types.schema(for: type)
             guard !paths.isEmpty || !sometimes.isEmpty else { return schema }
-            return try ToolOutputs.marking(schema, at: paths, sometimes: sometimes, in: agentTypes.definitions)
+            return try ToolOutputs.marking(schema, at: paths, sometimes: sometimes, in: types.definitions)
         }
 
         func plain(_ type: any Decodable.Type) throws -> JSONSchema {
-            try plainTypes.schema(for: type)
+            try types.schema(for: type)
         }
 
-        // A name the two forms define apart stops.
         func document(_ root: JSONSchema) throws -> JSONSchema {
-            var definitions = agentTypes.definitions
-            for (name, definition) in plainTypes.definitions {
-                if let other = definitions[name], other != definition {
-                    throw Failure.clash(name)
-                }
-                definitions[name] = definition
-            }
-            var whole = root
-            if let name = root.referencedName, let definition = definitions[name] {
-                whole = definition
-            }
-            return whole.reaching(definitions)
+            types.document(root)
         }
 
         // A snapshot without memory answers at once, without a job.
@@ -398,7 +383,7 @@ public enum ToolOutputs {
         func result(_ kind: JobResult.EncodedCase, alwaysAJob: Bool = true) throws -> JSONSchema {
             let result: JSONSchema =
                 switch kind {
-                case .machine: try agents(MachineConfiguration.self, marking: GuestFields.configuration)
+                case .machine: try agents(MachineDetails.self, marking: GuestFields.configuration)
                 case .deleted: .object()
                 case .started: try started()
                 case .suspended: try plain(VirtualMachineStatus.self)
@@ -423,20 +408,16 @@ public enum ToolOutputs {
 
         func definition(of schema: JSONSchema) throws -> JSONSchema {
             guard let name = schema.referencedName else { return schema }
-            guard let definition = agentTypes.definitions[name] ?? plainTypes.definitions[name] else {
-                throw Failure.noDefinition(name)
-            }
+            guard let definition = types.definitions[name] else { throw Failure.noDefinition(name) }
             return definition
         }
 
-        func info(failure: Bool) throws -> JSONSchema {
-            let info = agentTypes.document(try agents(MachineInfo.self, marking: GuestFields.machineInfo))
-            guard failure else { return info }
-            return info.adding("failure", try plain(MCPRecovery.ErrorObject.self), required: false)
+        func info() throws -> JSONSchema {
+            types.document(try agents(MachineInfo.self, marking: GuestFields.machineInfo))
         }
 
         func started() throws -> JSONSchema {
-            var status = plainTypes.document(try plain(VirtualMachineStatus.self))
+            var status = types.document(try plain(VirtualMachineStatus.self))
             status.definitions = nil
             return
                 status
@@ -468,17 +449,17 @@ public enum ToolOutputs {
         func process() throws -> JSONSchema {
             .object(
                 [
-                    "job": .string, "stdout": ToolOutputs.payload, "stderr": ToolOutputs.payload, "timed_out": .boolean,
-                    "verification": try plain(Verification.self), "exit_code": .integer, "signal": .integer,
-                ], required: ["job", "stdout", "stderr", "timed_out", "verification"])
+                    "job": .string, "stdout": ToolOutputs.payload, "stderr": ToolOutputs.payload, "timedOut": .boolean,
+                    "verification": try plain(Verification.self), "exitCode": .integer, "signal": .integer,
+                ], required: ["job", "stdout", "stderr", "timedOut", "verification"])
         }
 
         func run() throws -> JSONSchema {
-            let readiness = agentTypes.document(try agents(GuestReadiness.self, marking: GuestFields.readiness))
+            let readiness = types.document(try agents(GuestReadiness.self, marking: GuestFields.readiness))
             return try process()
                 .adding("clone", .string, required: true)
                 .adding("machine", .string(format: "uuid"), required: true)
-                .adding("copied_out", .array(try plain(TransferResult.self)), required: true)
+                .adding("copiedOut", .array(try plain(TransferResult.self)), required: true)
                 .adding("network", readiness.properties?["network"] ?? .object(), required: false)
                 .adding("clock", readiness.properties?["clock"] ?? .object(), required: false)
                 .adding("workspace", ToolOutputs.workspace, required: false)
@@ -490,7 +471,7 @@ public enum ToolOutputs {
                     "ref": .string, "depth": .unsigned, "role": try plain(AccessibilityRole.self), "native": .string,
                     "name": .string, "states": .array(try plain(AccessibilityState.self)),
                     "actions": .array(.enumeration(ElementActionKind.allCases.map(\.toolName))),
-                    "id": .string, "value": .string, "value_cut": .boolean, "box": ToolOutputs.box, "app": .string,
+                    "id": .string, "value": .string, "valueCut": .boolean, "box": ToolOutputs.box, "app": .string,
                     "cut": .boolean,
                 ], required: ["ref", "depth", "role", "native", "name", "states", "actions"])
         }
@@ -499,7 +480,7 @@ public enum ToolOutputs {
         // what they held in `before`.
         func readElement() throws -> JSONSchema {
             let element = try element().adding("children", .unsigned, required: false)
-            let fields = AccessibilityField.allCases.map(\.toolName)
+            let fields = AccessibilityField.allCases.map(\.rawValue)
             var before: [String: JSONSchema] = [:]
             for name in fields {
                 before[name] = element.properties?[name]
@@ -509,7 +490,7 @@ public enum ToolOutputs {
                 .adding("before", .object(before), required: false)
         }
 
-        // Each its own document: a revert's status is in the agents' form, a suspend's as `JSONValue` writes it.
+        // Each its own document, as each tool's result is.
         static func everyJobResult() throws -> [JSONSchema] {
             try JobResult.EncodedCase.allCases.map { kind in
                 let parts = Parts()
@@ -563,6 +544,10 @@ public enum ToolOutputs {
     static let clipboardFiles = JSONSchema.object(
         ["bytes": .unsigned, "paths": guestData(.array(.string)), "listed": .unsigned, "count": .unsigned],
         required: ["bytes", "paths", "listed", "count"])
+}
+
+extension SchemaContext {
+    public static var mcp: SchemaContext { SchemaContext(errorObject: MCPRecovery.ErrorObject.self) }
 }
 
 // Any JSON value but null, as a call's arguments in an action.

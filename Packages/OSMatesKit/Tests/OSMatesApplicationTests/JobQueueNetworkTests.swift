@@ -25,7 +25,7 @@ extension JobQueueTests {
         while launcher.launched.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let assignment = try await supervisor.checkIn(machine.id, worker: 7, control: control)
         try await supervisor.report(.running, detail: nil, for: machine.id)
-        control.readiness = GuestReadiness(network: .off, clock: .synced(offsetMilliseconds: 4))
+        control.readiness = GuestReadiness(network: .off, clock: .synced(offset: .milliseconds(4)))
         let status = try await finished(job)
 
         #expect(assignment.spec.network == nil)
@@ -54,7 +54,7 @@ extension JobQueueTests {
     @Test func aRunGoesOnInAnIsolatedCloneAndSaysSo() async throws {
         let source = try await supervisor.createMachine(
             MachineRequest(name: "base", image: "debian-13", cpuCount: 2, memorySize: 2 << 30, diskSize: 8 << 30))
-        control.readiness = GuestReadiness(network: .isolated(reason: "x"), clock: .synced(offsetMilliseconds: 1))
+        control.readiness = GuestReadiness(network: .isolated(reason: "x"), clock: .synced(offset: .milliseconds(1)))
         let job = try await jobs.startJob(.run(RunRequest(source: "base", process: GuestProcessRequest(["echo"]))))
         let clone = try await launchedClone(of: source)
         _ = try await supervisor.checkIn(clone, worker: 21, control: control)
@@ -106,7 +106,7 @@ extension JobQueueTests {
     // A verdict ends the wait at once, whatever it is; without one the wait lasts its time.
     @Test func aReadyGuestReturnsWithAnyVerdict() async throws {
         let machine = try await runningMachine()
-        control.readiness = GuestReadiness(network: .noAddress, clock: .synced(offsetMilliseconds: 0))
+        control.readiness = GuestReadiness(network: .noAddress, clock: .synced(offset: .milliseconds(0)))
         let started = ContinuousClock.now
         let ready = try await supervisor.readyGuest(machine.id, timeout: .seconds(5))
         #expect(ready.readiness?.network == .noAddress)
@@ -124,7 +124,7 @@ extension JobQueueTests {
         control.readiness = nil
         let ready = Task { try await supervisor.readyGuest(machine.id, timeout: .seconds(10)) }
         try await Task.sleep(for: .milliseconds(700))
-        control.readiness = GuestReadiness(network: .connected, clock: .synced(offsetMilliseconds: 0))
+        control.readiness = GuestReadiness(network: .connected, clock: .synced(offset: .milliseconds(0)))
         #expect(try await ready.value.readiness?.network == .connected)
     }
 }

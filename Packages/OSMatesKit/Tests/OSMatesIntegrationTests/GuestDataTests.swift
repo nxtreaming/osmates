@@ -20,7 +20,7 @@ extension IntegrationTests {
 
         static func bytes(of payload: Any?) throws -> Data {
             let payload = try #require(payload as? [String: Any])
-            let value = try #require(payload["guest_data"] as? String)
+            let value = try #require(payload["guestData"] as? String)
             return payload["encoding"] as? String == "base64"
                 ? try #require(Data(base64Encoded: value)) : Data(value.utf8)
         }
@@ -62,14 +62,14 @@ extension IntegrationTests {
             let structured = try #require(exec["structuredContent"] as? [String: Any])
             let job = try #require(structured["job"] as? String)
 
-            // 2. All of stdout by next_offset.
+            // 2. All of stdout by nextOffset.
             var output = Data()
             var offset = 0
             for _ in 0..<200 {
                 let page = try scan("job_output", ["job": job, "offset": offset])
                 let fields = try #require(page["structuredContent"] as? [String: Any])
                 output += try Self.bytes(of: fields["data"])
-                offset = try #require(fields["next_offset"] as? Int)
+                offset = try #require(fields["nextOffset"] as? Int)
                 if fields["end"] as? Bool == true { break }
             }
             #expect(output == Data(HostileGuest.hostile.utf8) + Data(repeating: UInt8(ascii: "A"), count: 1 << 20))
@@ -89,7 +89,7 @@ extension IntegrationTests {
                 let page = try scan("vm_read_file", ["vm": name, "path": "/root/hostile.txt", "offset": offset])
                 let fields = try #require(page["structuredContent"] as? [String: Any])
                 read += try Self.bytes(of: fields["content"])
-                offset = try #require(fields["next_offset"] as? Int)
+                offset = try #require(fields["nextOffset"] as? Int)
                 if fields["complete"] as? Bool == true { break }
             }
             let sum = try environment.guestOutput(name, "sha256sum", "/root/hostile.txt")

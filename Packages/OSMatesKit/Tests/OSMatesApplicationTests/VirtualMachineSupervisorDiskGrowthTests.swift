@@ -99,7 +99,7 @@ extension VirtualMachineSupervisorTests {
 
         await #expect(throws: refusal) { try await supervisor.startMachine(named: "dev") }
         await #expect(throws: refusal) {
-            try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "copy"))
+            try await supervisor.clone(CloneRequest(source: "dev", name: "copy"))
         }
         await #expect(throws: refusal) {
             try await supervisor.createSnapshot(of: "dev", named: nil, includingMemory: false)
@@ -115,7 +115,7 @@ extension VirtualMachineSupervisorTests {
         #expect(try await supervisor.info(of: "dev").diskGrowth == job)
         #expect(refusal.description == "dev's disk is growing (job \(job)). Wait for it, or cancel it.")
         // Another machine is not held.
-        _ = try await supervisor.cloneMachine(CloneRequest(source: "other", name: "copy"))
+        _ = try await supervisor.clone(CloneRequest(source: "other", name: "copy"))
 
         await store.releaseGrowths()
         _ = try await growth.value
@@ -203,12 +203,12 @@ extension VirtualMachineSupervisorTests {
         let pending = try await supervisor.createSnapshot(of: "dev", named: "pending", includingMemory: false)
         #expect(pending.partitionGrowth == .pending(Self.grownDisk))
 
-        let clone = try await supervisor.cloneMachine(CloneRequest(source: "dev", snapshot: "before", name: "copy"))
+        let clone = try await supervisor.clone(CloneRequest(source: "dev", snapshot: "before", name: "copy"))
         #expect(clone.diskSize == 8 << 30 && clone.partitionGrowth == nil)
-        let pendingClone = try await supervisor.cloneMachine(
+        let pendingClone = try await supervisor.clone(
             CloneRequest(source: "dev", snapshot: "pending", name: "later"))
         #expect(pendingClone.diskSize == Self.grownDisk && pendingClone.partitionGrowth == .pending(Self.grownDisk))
-        let current = try await supervisor.cloneMachine(CloneRequest(source: "dev", name: "now"))
+        let current = try await supervisor.clone(CloneRequest(source: "dev", name: "now"))
         #expect(current.diskSize == Self.grownDisk && current.partitionGrowth == .pending(Self.grownDisk))
 
         _ = try await supervisor.revert("dev", to: "before")

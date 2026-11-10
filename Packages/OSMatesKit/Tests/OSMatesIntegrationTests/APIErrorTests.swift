@@ -107,8 +107,7 @@ extension IntegrationTests {
                 let object = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
                 #expect(object?["sequence"] is NSNumber && object?["kind"] != nil, "\(line)")
             }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            let decoder = PublishedJSON.decoder()
             let events = try lines.map { try decoder.decode(VirtualMachineEvent.self, from: Data($0.utf8)) }
             #expect(events.count == lines.count)
             #expect(events.contains { $0.name == name && $0.kind == .created }, "\(output)")

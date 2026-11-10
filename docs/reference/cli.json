@@ -6449,7 +6449,7 @@
                 "valueName": "until"
               },
               {
-                "abstract": "A frame_id from an earlier result, to wait for a change since.",
+                "abstract": "A frameId from an earlier result, to wait for a change since.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -6831,7 +6831,7 @@
                 "valueName": "mode"
               },
               {
-                "abstract": "A read_id this session got: list only what was added, removed or changed since that read, read again with its scope, mode and limits.",
+                "abstract": "A readId this session got: list only what was added, removed or changed since that read, read again with its scope, mode and limits.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7155,7 +7155,7 @@
                 "valueName": "holding"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7345,7 +7345,7 @@
                 "valueName": "holding"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7526,7 +7526,7 @@
                 "valueName": "holding"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7756,7 +7756,7 @@
                 "valueName": "holding"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -7938,7 +7938,7 @@
                 "valueName": "repeating"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",
@@ -8100,7 +8100,7 @@
                 "valueName": "actions"
               },
               {
-                "abstract": "The frame_id of the screenshot the coordinates come from; refused once the display shows another size.",
+                "abstract": "The frameId of the screenshot the coordinates come from; refused once the display shows another size.",
                 "isOptional": true,
                 "isRepeating": false,
                 "kind": "option",

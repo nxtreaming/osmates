@@ -43,8 +43,7 @@ extension IntegrationTests {
             }
 
             func snapshots() throws -> [SnapshotRecord] {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
+                let decoder = PublishedJSON.decoder()
                 return try decoder.decode(
                     [SnapshotDetails].self,
                     from: Data(environment.run(environment.cli, "snapshot", "list", name, "--json").utf8)

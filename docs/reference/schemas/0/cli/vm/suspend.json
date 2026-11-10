@@ -1,5 +1,51 @@
 {
   "$defs": {
+    "CommandLineError.Action": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "destructive": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "destructive",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "CommandLineError.Body": {
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/CommandLineError.Action"
+          },
+          "type": "array"
+        },
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ProblemKind"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "actions",
+        "kind",
+        "message"
+      ],
+      "type": "object"
+    },
     "ControlSummary": {
       "properties": {
         "holder": {
@@ -18,61 +64,6 @@
         "name"
       ],
       "type": "object"
-    },
-    "DiscChange": {
-      "oneOf": [
-        {
-          "properties": {
-            "insert": {
-              "properties": {
-                "_0": {
-                  "format": "uri",
-                  "type": "string"
-                },
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "_0",
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "insert"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "eject": {
-              "properties": {
-                "drive": {
-                  "type": "integer"
-                },
-                "force": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "drive",
-                "force"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "eject"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "DisplaySpec": {
       "properties": {
@@ -97,32 +88,7 @@
       "type": "object"
     },
     "Explanation": {
-      "properties": {
-        "actions": {
-          "items": {
-            "$ref": "#/$defs/RecoveryAction"
-          },
-          "type": "array"
-        },
-        "code": {
-          "type": "string"
-        },
-        "kind": {
-          "$ref": "#/$defs/ProblemKind"
-        },
-        "problem": {
-          "$ref": "#/$defs/HostText"
-        },
-        "suggestion": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "actions",
-        "kind",
-        "problem"
-      ],
-      "type": "object"
+      "$ref": "#/$defs/CommandLineError.Body"
     },
     "FrameworkSound": {
       "properties": {
@@ -142,63 +108,13 @@
       ],
       "type": "object"
     },
-    "HostText": {
-      "items": {
-        "oneOf": [
-          {
-            "properties": {
-              "host": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "host"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "guest": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "guest"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "type": "array"
-    },
-    "InstallationFileKind": {
-      "enum": [
-        "iso",
-        "ipsw",
-        "diskImage",
-        "machine"
-      ],
-      "type": "string"
-    },
-    "OSMatesLink": {
-      "enum": [
-        "windowsArm64Download",
-        "plans"
-      ],
-      "type": "string"
-    },
     "PauseReason": {
       "oneOf": [
         {
-          "properties": {
-            "person": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "person"
           ],
-          "type": "object"
+          "type": "string"
         },
         {
           "properties": {
@@ -267,15 +183,10 @@
           "type": "object"
         },
         {
-          "properties": {
-            "hostAsleep": {
-              "type": "object"
-            }
-          },
-          "required": [
+          "enum": [
             "hostAsleep"
           ],
-          "type": "object"
+          "type": "string"
         }
       ]
     },
@@ -286,309 +197,6 @@
         "wrongInput"
       ],
       "type": "string"
-    },
-    "RecoveryAction": {
-      "oneOf": [
-        {
-          "properties": {
-            "start": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                },
-                "queue": {
-                  "type": "boolean"
-                },
-                "withoutNetwork": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "machine",
-                "queue",
-                "withoutNetwork"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "start"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "startFromDisk": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "startFromDisk"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "shutDown": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "shutDown"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "resumeCreation": {
-              "properties": {
-                "file": {
-                  "$ref": "#/$defs/InstallationFileKind"
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "resumeCreation"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "delete": {
-              "properties": {
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "delete"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "signIn": {
-              "properties": {
-                "locked": {
-                  "type": "boolean"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "locked",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "signIn"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "setPassword": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "setPassword"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "renewHostKey": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "renewHostKey"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "snapshotWithoutMemory": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "snapshotWithoutMemory"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "pushWorkspace": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "pushWorkspace"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "listImages": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "listImages"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openPage": {
-              "properties": {
-                "_0": {
-                  "$ref": "#/$defs/OSMatesLink"
-                }
-              },
-              "required": [
-                "_0"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "openPage"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "openLoginItems": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "openLoginItems"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "captureScreen": {
-              "properties": {
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "captureScreen"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "changeDiscAnyway": {
-              "properties": {
-                "_1": {
-                  "$ref": "#/$defs/DiscChange"
-                },
-                "machine": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "_1",
-                "machine"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "changeDiscAnyway"
-          ],
-          "type": "object"
-        },
-        {
-          "properties": {
-            "accountSettings": {
-              "type": "object"
-            }
-          },
-          "required": [
-            "accountSettings"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "SavedNetworkPath": {
       "enum": [

@@ -117,7 +117,9 @@ extension MachineConfiguration {
         guard !isEphemeral, let build, let lastBuild, lastBuild.version != build.version else { return nil }
         return lastBuild
     }
+}
 
+extension ConfiguredMachine {
     public func savedBeforeRevert(state: VirtualMachineState, pauseReason: PauseReason?) -> SavedBeforeRevert {
         guard !isEphemeral, snapshotPolicy.beforeReverting else { return .notAsked }
         switch state {

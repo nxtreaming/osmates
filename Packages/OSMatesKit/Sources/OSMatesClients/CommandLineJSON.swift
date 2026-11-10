@@ -12,10 +12,13 @@ public enum CommandLineJSON {
         try encode(value, formatting: [.sortedKeys])
     }
 
+    // HostText is one string with the guest's words escaped, an explanation the error object (ADR-0169).
     private static func encode(_ value: some Encodable, formatting: JSONEncoder.OutputFormatting) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = formatting
         encoder.dateEncodingStrategy = .iso8601
+        encoder.userInfo[HostText.formKey] = HostText.Form.escaped
+        encoder.userInfo[Explanation.formKey] = CommandLineRecovery.Form()
         return GuestText.escapedJSON(try encoder.encode(value))
     }
 }

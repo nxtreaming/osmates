@@ -81,7 +81,7 @@ extension VirtualMachineToolbox {
                         + (page.text.isEmpty ? "" : "\n" + page.text))
             ],
             structuredContent: [
-                "path": .string(path), "offset": .number(Double(offset)), "next_offset": .number(Double(next)),
+                "path": .string(path), "offset": .number(Double(offset)), "nextOffset": .number(Double(next)),
                 "complete": .bool(complete), "content": GuestData.payload(page),
             ])
     }
@@ -188,7 +188,7 @@ extension VirtualMachineToolbox {
                 )
                 structured["image"] = [
                     "width": .number(Double(image.width)), "height": .number(Double(image.height)),
-                    "shown_width": .number(Double(encoded.width)), "shown_height": .number(Double(encoded.height)),
+                    "shownWidth": .number(Double(encoded.width)), "shownHeight": .number(Double(encoded.height)),
                     "format": .string(options.format.rawValue),
                 ]
             case .files:

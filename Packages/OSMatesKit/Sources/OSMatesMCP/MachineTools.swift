@@ -85,19 +85,16 @@ extension VirtualMachineToolbox {
         return info
     }
 
-    // A failed or suspended machine names the calls that recover it, as an error result does (ADR-0104). The guest's
-    // values are inline marks in the text and wrapped in the JSON, each form within the budget (ADR-0102).
+    // A failed or suspended machine names the calls that recover it, as an error result does, and its status holds
+    // the error object (ADR-0104, ADR-0169). The guest's values are inline marks in the text and wrapped in the JSON,
+    // each form within the budget (ADR-0102).
     public static func infoResult(_ info: MachineInfo) throws -> MCPToolResult {
         var text = describe(info, namesMacDevices: false)
-        var content = try GuestData.json(info)
+        let content = try GuestData.json(info)
         if let failure = info.status.lastFailure {
             let steps = failure.actions.compactMap(MCPRecovery.sentence(for:))
             if !steps.isEmpty {
                 text += "\n\(host: steps.joined(separator: " "))"
-            }
-            if case .object(var fields) = content {
-                fields["failure"] = MCPRecovery.error(failure)
-                content = .object(fields)
             }
         }
         // A machine over its memory budget names the stop that gives the memory back (ADR-0149).
@@ -661,7 +658,7 @@ extension VirtualMachineToolbox {
     }
 
     // A growth the guest has yet to make, and why; macOS grows its container only through the agent (ADR-0088).
-    public static func describe(_ growth: PartitionGrowth, of machine: MachineConfiguration) -> HostText {
+    public static func describe(_ growth: PartitionGrowth, of machine: some ConfiguredMachine) -> HostText {
         guard growth.retries else {
             let size =
                 growth.diskSize % (1 << 30) == 0 ? "\(growth.diskSize >> 30)G" : "\(growth.diskSize >> 20)M"
@@ -724,7 +721,7 @@ extension VirtualMachineToolbox {
             + "busy, and the machine took \(percent(activity.macCPU)) CPU\(power) on the Mac."
     }
 
-    public static func describe(_ preset: MachinePreset, of machine: MachineConfiguration) -> String {
+    public static func describe(_ preset: MachinePreset, of machine: some ConfiguredMachine) -> String {
         switch preset {
         case .agentSandbox:
             "Agent sandbox: ephemeral, no shares, the clipboard off, agents' sessions recorded, network access never "
@@ -737,7 +734,7 @@ extension VirtualMachineToolbox {
 
     // The source's rules an agent sandbox did not take, while it has the network the preset gave it (ADR-0082
     // point 12).
-    public static func sandboxLeftOut(_ clone: MachineConfiguration, source: EgressPolicy) -> [EgressRule] {
+    public static func sandboxLeftOut(_ clone: MachineDetails, source: EgressPolicy) -> [EgressRule] {
         guard let preset = clone.preset else { return [] }
         let made = preset.egress(from: source)
         return made.policy == clone.egressPolicy ? made.leftOut : []
@@ -1316,7 +1313,7 @@ extension VirtualMachineToolbox {
             text +=
                 " It takes its workspace's diff first, to \(diff), with the report beside it; vm_events names them "
                 + "once taken."
-            fields["workspace_diff"] = .string(diff)
+            fields["workspaceDiff"] = .string(diff)
         }
         let status = try? await service.virtualMachines().first { $0.id == machine.id }
         if status?.shutdownWait != nil, let detail = status?.detail {
@@ -1501,7 +1498,7 @@ extension VirtualMachineToolbox {
     }
 
     // The app's Windows driver set the guest got, and what a start installs next (ADR-0114).
-    public static func describeDrivers(of machine: MachineConfiguration) -> String {
+    public static func describeDrivers(of machine: MachineDetails) -> String {
         let current = WindowsDriverSet.current
         let pending =
             machine.windowsDriversUndone == current.id

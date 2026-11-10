@@ -64,7 +64,7 @@ import Testing
         // The changes since a read of another hostile tree (ADR-0142).
         let read = try await hostile.modern(
             110, "tools/call", ["name": "screen_elements", "arguments": ["vm": "alpine"]])
-        let id = try #require(read["result"]?["structuredContent"]?["read_id"])
+        let id = try #require(read["result"]?["structuredContent"]?["readId"])
         control.guest.accessibilityTree = HostileGuest.tree(elements: 6)
         let changes = try await hostile.modern(
             111, "tools/call", ["name": "screen_elements", "arguments": ["vm": "alpine", "since": id]])

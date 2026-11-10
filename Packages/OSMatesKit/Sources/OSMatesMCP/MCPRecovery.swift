@@ -76,6 +76,14 @@ public enum MCPRecovery {
         (try? JSONValue(encoding: ErrorObject(explanation))) ?? [:]
     }
 
+    // How MCP's JSON writes an explanation wherever a result holds one: its error object (ADR-0169).
+    struct Form: ExplanationForm {
+        func encode(_ explanation: Explanation, to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            try container.encode(ErrorObject(explanation))
+        }
+    }
+
     public static func calls(for action: RecoveryAction) -> (calls: [Call], needs: [String]) {
         switch action {
         case .start(let machine, let withoutNetwork, let queue):

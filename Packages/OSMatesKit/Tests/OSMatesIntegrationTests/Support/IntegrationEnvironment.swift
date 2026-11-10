@@ -311,8 +311,7 @@ extension IntegrationEnvironment {
     }
 
     func listing() throws -> LibraryListing {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(LibraryListing.self, from: Data(run(cli, "vm", "list", "--json").utf8))
     }
 
@@ -687,9 +686,15 @@ extension IntegrationEnvironment {
         }
     }
 
+    // What osmatesd keeps in a library machine's config.json, beyond what `vm info` prints of it.
+    func stored(_ name: String) throws -> MachineConfiguration {
+        let bundle = try #require(try info(of: name).bundle, "\(name) has no bundle")
+        return try MachineConfiguration.decode(
+            Data(contentsOf: MachineBundle(url: URL(filePath: bundle)).configuration))
+    }
+
     func info(of name: String) throws -> MachineInfo {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        let decoder = PublishedJSON.decoder()
         return try decoder.decode(MachineInfo.self, from: Data(run(cli, "vm", "info", name, "--json").utf8))
     }
 
@@ -971,5 +976,12 @@ struct CommandFailure: Error, CustomStringConvertible {
 
     var description: String {
         "`\(command)` failed: \(output)"
+    }
+}
+
+extension MachineDetails {
+    // The spec osmatesd starts a machine `vm create --json` printed with, from its bundle's config.json.
+    func spec(in bundle: MachineBundle) throws -> VirtualMachineSpec {
+        try MachineConfiguration.decode(Data(contentsOf: bundle.configuration)).spec(in: bundle)
     }
 }
