@@ -11,6 +11,7 @@ public struct PairingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var isTyping = false
+    @FocusState private var codeFocused: Bool
 
     public init() {}
 
@@ -50,6 +51,7 @@ public struct PairingSheet: View {
                     .controlSize(.small)
                 Text("Opening the pairing window…", bundle: .module)
             }
+            .accessibilityElement(children: .combine)
         case .waiting(let until)?:
             Text("On the other Mac, choose Connect to a Mac… in Settings > Remote and pick this Mac.", bundle: .module)
                 .fixedSize(horizontal: false, vertical: true)
@@ -74,7 +76,9 @@ public struct PairingSheet: View {
                 Text("Code", bundle: .module)
             }
             .monospacedDigit()
+            .focused($codeFocused)
             .onSubmit(type)
+            .onAppear { codeFocused = true }
             .accessibilityIdentifier("pairing.code")
             if wrong {
                 Label {

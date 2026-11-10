@@ -509,7 +509,7 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
                     their devices inside OSMates, so a guest that broke out of them would get the same control.
                     """)
             alert.addButton(withTitle: String(localized: "Continue"))
-            alert.addButton(withTitle: String(localized: "Cancel"))
+            alert.addButton(withTitle: String(localized: "Cancel")).keyEquivalent = "\u{1b}"
             alert.beginSheetModal(for: machineWindow) { [weak self] response in
                 guard response == .alertFirstButtonReturn else { return }
                 UserDefaults.standard.set(true, forKey: Self.askedForTrust)

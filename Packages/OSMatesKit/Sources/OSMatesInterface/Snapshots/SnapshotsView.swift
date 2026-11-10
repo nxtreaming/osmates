@@ -106,7 +106,8 @@ public struct SnapshotsView: View {
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } }),
             presenting: model.failure
         ) { _ in
-            Button(String(localized: "OK", bundle: .module)) {}
+            Button(String(localized: "OK", bundle: .module), role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
         } message: { failure in
             Text(verbatim: Explanation(failure.error).description)
         }

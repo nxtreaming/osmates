@@ -174,6 +174,7 @@ struct AllowDestinationSheet: View {
                 if model.isAllowing {
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityLabel(Text("Adding the Rule", bundle: .module))
                 }
                 Spacer()
                 Button(role: .cancel) {

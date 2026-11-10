@@ -606,6 +606,9 @@
     "Add a rule that lets the selected destination through" : {
 
     },
+    "Adding the Rule" : {
+
+    },
     "Adding…" : {
 
     },
@@ -672,6 +675,16 @@
     },
     "Allow" : {
 
+    },
+    "Allow %@ on %@…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Allow %1$@ on %2$@…"
+          }
+        }
+      }
     },
     "Allow %@ to %@?" : {
       "localizations" : {
@@ -823,6 +836,16 @@
     },
     "Another snapshot of “%@” has this name." : {
 
+    },
+    "Answer %@: %@…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answer %1$@: %2$@…"
+          }
+        }
+      }
     },
     "Answer a question" : {
 
@@ -1073,6 +1096,9 @@
     "Change what the agent may do on the machine" : {
 
     },
+    "Change “%@”…" : {
+
+    },
     "Changed" : {
 
     },
@@ -1316,6 +1342,9 @@
     "Connect with ssh" : {
 
     },
+    "Connect “%@”…" : {
+
+    },
     "Connected" : {
 
     },
@@ -1467,6 +1496,9 @@
 
     },
     "Create a machine" : {
+
+    },
+    "Create a machine from this file" : {
 
     },
     "Create a machine, or drop an ISO or IPSW file here." : {
@@ -4007,6 +4039,9 @@
     "Revoke the token “%@”?" : {
 
     },
+    "Revoke “%@”…" : {
+
+    },
     "Revoke…" : {
 
     },
@@ -5432,6 +5467,9 @@
 
     },
     "Unpair “%@”?" : {
+
+    },
+    "Unpair “%@”…" : {
 
     },
     "Unpair…" : {

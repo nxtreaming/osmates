@@ -11,6 +11,8 @@ public struct ReportsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: UUID?
     @State private var finder = ReportFinder()
+    // The arrows move in the reports as soon as they show.
+    @FocusState private var listFocused: Bool
 
     public init(selection: UUID? = nil) {
         _selection = State(initialValue: selection)
@@ -58,6 +60,8 @@ public struct ReportsSheet: View {
                         rows(Text("Sent", bundle: .module), reports.sentRows)
                     }
                     .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
+                    .focused($listFocused)
+                    .onAppear { listFocused = true }
                     .accessibilityLabel(Text("Reports", bundle: .module))
                     .accessibilityIdentifier("reports.list")
                 } detail: {

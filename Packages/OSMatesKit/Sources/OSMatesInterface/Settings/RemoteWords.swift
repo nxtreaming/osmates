@@ -76,6 +76,15 @@ enum RemoteWords {
         return lines.joined(separator: "\n")
     }
 
+    // A row's button as VoiceOver names it, with what it acts on, since every row has one.
+    static func revoke(_ token: RemoteToken) -> String {
+        String(localized: "Revoke “\(token.name)”…", bundle: .module)
+    }
+
+    static func unpair(_ name: String) -> String {
+        String(localized: "Unpair “\(name)”…", bundle: .module)
+    }
+
     static func paired(_ mac: PairedMac) -> String {
         String(localized: "Connects to this Mac", bundle: .module) + "\n" + key(mac.fingerprint)
     }

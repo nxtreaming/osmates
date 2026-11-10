@@ -136,6 +136,11 @@ public enum AgentWords {
         String(localized: "No Questions Waiting", bundle: .module)
     }
 
+    // A waiting question's Answer…, as VoiceOver names it, since every question has one.
+    public static func answer(_ subject: ApprovalSubject, client: AgentClient) -> String {
+        String(localized: "Answer \(shortName(client)): \(summary(subject))…", bundle: .module)
+    }
+
     public static func onMac(_ name: String) -> String {
         String(localized: "On “\(name)”", bundle: .module)
     }
@@ -165,6 +170,13 @@ public enum AgentWords {
         case .machine(let id): names[id].map { "“\($0)”" } ?? id.description
         case .newMachines: String(localized: "New Machines", bundle: .module)
         }
+    }
+
+    // A target's Allow…, as VoiceOver names it, since every target with no grant has one.
+    public static func allow(
+        _ client: AgentClient, on target: PermissionTarget, names: [VirtualMachineID: String]
+    ) -> String {
+        String(localized: "Allow \(shortName(client)) on \(self.target(target, names: names))…", bundle: .module)
     }
 
     // A row's scopes, briefly: "See the screen, type and click, and run programs".

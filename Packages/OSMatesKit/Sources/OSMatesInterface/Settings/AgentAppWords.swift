@@ -27,6 +27,13 @@ enum AgentAppWords {
         }
     }
 
+    // The row's button, with the app's name for VoiceOver, since every row has one.
+    static func connect(_ app: AgentApp) -> String {
+        app.isConnected
+            ? String(localized: "Change “\(app.name)”…", bundle: .module)
+            : String(localized: "Connect “\(app.name)”…", bundle: .module)
+    }
+
     static func nextStep(_ step: AgentApp.NextStep, app: String) -> String {
         switch step {
         case .newSession: String(localized: "Then start a new \(app) session.", bundle: .module)

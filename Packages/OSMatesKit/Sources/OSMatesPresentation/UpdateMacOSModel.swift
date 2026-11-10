@@ -56,6 +56,14 @@ public final class UpdateMacOSModel {
         }
     }
 
+    // Cancel and Update until the install begins, then Close alone, which Return and Escape both press.
+    public var offersUpdate: Bool {
+        switch phase {
+        case .listing, .listed, .needsPassword: true
+        case .installing, .finished, .failed: false
+        }
+    }
+
     public var isWorking: Bool {
         switch phase {
         case .listing, .installing: true

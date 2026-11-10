@@ -95,10 +95,11 @@ private struct MachineSettingsPanes: View {
             Text("The setting did not change.", bundle: .module),
             isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } })
         ) {
-            Button {
+            Button(role: .cancel) {
             } label: {
                 Text("OK", bundle: .module)
             }
+            .keyboardShortcut(.defaultAction)
         } message: {
             Text(verbatim: model.failure.map { Explanation($0).description } ?? "")
         }

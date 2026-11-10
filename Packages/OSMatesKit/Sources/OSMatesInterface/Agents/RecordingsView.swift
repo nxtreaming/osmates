@@ -28,6 +28,7 @@ public struct RecordingsView: View {
             } label: {
                 Text("OK", bundle: .module)
             }
+            .keyboardShortcut(.defaultAction)
             if let folder = model.exported?.folder {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([folder])

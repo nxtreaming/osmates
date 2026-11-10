@@ -459,6 +459,9 @@ struct OverviewDiscs: View {
                 overview.insertDisc(file, entry)
             }
             .dropConfiguration { _ in .oneFile }
+            .accessibilityDropPoint(
+                .center, description: Text("Put a disc image in the machine’s drive", bundle: .module)
+            )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("overview.discs")
         }

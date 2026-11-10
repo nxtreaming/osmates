@@ -8,6 +8,8 @@ struct SystemChoiceList: View {
     let host: CreatorHost
     @Binding var selection: MachineCreatorModel.Choice.ID?
     let confirm: () -> Void
+    // The arrows choose a system as soon as the sheet shows, and again after Previous.
+    @FocusState private var isFocused: Bool
 
     private enum Group: CaseIterable {
         case linux, macOS, windows, otherApp
@@ -81,6 +83,8 @@ struct SystemChoiceList: View {
                 }
             }
         }
+        .focused($isFocused)
+        .onAppear { isFocused = true }
         .accessibilityLabel(Text("Choose a System", bundle: .module))
         .contextMenu(forSelectionType: MachineCreatorModel.Choice.ID.self) { _ in
         } primaryAction: { ids in
@@ -95,6 +99,7 @@ struct SystemChoiceList: View {
             Task { await creator.open(opened) }
         }
         .dropConfiguration { _ in .oneFile }
+        .accessibilityDropPoint(.center, description: Text("Create a machine from this file", bundle: .module))
         .onChange(of: creator.openedFile) { _, state in
             if case .refused(let explanation) = state {
                 AccessibilityNotification.Announcement(explanation.description).post()
