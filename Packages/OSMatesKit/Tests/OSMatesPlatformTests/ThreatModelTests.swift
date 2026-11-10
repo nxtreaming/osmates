@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-// docs/threat-model.md against the fuzz corpus: every trust boundary has its section, every parser a target with a
-// corpus or a reason, and every corpus a row (ADR-0103).
+// docs/threat-model.md against the fuzz corpus: the scope and every trust boundary have their sections, every parser
+// a target with a corpus or a reason, and every corpus a row (ADR-0103).
 @Suite(.timeLimit(.minutes(1))) struct ThreatModelTests {
     static let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -19,6 +19,9 @@ import Testing
         "Guest programs to the guest agent", "Guest text to people and models",
     ]
 
+    static let escape = "In scope: an agent escaping its guest"
+    static let covertChannel = "Out of scope: a covert channel between cooperating guests"
+
     let lines: [String]
 
     init() throws {
@@ -31,6 +34,12 @@ import Testing
         guard let start = lines.firstIndex(of: "## \(title)") else { return [] }
         let rest = lines[(start + 1)...]
         return Array(rest.prefix { !$0.hasPrefix("## ") })
+    }
+
+    func subsection(_ title: String, in heading: String) -> [String] {
+        let body = section(heading)
+        guard let start = body.firstIndex(of: "### \(title)") else { return [] }
+        return Array(body[(start + 1)...].prefix { !$0.hasPrefix("### ") })
     }
 
     // The Target cell of each data row of the Parsers table.
@@ -56,6 +65,26 @@ import Testing
     static func hasRegularFile(in folder: URL) -> Bool {
         files(in: folder).contains { name in
             (try? folder.appending(path: name).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+    }
+
+    @Test func statesWhatIsInAndOutOfScope() {
+        let headings = section("Scope").filter { $0.hasPrefix("### ") }.map { String($0.dropFirst(4)) }
+        #expect(headings == [Self.escape, Self.covertChannel])
+        #expect(subsection(Self.covertChannel, in: "Scope").contains { $0.contains("CPU's caches") })
+    }
+
+    @Test func anEscapeNamesItsDefencesAndWhatIsLeft() {
+        let escape = subsection(Self.escape, in: "Scope")
+        for label in ["Paths", "Process separation", "Sandbox", "Validation", "Fuzzing", "Not defended"] {
+            #expect(escape.contains { $0.hasPrefix("- \(label):") }, "\(label)")
+        }
+        let text = escape.joined(separator: "\n")
+        for link in [
+            "](#guest-to-the-workers-device-models)", "](#guest-agent-to-the-host)", "](#parsers)",
+            "](adr/0103-fuzzing-parsers-of-untrusted-data.md)",
+        ] {
+            #expect(text.contains(link), "\(link)")
         }
     }
 
