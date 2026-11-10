@@ -159,16 +159,24 @@ Use `osmates run --workspace` to do this around one command, and `osmates code` 
 
 ## Export a disk
 
-Shut the machine down, then export a disk as RAW or qcow2 for another app:
+1. Shut the machine down.
+2. Select it in the library.
+3. Choose Machine > Export Disk…
+4. Choose RAW or qcow2 under Format.
+5. Click Export.
+
+If the machine has more than one disk, choose one under Disk. Storage in the machine's Overview shows the progress and Cancel.
+
+From Terminal:
 
 ```sh
 osmates vm export dev ~/Desktop/dev.qcow2 --format qcow2
 osmates vm export dev ~/Desktop/data.img --disk 2
 ```
 
-Export is available only from the command line. It runs as a job you can follow or cancel. It reads a clone of the disk, so you can start the machine again while it exports.
+An export runs as a job you can follow or cancel. It reads a clone of the disk, so you can start the machine again while it exports.
 
-The destination must be new unless you add `--replace`. OSMates won't export into its own library. A cancelled or failed export removes a new output file; a replaced file is left empty.
+In Terminal, the destination must be new unless you add `--replace`. OSMates won't export into its own library. A cancelled or failed export removes a new output file. A replaced file is left empty.
 
 RAW uses only allocated space on volumes that support sparse files, such as APFS. On exFAT it uses the disk's full size. FAT32 can't store files over 4 GB.
 

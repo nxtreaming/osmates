@@ -122,7 +122,7 @@ final class MachineOverviewUITests: UITestCase {
             UITestSupport.waitUntil(timeout: 10) { (try? agent.answer("input_actions", click))?.isError == false })
     }
 
-    // An engine machine that runs shows how busy it is (ADR-0076), and omits power draw.
+    // An engine machine that runs shows how busy it is and, when the Mac tells, the power it draws (ADR-0076).
     @MainActor
     func testShowsTheUsageOfARunningEngineMachine() async throws {
         // Async code on the main actor, where a failure must not stop the test (UITestCase).
@@ -144,7 +144,17 @@ final class MachineOverviewUITests: UITestCase {
 
         try UITestSupport.require(app.staticTexts["Guest CPU"].waitForExistence(timeout: 15), "the usage")
         XCTAssertTrue(app.staticTexts["Mac CPU"].exists)
-        XCTAssertFalse(app.staticTexts["Power"].exists)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let info = try decoder.decode(
+            MachineInfo.self, from: Data(UITestSupport.osmates("vm", "info", spec.name, "--json").utf8))
+        if info.activity?.watts != nil {
+            XCTAssertTrue(app.staticTexts["Power"].waitForExistence(timeout: 15), "osmatesd gives the power")
+            let power = UITestSupport.text(of: app.staticTexts["overview.power"])
+            XCTAssertTrue(power.hasSuffix(" W"), power)
+        } else {
+            XCTAssertFalse(app.staticTexts["Power"].exists, "the Mac did not tell")
+        }
         // The worker holds the guest's memory, which its figure counts (ADR-0149).
         XCTAssertTrue(
             app.staticTexts.matching(UITestSupport.named("Memory in Use")).firstMatch.waitForExistence(timeout: 15))

@@ -116,6 +116,9 @@
     "Choose the machine's folder, or one of its disk files." : {
 
     },
+    "Choose the program that runs OSMates’ MCP server." : {
+
+    },
     "Collect Diagnostics…" : {
 
     },
@@ -135,6 +138,12 @@
 
     },
     "Downloading, %@" : {
+
+    },
+    "Export" : {
+
+    },
+    "Export Disk" : {
 
     },
     "Find" : {
@@ -249,6 +258,9 @@
 
     },
     "The disk of %@ could not be compacted" : {
+
+    },
+    "The disk of %@ could not be exported" : {
 
     },
     "The guest lacked %@, so its set-up left them." : {

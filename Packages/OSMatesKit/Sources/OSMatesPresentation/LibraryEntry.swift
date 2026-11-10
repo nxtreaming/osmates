@@ -33,13 +33,14 @@ public struct LibraryEntry: Identifiable, Hashable, Sendable {
         }
     }
 
-    // A job that writes one of its disks into a file, and how far it is (ADR-0147 point 8).
+    // A job that writes one of its disks into a file, or moves the machine to another volume, and how far it is, in
+    // osmatesd's words (ADR-0147 point 8, ADR-0159).
     public struct Export: Hashable, Sendable {
         public var job: JobID
         public var fraction: Double
         public var message: String
 
-        public init(job: JobID, fraction: Double = 0, message: String = "Exporting the disk") {
+        public init(job: JobID, fraction: Double = 0, message: String = "") {
             self.job = job
             self.fraction = fraction
             self.message = message

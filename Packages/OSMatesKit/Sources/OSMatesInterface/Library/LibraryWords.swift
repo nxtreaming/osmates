@@ -32,6 +32,11 @@ public enum LibraryWords {
         }
     }
 
+    // Disk 1 is the machine's own, 2 and on the disks an import brought (ADR-0147).
+    public static func disk(_ number: Int) -> String {
+        String(localized: "Disk \(number)", bundle: .module)
+    }
+
     // The system of a machine osmatesd does not describe, as one from a spec file, is unknown.
     public static func system(_ system: GuestOperatingSystem?) -> String {
         switch system {

@@ -148,6 +148,41 @@ enum MachineSettingsWords {
             bundle: .module)
     }
 
+    // What Custom… takes, in the machine's pixels at its scale.
+    static func customDisplayLimits(_ size: CustomDisplaySize) -> String {
+        let limits = size.limits
+        let widths = (
+            limits.widths.lowerBound.formatted(.number.grouping(.never)),
+            limits.widths.upperBound.formatted(.number.grouping(.never))
+        )
+        let heights = (
+            limits.heights.lowerBound.formatted(.number.grouping(.never)),
+            limits.heights.upperBound.formatted(.number.grouping(.never))
+        )
+        let pixels =
+            limits.step > 1
+            ? String(
+                localized:
+                    "In pixels: \(widths.0) to \(widths.1) wide, in steps of \(limits.step), and \(heights.0) to \(heights.1) high.",
+                bundle: .module)
+            : String(
+                localized: "In pixels: \(widths.0) to \(widths.1) wide and \(heights.0) to \(heights.1) high.",
+                bundle: .module)
+        guard size.scale > 1 else { return pixels }
+        return pixels + " "
+            + String(
+                localized: "At \(size.scale * 100)%, the window shows it at half that many points.", bundle: .module)
+    }
+
+    static func customDisplay(_ problem: CustomDisplaySize.Problem) -> String {
+        switch problem {
+        case .notANumber: String(localized: "Give the width and the height as whole numbers.", bundle: .module)
+        case .outsideLimits:
+            String(
+                localized: "This machine doesn’t take that size. Choose one within the sizes below.", bundle: .module)
+        }
+    }
+
     static func display(_ result: DisplayResizeResult) -> String {
         let size = CreatorWords.display(result.display)
         return switch result.outcome {

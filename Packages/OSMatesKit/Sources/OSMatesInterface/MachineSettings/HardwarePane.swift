@@ -2,7 +2,8 @@ import OSMatesDomain
 import OSMatesPresentation
 import SwiftUI
 
-// CPUs, memory and a Linux machine's Rosetta, which change only while the machine is shut down (ADR-0079, ADR-0134).
+// CPUs, memory, an engine machine's processor name and a Linux machine's Rosetta, which change only while the machine
+// is shut down (ADR-0079, ADR-0096, ADR-0134).
 struct HardwarePane: View {
     let model: MachineSettingsModel
 
@@ -56,6 +57,9 @@ struct HardwarePane: View {
                 }
                 .foregroundStyle(.primary)
             }
+            if model.processorName != nil {
+                ProcessorNameSection(model: model)
+            }
             if model.hasRosetta {
                 Section {
                     Toggle(
@@ -88,5 +92,43 @@ struct HardwarePane: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// The name the guest reads for its processor, sent on Return or when the field loses focus; clones keep it.
+private struct ProcessorNameSection: View {
+    let model: MachineSettingsModel
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Section {
+            TextField(text: $text) {
+                Text("Processor Name", bundle: .module)
+            }
+            .focused($isFocused)
+            .onSubmit(commit)
+            .disabled(!model.isHardwareEditable || model.applying.contains(.processorName))
+            .accessibilityIdentifier("settings.processorName")
+            SettingProblem(model.error(of: .processorName))
+        } footer: {
+            Text("Windows shows this name from the machine’s next start.", bundle: .module)
+                .foregroundStyle(.primary)
+        }
+        .onChange(of: model.processorName, initial: true) { text = model.processorName ?? "" }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { commit() }
+        }
+    }
+
+    private func commit() {
+        let typed = text
+        guard typed != model.processorName else { return }
+        Task {
+            await model.setProcessorName(typed)
+            if model.error(of: .processorName) == nil {
+                text = model.processorName ?? typed
+            }
+        }
     }
 }

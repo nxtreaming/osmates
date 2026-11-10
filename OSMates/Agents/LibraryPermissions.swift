@@ -27,7 +27,7 @@ struct LibraryPermissions: View {
                         openWindow(id: AgentQuestionWindow.id)
                     }
                 },
-                chooseFolder: FolderPanel.choose)
+                chooseFolder: FolderPanel.choose, chooseProgram: ProgramPanel.choose)
         )
         .task { await model.follow() }
         // An answer from any window or Mac changes what the agents may do.

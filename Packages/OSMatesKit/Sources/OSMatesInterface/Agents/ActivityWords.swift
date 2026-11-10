@@ -16,6 +16,54 @@ public enum ActivityWords {
         }
     }
 
+    // MARK: - Verify Trail…
+
+    public static func problemsFound(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "1 Problem Found", bundle: .module)
+            : String(localized: "\(count) Problems Found", bundle: .module)
+    }
+
+    // The records the check read, by their sequence numbers.
+    public static func checkedRecords(_ verification: AuditVerification) -> String {
+        guard let first = verification.first else { return String(localized: "None", bundle: .module) }
+        let last = verification.last ?? first
+        return String(
+            localized: "\(first.formatted(.number.grouping(.never))) to \(last.formatted(.number.grouping(.never)))",
+            bundle: .module)
+    }
+
+    // The times of the first and last records the check read; a time that does not parse shows as the trail wrote it.
+    public static func checkedSpan(_ verification: AuditVerification) -> String? {
+        guard let from = verification.from else { return nil }
+        let to = verification.to ?? from
+        let time = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        guard let start = try? time.parse(from), let end = try? time.parse(to) else {
+            return String(localized: "\(from) to \(to)", bundle: .module)
+        }
+        return RecordingWords.span(start, end)
+    }
+
+    public static func matchedHeads(_ verification: AuditVerification) -> String {
+        String(
+            localized: "\(verification.headsMatched.formatted()) of \(verification.headsChecked.formatted())",
+            bundle: .module)
+    }
+
+    public static func gap(_ gap: AuditGapNote) -> String {
+        String(
+            localized:
+                "\(gap.count.formatted()) records could not be written from \(gap.from) to \(gap.to): \(gap.reason)",
+            bundle: .module)
+    }
+
+    public static func prune(_ prune: AuditPruneNote) -> String {
+        String(
+            localized:
+                "Records \(prune.first.formatted(.number.grouping(.never))) to \(prune.last.formatted(.number.grouping(.never))) of \(prune.file), removed \(prune.time)",
+            bundle: .module)
+    }
+
     // The row's words that the model searches and sorts by.
     public static let rowWords = ActivityRow.Words(action: { action($0) }, from: { from($0) })
 

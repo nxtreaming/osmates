@@ -10,7 +10,7 @@ import Observation
 public final class MachineSettingsModel {
     // Where an error shows: under its control, or for a share under its row.
     public enum Field: Hashable, Sendable {
-        case processors, memory, display, network, clipboard, policy, recording, mute, microphone
+        case processors, memory, processorName, display, network, clipboard, policy, recording, mute, microphone
         case keepsMacAwake, startsAtLogin, watchdog, rosetta, acceleratedGraphics, egress, restart, shutDown, disk
         case share(String)
         case newShare
@@ -344,7 +344,8 @@ public final class MachineSettingsModel {
         info?.status.state == .suspended
     }
 
-    // Processors, memory, the network, Rosetta and 3D acceleration change only while the machine is stopped.
+    // Processors, memory, the processor's name, the network, Rosetta and 3D acceleration change only while the machine
+    // is stopped.
     public var isHardwareEditable: Bool {
         configuration != nil && !isRunning && !isSuspended
     }
@@ -371,6 +372,31 @@ public final class MachineSettingsModel {
             return
         }
         await enqueue(.setting(.memorySize(bytes)), field: .memory)
+    }
+
+    // Only an engine machine has a processor to name (ADR-0096).
+    public var processorName: String? {
+        configuration?.processor?.name
+    }
+
+    // A text field's value, on Return or when it loses focus. A name the guest's firmware tables cannot carry is
+    // refused here, as osmatesd would refuse it.
+    public func setProcessorName(_ text: String) async {
+        guard let processor = configuration?.processor else { return }
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != processor.name else {
+            errors[.processorName] = nil
+            return
+        }
+        var named = processor
+        named.name = name
+        do {
+            try named.validate()
+        } catch {
+            errors[.processorName] = error
+            return
+        }
+        await enqueue(.setting(.processorName(name)), field: .processorName)
     }
 
     // The machine as the engine's rules see it, for what the panes offer to do to it.
@@ -445,6 +471,18 @@ public final class MachineSettingsModel {
             width: display.width / display.scale * scale, height: display.height / display.scale * scale,
             scale: scale, engine: configuration.engine, system: configuration.operatingSystem)
         await setDisplay(width: size.width, height: size.height, scale: scale)
+    }
+
+    // Custom…'s fields, from the machine's display; nil for a machine without one.
+    public var customDisplaySize: CustomDisplaySize? {
+        guard let configuration, let display = configuration.display else { return nil }
+        return CustomDisplaySize(display, engine: configuration.engine, system: configuration.operatingSystem)
+    }
+
+    // Change in Custom…, which sends only a size the machine takes.
+    public func setDisplay(_ custom: CustomDisplaySize) async {
+        guard custom.canChange, let display = custom.display else { return }
+        await setDisplay(width: display.width, height: display.height, scale: display.scale)
     }
 
     public func setDisplay(width: Int, height: Int, scale: Int) async {

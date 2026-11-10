@@ -102,8 +102,9 @@ struct MachineSettingsScreenshots {
         try await panes(try await debian(), [.hardware, .storage, .power])
     }
 
+    // Hardware has the engine's Processor Name.
     @Test func windowsPanes() async throws {
-        try await panes(try await windows(), [.display, .sound])
+        try await panes(try await windows(), [.hardware, .display, .sound])
     }
 
     // osmatesd went away after the window loaded.
@@ -137,6 +138,19 @@ struct MachineSettingsScreenshots {
         headless.display = nil
         try await store.update(headless)
         try await shoot(try await model(headless, pane: .display), "machine-settings-display", "headless")
+
+        // Custom…'s sheet: the machine's size, then one it does not take.
+        var custom = try #require(display.customDisplaySize)
+        let sheet = CGSize(width: 400, height: 260)
+        try expectDrawn(
+            await screenshots.shoot(
+                CustomDisplaySheet(model: display, size: custom), surface: "machine-settings-custom-size",
+                state: "default", size: sheet))
+        custom.width = "2561"
+        try expectDrawn(
+            await screenshots.shoot(
+                CustomDisplaySheet(model: display, size: custom), surface: "machine-settings-custom-size",
+                state: "refused", size: sheet))
 
         let debian = try await debian()
         await store.suspend(

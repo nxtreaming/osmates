@@ -15,7 +15,7 @@ Check these limits before you plan a task around OSMates. For problems with feat
 
 ## Choose a Linux desktop
 
-The library offers Debian 13 with Xfce and [Omarchy](linux.md#create-an-omarchy-machine) with Hyprland. To install another desktop on Debian, Ubuntu or Fedora, supply [your own user-data](linux.md#add-your-own-user-data) from the command line. Omarchy takes no user-data.
+The library offers Debian 13 with Xfce and [Omarchy](linux.md#create-an-omarchy-machine) with Hyprland. To install another desktop on Debian, Ubuntu or Fedora, supply [your own user-data](linux.md#add-your-own-user-data). Omarchy takes no user-data.
 
 ## Check network and agent limits
 

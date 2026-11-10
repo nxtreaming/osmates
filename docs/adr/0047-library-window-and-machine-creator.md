@@ -446,7 +446,8 @@ The Human Interface Guidelines ask for:
   actions in the toolbar, the context menu and the Machine menu, File > Open…, and ⌘⌫ only while the sidebar
   or Overview has focus.
 - [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07) cut Export Disk… from the app again; `osmates vm export` keeps it, as ADR-0147's note
-  says.
+  says. On 2026-11-10 ADR-0155 point 17's amendment brings it back in the Machine menu, and the creator's URL with its
+  checksum and its User Data, in the Disk Image row's Source and the Linux form's Advanced section.
 - Point 2 is amended again by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): every view of the app and the worker now lives in
   `OSMatesInterface`, with its words in that target's catalog; the app and the worker keep their scenes, windows,
   delegates and the hosts that hand the views their models. `ListingTable` moves there too, to `OSMatesInterface/Tables`,

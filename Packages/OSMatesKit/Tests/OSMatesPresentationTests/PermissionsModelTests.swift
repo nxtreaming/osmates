@@ -265,7 +265,7 @@ import Testing
         #expect(model.rows(on: Self.other).map(\.client) == [Self.helper.key])
     }
 
-    // The Access Limit shows read only, on the client and on each of its rows, only below Full (ADR-0143).
+    // The Access Limit shows on the client and on each of its rows, only below Full (ADR-0143).
     @Test func theAccessLimitShowsBelowFull() async {
         access.permissionsShown.clients[0].profile = .operator
         access.permissionsShown.clients[1].profile = .full
@@ -274,7 +274,82 @@ import Testing
         #expect(model.profile(of: Self.claude.key) == .operator && model.limit(of: Self.claude.key) == .operator)
         #expect(model.groups.first?.targets.allSatisfy { $0.limit == .operator } == true)
         #expect(model.limit(of: Self.helper.key) == nil && model.groups.last?.targets.first?.limit == nil)
-        #expect(access.profiles.isEmpty, "the app never changes it")
+        #expect(access.profiles.isEmpty, "reading it changes nothing")
+    }
+
+    // The inspector's picker sends the limit by the client's key, and the list takes osmatesd's answer; the limit it
+    // has already sends nothing.
+    @Test func theInspectorChangesTheAccessLimit() async {
+        let model = await model()
+
+        await model.setProfile(.readOnly, of: Self.claude.key)
+
+        #expect(access.profiles == [ClientProfileRequest(client: Self.claude.key, profile: .readOnly)])
+        #expect(model.limit(of: Self.claude.key) == .readOnly)
+        #expect(model.groups.first?.targets.allSatisfy { $0.limit == .readOnly } == true)
+        await model.setProfile(.readOnly, of: Self.claude.key)
+        await model.setProfile(.full, of: Self.helper.key)
+        #expect(access.profiles.count == 1, "nothing to change")
+        await model.setProfile(.operator, of: "identifier \"com.example.unknown\"")
+        #expect(access.profiles.count == 1, "an agent this Mac does not know")
+    }
+
+    // A limit osmatesd refuses is the window's alert, and the picker shows what osmatesd has.
+    @Test func aRefusedAccessLimitIsTheWindowsFailure() async throws {
+        let model = await model()
+        access.fail(.invalidInput("node is known by its session only, which ends with it, so it keeps no profile."))
+
+        await model.setProfile(.operator, of: Self.claude.key)
+
+        let failure = try #require(model.failure)
+        #expect(failure.action == .profile && model.profile(of: Self.claude.key) == nil)
+        let recoverable = RecoverableFailure(title: "t", error: failure.error, performing: [])
+        #expect(recoverable.recoverySuggestion?.contains("keeps no profile") == true)
+    }
+
+    // Choose Program… names a program that has not asked yet by its executable's path, which osmatesd reads the
+    // signature of when Save grants; it has nothing to start from, and picking an agent instead forgets it.
+    @Test func aChosenProgramIsAllowedByItsPath() async {
+        let path = "/Applications/Agent.app/Contents/MacOS/Agent"
+        let model = await model()
+        var editor = model.editor(target: .machine(Self.dev))
+        editor.agent = .known(Self.claude)
+        editor.program = path
+        #expect(editor.client == nil && editor.agent == .program(path) && editor.reference == path)
+        editor = model.loaded(editor)
+        #expect(editor.isNew && editor.values.scopes.isEmpty && editor.durations == [.day, .always])
+        #expect(!editor.canSave)
+        editor.set(.observe, true)
+
+        #expect(await save(&editor, in: model))
+
+        #expect(
+            access.grants == [
+                GrantRequest(
+                    client: path, target: .machine(Self.dev.description), scopes: [.observe], duration: .day,
+                    replacing: false)
+            ])
+        editor.agent = .known(Self.helper)
+        #expect(editor.program == nil && editor.reference == Self.helper.key && editor.durations == [.day])
+        editor.agent = nil
+        #expect(editor.reference == nil && !editor.canSave)
+    }
+
+    // A program osmatesd cannot read as one says why in the sheet.
+    @Test func aProgramOsmatesdCannotReadStaysInTheSheet() async {
+        let model = await model()
+        var editor = model.editor(target: .machine(Self.dev))
+        editor.program = "/tmp/notes.txt"
+        editor.set(.observe, true)
+        access.failGrants(.invalidInput("/tmp/notes.txt cannot be read as a program: not signed"))
+
+        #expect(!(await save(&editor, in: model)))
+
+        guard case .refused(let explanation)? = editor.problem else {
+            Issue.record("no explanation: \(String(describing: editor.problem))")
+            return
+        }
+        #expect(explanation.description.contains("cannot be read as a program") && editor.program == "/tmp/notes.txt")
     }
 
     // An unidentified agent keeps nothing past its session, and programs in a machine have their own switch.

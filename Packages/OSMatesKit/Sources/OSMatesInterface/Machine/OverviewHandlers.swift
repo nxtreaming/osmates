@@ -12,6 +12,7 @@ public struct OverviewHandlers {
     public var recover: @MainActor (RecoveryAction) -> Void
     public var cancelCompaction: @MainActor (LibraryEntry) -> Void
     public var cancelMove: @MainActor (LibraryEntry) -> Void
+    public var cancelExport: @MainActor (LibraryEntry) -> Void
     // An ISO or CDR file dropped on the Discs section (ADR-0152).
     public var insertDisc: @MainActor (URL, LibraryEntry) -> Void
     // Settings at ssh by Name, which writes the Include in ~/.ssh/config (ADR-0056).
@@ -27,6 +28,7 @@ public struct OverviewHandlers {
         recover: @escaping @MainActor (RecoveryAction) -> Void = { _ in },
         cancelCompaction: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
         cancelMove: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
+        cancelExport: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
         insertDisc: @escaping @MainActor (URL, LibraryEntry) -> Void = { _, _ in },
         turnOnSSHByName: @escaping @MainActor () -> Void = {}, refreshInfo: @escaping @MainActor () -> Void = {},
         chooseFile: @escaping @MainActor (LibraryEntry) -> Void = { _ in },
@@ -36,6 +38,7 @@ public struct OverviewHandlers {
         self.recover = recover
         self.cancelCompaction = cancelCompaction
         self.cancelMove = cancelMove
+        self.cancelExport = cancelExport
         self.insertDisc = insertDisc
         self.turnOnSSHByName = turnOnSSHByName
         self.refreshInfo = refreshInfo

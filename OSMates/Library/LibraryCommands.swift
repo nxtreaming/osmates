@@ -94,6 +94,7 @@ struct LibraryPerformer {
             }
         case .ejectDisc: Task { await model.ejectDisc(of: entry) }
         case .compactDisk: Task { await Confirmation.compact(entry, in: model) }
+        case .exportDisk: ExportDiskPanel.run(for: entry, in: model)
         case .moveToVolume: requests.requestMoveSheet(of: entry.id)
         case .showInFinder:
             if let bundle = entry.bundle {
@@ -107,8 +108,8 @@ struct LibraryPerformer {
         case .makeTemplate: Task { await model.makeTemplate(entry) }
         case .removeTemplate: Task { await model.removeTemplate(entry) }
         case .newFromTemplate: requests.requestCreator(template: entry.id)
-        // In no library placement: the command line exports a disk, and the library is where this is.
-        case .exportDisk, .showInLibrary: break
+        // The library is where this is.
+        case .showInLibrary: break
         }
     }
 

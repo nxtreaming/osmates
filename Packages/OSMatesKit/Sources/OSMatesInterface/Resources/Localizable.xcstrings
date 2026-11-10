@@ -127,6 +127,16 @@
         }
       }
     },
+    "%@ records could not be written from %@ to %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ records could not be written from %2$@ to %3$@: %4$@"
+          }
+        }
+      }
+    },
     "%@ runs OSMates %@ at %@. Turn this on to use this copy." : {
       "localizations" : {
         "en" : {
@@ -139,6 +149,16 @@
     },
     "%@ runs this copy. If you move OSMates, open it once and it fixes the link." : {
 
+    },
+    "%@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ to %2$@"
+          }
+        }
+      }
     },
     "%@ tools" : {
 
@@ -247,6 +267,9 @@
     "%@, from Pro" : {
 
     },
+    "%@, from gzip" : {
+
+    },
     "%@, on the command line" : {
 
     },
@@ -349,6 +372,9 @@
         }
       }
     },
+    "%lld Problems Found" : {
+
+    },
     "%lld lines of the recording could not be read." : {
 
     },
@@ -410,6 +436,9 @@
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
     },
+    "1 Problem Found" : {
+
+    },
     "24 Hours counts from now. A session that runs keeps only what is ticked." : {
 
     },
@@ -417,6 +446,12 @@
 
     },
     "6 digits" : {
+
+    },
+    "A Jinja template" : {
+
+    },
+    "A MIME document" : {
 
     },
     "A URL and a checksum are for a disk image's URL." : {
@@ -496,6 +531,9 @@
 
     },
     "A rule allows it" : {
+
+    },
+    "A script" : {
 
     },
     "A system UUID is Windows'; this machine keeps its identity or takes a new one." : {
@@ -586,6 +624,9 @@
           }
         }
       }
+    },
+    "Advanced" : {
+
     },
     "After ^[%lld day](inflect: true)" : {
 
@@ -813,6 +854,9 @@
     "Asks again first" : {
 
     },
+    "At %lld%%, the window shows it at half that many points." : {
+
+    },
     "Automatic Snapshots" : {
 
     },
@@ -972,6 +1016,9 @@
     "Capture the screen" : {
 
     },
+    "Change" : {
+
+    },
     "Change %@’s Tools" : {
 
     },
@@ -1042,10 +1089,19 @@
     "Check for updates automatically" : {
 
     },
+    "Check that it is the vendor’s." : {
+
+    },
+    "Check that no record of the trail was changed or removed" : {
+
+    },
     "Check who is signed in" : {
 
     },
     "Checking beta access…" : {
+
+    },
+    "Checking every record of the trail…" : {
 
     },
     "Checking the Code" : {
@@ -1069,6 +1125,9 @@
     "Checking “%@”…" : {
 
     },
+    "Checksum" : {
+
+    },
     "Choose Another System…" : {
 
     },
@@ -1079,6 +1138,12 @@
 
     },
     "Choose I/O > Release Pointer to release the pointer" : {
+
+    },
+    "Choose Program…" : {
+
+    },
+    "Choose Program… allows a program that hasn’t asked yet. OSMates reads its signature when you allow it." : {
 
     },
     "Choose a System" : {
@@ -1119,6 +1184,26 @@
     },
     "Choose…" : {
 
+    },
+    "Click %lld times at %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Click %1$lld times at %2$@, %3$@"
+          }
+        }
+      }
+    },
+    "Click at %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Click at %1$@, %2$@"
+          }
+        }
+      }
     },
     "Click in the window to type in “%@”." : {
 
@@ -1372,6 +1457,12 @@
     "Credential grant changed" : {
 
     },
+    "Custom Size" : {
+
+    },
+    "Custom…" : {
+
+    },
     "Daily" : {
 
     },
@@ -1482,6 +1573,9 @@
     "Disk, as after a power cut" : {
 
     },
+    "Disk:" : {
+
+    },
     "Display" : {
 
     },
@@ -1520,6 +1614,16 @@
     },
     "Downloads about %@" : {
 
+    },
+    "Drag from %@, %@ to %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Drag from %1$@, %2$@ to %3$@, %4$@"
+          }
+        }
+      }
     },
     "Draws the display with the Mac’s GPU, with OpenGL ES 3.0. A machine with it on can’t be suspended or keep its memory in a snapshot." : {
 
@@ -1587,7 +1691,7 @@
     "Every paired Mac must pair with this one again, since each knows this Mac by its current key. Their agents’ sessions here end now, with their hold on machines." : {
 
     },
-    "Every session of this agent stays within it, whatever it is allowed on a machine. Only OSMates’ command line changes it. The Tools choice in Settings > Agents is another thing: it only sets what the app’s own configuration offers." : {
+    "Every session of this agent stays within it from its next call, whatever it is allowed on a machine. The Tools choice in Settings > Agents is another thing: it only sets what the app’s own configuration offers." : {
 
     },
     "Everyone" : {
@@ -1609,6 +1713,9 @@
 
     },
     "Exported %@ with problems" : {
+
+    },
+    "Exporting the Disk" : {
 
     },
     "Export…" : {
@@ -1686,6 +1793,9 @@
     "Forget a paired Mac" : {
 
     },
+    "Format:" : {
+
+    },
     "Forward ports" : {
 
     },
@@ -1693,6 +1803,9 @@
 
     },
     "Forward this Mac's ports to “%@”" : {
+
+    },
+    "Found “%@” beside the image" : {
 
     },
     "From" : {
@@ -1770,6 +1883,9 @@
     "Give the space the machine no longer uses back to this Mac" : {
 
     },
+    "Give the width and the height as whole numbers." : {
+
+    },
     "Go on creating the machine" : {
 
     },
@@ -1823,6 +1939,12 @@
 
     },
     "Headless server, reached over SSH" : {
+
+    },
+    "Heads Matched" : {
+
+    },
+    "Height" : {
 
     },
     "Held while an agent drives the machine" : {
@@ -1885,6 +2007,26 @@
     },
     "Import a machine" : {
 
+    },
+    "In pixels: %@ to %@ wide and %@ to %@ high." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In pixels: %1$@ to %2$@ wide and %3$@ to %4$@ high."
+          }
+        }
+      }
+    },
+    "In pixels: %@ to %@ wide, in steps of %lld, and %@ to %@ high." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In pixels: %1$@ to %2$@ wide, in steps of %3$lld, and %4$@ to %5$@ high."
+          }
+        }
+      }
     },
     "In the notice" : {
 
@@ -2204,6 +2346,9 @@
     "Keys" : {
 
     },
+    "Kind" : {
+
+    },
     "Known once converted" : {
 
     },
@@ -2359,6 +2504,9 @@
     "Loading the Screen" : {
 
     },
+    "Loading the Tree" : {
+
+    },
     "Logs from" : {
 
     },
@@ -2487,6 +2635,16 @@
     },
     "Move the machine to another volume" : {
 
+    },
+    "Move to %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Move to %1$@, %2$@"
+          }
+        }
+      }
     },
     "Move to another volume" : {
 
@@ -2638,6 +2796,9 @@
     "No Output" : {
 
     },
+    "No Problem Found" : {
+
+    },
     "No Questions Waiting" : {
 
     },
@@ -2669,6 +2830,9 @@
 
     },
     "No Traffic Yet" : {
+
+    },
+    "No Tree" : {
 
     },
     "No Video" : {
@@ -2751,6 +2915,9 @@
 
     },
     "Not started at login" : {
+
+    },
+    "Notes" : {
 
     },
     "Nothing Refused" : {
@@ -2894,6 +3061,9 @@
       }
     },
     "OSMates did not resolve the name to that address" : {
+
+    },
+    "OSMates downloads the image and checks it against the checksum before it makes the machine." : {
 
     },
     "OSMates ends what you chose, then starts its new service and brings the machines back." : {
@@ -3202,6 +3372,9 @@
     "Pointer of “%@”" : {
 
     },
+    "Pointer, in Display Pixels" : {
+
+    },
     "Port" : {
 
     },
@@ -3214,11 +3387,24 @@
     "Power" : {
 
     },
+    "Power the machine’s process draws on the Mac." : {
+
+    },
     "Prepare the Old Machine" : {
 
     },
     "Preparing" : {
 
+    },
+    "Press the button at %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Press the button at %1$@, %2$@"
+          }
+        }
+      }
     },
     "Press ⌃⌥ to release the keyboard" : {
 
@@ -3232,10 +3418,16 @@
     "Privacy Policy" : {
 
     },
+    "Problems" : {
+
+    },
     "Problems Only" : {
 
     },
     "Process ID" : {
+
+    },
+    "Processor Name" : {
 
     },
     "Product Key" : {
@@ -3394,6 +3586,22 @@
     "Recordings Can’t Be Read" : {
 
     },
+    "Records" : {
+
+    },
+    "Records %@ to %@ of %@, removed %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Records %1$@ to %2$@ of %3$@, removed %4$@"
+          }
+        }
+      }
+    },
+    "Records Not Written" : {
+
+    },
     "Records could not be written" : {
 
     },
@@ -3417,6 +3625,16 @@
     },
     "Relaunch" : {
 
+    },
+    "Release the button at %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Release the button at %1$@, %2$@"
+          }
+        }
+      }
     },
     "Reload" : {
 
@@ -3443,6 +3661,9 @@
 
     },
     "Remove a credential" : {
+
+    },
+    "Removed by Retention" : {
 
     },
     "Removes" : {
@@ -3479,6 +3700,9 @@
 
     },
     "Reports never name your machines, files or accounts, hold nothing from inside your machines, and carry no identifier. Turning a switch off deletes what wasn’t sent." : {
+
+    },
+    "Request %@" : {
 
     },
     "Requests from the machine limited" : {
@@ -3760,6 +3984,16 @@
     },
     "Screens, Output and Video" : {
 
+    },
+    "Scroll at %@, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Scroll at %1$@, %2$@"
+          }
+        }
+      }
     },
     "Search Activity" : {
 
@@ -4130,6 +4364,9 @@
     "Stop creating the machine" : {
 
     },
+    "Stop exporting; a file the export made is removed" : {
+
+    },
     "Stop installing Windows on “%@”?" : {
 
     },
@@ -4269,6 +4506,9 @@
     "That isn’t the code. ^[%lld try](inflect: true) left." : {
 
     },
+    "The Access Limit did not change" : {
+
+    },
     "The ISO image of Windows 11 for Arm, from Microsoft" : {
 
     },
@@ -4302,6 +4542,9 @@
     "The TPM cannot save its state." : {
 
     },
+    "The Trail Can’t Be Checked" : {
+
+    },
     "The Update Is Not Finished" : {
 
     },
@@ -4324,6 +4567,9 @@
 
     },
     "The client it is for" : {
+
+    },
+    "The command line can also check a copy of the trail kept elsewhere, such as in Time Machine." : {
 
     },
     "The connection names no server" : {
@@ -4407,6 +4653,9 @@
 
     },
     "The login keychain doesn’t read this Mac’s key. A new key works once every paired Mac pairs again." : {
+
+    },
+    "The machine can start again while its disk exports." : {
 
     },
     "The machine changes to %@ once its OSMates agent answers." : {
@@ -4727,6 +4976,9 @@
     "This line’s hash does not match it: it was changed." : {
 
     },
+    "This machine doesn’t take that size. Choose one within the sizes below." : {
+
+    },
     "This machine has no display. Reach it with SSH." : {
 
     },
@@ -4752,6 +5004,9 @@
 
     },
     "This step has no screen." : {
+
+    },
+    "This step has no tree." : {
 
     },
     "This step recorded no screen, video or output." : {
@@ -4821,6 +5076,9 @@
 
     },
     "Traffic Not Shown" : {
+
+    },
+    "Tree" : {
 
     },
     "Try Again" : {
@@ -4956,6 +5214,9 @@
     "Use 1 to 32 letters, digits, dots, underscores and hyphens, not starting with a hyphen." : {
 
     },
+    "Use Checksum File" : {
+
+    },
     "Use a password without a line break." : {
 
     },
@@ -5004,6 +5265,9 @@
     "User" : {
 
     },
+    "User Data" : {
+
+    },
     "User Name" : {
 
     },
@@ -5026,6 +5290,9 @@
 
     },
     "Verify" : {
+
+    },
+    "Verify Trail…" : {
 
     },
     "Verifying" : {
@@ -5177,6 +5444,9 @@
     "Who" : {
 
     },
+    "Width" : {
+
+    },
     "Windows" : {
 
     },
@@ -5232,6 +5502,9 @@
 
     },
     "Windows sees the same PC, which its activation follows." : {
+
+    },
+    "Windows shows this name from the machine’s next start." : {
 
     },
     "Windows stopped with an error" : {
@@ -5358,6 +5631,12 @@
     "an unidentified program" : {
 
     },
+    "cloud-init applies it at the first start with OSMates’ account and agent, before the desktop is installed. Where both set a value, yours wins." : {
+
+    },
+    "cloud-init applies it at the first start with OSMates’ account and agent. Where both set a value, yours wins." : {
+
+    },
     "cloud-init would ignore this file: it is no MIME document and starts with none of #cloud-config, #!, #include and the other types cloud-init reads." : {
 
     },
@@ -5462,6 +5741,9 @@
 
     },
     "see the screen" : {
+
+    },
+    "sha256:… or the URL of the checksum file" : {
 
     },
     "ssh by Name" : {

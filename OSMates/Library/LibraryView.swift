@@ -417,6 +417,7 @@ struct LibraryView: View {
         case .create: String(localized: "\(name) could not be created")
         case .compact: String(localized: "The disk of \(name) could not be compacted")
         case .move: String(localized: "\(name) could not be moved")
+        case .export: String(localized: "The disk of \(name) could not be exported")
         case .open: String(localized: "The machine could not be opened")
         case .ssh: String(localized: "\(name) could not be reached with ssh")
         case .renewHostKey: String(localized: "The host key of \(name) changed")

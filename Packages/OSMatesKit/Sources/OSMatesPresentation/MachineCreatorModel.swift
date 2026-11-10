@@ -43,12 +43,26 @@ public final class MachineCreatorModel {
     }
 
     public struct Timing: Sendable {
-        // How long the form rests before the space it needs is asked again.
+        // How long the form rests before the space it needs is asked again, and how long the image's URL rests before
+        // osmatesd looks for a checksum file beside it.
         public var estimateDelay: Duration
+        public var checksumOfferDelay: Duration
 
-        public init(estimateDelay: Duration = .milliseconds(300)) {
+        public init(estimateDelay: Duration = .milliseconds(300), checksumOfferDelay: Duration = .milliseconds(500)) {
             self.estimateDelay = estimateDelay
+            self.checksumOfferDelay = checksumOfferDelay
         }
+    }
+
+    // Where a Linux machine's disk image comes from: a file the app opens, or an https URL osmatesd downloads and
+    // checks against its checksum (ADR-0090).
+    public enum ImageInput: String, Hashable, Sendable, CaseIterable {
+        case file, url
+    }
+
+    public struct ChosenUserData: Hashable, Sendable {
+        public var name: String
+        public var data: GuestUserData
     }
 
     // One row a key and its options, however many files or comments carry it. A line reads as sshd(8) reads
@@ -163,9 +177,18 @@ public final class MachineCreatorModel {
     // The Mac's locale and installed Apple layouts, which the form's This Mac's items name.
     public private(set) var hostLocale: HostLocale?
     public private(set) var installedLayouts: [HostKeyboardLayout] = []
-    // A disk image the unpacker refuses stays chosen with the reason (ADR-0090).
+    // A disk image: the file above or a URL with its checksum, what inspection found or why it refused the file, and
+    // the checksum file osmatesd found beside the URL. A disk image the unpacker refuses stays chosen with the reason
+    // (ADR-0090).
+    public var imageInput = ImageInput.file { didSet { refresh() } }
+    public var imageURL = "" { didSet { urlChanged() } }
+    public var checksum = "" { didSet { refresh() } }
+    public private(set) var checksumOffer: URL?
     public private(set) var imageInfo: DiskImageInfo?
     public private(set) var imageProblem: String?
+    // The person's cloud-init user-data for a Linux machine, or why the file chosen is not taken.
+    public private(set) var userData: ChosenUserData?
+    public private(set) var userDataProblem: MachineRequestProblem?
     public private(set) var estimate: StorageEstimate?
     // Why osmatesd could not measure the space, until a change or `measureAgain()` asks again.
     public private(set) var estimateFailure: (any Error)?
@@ -198,6 +221,7 @@ public final class MachineCreatorModel {
     private let defaultUser: String
     private let timing: Timing
     private var estimating: Task<Void, Never>?
+    private var offering: Task<Void, Never>?
     // Create waits for an estimate of the form as it is.
     private var measured: EstimateQuery?
     // Counts the files chosen, so that an older file's inspection that ends late changes nothing.
@@ -350,8 +374,17 @@ public final class MachineCreatorModel {
         macRegion = nil
         macTimeZone = nil
         macKeyboard = nil
+        offering?.cancel()
+        imageInput = .file
+        imageURL = ""
+        checksum = ""
+        checksumOffer = nil
         imageInfo = nil
         imageProblem = nil
+        if !template.takesUserData {
+            userData = nil
+            userDataProblem = nil
+        }
         estimate = nil
         estimateFailure = nil
         password = ""
@@ -374,6 +407,7 @@ public final class MachineCreatorModel {
         step = .chooseSystem
         chosenTemplate = nil
         estimating?.cancel()
+        offering?.cancel()
     }
 
     public var authorizedKeys: [String] {
@@ -462,6 +496,12 @@ public final class MachineCreatorModel {
         request.password = template.takesPassword && !password.isEmpty ? password : nil
         request.enablesRemoteLogin = template.system == .macOS && enablesRemoteLogin
         request.installationFileName = installationFile?.name
+        if template.source == .diskImage, imageInput == .url {
+            request.installationFileName = nil
+            request.imageURL = enteredURL
+            request.checksum = try? ImageChecksum(parsing: checksum)
+        }
+        request.userData = template.takesUserData ? userData?.data : nil
         if template.system == .macOS {
             let locale = LocaleChoices(
                 languages: macLanguage.map { [$0] }, region: macRegion, keyboards: macKeyboard.map { [$0] },
@@ -764,10 +804,22 @@ public final class MachineCreatorModel {
         var found = request.problems(
             template: template, host: host, media: fileInfo?.windows, restoreImage: restoreImage,
             freeSpace: estimate?.available, takenNames: takenNames,
-            imageSize: imageInfo?.virtualSize,
+            imageSize: imageInput == .file ? imageInfo?.virtualSize : nil,
             keyboardLayouts: installedLayouts.isEmpty ? nil : installedLayouts)
-        if template.source == .diskImage, imageProblem != nil {
+        if template.source == .diskImage, imageInput == .url {
+            if !imageURL.trimmingCharacters(in: .whitespaces).isEmpty, enteredURL == nil {
+                found.append(MachineRequestProblem(.image, .imageNotHTTPS))
+            }
+            if !checksum.trimmingCharacters(in: .whitespaces).isEmpty, request.checksum == nil {
+                found.removeAll { $0.reason == .checksumRequired(offered: nil) }
+                found.append(MachineRequestProblem(.image, .checksumInvalid))
+            }
+        }
+        if template.source == .diskImage, imageInput == .file, imageProblem != nil {
             found.append(MachineRequestProblem(.image, .imageRequired))
+        }
+        if let userDataProblem, template.takesUserData {
+            found.append(userDataProblem)
         }
         // An IPSW's version is known once its creation has copied it, so its password stays optional here (ADR-0080).
         if choice?.takesFile == true, template.system == .macOS {
@@ -796,6 +848,10 @@ public final class MachineCreatorModel {
     // checked replaces it. A disk image the unpacker refuses stays chosen with the reason (ADR-0090).
     public func chooseFile(_ file: HandedFile) async {
         guard let template, !isCreating else { return }
+        // A file chosen or dropped while the form asks for a URL is the image.
+        if template.source == .diskImage, imageInput == .url {
+            imageInput = .file
+        }
         let inspection = beginInspection(of: file)
         guard template.source == .diskImage else {
             accept(await reading(file, for: template.id), inspection: inspection)
@@ -936,11 +992,68 @@ public final class MachineCreatorModel {
         if case .unsuitable(let problem)? = info.windows { !problem.holdsWindows } else { false }
     }
 
+    // MARK: - A disk image's URL and the user-data (ADR-0090)
+
+    private var enteredURL: URL? {
+        let text = imageURL.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : URL(string: text)
+    }
+
+    // The checksum file osmatesd found beside the image's URL, once the URL rests.
+    public func useOfferedChecksum() {
+        guard let checksumOffer else { return }
+        checksum = checksumOffer.absoluteString
+    }
+
+    private func urlChanged() {
+        offering?.cancel()
+        checksumOffer = nil
+        refresh()
+        guard let url = enteredURL, (try? ImageURL.check(url)) != nil else { return }
+        offering = Task {
+            try? await Task.sleep(for: timing.checksumOfferDelay)
+            guard !Task.isCancelled else { return }
+            let offer = try? await service.offeredChecksum(for: url)
+            guard !Task.isCancelled, enteredURL == url else { return }
+            checksumOffer = offer
+        }
+    }
+
+    // A user-data file the person chose, checked as cloud-init reads it; gzip is decompressed here.
+    public func chooseUserData(_ data: Data, named name: String) {
+        guard !isCreating else { return }
+        do {
+            userData = ChosenUserData(name: name, data: try GuestUserData(data))
+            userDataProblem = nil
+        } catch {
+            userData = nil
+            userDataProblem = MachineRequestProblem(.userData, error)
+        }
+        refresh()
+    }
+
+    // A file larger than any user-data's gzip, refused before it is read.
+    public func refuseOversizedUserData() {
+        guard !isCreating else { return }
+        userData = nil
+        userDataProblem = MachineRequestProblem(
+            .userData, .userDataTooLarge(maximum: UInt64(GuestUserData.maximumSize)))
+        refresh()
+    }
+
+    public func removeUserData() {
+        guard !isCreating else { return }
+        userData = nil
+        userDataProblem = nil
+        refresh()
+    }
+
     // What the estimate is asked for: the form as it is now.
     private struct EstimateQuery: Equatable, Sendable {
         var template: String
         var diskSize: UInt64
         var file: InstallationFileInfo?
+        var imageURL: URL?
         var image: DiskImageInfo?
         var volume: MachineVolume.ID?
     }
@@ -949,8 +1062,16 @@ public final class MachineCreatorModel {
         guard let template else { return nil }
         var query = EstimateQuery(template: template.id, diskSize: diskSize, file: fileInfo, volume: volume)
         if template.source == .diskImage {
-            query.image = imageInfo
-            query.file = installationFile.map { InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0) }
+            switch imageInput {
+            case .file:
+                query.image = imageInfo
+                query.file = installationFile.map {
+                    InstallationFileInfo(name: $0.name, size: imageInfo?.fileSize ?? 0)
+                }
+            case .url:
+                query.file = nil
+                query.imageURL = request?.imageURL
+            }
         }
         return query
     }
@@ -986,8 +1107,8 @@ public final class MachineCreatorModel {
         let estimate: StorageEstimate
         do {
             estimate = try await service.storageEstimate(
-                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: nil, image: query.image,
-                volume: query.volume)
+                template: query.template, diskSize: query.diskSize, file: query.file, imageURL: query.imageURL,
+                image: query.image, volume: query.volume)
         } catch {
             guard !Task.isCancelled else { return }
             self.estimate = nil
@@ -1019,7 +1140,9 @@ public final class MachineCreatorModel {
                 passwordConfirmation = ""
                 return job
             }
-            let job = try await jobs.startJob(.createMachine(request), media: installationFile.map(HandedSource.init))
+            // osmatesd downloads an image given by its URL.
+            let media = takesDiskImage && imageInput == .url ? nil : installationFile
+            let job = try await jobs.startJob(.createMachine(request), media: media.map(HandedSource.init))
             password = ""
             passwordConfirmation = ""
             // The sheet closes: neither a second Create nor a waiting file reaches this form (ADR-0122).

@@ -183,6 +183,77 @@ final class CreatorUITests: UITestCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 600) { UITestSupport.status(of: machine)?.state == .stopped })
     }
 
+    // A disk image by URL: the Source picker on the Disk Image row, an https URL and a checksum, which Create waits for
+    // (ADR-0090).
+    @MainActor
+    func testADiskImageByURLNeedsAChecksum() throws {
+        CreatorUITestSupport.open(app)
+        CreatorUITestSupport.choose("linux", in: app)
+        let source = CreatorUITestSupport.element("creator.imageInput", in: app)
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        source.radioButtons["URL"].click()
+        let url = sheet.textFields["creator.imageURL"]
+        XCTAssertTrue(url.waitForExistence(timeout: 5))
+        XCTAssertFalse(sheet.buttons["creator.chooseFile"].exists, "the URL takes the file's place")
+
+        CreatorUITestSupport.type("http://example.com/os.qcow2", into: url, in: app)
+        XCTAssertTrue(CreatorUITestSupport.problem("Give an https URL.", in: app).waitForExistence(timeout: 5))
+        CreatorUITestSupport.type("https://example.com/os.qcow2", into: url, in: app)
+        XCTAssertTrue(
+            CreatorUITestSupport.problem(
+                "Give a checksum: a digest, or the URL of the vendor's checksum file.", in: app
+            ).waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["creator.create"].isEnabled)
+        CreatorUITestSupport.type(
+            "sha256:" + String(repeating: "a", count: 64), into: sheet.textFields["creator.checksum"], in: app)
+        XCTAssertTrue(
+            CreatorUITestSupport.problem(
+                "Give a checksum: a digest, or the URL of the vendor's checksum file.", in: app
+            ).waitForNonExistence(timeout: 5))
+        try UITestSupport.audit(app)
+
+        source.radioButtons["File"].click()
+        XCTAssertTrue(sheet.buttons["creator.chooseFile"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // User-data chosen in the Linux form's Advanced section runs at the machine's first start (ADR-0090).
+    @MainActor
+    func testUserDataReachesTheMachine() throws {
+        let machine = UITestSupport.uniqueName()
+        made.append(machine)
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(machine)-user-data.yaml")
+        try Data(
+            """
+            #cloud-config
+            write_files:
+              - path: /etc/osmates-ui-test
+                content: "\(machine)"
+            """.utf8
+        ).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        CreatorUITestSupport.open(app)
+        CreatorUITestSupport.choose("debian-13", in: app)
+        CreatorUITestSupport.name(machine, in: app)
+        let choose = sheet.buttons["creator.chooseUserData"]
+        UITestSupport.reveal(choose, in: sheet)
+        choose.click()
+        try UITestSupport.choose(file, in: app)
+        let kind = CreatorUITestSupport.element("creator.userDataKind", in: app)
+        XCTAssertTrue(kind.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            kind.descendants(matching: .any).matching(UITestSupport.texts("==", "#cloud-config")).firstMatch.exists)
+        try UITestSupport.audit(app)
+
+        CreatorUITestSupport.create(machine, in: app)
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 600) { UITestSupport.status(of: machine)?.state == .stopped })
+        try UITestSupport.osmates("vm", "start", machine, "--wait", "agent")
+        XCTAssertEqual(
+            try UITestSupport.osmates("vm", "exec", machine, "--", "cat", "/etc/osmates-ui-test")
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            machine)
+    }
+
     // Stopping a download asks nothing; what it fetched stays in the cache.
     @MainActor
     func testCancelsACreationDuringTheDownload() throws {

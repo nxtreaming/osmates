@@ -20,6 +20,8 @@ public struct CreatorHost {
     // Takes folders and packages as they are (ADR-0117).
     public var chooseMachine: @MainActor (@escaping @MainActor (URL) -> Void) -> Void
     public var publicKey: @MainActor (URL) -> String?
+    // A user-data file's bytes, or nil for one larger than any user-data's gzip, refused before it is read.
+    public var userData: @MainActor (URL) throws -> Data?
     public var savePreparationDisc: @MainActor () -> Void
     public var screen: Screen?
     // Debug builds log each drop for the UI tests (ADR-0047 point 16).
@@ -29,12 +31,14 @@ public struct CreatorHost {
         opened: @escaping @MainActor (URL, [InstallationFileKind]) -> OpenedFile,
         chooseMachine: @escaping @MainActor (@escaping @MainActor (URL) -> Void) -> Void,
         publicKey: @escaping @MainActor (URL) -> String?,
+        userData: @escaping @MainActor (URL) throws -> Data? = { _ in nil },
         savePreparationDisc: @escaping @MainActor () -> Void, screen: Screen? = nil,
         tookDrop: @escaping @MainActor ([URL], String) -> Void = { _, _ in }
     ) {
         self.opened = opened
         self.chooseMachine = chooseMachine
         self.publicKey = publicKey
+        self.userData = userData
         self.savePreparationDisc = savePreparationDisc
         self.screen = screen
         self.tookDrop = tookDrop

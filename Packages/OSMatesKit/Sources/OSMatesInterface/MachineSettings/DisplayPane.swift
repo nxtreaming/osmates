@@ -3,9 +3,17 @@ import OSMatesPresentation
 import SwiftUI
 
 // A size the running guest did not show says why (ADR-0044); 3D acceleration changes only when shut down (ADR-0157).
+// Custom… takes any size the machine's engine and system take, as `osmates vm resize` does.
 struct DisplayPane: View {
     let model: MachineSettingsModel
     let screen: MachineSettingsHost.Screen?
+    @State private var custom: CustomDisplaySize?
+
+    // The Size picker's items: a size, or Custom…, which opens its sheet and keeps the size the machine has.
+    private enum SizeChoice: Hashable {
+        case size(DisplaySpec)
+        case custom
+    }
 
     var body: some View {
         if let display = model.configuration?.display {
@@ -13,14 +21,17 @@ struct DisplayPane: View {
                 Section {
                     Picker(selection: size(of: display)) {
                         ForEach(choices.sizes, id: \.self) { size in
-                            Text(verbatim: CreatorWords.display(size)).tag(size)
+                            Text(verbatim: CreatorWords.display(size)).tag(SizeChoice.size(size))
                         }
                         if let screen = choices.screen {
-                            Text("This Mac’s Screen (\(CreatorWords.display(screen)))", bundle: .module).tag(screen)
+                            Text("This Mac’s Screen (\(CreatorWords.display(screen)))", bundle: .module)
+                                .tag(SizeChoice.size(screen))
                         }
                         if let current = choices.current {
-                            Text(verbatim: CreatorWords.display(current)).tag(current)
+                            Text(verbatim: CreatorWords.display(current)).tag(SizeChoice.size(current))
                         }
+                        Divider()
+                        Text("Custom…", bundle: .module).tag(SizeChoice.custom)
                     } label: {
                         Text("Size", bundle: .module)
                     }
@@ -68,6 +79,11 @@ struct DisplayPane: View {
                 }
             }
             .formStyle(.grouped)
+            .sheet(isPresented: Binding(get: { custom != nil }, set: { if !$0 { custom = nil } })) {
+                if let custom {
+                    CustomDisplaySheet(model: model, size: custom)
+                }
+            }
         } else {
             ContentUnavailableView {
                 Label {
@@ -118,17 +134,94 @@ struct DisplayPane: View {
     }
 
     // The choice of the machine's size, which the picker lists once.
-    private func size(of display: DisplaySpec) -> Binding<DisplaySpec> {
+    private func size(of display: DisplaySpec) -> Binding<SizeChoice> {
         let choices = self.choices
         let all = choices.sizes + [choices.screen, choices.current].compactMap(\.self)
         return Binding(
-            get: { all.first { $0.sameSize(as: display) } ?? display },
-            set: { size in
-                Task { await model.setDisplay(width: size.width, height: size.height, scale: size.scale) }
+            get: { .size(all.first { $0.sameSize(as: display) } ?? display) },
+            set: { choice in
+                switch choice {
+                case .size(let size):
+                    Task { await model.setDisplay(width: size.width, height: size.height, scale: size.scale) }
+                case .custom:
+                    custom = model.customDisplaySize
+                }
             })
     }
 
     private static func symbol(of result: DisplayResizeResult) -> String {
         if case .failed = result.outcome { "xmark.octagon.fill" } else { "exclamationmark.triangle.fill" }
+    }
+}
+
+// Width and height in the machine's pixels, which say the sizes it takes; Change is off until they give one it takes
+// and does not have.
+public struct CustomDisplaySheet: View {
+    private let model: MachineSettingsModel
+    @State private var size: CustomDisplaySize
+    @Environment(\.dismiss) private var dismiss
+
+    public init(model: MachineSettingsModel, size: CustomDisplaySize) {
+        self.model = model
+        _size = State(initialValue: size)
+    }
+
+    public var body: some View {
+        Form {
+            Section {
+                TextField(text: $size.width) {
+                    Text("Width", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.customDisplay.width")
+                .onSubmit(change)
+                TextField(text: $size.height) {
+                    Text("Height", bundle: .module)
+                }
+                .accessibilityIdentifier("settings.customDisplay.height")
+                .onSubmit(change)
+                if let problem = size.problem, !size.width.isEmpty, !size.height.isEmpty {
+                    Label {
+                        Text(verbatim: MachineSettingsWords.customDisplay(problem))
+                    } icon: {
+                        Image(systemName: "xmark.octagon.fill")
+                            .symbolRenderingMode(.multicolor)
+                            .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("settings.customDisplay.problem")
+                }
+            } header: {
+                Text("Custom Size", bundle: .module)
+            } footer: {
+                Text(verbatim: MachineSettingsWords.customDisplayLimits(size))
+                    .foregroundStyle(.primary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 320, idealWidth: 400)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel", bundle: .module)
+                }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(action: change) {
+                    Text("Change", bundle: .module)
+                }
+                .disabled(!size.canChange)
+                .accessibilityIdentifier("settings.customDisplay.change")
+            }
+        }
+        .accessibilityIdentifier("settings.customDisplay")
+    }
+
+    private func change() {
+        guard size.canChange else { return }
+        let size = size
+        dismiss()
+        Task { await model.setDisplay(size) }
     }
 }

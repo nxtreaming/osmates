@@ -9,6 +9,7 @@ public struct ActivityView: View {
     @Binding private var isInspectorShown: Bool
     @State private var isWindowVisible = false
     @State private var selection: ActivityRow.ID?
+    @State private var isVerifying = false
 
     public init(isInspectorShown: Binding<Bool>) {
         _isInspectorShown = isInspectorShown
@@ -16,7 +17,11 @@ public struct ActivityView: View {
 
     public var body: some View {
         content
-            .toolbar { ActivityToolbar() }
+            .toolbar { ActivityToolbar(isVerifying: $isVerifying) }
+            .sheet(isPresented: $isVerifying) {
+                VerifyTrailView(model: model) { isVerifying = false }
+                    .presentationSizing(.fitted)
+            }
             .inspector(isPresented: $isInspectorShown) {
                 RecordInspector(row: model.listing[selection])
                     .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
@@ -185,9 +190,11 @@ private struct ActivityProblem: View {
     }
 }
 
-// Range, Machine, From, Problems Only and, while one session shows, All Sessions; the search is the window's.
+// Range, Machine, From, Problems Only and, while one session shows, All Sessions; the search is the window's. Verify
+// Trail… checks the whole trail, whatever shows.
 struct ActivityToolbar: ToolbarContent {
     @Environment(ActivityModel.self) private var model
+    @Binding var isVerifying: Bool
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .status) {
@@ -203,6 +210,17 @@ struct ActivityToolbar: ToolbarContent {
             if model.filter.session != nil {
                 ActivityAllSessionsButton()
             }
+            Button {
+                isVerifying = true
+            } label: {
+                Label {
+                    Text("Verify Trail…", bundle: .module)
+                } icon: {
+                    Image(systemName: "checkmark.shield")
+                }
+            }
+            .help(String(localized: "Check that no record of the trail was changed or removed", bundle: .module))
+            .accessibilityIdentifier("agents.activity.verify")
         }
     }
 }

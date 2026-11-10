@@ -29,7 +29,7 @@ Windows and macOS account fields include Password and Verify. Linux uses the key
 
 Errors appear below fields as you type. Create stays unavailable until they're fixed. Previous returns to the system choice; Cancel closes the form. The form stays open while the background service accepts the request.
 
-For a Linux image URL with a checksum or custom cloud-init user-data, use `osmates vm create` with `--image`, `--checksum` or `--user-data`. See [Use a Linux disk image](linux.md#make-one-from-any-disk-image).
+Linux from a Disk Image also takes an HTTPS URL, as [Use a Linux disk image](linux.md#make-one-from-any-disk-image) shows. To start a Linux machine with your own cloud-init user-data, see [Add your own user-data](linux.md#add-your-own-user-data).
 
 ### Create a machine from a file
 
@@ -81,7 +81,7 @@ The menu includes:
 - Start or Resume (⌘R), Pause, Suspend, Shut Down (⇧⌘R), Restart and Force Stop…;
 - Show Window, Open in Terminal and Open in VS Code;
 - Take Control or Resume Agent, End Agent Session and Undo Agent Session…;
-- Take Snapshot…, Insert Disc… or Change Disc…, Eject and Compact Disk…;
+- Take Snapshot…, Insert Disc… or Change Disc…, Eject, Compact Disk… and [Export Disk…](files.md#export-a-disk);
 - Make Template or Turn Back into Machine, and New Machine from Template…;
 - Machine Settings… (⌥⌘,), Show Agent Activity and Show Recordings;
 - Delete Machine… (⌘⌫).
@@ -102,7 +102,7 @@ Help > OSMates Help opens this guide. Help > Known Issues opens [known issues](k
 
 Help > Acknowledgments lists components OSMates includes or downloads, their licenses and notices. It also appears in the Window menu. Its search matches every word you type; ⌘F focuses it. About OSMates labels versions before 1.0 and beta-channel releases as beta.
 
-To export a stopped machine's disk as RAW or qcow2, use `osmates vm export`. The app has no export command. See [Export a disk](files.md#export-a-disk).
+To export a stopped machine's disk as RAW or qcow2, see [Export a disk](files.md#export-a-disk).
 
 ## Read a machine's Overview
 
@@ -112,8 +112,8 @@ Select a machine and choose View > Overview (⌘1). Sections appear only when re
 - Status explains the current state and offers actions for problems. A suspended machine shows the save time, saved memory size and Start From Disk…. Network restrictions show Network Off Until Restart or Network Blocked. Failed reads show Some details may be out of date, with Try Again.
 - Agent shows who controls the machine, since when and whether the session is recorded. It offers Take Control or Resume Agent, End Agent Session, Undo Agent Session… and Show Agent Activity. It stays while a session can be undone.
 - Connect shows addresses, host name, a copyable SSH command and Open in Terminal. Open in VS Code appears if that editor is installed and needs [ssh by Name](network.md#reach-machines-by-name). Turn On… beside Reach it by name with ssh opens that setting. Connect also reports the guest agent's connection and, on macOS, whether OSMates Agent may read controls.
-- Usage shows guest CPU activity, CPU use on your Mac and memory against the budget while running or paused. See [See what machines take](#see-what-machines-take).
-- Storage shows disk size, space used, Total on This Mac and the snapshots' share. Fragmented disks offer Compact Disk… while stopped, then progress and Cancel during compaction.
+- Usage shows Guest CPU, Mac CPU, Power and memory against the budget while running or paused. See [See what machines take](#see-what-machines-take).
+- Storage shows disk size, space used, Total on This Mac and the snapshots' share. Fragmented disks offer Compact Disk… while stopped. A compaction, a move to another volume and an export each show their progress there with Cancel.
 - Discs shows drive 1, with Insert Disc… or Change Disc… and Eject. Drop an ISO or CDR here to insert it.
 
 The Info inspector shows the system and build, CPUs, memory, disk, display and additional disks. It also lists language, region, keyboards, time zone, Windows edition, account and creation date. While running, regional settings come from the guest.
@@ -307,7 +307,7 @@ Select a machine and choose Machine > Machine Settings… (⌥⌘,), or Machine 
 
 Choose the pane for your task:
 
-- Hardware: set CPUs and memory while stopped, by typing or using the controls. Running machines offer Shut Down. Linux also has [Rosetta](linux.md#run-x86_64-programs-with-rosetta).
+- Hardware: set CPUs and memory while stopped, by typing or using the controls. Running machines offer Shut Down. Windows also has [Processor Name](windows.md#check-the-virtual-hardware) and Linux [Rosetta](linux.md#run-x86_64-programs-with-rosetta).
 - Storage: [grow the disk](#grow-a-disk) while stopped.
 - Display: choose a size that fits your screen, This Mac's Screen or the current size. Windows and Linux also have Retina. Suspended machines can't change display settings. A running guest reports if it hasn't applied a size or can't apply it.
 - Sound: change mute and microphone for Windows and macOS. macOS applies changes at the next start.
@@ -317,13 +317,20 @@ Choose the pane for your task:
 - Snapshots: set Before Reverting, While Running, Include Memory and Keep. See [Schedule automatic snapshots](snapshots.md#schedule-automatic-snapshots).
 - Agents: set Record Agent Sessions and use Show Recordings. Allow [programs inside the machine to save and restore it](snapshots.md#let-programs-in-a-machine-save-and-restore-it). Allow an Agent… grants access. Show Permissions for This Machine opens its permissions in the library. See [Record agent sessions](agents.md#record-what-agents-do).
 
-Use Terminal for a custom display size:
+To set a size the Size menu doesn't list:
+
+1. Open Machine Settings… > Display.
+2. Choose Custom… under Size.
+3. Enter a Width and Height in the machine's pixels.
+4. Click Change.
+
+Linux and Windows widths go in steps of 8.
+
+From Terminal:
 
 ```sh
 osmates vm resize win 2560x1440
 ```
-
-For the Windows processor name, see [Check the virtual hardware](windows.md#check-the-virtual-hardware).
 
 ## Change OSMates' settings
 
@@ -363,9 +370,9 @@ With the menu bar item on, closing the library leaves OSMates open with its Dock
 
 Choose a view under Agents in the library:
 
-- Permissions lists waiting questions and what each agent may do on each machine. Allow an Agent… grants access.
-- Activity shows the audit trail, newest first, with filters and search.
-- Recordings shows recorded sessions, including screens, video and program output. Use Export… to save one.
+- Permissions lists waiting questions and what each agent may do on each machine. Allow an Agent… grants access. The inspector sets an agent's [Access Limit](agents.md#limit-every-session-of-an-agent).
+- Activity shows the audit trail, newest first, with filters and search. Verify Trail… checks that no record was changed or removed.
+- Recordings shows recorded sessions step by step. Use Export… to save one.
 
 Questions open in a separate Agent Question window so you can still review the library. Settings > Agents connects agent apps. Show Agent Activity and Show Recordings in either Machine menu open those views for the selected machine. See [Let your agent drive](agents.md).
 
@@ -438,7 +445,9 @@ Usage shows memory against the machine's budget while running or paused, using t
 - Windows Memory in Use includes guest memory and up to 768 MB for OSMates.
 - Linux and macOS guest memory appears in a Virtualization framework process named after the machine. OSMates' Process has a separate 512 MB budget.
 
-`osmates vm info` shows the same figures. A machine over budget for about a minute sends a [notification](#manage-notifications). Power use appears only in `osmates vm info --json`.
+`osmates vm info` shows the same figures. A machine over budget for about a minute sends a [notification](#manage-notifications).
+
+For a Windows machine, Usage also shows the power its process draws when your Mac reports it. `osmates vm info --json` gives it as `activity.watts`.
 
 ## Back up machines with Time Machine
 
