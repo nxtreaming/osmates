@@ -235,6 +235,10 @@ What the platforms give:
   version for osmatesd's life as `macos-save-<id>-<version>`, "<name> wasn’t saved before macOS <version>", with the
   reason, always shows, and is withdrawn when the machine is deleted. Its one action, Show Snapshots, is the category
   `notice.snapshots`, which no recovery action names: the app shows the library with the machine's Snapshots view.
+- Points 4, 6, 9, 10 and 11 are amended by [ADR-0168](0168-writable-shares-report-return-paths.md) on 2026-11-10:
+  return paths a machine changed in its writable shares notify, an agent's machine's too, as
+  `paths-<osmatesd's start>-<sequence>` in its machine's thread, "<name> changed files this Mac can run"; they always
+  show, as a banner, are never withdrawn, and their category `share-return-paths` has Show in Finder.
 
 - Amended by [ADR-0164](0164-free-pro-and-team-editions.md): a machine Start at Login left out because the Mac's edition lacks it is in the trail only; no
   notice asks for Pro.

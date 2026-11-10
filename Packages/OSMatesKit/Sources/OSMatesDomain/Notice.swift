@@ -25,13 +25,17 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
         NoticeID(rawValue: "diff-\(Int64(startedAt.timeIntervalSince1970 * 1000))-\(sequence)")
     }
+    // Each comparison's own, kept as a diff's is (ADR-0168).
+    public static func returnPaths(_ sequence: UInt64, startedAt: Date) -> NoticeID {
+        NoticeID(rawValue: "paths-\(Int64(startedAt.timeIntervalSince1970 * 1000))-\(sequence)")
+    }
 
     public var isHang: Bool { rawValue.hasPrefix("hang-") }
     public var isMacOSSave: Bool { rawValue.hasPrefix("macos-save-") }
 
     public var description: String { rawValue }
 
-    // A diff's stays; the others go with what they say.
+    // A diff's and a share's changed files stay; the others go with what they say.
     public var isWithdrawable: Bool {
         self == .room
             || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-", "macos-save-"].contains {
@@ -67,6 +71,9 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case stoppedByWatchdog(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running macOS machine OSMates could not save while Software Update offered it an update (ADR-0133).
     case macOSUpdateNotSaved(machine: VirtualMachineID, name: String, offered: MacOSVersion?, reason: String)
+    // Files the Mac can run that programs in the machine changed in its writable shares: the first
+    // `Notice.shownReturnPaths` of `count` (ADR-0168).
+    case returnPathsChanged(machine: VirtualMachineID, name: String, changes: [ReturnPathChange], count: Int)
 }
 
 public struct Notice: Codable, Hashable, Sendable, Identifiable {
@@ -106,6 +113,10 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
     public static let longestWait = Duration.seconds(30)
 
     public static let diffCategory = "workspace-diff"
+    // Show in Finder, as a diff's (ADR-0168).
+    public static let returnPathsCategory = "share-return-paths"
+    // The files a share's notice carries, which Show in Finder selects.
+    public static let shownReturnPaths = 20
     // Registered as a set when the app starts: the center replaces its categories whole.
     public static let actionSets: [[NoticeAction]] = [
         [], [.start], [.resume], [.resumeFile], [.page], [.resume, .page], [.resumeFile, .page], [.snapshots],
@@ -121,7 +132,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .ready(let machine, _, _), .creationStopped(let machine, _, _), .notResponding(let machine, _, _, _),
             .diffTaken(let machine, _, _, _, _), .notStartedAtLogin(let machine, _, _),
             .overMemoryBudget(let machine, _, _), .stoppedByWatchdog(let machine, _, _),
-            .macOSUpdateNotSaved(let machine, _, _, _):
+            .macOSUpdateNotSaved(let machine, _, _, _),
+            .returnPathsChanged(let machine, _, _, _):
             machine
         case .roomRunningLow, .pausedForRoom:
             nil
@@ -159,6 +171,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .stoppedByWatchdog(_, let name, _): "\(name) stopped responding"
         case .macOSUpdateNotSaved(_, let name, let offered, _):
             "\(name) wasn’t saved before \(offered.map { "macOS \($0)" } ?? "a macOS update")"
+        case .returnPathsChanged(_, let name, _, _): "\(name) changed files this Mac can run"
         }
     }
 
@@ -187,7 +200,20 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .macOSUpdateNotSaved(_, _, _, let reason):
             (reason.hasSuffix(".") ? reason : reason + ".")
                 + " OSMates tries again in 30 minutes. Until then, installing the update has no way back."
+        case .returnPathsChanged(_, _, let changes, let count): Self.returnPaths(changes, count: count)
         }
+    }
+
+    // The guest named the files: their names show escaped (ADR-0102).
+    private static func returnPaths(_ changes: [ReturnPathChange], count: Int) -> String {
+        let shares = Set(changes.map(\.share))
+        let names = changes.prefix(3).map { change in
+            GuestText.escaped(shares.count > 1 ? "\(change.share)/\(change.path)" : change.path)
+        }
+        let more = max(0, count - names.count)
+        let list = more > 0 ? names.joined(separator: ", ") + " and \(more) more" : listed(names)
+        let place = shares.count == 1 ? "shared folder \(shares.first ?? "")" : "its shared folders"
+        return "\(list) changed in \(place). Check them before git or an editor on this Mac runs them."
     }
 
     private static func paused(volume: String, names: [String], full: Bool, resumesAt: UInt64?) -> String {
@@ -235,6 +261,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
     public var category: String {
         if case .diffTaken = subject { return Self.diffCategory }
         if case .macOSUpdateNotSaved = subject { return Self.category(of: [.snapshots]) }
+        if case .returnPathsChanged = subject { return Self.returnPathsCategory }
         return Self.category(of: actions.compactMap { NoticeAction($0) })
     }
 }

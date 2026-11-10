@@ -159,6 +159,19 @@ private struct ShareRowView: View {
                         .accessibilityHidden(true)
                 }
             }
+            if row.holdsRepository {
+                Label {
+                    Text(
+                        "Programs in this machine can change files this Mac runs later, such as git hooks and editor tasks. Turn on Read Only, or copy the repository in as a workspace instead.",
+                        bundle: .module)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                        .accessibilityHidden(true)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settings.sharing.repository")
+            }
             SettingProblem(model.error(of: .share(row.id.name)))
         }
     }

@@ -910,6 +910,32 @@
       ],
       "type": "string"
     },
+    "ReturnPathChange.Kind": {
+      "enum": [
+        "added",
+        "changed",
+        "removed"
+      ],
+      "type": "string"
+    },
+    "ReturnPathGroup": {
+      "enum": [
+        "hooks",
+        "git",
+        "agents",
+        "ci",
+        "editor-and-shell",
+        "build"
+      ],
+      "type": "string"
+    },
+    "ReturnPathReport.Moment": {
+      "enum": [
+        "stop",
+        "sessionEnd"
+      ],
+      "type": "string"
+    },
     "RosettaAvailability": {
       "enum": [
         "installed",
@@ -2953,6 +2979,124 @@
             },
             "required": [
               "macOSUpdateNotSaved"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "returnPathsChanged": {
+                "properties": {
+                  "_0": {
+                    "properties": {
+                      "changes": {
+                        "items": {
+                          "properties": {
+                            "before": {
+                              "properties": {
+                                "guest_data": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "guest_data"
+                              ],
+                              "type": "object"
+                            },
+                            "folder": {
+                              "type": "string"
+                            },
+                            "groups": {
+                              "items": {
+                                "$ref": "#/$defs/ReturnPathGroup"
+                              },
+                              "type": "array"
+                            },
+                            "kind": {
+                              "$ref": "#/$defs/ReturnPathChange.Kind"
+                            },
+                            "now": {
+                              "properties": {
+                                "guest_data": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "guest_data"
+                              ],
+                              "type": "object"
+                            },
+                            "path": {
+                              "properties": {
+                                "guest_data": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "guest_data"
+                              ],
+                              "type": "object"
+                            },
+                            "share": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "folder",
+                            "groups",
+                            "kind",
+                            "path",
+                            "share"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "moment": {
+                        "$ref": "#/$defs/ReturnPathReport.Moment"
+                      },
+                      "more": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "changes",
+                      "moment",
+                      "more"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "_0"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "returnPathsChanged"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "returnPathsUnwatched": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "share": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "share"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "returnPathsUnwatched"
             ],
             "type": "object"
           }

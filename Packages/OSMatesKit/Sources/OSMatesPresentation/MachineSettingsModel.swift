@@ -39,6 +39,8 @@ public final class MachineSettingsModel {
         public var problem: String?
         // Why the guest has not mounted it, on Virtualization.framework (ADR-0082).
         public var unmounted: String?
+        // Writable, its folder holds a git repository whose hooks the guest can change (ADR-0168).
+        public var holdsRepository = false
 
         public var id: ID {
             ID(name: share.name.lowercased(), folder: share.folder.standardizedFileURL.path(percentEncoded: false))
@@ -727,8 +729,10 @@ public final class MachineSettingsModel {
             }
         }
         let applying = Set(pending.compactMap(\.share))
-        for index in rows.indices where applying.contains(rows[index].id.name) {
-            rows[index].isApplying = true
+        let holding = Set((info?.repositoryShares ?? []).map { $0.lowercased() })
+        for index in rows.indices {
+            rows[index].isApplying = applying.contains(rows[index].id.name)
+            rows[index].holdsRepository = !rows[index].share.readOnly && holding.contains(rows[index].id.name)
         }
         return rows
     }

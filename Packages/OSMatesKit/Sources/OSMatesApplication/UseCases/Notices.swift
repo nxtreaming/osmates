@@ -210,6 +210,13 @@ public actor Notices: MachineEventSink, NoticeService {
             publish(
                 .diff(event.sequence, startedAt: startedAt),
                 .diffTaken(machine: id, name: event.name, path: path, changes: changes, returnPaths: returnPaths))
+        // Each comparison is told, an agent's machine's too: the files are the person's (ADR-0168).
+        case .returnPathsChanged(let report):
+            publish(
+                .returnPaths(event.sequence, startedAt: startedAt),
+                .returnPathsChanged(
+                    machine: id, name: event.name, changes: Array(report.changes.prefix(Notice.shownReturnPaths)),
+                    count: report.count))
         default:
             break
         }

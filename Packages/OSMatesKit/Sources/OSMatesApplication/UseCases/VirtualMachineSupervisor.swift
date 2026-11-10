@@ -265,6 +265,8 @@ public actor VirtualMachineSupervisor {
     private var sinks: [any MachineEventSink] = []
     // Machines whose macOS Update macOS… installs, which the watchdog leaves alone through the restart (ADR-0133).
     private var updatingMacOS: Set<VirtualMachineID> = []
+    // Which writable shares hold a repository, which `info` names (ADR-0168).
+    private var shareWatch: ShareWatch?
     let timing: Timing
     private var records: [VirtualMachineID: Record] = [:]
     private var events: [VirtualMachineEvent] = []
@@ -423,6 +425,18 @@ public actor VirtualMachineSupervisor {
 
     public func record(with recording: any SessionRecording) {
         self.recording = recording
+    }
+
+    // The share watch hears every event, as a sink does, and answers which shares hold a repository (ADR-0168).
+    public func watchShares(with watch: ShareWatch) {
+        shareWatch = watch
+        sinks.append(watch)
+    }
+
+    // A machine a worker runs or starts, with the shares it serves now.
+    public func watchedMachine(_ id: VirtualMachineID) -> WatchedMachine? {
+        guard let record = records[id], !record.status.state.isFinal else { return nil }
+        return WatchedMachine(name: record.status.name, shares: record.spec.shares ?? [])
     }
 
     public func notify(with sink: any MachineEventSink) {
@@ -616,7 +630,7 @@ public actor VirtualMachineSupervisor {
         lastSequence += 1
         let event = VirtualMachineEvent(sequence: lastSequence, machine: id, name: name, kind: kind)
         events.append(event)
-        if kind.audited != nil {
+        if !kind.auditLines.isEmpty {
             audit?.note(.event(event, configuration))
         }
         if kind.concernsRecordings {
@@ -1471,6 +1485,10 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         if info.forwards == nil {
             info.forwards = Self.stopped(configuration?.forwards ?? record?.spec.forwards)
         }
+        if let shareWatch, let shares = configuration?.shares ?? record?.spec.shares, !shares.isEmpty {
+            let holding = await shareWatch.repositoryShares(among: shares)
+            info.repositoryShares = holding.isEmpty ? nil : holding
+        }
         info.rosetta = rosettaStatus(of: configuration, record, suspension: info.status.suspension)
         info.egress = await egressStatus(of: configuration, record)
         if let configuration {
@@ -1835,11 +1853,31 @@ extension VirtualMachineSupervisor: VirtualMachineService {
                 PermissionDenial(operation: "Widening a machine's network access", reason: .personOnly))
         }
         let applied = try await apply(change, of: name)
+        // A share the guest can write now is read for a repository before the answer says so (ADR-0168).
+        if let shareWatch, let added = try? await writableShare(after: change, of: name) {
+            _ = await shareWatch.repositoryShares(among: [added], waiting: Self.repositoryRead, fresh: true)
+        }
         var info = try await info(of: name)
         if let applied {
             info.egress?.applied = applied
         }
         return info
+    }
+
+    static let repositoryRead = Duration.seconds(2)
+
+    private func writableShare(after change: MachineSettingChange, of name: String) async throws -> SharedFolder? {
+        switch change {
+        case .share(let share) where !share.readOnly:
+            return share
+        case .shareReadOnly(let shareName, false):
+            let (configuration, record) = try await lookUp(name)
+            return (configuration?.shares ?? record?.spec.shares)?.first {
+                $0.name.lowercased() == shareName.lowercased()
+            }
+        default:
+            return nil
+        }
     }
 
     private struct Turn: Hashable {
@@ -4633,6 +4671,11 @@ extension VirtualMachineSupervisor: VirtualMachineService {
     // An event of a library machine, which may have no record here.
     func announce(_ kind: VirtualMachineEvent.Kind, for machine: MachineConfiguration) {
         append(kind, for: machine.id, name: machine.name)
+    }
+
+    // An event of a machine that may have ended, or left the library, since; by the name it had (ADR-0168).
+    public func announce(_ kind: VirtualMachineEvent.Kind, for id: VirtualMachineID, name: String) {
+        append(kind, for: id, name: name)
     }
 
     // The machine's state, nil for one that does not run.

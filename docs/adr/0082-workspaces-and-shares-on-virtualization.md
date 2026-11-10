@@ -394,6 +394,10 @@ writable share, and `--no-events` turns it off for one; macOS guests' mount and 
     to match.
 - Point 12 is amended by [ADR-0162](0162-template-for-agents.md) on 2026-11-09: a run or an agent sandbox that
   names no source is a clone of the template for agents.
+- Point 10 is amended by [ADR-0168](0168-writable-shares-report-return-paths.md) on 2026-11-10: a writable share's
+  return paths are the table's with `.git`'s hooks, configurations and pointer file and every repository's
+  `core.hooksPath` inside the share; osmatesd notes them at a start and tells what changed at a stop or an agent
+  session's end.
 
 - Point 12 is amended by [ADR-0164](0164-free-pro-and-team-editions.md): making an agent sandbox, a clone with the preset, needs OSMates Pro; a sandbox made
   stays and starts in every edition.

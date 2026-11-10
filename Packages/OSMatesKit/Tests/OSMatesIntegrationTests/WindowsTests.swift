@@ -1302,6 +1302,7 @@ extension IntegrationTests {
                 "shares": { try await checksTheShares($0.name, in: $0.environment) },
                 "shares-reads": { try await checksTheShareReads($0.name, in: $0.environment) },
                 "share-events": { try await replaysTheMacsChanges($0) },
+                "share-watch": { try await reportsTheReturnPathsAShareChanged($0) },
                 "click": { try await showsAClick($0) },
                 "wheel": { try await turnsTheWheelByParts($0) },
                 "keyboard-wake": { try await wakesTheKeyboardAndTablet($0) },

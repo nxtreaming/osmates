@@ -191,6 +191,11 @@ document against the fuzz corpus.
   versioned decoding and its checks, and only from a library OSMates recorded; a library some other drive brings is
   not read. Each library is a folder no share or disc may hold or sit in. A bundle that is not named by its own
   identifier, or whose identifier another library holds, is never read past its configuration nor written.
+- Shares a guest can write: `osmatesd` notes the files there that the Mac runs, git's hooks and configuration
+  among them, at a machine's start, and at its stop or an agent session's end records each one added, changed or
+  removed and tells the person. It reads through descriptors that follow no link, within bounds, and never reads a
+  read-only share. `vm set --share` and the Sharing pane warn of a writable share that holds a repository
+  ([ADR-0168](adr/0168-writable-shares-report-return-paths.md)).
 - Left: shares and the files `git apply` writes from a workspace patch carry no quarantine on purpose: the person
   shares that folder, and OSMates applies no patch. Recording exports, diagnostics, screenshots and clipboard images are
   OSMates' own files. Quarantine makes Gatekeeper judge an app or a script once; one the person allows, or whose
@@ -731,7 +736,9 @@ These input surfaces have no fuzz target. The list includes features not yet imp
   a 2-second drop of its own link
   ([ADR-0109](adr/0109-machine-sleep-and-wake-behavior.md)).
 - A guest writes files without quarantine into the folders the person shares with it
-  ([ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md)).
+  ([ADR-0129](adr/0129-quarantining-files-transferred-from-guests.md)). The person is told of the files there the
+  Mac runs only after the machine stops or an agent's session ends, and of no other file
+  ([ADR-0168](adr/0168-writable-shares-report-return-paths.md)).
 - `osmates code` grants the person's credential for the coding agent's API key when there is one: the guest holds a
   placeholder, and anything that runs there can use the key against the vendor's API while the grant lasts. Without
   one, and with a subscription's sign-in, the key or token is in the guest: anything that runs there reads it and can

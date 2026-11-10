@@ -94,6 +94,14 @@ import Testing
             .guestRequest(action: "revert", snapshot: words, outcome: "reverted"),
             .egressBlocked(EgressBlock(destination: words, port: 443, transport: .tcp, reason: .noRule)),
             .screenKeptOn(account: words), .screenNotKeptOn(reason: words),
+            .returnPathsChanged(
+                ReturnPathReport(
+                    moment: .stop,
+                    changes: [
+                        ReturnPathChange(
+                            share: "repo", folder: "/r", path: words, kind: .changed, groups: [.hooks], now: words,
+                            before: words)
+                    ])),
         ]
         let encoded = try kinds.map {
             try Self.json(VirtualMachineEvent(sequence: 1, machine: VirtualMachineID(), name: "vm", kind: $0))

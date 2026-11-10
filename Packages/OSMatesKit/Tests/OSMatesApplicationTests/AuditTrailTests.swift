@@ -396,6 +396,24 @@ import Testing
         #expect(created.detail["ephemeral"] == true && created.detail["creator"] == "claude-key")
     }
 
+    // A share's comparison is one event and a record a file, in the event's order (ADR-0168).
+    @Test func writesARecordForEachReturnPathAShareChanged() async throws {
+        let trail = trail()
+        await trail.open()
+        let id = VirtualMachineID()
+        let changes = [".git/config", ".git/hooks/pre-commit", ".vscode/tasks.json"].map {
+            ReturnPathChange(share: "repo", folder: "/Users/dat/repo", path: $0, kind: .changed, groups: [.hooks])
+        }
+        let report = ReturnPathReport(moment: .stop, changes: changes)
+        trail.note(
+            .event(VirtualMachineEvent(sequence: 1, machine: id, name: "deb", kind: .returnPathsChanged(report)), nil))
+        try await eventually { store.records.count == 4 }
+        let lines = store.records.suffix(3)
+        #expect(lines.allSatisfy { $0.type == .event && $0.op == "returnPathChanged" && $0.machine?.id == id })
+        #expect(lines.map(\.detail["path"]) == [".git/config", ".git/hooks/pre-commit", ".vscode/tasks.json"])
+        #expect(lines.first?.detail["folder"] == "/Users/dat/repo" && lines.first?.detail["at"] == "stop")
+    }
+
     @Test func publishesHeadsAtFilesSessionEndsEachMinute1000RecordsAndClose() async throws {
         let trail = trail()
         await trail.open()

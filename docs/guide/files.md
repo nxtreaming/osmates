@@ -62,6 +62,21 @@ A clone keeps its source's shares. `osmates run` and the MCP tool `vm_run` get n
 
 Reading a shared file in Windows can fail intermittently. See [known issues](known-issues.md#retry-a-failed-read-from-a-windows-shared-folder).
 
+## See what a machine changed that your Mac runs
+
+Programs in a machine can change files in a writable shared folder that your Mac runs later. Git hooks, `.git/config`, editor tasks and build files are examples.
+
+OSMates notes these files when the machine starts. It checks them again when the machine stops or an agent's session ends. When one was added, changed or removed:
+
+- A notification lists the files. Click **Show in Finder** to see them.
+- Activity in the library has a line for each file. In Terminal, run `osmates audit show dev`.
+
+Look at a changed file before Git or your editor runs it.
+
+Read-only folders aren't checked. **Sharing** shows a warning for a writable folder that holds a Git repository. Turn on **Read Only**, or copy the repository in as a workspace instead. See [Work on a copy of a repository](#work-on-a-copy-of-a-repository).
+
+A large folder can be checked only in part. See [Limits](#limits).
+
 ## Drag files onto a Windows machine
 
 Drag files from Finder into the machine's window. They arrive where you drop them in Windows. A shared file uses its path in the share; other files are copied first.
@@ -183,3 +198,16 @@ In Terminal, the destination must be new unless you add `--replace`. OSMates won
 RAW uses only allocated space on volumes that support sparse files, such as APFS. On exFAT it uses the disk's full size. FAT32 can't store files over 4 GB.
 
 Import the result with `osmates vm import <file>` to get a new MAC address. For Linux, `osmates vm create <name> --image <file>` sets it up again with cloud-init.
+
+## Limits
+
+Each shared folder is checked for what a machine changed within these limits:
+
+| Limit | Past it |
+|---|---|
+| 200,000 files and folders | Only part of the folder is checked. `osmates vm events dev` says so. |
+| 10,000 files your Mac runs | Only part of the folder is checked. `osmates vm events dev` says so. |
+| 16 MiB for one file | The file is compared by size and date, not content. |
+| 256 MiB of files read in one folder | The rest are compared by size and date too. |
+
+Symbolic links aren't followed.
