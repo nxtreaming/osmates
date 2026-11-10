@@ -402,6 +402,14 @@ impl Pacer {
         self.credits > 0
     }
 
+    pub fn credits(&self) -> u8 {
+        self.credits
+    }
+
+    pub fn newest_full(&self) -> u64 {
+        self.newest_full
+    }
+
     pub fn wants_full(&self) -> bool {
         self.full_pending
     }
@@ -536,6 +544,7 @@ mod tests {
         assert_eq!(pacer.wait(now), Some(Duration::from_millis(33)));
         assert_eq!(pacer.sent(false, now), 2);
         assert!(!pacer.has_credit());
+        assert_eq!((pacer.credits(), pacer.newest_full()), (0, 1));
         assert!(!pacer.take(FromWorker::Full(1)), "a token never goes back");
         let mut greedy = Pacer::new(Duration::ZERO);
         assert!(greedy.take(FromWorker::Want(2)));

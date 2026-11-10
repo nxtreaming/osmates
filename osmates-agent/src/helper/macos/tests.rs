@@ -60,6 +60,10 @@ struct Fake {
     locked: AtomicBool,
     staging: Mutex<Option<PathBuf>>,
     surface: Arc<FakeSurface>,
+    // The program a capture runs, and how often one ran and macOS was asked to let it record.
+    capture: Mutex<Option<PathBuf>>,
+    captures: AtomicUsize,
+    record_asks: AtomicUsize,
 }
 
 impl Host for Arc<Fake> {
@@ -130,6 +134,19 @@ impl Host for Arc<Fake> {
 
     fn drag_timing(&self) -> Timing {
         QUICK
+    }
+
+    fn capture_program(&self) -> Result<PathBuf, RpcError> {
+        self.captures.fetch_add(1, Ordering::SeqCst);
+        self.capture
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| failed("no capture program".into()))
+    }
+
+    fn ask_to_record(&self) {
+        self.record_asks.fetch_add(1, Ordering::SeqCst);
     }
 
     fn accessibility(&self) -> Worker {
@@ -1267,4 +1284,103 @@ fn drag_calls_refuse_unknown_fields() {
         let error = call(&registry, 501, method, params).unwrap_err();
         assert_eq!(error.code, RpcError::INVALID_PARAMS, "{method}");
     }
+}
+
+// A capture program that says what it was given on the connection, then exits with `code`.
+fn capture_script(name: &str, code: i32) -> PathBuf {
+    let script = folder(&format!("capture-{name}"));
+    fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"captured $*\"\nexit {code}\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    script
+}
+
+fn capture_start() -> CaptureStart {
+    CaptureStart {
+        interval_ms: 33,
+        max_pixels: 5_184_000,
+        credits: 1,
+        newest_full: 2,
+    }
+}
+
+#[test]
+fn the_capture_child_is_the_bundles_own_executable() {
+    assert_eq!(
+        capture::capture_program(&own()),
+        PathBuf::from(
+            "/Library/Application Support/OSMates/OSMates Agent.app/Contents/MacOS/osmates-capture"
+        )
+    );
+}
+
+#[test]
+fn the_capture_descriptor_goes_only_to_the_console_users_helper() {
+    let registry = Arc::new(Registry::default());
+    let theirs = fake(true);
+    let mine = fake(true);
+    *theirs.capture.lock().unwrap() = Some(capture_script("theirs", 0));
+    *mine.capture.lock().unwrap() = Some(capture_script("mine", 0));
+    served(&registry, 502, Arc::clone(&theirs));
+    served(&registry, 501, Arc::clone(&mine));
+    let console = resident(&registry, Some(("dat".into(), 501)), Duration::from_secs(1)).unwrap();
+    let (mut ours, connection) = UnixStream::pair().unwrap();
+    let capture = capture::start_capture_through(
+        &registry,
+        &console,
+        connection.as_raw_fd(),
+        &capture_start(),
+    )
+    .unwrap();
+    drop(connection);
+    let mut said = String::new();
+    ours.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "captured 33 5184000 1 2\n");
+    assert_eq!(
+        capture.wait_through(&registry),
+        Exit {
+            code: Some(0),
+            signal: None
+        }
+    );
+    assert_eq!(mine.captures.load(Ordering::SeqCst), 1);
+    assert_eq!(theirs.captures.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn the_request_for_screen_recording_is_made_once_per_helper_life_and_never_at_login() {
+    let registry = Arc::new(Registry::default());
+    let host = fake(true);
+    *host.capture.lock().unwrap() = Some(capture_script("not-allowed", NOT_ALLOWED));
+    served(&registry, 501, Arc::clone(&host));
+    assert_eq!(host.record_asks.load(Ordering::SeqCst), 0);
+    for _ in 0..2 {
+        let (_ours, connection) = UnixStream::pair().unwrap();
+        let capture = capture::start_capture_through(
+            &registry,
+            &resident_501(),
+            connection.as_raw_fd(),
+            &capture_start(),
+        )
+        .unwrap();
+        assert_eq!(capture.wait_through(&registry).code, Some(NOT_ALLOWED));
+    }
+    assert_eq!(host.record_asks.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_capture_comes_with_its_connection() {
+    let registry = Arc::new(Registry::default());
+    let host = fake(true);
+    *host.capture.lock().unwrap() = Some(capture_script("no-connection", 0));
+    served(&registry, 501, Arc::clone(&host));
+    let start = serde_json::to_value(capture_start()).unwrap();
+    let error = call(&registry, 501, "capture", start).unwrap_err();
+    assert_eq!(error.code, RpcError::INVALID_PARAMS);
+    let error = call(&registry, 501, "capture", json!({ "intervalMs": 33 })).unwrap_err();
+    assert_eq!(error.code, RpcError::INVALID_PARAMS);
+    assert_eq!(host.captures.load(Ordering::SeqCst), 0);
 }

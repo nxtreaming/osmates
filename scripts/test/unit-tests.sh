@@ -7,6 +7,7 @@ OSMATES_ACTIVITY_TIMING=$CURDIR/$PACKAGE/.build/activity-timing.txt \
 	swift test --package-path $PACKAGE --filter ActivityTableTimingTests
 SWIFT_BACKTRACE=enable=yes swift test --package-path $PACKAGE --filter FuzzTests
 (cd $AGENT && cargo test --locked)
+swift test --package-path $AGENT/macos/capture --scratch-path $AGENT/target/macos-capture
 scripts/test/test-appcast.sh
 scripts/test/test-cask.sh
 scripts/test/test-release.sh

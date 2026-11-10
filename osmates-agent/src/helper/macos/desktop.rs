@@ -139,9 +139,9 @@ pub(super) fn spawn_desktop(
 
 // A desktop program the helper of `uid` started, which the daemon follows through it.
 pub struct Desktop {
-    uid: u32,
-    user: String,
-    pid: u32,
+    pub(super) uid: u32,
+    pub(super) user: String,
+    pub(super) pid: u32,
 }
 
 pub struct DesktopStarted {
