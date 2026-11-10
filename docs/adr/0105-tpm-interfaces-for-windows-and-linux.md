@@ -127,5 +127,21 @@ kernel and Ubuntu 26.04's 7.0 have `tpm_tis` and bound it.
 - Amends the TPM row of [ADR-0057](0057-device-ids.md)'s table: a CRB carries the same vendor and device in
   `TPM_CRB_INTF_ID`. Adds `tpm-crb` to point 7 of
   [ADR-0103](0103-fuzzing-parsers-of-untrusted-data.md); `tpm-fifo` stays.
+- 2026-11-10: points 1, 2, 5, 7 and 8 and the consequence on Windows machines, with the FIFO's interrupt of
+  [ADR-0022](0022-hypervisor-tpm.md)'s amendment of that date. The CRB raises the same SPI 10, which `_CRS` lists too.
+  - Point 1: Windows keeps the FIFO's registers, start method 6, `TPM0`'s 20 KiB, the device tree's `reg` and
+    libtpms' 4096-byte buffer. Its `_CRS` and the device tree node gain the interrupt.
+  - The consequence on Windows machines: their DSDT changes, so PCR 1 changes once. BitLocker's PCR 7 and 11, the
+    endorsement key and the device list stay the same.
+  - TPM_CRB_INT_ENABLE (0x50) takes globalInterruptEnable and the four causes. TPM_CRB_INT_STS (0x54) clears a bit
+    written with 1. Only the granted locality writes them (PTP 7.2).
+  - startInt follows each response in the buffer, a cancelled command's too. cmdReadyInt follows each cmdReady,
+    which is done at once.
+  - localityChangeInt and establishmentClearInt never happen: with locality 0 alone, TPM_LOC_STATE's activeLocality
+    stays 0, and locality 0 cannot reset the establishment bit.
+  - The CRB saves both registers, and a restore drives the line to its level.
+  - Point 8: `tpm-crb` also writes TPM_CRB_INT_ENABLE and TPM_CRB_INT_STS, and checks the line against them after
+    each command.
+  - Linux's `tpm_crb` polls and uses none of it. PCR 1 changes once more on the machines that are not Windows.
 
-Tests: `TPMCommandResponseBufferTests`, `DeviceStateTests`, `DeviceStateTests.restoresTheCRBWithItsResponse`, `DeviceStateTests.refusesACRBCaptureWhileACommandRuns`, `DeviceStateTests.refusesACRBStateItCannotHave`, `DeviceStateTests.refusesAnotherInterfacesState`, `ACPITablesTests.describesTheTPMsInterface`, `MemoryMapTests.describesTheTPMWithItsInterfacesSize`, `MachineStateTests.takesTheTPMsVolatileStateFromEitherInterface`, `TPMTests.advertisesItsBufferAsTheLargestCommand`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `findsTheTPMInUbuntu`, `suspendsAndResumesLinuxWritingToItsDisk`.
+Tests: `TPMCommandResponseBufferTests`, `TPMInterruptTests`, `DeviceStateTests`, `DeviceStateTests.restoresTheCRBWithItsResponse`, `DeviceStateTests.refusesACRBCaptureWhileACommandRuns`, `DeviceStateTests.refusesACRBStateItCannotHave`, `DeviceStateTests.refusesAnotherInterfacesState`, `ACPITablesTests.describesTheTPMsInterface`, `MemoryMapTests.describesTheTPMWithItsInterfacesSize`, `MachineStateTests.takesTheTPMsVolatileStateFromEitherInterface`, `TPMTests.advertisesItsBufferAsTheLargestCommand`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `findsTheTPMInUbuntu`, `suspendsAndResumesLinuxWritingToItsDisk`.

@@ -306,7 +306,10 @@ struct ACPITables {
                     AML.declare("_STR", AML.string("TPM 2.0 Device")), AML.declare("_UID", AML.integer(0)),
                     AML.declare("_STA", AML.integer(0x0F)),
                     AML.declare(
-                        "_CRS", AML.resources(ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: kind.size))),
+                        "_CRS",
+                        AML.resources(
+                            ResourceDescriptor.memory32Fixed(base: MemoryMap.tpm, length: kind.size),
+                            ResourceDescriptor.interrupt(Self.gsi(spi: MemoryMap.tpmInterrupt)))),
                     Self.physicalPresence(base: MemoryMap.tpmPhysicalPresence))
             } ?? []
         let body = AML.scope(

@@ -97,7 +97,7 @@ import Testing
             #expect(register(offset) == 0, "\(offset)")
         }
         set(0x50, 0xF)
-        #expect(register(0x50) == 0, "no interrupts")
+        #expect(register(0x50) == 0, "the interrupt's registers wait for the locality")
         #expect(crb.size == 0x1000 && crb.base == 0x0C00_0000)
     }
 

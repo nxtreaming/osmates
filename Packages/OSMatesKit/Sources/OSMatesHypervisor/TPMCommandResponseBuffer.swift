@@ -1,8 +1,8 @@
 import Foundation
 import OSMatesTPM
 
-// A TPM 2.0's Command Response Buffer interface for locality 0 (TCG PC Client Platform TPM Profile 6.5); commands run
-// off the vCPU threads.
+// A TPM 2.0's Command Response Buffer interface for locality 0 (TCG PC Client Platform TPM Profile 6.5, 6.6); commands
+// run off the vCPU threads.
 final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
     static let pageSize: UInt64 = 0x1000
     static let controlArea: UInt64 = 0x40
@@ -16,10 +16,13 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
     // Guards `state`.
     private let lock = NSLock()
     private var state = State()
+    private let interruptLine: @Sendable (Bool) -> Void
+    private let notice: @Sendable (String) -> Void
 
     private struct State {
         var granted = false
         var idle = true
+        var interrupt = TPMInterrupt(causes: TPMCommandResponseBuffer.interruptCauses)
         // TPM_CRB_CTRL_START, from the guest's write until the response is in the buffer.
         var starting = false
         var cancel: UInt32 = 0
@@ -44,6 +47,8 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
         static let status = 0x44
         static let cancel = 0x48
         static let start = 0x4C
+        static let interruptEnable = 0x50
+        static let interruptStatus = 0x54
         static let commandSize = 0x58
         static let commandLow = 0x5C
         static let responseSize = 0x64
@@ -55,14 +60,41 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
     // Fixed, and writes to them change nothing: the TPM never reads or writes guest RAM.
     private static let bufferAddress = MemoryMap.tpm + UInt64(bufferOffset)
 
-    init(tpm: any TrustedPlatformModule) {
+    // TPM_CRB_INT_STS. With locality 0 alone, TPM_LOC_STATE's activeLocality never changes, and locality 0 cannot
+    // reset the establishment bit, so those two never happen.
+    private enum Interrupts {
+        static let start: UInt32 = 1 << 0
+        static let commandReady: UInt32 = 1 << 1
+        static let establishmentClear: UInt32 = 1 << 2
+        static let localityChange: UInt32 = 1 << 3
+    }
+
+    static let interruptCauses = [
+        TPMInterrupt.Cause(bit: Interrupts.start, name: "response available"),
+        TPMInterrupt.Cause(bit: Interrupts.commandReady, name: "command ready"),
+        TPMInterrupt.Cause(bit: Interrupts.establishmentClear, name: "establishment clear"),
+        TPMInterrupt.Cause(bit: Interrupts.localityChange, name: "locality change"),
+    ]
+    private static let causeBits = TPMInterrupt(causes: interruptCauses).causeBits
+    private static let interruptBits = causeBits | TPMInterrupt.globalEnable
+
+    init(
+        tpm: any TrustedPlatformModule, interruptLine: @escaping @Sendable (Bool) -> Void = { _ in },
+        notice: @escaping @Sendable (String) -> Void = TPMInterrupt.log
+    ) {
         self.tpm = tpm
+        self.interruptLine = interruptLine
+        self.notice = notice
     }
 
     // The TPM starts over in `restartTPM`, since a damaged state has to stop the reset.
     func reset() {
         lock.withLock {
+            var interrupt = state.interrupt
+            interrupt.reset(notice)
             state = State(command: state.command + 1, executing: state.executing)
+            state.interrupt = interrupt
+            updateLine()
         }
     }
 
@@ -79,6 +111,7 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
     }
 
     func stop() {
+        lock.withLock { state.interrupt.report(notice) }
         tpm.stop()
     }
 
@@ -88,6 +121,8 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
         var granted: Bool
         var idle: Bool
         var cancel: UInt32
+        var interruptEnable: UInt32
+        var interruptStatus: UInt32
         var buffer: Data
         var volatileState: Data
     }
@@ -99,22 +134,29 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
         }
         return .tpmCRB(
             SavedState(
-                granted: crb.granted, idle: crb.idle, cancel: crb.cancel, buffer: Data(crb.buffer),
-                volatileState: try tpm.volatileState()))
+                granted: crb.granted, idle: crb.idle, cancel: crb.cancel, interruptEnable: crb.interrupt.enable,
+                interruptStatus: crb.interrupt.status, buffer: Data(crb.buffer), volatileState: try tpm.volatileState())
+        )
     }
 
-    // libtpms took the volatile state when the TPM started; this is the CRB's.
+    // libtpms took the volatile state when the TPM started; this is the CRB's. The machine restores the GIC first, so
+    // the line goes to its level again.
     func restore(_ saved: DeviceState) throws {
         guard case .tpmCRB(let saved) = saved else { throw DeviceState.mismatch("the TPM", saved) }
-        guard saved.buffer.count == Self.bufferSize, saved.cancel <= 1 else {
-            throw DeviceState.invalid("the TPM", "has a CRB interface in a state it cannot be in")
-        }
+        guard saved.buffer.count == Self.bufferSize, saved.cancel <= 1,
+            saved.interruptEnable & ~Self.interruptBits == 0,
+            saved.interruptStatus & ~Self.causeBits == 0
+        else { throw DeviceState.invalid("the TPM", "has a CRB interface in a state it cannot be in") }
         lock.withLock {
+            let line = state.interrupt
             state = State()
+            state.interrupt = line
             state.granted = saved.granted
             state.idle = saved.idle
             state.cancel = saved.cancel
+            state.interrupt.restore(enable: saved.interruptEnable, status: saved.interruptStatus)
             state.buffer = [UInt8](saved.buffer)
+            updateLine()
         }
     }
 
@@ -132,6 +174,7 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
     func write(_ value: UInt64, at offset: UInt64, width: Int) {
         let offset = Int(offset)
         lock.withLock {
+            defer { updateLine() }
             var register: (offset: Int, value: UInt32, lanes: UInt8)?
             for index in 0..<width {
                 let address = offset + index
@@ -174,19 +217,38 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
         case Register.status: state.idle ? 1 << 1 : 0
         case Register.cancel: state.cancel
         case Register.start: state.starting ? 1 : 0
+        case Register.interruptEnable: state.interrupt.enable
+        case Register.interruptStatus: state.interrupt.status
         case Register.commandSize, Register.responseSize: UInt32(Self.bufferSize)
         case Register.commandLow, Register.responseLow: UInt32(truncatingIfNeeded: Self.bufferAddress)
         default: 0
         }
     }
 
-    // REQ is taken without the locality, and Start from Idle, as QEMU's CRB does.
+    // REQ is taken without the locality, and Start from Idle, as QEMU's CRB does; the interrupt's registers only from
+    // the granted locality (PTP 7.2). cmdReady is done at once.
     private func writeRegister(_ value: UInt32, at offset: Int, lanes: UInt8) {
         switch offset {
         case Register.localityControl:
             if value == 1 { state.granted = true } else if value == 2 { state.granted = false }
         case Register.request:
-            if value == 1 { state.idle = false } else if value == 2 { state.idle = true }
+            if value == 1 {
+                state.idle = false
+                state.interrupt.raise(Interrupts.commandReady)
+            } else if value == 2 {
+                state.idle = true
+            }
+        case Register.interruptEnable, Register.interruptStatus:
+            guard state.granted else {
+                state.interrupt.ignoreWrite("while locality 0 is not granted", notice: notice)
+                break
+            }
+            if offset == Register.interruptStatus {
+                state.interrupt.acknowledge(value)
+                break
+            }
+            let mask = (0..<4).reduce(UInt32(0)) { lanes & 1 << $1 != 0 ? $0 | 0xFF << ($1 * 8) : $0 }
+            state.interrupt.enable = (state.interrupt.enable & ~mask | value & mask) & Self.interruptBits
         case Register.cancel where lanes & 1 != 0:
             let cancel = value & 1
             if cancel == 1, state.cancel == 0, state.starting { tpm.cancel() }
@@ -216,7 +278,13 @@ final class TPMCommandResponseBuffer: TPMDevice, @unchecked Sendable {
                 guard state.command == number, state.starting else { return }
                 state.buffer = [UInt8](response) + [UInt8](repeating: 0, count: Self.bufferSize - response.count)
                 state.starting = false
+                state.interrupt.raise(Interrupts.start)
+                updateLine()
             }
         }
+    }
+
+    private func updateLine() {
+        state.interrupt.drive(interruptLine, notice: notice)
     }
 }

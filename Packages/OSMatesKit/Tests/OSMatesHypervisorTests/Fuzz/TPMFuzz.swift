@@ -6,10 +6,10 @@ import Synchronization
 
 // The TPM's interfaces as a guest reaches them, with a stand-in TPM: `tpm-crb` for the command response buffer, whose
 // operations each wait for the command they started, so an input runs the same each time; `tpm-fifo` for the FIFO in
-// every locality.
+// every locality. The interrupt line must stay at the level the registers give, and change at each drive.
 enum TPMFuzz {
     enum Operation: Int, CaseIterable {
-        case read, write, buffer, locality, start, cancel, reset, answer, roundTrip
+        case read, write, buffer, locality, start, cancel, reset, answer, roundTrip, interrupt
     }
 
     // TPM2_Startup(TPM_SU_CLEAR).
@@ -37,14 +37,33 @@ enum TPMFuzz {
         func stop() {}
     }
 
+    // The levels a device drives, which must go up and down in turn.
+    final class Line: Sendable {
+        private let levels = Mutex<(last: Bool, repeated: Bool)>((false, false))
+
+        func drive(_ level: Bool) {
+            levels.withLock { $0 = (level, $0.repeated || $0.last == level) }
+        }
+
+        // Between commands, with the registers' TPM_INT_ENABLE and TPM_INT_STATUS.
+        func check(enable: UInt64, status: UInt64, causes: UInt64, _ target: String) {
+            let (last, repeated) = levels.withLock { $0 }
+            if repeated { fatalError("\(target): the line was driven twice to the same level") }
+            if last != (enable & 1 << 31 != 0 && enable & status & causes != 0) {
+                fatalError("\(target): the line is not at the level its registers give")
+            }
+        }
+    }
+
     static let commandResponseBuffer = FuzzTarget(
         name: "tpm-crb", maximumSize: 8192,
-        words: [0x08, 0x40, 0x44, 0x48, 0x4C, 0x80, 0xF80, 0xFFF, 0x1000, 0x0C00_0080], tokens: [startup],
-        seeds: seeds
+        words: [0x08, 0x40, 0x44, 0x48, 0x4C, 0x50, 0x54, 0x80, 0xF80, 0xFFF, 0x1000, 0x0C00_0080, 0x8000_000F],
+        tokens: [startup], seeds: seeds
     ) { bytes in
         var input = FuzzInput(bytes)
         let tpm = StandIn()
-        var crb = TPMCommandResponseBuffer(tpm: tpm)
+        var line = Line()
+        var crb = TPMCommandResponseBuffer(tpm: tpm, interruptLine: line.drive, notice: { _ in })
         while !input.isExhausted {
             switch Operation.allCases[input.choice(Operation.allCases.count)] {
             case .read:
@@ -76,7 +95,8 @@ enum TPMFuzz {
                 let length = input.flag() ? nil : 10 + input.choice(4991)
                 tpm.answer.withLock { $0 = length }
             case .roundTrip:
-                let restored = TPMCommandResponseBuffer(tpm: tpm)
+                let restoredLine = Line()
+                let restored = TPMCommandResponseBuffer(tpm: tpm, interruptLine: restoredLine.drive, notice: { _ in })
                 do {
                     try restored.restore(crb.capture())
                 } catch {
@@ -84,10 +104,16 @@ enum TPMFuzz {
                 }
                 if page(of: restored) != page(of: crb) { fatalError("tpm-crb: a restored CRB that reads otherwise") }
                 crb = restored
+                line = restoredLine
+            case .interrupt:
+                let value = input.flag() ? 1 << 31 | 0xF : UInt64(input.integer(UInt32.self))
+                crb.write(value, at: input.flag() ? 0x54 : 0x50, width: 4)
             }
             crb.drain()
             if crb.read(at: 0x4C, width: 4) & 1 != 0 { fatalError("tpm-crb: Start reads 1 with no command running") }
             if (try? crb.capture()) == nil { fatalError("tpm-crb: no capture between commands") }
+            line.check(
+                enable: crb.read(at: 0x50, width: 4), status: crb.read(at: 0x54, width: 4), causes: 0xF, "tpm-crb")
         }
     }
 
@@ -137,6 +163,14 @@ enum TPMFuzz {
             operation(.answer)
             program.flag(length == nil)
             if let length { program.choice(length - 10, of: 4991) }
+        }
+
+        // Every cause on, or a TPM_EOI of `bits`.
+        mutating func interrupt(acknowledging bits: UInt32? = nil) {
+            operation(.interrupt)
+            program.flag(bits == nil)
+            if let bits { program.integer(bits) }
+            program.flag(bits != nil)
         }
 
         // Linux's crb_send: Cancel cleared, the command 8 bytes at a time and then by bytes, Start.
@@ -207,17 +241,31 @@ enum TPMFuzz {
         cancel.locality(true)
         cancel.write(1 << 32, at: 0x48, width: 8)
 
+        // A driver of PTP's CRB interrupt: every cause on, a command, its TPM_EOIs, a save with one cause still set.
+        var interrupt = Program()
+        interrupt.locality(true)
+        interrupt.interrupt()
+        interrupt.sendAsLinux(startup)
+        interrupt.read(0x54, width: 4)
+        interrupt.interrupt(acknowledging: 1)
+        interrupt.operation(.roundTrip)
+        interrupt.interrupt(acknowledging: 2)
+        interrupt.write(0, at: 0x53, width: 1)
+        interrupt.write(1, at: 0x40)
+        interrupt.operation(.reset)
+
         return [
             FuzzSeed("linux", linux.program.bytes), FuzzSeed("edk2", edk2.program.bytes),
             FuzzSeed("oversized-header", oversizedHeader.program.bytes),
             FuzzSeed("oversized-response", oversizedResponse.program.bytes), FuzzSeed("cancel", cancel.program.bytes),
+            FuzzSeed("interrupt", interrupt.program.bytes),
         ]
     }
 
     // MARK: - tpm-fifo
 
     enum FIFOOperation: Int, CaseIterable {
-        case read, write, command, status, access, answer, drain, reset, restore
+        case read, write, command, status, access, answer, drain, reset, restore, interrupt
     }
 
     static let fifoRegisters: [UInt64] = [
@@ -227,13 +275,23 @@ enum TPMFuzz {
 
     static let fifo = FuzzTarget(
         name: "tpm-fifo", maximumSize: 8192,
-        words: [0x18, 0x24, 0x80, 0x1000, 0x4000, 0x4FFF, 1 << 5, 1 << 6, 1 << 24, 4096],
+        words: [0x08, 0x10, 0x18, 0x24, 0x80, 0x1000, 0x4000, 0x4FFF, 1 << 5, 1 << 6, 1 << 24, 4096, 0x8000_0087],
         tokens: [startup], seeds: fifoSeeds
     ) { bytes in
         var input = FuzzInput(bytes)
         let tpm = StandIn()
-        var interface = TPMInterface(tpm: tpm)
-        defer { interface.drain() }
+        var line = Line()
+        var interface = TPMInterface(tpm: tpm, interruptLine: line.drive, notice: { _ in })
+        // With no command running, which `drain` sees to.
+        func checkLine() {
+            line.check(
+                enable: interface.read(at: 0x08, width: 4), status: interface.read(at: 0x10, width: 4), causes: 0x87,
+                "tpm-fifo")
+        }
+        defer {
+            interface.drain()
+            checkLine()
+        }
         while !input.isExhausted {
             switch FIFOOperation.allCases[input.choice(FIFOOperation.allCases.count)] {
             case .read:
@@ -268,17 +326,25 @@ enum TPMFuzz {
                 tpm.answer.withLock { $0 = echoes ? nil : length }
             case .drain:
                 interface.drain()
+                checkLine()
             case .reset:
                 interface.reset()
             case .restore:
                 interface.drain()
-                let restored = TPMInterface(tpm: tpm)
+                let restoredLine = Line()
+                let restored = TPMInterface(tpm: tpm, interruptLine: restoredLine.drive, notice: { _ in })
                 do {
                     try restored.restore(try interface.capture())
                 } catch {
                     fatalError("tpm-fifo: a state the interface saved between commands did not restore: \(error)")
                 }
                 interface = restored
+                line = restoredLine
+                checkLine()
+            case .interrupt:
+                let locality = UInt64(input.choice(5)) << 12
+                let value = input.flag() ? 1 << 31 | 0x87 : UInt64(input.integer(UInt32.self))
+                interface.write(value, at: locality | (input.flag() ? 0x10 : 0x08), width: 4)
             }
         }
     }
@@ -314,6 +380,15 @@ enum TPMFuzz {
             program.choice(locality, of: 5)
             program.flag(wide)
             program.bytes(bytes)
+        }
+
+        // Every cause on, or a TPM_EOI of `bits`, from `locality`.
+        mutating func interrupt(_ locality: Int, acknowledging bits: UInt32? = nil) {
+            operation(.interrupt)
+            program.choice(locality, of: 5)
+            program.flag(bits == nil)
+            if let bits { program.integer(bits) }
+            program.flag(bits != nil)
         }
 
         // `register` is one of fifoRegisters.
@@ -367,6 +442,32 @@ enum TPMFuzz {
         seize.operation(.restore)
         seize.operation(.reset)
 
-        return [FuzzSeed("firmware", firmware.program.bytes), FuzzSeed("seize", seize.program.bytes)]
+        // tpm.sys or tpm_tis with the interrupt: every cause on in locality 0, a command and its TPM_EOIs, locality 3
+        // granted once locality 0 lets go, a save with the locality change still set.
+        var interrupt = FIFOProgram()
+        interrupt.access(0, 0)
+        interrupt.interrupt(0)
+        interrupt.status(0, 0)
+        interrupt.read(0, 0x10)
+        interrupt.interrupt(0, acknowledging: 0x80)
+        interrupt.command(0, startup)
+        interrupt.interrupt(0, acknowledging: 0x02)
+        interrupt.status(0, 1)
+        interrupt.operation(.drain)
+        interrupt.read(0, 0x10)
+        interrupt.interrupt(0, acknowledging: 0x01)
+        for _ in 0..<12 { interrupt.read(0, 0x24, width: 1) }
+        interrupt.interrupt(0, acknowledging: 0x02)
+        interrupt.access(3, 0)
+        interrupt.access(0, 1)
+        interrupt.read(3, 0x10)
+        interrupt.operation(.restore)
+        interrupt.interrupt(3, acknowledging: 0x04)
+        interrupt.operation(.reset)
+
+        return [
+            FuzzSeed("firmware", firmware.program.bytes), FuzzSeed("seize", seize.program.bytes),
+            FuzzSeed("interrupt", interrupt.program.bytes),
+        ]
     }
 }

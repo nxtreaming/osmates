@@ -40,10 +40,12 @@ enum TPMInterfaceKind: Equatable, Sendable {
         }
     }
 
-    func makeDevice(tpm: any TrustedPlatformModule) -> any TPMDevice {
+    func makeDevice(tpm: any TrustedPlatformModule, interruptLine: @escaping @Sendable (Bool) -> Void = { _ in })
+        -> any TPMDevice
+    {
         switch self {
-        case .fifo: TPMInterface(tpm: tpm)
-        case .commandResponseBuffer: TPMCommandResponseBuffer(tpm: tpm)
+        case .fifo: TPMInterface(tpm: tpm, interruptLine: interruptLine)
+        case .commandResponseBuffer: TPMCommandResponseBuffer(tpm: tpm, interruptLine: interruptLine)
         }
     }
 }

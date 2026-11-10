@@ -39,4 +39,6 @@ enum MemoryMap {
     static let rtcInterrupt: UInt32 = 2
     // Where QEMU's virt machine has its generic event device's.
     static let genericEventInterrupt: UInt32 = 9
+    // The first QEMU's virt machine leaves free; its platform bus's interrupts start past the 64 wired here.
+    static let tpmInterrupt: UInt32 = 10
 }

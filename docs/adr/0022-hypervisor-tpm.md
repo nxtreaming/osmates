@@ -57,5 +57,29 @@ Of Debian's builds of EDK2 for Arm, only the Secure Boot ones include the TPM 2.
   snapshot's memory, and starts a restored TPM with it.
 - Point 1 is amended by [ADR-0105](0105-tpm-interfaces-for-windows-and-linux.md): a machine whose guest
   is not Windows gets a CRB, start method 7; Windows keeps the FIFO.
+- 2026-11-10: point 1's "no interrupts" and the consequence on interrupts. The TPM has the one interrupt of the
+  PTP (6.6), so that a driver can wait for it instead of polling.
+  - It is SPI 10, the first that QEMU's virt machine leaves free, level-triggered and active high. `TPM0`'s `_CRS`
+    lists it after the registers, and the device tree node has it in `interrupts`. The TPM2 table has no interrupt
+    field for start methods 6 and 7.
+  - TPM_INTF_CAPABILITY offers every cause (data available, status valid, locality change, command ready) and both
+    levels, high and low. TPM_INT_ENABLE keeps the level the guest picks and refuses an edge. Either level asserts
+    the SPI, a line with no electrical polarity.
+  - One TPM_INT_ENABLE, TPM_INT_VECTOR and TPM_INT_STATUS serve every locality (6.6 rule 3). Every locality reads
+    them; only the active one writes them (7.1). TPM_INT_VECTOR keeps its four bits and routes nothing.
+  - An event sets its cause's bit when the cause and globalIntEnable are on. The line is asserted while
+    globalIntEnable and an enabled cause's bit are set, so a TPM_EOI that leaves a bit set interrupts again. A reset
+    clears the registers and drops the line.
+  - Data available follows a response, and a response retry once the response was read. Command ready follows each
+    move into Ready. Status valid follows each write the FIFO takes and the read of a response's last byte, after
+    which Expect and dataAvail are valid again. Locality change follows a request granted after it waited for
+    another locality, not one granted at once (6.6.1.2).
+  - The FIFO saves the three registers; a restore drives the line to its level after the GIC is back.
+  - The worker logs when the guest turns the interrupt on, its first interrupt, at a reset or a stop how many it
+    raised, and once a write of the registers that the TPM ignored.
+  - The DSDT changes, so PCR 1 changes once on every engine machine with a TPM. BitLocker binds PCR 7 and 11
+    ([ADR-0051](0051-firmware-trust-setup-and-tpm-state.md)) and is not affected.
+  - `tpm-fifo` checks the line against the registers after each command.
 
-Tests: `IntegrationTests.HypervisorEngine`, `TPMTests`, `TPMInterfaceTests`, `ACPITablesTests`.
+Tests: `IntegrationTests.HypervisorEngine`, `TPMTests`, `TPMInterfaceTests`, `TPMInterruptTests`, `ACPITablesTests`,
+`MemoryMapTests.describesTheTPMWithItsInterfacesSize`, `MemoryMapTests.wiresEachDeviceToAnSPIOfItsOwn`.
