@@ -208,12 +208,13 @@ session's terminal. The command line does not manage a parallel machine library 
 
 ### `osmates-remoted`, Remote's helper
 
-The remote LaunchAgent owns authenticated HTTP MCP on `127.0.0.1:7330`, paired-Mac connections on port 7331 and outgoing
-remote connections. It translates those transports into daemon requests, opening a separate XPC session for each agent
-session. Local access uses bearer tokens; paired Macs use authenticated TLS and pinned identities. The helper alone
-links the remote networking libraries. This keeps HTTP and remote protocol parsing out of the daemon and the machine
-workers ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
-[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)).
+The remote LaunchAgent owns authenticated HTTP MCP on `127.0.0.1:7330`, paired-Mac connections on port 7331, the
+browser at the Mac's tailnet name on port 7332 and outgoing remote connections, Web Push included. It translates those
+transports into daemon requests, opening a separate XPC session for each agent session. Local access uses bearer tokens;
+paired Macs use authenticated TLS and pinned identities; browsers use passkeys under the certificate Tailscale issues.
+The helper alone links the remote networking libraries. This keeps HTTP, WebAuthn and remote protocol parsing out of the
+daemon and the machine workers ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
+[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `osmates-agent`
 
@@ -420,7 +421,10 @@ Video implements `HEVCVideoWriter` and `DisplayVideo`, which record machine disp
 It depends on Application and Domain and wraps the AVFoundation video APIs. The worker supplies the same recording
 facility to either engine. Frames, duration and output size are bounded; application recording policy and indexes remain
 separate from the encoder that writes the video file ([ADR-0101](adr/0101-recording-and-exporting-agent-sessions.md),
-[ADR-0108](adr/0108-input-coordinates-reference-display-frames.md)).
+[ADR-0108](adr/0108-input-coordinates-reference-display-frames.md)). For a view of a machine from a paired Mac,
+`ViewStream` encodes the machine's canvas with `LowLatencyEncoder`, H.264 on the hardware encoder; `ViewLedger`, pure,
+counts each view's frames in flight across its encoder sessions, and `ViewRate`, pure, sets its bit rate and size from
+queueing on the worker's clock ([ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `OSMatesGuestAgent`
 
@@ -430,7 +434,9 @@ not choose the machine's engine or manage its network. This Swift module is dist
 guest. Both must agree on bootstrap and protocol contracts ([ADR-0016](adr/0016-guest-agent.md),
 [ADR-0032](adr/0032-agent-protocol-2.md), [ADR-0040](adr/0040-guest-agent-updates-itself.md)). `trust/set` carries the
 credential authority's certificate as bytes, and its answer is only the guest's claim
-([ADR-0160](adr/0160-proxy-credentials.md)).
+([ADR-0160](adr/0160-proxy-credentials.md)). `GuestScreenCapture` opens a capture connection with
+`capture/open`, and `CaptureMessage` and `CaptureStream` read it and close it on anything outside their bounds
+([ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `OSMatesVision`
 
@@ -494,12 +500,13 @@ command-line entry point connects the pieces ([ADR-0056](adr/0056-ssh.md),
 
 ### `OSMatesRemote`
 
-Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer` and `KeychainIdentities`. It depends on
-Application and Domain plus the declared SwiftNIO, certificate, ASN.1 and cryptography products. Only the remote helper
-links this module. It supplies HTTP, WebSocket, pairing and authenticated device connections through application ports,
-leaving MCP tool dispatch and daemon authorization in their existing layers
+Remote implements `RemoteHTTPServer`, `DeviceListener`, `DeviceDialer`, `KeychainIdentities`, `TailnetWebListener`,
+`WebEndpoint`, `TailscaleCommand` and `WebPushSender`. It depends on Application and Domain plus the declared SwiftNIO,
+certificate, ASN.1 and cryptography products. Only the remote helper links this module. It supplies HTTP, WebSocket,
+pairing, authenticated device connections and the tailnet browser's pages through application ports, leaving MCP tool
+dispatch and daemon authorization in their existing layers
 ([ADR-0150](adr/0150-local-mcp-over-authenticated-http.md),
-[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md)).
+[ADR-0151](adr/0151-mac-pairing-and-remote-machine-control.md), [ADR-0174](adr/0174-remote-view-and-control.md)).
 
 ### `OSMatesReports`
 
@@ -650,8 +657,10 @@ programs, the clipboard and accessibility, macOS uses a signed per-user app with
 holds the pasteboard, starts desktop programs and shows the windows of drag and drop, and Linux uses helpers for the
 active graphical session. Helpers communicate with the privileged guest service over restricted local sockets or pipes;
 macOS's daemon passes a desktop program's pipes to its helper over that socket. Preserve both boundaries when adding an
-operation: host to guest service, then guest service to user session
-([ADR-0041](adr/0041-programs-on-the-users-desktop.md), [ADR-0043](adr/0043-shared-folders.md),
+operation: host to guest service, then guest service to user session. A view's capture connection follows the same
+rule: the Linux service hands the connection, not root, to `session capture` in the X session, and reads a text
+console's framebuffer itself ([ADR-0174](adr/0174-remote-view-and-control.md),
+[ADR-0041](adr/0041-programs-on-the-users-desktop.md), [ADR-0043](adr/0043-shared-folders.md),
 [ADR-0045](adr/0045-clipboard.md), [ADR-0058](adr/0058-windows-accessibility-tree.md),
 [ADR-0081](adr/0081-macos-accessibility-tree.md),
 [ADR-0146](adr/0146-linux-accessibility-through-user-session-helper.md)).
