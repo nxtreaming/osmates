@@ -159,6 +159,8 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
     // What a macOS creation's set-up sets, resolved once from the request and the Mac when it began; dropped once the
     // restore image is older than macOS 27, whose Setup Assistant asks (ADR-0125).
     public var macOSLocale: MacOSLocale?
+    // What a Linux creation's cloud-init sets, resolved once from the request and the Mac when it began (ADR-0165).
+    public var linuxLocale: LinuxLocale?
     // What an import read of the other app's machine when it began (ADR-0117).
     public var importSurvey: ImportSurvey?
 
@@ -166,7 +168,8 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         id: VirtualMachineID = VirtualMachineID(), request: MachineRequest, startedAt: Date = .now,
         phase: CreationPhase = .download, installationFile: InstallationFileRecord? = nil, mediaStaged: Bool = false,
         restoreImage: RestoreImage? = nil, failure: Explanation? = nil, imageDigest: FileDigest? = nil,
-        windowsSetup: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, importSurvey: ImportSurvey? = nil
+        windowsSetup: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, linuxLocale: LinuxLocale? = nil,
+        importSurvey: ImportSurvey? = nil
     ) {
         self.id = id
         var request = request
@@ -183,6 +186,7 @@ public struct MachineCreation: Codable, Hashable, Sendable, Identifiable {
         self.imageDigest = imageDigest
         self.windowsSetup = windowsSetup
         self.macOSLocale = macOSLocale
+        self.linuxLocale = linuxLocale
         self.importSurvey = importSurvey
     }
 

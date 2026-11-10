@@ -169,6 +169,8 @@ public enum ServiceErrorSamples {
             [
                 .machineRequestRefused(MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))),
                 .machineRequestRefused(MachineRequestProblem(.language, .localeNotForSystem)),
+                .machineRequestRefused(
+                    MachineRequestProblem(.language, .unknownLinuxLocale("en_VN", regions: ["GB", "US"]))),
                 .machineRequestRefused(MachineRequestProblem(.identity, .identityNotForSystem)),
             ]
         case .exportRefused:
@@ -327,6 +329,8 @@ public enum ServiceErrorSamples {
                 .notTypeable(.unknownLayout(installed: .macOS("com.apple.keylayout.Dvorak"))),
                 .notTypeable(.loginWindow(installed: "com.apple.keylayout.French")),
                 .notTypeable(.loginWindow(installed: "com.apple.keylayout.French"), signingInTo: machine),
+                .notTypeable(.linuxLayout("us,fr")),
+                .notTypeable(.unknownLayout(installed: .linux("de"))),
             ]
         case .restoreImageRefused:
             [

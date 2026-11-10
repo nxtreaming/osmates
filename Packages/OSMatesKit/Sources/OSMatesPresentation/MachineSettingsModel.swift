@@ -883,7 +883,7 @@ public final class MachineSettingsModel {
 
     // MARK: - Sound (ADR-0099, ADR-0144)
 
-    // Linux machines on Virtualization.framework have no sound device yet (ADR-0144 point 10).
+    // A Linux machine on Virtualization.framework has one only where its creation gave it settings (ADR-0144 point 10).
     public var hasSound: Bool {
         configuration?.takesSound == true
     }

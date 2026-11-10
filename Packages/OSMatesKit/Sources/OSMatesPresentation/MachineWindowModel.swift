@@ -47,7 +47,8 @@ public final class MachineWindowModel {
         self.worker = worker
         self.timing = timing
         report = MachineReport(state: .starting, display: spec.display)
-        traits = MachineTraits(engine: spec.boot.engine, system: spec.system, origin: origin)
+        traits = MachineTraits(
+            engine: spec.boot.engine, system: spec.system, origin: origin, takesSound: spec.takesSound)
     }
 
     public var commands: MachineCommands {

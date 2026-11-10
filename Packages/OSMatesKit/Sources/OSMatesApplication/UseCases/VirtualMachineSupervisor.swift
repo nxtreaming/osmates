@@ -2305,7 +2305,8 @@ extension VirtualMachineSupervisor: VirtualMachineService {
         origin: InputOrigin, frame: FrameID?
     ) async throws {
         do {
-            let mapped = records[id]?.spec.guestSystem.map { $0 == .windows || $0 == .macOS } ?? false
+            // A Linux guest's worker asks for its layout too, which refuses or moves the paste key (ADR-0165).
+            let mapped = records[id]?.spec.guestSystem != nil
             try await answeredInput(
                 by: id, call: "the input",
                 own: InputAction.answerBound(actions, typesOnGuestLayout: mapped) * timing.answerScale

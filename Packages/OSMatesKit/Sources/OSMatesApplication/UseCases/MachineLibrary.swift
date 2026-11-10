@@ -386,6 +386,9 @@ public actor MachineLibrary {
             windowsSetup = try await resolveWindows(request, media: try await windowsMedia(of: file, name: file.name))
         }
         let macOSLocale = template.system == .macOS ? try await resolveMacOSLocale(request) : nil
+        let linuxLocale =
+            template.system == .linux && template.takesLocale
+            ? try await resolveLinuxLocale(request, languages: template.localeLanguages) : nil
         try await reserve(request.name)
         defer { reservedNames.remove(request.name) }
         var info: InstallationFileInfo?
@@ -398,7 +401,7 @@ public actor MachineLibrary {
         let creation = MachineCreation(
             request: request, phase: file == nil ? .download : .copy,
             installationFile: info.map { InstallationFileRecord(name: $0.name, size: $0.size) },
-            windowsSetup: windowsSetup, macOSLocale: macOSLocale)
+            windowsSetup: windowsSetup, macOSLocale: macOSLocale, linuxLocale: linuxLocale)
         try await storing {
             try await stagingBundle { outOfBackups in
                 try await store.beginCreation(creation, outOfBackups: outOfBackups)
@@ -463,6 +466,18 @@ public actor MachineLibrary {
         } catch {
             throw error.problems.first.map(ServiceError.machineRequestRefused)
                 ?? ServiceError.invalidSpecification("macOS cannot take these languages, region, keyboards and zone.")
+        }
+    }
+
+    // The same for a Linux machine's cloud-init, within the locales of an image that cannot generate others (ADR-0165).
+    private func resolveLinuxLocale(_ request: MachineRequest, languages: [String]?) async throws -> LinuxLocale {
+        do {
+            return try LinuxLocale.resolve(
+                request.locale, host: await hostLocale.current(), forAgent: request.creator != nil,
+                languages: languages)
+        } catch {
+            throw error.problems.first.map(ServiceError.machineRequestRefused)
+                ?? ServiceError.invalidSpecification("Linux cannot take these language, region, keyboards and zone.")
         }
     }
 
@@ -635,6 +650,7 @@ public actor MachineLibrary {
             template, diskSize: machine.diskSize, file: nil, imageInfo: base.info, cached: true,
             volume: creation.request.volume)
         machine.source = source
+        machine.source?.linuxLocale = creation.linuxLocale
         let userData = try await storing { try await store.userData(of: creation.id) }
         guard let seed = seed(for: machine, userData: userData, sealing: template.becomesTemplate) else {
             throw ServiceError.invalidSpecification("A machine from an image needs a network.")
@@ -1264,7 +1280,7 @@ public actor MachineLibrary {
             lastBuild: appBuild,
             egress: request.egress.flatMap { $0 == .open ? nil : $0 }
         )
-        if machine.takesSound {
+        if template.sound {
             machine.sound = Self.newSound(muted: request.creator != nil)
         }
         // A request that asks for it where it can't be is refused by the check below.
@@ -1648,7 +1664,8 @@ public actor MachineLibrary {
     }
 
     // The desktop is the one of the template the machine's image names, so a seed written again keeps it (ADR-0136).
-    // Only a template's creation seals, so a seed written again never does (ADR-0162).
+    // Only a template's creation seals, so a seed written again never does (ADR-0162). A clone is a new instance, whose
+    // cloud-init would set the locale again over what its guest has now, so only the machine made has it (ADR-0165).
     private func seed(for machine: MachineConfiguration, userData: GuestUserData?, sealing: Bool = false)
         -> CloudInitSeed?
     {
@@ -1664,7 +1681,8 @@ public actor MachineLibrary {
             nameservers: hostNetwork.nameservers(),
             personsUserData: userData,
             desktop: machine.source.flatMap { MachineTemplate.named($0.image, in: templates) }?.desktop,
-            sealsTemplate: sealing
+            sealsTemplate: sealing,
+            locale: machine.origin == nil ? machine.source?.linuxLocale : nil
         )
     }
 

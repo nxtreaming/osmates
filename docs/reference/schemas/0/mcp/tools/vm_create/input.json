@@ -87,11 +87,11 @@
       "type": "string"
     },
     "keyboard": {
-      "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
+      "description": "Comma-separated, the first in use; default US. macos: Apple's layouts, such as Dvorak or com.apple.keylayout.French. linux: at most 4 layouts such as fr or us(dvorak). windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr).",
       "type": "string"
     },
     "language": {
-      "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
+      "description": "macos: languages, comma-separated, such as en-GB,fr, the first the menus'; default the Mac's. linux: one, such as de; default the Mac's. windows: a display language the ISO holds, such as de-DE; default the ISO's.",
       "type": "string"
     },
     "memory_gib": {
@@ -113,7 +113,7 @@
       "type": "string"
     },
     "region": {
-      "description": "macos: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
+      "description": "macos and linux: a region such as GB, or a locale such as en_GB. windows: region formats, such as en-DE. Default the Mac's.",
       "type": "string"
     },
     "remote_login": {

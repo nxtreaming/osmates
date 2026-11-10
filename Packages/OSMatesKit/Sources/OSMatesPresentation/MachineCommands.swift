@@ -18,15 +18,18 @@ public struct MachineTraits: Hashable, Sendable {
     public var origin: Origin?
     // Its clipboard stays off and its network is never open; false until osmatesd says (ADR-0082 point 12).
     public var isAgentSandbox: Bool
+    // Its spec has a sound device, which a Linux machine on Virtualization.framework has only with settings (ADR-0144).
+    public var takesSound: Bool
 
     public init(
         engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, origin: Origin? = nil,
-        isAgentSandbox: Bool = false
+        isAgentSandbox: Bool = false, takesSound: Bool? = nil
     ) {
         self.engine = engine
         self.system = system
         self.origin = origin
         self.isAgentSandbox = isAgentSandbox
+        self.takesSound = takesSound ?? engine.takesSound(system)
     }
 
     // Once it stopped, Start runs it again: osmatesd deletes a throwaway clone, and an unknown origin leaves open
@@ -51,7 +54,7 @@ public struct MachineTraits: Hashable, Sendable {
 
     // On Virtualization.framework a creation's runs are silent and have no settings to change (ADR-0144).
     public var hasSound: Bool {
-        engine.takesSound(system) && !(engine == .virtualization && origin == .installation)
+        takesSound && !(engine == .virtualization && origin == .installation)
     }
 
     // There a spec file's machine takes its mute and microphone from the spec file, so its window only shows them

@@ -232,26 +232,31 @@ public enum TypingRefusal: Error, Codable, Hashable, Sendable {
     case layoutNotOnThisMac(String)
     // A macOS machine shows its login window, whose layout nothing reads, and its set-up chose this layout.
     case loginWindow(installed: String)
+    // A Linux guest's layouts, as its agent read them from systemd-localed, are not US alone: the guest's, escaped,
+    // which every surface marks as the guest's (ADR-0165).
+    case linuxLayout(String)
 
     // Whether the refusal is about a macOS guest's layout or session.
     public var isMacOS: Bool {
         switch self {
         case .inputMethod, .layoutNotOnThisMac, .loginWindow: true
+        case .linuxLayout: false
         case .character(_, let layout), .password(let layout), .tooLong(_, let layout): layout?.isMacOS == true
         case .unknownLayout(let installed): installed.isMacOS
         }
     }
 }
 
-// A guest's keyboard layout by its system's identifier, which OSMates checked or chose: Windows' KLID, or Apple's
-// layout ID (ADR-0115, ADR-0125).
+// A guest's keyboard layout by its system's identifier, which OSMates checked or chose: Windows' KLID, Apple's
+// layout ID, or a Linux machine's xkeyboard-config layouts, comma-separated (ADR-0115, ADR-0125, ADR-0165).
 public enum TypingLayout: Codable, Hashable, Sendable {
     case windows(String)
     case macOS(String)
+    case linux(String)
 
     public var id: String {
         switch self {
-        case .windows(let id), .macOS(let id): id
+        case .windows(let id), .macOS(let id), .linux(let id): id
         }
     }
 

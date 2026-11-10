@@ -7,7 +7,7 @@ import Virtualization
 @testable import OSMatesVirtualization
 
 // ADR-0144 points 1 and 2: every macOS machine has one virtio sound device with an input and an output stream, whose
-// host objects alone follow the run's sound; Linux sound is not supported yet (ADR-0144 point 10).
+// host objects alone follow the run's sound; a Linux machine has it only with sound settings (ADR-0144 point 10).
 @Suite struct VirtualMachineSoundDeviceTests {
     static func mac(_ sound: FrameworkSound?) -> VirtualMachineSpec {
         var spec = VirtualMachineSpec(
@@ -94,16 +94,36 @@ import Virtualization
         }
     }
 
-    @Test func aLinuxMachineHasNoSoundDevice() throws {
+    static func linux(_ sound: SoundSettings?) -> VirtualMachineSpec {
         var spec = VirtualMachineSpec(
             name: "debian", cpuCount: 2, memorySize: 2 << 30,
             boot: .linuxKernel(LinuxKernelBoot(kernel: URL(filePath: "/vm/vmlinuz"), commandLine: "console=hvc0")),
-            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux)
+            network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+            display: DisplaySpec(width: 1280, height: 800), guestSystem: .linux, sound: sound)
         spec.frameworkSound = FrameworkSound(plays: true, records: true, source: true)
+        return spec
+    }
 
-        let configuration = try Self.builder.assemble(for: spec, networkAttachment: nil)
+    @Test func aLinuxMachineHasNoSoundDevice() throws {
+        let configuration = try Self.builder.assemble(for: Self.linux(nil), networkAttachment: nil)
 
         #expect(configuration.audioDevices.isEmpty)
+    }
+
+    // A Linux desktop gets the macOS machine's device, and the other devices stay as they were: the framework keeps
+    // the network device's slot ahead of them all.
+    @Test func aLinuxDesktopHasTheSameDeviceAndKeepsTheOthers() throws {
+        let without = try Self.builder.assemble(for: Self.linux(nil), networkAttachment: VZNATNetworkDeviceAttachment())
+        let with = try Self.builder.assemble(
+            for: Self.linux(.standard), networkAttachment: VZNATNetworkDeviceAttachment())
+
+        let (input, output) = try Self.streams(with.audioDevices)
+        #expect(output.sink is VZHostAudioOutputStreamSink && input.source is VZHostAudioInputStreamSource)
+        #expect(with.networkDevices.count == 1 && without.networkDevices.count == 1)
+        #expect(with.storageDevices.count == without.storageDevices.count)
+        #expect(with.directorySharingDevices.count == without.directorySharingDevices.count)
+        #expect(with.socketDevices.count == 1 && with.graphicsDevices.count == without.graphicsDevices.count)
+        #expect(with.entropyDevices.count == 1 && with.usbControllers.count == without.usbControllers.count)
     }
 }
 

@@ -35,7 +35,9 @@ extension VirtualMachineCommand {
                 also comes from an arm64 disk image, qcow2, RAW, \
                 RAW in xz or ASIF, that --image names by its path, or by its https URL with --checksum; one that boots \
                 without cloud-init is told how to install the guest agent. --user-data adds your cloud-init user-data \
-                to OSMates' own. Resources left out take the image's defaults (`osmates vm images`). --volume puts \
+                to OSMates' own. A Linux machine from an image takes this Mac's language, region, time zone and \
+                layouts through cloud-init unless --language, --region, --time-zone and --keyboard say otherwise; \
+                user-data that sets locale, timezone or keyboard wins. Resources left out take the image's defaults (`osmates vm images`). --volume puts \
                 the machine in the library on another APFS volume attached to this Mac (`osmates vm volumes`). A \
                 creation that was interrupted goes on with --resume, or goes with `osmates vm delete`; Control-C stops \
                 a creation and deletes what it made, but keeps what it downloaded.
@@ -110,19 +112,19 @@ extension VirtualMachineCommand {
 
         @Option(
             help:
-                "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default."
+                "macOS: languages, comma-separated, such as en-GB,fr, the first the menus'; this Mac's by default. Linux: one language, such as de; this Mac's by default. Windows: a display language the ISO holds, such as de-DE; the ISO's own by default."
         )
         var language: String?
 
         @Option(
             help:
-                "macOS: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default."
+                "macOS and Linux: a region, such as GB, or a locale, such as en_GB. Windows: region formats, such as en-DE. This Mac's by default."
         )
         var region: String?
 
         @Option(
             help:
-                "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."
+                "Comma-separated, the first the one in use; this Mac's layouts by default. macOS: Apple's layouts, such as Dvorak or com.apple.keylayout.French. Linux: at most 4 xkeyboard-config layouts, such as fr or us(dvorak). Windows: keyboard IDs (0000040C), LANGID:KLID pairs or languages (fr)."
         )
         var keyboard: String?
 
@@ -216,6 +218,9 @@ extension VirtualMachineCommand {
                 print("Windows has no time zone that matches this Mac's, so the machine takes UTC.")
             }
             if let locale = machine.source?.macOSLocale {
+                print(locale.summary)
+            }
+            if let locale = machine.source?.linuxLocale {
                 print(locale.summary)
             }
         }

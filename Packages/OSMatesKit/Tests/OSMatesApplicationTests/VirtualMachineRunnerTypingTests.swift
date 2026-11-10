@@ -149,7 +149,8 @@ extension VirtualMachineRunnerTests {
         await run.value
     }
 
-    @Test func aLinuxGuestNeverAsksAndTypesOnUS() async throws {
+    // A Linux guest that says no layout, and was set up with none, types on US as before (ADR-0165).
+    @Test func aLinuxGuestWithoutAnAnswerTypesOnUS() async throws {
         var spec = spec
         spec.display = DisplaySpec(width: 800, height: 600)
         spec.guestSystem = .linux
@@ -162,7 +163,74 @@ extension VirtualMachineRunnerTests {
         }
         try await runner.perform([.type("a"), .press(Keystroke(.a, modifiers: [.control]))], by: .agent)
         #expect(machine.performed == [.type("a"), .press(Keystroke(.a, modifiers: [.control]))])
-        #expect(machine.guest.keyboardLayoutRequests == 0)
+        #expect(machine.guest.keyboardLayoutRequests == 0 && machine.guest.localeRequests == 2)
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // OSMates types only on us; another layout refuses before any key, so auto pastes, with Control and the key that
+    // gives v (ADR-0165).
+    @Test func aLinuxGuestOnAnotherLayoutRefusesTextAndMovesThePasteKey() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        spec.guestSystem = .linux
+        spec.guestKeyboards = ["us"]
+        let dvorak = GuestLocaleState(timeZone: "Europe/Berlin", locale: "de_DE.UTF-8", layout: "us(dvorak)")
+        let (runner, machine, run, _) = try await runningMachine(spec) { $0.answerLocale(dvorak) }
+        _ = try await runner.guest(.info)
+
+        await #expect(throws: ServiceError.notTypeable(.linuxLayout("us(dvorak)"))) {
+            try await runner.perform([.type("abc")], by: .agent)
+        }
+        #expect(machine.performed.isEmpty)
+        try await runner.perform([.paste("abc")], by: .agent)
+        #expect(machine.guest.clipboardSets.map(\.content.text) == ["abc"])
+        #expect(machine.performed == [.press(Keystroke(.period, modifiers: [.control]))])
+
+        machine.guest.answerLocale(GuestLocaleState(timeZone: "Europe/Berlin", layout: "us"))
+        try await runner.perform([.type("abc")], by: .agent)
+        #expect(machine.performed.last == .type("abc"))
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // Without an answer, the layouts its cloud-init was given decide.
+    @Test func aLinuxGuestSetUpWithAnotherLayoutRefusesWithoutAnAnswer() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        spec.guestSystem = .linux
+        spec.guestKeyboards = ["tr(f)"]
+        let (runner, machine, run, _) = try await runningMachine(spec)
+        _ = try await runner.guest(.info)
+
+        await #expect(throws: ServiceError.notTypeable(.unknownLayout(installed: .linux("tr(f)")))) {
+            try await runner.perform([.type("abc")], by: .agent)
+        }
+        try await runner.perform([.paste("abc")], by: .agent)
+        #expect(machine.performed == [.press(Keystroke(.c, modifiers: [.control]))])
+        machine.finish(with: .stopped)
+        await run.value
+    }
+
+    // A disk image may lack cloud-init: until its agent answers, its guest is on the image's layout, and the agent's
+    // install command types on US. Once the agent has answered, its cloud-init ran.
+    @Test(.timeLimit(.minutes(1))) func aDiskImageWhoseAgentNeverAnsweredTypesOnUS() async throws {
+        var spec = spec
+        spec.display = DisplaySpec(width: 800, height: 600)
+        spec.guestSystem = .linux
+        spec.guestKeyboards = ["de"]
+        spec.guestKeyboardsUnconfirmed = true
+        let (runner, machine, run, _) = try await runningMachine(spec) { $0.isReachable = false }
+
+        try await runner.perform([.type("mount /mnt")], by: .agent)
+        #expect(machine.performed == [.type("mount /mnt")])
+
+        machine.guest.isReachable = true
+        _ = try await runner.guest(.info)
+        await #expect(throws: ServiceError.notTypeable(.unknownLayout(installed: .linux("de")))) {
+            try await runner.perform([.type("abc")], by: .agent)
+        }
+        #expect(machine.performed == [.type("mount /mnt")])
         machine.finish(with: .stopped)
         await run.value
     }

@@ -5,8 +5,8 @@ import Testing
 
 @testable import OSMatesApplication
 
-// Only the worker maps text on a Windows or macOS guest's layout; osmatesd checks Linux and macOS text against US up
-// front (ADR-0115, ADR-0125).
+// Only the worker maps text on a Windows or macOS guest's layout, or refuses a Linux guest's; osmatesd checks Linux and
+// macOS text against US up front (ADR-0115, ADR-0125, ADR-0165).
 extension VirtualMachineSupervisorTests {
     @Test func refusesAClientsKeystrokes() async throws {
         let supervisor = makeSupervisor()
@@ -112,16 +112,17 @@ extension VirtualMachineSupervisorTests {
     }
 
     // The bound counts the most a request types and the wait for the layout, as for Windows: a worker that answers
-    // between the two bounds answers a macOS machine's request, and not a Linux one's.
-    @Test func aMacOSTypingRequestWaitsForTheLayout() async throws {
+    // between the two bounds answers a macOS or Linux machine's request, whose worker asks for the layout (ADR-0165),
+    // and not one of no system's.
+    @Test func aTypingRequestWaitsForTheLayout() async throws {
         let scale = 0.02
         let actions: [InputAction] = [.type("hi")]
         let plain = InputAction.answerBound(actions) * scale
         let mapped = InputAction.answerBound(actions, typesOnGuestLayout: true) * scale
         #expect(mapped - plain > .milliseconds(800))
         let supervisor = answeringSupervisor(answerScale: scale)
-        for (worker, system) in [(Int32(7), GuestOperatingSystem.macOS), (8, .linux)] {
-            var spec = Fixtures.spec(name: "\(system)")
+        for (worker, system) in [(Int32(7), GuestOperatingSystem?.some(.macOS)), (8, .linux), (9, nil)] {
+            var spec = Fixtures.spec(name: system?.rawValue.lowercased() ?? "plain")
             spec.display = DisplaySpec(width: 1024, height: 768)
             spec.guestSystem = system
             let control = FakeMachineControl()
@@ -140,10 +141,12 @@ extension VirtualMachineSupervisorTests {
                 failure = error
             }
             try await answering.value
-            if system == .macOS {
-                #expect(failure == nil, "the macOS bound waits for the layout: \(String(describing: failure))")
+            if system != nil {
+                #expect(
+                    failure == nil,
+                    "the \(String(describing: system)) bound waits for the layout: \(String(describing: failure))")
             } else {
-                #expect(failure != nil, "a Linux machine's bound has no layout's wait")
+                #expect(failure != nil, "a machine of no system's bound has no layout's wait")
             }
         }
     }

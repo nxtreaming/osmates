@@ -1000,7 +1000,7 @@ final class VirtualizationMachine: NSObject, RunningMachine {
         throw VirtualizationError.realTimeClockUnavailable
     }
 
-    // Kept for the next start: the run's streams stay (ADR-0144). Linux has no sound device yet.
+    // Kept for the next start: the run's streams stay (ADR-0144). A Linux machine without settings has no device.
     func setSound(_ settings: SoundSettings) async throws {
         guard sound != nil else { throw SoundError.notOnThisMachine }
         sound?.settings = settings

@@ -58,7 +58,10 @@ import Testing
 
         #expect(machine.name == "dev" && machine.cpuCount == 4 && machine.diskSize == 32 << 30)
         #expect(machine.display == DisplaySpec(width: 1600, height: 900))
-        #expect(machine.source == ImageSource(image: "debian-13", digest: "sha512:ab", virtualSize: 3 << 30))
+        #expect(
+            machine.source
+                == ImageSource(
+                    image: "debian-13", digest: "sha512:ab", virtualSize: 3 << 30, linuxLocale: Self.macLinuxLocale))
         guard case .nat(let macAddress) = machine.network else {
             Issue.record("expected a NAT network")
             return
@@ -342,8 +345,11 @@ import Testing
     @Test func refusesARequestsLocaleAsWrongInput() async throws {
         var zone = macOSRequest()
         zone.locale = LocaleChoices(timeZone: "Mars/Base")
-        var debian = request()
-        debian.locale = LocaleChoices(timeZone: "Europe/Berlin")
+        var omarchy = request("arch", image: "omarchy")
+        omarchy.memorySize = 8 << 30
+        omarchy.diskSize = 64 << 30
+        omarchy.display = DisplaySpec(width: 1920, height: 1080)
+        omarchy.locale = LocaleChoices(timeZone: "Europe/Berlin")
         let cyrillic = (1...8).map {
             HostKeyboardLayout(id: "com.apple.keylayout.Cyrillic\($0)", languages: ["ru"], isASCIICapable: false)
         }
@@ -352,7 +358,7 @@ import Testing
         let russian = MachineLibrary.fake(store: store, hostLocale: FakeHostLocale(installed: cyrillic + [.abc]))
         let refusals: [(MachineLibrary, MachineRequest, MachineRequestProblem)] = [
             (library, zone, MachineRequestProblem(.timeZone, .unknownMacTimeZone("Mars/Base"))),
-            (library, debian, MachineRequestProblem(.language, .localeNotForSystem)),
+            (library, omarchy, MachineRequestProblem(.language, .localeNotForSystem)),
             (russian, keyboards, MachineRequestProblem(.keyboard, .keyboardsNeedLatin(maximum: 7))),
         ]
 
@@ -422,6 +428,11 @@ import Testing
     ) throws -> MacOSLocale {
         try MacOSLocale.resolve(choices, host: host, installed: MacKeyMapSamples.layouts, forAgent: forAgent)
     }
+
+    // What this Mac gives a Linux machine: glibc has no en_VN (ADR-0165).
+    static let macLinuxLocale = LinuxLocale(
+        locale: "en_US.UTF-8", localeSource: .macLanguage, timeZone: "Asia/Ho_Chi_Minh", keyboards: ["us"],
+        keyboardSource: .mac)
 
     static let berlin = HostLocale(
         timeZone: "Europe/Berlin", language: "de", region: "DE",

@@ -8,8 +8,9 @@ import Testing
 // Desktop machines for computer use, one guest at a time, each deleted at its end (ADR-0136). Xfce on X11 is the
 // product row, made from the catalog with no step by hand; GNOME on Ubuntu 26.04 and KDE Plasma on Fedora 44, both on
 // Wayland, are made through the user-data fixtures, and a desktop there that keeps its mode is a known issue with what
-// was measured. Omarchy installs from its ISO, also from the catalog with no step by hand (ADR-0156). The MCP rows read
-// the screen and click and type in the guest only, never on the Mac.
+// was measured. Omarchy installs from its ISO, also from the catalog with no step by hand (ADR-0156). Both catalog
+// desktops play and record from their first start (ADR-0144). The MCP rows read the screen and click and type in the
+// guest only, never on the Mac.
 extension IntegrationTests {
     @Suite(.serialized) struct LinuxDesktop {
         let environment = IntegrationEnvironment.current
@@ -167,6 +168,7 @@ extension IntegrationTests {
                 "Linux desktop Xfce start to the account's session: \((ContinuousClock.now - started).components.seconds) s"
             )
             try checkTheSession(of: name, in: environment)
+            try await checkSound(of: name, in: environment)
             try await checkTheAgentAtTheScreen(of: name, in: environment)
             try await checkTheAccessibilityBus(of: name, in: environment)
             try await checkTheTree(of: name, in: environment)
@@ -493,6 +495,7 @@ extension IntegrationTests {
             let seat = try guest(name, "\(Self.activeSession) -p Type -p Name", in: environment)
             #expect(seat.contains("Type=wayland") && seat.contains("Name=\(Self.account)"), "\(seat)")
             #expect(try desktop(name, "hyprctl version >/dev/null && echo Hyprland", in: environment) == "Hyprland")
+            try await checkSound(of: name, in: environment)
             #expect(try guest(name, "passwd -S root | cut -d' ' -f2", in: environment) == "L")
             #expect(try guest(name, "systemctl is-enabled sleep.target || true", in: environment) == "masked")
             let shot = try screenshot(of: name, in: environment)

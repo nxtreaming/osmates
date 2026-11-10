@@ -120,7 +120,8 @@ import Testing
         try await harness.supervisor.deleteMachine(named: "win")
     }
 
-    // A macOS machine's set-up takes the values given and the Mac's for the others; Linux takes none yet (ADR-0125).
+    // A macOS machine's set-up takes the values given and the Mac's for the others (ADR-0125), and so does a Linux
+    // machine's cloud-init; Omarchy's installer takes none (ADR-0165).
     @Test func vmCreateTakesTheLocale() async throws {
         _ = try await harness.callTool(
             "vm_create",
@@ -139,11 +140,26 @@ import Testing
         #expect(creation.macOSLocale?.keyboardLayouts == ["com.apple.keylayout.Dvorak"])
         try await harness.supervisor.deleteMachine(named: "mac")
 
-        let linux = try await harness.callTool(
-            "vm_create", ["name": "dev", "image": "debian-13", "time_zone": "Europe/Berlin", "wait_seconds": 10])
-        #expect(linux["isError"] == true)
-        #expect(text(linux).contains("are for macOS and Windows machines"), "\(text(linux))")
-        expectRefused(linux)
+        let created = try await harness.callTool(
+            "vm_create",
+            [
+                "name": "dev", "image": "debian-13", "language": "de", "keyboard": "de,us(dvorak)",
+                "time_zone": "Europe/Berlin", "wait_seconds": 10,
+            ])
+        #expect(created["isError"] != true, "\(text(created))")
+        let linux = try #require(await store.configurations.values.first { $0.name == "dev" })
+        #expect(
+            linux.source?.linuxLocale
+                == LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us(dvorak)"]))
+        let omarchy = try await harness.callTool(
+            "vm_create", ["name": "arch", "image": "omarchy", "time_zone": "Europe/Berlin", "wait_seconds": 10])
+        #expect(omarchy["isError"] == true)
+        #expect(text(omarchy).contains("that OSMates sets up from an image"), "\(text(omarchy))")
+        expectRefused(omarchy)
+        let colemak = try await harness.callTool(
+            "vm_create", ["name": "dev2", "image": "debian-13", "keyboard": "us(colemak)", "wait_seconds": 10])
+        #expect(colemak["isError"] == true && text(colemak).contains("us(colemak)"), "\(text(colemak))")
+        expectRefused(colemak)
         let unknown = try await harness.callTool(
             "vm_create", ["name": "mac2", "image": "macos", "password": "secret", "time_zone": "Mars/Base"])
         #expect(unknown["isError"] == true && text(unknown).contains("Mars/Base"), "\(text(unknown))")

@@ -67,6 +67,33 @@ import Testing
         return warm
     }
 
+    // A Linux desktop's run takes its streams the same way; a Linux server's has none (ADR-0144 point 10).
+    @Test func aLinuxDesktopsLaunchSetsTheRunsSoundAndAServersHasNone() async throws {
+        func linux(_ name: String, sound: SoundSettings?) async throws -> MachineConfiguration {
+            var machine = MachineConfiguration(
+                name: name, cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30,
+                network: .nat(macAddress: MACAddress.randomLocallyAdministered()),
+                display: DisplaySpec(width: 1280, height: 800), account: GuestAccount(user: "ana"), sound: sound)
+            machine.snapshotPolicy = SnapshotPolicy.none
+            try await world.store.update(machine)
+            return machine
+        }
+        let desktop = try await linux("desk", sound: .standard)
+        let server = try await linux("server", sound: nil)
+        let control = FakeMachineControl()
+
+        let desktops = try await start(desktop, control: control)
+        let servers = try await start(server, worker: 8)
+        control.soundStatusFailure = .workerNotReady(desktop.id)
+
+        #expect(desktops.spec.sound == .standard)
+        #expect(desktops.spec.frameworkSound == FrameworkSound(plays: true, records: false))
+        let sound = try #require(try await supervisor.info(of: "desk").sound)
+        #expect(sound.thisRun == desktops.spec.frameworkSound && sound.microphone == .off)
+        #expect(servers.spec.sound == nil && servers.spec.frameworkSound == nil)
+        #expect(try await supervisor.info(of: "server").sound == nil)
+    }
+
     @Test func aLaunchSetsTheRunsSound() async throws {
         let mac = try await mac()
 

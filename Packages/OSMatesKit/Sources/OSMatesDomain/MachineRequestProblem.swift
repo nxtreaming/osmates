@@ -7,7 +7,7 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case name, user, password, passwordConfirmation, cpuCount, memorySize, diskSize, display, installationFile
         case image, userData
         // A Windows machine's edition and key (ADR-0115), and the languages, region, keyboards and time zone of a
-        // Windows or macOS machine (ADR-0125).
+        // Windows, macOS or Linux machine (ADR-0125, ADR-0165).
         case edition, productKey, language, region, keyboard, timeZone
         // An imported machine's identity and whether its other disks come along (ADR-0117, ADR-0147).
         case identity, otherDisks
@@ -86,7 +86,19 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case keyboardsNeedLatin(maximum: Int)
         // Windows installs one display language.
         case oneDisplayLanguage
-        // Linux takes none yet; an IPSW older than macOS 27 asks in Setup Assistant.
+        // A Linux machine's locale, region, time zone and keyboards (ADR-0165): glibc's locale named, and the regions
+        // glibc has one of its language in.
+        case oneLinuxLanguage
+        case unknownLinuxLocale(String, regions: [String])
+        // The image holds the locales of these languages alone, and cloud-init generates no others.
+        case linuxLanguageNotInImage(String, languages: [String])
+        case unknownLinuxRegion(String)
+        case unknownLinuxTimeZone(String)
+        case unknownLinuxKeyboard(String)
+        // None of the layouts types ASCII, and US joins them within the most a machine takes.
+        case linuxKeyboardsNeedUS(maximum: Int)
+        // A machine whose system is not set up by OSMates, or an agent's template; an IPSW older than macOS 27 asks in
+        // Setup Assistant.
         case localeNotForSystem
         case localeNeedsSetUp
         // A Windows machine from another app (ADR-0117).
@@ -245,8 +257,29 @@ public struct MachineRequestProblem: Codable, Hashable, Sendable, CustomStringCo
         case .keyboardsNeedLatin(let maximum):
             "None of these layouts types Latin letters, so ABC joins them: give at most \(maximum), or one that types "
                 + "Latin letters."
+        case .oneLinuxLanguage:
+            "A Linux machine takes one language."
+        case .unknownLinuxLocale(let locale, let regions) where regions.isEmpty:
+            "glibc has no locale for \(locale): give a language such as en, de or pt-BR."
+        case .unknownLinuxLocale(let locale, let regions):
+            "glibc has no locale \(locale): its language goes with \(regions.joined(separator: ", "))."
+        case .linuxLanguageNotInImage(let language, let languages):
+            "The image has locales of \(languages.joined(separator: ", ")) only: give one of those, or leave the "
+                + "language out and install the language pack for \(language) in the guest."
+        case .unknownLinuxRegion(let region):
+            "There is no region \(region): give a code such as GB, US or DE, or a locale such as en_GB."
+        case .unknownLinuxTimeZone(let zone):
+            "There is no time zone \(zone): give an IANA zone such as Europe/London."
+        case .unknownLinuxKeyboard(let entry) where entry.isEmpty:
+            "Give at least one layout, such as us or fr."
+        case .unknownLinuxKeyboard(let entry):
+            "OSMates sets no layout \(entry) on Linux: give an xkeyboard-config layout such as fr, de or us(dvorak), "
+                + "or one of Apple's, such as com.apple.keylayout.French."
+        case .linuxKeyboardsNeedUS(let maximum):
+            "None of these layouts types ASCII, so US joins them: give at most \(maximum), or one that types ASCII."
         case .localeNotForSystem:
-            "Language, region, keyboard and time zone are for macOS and Windows machines."
+            "Language, region, keyboard and time zone are for macOS, Windows and Linux machines that OSMates sets up "
+                + "from an image."
         case .localeNeedsSetUp:
             "An IPSW older than macOS 27 asks for the language, region, keyboard and time zone in Setup Assistant."
         case .machineRequired:
@@ -395,7 +428,8 @@ extension MachineRequest {
     }
 
     // Windows checks its locale against the ISO; macOS against the Mac's layouts, once a handed IPSW is known to
-    // provide an account. The Mac's own values fill only what the request leaves out, so they never fail (ADR-0125).
+    // provide an account; Linux against glibc's locales and the layouts OSMates maps to, where cloud-init sets the
+    // machine up. The Mac's own values fill only what the request leaves out (ADR-0125, ADR-0165).
     private func localeProblems(
         template: MachineTemplate, restoreImage: RestoreImage?, keyboardLayouts: [HostKeyboardLayout]?
     ) -> [MachineRequestProblem] {
@@ -404,7 +438,14 @@ extension MachineRequest {
         case .windows:
             return []
         case .linux:
-            return [MachineRequestProblem(.language, .localeNotForSystem)]
+            guard template.takesLocale else { return [MachineRequestProblem(.language, .localeNotForSystem)] }
+            do {
+                _ = try LinuxLocale.resolve(
+                    locale, host: .anywhere, forAgent: creator != nil, languages: template.localeLanguages)
+                return []
+            } catch {
+                return error.problems
+            }
         case .macOS:
             if restoreImage?.providesAccount == false {
                 return [MachineRequestProblem(.language, .localeNeedsSetUp)]

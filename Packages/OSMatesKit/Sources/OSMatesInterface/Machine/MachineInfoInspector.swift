@@ -168,7 +168,9 @@ struct LocaleSection: View {
     }
 
     var body: some View {
-        if let locale = guest?.locale {
+        if configuration?.operatingSystem == .linux {
+            linux
+        } else if let locale = guest?.locale {
             Section(String(localized: "Language & Region", bundle: .module)) {
                 if let languages = locale.languages, !languages.isEmpty {
                     ValueRow(languages.map(CreatorWords.language).formatted(.list(type: .and))) {
@@ -225,5 +227,45 @@ struct LocaleSection: View {
                 ValueRow(windows.timeZone) { Text("Time Zone", bundle: .module) }
             }
         }
+    }
+
+    // What systemd's localed and timedated give while it runs, else what its cloud-init was given (ADR-0165).
+    @ViewBuilder private var linux: some View {
+        let given = configuration?.source?.linuxLocale
+        if let locale = guest?.locale {
+            Section(String(localized: "Language & Region", bundle: .module)) {
+                if let language = locale.locale {
+                    ValueRow(GuestText.escaped(language)) { Text("Locale", bundle: .module) }
+                }
+                if let layout = locale.layout {
+                    LabeledContent {
+                        Text(verbatim: Self.linuxLayouts(GuestText.escaped(layout)))
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                    } label: {
+                        Text("Keyboard", bundle: .module)
+                        if layout != LinuxKeyboards.us {
+                            Text("OSMates types only on the US layout, so it pastes text there.", bundle: .module)
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                }
+                ValueRow(GuestText.escaped(locale.timeZone)) { Text("Time Zone", bundle: .module) }
+            }
+        } else if let given {
+            Section(String(localized: "Language & Region", bundle: .module)) {
+                ValueRow(given.locale ?? String(localized: "The image's", bundle: .module)) {
+                    Text("Locale", bundle: .module)
+                }
+                ValueRow(Self.linuxLayouts(given.keyboardLayouts)) { Text("Keyboards", bundle: .module) }
+                ValueRow(given.timeZone) { Text("Time Zone", bundle: .module) }
+            }
+        }
+    }
+
+    // The layouts OSMates maps to by their names, others as they are.
+    static func linuxLayouts(_ layouts: String) -> String {
+        layouts.split(separator: ",").map { LinuxKeyboards.name(of: String($0)) ?? String($0) }
+            .formatted(.list(type: .and))
     }
 }

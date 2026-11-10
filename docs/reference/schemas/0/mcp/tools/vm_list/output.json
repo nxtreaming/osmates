@@ -1090,6 +1090,51 @@
       ],
       "type": "string"
     },
+    "LinuxLocale": {
+      "properties": {
+        "keyboardSource": {
+          "$ref": "#/$defs/LinuxLocale.KeyboardSource"
+        },
+        "keyboards": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "localeSource": {
+          "$ref": "#/$defs/LinuxLocale.LocaleSource"
+        },
+        "timeZone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keyboardSource",
+        "keyboards",
+        "localeSource",
+        "timeZone"
+      ],
+      "type": "object"
+    },
+    "LinuxLocale.KeyboardSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "LinuxLocale.LocaleSource": {
+      "enum": [
+        "chosen",
+        "mac",
+        "macLanguage"
+      ],
+      "type": "string"
+    },
     "LocaleChoices": {
       "properties": {
         "keyboards": {
@@ -1242,6 +1287,9 @@
         },
         "installationFile": {
           "$ref": "#/$defs/InstallationFileRecord"
+        },
+        "linuxLocale": {
+          "$ref": "#/$defs/LinuxLocale"
         },
         "macOSLocale": {
           "$ref": "#/$defs/MacOSLocale"

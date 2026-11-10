@@ -1121,6 +1121,16 @@ extension ServiceError: CustomStringConvertible {
                 problem: "Nothing was typed: the guest cannot tell its keyboard layout, and Windows was installed with "
                     + "the \(name) keyboard (\(installed)).",
                 suggestion: "Paste the text instead.", kind: .wrongInput)
+        case .unknownLayout(.linux(let installed)):
+            return Explanation(
+                problem: "Nothing was typed: the guest agent did not say which keyboard layout Linux uses, and its "
+                    + "cloud-init was given \(installed); OSMates types only on the US layout there.",
+                suggestion: "Paste the text, or try again once the agent answers.", kind: .wrongInput)
+        case .linuxLayout(let layout):
+            return Explanation(
+                problem: "Nothing was typed: Linux in the guest uses the keyboard layout \(guest: layout), and OSMates "
+                    + "types only on the US layout there.",
+                suggestion: "Paste the text, or set the guest's layout to us with localectl.", kind: .wrongInput)
         case .tooLong(let duration, let layout):
             let on = layout.map { " on the guest's keyboard layout (\($0.id))" } ?? ""
             return Explanation(

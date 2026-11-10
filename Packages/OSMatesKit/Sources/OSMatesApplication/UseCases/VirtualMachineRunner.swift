@@ -322,6 +322,8 @@ public actor VirtualMachineRunner {
     // The agent the events last said connected. An update clears it, so the agent after it is announced even when
     // it is the build that served before.
     private var announcedAgent: GuestAgentBuild?
+    // An agent answered in this run, so a disk image's cloud-init ran (ADR-0165).
+    private(set) var agentAnsweredInRun = false
     // Every run sets the guest's clock at the agent's first answer, and again after a restore, a pause, a snapshot's
     // hold or a restart of the guest (ADR-0065), and reads it back (ADR-0078).
     private var needsClock = true
@@ -1906,6 +1908,7 @@ public actor VirtualMachineRunner {
     // Hands out an agent of the app's build, updates one of another, or refuses it. False to connect again.
     private func adopt(_ connection: GuestAgentConnection, on machine: any RunningMachine) async -> Bool {
         restarts.agentAnswered()
+        agentAnsweredInRun = true
         guard let identity = connection.identity else {
             let problem: HostText =
                 "The guest agent does not say which build it is; agents from before ADR-0040 have to be installed "
@@ -3361,7 +3364,10 @@ extension VirtualMachineRunner: MachineControl {
                         identity: identity, guest: try await agent.info(), session: try await agent.sessionState(),
                         display: guestDisplay, readiness: readiness)
                 }
-                // Read when asked, within its own wait; an agent without the method has none (ADR-0125).
+                // Read when asked, within its own wait; an agent without the method has none (ADR-0125, ADR-0165).
+                if assignment?.spec.guestSystem == .linux {
+                    status.locale = try? await Self.withTimeout(InputAction.layoutWait) { try await agent.locale() }
+                }
                 if assignment?.spec.guestSystem == .macOS {
                     status.locale = try? await Self.withTimeout(InputAction.layoutWait) { try await agent.locale() }
                     if let locale = status.locale, let layout = locale.layout, let hostLocale {

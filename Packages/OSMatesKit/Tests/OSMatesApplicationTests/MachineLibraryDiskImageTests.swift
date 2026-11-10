@@ -43,7 +43,7 @@ import Testing
                 == ImageSource(
                     image: "linux", digest: digest.description,
                     location: "https://dl.example/rocky/Rocky-10-GenericCloud.qcow2", format: .qcow2,
-                    virtualSize: 10 << 30))
+                    virtualSize: 10 << 30, linuxLocale: MachineLibraryTests.macLinuxLocale))
         // The image's 10 GiB disk is smaller than the request's.
         #expect(machine.diskSize == 32 << 30 && !machine.tookTheImageSize)
         #expect(await images.diskImageRequests.map(\.digest) == [digest])

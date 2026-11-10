@@ -243,15 +243,16 @@ extension VirtualMachineCommand {
             discussion: """
                 keys types on the guest's keyboard layout at the keyboard's pace, about 40 characters a second, and \
                 sends text that takes more than 30 seconds of typing in parts. A Windows or macOS guest's agent \
-                tells its layout, and macOS's is read from this Mac's copy of it; Linux guests, and a machine set up \
-                with US or ABC whose agent cannot tell, type on a US layout. A character the layout types only \
+                tells its layout, and macOS's is read from this Mac's copy of it; a machine set up with US or ABC \
+                whose agent cannot tell types on a US layout. A Linux guest types only when its layout is us; another \
+                is refused before any key. A character the layout types only \
                 through a dead key, such as ê on French, or one it lacks, is refused before its part is typed, as is \
                 text under a macOS input method or at the login window of a macOS machine set up with another \
                 layout; parts typed before it stay typed. Printable ASCII types as its dead key and Space where it \
                 needs one. paste puts the text on the \
                 clipboard of the user signed in at the guest's screen and presses the paste shortcut, which works \
                 with any layout and characters. auto, the default, types what fits within 30 seconds and pastes what \
-                the guest's layout cannot type; Linux guests cannot paste yet, so use keys there.
+                the guest's layout cannot type.
                 """)
 
         enum Method: String, ExpressibleByArgument, CaseIterable {

@@ -69,4 +69,27 @@ import Testing
         let none = VirtualMachineToolbox.describe(info(nil)).description
         #expect(!none.contains("Time zone:"))
     }
+
+    // A Linux guest's zone, LANG and layouts from systemd, each the guest's, and what its cloud-init was given
+    // (ADR-0165).
+    @Test func describesALinuxGuestsLocale() {
+        let given = LinuxLocale(locale: "de_DE.UTF-8", timeZone: "Europe/Berlin", keyboards: ["de", "us"])
+        let machine = MachineConfiguration(
+            name: "dev", cpuCount: 4, memorySize: 4 << 30, diskSize: 32 << 30, network: nil,
+            source: ImageSource(image: "debian-13", linuxLocale: given), account: GuestAccount(user: "dat"))
+        func info(_ layout: String) -> HostText {
+            let locale = GuestLocaleState(timeZone: "Europe/Berlin", locale: "de_DE.UTF-8", layout: layout)
+            return VirtualMachineToolbox.describe(
+                MachineInfo(
+                    status: VirtualMachineStatus(id: machine.id, name: "dev", state: .running),
+                    configuration: machine, agent: GuestAgentStatus(guest: FakeGuestAgent.info, locale: locale)))
+        }
+        let shown = info("de,us").description
+        #expect(
+            shown.contains("Its cloud-init was given locale de_DE.UTF-8, time zone Europe/Berlin, keyboard de,us."))
+        #expect(shown.contains("Time zone: Europe/Berlin.") && shown.contains("Locale: de_DE.UTF-8."))
+        #expect(shown.contains("Keyboard: de,us; OSMates types only on us, so it pastes text there."))
+        #expect(info("us").description.contains("Keyboard: us."))
+        #expect(info("de,us").rendered { "<g>\($0)</g>" }.contains("Locale: <g>de_DE.UTF-8</g>."))
+    }
 }

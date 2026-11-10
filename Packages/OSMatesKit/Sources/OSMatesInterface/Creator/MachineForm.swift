@@ -30,6 +30,9 @@ struct MachineForm: View {
                 if creator.template?.system == .macOS {
                     MacOSSection(creator: creator)
                 }
+                if creator.template?.system == .linux, creator.template?.takesLocale == true {
+                    LinuxSection(creator: creator)
+                }
                 AccountSection(creator: creator, choosesKey: $choosesKey)
                 ResourcesSection(creator: creator)
                 DisplaySection(creator: creator, screen: host.screen)
@@ -433,6 +436,78 @@ private struct MacOSSection: View {
         } footer: {
             Text("Starts at this Mac's settings. An IPSW older than macOS 27 asks in Setup Assistant.", bundle: .module)
                 .foregroundStyle(.primary)
+        }
+    }
+}
+
+// Each pop-up starts at This Mac's, which sends nothing; cloud-init sets them at the first boot (ADR-0165).
+private struct LinuxSection: View {
+    @Bindable var creator: MachineCreatorModel
+
+    var body: some View {
+        let mac = creator.hostLocale
+        let defaults = creator.linuxDefaults
+        Section {
+            Picker(selection: $creator.linuxLanguage) {
+                Text(verbatim: CreatorWords.thisMacsLinuxLocale(defaults)).tag(String?.none)
+                Divider()
+                ForEach(CreatorWords.byName(creator.linuxLanguageChoices, CreatorWords.language), id: \.self) { code in
+                    Text(verbatim: CreatorWords.language(code)).tag(String?.some(code))
+                }
+            } label: {
+                Text("Language", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.linuxLanguage")
+            if creator.linuxLanguage == nil, creator.linuxRegion == nil,
+                let reason = CreatorWords.linuxLocaleReason(defaults)
+            {
+                Text(verbatim: reason)
+            }
+            ProblemLabels(creator.problems(for: .language))
+            Picker(selection: $creator.linuxRegion) {
+                Text(verbatim: CreatorWords.thisMacsRegion(mac?.region)).tag(String?.none)
+                Divider()
+                ForEach(CreatorWords.byName(creator.macRegionChoices, CreatorWords.regionName), id: \.self) { code in
+                    Text(verbatim: CreatorWords.regionName(code)).tag(String?.some(code))
+                }
+            } label: {
+                Text("Region", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.linuxRegion")
+            ProblemLabels(creator.problems(for: .region))
+            Picker(selection: $creator.linuxTimeZone) {
+                Text(verbatim: CreatorWords.thisMacsTimeZone(mac?.timeZone)).tag(String?.none)
+                ForEach(creator.macTimeZoneAreas, id: \.area) { area in
+                    Section(area.area) {
+                        ForEach(area.zones, id: \.self) { zone in
+                            Text(verbatim: CreatorWords.zone(zone, in: area.area)).tag(String?.some(zone))
+                        }
+                    }
+                }
+            } label: {
+                Text("Time Zone", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.linuxTimeZone")
+            ProblemLabels(creator.problems(for: .timeZone))
+            Picker(selection: $creator.linuxKeyboard) {
+                Text(verbatim: CreatorWords.thisMacsLinuxLayouts(defaults?.keyboards ?? [])).tag(String?.none)
+                Divider()
+                ForEach(creator.linuxKeyboardChoices, id: \.layout) { choice in
+                    Text(verbatim: choice.name).tag(String?.some(choice.layout))
+                }
+            } label: {
+                Text("Keyboard", bundle: .module)
+            }
+            .accessibilityIdentifier("creator.linuxKeyboard")
+            ProblemLabels(creator.problems(for: .keyboard))
+        } header: {
+            Text("Language & Region", bundle: .module)
+        } footer: {
+            Text(
+                "Starts at this Mac's settings. User data that sets locale, timezone or keyboard wins over these.",
+                bundle: .module
+            )
+            .foregroundStyle(.primary)
         }
     }
 }

@@ -55,7 +55,8 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     public var lastBuild: AppBuild?
     // Whether agents' sessions on it are recorded; absent is off (ADR-0101).
     public var recording: RecordingSetting?
-    // An engine or a macOS machine's; absent there is muted with the microphone off (ADR-0099, ADR-0144).
+    // An engine or a macOS machine's, absent there muted with the microphone off; a Linux machine on
+    // Virtualization.framework has the sound device only with it (ADR-0099, ADR-0144).
     public var sound: SoundSettings?
     // Its worker keeps the Mac from idle sleep while it runs; absent is off (ADR-0109).
     public var keepsMacAwake: Bool?
@@ -239,7 +240,7 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var takesSound: Bool {
-        engine.takesSound(operatingSystem)
+        engine.takesSound(operatingSystem) || sound != nil
     }
 
     public var egressPolicy: EgressPolicy {
@@ -253,13 +254,17 @@ public struct MachineConfiguration: Codable, Hashable, Sendable, Identifiable {
         spec.shortcuts = shortcuts
         spec.generation = generation
         spec.forwards = forwards.flatMap { $0.isEmpty ? nil : $0 }
-        // Elsewhere the spec's check refuses it.
-        spec.sound = takesSound ? sound ?? .quiet : sound
+        spec.sound = takesSound ? sound ?? .quiet : nil
         spec.keepsMacAwake = keepsMacAwake
         spec.rosetta = rosetta
         spec.acceleratedGraphics = acceleratedGraphics
         spec.egress = egress
-        spec.guestKeyboards = source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
+        spec.guestKeyboards =
+            source?.windows.map { [$0.firstKeyboard] } ?? source?.macOSLocale?.takenKeyboardLayouts
+            ?? source?.linuxLocale?.keyboards
+        if source?.linuxLocale != nil, source?.image == MachineTemplate.linuxImage.id, firstAgentAnswer == nil {
+            spec.guestKeyboardsUnconfirmed = true
+        }
         spec.partitionGrowth = partitionGrowth.flatMap { $0.retries ? $0.diskSize : nil }
         // Every library machine has one DVD drive on either engine, empty or not (ADR-0152).
         spec.discDrives = [DiscDrive(disc: disc)]
@@ -481,11 +486,13 @@ public struct ImageSource: Codable, Hashable, Sendable {
     public var windows: WindowsSetup?
     // What a macOS machine's set-up set, and what the guest did not take (ADR-0125).
     public var macOSLocale: MacOSLocale?
+    // What a Linux machine's cloud-init was given (ADR-0165).
+    public var linuxLocale: LinuxLocale?
 
     public init(
         image: String, digest: String? = nil, build: String? = nil, version: String? = nil, installedOn: String? = nil,
         location: String? = nil, format: DiskImageFormat? = nil, virtualSize: UInt64? = nil,
-        windows: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil
+        windows: WindowsSetup? = nil, macOSLocale: MacOSLocale? = nil, linuxLocale: LinuxLocale? = nil
     ) {
         self.image = image
         self.digest = digest
@@ -497,6 +504,7 @@ public struct ImageSource: Codable, Hashable, Sendable {
         self.virtualSize = virtualSize
         self.windows = windows
         self.macOSLocale = macOSLocale
+        self.linuxLocale = linuxLocale
     }
 }
 
