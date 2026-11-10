@@ -34,7 +34,7 @@ struct MachineSettingsWindow: View {
                 let model = MachineSettingsModel(
                     machine: machine, service: daemon.service, jobs: daemon.jobs, memory: MachineSettingsMemory(),
                     requestedPane: requests.takePane(of: machine), recordings: daemon.recordings, access: daemon.access,
-                    registration: registration)
+                    credentials: daemon.credentials, registration: registration)
                 self.model = model
                 await model.run()
                 if model.isGone {

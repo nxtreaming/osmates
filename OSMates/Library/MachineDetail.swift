@@ -16,6 +16,8 @@ struct LibraryDestination: View {
             LibraryCreationDetail(item: entry)
         case .destination(.permissions):
             LibraryPermissions()
+        case .destination(.credentials):
+            LibraryCredentials()
         case .destination(.activity):
             LibraryActivity()
         case .destination(.recordings):

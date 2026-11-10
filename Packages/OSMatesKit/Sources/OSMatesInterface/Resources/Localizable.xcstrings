@@ -85,6 +85,32 @@
     "%@ has no entry for OSMates." : {
 
     },
+    "%@ header" : {
+
+    },
+    "%@ header after “%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ header after “%2$@”"
+          }
+        }
+      }
+    },
+    "%@ holds only a placeholder, in %@. Its network access must allow each of the credential’s hosts." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ holds only a placeholder, in %2$@. Its network access must allow each of the credential’s hosts."
+          }
+        }
+      }
+    },
+    "%@ holds only a placeholder. Its network access must allow each of the credential’s hosts." : {
+
+    },
     "%@ in OSMates %@" : {
       "localizations" : {
         "en" : {
@@ -126,6 +152,9 @@
           }
         }
       }
+    },
+    "%@ query parameter" : {
+
     },
     "%@ records could not be written from %@ to %@: %@" : {
       "localizations" : {
@@ -196,6 +225,17 @@
         }
       }
     },
+    "%@, %@" : {
+      "comment" : "A host and where in a request to it the credential goes",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
     "%@, %@ on this Mac" : {
       "localizations" : {
         "en" : {
@@ -257,6 +297,9 @@
           }
         }
       }
+    },
+    "%@, clones keep it" : {
+      "comment" : "A grant's end, then this"
     },
     "%@, copied first." : {
 
@@ -436,16 +479,31 @@
     "%lld waiting" : {
       "comment" : "Questions of agents that wait for an answer"
     },
+    "1 Hour" : {
+
+    },
     "1 Problem Found" : {
 
     },
+    "24 Hours" : {
+
+    },
     "24 Hours counts from now. A session that runs keeps only what is ticked." : {
+
+    },
+    "30 Days" : {
 
     },
     "3D Acceleration" : {
 
     },
     "6 digits" : {
+
+    },
+    "7 Days" : {
+
+    },
+    "8 Hours" : {
 
     },
     "A Jinja template" : {
@@ -500,6 +558,9 @@
     "A machine from another app keeps its own system, account and disks." : {
 
     },
+    "A machine made with the agent sandbox preset never keeps it." : {
+
+    },
     "A machine or a creation has this name." : {
 
     },
@@ -545,6 +606,9 @@
     "A temporary machine takes no automatic snapshots." : {
 
     },
+    "A time counts from now." : {
+
+    },
     "About %@, %@ unpacked" : {
       "localizations" : {
         "en" : {
@@ -588,10 +652,16 @@
     "Add %@ to the PATH" : {
 
     },
+    "Add Credential…" : {
+
+    },
     "Add Destination" : {
 
     },
     "Add Folder…" : {
+
+    },
+    "Add Host" : {
 
     },
     "Add Key…" : {
@@ -600,10 +670,22 @@
     "Add Shared Folder" : {
 
     },
+    "Add a Credential" : {
+
+    },
     "Add a credential" : {
 
     },
+    "Add a credential in the library’s Credentials first." : {
+
+    },
     "Add a rule that lets the selected destination through" : {
+
+    },
+    "Add a token or password for a service. A machine you grant it to holds only a placeholder." : {
+
+    },
+    "Add a token or password, which stays in your Keychain" : {
 
     },
     "Adding the Rule" : {
@@ -865,6 +947,9 @@
     "Ask" : {
 
     },
+    "Ask an Administrator to Trust It…" : {
+
+    },
     "Ask the machine’s system to shut down" : {
 
     },
@@ -916,7 +1001,13 @@
     "Backups" : {
 
     },
+    "Basic Authentication Password" : {
+
+    },
     "Basic Display" : {
+
+    },
+    "Basic authentication password" : {
 
     },
     "Before %@’s session, %@ to %@" : {
@@ -943,6 +1034,9 @@
 
     },
     "Before Reverting" : {
+
+    },
+    "Before the Value" : {
 
     },
     "Beta Updates" : {
@@ -1030,6 +1124,9 @@
     "Can’t be reached" : {
 
     },
+    "Can’t be trusted: %@" : {
+      "comment" : "The guest's own reason follows"
+    },
     "Can’t check your beta access right now." : {
 
     },
@@ -1096,7 +1193,13 @@
     "Change what the agent may do on the machine" : {
 
     },
+    "Change “%@”" : {
+
+    },
     "Change “%@”…" : {
+
+    },
+    "Change, revoke everywhere or remove the selected credential" : {
 
     },
     "Changed" : {
@@ -1125,6 +1228,9 @@
 
     },
     "Change…" : {
+
+    },
+    "Changing where it goes takes its value again." : {
 
     },
     "Check Now" : {
@@ -1282,6 +1388,9 @@
     "Cloned From" : {
 
     },
+    "Clones Keep It" : {
+
+    },
     "Close" : {
 
     },
@@ -1429,6 +1538,9 @@
     "Copy Header" : {
 
     },
+    "Copy Placeholder" : {
+
+    },
     "Copy Records" : {
 
     },
@@ -1525,10 +1637,19 @@
     "Creation stopped" : {
 
     },
+    "Credential" : {
+
+    },
+    "Credential Authority" : {
+
+    },
     "Credential grant changed" : {
 
     },
     "Credentials" : {
+
+    },
+    "Credentials May Be Out of Date" : {
 
     },
     "Custom Size" : {
@@ -1741,6 +1862,16 @@
     "Ended Because" : {
 
     },
+    "Ended when “%@” stopped, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ended when “%1$@” stopped, %2$@"
+          }
+        }
+      }
+    },
     "Engine" : {
 
     },
@@ -1775,6 +1906,9 @@
 
     },
     "Everyone" : {
+
+    },
+    "Expired %@" : {
 
     },
     "Expires" : {
@@ -1972,7 +2106,47 @@
     "Goes on after the update" : {
 
     },
+    "Grant" : {
+
+    },
+    "Grant Again…" : {
+
+    },
+    "Grant a Credential" : {
+
+    },
+    "Grant a Credential to “%@”" : {
+
+    },
+    "Grant a Credential…" : {
+
+    },
     "Grant a credential" : {
+
+    },
+    "Grant the selected credential to a machine" : {
+
+    },
+    "Grant to a Machine…" : {
+
+    },
+    "Grant “%@”" : {
+
+    },
+    "Grant “%@” to “%@” Again" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Grant “%1$@” to “%2$@” Again"
+          }
+        }
+      }
+    },
+    "Granting again keeps the placeholder the machine has." : {
+
+    },
+    "Grant…" : {
 
     },
     "Grow" : {
@@ -2018,6 +2192,12 @@
     "Has" : {
 
     },
+    "Header" : {
+
+    },
+    "Header Field" : {
+
+    },
     "Headless server, reached over SSH" : {
 
     },
@@ -2034,6 +2214,9 @@
 
     },
     "Hide the inspector" : {
+
+    },
+    "Host" : {
 
     },
     "Host Name" : {
@@ -2207,6 +2390,9 @@
     "It is not installed. Run this as root in the machine:" : {
 
     },
+    "It is revoked on %@ first, then its value is deleted from your Keychain. This can’t be undone." : {
+
+    },
     "It is shutting down." : {
 
     },
@@ -2372,6 +2558,9 @@
     "Its system stopped with an error" : {
 
     },
+    "Its value is deleted from your Keychain. This can’t be undone." : {
+
+    },
     "Its volume isn’t attached." : {
 
     },
@@ -2486,6 +2675,9 @@
     "Last used %@" : {
 
     },
+    "Lasts" : {
+
+    },
     "Later" : {
 
     },
@@ -2596,6 +2788,9 @@
     "Loaded by OSMates as a framework" : {
 
     },
+    "Loading Credentials" : {
+
+    },
     "Loading Machines" : {
 
     },
@@ -2633,6 +2828,9 @@
 
     },
     "Looks at machines and reads their files, without changing anything." : {
+
+    },
+    "Lower-case letters, digits, hyphens and underscores." : {
 
     },
     "Lowercase letters, digits and hyphens" : {
@@ -2894,6 +3092,12 @@
     "No Component Selected" : {
 
     },
+    "No Credential Is Granted to “%@”" : {
+
+    },
+    "No Credentials" : {
+
+    },
     "No Display" : {
 
     },
@@ -2963,6 +3167,9 @@
     "No Video" : {
 
     },
+    "No credential is granted to “%@”." : {
+
+    },
     "No display driver took %@ yet (%@). The machine gets it when its driver starts next." : {
       "localizations" : {
         "en" : {
@@ -3013,6 +3220,9 @@
 
     },
     "Not enough space. Free %@ to create this machine." : {
+
+    },
+    "Not granted to any machine" : {
 
     },
     "Not identified" : {
@@ -3252,7 +3462,7 @@
     "OSMates keeps the password in your Keychain, and types it to sign in." : {
 
     },
-    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
+    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output, the machine’s network log and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can." : {
 
     },
     "OSMates pastes text while the machine types through an input method." : {
@@ -3498,6 +3708,9 @@
     "Panic and memory reports" : {
 
     },
+    "Parameter" : {
+
+    },
     "Partly for its session" : {
 
     },
@@ -3541,6 +3754,9 @@
 
     },
     "Permissions May Be Out of Date" : {
+
+    },
+    "Placeholder in %@" : {
 
     },
     "Plays on %@" : {
@@ -3625,6 +3841,9 @@
     "Program in the Machine" : {
 
     },
+    "Programs OSMates starts in a machine find the placeholder in this variable." : {
+
+    },
     "Programs in This Machine May Ask for Snapshots, Reverts and Restarts" : {
 
     },
@@ -3632,6 +3851,9 @@
 
     },
     "Programs in this machine can change files this Mac runs later, such as git hooks and editor tasks. Turn on Read Only, or copy the repository in as a workspace instead." : {
+
+    },
+    "Programs in “%@” hold a placeholder. OSMates puts the value in its place on requests to the credential’s hosts." : {
 
     },
     "Programs on this Mac that trust localhost, such as browsers and sign-in redirects, reach what the machine serves there. Only this Mac reaches these ports." : {
@@ -3644,6 +3866,9 @@
 
     },
     "Put a disc image in the machine’s drive" : {
+
+    },
+    "Query Parameter" : {
 
     },
     "Quick Look" : {
@@ -3852,10 +4077,22 @@
     "Remove Destination" : {
 
     },
+    "Remove Host" : {
+
+    },
     "Remove Shared Folder" : {
 
     },
     "Remove a credential" : {
+
+    },
+    "Remove the Authority" : {
+
+    },
+    "Remove “%@”?" : {
+
+    },
+    "Removed" : {
 
     },
     "Removed by Retention" : {
@@ -3865,6 +4102,9 @@
 
     },
     "Removes OSMates’ entry from %@’s settings." : {
+
+    },
+    "Remove…" : {
 
     },
     "Rename" : {
@@ -3883,6 +4123,9 @@
 
     },
     "Renew a paired Mac’s key" : {
+
+    },
+    "Replace the Value" : {
 
     },
     "Report" : {
@@ -3910,6 +4153,9 @@
 
     },
     "Requests from the machine refused" : {
+
+    },
+    "Requests with its placeholder are refused from now on." : {
 
     },
     "Required" : {
@@ -4036,7 +4282,22 @@
     "Revoke everything %@ may do?" : {
 
     },
+    "Revoke on Every Machine" : {
+
+    },
+    "Revoke on Every Machine…" : {
+
+    },
+    "Revoke the credential on the selected machine" : {
+
+    },
     "Revoke the token “%@”?" : {
+
+    },
+    "Revoke “%@”" : {
+
+    },
+    "Revoke “%@” on every machine?" : {
 
     },
     "Revoke “%@”…" : {
@@ -4229,6 +4490,9 @@
     "Search Components" : {
 
     },
+    "Search Credentials" : {
+
+    },
     "Search Machines" : {
 
     },
@@ -4266,6 +4530,9 @@
 
     },
     "Sent" : {
+
+    },
+    "Sent As" : {
 
     },
     "Serve MCP over HTTP on this Mac" : {
@@ -4328,6 +4595,9 @@
     "Show All Machines" : {
 
     },
+    "Show Credentials" : {
+
+    },
     "Show Images" : {
 
     },
@@ -4362,6 +4632,9 @@
 
     },
     "Show Window" : {
+
+    },
+    "Show all machines, select a credential and click Grant… to give it to this one." : {
 
     },
     "Show every session’s records again" : {
@@ -4494,6 +4767,9 @@
 
     },
     "Some details may be out of date" : {
+
+    },
+    "Someone at the machine’s screen approves it within 60 seconds" : {
 
     },
     "Sound" : {
@@ -4809,6 +5085,9 @@
     "The answer named an address on a private network" : {
 
     },
+    "The authority was not removed from “%@”" : {
+
+    },
     "The browser couldn’t sign in: %@" : {
 
     },
@@ -4908,6 +5187,9 @@
 
     },
     "The login keychain doesn’t read this Mac’s key. A new key works once every paired Mac pairs again." : {
+
+    },
+    "The machine" : {
 
     },
     "The machine can start again while its disk exports." : {
@@ -5019,6 +5301,9 @@
     "The permission was not revoked" : {
 
     },
+    "The program in the machine names the user, and sends the placeholder as its password." : {
+
+    },
     "The request is ambiguous or names another host" : {
 
     },
@@ -5081,6 +5366,12 @@
 
     },
     "The update goes on in the machine if you close this." : {
+
+    },
+    "The value goes only to these hosts, over HTTPS. A host is an exact name; add :port for a port other than 443." : {
+
+    },
+    "The value goes to your Keychain and is never shown again. A machine you grant it to holds only a placeholder." : {
 
     },
     "Then OSMates Runs" : {
@@ -5375,6 +5666,9 @@
     "Tree" : {
 
     },
+    "Trusted" : {
+
+    },
     "Try Again" : {
 
     },
@@ -5490,6 +5784,18 @@
     "Until %@" : {
 
     },
+    "Until Revoked" : {
+
+    },
+    "Until revoked" : {
+
+    },
+    "Until the Machine Stops" : {
+
+    },
+    "Until “%@” stops" : {
+
+    },
     "Update" : {
 
     },
@@ -5598,6 +5904,12 @@
     "VS Code reaches the machine by name: turn on ssh by name first." : {
 
     },
+    "Value" : {
+
+    },
+    "Variable" : {
+
+    },
     "Verify" : {
 
     },
@@ -5646,6 +5958,9 @@
     "Waiting for You" : {
 
     },
+    "Waiting for an administrator" : {
+
+    },
     "Waiting for approval in Login Items" : {
 
     },
@@ -5656,6 +5971,9 @@
 
     },
     "Waiting for the background service…" : {
+
+    },
+    "Waiting for the machine" : {
 
     },
     "Waiting for this Mac’s key" : {
@@ -6195,8 +6513,27 @@
     "“%@” shows this Mac’s key beside where you type the code." : {
 
     },
+    "“%@” was not asked to trust the authority" : {
+
+    },
+    "“%@” was not removed" : {
+
+    },
     "“%@” was not reverted" : {
 
+    },
+    "“%@” was not revoked" : {
+
+    },
+    "“%@” was not revoked on “%@”" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” was not revoked on “%2$@”"
+          }
+        }
+      }
     },
     "“%@”, its disk and its %lld snapshots are deleted. This cannot be undone." : {
       "localizations" : {

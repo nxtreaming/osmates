@@ -3,8 +3,8 @@ import OSMatesPresentation
 import SwiftUI
 
 // Whether agents' sessions are recorded, whether programs in the machine may ask for its snapshots, reverts and
-// restarts, and the way to the library's Permissions and Recordings for it (ADR-0101, ADR-0107 point 6, ADR-0131,
-// ADR-0155).
+// restarts, the way to the library's Permissions and Recordings for it, and the credentials granted to it (ADR-0101,
+// ADR-0107 points 6 and 17, ADR-0131, ADR-0155, ADR-0160).
 struct AgentsPane: View {
     let model: MachineSettingsModel
     let host: MachineSettingsHost
@@ -53,7 +53,7 @@ struct AgentsPane: View {
                 }
             } footer: {
                 Text(
-                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can.",
+                    "OSMates keeps what agents see and do on this machine for 14 days, outside Time Machine: the screenshots they take, the screen after each of their steps, their programs’ output, the machine’s network log and, with video, the display without sound. OSMates takes screens and video of its own only while an agent holds the machine, never while you have it. Agents can’t read recordings through OSMates; programs that run as you, an agent’s shell included, can.",
                     bundle: .module
                 )
                 .foregroundStyle(.primary)
@@ -101,11 +101,16 @@ struct AgentsPane: View {
                 )
                 .foregroundStyle(.primary)
             }
+            // Only a library machine holds grants, and a template never changes (ADR-0160 point 4, ADR-0161).
+            if let credentials = model.credentials, let configuration = model.configuration, !configuration.isTemplate {
+                CredentialsSection(model: model, credentials: credentials, host: host)
+            }
         }
         .formStyle(.grouped)
         .task {
             await model.refreshRecordings()
             await model.agents?.load()
+            await model.credentials?.load()
         }
         .alert(
             Text("What the agent may do did not change.", bundle: .module),

@@ -9,6 +9,7 @@ struct DaemonServices {
     let recordings: any RecordingService
     let access: any AgentAccessService
     let audit: any AuditService
+    let credentials: any CredentialService
 }
 
 extension EnvironmentValues {

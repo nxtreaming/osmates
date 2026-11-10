@@ -7,7 +7,7 @@ Find the app targets, shared modules, tests and supporting files here. Use [Wher
 | `OSMates.xcodeproj/` | Committed project, with synchronized target folders and the package in a Packages group; one scheme. |
 | `UnitTests.xctestplan`, `UITests.xctestplan` | The scheme's unit and UI test plans; see [Testing](testing.md). |
 | `Makefile` | Task entry points; see [Building](building.md#make-targets) and [Testing](testing.md#test-targets). |
-| `OSMates/` | the app: the library with its machines, their snapshots and the agents' permissions, activity and recordings, its welcome, the creator, Settings, the menu bar extra, notifications and each machine's Settings window |
+| `OSMates/` | the app: the library with its machines, their snapshots and the agents' permissions, credentials, activity and recordings, its welcome, the creator, Settings, the menu bar extra, notifications and each machine's Settings window |
 | `Icon/` | the app icon, an Icon Composer file the app and the worker share |
 | `OSMatesUITests/` | the app's UI tests |
 | `OSMatesWorker/` | the worker app; one instance runs one machine |

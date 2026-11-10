@@ -40,6 +40,7 @@ import Testing
         #expect(LibraryWords.searchPrompt(SidebarItem.activity.scope) == "Search Activity")
         #expect(LibraryWords.searchPrompt(SidebarItem.recordings.scope) == "Search Recordings")
         #expect(LibraryWords.searchPrompt(SidebarItem.permissions.scope) == "Search Permissions")
+        #expect(LibraryWords.searchPrompt(SidebarItem.credentials.scope) == "Search Credentials")
     }
 
     // The badge alone reads only its number.

@@ -43,6 +43,7 @@ struct OSMatesApp: App {
     @State private var questions: AgentQuestions
     @State private var agentApps: AgentAppsModel
     @State private var permissions: PermissionsModel
+    @State private var credentials: CredentialsModel
     @State private var activity: ActivityModel
     @State private var recordings: RecordingsModel
     @State private var registration: ServiceRegistration
@@ -69,7 +70,8 @@ struct OSMatesApp: App {
         let build = Self.installed.own.signature
         let connection = DaemonConnection.app(build: build)
         let service = XPCVirtualMachineService(connection: connection)
-        daemon = DaemonServices(service: service, jobs: service, recordings: service, access: service, audit: service)
+        daemon = DaemonServices(
+            service: service, jobs: service, recordings: service, access: service, audit: service, credentials: service)
         diagnostics = Self.diagnostics(service: service)
         let notifications = AppNotifications()
         self.notifications = notifications
@@ -126,6 +128,7 @@ struct OSMatesApp: App {
                     osmates: Bundle.main.bundleURL.appending(path: "Contents/Helpers/osmates"),
                     canRegister: !Self.launchAgent.isOnReadOnlyVolume)))
         _permissions = State(initialValue: PermissionsModel(access: service))
+        _credentials = State(initialValue: CredentialsModel(service: service))
         let activity = ActivityModel(
             audit: Self.activityTrail(service: service), machines: service, recordings: service,
             words: ActivityWords.rowWords)
@@ -399,6 +402,7 @@ struct OSMatesApp: App {
                     .environment(remoteMacs)
                     .environment(betaConnection)
                     .environment(permissions)
+                    .environment(credentials)
                     .environment(activity)
                     .environment(recordings)
                     .environment(account)
