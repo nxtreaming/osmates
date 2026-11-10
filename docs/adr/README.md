@@ -171,3 +171,4 @@ Keep the table in number order and update it by hand when a title or status chan
 | 0167 | [A Linux machine starts with Secure Boot when its boot loader is signed with Apple's default keys](0167-secure-boot-for-signed-linux-loaders.md) | proposed |
 | 0168 | [osmatesd notes the files of writable shares that the Mac runs, and says what a machine changed](0168-writable-shares-report-return-paths.md) | proposed |
 | 0169 | [Before 1.0 the API labels every value, names a case without values and writes one shape on both surfaces](0169-api-shapes-before-version-one.md) | proposed |
+| 0172 | [A Windows machine's firmware is updated between a BitLocker suspend and resume, and its Secure Boot store stays Windows'](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) | proposed |

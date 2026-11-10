@@ -182,5 +182,7 @@ date: 2026-10-28
   which a tester opens signed in at osmates.com while the beta is private.
 - Point 7 is amended by [ADR-0155](0155-library-window-and-shared-engine.md) (2026-11-07): the Snapshots window is the library's Snapshots view, whose
   Origin column says Update and whose inspector says "Saved before OSMates 0.3.0 first started it".
+- Point 2 is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): every snapshot of a Windows machine holds its
+  `firmware.fd`, a firmware update takes its own snapshot first, and that update's starts take none of this ADR's.
 
 Tests: `SnapshotOriginTests`, `SnapshotPolicyTests`, `MachineConfigurationTests`, `AppBuildTests`, `MachineLibraryTests`, `VirtualMachineSupervisorUpdateSnapshotTests`, `VirtualMachineSupervisorBringBackTests`, `AgentGateTests`, `VirtualMachineToolboxSnapshotTests`, `ReleaseNotesTests`, `scripts/test/test-appcast.sh`, `VirtualMachineSupervisorUpdateSnapshotTests.savesAStoppedMachineBeforeItsFirstStartOnAnotherVersion`, `aRevertThatEndsDuringTheSnapshotLeavesTheStartToBootItsDisk`, `IntegrationTests.Update`, `IntegrationTests.Snapshots`, `SnapshotWordsTests.eachOriginHasAColumnWordAndASentence`.

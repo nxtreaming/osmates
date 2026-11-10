@@ -112,5 +112,7 @@ copy into the guest ran at 4 MB/s, and often stopped.
   its map at the start of the data, which the Windows agent's `archive extract` does not read. Measured with
   bsdtar 3.5.3 (libarchive 3.7.4) on macOS 27.0.1: a 1 MiB file of holes went as a 512-byte entry holding
   only the map.
+- [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) adds `bitlocker/status`, `bitlocker/suspend` and `bitlocker/resume`, which the Windows
+  agent answers through WMI's `Win32_EncryptableVolume` and the other agents with `-32007`.
 
 Tests: `GuestAgentClientTests`, `XHCITests`, `USBSerialPortTests`, `HostFilesFromGuestTests.archivesAFileWithHolesWhole`, `IntegrationTests.AgentCore`, `IntegrationTests.Windows`, `IntegrationTests.MacOS`, `osmates-agent tests`.

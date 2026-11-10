@@ -58,5 +58,7 @@ a Windows virtual machine for Azure set the boot manager's `bootstatuspolicy` to
   a snapshot saves the memory and every device when asked.
 - Points 2 and 3 are amended by [ADR-0065](0065-windows-clock-keeps-local-time.md): a snapshot keeps the real-time clock's file, and a revert puts
   it back.
+- Points 2 and 3 are amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): a snapshot holds `firmware.fd` and its
+  record, which a revert and a clone of it take back.
 
 Tests: `IntegrationTests.Windows`, `FileMachineStoreTests`.

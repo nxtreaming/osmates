@@ -10,6 +10,7 @@ Change a machine's hardware, display and sound, set how OSMates notifies you, an
 | To do this | Open | Notes |
 |---|---|---|
 | Change CPUs or memory | **Hardware** | Machine must be stopped |
+| Update a Windows machine's firmware | **Hardware** | Machine must be stopped. See [Update the firmware](windows-use.md#update-the-firmware) |
 | Grow the disk | **Storage** | See [Manage disk space](storage.md#grow-a-disk) |
 | Change the display size | **Display** | See [Change the display](#change-the-display) |
 | Mute or use the microphone | **Sound** | See [Hear and record sound](#hear-and-record-sound) |

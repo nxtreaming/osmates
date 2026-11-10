@@ -195,5 +195,10 @@ Secure Boot trusts, PK, KEK, db and dbx byte for byte, and not the firmware's co
   another.
 - Its store is amended by [ADR-0117](0117-imported-windows-machines-keep-system-uuid.md): an
   imported machine's variables hold Boot0000 Windows Boot Manager first in BootOrder.
+- 2026-11-10: the consequence that the TPM has no interrupt. It has one, on SPI 10
+  ([ADR-0022](0022-hypervisor-tpm.md)'s amendment of that date), and BitLocker's PCR 7 and 11 do not change with it.
+- Its consequence on firmware is amended by [ADR-0172](0172-firmware-updates-between-bitlocker-suspend-and-resume.md) (2026-11-10): a machine keeps its
+  `firmware.fd` until the person updates it, between a BitLocker suspend through the agent and the resume; the store
+  stays Windows', and OSMates still writes the keys only into a new machine's store.
 
 Tests: `FirmwareVariableStoreTests`, `startsWindowsSetupOnce`, `WindowsAnswerFileTests`, `readsWhetherTheFirmwareStartedSetup`, `FileMachineStoreTests`, `revertsTheTPMStateWhole`, `stagesAWindowsMachineAndKeepsSetupsDiscsOutOfTheLibrary`, `refusesMediaWithoutTheLoaderThatAsksForNoKey`, `MachineLibraryTests`, `VirtualMachineSupervisorTests`, `installsWindowsWithoutAKeyBeforeTheMachineJoinsTheLibrary`, `failsAWindowsCreationWhoseFirmwareCannotLoadSetup`, `failsAWindowsCreationWhoseSetupLoaderReturns`, `keepsAWindowsCreationWhoseFirmwareNeverStartsSetup`, `TPMStateFileTests`, `TPMTests`, `refusesADamagedState`, `refusesADamagedStateAtAReset`, `refusesAStateLibtpmsCannotLoad`, `refusesAStateItCannotRead`, `failsToStartWhenItCannotSaveANewState`, `removesAnUnfinishedSave`, `holdsWhileTheStateCannotBeSaved`, `stopsWaitingWhenStopped`, `TPMInterfaceTests`, `PhysicalPresenceTests`, `ACPITablesTests`, `MachineHoldsTests`, `holdsAFailedTPMSaveForRoomOrForItsOwnReason`, `VirtualMachineStateTests`, `LibraryModelTests`, `MachineWindowModelTests`, `isReplacedByAStartElsewhereThatFails`, `isReplacedWhenTheMachineIsDeleted`, `staysAfterItsOwnStartFails`, `IntegrationTests.HypervisorEngine.bootsLinuxWithSecureBootAndATPM`, `IntegrationTests.Windows`, `checksBitLocker`, `stopsWithTheDisplayOff`.
