@@ -16,19 +16,28 @@ const SYSTEM: &str = "Linux";
 #[cfg(target_os = "macos")]
 const SYSTEM: &str = "macOS";
 
-// In Linux the desktop is the session of the user at seat0's screen (ADR-0136); macOS needs an app in the user's
-// session.
+// In Linux the desktop is the session of the user at seat0's screen (ADR-0136); in macOS the session helper of the
+// user at the screen starts the program there (ADR-0041).
 pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
-    #[cfg(target_os = "macos")]
-    if params.desktop {
-        return Err(RpcError::unavailable(format!(
-            "the agent cannot run programs on the desktop of the user at the screen in {SYSTEM} guests"
-        )));
-    }
     if params.architecture.is_some() {
         return Err(RpcError::unavailable(format!(
             "the agent cannot choose a program's architecture in {SYSTEM} guests"
         )));
+    }
+    #[cfg(target_os = "macos")]
+    if params.desktop {
+        let started = crate::helper::macos::start_desktop(params)?;
+        let pid = started.pid;
+        return Ok(Spawned {
+            process: Process(Kind::Desktop(started.desktop)),
+            pid,
+            group: Group(pid as libc::pid_t),
+            stdin: started
+                .stdin
+                .map(|stdin| Box::new(stdin) as Box<dyn io::Write + Send>),
+            stdout: Box::new(started.stdout),
+            stderr: Box::new(started.stderr),
+        });
     }
     let program = &params.argv[0];
     let mut command = Command::new(program);
@@ -54,7 +63,7 @@ pub fn spawn(params: &StartParams) -> Result<Spawned, RpcError> {
     let stdout = Box::new(child.stdout.take().expect("stdout is piped"));
     let stderr = Box::new(child.stderr.take().expect("stderr is piped"));
     Ok(Spawned {
-        process: Process(child),
+        process: Process(Kind::Child(child)),
         pid,
         group,
         stdin,
@@ -156,49 +165,65 @@ pub fn drop_to(command: &mut Command, account: &Account) -> Result<(), RpcError>
     Ok(())
 }
 
-pub struct Process(Child);
+pub struct Process(Kind);
+
+enum Kind {
+    Child(Child),
+    // A child of the session helper, which keeps it a zombie until the daemon reaps it through the helper.
+    #[cfg(target_os = "macos")]
+    Desktop(crate::helper::macos::Desktop),
+}
 
 impl Process {
     // Leaves the process a zombie, so the id of its group cannot name another group until `reap` does.
     pub fn wait(&mut self) -> io::Result<Exit> {
-        // SAFETY: `siginfo_t` is plain data, which waitid fills in.
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        loop {
-            // SAFETY: `info` is valid for the call.
-            let result = unsafe {
-                libc::waitid(
-                    libc::P_PID,
-                    self.0.id(),
-                    &mut info,
-                    libc::WEXITED | libc::WNOWAIT,
-                )
-            };
-            if result == 0 {
-                break;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
+        match &self.0 {
+            Kind::Child(child) => wait_without_reaping(child.id()),
+            #[cfg(target_os = "macos")]
+            Kind::Desktop(desktop) => Ok(desktop.wait()),
         }
-        // SAFETY: waitid filled in the state of a child that ended.
-        let status = unsafe { info.si_status() };
-        Ok(if info.si_code == libc::CLD_EXITED {
-            Exit {
-                code: Some(status),
-                signal: None,
-            }
-        } else {
-            Exit {
-                code: None,
-                signal: Some(status),
-            }
-        })
     }
 
-    pub fn reap(mut self) {
-        let _ = self.0.wait();
+    pub fn reap(self) {
+        match self.0 {
+            Kind::Child(mut child) => {
+                let _ = child.wait();
+            }
+            #[cfg(target_os = "macos")]
+            Kind::Desktop(desktop) => desktop.reap(),
+        }
     }
+}
+
+// The end of a child of this process, which stays a zombie until it is reaped.
+pub fn wait_without_reaping(pid: u32) -> io::Result<Exit> {
+    // SAFETY: `siginfo_t` is plain data, which waitid fills in.
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    loop {
+        // SAFETY: `info` is valid for the call.
+        let result =
+            unsafe { libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT) };
+        if result == 0 {
+            break;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    // SAFETY: waitid filled in the state of a child that ended.
+    let status = unsafe { info.si_status() };
+    Ok(if info.si_code == libc::CLD_EXITED {
+        Exit {
+            code: Some(status),
+            signal: None,
+        }
+    } else {
+        Exit {
+            code: None,
+            signal: Some(status),
+        }
+    })
 }
 
 pub struct Group(libc::pid_t);
@@ -248,14 +273,6 @@ mod tests {
             .unwrap();
         assert_eq!(error.code, RpcError::UNAVAILABLE);
         assert!(error.message.ends_with(&format!("in {SYSTEM} guests")));
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn desktop_is_not_available_in_macos() {
-        let error = spawn(&params(true, None)).err().unwrap();
-        assert_eq!(error.code, RpcError::UNAVAILABLE);
-        assert!(error.message.ends_with("in macOS guests"));
     }
 
     #[test]

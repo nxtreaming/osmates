@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::protocol::RpcError;
 use record::Record;
 pub use record::Stream;
+#[cfg(target_os = "macos")]
+pub use spawn::Exit;
 
 const MAX_RECORDS: usize = 64;
 

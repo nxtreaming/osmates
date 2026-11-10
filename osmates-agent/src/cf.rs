@@ -70,6 +70,13 @@ unsafe extern "C" {
     fn CFDictionaryGetValue(dictionary: Raw, key: Raw) -> Raw;
     fn CFURLCopyFileSystemPath(url: Raw, style: isize) -> Raw;
     fn CFDataCreate(allocator: Raw, bytes: *const u8, length: isize) -> Raw;
+    fn CFDataGetTypeID() -> usize;
+    fn CFDataGetLength(data: Raw) -> isize;
+    fn CFDataGetBytePtr(data: Raw) -> *const u8;
+    fn CFURLCreateWithFileSystemPath(allocator: Raw, path: Raw, style: isize, folder: u8) -> Raw;
+    fn CFURLCreateWithString(allocator: Raw, string: Raw, base: Raw) -> Raw;
+    fn CFURLCreateFilePathURL(allocator: Raw, url: Raw, error: *mut Raw) -> Raw;
+    fn CFURLGetString(url: Raw) -> Raw;
     static kCFTypeArrayCallBacks: Opaque;
     static kCFTypeDictionaryKeyCallBacks: Opaque;
     static kCFTypeDictionaryValueCallBacks: Opaque;
@@ -187,6 +194,60 @@ impl Cf {
         // SAFETY: a CFURL; the path is a new string.
         unsafe { Cf::owned(CFURLCopyFileSystemPath(self.raw(), POSIX_PATH)) }?.text()
     }
+
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        if !self.is(CFDataGetTypeID) {
+            return None;
+        }
+        // SAFETY: a CFData, whose bytes stay while it does.
+        unsafe {
+            let length = CFDataGetLength(self.raw()).max(0) as usize;
+            let start = CFDataGetBytePtr(self.raw());
+            if start.is_null() || length == 0 {
+                return Some(Vec::new());
+            }
+            Some(std::slice::from_raw_parts(start, length).to_vec())
+        }
+    }
+
+    // The path a file URL string names, a file reference URL's too.
+    pub fn file_path(&self) -> Option<String> {
+        if !self.is(CFStringGetTypeID) {
+            return None;
+        }
+        // SAFETY: a CFString; each URL comes back owned.
+        let url = unsafe {
+            Cf::owned(CFURLCreateWithString(
+                std::ptr::null(),
+                self.raw(),
+                std::ptr::null(),
+            ))
+        }?;
+        // SAFETY: a CFURL; the error is not asked for.
+        let path_url = unsafe {
+            Cf::owned(CFURLCreateFilePathURL(
+                std::ptr::null(),
+                url.raw(),
+                std::ptr::null_mut(),
+            ))
+        }?;
+        path_url.path()
+    }
+}
+
+// A file URL's string, as `public.file-url` holds it.
+pub fn file_url(path: &str, folder: bool) -> Option<Cf> {
+    let path = string(path);
+    // SAFETY: a CFString path; the URL comes back owned, and its string is retained here.
+    unsafe {
+        let url = Cf::owned(CFURLCreateWithFileSystemPath(
+            std::ptr::null(),
+            path.raw(),
+            POSIX_PATH,
+            u8::from(folder),
+        ))?;
+        Cf::retained(CFURLGetString(url.raw()))
+    }
 }
 
 impl Clone for Cf {
@@ -294,16 +355,6 @@ pub fn data(bytes: &[u8]) -> Cf {
 mod tests {
     use super::*;
 
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        fn CFURLCreateWithFileSystemPath(
-            allocator: Raw,
-            path: Raw,
-            style: isize,
-            directory: u8,
-        ) -> Raw;
-    }
-
     #[test]
     fn reads_the_values_it_makes() {
         assert_eq!(string("Xin chào").text().as_deref(), Some("Xin chào"));
@@ -357,5 +408,30 @@ mod tests {
         .unwrap();
         assert_eq!(url.path().as_deref(), Some("/Applications/Safari.app"));
         assert_eq!(path.path(), None);
+    }
+
+    // A URL keeps a path in its file system form, which decomposes accents; APFS finds the file by either.
+    #[test]
+    fn a_file_url_string_names_its_path() {
+        for (path, folder, read) in [
+            (
+                "/Users/dat/Ghi chú 😀.txt",
+                false,
+                "/Users/dat/Ghi chu\u{301} 😀.txt",
+            ),
+            ("/tmp/a b", true, "/tmp/a b"),
+        ] {
+            let url = file_url(path, folder).unwrap();
+            assert!(url.text().unwrap().starts_with("file:///"));
+            assert_eq!(url.file_path().as_deref(), Some(read));
+        }
+        assert_eq!(string("not a url").file_path(), None);
+    }
+
+    #[test]
+    fn reads_data() {
+        assert_eq!(data(b"bytes").bytes().unwrap(), b"bytes");
+        assert_eq!(data(b"").bytes().unwrap(), b"");
+        assert_eq!(string("a").bytes(), None);
     }
 }

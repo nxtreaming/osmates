@@ -380,6 +380,17 @@ impl System for Native {
     }
 }
 
+// Whether the lock screen covers the display, by the rule the AX source applies (ADR-0081 point 8).
+pub fn locked() -> Result<bool, RpcError> {
+    let mut native = Native::new()?;
+    let windows = native.windows();
+    let Some(screen) = native.screen() else {
+        return Ok(false);
+    };
+    let shielding = native.shielding_level();
+    Ok(super::ax::locked(&windows, screen.points, shielding))
+}
+
 // Whether macOS trusts this process for accessibility, read without asking.
 pub fn trusted() -> Result<bool, RpcError> {
     let frameworks = ffi::frameworks()?;
