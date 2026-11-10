@@ -67,6 +67,8 @@ const METHODS: &[&str] = &[
     "bitlocker/resume",
     "update/write",
     "update/apply",
+    #[cfg(target_os = "linux")]
+    "capture/open",
 ];
 
 // Part of the bootstrap, so it ignores fields it does not know, as update/write and update/apply do (ADR-0040).
@@ -88,17 +90,46 @@ enum Greeting {
     Full,
 }
 
+// The Windows serial port's and the macOS set-up's, which carry no capture.
+#[cfg(any(windows, target_os = "macos", test))]
 pub fn serve(
     updates: &'static Updates,
     reader: impl Read,
     writer: impl Write + Send + 'static,
     hang_up: HangUp,
 ) {
+    serve_with(updates, reader, writer, hang_up, None);
+}
+
+// A vsock connection, which `capture/open` may turn into a capture connection (ADR-0174).
+#[cfg(unix)]
+pub fn serve_vsock(
+    updates: &'static Updates,
+    connection: std::fs::File,
+    writer: std::fs::File,
+    hang_up: HangUp,
+) {
+    let capture = connection.try_clone().ok();
+    serve_with(updates, connection, writer, hang_up, capture);
+}
+
+#[cfg(unix)]
+type CaptureEnd = std::fs::File;
+#[cfg(not(unix))]
+type CaptureEnd = ();
+
+fn serve_with(
+    updates: &'static Updates,
+    reader: impl Read,
+    writer: impl Write + Send + 'static,
+    hang_up: HangUp,
+    capture: Option<CaptureEnd>,
+) {
     let Some(connection) = updates.open(hang_up) else {
         return;
     };
     clipboard::STAGES.open(connection);
-    serve_connection(updates, connection, reader, writer);
+    serve_connection(updates, connection, reader, writer, capture);
     clipboard::STAGES.close(connection);
     // A request this connection took and did not answer waits for a newer connection's notice (ADR-0131).
     host::HOST.closed(connection);
@@ -110,6 +141,9 @@ fn serve_connection(
     connection: u64,
     mut reader: impl Read,
     writer: impl Write + Send + 'static,
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))] mut capture: Option<
+        CaptureEnd,
+    >,
 ) {
     let writer = Arc::new(Mutex::new(writer));
     let in_flight = Arc::new(AtomicUsize::new(0));
@@ -214,6 +248,39 @@ fn serve_connection(
                     "send hello with a version the agent serves",
                 )),
             );
+            continue;
+        }
+        // Inline: once it answers, the connection carries capture messages for the rest of its life.
+        #[cfg(target_os = "linux")]
+        if request.method == "capture/open" {
+            let outcome = serde_json::from_value(request.params)
+                .map_err(RpcError::from)
+                .and_then(crate::capture::Open::checked)
+                .and_then(|open| {
+                    if !message.data.is_empty() {
+                        Err(RpcError::invalid_params("\"capture/open\" takes no bytes"))
+                    } else if in_flight.load(Ordering::SeqCst) > 0 {
+                        Err(RpcError::new(
+                            RpcError::BUSY,
+                            "a capture connection opens with no other request in progress",
+                        ))
+                    } else {
+                        capture.take().map(|end| (open, end)).ok_or_else(|| {
+                            RpcError::new(
+                                RpcError::UNAVAILABLE,
+                                "only a vsock connection carries a capture",
+                            )
+                        })
+                    }
+                });
+            match outcome {
+                Ok((open, end)) => {
+                    send(&writer, &id, &Ok((json!({}), Vec::new())));
+                    crate::capture::run(end, &open);
+                    return;
+                }
+                Err(error) => send(&writer, &id, &Err(error)),
+            }
             continue;
         }
         if in_flight.fetch_add(1, Ordering::SeqCst) >= MAX_IN_FLIGHT {

@@ -2,6 +2,8 @@ mod accessibility;
 #[cfg(any(windows, target_os = "macos", test))]
 mod archive;
 mod bitlocker;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod capture;
 #[cfg(target_os = "macos")]
 mod cf;
 mod clipboard;
@@ -61,7 +63,9 @@ use osmates_agent::{gitignore, protocol};
 // Without an argument it serves on vsock; `workspace changes <root>` lists a workspace's changes for the host
 // (ADR-0082), and `host` asks OSMates for the machine's snapshots, reverts and restarts (ADR-0131). In Linux, `rosetta`
 // registers Rosetta once for the boot unit (ADR-0134), and the agent runs `session x11|wayland` as the user at the
-// screen to read the accessibility tree over AT-SPI (ADR-0146). In macOS, `setup` serves the host once on port 1024 as the
+// screen to read the accessibility tree over AT-SPI (ADR-0146) and `session capture <interval>` to send the X server's
+// screen to a view; `capture console <interval>` sends the text console's on standard input and output, as the root
+// agent does inline for the host (ADR-0174). In macOS, `setup` serves the host once on port 1024 as the
 // account while a new machine is created (ADR-0080), the LaunchAgent runs `session` in each user's session for the
 // accessibility tree and the clipboard, and that helper runs `session trusted` to learn whether a new process of its
 // code is trusted (ADR-0081), and `session locale [--set]` to read and set the account's languages, region and keyboard
@@ -78,6 +82,12 @@ fn main() -> ExitCode {
         Some(Mode::Rosetta) => rosetta::run(),
         #[cfg(target_os = "linux")]
         Some(Mode::Session { wayland }) => ExitCode::from(helper::linux::serve_session(wayland)),
+        #[cfg(target_os = "linux")]
+        Some(Mode::Capture(interval)) => ExitCode::from(capture::x11::serve_session(interval)),
+        #[cfg(target_os = "linux")]
+        Some(Mode::Console(interval)) => {
+            ExitCode::from(capture::console::serve_standard_input(interval))
+        }
         #[cfg(target_os = "macos")]
         Some(Mode::SetUp) => setup::run(),
         #[cfg(target_os = "macos")]
@@ -119,6 +129,10 @@ enum Mode<'a> {
     Session {
         wayland: bool,
     },
+    #[cfg(target_os = "linux")]
+    Capture(&'a str),
+    #[cfg(target_os = "linux")]
+    Console(&'a str),
     #[cfg(target_os = "macos")]
     SetUp,
     #[cfg(target_os = "macos")]
@@ -145,6 +159,10 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
         ["session", "x11"] => Some(Mode::Session { wayland: false }),
         #[cfg(target_os = "linux")]
         ["session", "wayland"] => Some(Mode::Session { wayland: true }),
+        #[cfg(target_os = "linux")]
+        ["session", "capture", interval] => Some(Mode::Capture(interval)),
+        #[cfg(target_os = "linux")]
+        ["capture", "console", interval] => Some(Mode::Console(interval)),
         #[cfg(target_os = "macos")]
         ["setup"] => Some(Mode::SetUp),
         #[cfg(target_os = "macos")]
@@ -166,7 +184,7 @@ fn mode<'a>(arguments: &'a [&'a str]) -> Option<Mode<'a>> {
 #[cfg(target_os = "macos")]
 const USAGE: &str = "osmates-agent [setup | session [trusted | locale [--set]] | archive ... | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 #[cfg(all(unix, not(target_os = "macos")))]
-const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
+const USAGE: &str = "osmates-agent [rosetta | session <x11 | wayland | capture <interval>> | capture console <interval> | host <status | list | snapshot | revert | restart> | workspace changes <root>]";
 
 #[cfg(unix)]
 fn serve() -> ExitCode {
@@ -201,7 +219,9 @@ fn serve() -> ExitCode {
                 continue;
             }
         };
-        std::thread::spawn(move || server::serve(updates, connection, writer, Box::new(hang_up)));
+        std::thread::spawn(move || {
+            server::serve_vsock(updates, connection, writer, Box::new(hang_up))
+        });
     }
 }
 
@@ -352,6 +372,29 @@ mod tests {
         }
         assert_eq!(mode(&["session", "mir"]), None);
         assert_eq!(mode(&["session", "x11", "now"]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn main_takes_the_captures_on_linux() {
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(
+                mode(&["session", "capture", "33"]),
+                Some(Mode::Capture("33"))
+            );
+            assert_eq!(
+                mode(&["capture", "console", "33"]),
+                Some(Mode::Console("33"))
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(mode(&["session", "capture", "33"]), None);
+            assert_eq!(mode(&["capture", "console", "33"]), None);
+        }
+        assert_eq!(mode(&["session", "capture"]), None);
+        assert_eq!(mode(&["capture", "x11", "33"]), None);
     }
 
     #[cfg(unix)]
