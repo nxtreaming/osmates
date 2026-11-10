@@ -81,16 +81,22 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let consoleLogs = FileConsoleLogs()
         #if DEBUG
             // Suites pause a machine for room on the Mac's own volume by raising its reserve's base, and a probe's
-            // control row attaches a machine's disks as the framework does by default (ADR-0073).
+            // control row attaches a machine's disks as the framework does by default (ADR-0073). The disk format
+            // measurement attaches an ASIF image in place of a machine's root disk (ADR-0124).
             let testVolumeReserve = TestVolumeReserve()
             let reserve: @Sendable (VirtualMachineID) -> UInt64 = { testVolumeReserve.base(of: $0) }
             let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { machine in
                 let machines = UserDefaults.standard.stringArray(forKey: "TestAutomaticDiskCaching") ?? []
                 return machines.contains(machine.description) ? .automatic : nil
             }
+            let rootDiskImage: @Sendable (VirtualMachineID) -> URL? = { machine in
+                let images = UserDefaults.standard.dictionary(forKey: "TestASIFRootDisks")
+                return (images?[machine.description] as? String).map { URL(filePath: $0) }
+            }
         #else
             let reserve: @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve }
             let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil }
+            let rootDiskImage: @Sendable (VirtualMachineID) -> URL? = { _ in nil }
         #endif
         let makeVideo: VirtualizationEngine.VideoMaker = { file, width, height, limits, frames in
             try DisplayVideo(file: file, width: width, height: height, limits: limits, frames: frames)
@@ -121,7 +127,8 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             checkShareFolder: { share, protected, others in
                 try FUSEServer.checkFolder(share, outside: protected, others: others).get()
             },
-            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, makeVideo: makeVideo,
+            consoleLogs: consoleLogs, reserve: reserve, diskCaching: diskCaching, rootDiskImage: rootDiskImage,
+            makeVideo: makeVideo,
             sound: SoundHosts.framework(), discImages: discImages,
             makeGPURenderer: { try VirglRenderer(libraries: frameworks, renderServer: renderServer) },
             fileDrags: (drop: dropFiles, dragOut: dragOut)
@@ -405,9 +412,18 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let model else { return }
         let systemShortcuts = SystemShortcuts(
             host: SymbolicHotKeys(), engine: model.traits.engine, system: model.traits.system)
+        // Each window follows the Mac's displays; a Debug worker also takes a suite's feigned screen (ADR-0170).
+        #if DEBUG
+            let feigned = TestScreenSize(machine: model.spec.id)
+            let screens: any HostScreenChanges = MergedScreenChanges([ScreenParameterChanges(), feigned])
+            let feignedScreen: () -> DisplayWindowSizing.Size? = { feigned.size }
+        #else
+            let screens: any HostScreenChanges = ScreenParameterChanges()
+            let feignedScreen: () -> DisplayWindowSizing.Size? = { nil }
+        #endif
         let controller = MachineWindowController(
             model: model, showing: view, input: input, pasteboard: pasteboard, systemShortcuts: systemShortcuts,
-            attended: attentionAsked)
+            attended: attentionAsked, screens: screens, feignedScreen: feignedScreen)
         controller.openLink = { link in Self.open(link) }
         controller.openAccountSettings = { AppLinkOpener.open(AccountModel.settingsLink, in: Self.app) }
         if let window = controller.window, let runner {
@@ -751,6 +767,77 @@ final class WorkerAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     extension UserDefaults {
         @objc(TestHostSleep) nonisolated dynamic fileprivate var testHostSleep: [String: Any]? {
             dictionary(forKey: "TestHostSleep")
+        }
+    }
+
+    // The changes of several sources, in the order they come.
+    nonisolated struct MergedScreenChanges: HostScreenChanges {
+        let changes: AsyncStream<Void>
+
+        init(_ sources: [any HostScreenChanges]) {
+            let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+            self.changes = changes
+            let readers = sources.map { source in
+                Task {
+                    for await change in source.changes {
+                        continuation.yield(change)
+                    }
+                }
+            }
+            continuation.onTermination = { _ in
+                for reader in readers {
+                    reader.cancel()
+                }
+            }
+        }
+    }
+
+    // A screen that a suite feigns for one machine's window with `defaults write com.osmates.OSMates.Worker
+    // TestScreenSize -dict-add <machine id> 800x600`, the visible area in points, and ends by deleting it (ADR-0170):
+    // each change is a change of the Mac's displays, and the window takes the size as its screen's while it is set. A
+    // value left from an earlier run does nothing until it changes.
+    nonisolated private final class TestScreenSize: NSObject, HostScreenChanges, Sendable {
+        let changes: AsyncStream<Void>
+        private let continuation: AsyncStream<Void>.Continuation
+        private let machine: String
+        private let last = Mutex<String?>(nil)
+        private let taken = Mutex<String?>(nil)
+        nonisolated(unsafe) private var observation: NSKeyValueObservation?
+
+        init(machine: VirtualMachineID) {
+            self.machine = machine.description
+            (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+            super.init()
+            last.withLock { $0 = Self.value(for: self.machine) }
+            observation = UserDefaults.standard.observe(\.testScreenSize) { [weak self] _, _ in self?.read() }
+        }
+
+        private static func value(for machine: String) -> String? {
+            UserDefaults.standard.dictionary(forKey: "TestScreenSize")?[machine] as? String
+        }
+
+        var size: DisplayWindowSizing.Size? {
+            let parts = taken.withLock { $0 }?.split(separator: "x").compactMap { Double($0) } ?? []
+            guard parts.count == 2, parts.allSatisfy({ $0 > 0 }) else { return nil }
+            return DisplayWindowSizing.Size(width: parts[0], height: parts[1])
+        }
+
+        private func read() {
+            let value = Self.value(for: machine)
+            let changed = last.withLock { last in
+                defer { last = value }
+                return last != value
+            }
+            if changed {
+                taken.withLock { $0 = value }
+                continuation.yield()
+            }
+        }
+    }
+
+    extension UserDefaults {
+        @objc(TestScreenSize) nonisolated dynamic fileprivate var testScreenSize: [String: Any]? {
+            dictionary(forKey: "TestScreenSize")
         }
     }
 

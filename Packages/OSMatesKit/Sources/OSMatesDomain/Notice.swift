@@ -21,6 +21,8 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
         NoticeID(rawValue: "macos-save-\(machine)-\(offered?.description ?? "update")")
     }
     public static let room = NoticeID(rawValue: "room")
+    // The Mac's memory, one notice whatever the machines (ADR-0170).
+    public static let hostMemory = NoticeID(rawValue: "host-memory")
     // Event sequences start again with each osmatesd, and a diff's notification outlives it.
     public static func diff(_ sequence: UInt64, startedAt: Date) -> NoticeID {
         NoticeID(rawValue: "diff-\(Int64(startedAt.timeIntervalSince1970 * 1000))-\(sequence)")
@@ -37,7 +39,7 @@ public struct NoticeID: RawRepresentable, Codable, Hashable, Sendable, CustomStr
 
     // A diff's and a share's changed files stay; the others go with what they say.
     public var isWithdrawable: Bool {
-        self == .room
+        self == .room || self == .hostMemory
             || ["ready-", "creation-", "hang-", "login-", "memory-", "watchdog-", "macos-save-"].contains {
                 rawValue.hasPrefix($0)
             }
@@ -67,6 +69,8 @@ public enum NoticeSubject: Codable, Hashable, Sendable {
     case notStartedAtLogin(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running machine's worker stayed over its memory budget (ADR-0149).
     case overMemoryBudget(machine: VirtualMachineID, name: String, memory: MachineMemory)
+    // macOS stayed critically short of memory while these library machines ran, largest first (ADR-0170).
+    case macLowOnMemory(machines: [MemoryHolder])
     // A machine its watchdog left stopped, the fourth time in an hour or after a start that failed (ADR-0158).
     case stoppedByWatchdog(machine: VirtualMachineID, name: String, explanation: Explanation)
     // A running macOS machine OSMates could not save while Software Update offered it an update (ADR-0133).
@@ -104,6 +108,8 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
     // minutes since the agent last answered.
     public static let hangWait = Duration.seconds(90)
     public static let repeatAfter = Duration.seconds(30 * 60)
+    // How long macOS stays critically short of memory before the person hears which machines hold it (ADR-0170).
+    public static let pressureWait = Duration.seconds(30)
     // For an app that comes late.
     public static let withdrawnKept = Duration.seconds(10 * 60)
     public static let kept = 100
@@ -135,13 +141,14 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
             .macOSUpdateNotSaved(let machine, _, _, _),
             .returnPathsChanged(let machine, _, _, _):
             machine
-        case .roomRunningLow, .pausedForRoom:
+        case .roomRunningLow, .pausedForRoom, .macLowOnMemory:
             nil
         }
     }
 
     public var thread: String {
-        machine.map { "machine-\($0)" } ?? "volume"
+        if case .macLowOnMemory = subject { return "memory" }
+        return machine.map { "machine-\($0)" } ?? "volume"
     }
 
     public var isWithdrawable: Bool {
@@ -168,6 +175,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         case .diffTaken(_, let name, _, _, _): name
         case .notStartedAtLogin(_, let name, _): "\(name) didn’t start at login"
         case .overMemoryBudget(_, let name, _): "\(name) uses too much memory"
+        case .macLowOnMemory: "Your Mac is low on memory"
         case .stoppedByWatchdog(_, let name, _): "\(name) stopped responding"
         case .macOSUpdateNotSaved(_, let name, let offered, _):
             "\(name) wasn’t saved before \(offered.map { "macOS \($0)" } ?? "a macOS update")"
@@ -196,6 +204,7 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
                 + " The diff was taken as the machine stopped."
         case .notStartedAtLogin(_, _, let explanation): explanation.description
         case .overMemoryBudget(_, _, let memory): memory.noticeBody
+        case .macLowOnMemory(let machines): Self.lowOnMemory(machines)
         case .stoppedByWatchdog(_, _, let explanation): explanation.description
         case .macOSUpdateNotSaved(_, _, _, let reason):
             (reason.hasSuffix(".") ? reason : reason + ".")
@@ -214,6 +223,17 @@ public struct Notice: Codable, Hashable, Sendable, Identifiable {
         let list = more > 0 ? names.joined(separator: ", ") + " and \(more) more" : listed(names)
         let place = shares.count == 1 ? "shared folder \(shares.first ?? "")" : "its shared folders"
         return "\(list) changed in \(place). Check them before git or an editor on this Mac runs them."
+    }
+
+    // In Activity Monitor's units, as a machine's budget is worded (ADR-0149 point 5).
+    private static func lowOnMemory(_ machines: [MemoryHolder]) -> String {
+        let shown = machines.prefix(3).enumerated().map { index, holder in
+            (index == 0 ? "\(holder.name) runs with " : "\(holder.name) with ") + MachineMemory.spoken(holder.memory)
+        }
+        let more = machines.count - shown.count
+        let list = more > 0 ? shown.joined(separator: ", ") + " and \(more) more" : listed(shown)
+        let which = machines.count == 1 ? "it" : "one"
+        return "\(list). Shut \(which) down or suspend it to give its memory back."
     }
 
     private static func paused(volume: String, names: [String], full: Bool, resumesAt: UInt64?) -> String {

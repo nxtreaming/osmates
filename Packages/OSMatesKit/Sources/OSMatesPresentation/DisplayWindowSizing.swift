@@ -37,6 +37,10 @@ public struct DisplayWindowSizing: Sendable {
     private var settling: (deadline: ContinuousClock.Instant, content: Size)?
     // The size the window's own change gave it, until another: AppKit reports a frame it sets more than once.
     private var ownChange: Size?
+    // The Mac's displays are changing, outside full screen: a change of the content is theirs, not a request, and
+    // whether one came (ADR-0170).
+    private var screensMoving = false
+    private var screensResized = false
 
     public init(
         display: DisplaySpec, engine: VirtualMachineEngineKind, system: GuestOperatingSystem?, screenScale: Int = 1
@@ -104,6 +108,10 @@ public struct DisplayWindowSizing: Sendable {
     // The window's content size changed; returns when to call `settle`, for a change no live resize made.
     public mutating func contentChanged(to content: Size, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         guard isOpen, !isLiveResizing else { return nil }
+        if screensMoving {
+            screensResized = true
+            return nil
+        }
         if let expected = ownChange {
             if Self.matches(expected, content) { return nil }
             ownChange = nil
@@ -144,6 +152,29 @@ public struct DisplayWindowSizing: Sendable {
     // A request that did not show leaves the display as it was, and the window goes back to it.
     public mutating func requestFailed(content: Size, screen: Size?) -> [Action] {
         requests = []
+        return follow(content: content, screen: screen)
+    }
+
+    // The Mac's displays began to change: a display came or went, or the lid closed with another one attached. Outside
+    // full screen what AppKit does to the window until they settle asks the guest for nothing; in full screen the
+    // window follows its new screen and asks as any full-screen change does (ADR-0170).
+    public mutating func screensChanging(isFullScreen: Bool) {
+        guard isOpen, !isFullScreen else { return }
+        screensMoving = true
+        screensResized = false
+        settling = nil
+    }
+
+    // Once they settled, a window larger than its screen, or one AppKit resized meanwhile, takes its display's size
+    // fitted into the screen; the guest keeps its size, and the window scales it down.
+    public mutating func screensSettled(content: Size, screen: Size?) -> [Action] {
+        guard screensMoving else { return [] }
+        let resized = screensResized
+        screensMoving = false
+        screensResized = false
+        guard let screen else { return [] }
+        let overflows = content.width > screen.width + 0.5 || content.height > screen.height + 0.5
+        guard overflows || resized else { return [] }
         return follow(content: content, screen: screen)
     }
 

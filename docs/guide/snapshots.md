@@ -72,6 +72,8 @@ osmates snapshot auto dev --every daily --memory
 
 Without options, `snapshot auto` shows the current policy. Lowering **Keep** asks first, because it deletes the older snapshots.
 
+While your Mac is hot or low on memory, a scheduled snapshot waits up to 30 minutes. Snapshots you take yourself don't wait.
+
 These snapshots are taken for you:
 
 | When | Kept |

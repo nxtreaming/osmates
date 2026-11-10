@@ -23,11 +23,13 @@ public struct NoticeMachine: Hashable, Sendable {
     public var worker: Int32?
     // Its watchdog restarts it, so a hang is told only when the watchdog leaves it stopped (ADR-0158).
     public var watchdog: Bool
+    // The guest's memory, which the Mac's memory notice names; nil for an installation (ADR-0170).
+    public var memorySize: UInt64?
 
     public init(
         id: VirtualMachineID, name: String, state: VirtualMachineState, pauseReason: PauseReason? = nil,
         isInstalling: Bool = false, creator: String? = nil, hasDisplay: Bool = true, worker: Int32? = nil,
-        watchdog: Bool = false
+        watchdog: Bool = false, memorySize: UInt64? = nil
     ) {
         self.id = id
         self.name = name
@@ -38,6 +40,7 @@ public struct NoticeMachine: Hashable, Sendable {
         self.hasDisplay = hasDisplay
         self.worker = worker
         self.watchdog = watchdog
+        self.memorySize = memorySize
     }
 
     // The pause guards the volume's room (ADR-0046, ADR-0073); the person's, the TPM's and any other pause do not.

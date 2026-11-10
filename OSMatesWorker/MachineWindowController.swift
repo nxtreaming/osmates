@@ -23,6 +23,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     private let systemShortcuts: SystemShortcuts
     private var sizing: DisplayWindowSizing
     private var settleTimer: Timer?
+    // The Mac's displays changing, and the visible size a Debug worker's TestScreenSize gives its window (ADR-0170).
+    private var screenChanges: ScreenChangeFollower?
+    private let feignedScreen: () -> DisplayWindowSizing.Size?
     // Paused, or stopped with the window kept: the state page in the display's place (ADR-0048).
     private var page: NSHostingView<MachineStatePage>?
     private var displayTakesFocusBack = false
@@ -53,9 +56,11 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     // keys go nowhere until the person comes to it (ADR-0074).
     init(
         model: MachineWindowModel, showing view: NSView, input: any DisplayInput, pasteboard: SystemPasteboard,
-        systemShortcuts: SystemShortcuts, attended: Bool
+        systemShortcuts: SystemShortcuts, attended: Bool, screens: any HostScreenChanges,
+        feignedScreen: @escaping () -> DisplayWindowSizing.Size? = { nil }
     ) {
         self.model = model
+        self.feignedScreen = feignedScreen
         self.pasteboard = pasteboard
         self.input = input
         self.systemShortcuts = systemShortcuts
@@ -106,6 +111,9 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
         window.setFrameAutosaveName(frameName)
         constrain()
         sizing.opened()
+        screenChanges = ScreenChangeFollower(
+            changes: screens, began: { [weak self] in self?.screensChanging() },
+            settled: { [weak self] in self?.screensSettled() })
 
         let capture = InputCapture(
             window: window, container: container, input: input, style: model.shortcuts,
@@ -564,9 +572,25 @@ final class MachineWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private var screenSize: DisplayWindowSizing.Size? {
-        guard let visible = (machineWindow.screen ?? NSScreen.main)?.visibleFrame else { return nil }
+        let feigned = feignedScreen().map { NSRect(x: 0, y: 0, width: $0.width, height: $0.height) }
+        guard let visible = feigned ?? (machineWindow.screen ?? NSScreen.main)?.visibleFrame else { return nil }
         let size = machineWindow.contentRect(forFrameRect: visible).size
         return DisplayWindowSizing.Size(width: size.width, height: size.height)
+    }
+
+    // A display came or went, or the lid closed with another attached: AppKit moves the window, and outside full
+    // screen the window then fits its screen without asking the guest for a size (ADR-0170).
+    private func screensChanging() {
+        guard container != nil else { return }
+        settleTimer?.invalidate()
+        settleTimer = nil
+        sizing.screensChanging(isFullScreen: machineWindow.styleMask.contains(.fullScreen))
+    }
+
+    private func screensSettled() {
+        guard container != nil else { return }
+        perform(sizing.screensSettled(content: contentSize, screen: screenSize))
+        followAgentPointer()
     }
 
     private func perform(_ actions: [DisplayWindowSizing.Action]) {

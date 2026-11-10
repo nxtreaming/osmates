@@ -191,6 +191,30 @@ import Testing
         #expect(!memory.makesSound && memory.actions.isEmpty && memory.category == "notice")
     }
 
+    // ADR-0170: one notice for the Mac, in its own thread, without a sound or an action.
+    @Test func wordsTheMacLowOnMemory() {
+        let gigabyte: UInt64 = 1 << 30
+        func body(_ sizes: [(String, UInt64)]) -> String {
+            notice(.macLowOnMemory(machines: sizes.map { MemoryHolder(name: $0.0, memory: $0.1) }), id: .hostMemory)
+                .body
+        }
+        let one = notice(.macLowOnMemory(machines: [MemoryHolder(name: "deb", memory: 4 * gigabyte)]), id: .hostMemory)
+        #expect(NoticeID.hostMemory.rawValue == "host-memory" && NoticeID.hostMemory.isWithdrawable)
+        #expect(one.thread == "memory" && one.machine == nil && one.category == "notice")
+        #expect(!one.makesSound && one.actions.isEmpty)
+        #expect(one.title == "Your Mac is low on memory")
+        let four = MachineMemory.spoken(4 * gigabyte)
+        let eight = MachineMemory.spoken(8 * gigabyte)
+        #expect(one.body == "deb runs with \(four). Shut it down or suspend it to give its memory back.")
+        #expect(
+            body([("win", 8 * gigabyte), ("deb", 4 * gigabyte)])
+                == "win runs with \(eight) and deb with \(four). Shut one down or suspend it to give its memory back.")
+        #expect(
+            body([("a", 8 * gigabyte), ("b", 4 * gigabyte), ("c", 4 * gigabyte), ("d", 2 * gigabyte)])
+                == "a runs with \(eight), b with \(four), c with \(four) and 1 more. "
+                + "Shut one down or suspend it to give its memory back.")
+    }
+
     @Test func onlyTheVolumeMakesASound() {
         #expect(notice(.roomRunningLow(volume: "V", free: 1), id: .room).makesSound)
         #expect(notice(.pausedForRoom(volume: "V", names: ["a"], full: true, resumesAt: nil), id: .room).makesSound)
@@ -225,6 +249,7 @@ import Testing
             explanation: Explanation(problem: "p", actions: [.start(machine: "d", withoutNetwork: false, queue: false)])
         ),
         .overMemoryBudget(machine: machine, name: "win", memory: overMemory),
+        .macLowOnMemory(machines: [MemoryHolder(name: "win", memory: 8 << 30)]),
     ])
     func roundTrips(_ subject: NoticeSubject) throws {
         let notice = Notice(

@@ -99,6 +99,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     private let consoleLogs: any ConsoleLogs
     private let reserve: @Sendable (VirtualMachineID) -> UInt64
     private let diskCaching: @Sendable (VirtualMachineID) -> VZDiskImageCachingMode?
+    private let rootDiskImage: @Sendable (VirtualMachineID) -> URL?
     private let makeVideo: VideoMaker?
     private let sound: FrameworkSoundHost?
     private let discImages: (any DiscImages)?
@@ -110,6 +111,8 @@ public final class VirtualizationEngine: VirtualMachineEngine {
     //   agent binary its set-up runs.
     // - reserve: the base of a machine's reserve of room, which a test may raise (ADR-0073).
     // - diskCaching: the caching of a machine's disks for a test's control row; nil caches them.
+    // - rootDiskImage: an ASIF image a measurement attaches in place of a machine's root disk; nil attaches the
+    //   bundle's (ADR-0124).
     // - makeVideo: without it, machines record no video.
     // - sound: without it, no run records the Mac's input and the microphone's answer stays unknown.
     // - makeGPURenderer: without it, every Linux display is the framework's.
@@ -124,6 +127,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         consoleLogs: any ConsoleLogs,
         reserve: @escaping @Sendable (VirtualMachineID) -> UInt64 = { _ in HostRoom.reserve },
         diskCaching: @escaping @Sendable (VirtualMachineID) -> VZDiskImageCachingMode? = { _ in nil },
+        rootDiskImage: @escaping @Sendable (VirtualMachineID) -> URL? = { _ in nil },
         makeVideo: VideoMaker? = nil,
         sound: FrameworkSoundHost? = nil,
         discImages: (any DiscImages)? = nil,
@@ -144,6 +148,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
         self.consoleLogs = consoleLogs
         self.reserve = reserve
         self.diskCaching = diskCaching
+        self.rootDiskImage = rootDiskImage
     }
 
     public func makeMachine(
@@ -167,6 +172,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
             (log: $0, pipe: Pipe(), input: spec.consoleSignIn.map { (signIn: $0, pipe: Pipe()) })
         }
         let caching = diskCaching(spec.id)
+        let rootDisk = rootDiskImage(spec.id)
         let runSound = Self.soundState(for: spec, host: sound)
         var built = spec
         built.frameworkSound = runSound?.thisRun
@@ -180,7 +186,7 @@ public final class VirtualizationEngine: VirtualMachineEngine {
                     for: built, networkAttachment: networkBinding?.binding.attachment,
                     console: console?.pipe.fileHandleForWriting,
                     consoleInput: console?.input?.pipe.fileHandleForReading,
-                    diskCaching: caching, discs: drives.clones, gpu: gpu)
+                    diskCaching: caching, rootDiskImage: rootDisk, discs: drives.clones, gpu: gpu)
             }
             if let gpu = accelerated {
                 do {

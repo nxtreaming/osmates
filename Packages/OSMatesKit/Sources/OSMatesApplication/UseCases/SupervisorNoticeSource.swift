@@ -33,7 +33,8 @@ public struct SupervisorNoticeSource: NoticeSource {
                     NoticeMachine(
                         status, isInstalling: await supervisor.isUpdatingMacOS(status.id),
                         creator: configuration.creator, hasDisplay: (status.display ?? configuration.display) != nil,
-                        watchdog: configuration.watchdog == true && !configuration.isEphemeral))
+                        watchdog: configuration.watchdog == true && !configuration.isEphemeral,
+                        memorySize: configuration.memorySize))
             } else if let creation = creations[status.id] {
                 machines.append(
                     NoticeMachine(
@@ -64,11 +65,12 @@ public struct SupervisorNoticeSource: NoticeSource {
 
 extension NoticeMachine {
     init(
-        _ status: VirtualMachineStatus, isInstalling: Bool, creator: String?, hasDisplay: Bool, watchdog: Bool = false
+        _ status: VirtualMachineStatus, isInstalling: Bool, creator: String?, hasDisplay: Bool, watchdog: Bool = false,
+        memorySize: UInt64? = nil
     ) {
         self.init(
             id: status.id, name: status.name, state: status.state, pauseReason: status.pauseReason,
             isInstalling: isInstalling, creator: creator, hasDisplay: hasDisplay,
-            worker: status.workerProcessIdentifier, watchdog: watchdog)
+            worker: status.workerProcessIdentifier, watchdog: watchdog, memorySize: memorySize)
     }
 }
